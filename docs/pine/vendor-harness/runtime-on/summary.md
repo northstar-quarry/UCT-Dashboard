@@ -2,7 +2,7 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 743, host refusals 755) · objects-only pane ARMED · runtime drew 398, declined 345 · strategy lane: broker gate ON, 126 graded on their trades, 101 broker run(s)
+Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 741, host refusals 753) · objects-only pane ARMED · runtime drew 396, declined 345 · strategy lane: broker gate ON, 126 graded on their trades, 101 broker run(s)
 
 Graded at script engine **116**.
 
@@ -5236,19 +5236,19 @@ vw-float-compare-tolerance-spy-1d-2026-11-18 AMEX:SPY 1D      13     INCONCLUSIV
 vw-fmt-tie-readings-rddt-1d-2026-11-15       NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:call-text-state]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture vw-fmt-tie-readings-rddt-1d-2026-11-15) it draws something that differs from TradingView: labels text of label #21: TradingView "T21 0.12345 percent|0.12%", ours null. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
 vw-fn-global-window-rddt-1d-2026-12-11       NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:window) [runtime declined: runtime:function-global-state]: a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.lowest`
 vw-fn-global-window-spy-1d-2026-12-11        AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:window) [runtime declined: runtime:function-global-state]: a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.lowest`
-vw-fn-global-window-v5-rddt-1d-2026-12-11    NYSE:RDDT 1D     5      INCONCLUSIVE      5 of 6 items could not be compared
-    A00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)
-    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)
-    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)
-    V03_change_right_of_and_in_fn            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)
-    V04_global_hist_in_body_block_some_calls INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)
+vw-fn-global-window-v5-rddt-1d-2026-12-11    NYSE:RDDT 1D     5      INCONCLUSIVE      2 of 6 items could not be compared
+    A00_bar_index_CONTROL                    MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
+    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
+    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
+    V03_change_right_of_and_in_fn            MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
+    V04_global_hist_in_body_block_some_calls MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-fn-global-window-v5-spy-1d-2026-12-11     AMEX:SPY 1D      5      INCONCLUSIVE      5 of 6 items could not be compared
-    A00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)
-    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)
-    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)
-    V03_change_right_of_and_in_fn            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)
-    V04_global_hist_in_body_block_some_calls INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)
+vw-fn-global-window-v5-spy-1d-2026-12-11     AMEX:SPY 1D      5      INCONCLUSIVE      2 of 6 items could not be compared
+    A00_bar_index_CONTROL                    MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
+    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
+    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
+    V03_change_right_of_and_in_fn            MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
+    V04_global_hist_in_body_block_some_calls MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 vw-fn-history-in-if-v2-rddt-1d-2026-11-15    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:fn-history-in-block) [runtime declined: runtime:output-map]: a script function reads a chart series at a bar offset and is called inside a block that does not run on every bar; in Pine v2 and v3 that read is a copy the function keeps of the series, repeating its last value on bars the call does not run (captures `vw-fn-history-in-if-v2` / `-v3`; v1 does not compile an `if`, s24), which this lane does not compute — `f2`
 vw-fn-history-in-if-v3-rddt-1d-2026-11-15    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:fn-history-in-block) [runtime declined: runtime:output-map]: a script function reads a chart series at a bar offset and is called inside a block that does not run on every bar; in Pine v2 and v3 that read is a copy the function keeps of the series, repeating its last value on bars the call does not run (captures `vw-fn-history-in-if-v2` / `-v3`; v1 does not compile an `if`, s24), which this lane does not compute — `f2`

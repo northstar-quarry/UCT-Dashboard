@@ -11,9 +11,9 @@
   "gateOpen": true,
   "declined": 345,
   "gated": 0,
-  "runtimeDrawn": 398,
-  "hostRefused": 755,
-  "reachedRuntime": 743,
+  "runtimeDrawn": 396,
+  "hostRefused": 753,
+  "reachedRuntime": 741,
   "declines": {
    "pine:function": 40,
    "pine:builtin": 33,
@@ -275038,8 +275038,48 @@
      "title": "A00_bar_index_CONTROL",
      "ours": "value",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "685 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 685,
+      "compared": 685,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 685,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 685,
+      "colorWithheld": 0,
+      "colorComparable": 685,
+      "valued": 685,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 685,
+       "compared": 685,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     },
     {
      "id": "plot_1",
@@ -275047,7 +275087,7 @@
      "ours": "out2",
      "rule": "M1-title",
      "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)"
+     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (pine:block)"
     },
     {
      "id": "plot_2",
@@ -275055,23 +275095,103 @@
      "ours": "out3",
      "rule": "M1-title",
      "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)"
+     "reason": "our side produced no column for this plot — computeFor returned no column for out3 (pine:block)"
     },
     {
      "id": "plot_3",
      "title": "V03_change_right_of_and_in_fn",
      "ours": "out4",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "685 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 251,
+     "color": "compared",
+     "stats": {
+      "bars": 685,
+      "compared": 685,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 685,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 685,
+      "colorWithheld": 0,
+      "colorComparable": 685,
+      "valued": 685,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 685,
+       "compared": 685,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     },
     {
      "id": "plot_4",
      "title": "V04_global_hist_in_body_block_some_calls",
      "ours": "out5",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "685 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 251,
+     "color": "compared",
+     "stats": {
+      "bars": 685,
+      "compared": 685,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 685,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 324,
+      "colorWithheld": 0,
+      "colorComparable": 324,
+      "valued": 324,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 685,
+       "compared": 685,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     }
    ],
    "notCompared": [],
@@ -275086,11 +275206,11 @@
     "reason": "neither side draws an object"
    },
    "verdict": "INCONCLUSIVE",
-   "reason": "5 of 6 items could not be compared",
+   "reason": "2 of 6 items could not be compared",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
-   "ourDoor": "runtime",
+   "ourDoor": "host",
    "objectsV2": {
     "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
@@ -275147,8 +275267,48 @@
      "title": "A00_bar_index_CONTROL",
      "ours": "value",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "8526 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 8526,
+      "compared": 8526,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8526,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8526,
+      "colorWithheld": 0,
+      "colorComparable": 8526,
+      "valued": 8526,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8526,
+       "compared": 8526,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     },
     {
      "id": "plot_1",
@@ -275156,7 +275316,7 @@
      "ours": "out2",
      "rule": "M1-title",
      "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)"
+     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (pine:block)"
     },
     {
      "id": "plot_2",
@@ -275164,23 +275324,103 @@
      "ours": "out3",
      "rule": "M1-title",
      "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)"
+     "reason": "our side produced no column for this plot — computeFor returned no column for out3 (pine:block)"
     },
     {
      "id": "plot_3",
      "title": "V03_change_right_of_and_in_fn",
      "ours": "out4",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "8526 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 251,
+     "color": "compared",
+     "stats": {
+      "bars": 8526,
+      "compared": 8526,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8526,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8526,
+      "colorWithheld": 0,
+      "colorComparable": 8526,
+      "valued": 8526,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8526,
+       "compared": 8526,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     },
     {
      "id": "plot_4",
      "title": "V04_global_hist_in_body_block_some_calls",
      "ours": "out5",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "8526 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 251,
+     "color": "compared",
+     "stats": {
+      "bars": 8526,
+      "compared": 8526,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8526,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 4471,
+      "colorWithheld": 0,
+      "colorComparable": 4471,
+      "valued": 4471,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8526,
+       "compared": 8526,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     }
    ],
    "notCompared": [],
@@ -275195,11 +275435,11 @@
     "reason": "neither side draws an object"
    },
    "verdict": "INCONCLUSIVE",
-   "reason": "5 of 6 items could not be compared",
+   "reason": "2 of 6 items could not be compared",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
-   "ourDoor": "runtime",
+   "ourDoor": "host",
    "objectsV2": {
     "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
