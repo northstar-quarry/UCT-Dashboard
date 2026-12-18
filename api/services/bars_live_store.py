@@ -2085,6 +2085,17 @@ _SEED_CHUNK = 400
 # 12.8 s on a cold cache), with the live pushes, tail repairs and the coverage checkpoint queued behind it (save_checkpoint
 # lock=10,809 ms). Each slice is its own transaction (one row per ticker, so no ticker is split), with a short rest so
 # the waiting writers get in. Every row still lands in the same poll; the per-ticker proof follows each slice.
+#
+# ⭐ (2026-12-18) IN MARKET HOURS THE SLICE IS SIZED BY ITS OWN HOLD. bars-api 14:30-14:35Z, the open, 13 minutes after a
+# deploy (cold page cache): one 1,000-row slice held SQLite's write lock 8.6-28 s (`put_bars_many tf=D rows=1000 ...
+# insert=12375ms ... commit=7710ms`). This writer is the CHILD process, so the leader's write lock and its live-push-first
+# gate (`rth_write_budget.PUSH_FIRST`) never see it: a leader writer that reached BEGIN IMMEDIATE meanwhile slept in
+# SQLite's busy handler HOLDING the leader's write lock, and the live push queued behind it: `slow push: 32106ms
+# (write-lock wait 18003ms)` and `(write-lock wait 14300ms)`, each released within 60 ms of a daily slice's commit. So
+# in market hours (`rth_write_budget.in_market_hours`) the slices follow the one rule the leader's background writers
+# already use: the first is SLICE_FIRST_ROWS, each next one sized from the last one's measured time toward
+# SLICE_TARGET_S (`next_slice_rows`), never above DAILY_WRITE_CHUNK, with the rest between them. Outside market hours:
+# DAILY_WRITE_CHUNK slices, as before. The same rows land in the same poll either way.
 DAILY_WRITE_CHUNK = 1000
 DAILY_WRITE_REST_S = 0.05
 
@@ -2143,10 +2154,19 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
         _seed_last_from_store(last, cand, today)
     rows = [r for r in cand if last.get(r[0]) != r]
     n = 0
-    for i in range(0, len(rows), DAILY_WRITE_CHUNK):
+    from api.services import rth_write_budget as _rth
+    paced = bool(rows) and _rth.in_market_hours()    # the slice sized by its own hold (block above DAILY_WRITE_CHUNK)
+    size = min(DAILY_WRITE_CHUNK, _rth.SLICE_FIRST_ROWS) if paced else DAILY_WRITE_CHUNK
+    i = 0
+    while i < len(rows):
         if i:
             time.sleep(DAILY_WRITE_REST_S)              # let the writers that queued behind this slice in
-        n += _write_rows("D", rows[i:i + DAILY_WRITE_CHUNK])
+        part = rows[i:i + size]
+        t0 = time.monotonic()
+        n += _write_rows("D", part)
+        i += len(part)
+        if paced:
+            size = min(DAILY_WRITE_CHUNK, _rth.next_slice_rows(len(part), time.monotonic() - t0))
     for r in rows:
         last[r[0]] = r
     from api.services.vendor_symbols import app_symbol
