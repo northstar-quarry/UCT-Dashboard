@@ -18,7 +18,7 @@ def test_blank_sales_backfilled_when_fmp_is_thin(monkeypatch):
     yf = {2023: {"eps": 3.0, "sales": 3e9}, 2020: {"eps": 0.5, "sales": 5e8}}
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {y: dict(v) for y, v in fmp.items()})
     monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {y: dict(v) for y, v in yf.items()})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay, yahoo=True: [])
 
     rows = af.get_annual_financials("XYZ", years_back=8, now=_now_2026())
     r2023 = next(r for r in rows if r["year"] == 2023)
@@ -34,7 +34,7 @@ def test_blank_cell_gate_consults_yfinance_even_when_fmp_covers(monkeypatch):
     yf = {2025: {"eps": 5.0, "sales": 9e9}}
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {y: dict(v) for y, v in fmp.items()})
     monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {y: dict(v) for y, v in yf.items()})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay, yahoo=True: [])
 
     rows = af.get_annual_financials("XYZ", years_back=2, now=_now_2026())
     r2025 = next(r for r in rows if r["year"] == 2025)
@@ -48,7 +48,7 @@ def test_fmp_value_not_overwritten_by_yfinance(monkeypatch):
     yf = {2024: {"eps": 99.0, "sales": 99e9}, 2025: {"eps": 5.0, "sales": 9e9}}
     monkeypatch.setattr(af, "_annual_actuals_from_fmp", lambda t: {y: dict(v) for y, v in fmp.items()})
     monkeypatch.setattr(af, "_annual_actuals_from_yf", lambda t: {y: dict(v) for y, v in yf.items()})
-    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay: [])
+    monkeypatch.setattr(af, "_forward_estimates", lambda t, now, lay, yahoo=True: [])
 
     rows = af.get_annual_financials("XYZ", years_back=2, now=_now_2026())
     r2024 = next(r for r in rows if r["year"] == 2024)
