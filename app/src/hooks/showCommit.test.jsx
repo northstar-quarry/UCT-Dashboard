@@ -3,7 +3,8 @@
 //       already sees the new DOM. CONTROL: a plain setState there is not rendered yet (React's own task, later)
 //   SC2 never inside React: a show asked from a layout effect runs after the commit, never in it (no flushSync warning)
 //   SC3 every show of one task is ONE render (a group's charts commit together)
-//   SC4 inside a discrete input event (a key) the update is set at once, as before (React renders it at the event's end)
+//   SC4 inside a discrete input event (a click; SC4b a key) the update is set at once, as before (React renders it at the
+//       event's end)
 //   SC5 inside the handoff's own run (inRun) the update is set at once, as before; after it, the microtask again
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { useLayoutEffect, useState } from 'react'
@@ -85,13 +86,23 @@ describe('commitShown', () => {
     expect(renders - before).toBe(1)
   })
 
-  it('SC4 inside a key event the update is set at once', () => {
+  it('SC4 inside a discrete input event (a click) the update is set at once', () => {
+    const calls = []
+    const on = () => commitShown(() => calls.push('set'))
+    window.addEventListener('click', on)
+    try {
+      window.dispatchEvent(new MouseEvent('click'))
+      expect(calls, 'NON-VACUITY: jsdom names the event being dispatched').toEqual(['set'])
+    } finally { window.removeEventListener('click', on) }
+  })
+
+  it('SC4b inside a keyboard event (told by its class) the update is set at once', () => {
     const calls = []
     const on = () => commitShown(() => calls.push('set'))
     window.addEventListener('keydown', on)
     try {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
-      expect(calls, 'NON-VACUITY: jsdom names the event being dispatched').toEqual(['set'])
+      expect(calls).toEqual(['set'])
     } finally { window.removeEventListener('keydown', on) }
   })
 

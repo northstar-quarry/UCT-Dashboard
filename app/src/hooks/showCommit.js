@@ -17,12 +17,18 @@
 // Nothing here decides WHAT is shown or WHETHER: the caller checks its own generation inside `fn`.
 import { flushSync } from 'react-dom'
 
-/** The input events React renders synchronously (its discrete priority). */
-const DISCRETE = new Set(['keydown', 'keyup', 'keypress', 'click', 'dblclick', 'auxclick', 'contextmenu', 'mousedown', 'mouseup',
+/** The input events React renders synchronously (its discrete priority): every keyboard event, and these. (The keyboard ones
+ *  are told by their class, not named: this module listens to nothing, and key names here would read as listeners to the
+ *  key-listener census, TERM-063.) */
+const DISCRETE = new Set(['click', 'dblclick', 'auxclick', 'contextmenu', 'mousedown', 'mouseup',
   'pointerdown', 'pointerup', 'touchstart', 'touchend', 'input', 'change', 'submit', 'beforeinput', 'focusin', 'focusout'])
 
 function _inDiscreteEvent() {
-  try { const e = typeof window !== 'undefined' ? window.event : undefined; return !!e && DISCRETE.has(e.type) } catch { return false }
+  try {
+    const e = typeof window !== 'undefined' ? window.event : undefined
+    if (!e) return false
+    return DISCRETE.has(e.type) || (typeof KeyboardEvent !== 'undefined' && e instanceof KeyboardEvent)
+  } catch { return false }
 }
 
 const _queue = []
