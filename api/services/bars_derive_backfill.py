@@ -57,7 +57,8 @@ TOP = 20
 STATE_FILE = "bars_derive_backfill.json"
 LOG_FILE = "bars_derive_backfill_log.jsonl"
 _COUNTS = ("tickers", "changed_tickers", "rows", "written", "raced", "split_pending", "failed")
-_SKIPS = ("basis", "spike", "head", "outside", "invalid", "spike_base", "thin_widen", "thin_narrow", "base_short")
+_SKIPS = ("basis", "spike", "head", "outside", "invalid", "spike_base", "thin_widen", "thin_narrow", "base_short",
+          "thin_rth", "halfday")
 _state: dict = {"running": False, "ended": None}
 
 
@@ -198,19 +199,25 @@ def _write(sym: str, found: Dict[str, List[tuple]]) -> tuple:
     return written, raced
 
 
-def undo() -> int:
-    """Put back every logged row still exactly as written, newest first, once. How many."""
-    from api.services import bars_vendor_check as vc, intraday_split_heal as ish
+def undo(path: Optional[str] = None) -> int:
+    """Put back every logged row still exactly as written, newest first, once. How many. `path`: another log of the
+    same shape (the rule's own, `bars_fetch.derive_hook_log_path()`); a row logged with no `old` (an insert) is
+    deleted while it is still exactly as written."""
+    from api.services import bars_sqlite, bars_vendor_check as vc, intraday_split_heal as ish
+    path = path or _path(LOG_FILE)
     try:
-        with open(_path(LOG_FILE), encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             rows = [json.loads(x) for x in f if x.strip()]
     except OSError:
         return 0
     n = 0
     for sym, tf, t, old, new in reversed(rows):
-        n += vc._swap(sym, tf, [(int(t), tuple(new), tuple(old))])
+        if old is None:
+            n += len(bars_sqlite.delete_rows_if_unchanged(sym, tf, {int(t): (int(t), *new)}))
+        else:
+            n += vc._swap(sym, tf, [(int(t), tuple(new), tuple(old))])
         ish._invalidate_served_caches(sym, [tf])
-    os.replace(_path(LOG_FILE), _path(LOG_FILE) + ".undone")
+    os.replace(path, path + ".undone")
     return n
 
 

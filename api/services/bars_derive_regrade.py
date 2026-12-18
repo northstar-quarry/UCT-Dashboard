@@ -31,6 +31,10 @@ seconds a night (BARS_DERIVE_REGRADE_BUDGET_S, 1,800), and rests REST times its 
 RESUMES where it stopped (<DATA_DIR>/derive_regrade.json: the log's byte offset, per mode); a pass that reached the end of
 the log is done and never runs again in that mode (dry, then "1"). A ticker whose read fails is named and left (the
 vendor check's targeted pass reads every ticker of the same log).
+THE SECOND SOURCE (2026-12-18): the rule's own undo log (<DATA_DIR>/bars_derive_hook_log.jsonl, `bars_fetch.DERIVE_HOOK_LOG`:
+every write of the hook and `rederive_span`, the same line shape), judged the same way after the backfill's log is done,
+from its own offset (`hook_offset`); it is never done (the hook appends while the switch is on), so each night reads what
+was appended since. Its inserts are counted (`insert`) and left.
 THE SWITCH: BARS_DERIVE_REGRADE = "0" (default: off) | "dry" (one line `[derive-regrade] (dry) {...}` a night: the counts
 per class and timeframe and the first degraded rows; writes nothing) | "1" | "undo" (every row it put back, still exactly
 as it left it, gets `new` back, once).
@@ -83,6 +87,13 @@ def _source() -> str:
     return bdb._path(bdb.LOG_FILE)
 
 
+def _hook_source() -> str:
+    """The rule's own undo log (`bars_fetch.DERIVE_HOOK_LOG`: the hook's and `rederive_span`'s writes), the second
+    source: read from its own offset (`hook_offset`), never done (the hook appends to it while the switch is on)."""
+    from api.services import bars_fetch
+    return bars_fetch.derive_hook_log_path()
+
+
 def _load() -> dict:
     try:
         with open(_path(STATE_FILE), encoding="utf-8") as f:
@@ -104,24 +115,28 @@ def _save(st: dict) -> None:
 
 
 def _fresh(how: str) -> dict:
-    return {"mode": how, "offset": 0, "done": False, "nights": 0, "counts": {k: 0 for k in _COUNTS},
+    return {"mode": how, "offset": 0, "hook_offset": 0, "done": False, "nights": 0, "counts": {k: 0 for k in _COUNTS},
             "per_tf": {tf: {"degraded": 0, "both_wrong": 0, "kept_right": 0} for tf in TFS}, "failed": []}
 
 
 def groups(path: str, offset: int = 0) -> Iterator[tuple]:
     """(ticker, [(tf, start, old or None, new)], the byte offset after them) of the log from `offset`: one ticker's
-    CONSECUTIVE lines at a time (the backfill writes in ticker order). A line that cannot be read is passed over."""
+    CONSECUTIVE lines at a time (the backfill writes in ticker order). A line that cannot be read is passed over; a last
+    line with no newline yet (the hook's log, being appended) is left for a later read."""
     try:
         f = open(path, "rb")
     except OSError:
         return
     with f:
         f.seek(int(offset))
-        cur, rows = None, []
+        cur, rows, end = None, [], None
         while True:
             at = f.tell()
             line = f.readline()
             if not line:
+                break
+            if not line.endswith(b"\n"):
+                end = at                         # a line still being appended (the hook's log): a later night reads it
                 break
             try:
                 sym, tf, t, old, new = json.loads(line)
@@ -136,7 +151,7 @@ def groups(path: str, offset: int = 0) -> Iterator[tuple]:
             if tf in TFS:
                 rows.append(row)
         if cur is not None:
-            yield cur, rows, f.tell()
+            yield cur, rows, end if end is not None else f.tell()
 
 
 def right(ans: list, tf: str, t: int, row) -> Optional[bool]:
@@ -248,6 +263,15 @@ def undo() -> dict:
     return out
 
 
+def _hook_left(st: dict) -> bool:
+    """The rule's own log holds lines past this mode's `hook_offset` (or is a new log, shorter than it)."""
+    try:
+        n, off = os.path.getsize(_hook_source()), int(st.get("hook_offset") or 0)
+    except OSError:
+        return False
+    return n > off or 0 < n < off
+
+
 def run(night: int, clock: Optional[Callable[[], datetime]] = None) -> dict:
     """Tonight's share of the pass, from the saved offset (module doc). Its line, as a dict."""
     from api.services import bars_vendor_check as vc
@@ -258,7 +282,7 @@ def run(night: int, clock: Optional[Callable[[], datetime]] = None) -> dict:
     st = _load()
     if st.get("mode") != how:
         st = _fresh(how)
-    if st.get("done"):
+    if st.get("done") and (how == "undo" or not _hook_left(st)):
         return {"mode": how, "done": True}
     st["nights"] = int(st.get("nights") or 0) + 1
     tonight = {k: 0 for k in _COUNTS}
@@ -270,34 +294,47 @@ def run(night: int, clock: Optional[Callable[[], datetime]] = None) -> dict:
         tonight["put_back"] = out["restored"]
         tonight["raced"] = out["kept"]
     else:
-        for sym, rows, nxt in groups(_source(), int(st.get("offset") or 0)):
-            if vc._must_stop(clock()):
-                ended = "out of time"
-                break
-            if time.monotonic() - t0 >= budget_s():
-                ended = "tonight's seconds are spent"
-                break
-            if errors >= BREAKER:
-                ended = "breaker"
-                break
-            busy = time.thread_time()
+        # the backfill's log until it is done, then the rule's own (`_hook_source`: never done, its own offset)
+        for path, key in ((_source(), "offset"), (_hook_source(), "hook_offset")):
+            if key == "offset" and st.get("done"):
+                continue
             try:
-                got = grade(sym, rows, how, examples)
-                errors = 0
-            except Exception as e:  # noqa: BLE001 - its rows are left as they are (the vendor check reads them too)
-                errors += 1
-                got = {"tickers": 1, "rows": len(rows), "failed": len(rows)}
-                st["failed"] = (st.get("failed") or []) + [sym]
-                _log.info("[derive-regrade] %s: %s", sym, vc._failure(e))
-            for tf, by in (got.pop("per_tf", None) or {}).items():
-                for k, n in by.items():
-                    per_tf[tf][k] += n
-            for k, n in got.items():
-                tonight[k] += n
-                st["counts"][k] += n
-            st["offset"] = nxt
-            _save(st)
-            time.sleep(vc.REST * (time.thread_time() - busy))
+                if key == "hook_offset" and os.path.getsize(path) < int(st.get(key) or 0):
+                    st[key] = 0                  # a new log (the old one undone, `bars_derive_backfill.undo`)
+            except OSError:
+                pass
+            for sym, rows, nxt in groups(path, int(st.get(key) or 0)):
+                if vc._must_stop(clock()):
+                    ended = "out of time"
+                    break
+                if time.monotonic() - t0 >= budget_s():
+                    ended = "tonight's seconds are spent"
+                    break
+                if errors >= BREAKER:
+                    ended = "breaker"
+                    break
+                busy = time.thread_time()
+                try:
+                    got = grade(sym, rows, how, examples)
+                    errors = 0
+                except Exception as e:  # noqa: BLE001 - its rows are left as they are (the vendor check reads them too)
+                    errors += 1
+                    got = {"tickers": 1, "rows": len(rows), "failed": len(rows)}
+                    st["failed"] = (st.get("failed") or []) + [sym]
+                    _log.info("[derive-regrade] %s: %s", sym, vc._failure(e))
+                for tf, by in (got.pop("per_tf", None) or {}).items():
+                    for k, n in by.items():
+                        per_tf[tf][k] += n
+                for k, n in got.items():
+                    tonight[k] += n
+                    st["counts"][k] += n
+                st[key] = nxt
+                _save(st)
+                time.sleep(vc.REST * (time.thread_time() - busy))
+            if ended != "done":
+                break
+            if key == "offset":
+                st["done"] = True                # the backfill's log is read to its end (the hook's never is)
     if ended == "done":
         st["done"] = True
     if how == "undo":
@@ -305,6 +342,7 @@ def run(night: int, clock: Optional[Callable[[], datetime]] = None) -> dict:
             st["counts"][k] += tonight[k]
     _save(st)
     res = {"mode": how, "night": int(night), "ended": ended, "done": bool(st["done"]), "offset": st.get("offset"),
+           "hook_offset": st.get("hook_offset"),
            "tonight": tonight, "total": st["counts"], "per_tf": per_tf, "failed": (st.get("failed") or [])[:EXAMPLES],
            "degraded": examples, "seconds": round(time.monotonic() - t0, 1)}
     _log.warning("[derive-regrade]%s %s", "" if how == "on" else f" ({how})", json.dumps(res, sort_keys=True))

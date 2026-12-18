@@ -702,13 +702,15 @@ def _write(sym: str, tf: str, held: Dict[int, list], out: List[list], at: float)
     """bars-api's rows of (sym, tf) at `out`'s keys made the worker's: the undo log FIRST (`reseal_backfill`, reason
     `CORRECT_REASON`; a key bars-api lacked logs as an insert, so a restore deletes it), then ONE `put_bars` at the install
     instant (newer than any seal bars-api holds, so no row is dropped as stale), then the served caches. The rows put."""
-    from api.services import bars_sqlite
+    from api.services import bars_fetch, bars_sqlite
     from api.services import reseal_backfill as _rb
     try:
         _rb._log_changes(sym, tf, {t: tuple(r) for t, r in held.items()}, [int(a[0]) for a in out], CORRECT_REASON)
     except _rb.UndoLogFull as e:
         raise Stop(str(e)) from e
-    with authority_bypass():                 # an earlier install's marker never stops the authority's own rows
+    # an earlier install's marker never stops the authority's own rows; and the authority's rows ARE the rows: the
+    # derive hook (BARS_DERIVE_FROM_BASE) never rebuilds the buckets above them from them (2026-12-18)
+    with authority_bypass(), bars_fetch.derive_deferred():
         n = int(bars_sqlite.put_bars(sym, tf, [_bar(a) for a in out], checked_at=at) or 0)
     _invalidate(sym, tf)
     return n

@@ -45,7 +45,9 @@ a one-shot list checked AHEAD of the night's order (after BARS_VENDOR_CHECK_FIRS
 BARS_VENDOR_CHECK_TARGET_DAYS (400: the derive backfill's reach) instead of SPAN_DAYS: every ticker with a 15m / 30m / 60m
 series whose `rev`, `history_rev` or `history_changed_since` (the history_rev it replaced) falls in the window (the
 writes of BARS_DERIVE_FROM_BASE's hook, which logged none), and every ticker of the derive backfill's log
-(<DATA_DIR>/bars_derive_backfill_log.jsonl). The list is read once (the first night the value is set) and kept in
+(<DATA_DIR>/bars_derive_backfill_log.jsonl), and (2026-12-18) every ticker of the rule's own undo log
+(<DATA_DIR>/bars_derive_hook_log.jsonl, `bars_fetch.DERIVE_HOOK_LOG`: the hook's writes named, not guessed; the revs'
+window stays as the fallback for writes made before it existed). The list is read once (the first night the value is set) and kept in
 <DATA_DIR>/bars_vendor_check.json with the tickers done, PER MODE (dry, then "1", each run it once); a new value is a new
 list. Every write is the check's own (logged in `vendor_check_log`, undone by `undo`). The night's MAX_CALLS / MAX_ROWS
 hold; what is not reached goes on the next night. `[vendor-check] target ...` says the list and how far it got.
@@ -497,12 +499,13 @@ def _window_tickers(lo: int, hi: int) -> list:
     return []
 
 
-def _log_tickers() -> list:
-    """Every ticker of the derive backfill's log (`bars_derive_backfill.LOG_FILE`), or [] (none). READ-ONLY."""
+def _log_tickers(path: Optional[str] = None) -> list:
+    """Every ticker of the derive backfill's log (`bars_derive_backfill.LOG_FILE`), or of `path` (a log of the same
+    shape: the rule's own, `_hook_tickers`), or [] (none). READ-ONLY."""
     from api.services import bars_derive_backfill as bdb
     out: set = set()
     try:
-        with open(bdb._path(bdb.LOG_FILE), "rb") as f:
+        with open(path or bdb._path(bdb.LOG_FILE), "rb") as f:
             for line in f:
                 try:
                     out.add(str(json.loads(line)[0]).upper())
@@ -513,9 +516,16 @@ def _log_tickers() -> list:
     return sorted(out)
 
 
+def _hook_tickers() -> list:
+    """Every ticker of the derive rule's own undo log (`bars_fetch.DERIVE_HOOK_LOG`, 2026-12-18: the hook's writes,
+    which `_window_tickers` can only guess from the revs), or []. READ-ONLY."""
+    from api.services import bars_fetch
+    return _log_tickers(bars_fetch.derive_hook_log_path())
+
+
 def _target(st: dict) -> Optional[dict]:
-    """The targeted pass's record in `st` ({"id", "tickers", "window", "log", "done": {mode: [ticker]}}), read once per
-    BARS_VENDOR_CHECK_TARGET value; None when there is none (or it cannot be read: said)."""
+    """The targeted pass's record in `st` ({"id", "tickers", "window", "log", "hook", "done": {mode: [ticker]}}), read
+    once per BARS_VENDOR_CHECK_TARGET value; None when there is none (or it cannot be read: said)."""
     spec = target_spec()
     if not spec:
         return None
@@ -525,8 +535,9 @@ def _target(st: dict) -> Optional[dict]:
         if win is None:
             _log.warning("[vendor-check] BARS_VENDOR_CHECK_TARGET is not <from>..<to> (UTC instants): %r", spec[:80])
             return None
-        w, lg = _window_tickers(*win), _log_tickers()
-        t = st["target"] = {"id": spec, "tickers": sorted(set(w) | set(lg)), "window": len(w), "log": len(lg), "done": {}}
+        w, lg, hk = _window_tickers(*win), _log_tickers(), _hook_tickers()
+        t = st["target"] = {"id": spec, "tickers": sorted(set(w) | set(lg) | set(hk)), "window": len(w), "log": len(lg),
+                            "hook": len(hk), "done": {}}
     t.setdefault("done", {}).setdefault(mode(), [])
     return t
 
@@ -607,8 +618,9 @@ def run(night: int, clock=None, splits=None) -> dict:
     if target is not None:
         _save(st)
         _log.warning("[vendor-check]%s target %s: %d tickers (%d from the window's series, %d from the derive backfill's "
-                     "log), %d left, over %d days", " (dry)" if dry else "", target["id"], len(target["tickers"]),
-                     target["window"], target["log"], len(deep), target_days())
+                     "log, %d from the rule's own log), %d left, over %d days", " (dry)" if dry else "", target["id"],
+                     len(target["tickers"]), target["window"], target["log"], int(target.get("hook") or 0), len(deep),
+                     target_days())
     named = (splits or fill.split_names)(datetime.fromtimestamp(end - span * 86400, _ET).date())
     work = _order(st, night, first, target) if named is not None else []
     if named is None:

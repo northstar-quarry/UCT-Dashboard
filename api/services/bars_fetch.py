@@ -1383,7 +1383,7 @@ DERIVE_TOP = 20
 #: the planned keys a dry tally keeps (each counted once however many writes plan it); past it, counted only
 DERIVE_TALLY_KEYS = 50_000
 _DERIVE_COUNTS = ("checked", "same", "changes", "written", "basis", "spike", "head", "forming", "outside", "invalid",
-                  "spike_base", "thin_widen", "thin_narrow", "base_short", "vol_floor")
+                  "spike_base", "thin_widen", "thin_narrow", "base_short", "vol_floor", "thin_rth", "halfday")
 _DERIVE_TFS = ("15", "30", "60")
 _DERIVE_HOOK_TFS = ("5", "15")
 _PX_FIELDS = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
@@ -1799,9 +1799,24 @@ def _derive_volume(tf: str, made: dict, r) -> tuple:
 # last sessions) runs (a) and (b)'s no-widening too; its narrowing (the AZO late close print) stays its own.
 # (2026-12-17) `_derive_volume` runs before this guard: a rebuilt bar SHORT of the stored bar's shares is never written,
 # and one inside the rounding carries the stored bar's shares (never fewer).
+# ── (c) A THIN REGULAR-HOURS BUCKET KEEPS ITS STORED BAR (2026-12-18) ──────────────────────────────────────────────────
+# WHY. BARS_DERIVE_FROM_BASE=1 ran 2026-12-17 22:51Z to 12-18 06:02Z; graded against Massive, about 3% of its writes got
+# worse (`bars_derive_regrade`'s module doc). The regular-hours ones were stray prints in THIN buckets the guard above
+# never judged (it returned at once for every regular-hours bucket): SLGL 2026-09-14 / 09-15, ABLG 2026-06-22 09:30. In
+# a bucket of a few thousand shares one odd print of the base sets the range, and a 5m missing under it (a name that
+# does not trade every five minutes) leaves the rebuild a part of the bucket only.
+# THE GUARD, regular hours: a bucket is THIN when min(the stored bar's shares, the rebuilt bar's) is under
+# BARS_DERIVE_RTH_THIN_VOL (default DERIVE_RTH_THIN_VOL), or the base holds fewer rows inside [start, end) than the
+# bucket has base slots (a 15m: three 5m; a 30m: two 15m; a 60m: four, the 15:30 bar two). A thin bucket is NOT
+# written (`thin_rth`, counted beside the guards above): the stored row stays whole, and one the store lacks is not
+# inserted from it. THE DEFAULT (100,000 shares, twice the extended hours' DERIVE_THIN_VOL) is chosen to err toward
+# keeping: a kept bucket is the vendor's bar, exactly what the store holds with the switch off, so a number too high
+# costs only fixes not made (the vendor check still mends those against Massive), never a worse bar; a number too low
+# writes the SLGL / ABLG kind. "0": no regular-hours bucket is thin (the guard is off).
 DERIVE_NEAR_S = 3600
 DERIVE_THIN_VOL = 50_000
-DERIVE_GUARD_COUNTS = ("spike_base", "thin_widen", "thin_narrow")
+DERIVE_RTH_THIN_VOL = 100_000
+DERIVE_GUARD_COUNTS = ("spike_base", "thin_widen", "thin_narrow", "thin_rth")
 _DERIVE_ET = _ZI("America/New_York")
 
 
@@ -1813,6 +1828,32 @@ def derive_thin_vol() -> int:
         return DERIVE_THIN_VOL
 
 
+def derive_rth_thin_vol() -> int:
+    """BARS_DERIVE_RTH_THIN_VOL (shares, default DERIVE_RTH_THIN_VOL): a regular-hours bucket under it is thin; 0: the
+    regular-hours guard is off (block above)."""
+    try:
+        return max(0, int(float(_os.environ.get("BARS_DERIVE_RTH_THIN_VOL") or DERIVE_RTH_THIN_VOL)))
+    except ValueError:
+        return DERIVE_RTH_THIN_VOL
+
+
+def _derive_rth_thin(tf: str, b0: int, end: int, made: dict, r, near: list) -> bool:
+    """The regular-hours bucket [b0, end) is thin (block above): its stored or rebuilt shares under
+    BARS_DERIVE_RTH_THIN_VOL, or fewer base rows of `near` inside it than it has base slots."""
+    floor = derive_rth_thin_vol()
+    if floor <= 0:
+        return False
+    try:
+        vols = [float(made.get("v") or 0)] + ([float(r[5] or 0)] if r is not None else [])
+    except (TypeError, ValueError):
+        return True                              # a volume that cannot be read: the stored row stays
+    if min(vols) < floor:
+        return True
+    step = 300 if str(tf) == _DERIVED_BASE_TF else 900
+    slots = max(1, (int(end) - int(b0)) // step)
+    return sum(1 for b in near if int(b0) <= int(b["t"]) < int(end)) < slots
+
+
 def _derive_eth(b0: int) -> bool:
     """The bucket starting at `b0` is of the extended hours (before the regular open, from its close, or a day that
     does not trade)."""
@@ -1821,6 +1862,24 @@ def _derive_eth(b0: int) -> bool:
     m = d.hour * 60 + d.minute
     return not cal.is_trading_day(d.date()) or m < cal.RTH_OPEN_MIN or m >= cal.rth_close_min(
         int(d.strftime("%Y%m%d")))
+
+
+# ── (d) A HALF DAY'S AFTERNOON IS NEVER REBUILT (2026-12-18) ────────────────────────────────────────────────────────────
+# On a half day (`rth_calendar.rth_close_min` = RTH_EARLY_CLOSE_MIN, 13:00 ET) Massive's bars from 13:00 to 16:00 ET are
+# rebuilt from trades its own bars do not hold (`bars_vendor_check._gaps`, `halfday_gap`), so a base there cannot say
+# what the bar above it is. `_plan_from` plans no bucket that meets [13:00, 16:00) ET of a half day (`halfday`,
+# counted); the 12:45 15m and the 12:30 60m (which ends at the 13:00 close) are planned as before.
+def _derive_halfday(b0: int, end: int) -> bool:
+    """[b0, end) meets 13:00-16:00 ET of a half day (block above)."""
+    from api.services import rth_calendar as cal
+    d = datetime.fromtimestamp(int(b0), _DERIVE_ET)
+    if cal.rth_close_min(int(d.strftime("%Y%m%d"))) != cal.RTH_EARLY_CLOSE_MIN:
+        return False
+    lo = int(datetime(d.year, d.month, d.day, cal.RTH_EARLY_CLOSE_MIN // 60, cal.RTH_EARLY_CLOSE_MIN % 60,
+                      tzinfo=_DERIVE_ET).timestamp())
+    hi = int(datetime(d.year, d.month, d.day, cal.RTH_CLOSE_MIN // 60, cal.RTH_CLOSE_MIN % 60,
+                      tzinfo=_DERIVE_ET).timestamp())
+    return int(b0) < hi and int(end) > lo
 
 
 def _derive_near(keys: list, rows: dict, b0: int, end: int) -> list:
@@ -1852,19 +1911,23 @@ def _derive_isolated(x, side: str, rows: list, stored, o, c, *, suspect: bool) -
 
 
 def _derive_guard(tf: str, b0: int, made: dict, r, near: list, counts: dict, refused: list | None = None, *,
-                  narrow: bool = True) -> dict | None:
+                  narrow: bool = True, end: int | None = None) -> dict | None:
     """The rebuilt bucket `made` as it may be written over the stored row `r` (or None: not written), by the guard
     above; `near`: the base rows within DERIVE_NEAR_S of the bucket (`_derive_near`). Counts why into `counts`,
     and each refused row into `refused` as (tf, start, the stored (o, h, l, c, v) or None, the rebuilt bar, why).
-    `narrow=False`: (b) never keeps a stored extreme the base narrows (`bars_15m_from_5m`'s own)."""
-    if not _derive_eth(b0):
-        return made
+    `narrow=False`: (b) never keeps a stored extreme the base narrows (`bars_15m_from_5m`'s own). `end`: the bucket's
+    end (`_bucket_end`; the regular-hours guard counts its base rows in [b0, end))."""
     old = tuple(r[1:6]) if r is not None else None
 
     def note(why: str) -> None:
         counts[why] = counts.get(why, 0) + 1
         if refused is not None:
             refused.append((str(tf), int(b0), old, dict(made), why))
+    if not _derive_eth(b0):
+        end = int(end) if end is not None else _bucket_end(str(tf), int(b0), int(tf) * 60)
+        if _derive_rth_thin(tf, b0, end, made, r, near):
+            return note("thin_rth")              # (c): the stored row stays whole (block above DERIVE_NEAR_S)
+        return made
     if r is None:
         o, c = made["o"], made["c"]
         if (_derive_isolated(made["h"], "h", near, None, o, c, suspect=True)
@@ -1986,6 +2049,9 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
         if first5 is not None and first5 > b0:
             k15["head"] += 1                     # the 5m series starts inside this bucket
             continue
+        if _derive_halfday(b0, b0 + 900):
+            k15["halfday"] += 1                  # (d) a half day's 13:00-16:00 ET (block above `_derive_halfday`)
+            continue
         r = held15.get(b0)
         made, short = _derive_volume("15", made15[b0], r)   # never under the stored shares (block above it)
         if made is not made15[b0]:
@@ -1999,7 +2065,7 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
             k15["base_short"] += 1               # the stored 15m holds prints its 5m lacks (`_derive_volume`)
             continue
         new = _derive_guard("15", b0, _keep_digits(made, r), r, _derive_near(keys5, near5, b0, b0 + 900), k15,
-                            refused_out)
+                            refused_out, end=b0 + 900)
         if new is None:
             continue                             # the base is not trustworthy for this bucket (block above)
         new15[b0] = new
@@ -2032,6 +2098,9 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
             if span15 is not None and span15[0] > b0:
                 k["head"] += 1
                 continue
+            if _derive_halfday(b0, end):
+                k["halfday"] += 1
+                continue
             made = [b for b in _resample_derived(tf, groups[b0]) if int(b["t"]) == b0]
             if len(made) != 1:
                 k["invalid"] += 1
@@ -2046,12 +2115,65 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
                 k["base_short"] += 1
                 continue
             new = _derive_guard(tf, b0, _keep_digits(bar, r), r, _derive_near(keys15, after15, b0, end), k,
-                                refused_out)
+                                refused_out, end=end)
             if new is None:
                 continue
             changes[tf].append((b0, tuple(r[1:6]) if r is not None else None, new))
             k["changes"] += 1
     return changes, counts
+
+
+# ── (e) EVERY WRITE OF THE RULE IS UNDO-LOGGED (2026-12-18) ────────────────────────────────────────────────────────────
+# WHY. The hook's writes of 2026-12-17 22:51Z..12-18 06:02Z logged nothing: only the backfill's did
+# (bars_derive_backfill_log.jsonl), so the regrade could not judge them and the vendor check guessed their tickers from
+# the series' revs. NOW: `_apply_rederive` (the hook, `rederive_span`, every write of the rule but the backfill's own
+# `_swap`) appends one line per planned row, [TICKER, tf, start, old (o, h, l, c, v) or None for an insert, new as
+# stored (`bars_sqlite.stored_image`)], the backfill log's shape, to <DATA_DIR>/DERIVE_HOOK_LOG BEFORE any write.
+# FAIL CLOSED: a log past BARS_DERIVE_HOOK_LOG_MAX_MB (default DERIVE_HOOK_LOG_MAX_MB; "0": every write refused) raises
+# DeriveLogFull, `_rederive` writes nothing (counted `log_full` in the line). Read by `bars_derive_backfill.undo(path)`,
+# `bars_derive_regrade` (its second source) and the vendor check's targeted pass. Off / dry never write it.
+DERIVE_HOOK_LOG = "bars_derive_hook_log.jsonl"
+DERIVE_HOOK_LOG_MAX_MB = 256
+_derive_log_lock = _threading.Lock()
+
+
+class DeriveLogFull(Exception):
+    """The rule's undo log is at its cap: nothing is written (block above)."""
+
+
+def derive_hook_log_path() -> str:
+    return _os.path.join(_os.environ.get("DATA_DIR", "/data"), DERIVE_HOOK_LOG)
+
+
+def derive_hook_log_max_bytes() -> int:
+    try:
+        mb = float(_os.environ.get("BARS_DERIVE_HOOK_LOG_MAX_MB") or DERIVE_HOOK_LOG_MAX_MB)
+    except ValueError:
+        mb = float(DERIVE_HOOK_LOG_MAX_MB)
+    return max(0, int(mb * 1024 * 1024))
+
+
+def _derive_log(sym: str, changes: dict) -> int:
+    """Append every planned row of `changes` to the rule's undo log (block above); raises DeriveLogFull past its cap.
+    The lines appended."""
+    lines = [_json.dumps([sym.upper(), tf, int(t), list(old) if old is not None else None,
+                          list(_sqlite.stored_image(n))])
+             for tf in _DERIVE_TFS for t, old, n in changes.get(tf) or ()]
+    if not lines:
+        return 0
+    data = ("\n".join(lines) + "\n").encode("utf-8")
+    path = derive_hook_log_path()
+    with _derive_log_lock:
+        try:
+            size = _os.path.getsize(path)
+        except OSError:
+            size = 0
+        cap = derive_hook_log_max_bytes()
+        if size + len(data) > cap:
+            raise DeriveLogFull(f"{DERIVE_HOOK_LOG} {size} + {len(data)} bytes > {cap}")
+        with open(path, "ab") as f:
+            f.write(data)
+    return len(lines)
 
 
 def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
@@ -2060,6 +2182,8 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
     """Write a plan, the 15m first, DERIVE_WRITE_ROWS rows a transaction (each a short hold of the store write lock;
     the timeframe's history bumped ONCE, `bump_history_once`); `log_reason`: each row undo-logged first
     (reseal_backfill's log, as the settle's re-heal does). {tf: rows written} (into `written` as it goes).
+    (2026-12-18) Every planned row is first appended to the rule's undo log (`_derive_log`); a full log raises
+    `DeriveLogFull` before anything is written.
     `expect` ({"5": rev, "15": rev}, the plan's `revs_out`): each write is a compare-and-set on the base series the
     plan read (`bars_sqlite.put_bars(expect_revs=)`; each 15m slice moves the 15m rev the next ones expect);
     `RevConflict`: a base moved since the plan, nothing more is written (what was written is re-planned).
@@ -2069,6 +2193,7 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
     folds its history step into the pass's ONE accumulator and nothing is bumped here; the pass bumps each series once
     at its end (`_derive_flush`), each series marked as owing it before its first write of the pass."""
     written = {} if written is None else written
+    _derive_log(sym, changes)                    # (e) every row logged BEFORE any write; full: raises, nothing written
     exp = {str(k): v for k, v in expect.items()} if expect else None
     drain = getattr(_derive_ctx, "drain", None) if paced else None
     if drain is not None:
@@ -2199,11 +2324,11 @@ _derive_tally: dict = {}
 def _derive_tally_reset(now: float) -> None:
     _derive_tally.clear()
     _derive_tally.update({"since": now, "calls": 0, "ms": 0.0, "max_ms": 0.0, "keys": {}, "beyond": 0,
-                          "plan_ms": 0.0, "plan_max_ms": 0.0, "conflicts": 0,
+                          "plan_ms": 0.0, "plan_max_ms": 0.0, "conflicts": 0, "log_full": 0,
                           "by": {k: {"calls": 0, "ms": 0.0, "max_ms": 0.0} for k in ("hook", "span")},
                           "written": dict.fromkeys(_DERIVE_TFS, 0),
                           "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid", "base_short",
-                                                         *DERIVE_GUARD_COUNTS), 0)
+                                                         "halfday", *DERIVE_GUARD_COUNTS), 0)
                                       for tf in _DERIVE_TFS},
                           "vol_floor": dict.fromkeys(_DERIVE_TFS, 0),
                           "provider": dict.fromkeys(_PROVIDER_COUNTS, 0), "provider_ms": 0.0,
@@ -2248,7 +2373,7 @@ def derive_tally(log: bool = False) -> dict:
         planned[tf] += 1
     out = {"mode": derive_mode(), "since": t["since"], "calls": t["calls"], "ms": round(t["ms"], 1),
            "max_ms": round(t["max_ms"], 1), "plan_ms": round(t["plan_ms"], 1),
-           "plan_max_ms": round(t["plan_max_ms"], 1), "conflicts": t["conflicts"],
+           "plan_max_ms": round(t["plan_max_ms"], 1), "conflicts": t["conflicts"], "log_full": t.get("log_full", 0),
            "by": {k: {"calls": v["calls"], "ms": round(v["ms"], 1), "max_ms": round(v["max_ms"], 1)}
                   for k, v in t["by"].items()},
            "planned": planned, "planned_beyond": t["beyond"],
@@ -2298,6 +2423,14 @@ def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float
         derive_tally(log=True)
 
 
+def _note_log_full() -> None:
+    """A call of the rule refused whole: its undo log is full (`DeriveLogFull`, block above `DERIVE_HOOK_LOG`)."""
+    with _derive_tally_lock:
+        if not _derive_tally:
+            _derive_tally_reset(_time.time())
+        _derive_tally["log_full"] = int(_derive_tally.get("log_full") or 0) + 1
+
+
 #: plans a call makes at most when the base moves under its writes (compare-and-set); past them the write that moved
 #: it owns the buckets (its own hook, or the `rederive_span` its caller runs after it)
 DERIVE_CAS_TRIES = 3
@@ -2334,6 +2467,11 @@ def _rederive(ticker: str, how: str, **kw) -> dict | None:
                     break
                 except _sqlite.RevConflict:
                     conflicts += 1                 # planned from a base that moved: plan again from the store as it is
+    except DeriveLogFull as e:             # (e) fail closed: the undo log is full, nothing of this call was written
+        import logging as _lg
+        _note_log_full()
+        _lg.getLogger(__name__).warning("[derive-from-base] %s: nothing written, %s", sym, e)
+        return None
     except Exception as e:                 # noqa: BLE001 — the write that called it stands as written
         import logging as _lg
         _lg.getLogger(__name__).warning("[derive-from-base] %s: %s", sym, type(e).__name__)
