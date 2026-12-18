@@ -1339,7 +1339,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             if marker and not any(p.get("cut") for p in packs):     # only a WHOLE comparison is resumed from
                 _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
         # (2026-12-17, OWN LOOP) said BEFORE the arbitration, so a run a deploy kills there is still seen
-        log.debug("[pack-reconcile] compared %s: %d flags, %d packs (%d cut), %s in %.0f s; arbitration resumes %d "
+        log.warning("[pack-reconcile] compared %s: %d flags, %d packs (%d cut), %s in %.0f s; arbitration resumes %d "
                     "symbols", marker, len(acc["flags"]), len(packs), sum(1 for p in packs if p.get("cut")),
                     "resumed" if compared is not None else "compared now", time.monotonic() - t0,
                     len((progress or {}).get("symbols") or ()))
