@@ -582,7 +582,13 @@
  *  cannot type runs unless its name is a real builtin member (`ANY_BUILTIN_MEMBER_NAMES`, from `supportLoop/pineBuiltins.json`).
  *  Three committed scripts now answer further (one stops at its next wall, a for-in loop). The host lane is unchanged.
  *  Rail: runtime/__tests__/runtimeAlertFreqAndOwnMethods.test.js. */
-export const SCRIPT_ENGINE_VERSION = 114
+/** 115 = (feat/pine-force-overlay-candle) A CANDLE OR BAR SERIES FORCED ONTO THE PRICE CHART FROM A SCRIPT THAT IS NOT AN OVERLAY
+ *  (`plotcandle` / `plotbar` with `force_overlay = true`) IS DRAWN THERE, on both doors: its row and the price and colour columns
+ *  it reads name the price pane (`plots[].pane: 'price'`, `engine/paneParts.js`), and the rest of the script keeps its own pane.
+ *  It was withheld by name. volatility-trend-score-backquant's RDDT capture, INCONCLUSIVE for those four parts until now, grades
+ *  MATCH on all nine items (666 bars). An unread `force_overlay` is still withheld by name.
+ *  Rails: builder/memberPane/w4T13CandlePane.test.js, __tests__/vendorHarness/vendorHarness.candleNotDrawn.test.js. */
+export const SCRIPT_ENGINE_VERSION = 115
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

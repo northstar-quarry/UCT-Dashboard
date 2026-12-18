@@ -1142,6 +1142,11 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         ohlc: { open: rows[armIdx[0]].key, high: rows[armIdx[1]].key, low: rows[armIdx[2]].key },
         ohlcColors,
       })
+      // (2026-12-17) a candle on the price chart (`candleRule`, `force_overlay`) takes its price and colour columns with it
+      if (rule.pane) {
+        const mine = new Set([row.key, ...armIdx.map((j) => rows[j].key), ...Object.values(ohlcColors)])
+        for (const r of rows) if (r && mine.has(r.key)) r.pane = rule.pane
+      }
     })
   }
   // ⛔ A SCRIPT WHOSE ONLY DRAWING IS A CANDLE THE RULE WITHHOLDS IS REFUSED BY NAME, never served blank.
@@ -2523,9 +2528,11 @@ function candleRule(kind, version, facts, overlay, couldNot) {
     return why(`its \`display = ${facts.display}\` is not a place this pane reads`)
   }
   if (facts.forceOverlay === 'unread') return why('its `force_overlay` is not a literal `true` or `false`')
-  if (facts.forceOverlay === true && !overlay) {
-    return why('it asks for the price chart (`force_overlay = true`) from a script that is not an overlay')
-  }
+  // (2026-12-17) `force_overlay = true` from a script that is not an overlay: the candle stands on the PRICE CHART while the
+  // rest of the script keeps its pane, as TradingView draws it. The document's rows may each name their pane
+  // (`engine/paneParts.js`, one indicator in many panes), so the candle's rows name `price`. It was withheld by name
+  // until then (and volatility-trend-score-backquant's capture could not be graded for it).
+  const onPrice = facts.forceOverlay === true && !overlay
   const fields = kind === 'plotcandle'
     ? [['body', 'color'], ['wick', 'wickcolor'], ['border', 'bordercolor']]
     : [['body', 'color']]
@@ -2536,7 +2543,7 @@ function candleRule(kind, version, facts, overlay, couldNot) {
     if (f.refused !== undefined) return why(`${couldNot} its \`${param} =\` (${f.refused})`)
     colours[part] = f.value
   }
-  return { ok: true, colours }
+  return { ok: true, colours, ...(onPrice ? { pane: 'price' } : {}) }
 }
 
 /** ⭐⭐ e96 — the host door's question to `candleRule`, from the close row's own facts (`row.candle`). */
@@ -3118,6 +3125,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         out: run.byRole.close,
         parts: { open: run.byRole.open, high: run.byRole.high, low: run.byRole.low },
         colours: pres.colours,
+        ...(pres.pane ? { pane: pres.pane } : {}),
         ...(hostClose && hostClose.hiddenWhen ? { hiddenWhen: hostClose.hiddenWhen } : {}),
       })
     })
@@ -3187,7 +3195,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   const inputActiveNotes = []
   // ⭐ e98 E3 — the rows whose displacement a setting decides, settled once the run's inputs are known
   const displacePending = new Map()
-  const rows = drawnRows.map(({ o, index, p, out, colourOutput, displace, candle, label, parts, colours, hiddenWhen, displaceSetting }, i) => {
+  const rows = drawnRows.map(({ o, index, p, out, colourOutput, displace, candle, label, parts, colours, hiddenWhen, displaceSetting, pane }, i) => {
     const key = keyAt(i)
     outputs[key] = out
     if (candle) {
@@ -3201,8 +3209,17 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         },
         ohlcColors: Object.fromEntries(Object.entries(colours).map(([part, outIdx]) => [part, colourKeyOf(outIdx)])),
       })
+      // a candle on the price chart takes its price and colour columns there with it (`paneParts.partDefinition`)
+      if (pane) {
+        const c = candleOf.get(key)
+        for (const k of [...Object.values(c.ohlc), ...Object.values(c.ohlcColors)]) {
+          const col = colourRows.find((r) => r.key === k)
+          if (col) col.pane = pane
+        }
+      }
       return {
         key,
+        ...(pane ? { pane } : {}),
         label,
         source: '0',
         ast: { type: 'num', value: 0 },
