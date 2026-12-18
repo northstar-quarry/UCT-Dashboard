@@ -650,10 +650,25 @@ def _ingest(payload: dict) -> dict:
     finally:
         with _lock:
             _applying.discard(key)
+            _push_done_mono[0] = _now_mono()
 
 
 #: (epoch, seq) pushes being applied right now (a resend of one of them is answered `in_progress`).
 _applying: set = set()
+
+
+#: When the last push finished being applied (monotonic). Seeded with the module's load: a fresh process counts its
+#: push-idle time from its start, never "idle forever" before the forwarder's first push arrives.
+_push_done_mono: list = [time.monotonic()]
+
+
+def push_idle_s() -> float:
+    """Seconds since a push was last being applied (0.0 while one is). The WAL checkpointer TRUNCATEs only after a long
+    push-idle window (`bars_wal_checkpointer.TRUNCATE_IDLE_S`). Lock-free, like `push_in_flight`; never raises."""
+    if _applying:
+        return 0.0
+    ts = [t for t in (_push_done_mono[0], _state.get("last_push_mono"), _s1.get("m1_last_push_mono")) if t is not None]
+    return max(0.0, _now_mono() - max(ts)) if ts else 0.0
 
 
 def push_in_flight() -> bool:

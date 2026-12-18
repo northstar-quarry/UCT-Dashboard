@@ -4,6 +4,8 @@
 //   SS1 a pick far off-screen centres it, once; a pick already in view scrolls nothing; neither runs ScanRows' body
 //   SS2 a click selection (`noScrollRef`) never moves the list; an inactive list (`follow` false) never scrolls
 //   SS3 a row that is not rendered yet (its rows arrive later: a group opening) is scrolled to when `items` brings it
+//   SS4 (S3) `follow` as a function is asked when the selection moves: a list made the active one without a render
+//       (a pointer press, a focus) scrolls for the next selection
 // The virtualizer is a stand-in (jsdom does no layout), as in Watchlists.scanRowsScroll.test.jsx.
 import { render, act } from '@testing-library/react'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
@@ -113,5 +115,17 @@ describe('ScanRows follows the list\'s selection store', () => {
     expect(V.calls, 'no row yet').toEqual([])
     view.rerender(<List store={store} items={ITEMS} />)
     expect(V.calls).toEqual([{ index: 50, align: 'center' }])
+  })
+
+  it('SS4 `follow` as a function is asked when the selection moves', () => {
+    const store = createListSelection(null)
+    const active = { on: false }
+    render(<List store={store} follow={() => active.on} />)
+    V.calls.length = 0
+    act(() => { store.pick('S60') })
+    expect(V.calls, 'an inactive list moved').toEqual([])
+    active.on = true                                   // made the active one: no render of the list
+    act(() => { store.pick('S80') })
+    expect(V.calls).toEqual([{ index: 80, align: 'center' }])
   })
 })

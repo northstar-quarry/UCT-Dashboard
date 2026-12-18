@@ -317,3 +317,74 @@ def test_the_neighbour_reads_are_primary_key_seeks(store):
     seeks = [p for p in plan if re.match(r"SEARCH (TABLE )?ohlcv USING PRIMARY KEY", p)]
     assert len(seeks) == 2, plan
     assert not [p for p in plan if re.match(r"SCAN (TABLE )?ohlcv", p)], plan
+
+
+# ── what the neighbour read COSTS, not only what its plan is called (2026-12-18) ─────────────────────────────────────
+# bars-api's push warm read 337 MB to warm 11 series, which looked like this query scanning. It does not: on both
+# layouts, with SQLite's own statistics or none, it reads ~4 pages a series (logical reads, measured), at any position in
+# the key order. But a plan line that says SEARCH does not bound the work by itself: an ORDER BY the key cannot serve
+# (`ORDER BY ts`) still plans `SEARCH ohlcv USING PRIMARY KEY ((ticker,tf)>(?,?))` and then sorts EVERY row after the
+# series to keep 128. So the work is railed directly: SQLite's VM steps for one series stay a small fraction of one
+# pass over the table, wherever the series sits.
+
+def _layout_store(layout: str):
+    import sqlite3
+    c = sqlite3.connect(":memory:")
+    ddl = bs.ohlcv_ddl()
+    if layout == "rowid":
+        ddl = ddl.replace(" WITHOUT ROWID", "").replace(", PRIMARY KEY (ticker, tf, ts)", "")
+    c.execute(ddl)
+    assert bs.ohlcv_layout(c) == layout
+    for idx in bs.expected_index_ddl(c).values():
+        c.execute(idx)
+    rows = [(f"N{i:03d}", tf, 1_700_000_000 + k * 60, 1.0, 1.0, 1.0, 1.0, 1)
+            for k in range(150) for i in range(200) for tf in ("1", "5", "D")]   # interleaved, as live writes land
+    c.executemany("INSERT INTO ohlcv VALUES (?,?,?,?,?,?,?,?)", rows)
+    return c
+
+
+def _vm_steps(c, sql: str, params) -> tuple:
+    n = [0]
+
+    def tick():
+        n[0] += 1
+        return 0
+    c.set_progress_handler(tick, 10)
+    try:
+        out = c.execute(sql, params).fetchall()
+    finally:
+        c.set_progress_handler(None, 0)
+    return n[0], out
+
+
+@pytest.mark.parametrize("layout", ["clustered", "rowid"])
+def test_the_neighbour_read_costs_its_limit_not_the_rest_of_the_table(layout, monkeypatch):
+    c = _layout_store(layout)
+    scan, _ = _vm_steps(c, "SELECT sum(v) FROM ohlcv", [])
+    lim = 64
+    for t in ("N000", "N001", "N100", "N198"):                       # the front of the key order costs the same
+        for tf in ("1", "5", "D"):
+            steps, got = _vm_steps(c, bs._neighbour_sql(1), [t, tf, lim, tf, lim])
+            assert steps * 20 < scan, (layout, t, tf, steps, scan)    # < 5% of one pass, wherever the series sits
+            assert got == [(t, lim, lim)], got
+
+
+def test_the_neighbour_read_counts_what_it_says():
+    """Its answer, on a store small enough to count by hand: the series' newest `rows` keys, and the `rows` keys after
+    the series in primary-key order (the next series of the same ticker, then the next ticker's)."""
+    import sqlite3
+    c = sqlite3.connect(":memory:")
+    c.execute(bs.ohlcv_ddl())
+    keys = [("A", "1", 1), ("A", "1", 2), ("A", "5", 1), ("A", "5", 2), ("A", "5", 3), ("A", "D", 1),
+            ("B", "1", 1), ("B", "5", 1), ("B", "5", 2), ("C", "D", 7)]
+    c.executemany("INSERT INTO ohlcv (ticker, tf, ts) VALUES (?,?,?)", keys)
+
+    def ref(t, tf, n):
+        mine = [k for k in keys if k[0] == t and k[1] == tf]
+        after = sorted(k for k in keys if (k[0], k[1]) > (t, tf))
+        return (t, min(n, len(mine)), min(n, len(after)))
+    for tf in ("1", "5", "D"):
+        for n in (1, 2, 3, 100):
+            ts = ["A", "B", "C", "Z"]
+            got = c.execute(bs._neighbour_sql(len(ts)), [*ts, tf, n, tf, n]).fetchall()
+            assert got == [ref(t, tf, n) for t in ts], (tf, n, got)

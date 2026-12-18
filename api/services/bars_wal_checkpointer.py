@@ -75,6 +75,35 @@ _last_lock = threading.Lock()
 CHECKPOINT_SLOW_LOG_MS = float(os.environ.get("BARS_WAL_CHECKPOINT_SLOW_LOG_MS", "500"))
 _clock = time.perf_counter
 
+# ⛔⛔ (2026-12-18, later) GIVING WAY TO A PUSH IN FLIGHT WAS NOT ENOUGH: NO TRUNCATE WHILE PUSHES ARE ARRIVING AT ALL.
+# bars-api 17:42Z: `slow checkpoint: passive=451ms truncate=15922ms wal_frames=53291`, then the next push
+# `slow push: 17958ms (write-lock wait 10748ms)`. In the session pushes arrive every few seconds, so a TRUNCATE started
+# in the gap between two of them still holds SQLite's write lock (backfill + reader waits + reset) across the next one.
+# So a TRUNCATE now also needs the store to have been PUSH-IDLE for TRUNCATE_IDLE_S (`bars_live_store.push_idle_s`:
+# no push applied, 5m or 1m, for that long; 0 while one is). In the session that never holds, so only PASSIVE runs
+# (it never takes the write lock); after the close, overnight and on a pod without the live store (the web pod: no
+# pushes, nothing changes) the WAL is still truncated past _TRUNCATE_HWM.
+# WHY THE WAL STAYS BOUNDED WITHOUT IT: PASSIVE backfills every frame no open reader still needs. Once a cycle has
+# backfilled the whole log (ckpt_frames == wal_frames), the next writer that finds no reader on a WAL read-mark
+# RESTARTS the log at frame 0 (SQLite reuses the file from the start rather than appending), and `journal_size_limit`
+# (bars_sqlite, 64 MB) truncates the file back after that reset. So the WAL's length is bounded by what is written
+# between two complete PASSIVE backfills, not by the session; TRUNCATE only shortens it sooner, and it could not help
+# against a reader that pins frames either (it would wait on that same reader, holding the write lock).
+TRUNCATE_IDLE_S = float(os.environ.get("BARS_WAL_TRUNCATE_IDLE_S", "60"))
+
+
+def _push_idle_s() -> Optional[float]:
+    """Seconds since the live store last applied a push (0 while one is), or None where the live store is not loaded
+    (the web pod: no pushes to give way to). Never imports it, never raises."""
+    import sys
+    m = sys.modules.get("api.services.bars_live_store")
+    if m is None:
+        return None
+    try:
+        return float(m.push_idle_s())
+    except Exception:  # noqa: BLE001 - an unreadable signal: treat as busy, PASSIVE still runs
+        return 0.0
+
 
 def _push_in_flight() -> bool:
     """A live push is being applied right now: the push-first gate's own signal (one authority). Never raises."""
@@ -103,7 +132,8 @@ def _db_path() -> str:
 def _run_once(conn: sqlite3.Connection) -> Optional[str]:
     """One checkpoint cycle. PASSIVE always; TRUNCATE only when the WAL is large
     (and only if it doesn't have to wait — TRUNCATE returns busy=1 and no-ops
-    rather than blocking under load), and never while a live push is being applied (block above).
+    rather than blocking under load), never while a live push is being applied, and only once the store has been
+    push-idle for TRUNCATE_IDLE_S (blocks above).
     Returns the slow-checkpoint line to log (the caller logs it outside DB_SWAP_LOCK), or None."""
     t0 = _clock()
     row = conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone() or (None, None, None)
@@ -117,8 +147,9 @@ def _run_once(conn: sqlite3.Connection) -> Optional[str]:
     # the next PASSIVE cycle keeps draining it. So this is still stall-free.
     try:
         if isinstance(wal_frames, int) and wal_frames >= _TRUNCATE_HWM:
-            if _push_in_flight():
-                deferred = True                  # the push first: the next cycle tries again
+            idle = _push_idle_s()
+            if _push_in_flight() or (idle is not None and idle < TRUNCATE_IDLE_S):
+                deferred = True                  # pushes first: PASSIVE only until the store has been push-idle
             else:
                 t1 = _clock()
                 try:
@@ -200,5 +231,5 @@ def start_bars_wal_checkpointer() -> None:
         _started = True
     t = threading.Thread(target=_cpu_pin.bg(_loop), name="bars-wal-checkpointer", daemon=True)
     t.start()
-    _log.info("[bars-wal] checkpointer started (interval=%ss, truncate_hwm=%s frames)",
-              _INTERVAL_S, _TRUNCATE_HWM)
+    _log.info("[bars-wal] checkpointer started (interval=%ss, truncate_hwm=%s frames, truncate after %ss push-idle)",
+              _INTERVAL_S, _TRUNCATE_HWM, TRUNCATE_IDLE_S)
