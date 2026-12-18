@@ -1881,8 +1881,15 @@ export function createPrefetch(o = {}) {
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)
-      const s0 = await _on(key, 'hydrate', Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))]))
-      if (s0 === undefined) {
+      // ⭐⭐ (2026-12-18, the slow-PC rig: a third of the clicks over 300 ms sat on this wait, `wait=hydrate:40-870`, with the
+      // switch's own device read already answered: its copy in the entry, the saved copy's IndexedDB read still out and this
+      // bound's timer queued behind the page's tasks) ...AND THE SWITCH'S OWN DEVICE READ ENDS IT TOO, the moment its copy
+      // paints (`devWon`: _deviceFirst, the same contender the race below judges, by the same rule). It is then exactly the
+      // path a read slower than the bound takes: the request leaves, the race settles on DEVICE_WON at once, and the saved
+      // copy lands after the report by the IndexedDB half's own rules (it joins under the device's rows, the key stays the
+      // device's: persist _hydrateDevice / _deviceAgain; its deeper rows join left of the view).
+      const s0 = await _on(key, 'hydrate', Promise.race([hyd, devWon, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))]))
+      if (s0 === undefined || s0 === DEVICE_WON) {
         const req = ensure(key, { depth, until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true, beside: !date })
         // ⭐⭐ (2026-12-14, the live pre-market sweep: ALAB 60m waited 3,450 ms on a FULL page, CCL 1,911, ROP 1,963) ...AND THE
         // HELD COPY'S `since=` TAIL ONCE IT IS READ. The request above left while the saved copy was still being read, over an
