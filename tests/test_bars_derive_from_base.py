@@ -87,6 +87,9 @@ def sq(env, monkeypatch):
     # the hook planned on the writer's thread, so a write's own assertions read its result (the queue itself:
     # tests/test_bars_derive_hook_queue.py)
     monkeypatch.setenv("BARS_DERIVE_HOOK_INLINE", "1")
+    # the rule's mechanics over a synthetic regular session of ~1,000 shares a 5m, which the regular-hours thin guard
+    # (2026-12-18) would keep whole: that guard's own cases are tests/test_bars_derive_hardening.py
+    monkeypatch.setenv("BARS_DERIVE_RTH_THIN_VOL", "0")
     bars_fetch._derive_queue_reset()
     monkeypatch.setattr(vc, "PAUSE_S", 0.0)
     monkeypatch.setattr(vc, "REST", 0.0)

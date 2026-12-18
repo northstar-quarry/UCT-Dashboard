@@ -7,6 +7,7 @@ cases are the real ones the 2026-12-18 grading read (SNDL, SLGL, FESM, MRK, AAPL
 (its numbers were not kept); the bars around them are synthetic."""
 import json
 import logging
+import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -402,7 +403,7 @@ def test_the_target_goes_first_over_400_days_once_per_mode(sq, monkeypatch, tmp_
     assert list(dict.fromkeys(r[0] for r in v["reads"]))[:2] == ["LOGD", "WIN"], "the target before the rest"
     said = [r.getMessage() for r in caplog.records if " target " in r.getMessage()]
     assert said == [f"[vendor-check] (dry) target {WINDOW}: 2 tickers (1 from the window's series, 1 from the derive "
-                    "backfill's log), 2 left, over 400 days",
+                    "backfill's log, 0 from the rule's own log), 2 left, over 400 days",
                     f"[vendor-check] (dry) target {WINDOW}: 2 of 2 tickers done, 0 left"]
     named = [r.getMessage() for r in caplog.records if "02-13 10:00" in r.getMessage()]
     assert {m.split()[2] for m in named} == {"LOGD", "WIN"}, "only the target reads 02-13"
@@ -415,6 +416,20 @@ def test_the_target_goes_first_over_400_days_once_per_mode(sq, monkeypatch, tmp_
     assert vc._target_left(vc._target(st)) == {"LOGD", "WIN"}, "turned on: the target again, once"
     vc.run(NIGHT + 3, clock=lambda: AT, splits=lambda f: set())
     assert stored(s, "WIN", "5")[at(F13, 10, 0)][4] != 99999 and stored(s, "AAA", "5")[at(F13, 10, 0)][4] == 99999
+
+
+def test_the_target_names_the_tickers_of_the_rules_own_log(sq, monkeypatch, tmp_path):
+    """(2026-12-18) The hook's writes are logged now (`bars_fetch.DERIVE_HOOK_LOG`): their tickers are named, not only
+    guessed from the revs' window (which stays, for the writes made before the log)."""
+    for sym in ("XYZ", "WIN"):
+        put(sq, sym, DAY)
+    meta("XYZ", 1)
+    meta("WIN", ms("2026-12-11T02:00Z"))
+    (tmp_path / "bars_derive_hook_log.jsonl").write_text(
+        json.dumps(["HOOKD", "15", ts(10, 0), None, [1, 1, 1, 1, 1]]) + "\n", encoding="utf-8")
+    monkeypatch.setenv("BARS_VENDOR_CHECK_TARGET", WINDOW)
+    t = vc._target(vc._open(NIGHT))
+    assert t["tickers"] == ["HOOKD", "WIN"] and (t["window"], t["log"], t["hook"]) == (1, 0, 1)
 
 
 @pytest.mark.parametrize("spec", ["yesterday", "2026-12-11T06:00Z..2026-12-10T23:00Z"])
@@ -520,6 +535,27 @@ def test_the_regrade_resumes_where_the_clock_stopped_it(regrade_case, monkeypatc
     rg.run(NIGHT + 1, clock=lambda: AT)
     st = rg._load()
     assert st["done"] and st["counts"]["tickers"] == 2 and st["counts"]["put_back"] == 1
+
+
+def test_the_regrade_reads_the_rules_own_log_and_is_never_done_with_it(regrade_case, monkeypatch, tmp_path):
+    """(2026-12-18) The same rows written by the hook (`bars_fetch.DERIVE_HOOK_LOG`) are judged the same way, from
+    their own offset, after the backfill's log is done; a line appended later is read on a later night."""
+    s, _right, _n = regrade_case
+    os.replace(tmp_path / "bars_derive_backfill_log.jsonl", tmp_path / "bars_derive_hook_log.jsonl")
+    monkeypatch.setenv("BARS_DERIVE_REGRADE", "dry")
+    was = everything(s)
+    rg.run(NIGHT, clock=lambda: AT)
+    st = rg._load()
+    assert everything(s) == was
+    assert {k: v for k, v in st["counts"].items() if v} == {
+        "tickers": 1, "rows": 5, "degraded": 2, "kept_right": 2, "both_wrong": 1, "moved": 1}
+    assert st["done"] and st["offset"] == 0 and st["hook_offset"] > 0
+    assert rg.run(NIGHT + 1, clock=lambda: AT) == {"mode": "dry", "done": True}, "nothing appended: nothing to read"
+    with open(tmp_path / "bars_derive_hook_log.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(["ZZZ", "15", ts(10, 0), None, [1, 1, 1, 1, 1]]) + "\n")
+    rg.run(NIGHT + 2, clock=lambda: AT)
+    st = rg._load()
+    assert st["counts"]["tickers"] == 2 and st["counts"]["insert"] == 1
 
 
 def test_the_log_is_read_a_ticker_at_a_time(tmp_path):

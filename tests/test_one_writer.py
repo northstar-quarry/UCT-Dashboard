@@ -900,3 +900,38 @@ def test_the_builder_loop_publishes_the_extended_rows_before_the_share_steps(mon
     with pytest.raises(Stop):
         ffseed._loop()
     assert order == ["build", "eth", "preopen", "one-writer-eth", "share"]
+
+
+# ---- (2026-12-18) the install's 5m never fire the derive hook ---------------------------------------------------------
+
+def _derive_spy(monkeypatch):
+    """BARS_DERIVE_FROM_BASE=1 with the hook inline; every call of the hook's two entries recorded (none runs)."""
+    monkeypatch.setenv("BARS_DERIVE_FROM_BASE", "1")
+    monkeypatch.setenv("BARS_DERIVE_HOOK_INLINE", "1")
+    calls = []
+    monkeypatch.setattr(bars_fetch, "_derive_enqueue", lambda by: calls.append(("enqueue", dict(by))) or 0)
+    monkeypatch.setattr(bars_fetch, "_rederive", lambda sym, how, **kw: calls.append(("rederive", sym, how)) or None)
+    return calls
+
+
+def test_the_installs_5m_never_fire_the_derive_hook(sq, monkeypatch):
+    _load(sq, {"AAA": WORLD["AAA"]})                       # the switch off: stored exactly as given
+    t = _ts(TUE, 10, 30)
+    q = bars_fetch._derived_bucket_start("15", t)
+    mine, fifteen = _row(sq, "AAA", "5", t), _row(sq, "AAA", "15", q)
+    calls = _derive_spy(monkeypatch)
+    assert ow._write("AAA", "5", {t: mine}, [[t, mine[1], mine[2], mine[3], mine[4], mine[5] + 3]], time.time()) == 1
+    assert _row(sq, "AAA", "5", t)[5] == mine[5] + 3, "the install's row is written"
+    assert calls == [], "the authority's 5m never rebuild the buckets above them"
+    assert _row(sq, "AAA", "15", q) == fifteen
+    assert getattr(bars_fetch._derive_ctx, "busy", 0) == 0, "the deferral ends with the write"
+
+
+def test_a_plain_5m_write_does_fire_the_derive_hook(sq, monkeypatch):
+    """The control: the same spy sees an ordinary put_bars of the same row (the rail above can fail)."""
+    _load(sq, {"AAA": WORLD["AAA"]})
+    t = _ts(TUE, 10, 30)
+    mine = _row(sq, "AAA", "5", t)
+    calls = _derive_spy(monkeypatch)
+    sq.put_bars("AAA", "5", [{"t": t, "o": mine[1], "h": mine[2], "l": mine[3], "c": mine[4], "v": mine[5] + 3}])
+    assert calls == [("rederive", "AAA", "on")]
