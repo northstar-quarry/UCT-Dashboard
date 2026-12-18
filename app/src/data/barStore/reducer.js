@@ -1811,6 +1811,23 @@ function _applyLocal(state, action, ctx, source) {
   // Read just after that bucket's end, before the frame of its last minute has landed, the clock alone filed it as a
   // CLOSED bar one minute short, and the server's answer then changed the candle. Named, it is the developing bar.
   // (Only a device copy carries the marker: no other copy's payload is read for it.)
+  // ⛔ (2026-12-17, PACK_RECONCILE_ABSENT) THE DEVICE MOVING ITS OWN COPY FORWARD REPLACES IT OVER THE NEW COPY'S SPAN, never a
+  // union. The device store replaces a slot whole (a new build, or a delta's `replace` window), so a bar the vendor lacks,
+  // dropped from the worker's store and so from the next build, is gone from the device; merged here, the entry kept it from
+  // the earlier copy (a held row no incoming row matches is kept) and the chart went on drawing it. Inside the new copy's
+  // first..last row, a held row it lacks goes, unless it is this page's live row (a push, a final, a tick) or the server's.
+  // Older and newer held rows (a lake's depth, the live tail) stay; the merge below judges the rest as ever.
+  if (source === 'device' && state.deviceRows && !superseded && working.bars.length) {
+    const lo = rows[0].t, hi = rows[rows.length - 1].t
+    const has = new Set()
+    for (const r of rows) has.add(r.t)
+    const keep = (b) => b.t < lo || b.t > hi || has.has(b.t)
+      || b.src === 'push' || b.src === 'final' || b.src === 'tick' || b.src === 'rest'
+    if (!working.bars.every(keep)) {
+      const kept = working.bars.filter(keep)
+      working = { ...working, bars: kept.length ? Object.freeze(kept) : EMPTY_BARS }
+    }
+  }
   const nowSec = Math.floor((ctx.nowMs ?? Date.now()) / 1000)
   let devIn = null
   const lastRow = rows[rows.length - 1]

@@ -2127,7 +2127,13 @@ def _serve_bars_impl(
                 response = PayloadResponse(content=data)
             elif to:
                 # Replay pre-cutoff window: bars ENDING AT `to`, served fast from SQLite.
-                response = _get_bars_to_response(ticker, tf, bars, to, warm=bool(warm))
+                # ⭐ (2026-12-17) ...a window before its symbol's own run (a renamed company: ENOV at 2018, MAGN at
+                # 2023) settles at once when the vendor holds nothing before the run (bars_symbol_since), never the
+                # 20 s of warming 503s the gap rule needs to reach the same answer.
+                from api.services import bars_symbol_since as _since
+                response = _since.settled_window(ticker, tf, bars, to)
+                if response is None:
+                    response = _get_bars_to_response(ticker, tf, bars, to, warm=bool(warm))
             else:
                 # Best-effort background warm (theme/watchlist prefetch, `warm=1`)
                 # de-prioritizes under load: when the warm-serve slots are full it SHEDS
