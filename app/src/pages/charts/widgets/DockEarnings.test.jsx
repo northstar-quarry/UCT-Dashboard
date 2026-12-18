@@ -180,6 +180,17 @@ describe('a fund or an index', () => {
     expect(screen.getByText('FY2026 Q2')).toBeTruthy()
     expect(screen.queryByTestId('earnings-not-applicable')).toBeNull()
   })
+  it('a company that reports once a year: its periods are years, and growth is year over year', async () => {
+    mockApi({ intel: payload({ period_months: 12, estimates: [],
+      quarters: [quarter(2025, 4, { label: 'FY2025', period_months: 12, eps_actual: 0.4 }),
+                 quarter(2024, 4, { label: 'FY2024', period_months: 12, eps_actual: 0.3 })] }) })
+    render(<DockEarnings sym="KMRK" />)
+    expect(await screen.findByText('FY2025')).toBeTruthy()
+    expect(headLabels()).toContain('Year')
+    choose('Growth', 'QoQ')                       // the period before is the year before: still year over year
+    expect(headLabels().filter(l => l === 'QoQ')).toHaveLength(0)
+    expect(headLabels().filter(l => l === 'YoY')).toHaveLength(2)
+  })
   it('a company that reports shows no such note', async () => {
     mockApi({ intel: payload({ quarters: [quarter(2026, 3, { eps_actual: 2.68 })] }) })
     render(<DockEarnings sym="NVDA" />)

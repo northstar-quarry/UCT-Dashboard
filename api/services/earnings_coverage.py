@@ -30,6 +30,7 @@ HALF_YEARLY = 140                 # reports this far apart, as a rule: a company
 DUE_WINDOW = 30                   # a report dated this close, either side, is due rather than missed
 FULL_QUARTERS = 8
 HALF_YEAR_WAIT = 300              # a twice-a-year reporter: its year's results come up to ~9 months after its half
+YEAR_WAIT = 365 + 90               # a company that reports once a year (a 20-F): a year and a quarter
 
 
 def _days(a: str, b: date) -> int | None:
@@ -103,7 +104,8 @@ def judge(payload: dict | None, held_out: list[str] | None, today: date,
         age = h if h is not None and (age is None or h < age) else age
         reasons.append(f"reports every six months: six months to {half['period_end']} shown")
     nxt = _days((payload.get("summary") or {}).get("next_report_date") or payload.get("next_report_date"), today)
-    wait = HALF_YEAR_WAIT if payload.get("period_months") == 6 else allowed(reported)
+    wait = (HALF_YEAR_WAIT if payload.get("period_months") == 6
+            else YEAR_WAIT if payload.get("period_months") == 12 else allowed(reported))
     if age is not None and age > wait and not (nxt is not None and abs(nxt) <= DUE_WINDOW):
         return "missing", [f"no report since {str(latest.get('report_date'))[:10]}"]
     blank = [k for k, f in (("EPS", "eps_actual"), ("sales", "revenue_actual")) if latest.get(f) is None]
@@ -116,6 +118,9 @@ def judge(payload: dict | None, held_out: list[str] | None, today: date,
     if payload.get("period_months") == 6:              # two years is four halves
         if len(reported) < FULL_QUARTERS // 2:
             reasons.append(f"{len(reported)} halves on record")
+    elif payload.get("period_months") == 12:           # a company that reports once a year: two years
+        if len(reported) < FULL_QUARTERS // 4:
+            reasons.append(f"{len(reported)} years on record")
     elif len(reported) < FULL_QUARTERS:
         reasons.append(f"{len(reported)} quarters on record")
     return ("noted" if reasons else "complete"), reasons
@@ -143,7 +148,7 @@ def kind(reason: str) -> str:
         return "no report since"
     if reason.startswith("reports every six months: six months to"):
         return "reports every six months, half shown"
-    if reason.endswith(("quarters on record", "halves on record")):
+    if reason.endswith(("quarters on record", "halves on record", "years on record")):
         return "short history"
     if reason.startswith("FY") and ": " in reason:
         return "latest quarter: " + reason.split(": ", 1)[1]

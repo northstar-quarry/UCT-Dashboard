@@ -668,7 +668,7 @@ def _build_edgar(sym: str, edgar: dict) -> dict | None:
         "quarterly_periods": len(inc_q),
         # Present on every copy built since the year end is read from the 10-Qs (None: they disagree).
         "year_end_from_10q": edgar.get("year_end_month"),
-        # 6: the "quarterly" rows are halves a foreign filer reports (edgar_statements._halves)
+        # 6 / 12: the "quarterly" rows are halves or years a foreign filer reports (edgar_statements)
         "period_months": edgar.get("period_months") or 3,
         "reported_keys": sorted({k for spec in es.STATEMENTS.values() for k, *_ in spec}),
         "calculated_in_client": ["gross_margin", "operating_margin", "ebitda_margin",

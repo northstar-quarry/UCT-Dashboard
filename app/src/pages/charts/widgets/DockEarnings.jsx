@@ -526,8 +526,10 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
   }
 
   const halves = periodWord(intel) === 'Half'
-  const growthLabel = growth === 'qoq' && !annual ? (halves ? 'HoH' : 'QoQ') : 'YoY'
-  const growthTitle = growth === 'qoq' && !annual ? `Change against the ${halves ? 'half' : 'quarter'} before.`
+  // a company that reports once a year: the period before IS the year before
+  const yearly = periodWord(intel) === 'Year'
+  const growthLabel = growth === 'qoq' && !annual && !yearly ? (halves ? 'HoH' : 'QoQ') : 'YoY'
+  const growthTitle = growth === 'qoq' && !annual && !yearly ? `Change against the ${halves ? 'half' : 'quarter'} before.`
     : 'Change against the same fiscal period one year earlier.'
   const row = r => r.kind === 'section'
     ? <SectionHead key={r.key} row={r} />
