@@ -2787,7 +2787,13 @@ def _derive_queue_reset() -> None:
 # prints the 5m lacks, another basis, a spike repair, a bucket still forming, the base guard) the vendor's row is
 # written as before. One value per row, whichever writer comes first; the hook after the write finds those rows `same`.
 # Counted in the `[derive-from-base]` line as `provider`: the writes judged, the rows planned, the rows written as the
-# rule's (`ruled`), the rows left as stored (`kept`). Only "on" (off and dry: every write as before); only a provider's
+# rule's (`ruled`), the rows left as stored (`kept`).
+# (2026-12-18) THE RULE'S ROWS ARE UNDO-LOGGED HERE TOO: every row written as the rule's bar gets its line in
+# DERIVE_HOOK_LOG ([TICKER, "15", start, the stored row or None, the rule's bar as stored]) before `put_bars` writes it,
+# the same line and the same cap as `_apply_rederive`'s. A FULL log (`DeriveLogFull`, counted `log_full`): those rows are
+# written as the PROVIDER answered them, exactly as with the switch off: the provider's answer is the fetch's own
+# write (a tail repair, a cold or deep fill: a row it inserts must land), never the rule's to withhold, and it needs no
+# line of the rule's. Rows the rule would put back as stored (`kept`) are still left out: not writing is no write. Only "on" (off and dry: every write as before); only a provider's
 # replacing 15m write (`bars_sqlite.put_bars` decides that); at most DERIVE_PROVIDER_MAX rows planned a write (the
 # newest; older ones are written as before and the hook converges them, as it did).
 DERIVE_PROVIDER_MAX = 4_000
@@ -2827,7 +2833,7 @@ def provider_rows_under_rule(ticker: str, bars: list, now: float | None = None) 
             changes, _counts = _plan_from(sym, got, sp, insert=True, whole_hi=None,
                                           now=int(now if now is not None else _time.time()), refused_out=None)
             ruled = {int(b0): new for b0, _old, new in changes[_DERIVED_BASE_TF] if int(b0) in keyed}
-        out, kept, own = [], 0, set()
+        out, kept, own, vendor = [], 0, set(), {}
         for b in bars:
             t = int(b["t"])
             new = ruled.get(t)
@@ -2838,6 +2844,17 @@ def provider_rows_under_rule(ticker: str, bars: list, now: float | None = None) 
             else:
                 out.append({**b, **{k: new[k] for k in ("o", "h", "l", "c", "v")}})
                 own.add(t)
+                vendor[t] = b
+        if own:
+            try:                                 # the rule's rows logged BEFORE the write (block above)
+                _derive_log(sym, {_DERIVED_BASE_TF: [(int(r["t"]), tuple(held[int(r["t"])][1:6])
+                                                      if int(r["t"]) in held else None, r)
+                                                     for r in out if int(r["t"]) in own]})
+            except DeriveLogFull as e:           # no line, no rule row: those keys are the provider's, as before
+                import logging as _lg
+                _note_log_full()
+                _lg.getLogger(__name__).warning("[derive-from-base] %s: the provider's 15m as answered, %s", sym, e)
+                out, own = [vendor.get(int(r["t"]), r) for r in out], set()
     except Exception as e:                 # noqa: BLE001 — the write goes ahead as the provider answered
         import logging as _lg
         _lg.getLogger(__name__).warning("[derive-from-base] %s: a provider's 15m not judged: %s", sym, type(e).__name__)
