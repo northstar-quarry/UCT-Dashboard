@@ -141,12 +141,15 @@ test('F1 the search closes with the read in flight: nothing is named afterwards;
   const need = viewNeed(null, 'D')
   heldRows.mockImplementation(() => need)
   let land
+  // (2026-12-18) the read in flight: its copy is not in the store yet (a copy already held is landed at once: typedLocal TLH)
+  let inStore = false
+  devicePaints.mockImplementation(() => inStore)
   deviceWarm.mockImplementation(() => new Promise((r) => { land = r }))
   pane()
   chartSearch().onTypedLocal(['AMZN'])
   await wait(SETTLE)
   chartSearch().onTypedLocal(null)                 // Escape
-  land(true); await flush(); await wait(20)
+  inStore = true; land(true); await flush(); await wait(20)
   expect(published, 'named for a closed search').toEqual([])
   // a name that did get published is taken back on close
   deviceWarm.mockImplementation(() => Promise.resolve(true))

@@ -739,3 +739,68 @@ describe('TLK the linked charts of a typed name', () => {
     expect(publish, 'CONTROL').not.toHaveBeenCalled()
   })
 })
+
+describe('TLH a copy the store already holds is landed at the keystroke (2026-12-18, lever A)', () => {
+  it('TLH1 decided: a held copy that paints and covers is named in the keystroke itself, before its read lands; CONTROL: not held, it waits', async () => {
+    const r = rig()
+    r.paints.add('GLD')                                           // an earlier key's read put a painting copy in the store
+    r.tl.report(['GLD'], CTX({ decided: true }))
+    expect(r.urgent.map((u) => u[0]), 'the read still goes').toEqual(['GLD'])
+    expect(r.publish.mock.calls, 'named before the read landed').toEqual([['AAPL', 'GLD', { decided: true }]])
+    await r.land('GLD')
+    expect(r.publish, 'told once').toHaveBeenCalledTimes(1)
+    const c = rig()
+    c.tl.report(['GLD'], CTX({ decided: true }))
+    expect(c.publish, 'CONTROL: no held copy, nothing yet').not.toHaveBeenCalled()
+    await c.land('GLD')
+    expect(c.publish.mock.calls).toEqual([['AAPL', 'GLD', { decided: true }]])
+  })
+  it('TLH2 undecided: the held copy is named at the hold, its read still in flight; CONTROL: not held, the hold alone names nothing', async () => {
+    const r = rig()
+    r.paints.add('BA')
+    r.tl.report(['BA', 'BABA'], CTX())
+    expect(r.publish, 'never before the text held').not.toHaveBeenCalled()
+    await r.settle()
+    expect(r.publish.mock.calls).toEqual([['AAPL', 'BA']])
+    const c = rig()
+    c.tl.report(['BA', 'BABA'], CTX())
+    await c.settle()
+    expect(c.publish, 'CONTROL').not.toHaveBeenCalled()
+  })
+  it('TLH3 a held copy that does not cover the view, or a decided name with linked reads still out, is not named early', async () => {
+    const r = rig()
+    r.paints.add('GLD')
+    r.tl.report(['GLD'], CTX({ decided: true, covers: () => false, linkedRead: new Promise(() => {}) }))
+    expect(r.timers, 'short: not landed, so no linked bound starts at the keystroke').toEqual([])
+    await r.settle()
+    expect(r.publish, 'short').not.toHaveBeenCalled()
+    let done
+    const linkedRead = new Promise((res) => { done = res })
+    const b = rig()
+    b.paints.add('GLD')
+    b.tl.report(['GLD'], CTX({ decided: true, linkedRead }))
+    expect(b.publish, 'the linked reads are waited for').not.toHaveBeenCalled()
+    expect(b.timers.map((t) => t.ms), 'their bound starts at the keystroke').toEqual([TYPED_LINKED_WAIT_MS])
+    done([]); await flush()
+    expect(b.publish.mock.calls).toEqual([['AAPL', 'GLD', { decided: true }]])
+  })
+})
+
+describe('TLH4 the same name told again', () => {
+  it('a name this lane told that still stands is not told again; one taken back meanwhile is told again; decided always says so', async () => {
+    const standing = { v: null }
+    const publish = vi.fn((c, s) => { standing.v = s })
+    const r = rig({ publish })
+    const ctx = CTX({ standing: () => standing.v })
+    r.paints.add('BA')
+    r.tl.report(['BA', 'BABA'], ctx); await r.settle()
+    expect(publish.mock.calls).toEqual([['AAPL', 'BA']])
+    r.tl.report(['BA', 'BAC'], ctx); await r.settle()
+    expect(publish, 'still standing: not told again').toHaveBeenCalledTimes(1)
+    standing.v = null                                             // another lane took it back
+    r.tl.report(['BA', 'BABA'], ctx); await r.settle()
+    expect(publish.mock.calls, 'taken back: told again').toEqual([['AAPL', 'BA'], ['AAPL', 'BA']])
+    r.tl.report(['BA'], { ...ctx, decided: true })
+    expect(publish.mock.calls.at(-1), 'decided: told so').toEqual(['AAPL', 'BA', { decided: true }])
+  })
+})
