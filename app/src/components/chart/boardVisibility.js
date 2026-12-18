@@ -50,6 +50,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
 import { afterPaint as afterPaintCancelable } from '../../utils/afterPaint'
+import { busy as switchBusy, whenSwitchIdle } from '../../lib/switchInFlight'
 
 export const BoardVisibilityContext = createContext(null)
 
@@ -473,8 +474,13 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
         notify()
         queueMicrotask(() => notePressRenderCost(_hiddenNow() - t0))
       }
+      // ⭐ (2026-12-18, lib/switchInFlight) ...and after a switch of a chart on screen still on its way, at most SWITCH_HOLD_MAX_MS
       if (typeof document !== 'undefined' && document.hidden === true) { const t = setTimeout(go, 0); taskCancel = () => clearTimeout(t) }
-      else taskCancel = afterPaintCancelable(go)
+      else {
+        let idle = null
+        const painted = afterPaintCancelable(() => { idle = whenSwitchIdle(go) })
+        taskCancel = () => { painted(); if (idle) idle() }
+      }
     } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
     else if (smallNow) {
       // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small
@@ -703,8 +709,10 @@ export function whenInputQuiet(fn, { sync = false } = {}) {
   let timer = null
   let live = true
   let heldOnce = false
+  let idleCancel = null
   const check = () => {
     timer = null
+    idleCancel = null
     if (!live) return
     const now = Date.now()
     held += Math.max(0, now - last)
@@ -712,9 +720,13 @@ export function whenInputQuiet(fn, { sync = false } = {}) {
     const quietMs = hiddenQuietMs()
     if (_lastInput > now) _lastInput = now - quietMs   // (a clock set back: the press is not in the future)
     const left = _lastInput + quietMs - now
-    if ((left > 0 || _inputPending()) && held < HIDDEN_GATE_MAX_MS) {
+    // ⭐ (2026-12-18, lib/switchInFlight) ...AND NEVER IN FRONT OF A SWITCH THE MEMBER CAN SEE: a chart on screen still on its way
+    // (its device reply queued behind this pass, p50 175 ms in the slow-PC traces) goes first; at most SWITCH_HOLD_MAX_MS
+    const waiting = left > 0 || _inputPending()
+    if ((waiting || switchBusy()) && held < HIDDEN_GATE_MAX_MS) {
       if (!heldOnce) { heldOnce = true; _gateStats.held++ }
-      timer = setTimeout(check, Math.max(0, Math.min(left, quietMs)))
+      if (waiting) timer = setTimeout(check, Math.max(0, Math.min(left, quietMs)))
+      else idleCancel = whenSwitchIdle(check)
       return
     }
     live = false
@@ -722,7 +734,7 @@ export function whenInputQuiet(fn, { sync = false } = {}) {
   }
   if (sync) check()
   else timer = setTimeout(check, 0)
-  return () => { live = false; if (timer != null) clearTimeout(timer); timer = null }
+  return () => { live = false; if (timer != null) clearTimeout(timer); timer = null; if (idleCancel) idleCancel(); idleCancel = null }
 }
 const _boardQueues = new WeakMap()
 const _stats = { batches: 0, runs: 0, deferredInput: 0 }
