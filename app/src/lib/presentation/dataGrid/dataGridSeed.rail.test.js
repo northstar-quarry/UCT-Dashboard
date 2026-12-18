@@ -180,6 +180,17 @@ export const NOT_A_GRID = new Map([
     why: 'the Pine strategy broker\'s TRADE direction (+1 long / -1 short; profit is (exit - entry) * dir * qty), '
       + 'negated so a market close\'s slippage moves the fill against the position it closes '
       + '(W9-T5 [B-SLIPPAGE], 361d4bac65). Nothing is sorted and there is no grid.',
+  }, {
+    signal: 'NEGATE',
+    text: '-lo.t.dir',
+    why: 'the same TRADE direction, for a stop-loss exit: the fill slips against the position the exit closes '
+      + '(3a3bd91eeb). Nothing is sorted and there is no grid.',
+  }]],
+  ['app/src/components/chart/engine/objectLabelSpread.js', [{
+    signal: 'NEGATE',
+    text: '-b.dir',
+    why: 'the side a JavaScript indicator label stands on (-1 above its bar, 1 below), negated to try the OTHER side when '
+      + 'its own is crowded (9a65940234). Nothing is sorted and there is no grid.',
   }]],
   ['app/src/pages/Watchlists.jsx', [{
     signal: 'NEGATE',
