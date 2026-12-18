@@ -680,14 +680,14 @@ export function createPersist({
    * changed nothing) | 'gen' (the reducer refused it: a read begun in an earlier generation of the key) | 'kept:<source>' (it changed the entry, which stayed another's) | 'no-copy' (the device has none) |
    * 'not-asked' (the copy held shuts the read out) | 'evicted' (the key was dropped while the read was out) |
    * 'replaced:<source>/<invalidatedFor>' (2026-12-13: a saved copy's dispatch took the key from the device copy; `saved`, _savedOf). `through` / `last`: the device copy's; `tail` / `dev`: the held copy's
-   * newest closed and forming bar. Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
+   * newest closed and forming bar, and (2026-12-18) `devSrc`, where that forming bar came from (types DEV_SRC). Decides nothing. Kept only for a tester (deviceStore/diag.js deviceDiagOn, read once).
    */
   const trail = DEV && deviceDiagOn() ? new Map() : null
   const _note = (key, why, got = null, before = null, vouched = false, saved = null) => {
     if (!trail) return
     const list = trail.get(key) || []
     trail.delete(key)
-    list.push({ at: _nowMs(), why, vouched, through: got?.through ?? null, last: got?.lastT ?? null, tail: before?.bars?.length ? before.bars[before.bars.length - 1].t : null, dev: before?.developing?.t ?? null, ...(saved ? { saved } : {}) })
+    list.push({ at: _nowMs(), why, vouched, through: got?.through ?? null, last: got?.lastT ?? null, tail: before?.bars?.length ? before.bars[before.bars.length - 1].t : null, dev: before?.developing?.t ?? null, ...(before?.developing ? { devSrc: before.developing.src ?? null } : {}), ...(saved ? { saved } : {}) })
     if (list.length > 6) list.shift()
     trail.set(key, list)
     if (trail.size > 300) trail.delete(trail.keys().next().value)
@@ -1137,9 +1137,18 @@ export function createPersist({
         // reducer ingestRows): applied once, not again
         if (!(ahead?.m === m && _memAppliedOf(key, m) > (ahead.applied0 || 0))) {
           const decoded = ahead?.m === m && ahead.payload ? ahead.payload : decodeEntry(key, m)
-          const was = trail ? registry.peek(key) : null
+          const was = registry.peek(key)
           registry.dispatch(key, { type: ACTION.MEM_HIT, key, gen, payload: { ...decoded, saved_at: m.savedAt ?? null, repair_from: repair } })
           _noteReplaced(key, was, 'mem')
+          // ⭐⭐ (2026-12-18, the slow-PC rig: daily-hold switches `pre=held:mem` waiting 470-990 ms on the server with the device's
+          // current copy in the browser, its trail `replaced:mem/-` then `not-asked`) THE MEM HALF KEEPS THE DEVICE'S KEY AS THE
+          // INDEXEDDB HALF DOES (`_hydrateDevice`: a saved copy that joined a key the device copy held, the device copy is applied
+          // again). A chart's subscribe (index.js _start), a warm or a prepare reads the mem record of a key the device's copy
+          // already held; its dispatch joined the rows and named the entry 'mem', and from then on the device rule refused it
+          // (`held:mem`), the device was never asked again (`_deviceMay`), and a daily chart refused the saved copy for its day
+          // and waited for the answer. The device copy goes back on by the join rules (`_joinRefused`; one on another price
+          // basis is refused there and the key stays the saved copy's, exactly as on the IndexedDB half).
+          if (was && was.source === 'device' && !was.restSeen) _deviceAgain(key, p, gen, was.developing)
           const n = _memAppliedOf(key, m) + 1
           _memApplied.delete(key)
           _memApplied.set(key, { tok: _memTok(m), n })
