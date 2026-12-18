@@ -5,6 +5,8 @@
 //   T2 CONTROL the window over: the old rules (waits for input quiet)
 //   T3 the window wins over the prompt path's input-quiet wait (a retargeted layer whose bars land before the click)
 //   T4 (2026-12-04) ...but never before the input's own frame is painted: after the next frame (utils/afterPaint)
+//   T5 (2026-12-18) ...and that slot after the frame is a USER-BLOCKING task where the browser has `scheduler.postTask`
+//      (utils/afterPaint `urgent`); CONTROL: a layer past its window posts no such task
 // Mutation proof: the press branch removed -> T1, T3 red; the window check always true -> T2 red.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createBoardVisibility, forwardWhileCurrent, hiddenFeedStats, noteBoardInput, HIDDEN_QUIET_MS, __resetHiddenFeedForTests, __resetKeptCatchUpForTests } from './boardVisibility'
@@ -68,5 +70,31 @@ describe('the aimed hidden layer', () => {
     await vi.advanceTimersByTimeAsync(FRAME)
     expect(notify).toHaveBeenCalledTimes(1)
     f.stop()
+  })
+  it('T5 the draw after the frame is a user-blocking task; CONTROL: past the window, none is posted', async () => {
+    const posted = []
+    const had = globalThis.scheduler
+    globalThis.scheduler = { postTask: (fn, { priority, delay = 0 } = {}) => { posted.push(priority); return new Promise((r) => setTimeout(() => r(fn()), delay)) } }
+    try {
+      const old = aimed(-1)
+      const n0 = vi.fn()
+      const f0 = forwardWhileCurrent(old, n0, undefined, { smallFromShown: () => false, idleNotify: vi.fn() })
+      noteBoardInput()
+      f0.cb()
+      await vi.advanceTimersByTimeAsync(FRAME * 2)
+      expect(posted, 'CONTROL: past the window').toEqual([])
+      f0.stop()
+      const v = aimed(1500)
+      const notify = vi.fn()
+      const f = forwardWhileCurrent(v, notify, undefined, { smallFromShown: () => false, idleNotify: vi.fn() })
+      noteBoardInput()
+      f.cb()
+      await vi.advanceTimersByTimeAsync(FRAME)
+      expect(posted).toEqual(['user-blocking'])
+      expect(notify).toHaveBeenCalledTimes(1)
+      f.stop()
+    } finally {
+      if (had === undefined) delete globalThis.scheduler; else globalThis.scheduler = had
+    }
   })
 })

@@ -94,3 +94,51 @@ describe('afterPaint', () => {
     expect(cancel()).toBe(false)
   })
 })
+
+// (2026-12-18) `urgent`: the slot after the frame is a USER-BLOCKING task where the browser has `scheduler.postTask`
+describe('afterPaint urgent', () => {
+  const sched = () => {
+    const posted = []
+    const s = { posted, postTask: (fn, { priority, delay = 0, signal } = {}) => {
+      const rec = { priority, delay, aborted: false }
+      posted.push(rec)
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve(fn()), delay)
+        signal?.addEventListener('abort', () => { clearTimeout(t); rec.aborted = true; reject(new Error('aborted')) })
+      })
+    } }
+    vi.stubGlobal('scheduler', s)
+    return s
+  }
+
+  it('A1 after the frame, a user-blocking task (CONTROL: without `urgent`, no task is posted)', async () => {
+    const s = sched()
+    const plain = vi.fn()
+    afterPaint(plain)
+    runFrames()
+    expect(s.posted, 'CONTROL: a plain after-paint posts no task').toEqual([])
+    vi.advanceTimersByTime(0)
+    expect(plain).toHaveBeenCalledTimes(1)
+    const fn = vi.fn()
+    afterPaint(fn, { urgent: true })
+    expect(s.posted, 'nothing before the frame').toEqual([])
+    runFrames()
+    expect(s.posted).toEqual([{ priority: 'user-blocking', delay: 0, aborted: false }])
+    expect(fn).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fn).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(MAX_WAIT_MS * 2)
+    expect(fn, 'the backstop does not run it again').toHaveBeenCalledTimes(1)
+  })
+
+  it('A2 cancel between the frame and its task aborts the task', async () => {
+    const s = sched()
+    const fn = vi.fn()
+    const cancel = afterPaint(fn, { urgent: true })
+    runFrames()
+    expect(cancel()).toBe(true)
+    expect(s.posted[0].aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(MAX_WAIT_MS * 2)
+    expect(fn).not.toHaveBeenCalled()
+  })
+})

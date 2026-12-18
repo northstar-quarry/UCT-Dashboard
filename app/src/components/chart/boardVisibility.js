@@ -473,8 +473,11 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
         notify()
         queueMicrotask(() => notePressRenderCost(_hiddenNow() - t0))
       }
+      // ⭐ (2026-12-18, the slow-PC switch breakdown: a row named before its click reported 150-270 ms after its data was set,
+      // the after-paint timer queued behind worker answers and other timers; the click then found it unreported) ...the slot
+      // after that frame is a USER-BLOCKING task (utils/afterPaint `urgent`): ahead of the normal tasks queued by then
       if (typeof document !== 'undefined' && document.hidden === true) { const t = setTimeout(go, 0); taskCancel = () => clearTimeout(t) }
-      else taskCancel = afterPaintCancelable(go)
+      else taskCancel = afterPaintCancelable(go, { urgent: true })
     } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
     else if (smallNow) {
       // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small

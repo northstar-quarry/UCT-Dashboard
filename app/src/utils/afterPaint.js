@@ -13,14 +13,19 @@
 // timers are slowed, so there `fn` runs synchronously, exactly as it did before it was deferred. On a
 // visible page a timer backs the frame up in case none arrives.
 
+import { userBlockingTimer } from './userBlockingTimer'
+
 /** The longest `fn` waits for a frame on a visible page. */
 export const MAX_WAIT_MS = 250
 
 /**
  * @param {() => void} fn runs once
+ * @param {{urgent?: boolean}} [opts] `urgent` (2026-12-18): the slot after the frame is a USER-BLOCKING task where the
+ *   browser has one (utils/userBlockingTimer), ahead of the normal tasks queued by then; for the draw of what a press just
+ *   aimed at, nothing else
  * @returns {() => boolean} cancel: stops `fn` if it has not run, and says whether it was still waiting
  */
-export function afterPaint(fn) {
+export function afterPaint(fn, { urgent = false } = {}) {
   const hidden = typeof document !== 'undefined' && document.hidden === true
   if (hidden || typeof requestAnimationFrame !== 'function') {
     fn()
@@ -30,21 +35,24 @@ export function afterPaint(fn) {
   let frame = 0
   let timer = 0
   let backstop = 0
+  let stopSlot = null
   const run = () => {
     if (!waiting) return
     waiting = false
     if (frame) cancelAnimationFrame(frame)
     clearTimeout(timer)
+    if (stopSlot) stopSlot()
     clearTimeout(backstop)
     fn()
   }
-  frame = requestAnimationFrame(() => { frame = 0; timer = setTimeout(run, 0) })
+  frame = requestAnimationFrame(() => { frame = 0; if (urgent) stopSlot = userBlockingTimer(run, 0); else timer = setTimeout(run, 0) })
   backstop = setTimeout(run, MAX_WAIT_MS)
   return () => {
     if (!waiting) return false
     waiting = false
     if (frame) cancelAnimationFrame(frame)
     clearTimeout(timer)
+    if (stopSlot) stopSlot()
     clearTimeout(backstop)
     return true
   }

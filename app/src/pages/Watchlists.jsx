@@ -234,6 +234,7 @@ import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromID
 import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
+import { userBlockingTimer } from '../utils/userBlockingTimer'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
 import { publishScanNeighbors, publishTypedNext, typedNextFor } from '../components/chart/neighborFrames'
 import { lastPress, ensurePressClock, PRESS } from '../lib/pressClock'
@@ -252,6 +253,8 @@ export const ROW_PRESS_INTENT = Object.freeze({ delay: 0 })
 // own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
 ensurePressClock()
 const msSinceKey = () => Date.now() - lastPress()
+/** (onRowHoverRest) stop the rest's timer held in `ref` (its cancel, or 0) and clear it. */
+const cancelRest = (ref) => { const cancel = ref.current; ref.current = 0; if (typeof cancel === 'function') cancel() }
 // (onRowPress, an overdue rest) the presses that make the key-quiet window, less the pointer press being handled now
 const PRESS_BUT_POINTER = PRESS.filter((t) => t !== 'pointerdown')
 import { useIsTouch } from '../hooks/useBreakpoint'
@@ -3591,7 +3594,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // (onRowPress) the cancel of a press's pre-render still waiting for the press's paint; (onRowHoverRest) the rest's timer and
   // the row the mouse is on ({ sym, at, movedAt, slow, x, y })
   const pressNameRef = useRef(null)
-  const hoverRestRef = useRef(0)
+  const hoverRestRef = useRef(0)   // (the rest's cancel, or 0: userBlockingTimer)
   const hoverRef = useRef(null)
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one
@@ -3674,7 +3677,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // The rest's own rules decide (the key-quiet window as it stood before this press), drawn here (flushSync on a slow device).
     const h = hoverRef.current
     const overdue = !!(h && hoverRestRef.current && h.sym === sym && Number.isFinite(h.dueAt) && Date.now() >= h.dueAt)
-    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0; hoverRef.current = null
+    cancelRest(hoverRestRef); hoverRef.current = null
     const cur = rowStateRef.current.hubSym
     if (!sym || !cur || sym === cur) return
     if (overdue) {
@@ -3758,7 +3761,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (Math.abs(nx - p.x) < ROW_HOVER_STILL_PX && Math.abs(ny - p.y) < ROW_HOVER_STILL_PX) return
     ptrRef.current = { x: nx, y: ny, movedAt: Date.now() }
   }, [])
-  useEffect(() => () => clearTimeout(hoverRestRef.current), [])
+  useEffect(() => () => cancelRest(hoverRestRef), [])
   const restNames = useCallback((sym, slow, still, { quiet = undefined } = {}) => {
     if (Date.now() - lastPress(quiet) < ROW_HOVER_KEY_QUIET_MS) {
       if (!((ptrRef.current?.movedAt ?? -Infinity) > lastPress(quiet))) { noteRowRest('quiet', sym); return }
@@ -3776,14 +3779,18 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }, [nameRowNext])
   restNamesRef.current = restNames
   const armRest = useCallback(() => {
-    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
+    cancelRest(hoverRestRef)
     const h = hoverRef.current
     if (!h) return
     const plainAt = h.at + ROW_HOVER_REST_MS
     const due = h.slow ? Math.min(plainAt, h.movedAt + ROW_HOVER_STILL_MS) : plainAt
     const still = h.slow && due < plainAt
     h.dueAt = due; h.still = still
-    hoverRestRef.current = setTimeout(() => {
+    // ⭐ (2026-12-18, the slow-PC switch breakdown: the rest named its row ~70 ms after the pointer arrived, against the 25 ms
+    // rule, its timer queued behind the device worker's answers and after-paint timers; a click's row not prepared in time
+    // was the click tail) A USER-BLOCKING TASK where the browser has one (utils/userBlockingTimer): it runs ahead of the
+    // normal tasks queued when it is due, never inside one. The rest's own rules are unchanged.
+    hoverRestRef.current = userBlockingTimer(() => {
       hoverRestRef.current = 0
       if (hoverRef.current !== h) return
       hoverRef.current = null
@@ -3791,7 +3798,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     }, Math.max(0, due - Date.now()))
   }, [restNames])
   const onRowHoverRest = useCallback((sym, x, y) => {
-    clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
+    cancelRest(hoverRestRef)
     hoverRef.current = null
     if (!sym) return
     notePointer(x, y)

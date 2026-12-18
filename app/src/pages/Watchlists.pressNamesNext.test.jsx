@@ -26,6 +26,8 @@
  *   R2 ...a move of ROW_HOVER_STILL_PX or more starts the still rest again (a smaller one does not), and a pointer that keeps
  *      moving is named by the plain rest, ROW_HOVER_REST_MS from entering
  *   R3 ...its draw is rendered in its task and timed (the budget's sample); CONTROL: a fast page's rest is neither
+ *   R4 (2026-12-18) the rest's timer is a USER-BLOCKING task where the browser has `scheduler.postTask` (utils/userBlockingTimer),
+ *      due at the same moment; leaving the row aborts it (nothing named)
  *   C1 (the rig's profiles: the press's after-paint pre-render ran inside the click's window) a click that comes before the
  *      press's pre-render ran drops it, while the switch is still held (the centre not yet moved); CONTROL: a press alone
  *      names its row
@@ -560,6 +562,38 @@ describe('a slow device names a resting row sooner (pressBoard.slowPressDevice, 
     const s = bv.pressRenderStats().samples
     expect(s.length, 'the slow rest is a sample of the budget').toBe(bv.PRESS_RENDER_SAMPLES)
     expect(s[s.length - 1]).toBeGreaterThanOrEqual(hoisted.drawMs)
+  })
+
+  it('R4 the rest is a user-blocking task, due as before; leaving the row aborts it', async () => {
+    const { ROW_HOVER_STILL_MS } = await import('./Watchlists')
+    const view = await mount()
+    const posted = []
+    const had = globalThis.scheduler
+    globalThis.scheduler = { postTask: (fn, { priority, delay = 0, signal } = {}) => {
+      const rec = { priority, delay, aborted: false }
+      posted.push(rec)
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve(fn()), delay)
+        signal?.addEventListener('abort', () => { clearTimeout(t); rec.aborted = true; reject(new Error('aborted')) })
+      })
+    } }
+    try {
+      measured(pb.PRESS_RENDER_SLOW_MS + 30)
+      act(() => { enter(row(view.container, 'D4')) })
+      expect(posted.map((p) => p.priority)).toEqual(['user-blocking'])
+      expect(posted[0].delay).toBeLessThanOrEqual(ROW_HOVER_STILL_MS)
+      act(() => { fireEvent.pointerOut(row(view.container, 'D4'), { bubbles: true, pointerType: 'mouse' }) })
+      expect(posted[0].aborted, 'leaving the row aborts the rest').toBe(true)
+      tick(ROW_HOVER_STILL_MS + 50)
+      expect(hoisted.named).toEqual([])
+      act(() => { enter(row(view.container, 'D5')) })
+      tick(ROW_HOVER_STILL_MS - 5)
+      expect(hoisted.named, 'not before it is due').toEqual([])
+      await act(async () => { vi.advanceTimersByTime(10); await Promise.resolve() })
+      expect(hoisted.named).toEqual([['D0', 'D5']])
+    } finally {
+      if (had === undefined) delete globalThis.scheduler; else globalThis.scheduler = had
+    }
   })
 })
 

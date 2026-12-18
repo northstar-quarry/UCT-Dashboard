@@ -286,10 +286,12 @@ describe('the two lanes of a device read', () => {
     ;['X2', 'X3'].forEach((s) => c.getBars(s, 'D'))            // the same task goes on asking
     expect(w.reads()).toEqual(['A|D', 'B|D', 'X1|D'])
     expect(c.inFlight()).toBe(5)
+    // (the urgent X1 answered first: background answers that arrive while it is owed are parked, client REPLY_PARK_MAX_MS)
+    w.answer('X1')
     w.answer('A'); w.answer('B')
     await tick()
     expect(w.reads()).toEqual(['A|D', 'B|D', 'X1|D', 'X2|D', 'X3|D'])
-    w.answer('X1'); w.answer('X2'); w.answer('X3')
+    w.answer('X2'); w.answer('X3')
     await tick()
     expect(c.inFlight()).toBe(0)
     expect(c.asksHeld()).toBe(0)

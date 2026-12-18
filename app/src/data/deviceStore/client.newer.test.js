@@ -92,6 +92,7 @@ describe('a re-read that asks for a newer copy', () => {
     c.getBars('DDD', '1', { urgent: true, newerThan: 0 })               // urgent: at once, whatever waits
     expect(w.reads().slice(3)).toHaveLength(BACKGROUND_READS_MAX + 1)
     w.answer('AAA', '1', COLS(160))
+    w.answer('DDD', '1', COLS(170))   // (the urgent read answered: AAA's answer, parked behind it, is handed over)
     await tick(); await tick()
     expect(w.reads().slice(3)).toHaveLength(BACKGROUND_READS_MAX + 2)    // an answer sends the waiting one
   })
