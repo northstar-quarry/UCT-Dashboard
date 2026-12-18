@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 117,
+ "scriptEngineVersion": 118,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -91924,6 +91924,7 @@
     "other symbol SPY: bars from the committed capture trend-duration-forecast-chartprime-spy-1d-2026-10-03.json",
     "other symbol SPY: bars from the committed capture trend-levels-chartprime-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-10-03.json",
+    "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-17.json",
@@ -92572,6 +92573,7 @@
     "other symbol SPY: bars from the committed capture trend-duration-forecast-chartprime-spy-1d-2026-10-03.json",
     "other symbol SPY: bars from the committed capture trend-levels-chartprime-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-10-03.json",
+    "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-17.json",
@@ -139021,6 +139023,172 @@
    }
   },
   {
+   "file": "tests/fixtures/vendor/harness/trend-lines-supports-and-resistances-rddt-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "trend-lines-supports-and-resistances-rddt-1d-2026-12-18",
+   "script": "TSR",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "High Pivots",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 40,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_2",
+     "title": "Low Pivots",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 40,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "DIVERGE",
+    "withheld": "pine:object-ops-refused",
+    "reason": "TradingView holds 9 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)"
+   },
+   "verdict": "DIVERGE",
+   "reason": "1 of 3 compared items diverge",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "DIVERGE",
+    "verdictWithoutX": "DIVERGE",
+    "v1": "DIVERGE",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: TradingView holds 9 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
    "file": "tests/fixtures/vendor/harness/trend-lines-supports-and-resistances-spy-1d-2026-10-03.json",
    "format": "harness-v1",
    "id": "trend-lines-supports-and-resistances-spy-1d-2026-10-03",
@@ -139150,6 +139318,172 @@
     "pairedNothing": true,
     "x": null,
     "reason": "no record was paired; v1: TradingView holds 11 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/trend-lines-supports-and-resistances-spy-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "trend-lines-supports-and-resistances-spy-1d-2026-12-18",
+   "script": "TSR",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "High Pivots",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 40,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_2",
+     "title": "Low Pivots",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 40,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "DIVERGE",
+    "withheld": "pine:object-ops-refused",
+    "reason": "TradingView holds 9 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)"
+   },
+   "verdict": "DIVERGE",
+   "reason": "1 of 3 compared items diverge",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "DIVERGE",
+    "verdictWithoutX": "DIVERGE",
+    "v1": "DIVERGE",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: TradingView holds 9 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)",
     "families": [],
     "ungraded": {
      "lines": [
@@ -247655,6 +247989,7 @@
     "other symbol SPY: bars from the committed capture trend-duration-forecast-chartprime-spy-1d-2026-10-03.json",
     "other symbol SPY: bars from the committed capture trend-levels-chartprime-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-10-03.json",
+    "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-17.json",
