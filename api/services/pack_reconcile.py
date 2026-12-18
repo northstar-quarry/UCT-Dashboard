@@ -190,6 +190,20 @@ _COMPARED_FILE = "pack_reconcile_compared.json"
 #: (2026-12-12) how many times `step` runs a pair of builds again after its run FAILED (an exception, not a cut)
 RETRIES = 3
 _PROGRESS_FILE = "pack_reconcile_progress.json"
+#: (2026-12-18, NO CRASH LOOP) 2026-12-18 08:07-08:27Z: a 3,091,160-flag comparison saved as a 549 MB
+#: `_COMPARED_FILE`; every leader that started the run (one a minute: the loop on each newly promoted leader) died
+#: silently ~6 s later parsing it, and bars-api's processes failed `pthread_create` beside it. A resume file past this
+#: size is DROPPED UNREAD (`_load_progress`): the comparison / arbitration is made again instead.
+#: PACK_RECONCILE_RESUME_MAX_MB overrides it.
+RESUME_MAX_MB_DEFAULT = 64.0
+#: (NO CRASH LOOP) a comparison with more flags than this is not saved for a resume (`run`)
+RESUME_MAX_FLAGS = 250_000
+#: (NO CRASH LOOP) each start of a marker, kept until its run returns: a start that finds the last one of the same
+#: marker under FAST_DEATH_S old means that process died in the run (a deploy kills a run ~15 min or more in); after
+#: FAST_DEATHS_MAX such starts in a row the marker is REFUSED (an ERROR line) until the next pair of builds
+_STARTS_FILE = "pack_reconcile_starts.json"
+FAST_DEATH_S = 300.0
+FAST_DEATHS_MAX = 3
 _running = threading.Event()
 
 
@@ -1234,12 +1248,31 @@ def _save_progress(marker: str, rows: dict, done: set, counts: dict, symbols: Li
         "rows": {s: {tf: [ks[k] for k in sorted(ks)] for tf, ks in by.items()} for s, by in rows.items()}})
 
 
+def resume_max_bytes() -> float:
+    """(NO CRASH LOOP) the largest resume file `_load_progress` parses (PACK_RECONCILE_RESUME_MAX_MB)."""
+    try:
+        mb = float(os.environ.get("PACK_RECONCILE_RESUME_MAX_MB", RESUME_MAX_MB_DEFAULT))
+    except ValueError:
+        mb = RESUME_MAX_MB_DEFAULT
+    return max(0.0, mb) * 1024 * 1024
+
+
 def _load_progress(marker: Optional[str]) -> Tuple[Optional[dict], Optional[dict]]:
     """(RESUME) (the comparison, the arbitration) an earlier attempt of THIS marker left (`run`'s, `arbitrate`'s
     `resume`), each None when there is none. Files of another marker are removed. A file that does not decode is not
     resumed from."""
     if not marker:
         return None, None
+    cap = resume_max_bytes()
+    for name in (_COMPARED_FILE, _PROGRESS_FILE):          # (NO CRASH LOOP) never parse one this large
+        try:
+            size = os.path.getsize(_data(name))
+        except OSError:
+            continue
+        if size > cap:
+            log.warning("[pack-reconcile] %s is %.1f MB, past the resume cap %.1f MB: dropped unread", name,
+                        size / 1e6, cap / 1e6)
+            _drop(name)
     comp, prog = _read_json(_COMPARED_FILE), _read_json(_PROGRESS_FILE)
     if comp.get("marker") != marker:
         comp = None
@@ -1337,7 +1370,12 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     del acc["flags"][flags0:]
                 packs.append(st)
             if marker and not any(p.get("cut") for p in packs):     # only a WHOLE comparison is resumed from
-                _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
+                if len(acc["flags"]) <= RESUME_MAX_FLAGS:
+                    _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
+                else:                                   # (NO CRASH LOOP) too large to parse again: not kept
+                    _drop(_COMPARED_FILE)
+                    log.warning("[pack-reconcile] comparison of %s not saved for a resume: %d flags (cap %d)", marker,
+                                len(acc["flags"]), RESUME_MAX_FLAGS)
         # (2026-12-17, OWN LOOP) said BEFORE the arbitration, so a run a deploy kills there is still seen
         log.warning("[pack-reconcile] compared %s: %d flags, %d packs (%d cut), %s in %.0f s; arbitration resumes %d "
                     "symbols", marker, len(acc["flags"]), len(packs), sum(1 for p in packs if p.get("cut")),
@@ -1477,6 +1515,8 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         prev = _read_json(_DONE_FILE)
         if prev.get("marker") == marker and not (prev.get("failed") and int(prev.get("failures") or 0) < RETRIES):
             return None
+        if _crash_looped(marker):
+            return None
         _running.set()
         clock = clock or (lambda: datetime.now(_ET))
         try:
@@ -1503,6 +1543,7 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
                                          "stopped": st.get("stopped")})
                 _drop(_COMPARED_FILE, _PROGRESS_FILE)       # (RESUME) this marker is done: nothing to resume
             finally:
+                _drop(_STARTS_FILE)                         # (NO CRASH LOOP) this process lived through it
                 _running.clear()
         if background:
             from api.services import bars_cpu_pin as _cpu_pin
@@ -1514,6 +1555,27 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         _running.clear()
         log.warning("[pack-reconcile] step failed: %s", type(e).__name__)
         return None
+
+
+def _crash_looped(marker: str) -> bool:
+    """(NO CRASH LOOP) Records this start of `marker`; True (do not start) once FAST_DEATHS_MAX starts in a row found
+    the last start of the same marker under FAST_DEATH_S old and never returned (its process died in the run), and from
+    then on for that marker. Never raises; a store it cannot read or write does not stop a run."""
+    try:
+        last = _read_json(_STARTS_FILE)
+        same = last.get("marker") == marker
+        if same and last.get("refused"):
+            return True
+        fast = int(last.get("fast") or 0) + 1 if same and time.time() - float(last.get("at") or 0) < FAST_DEATH_S else 0
+        if fast >= FAST_DEATHS_MAX:
+            _write_json(_STARTS_FILE, dict(last, refused=True))
+            log.error("[pack-reconcile] %s: %d starts in a row, each process gone within %.0f s of the last: NOT "
+                      "started again until the next pair of builds (%s)", marker, fast + 1, FAST_DEATH_S, _STARTS_FILE)
+            return True
+        _write_json(_STARTS_FILE, {"marker": marker, "at": time.time(), "fast": fast})
+    except Exception:  # noqa: BLE001
+        pass
+    return False
 
 
 def _settle_busy(now: datetime) -> bool:
@@ -1536,8 +1598,11 @@ _loop_started = threading.Event()
 
 def _loop() -> None:
     while True:
-        time.sleep(LOOP_S)
-        step()                                        # never raises
+        try:
+            time.sleep(LOOP_S)
+            step()                                    # never raises; the loop outlives anything that does
+        except Exception:  # noqa: BLE001
+            log.exception("[pack-reconcile] loop tick failed")
 
 
 def start_loop() -> bool:
