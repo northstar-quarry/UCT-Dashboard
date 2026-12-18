@@ -1457,7 +1457,7 @@ def _build(sym: str) -> dict:
         },
     }
     try:
-        name_halves(payload, (statements.get("meta") or {}).get("period_months") == 6)
+        name_halves(payload, (statements.get("meta") or {}).get("period_months"))
     except Exception as e:  # noqa: BLE001 -- a label is an extra
         _log.debug("half-year labels failed for %s: %s", sym, e)
     return payload
@@ -1495,16 +1495,20 @@ def half_yearly(quarters: list, annual: list | None = None) -> bool:
     return all(HALF_GAP[0] <= (a - b).days <= HALF_GAP[1] for a, b in zip(ends, ends[1:]))
 
 
-def name_halves(payload: dict, filed_halves: bool = False) -> None:
+def name_halves(payload: dict, filed_months: int | None = None) -> None:
     """A twice-a-year reporter's periods named as the halves they are, in place: "FY2026 H1" for
     the feed's Q2 and "H2" for its Q4, on every reported row and estimate, with `period_months`
     on the record. Their figures, growth and surprises are unchanged: each already compares a half
     with the same half (and its estimate is the half's)."""
     quarters = payload.get("quarters") or []
     same = payload.get("quarters_currency") in (None, payload.get("currency"))
-    # `filed_halves`: the statements themselves are halves (a foreign filer's 6-K and 20-F, read from the
-    # SEC), so a missing half cannot make them read as quarters
-    months = 6 if filed_halves or half_yearly(quarters, (payload.get("annual") or {}).get("reported") if same else None) else 3
+    # `filed_months`: the statements themselves are halves (6) or years (12), a foreign filer's 6-K and
+    # 20-F read from the SEC, so a missing period cannot make them read as quarters
+    if filed_months == 12:
+        _name_years(payload)
+        return
+    months = 6 if filed_months == 6 or half_yearly(
+        quarters, (payload.get("annual") or {}).get("reported") if same else None) else 3
     payload["period_months"] = months
     if months != 6:
         return
@@ -1526,6 +1530,23 @@ def name_halves(payload: dict, filed_halves: bool = False) -> None:
     lab = s.get("next_report_label")
     if isinstance(lab, str) and lab.endswith((" Q2", " Q4")):
         s["next_report_label"] = f"{lab[:-3]} H{int(lab[-1]) // 2}"
+
+
+def _name_years(payload: dict) -> None:
+    """A company that reports once a year: each period is its fiscal year, "FY2025", with
+    `period_months` 12 on the record and the rows. Growth compares a year with the year before."""
+    payload["period_months"] = 12
+    for q in [*(payload.get("quarters") or []), *(payload.get("estimates") or [])]:
+        if q.get("fiscal_year") and q.get("fiscal_quarter") == 4:
+            q["label"] = f"FY{q['fiscal_year']}"
+            q["period_months"] = 12
+    for e in (payload.get("reaction") or {}).get("events") or []:
+        if e and isinstance(e.get("quarter"), str) and e["quarter"].endswith(" Q4"):
+            e["quarter"] = e["quarter"][:-3]
+    s = payload.get("summary") or {}
+    lab = s.get("next_report_label")
+    if isinstance(lab, str) and lab.endswith(" Q4"):
+        s["next_report_label"] = lab[:-3]
 
 
 def _summarize(quarters: list, estimates: list) -> dict:

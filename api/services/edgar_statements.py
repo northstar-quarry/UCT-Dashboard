@@ -191,10 +191,16 @@ def build_statements(facts) -> dict:
     q_new, y_new = max(quarterly["income"], default=None), max(annual["income"], default=None)
     if q_new and y_new and (y_new - q_new).days > STALE_QUARTERS_DAYS:
         quarterly = {s: {} for s in STATEMENTS}
-    halves = False
+    months = 3
     if not quarterly["income"]:
         _halves(facts, quarterly, within, YEAR_DAYS)
-        halves = bool(quarterly["income"])
+        months = 6 if quarterly["income"] else 3
+    if not quarterly["income"] and annual["income"]:
+        # A company that reports once a year (a 20-F and no tagged interim: 13 of the 67 foreign filers
+        # with no table on 2026-12-17): its years are its periods.
+        for stmt in ("income", "cashflow"):
+            quarterly[stmt] = {e: dict(v) for e, v in annual[stmt].items()}
+        months = 12
     # balance sheet: instants at every period end the flows describe
     for basis, out in (("annual", annual), ("quarterly", quarterly)):
         ends = set(out["income"]) | set(out["cashflow"])
@@ -204,7 +210,7 @@ def build_statements(facts) -> dict:
                 for e in ends:
                     if e in inst:
                         out["balance"].setdefault(e, {}).setdefault(key, sign * inst[e])
-    return {"annual": annual, "quarterly": quarterly, "halves": halves}
+    return {"annual": annual, "quarterly": quarterly, "period_months": months}
 
 
 def _halves(facts, quarterly: dict, within, year_days) -> None:
@@ -282,8 +288,8 @@ def _answer_from_doc(doc: dict, cik: int) -> dict:
         return {"state": NONE, "cik": cik, "reason": "no us-gaap statements in USD"}
     return {"state": OK, "cik": cik, "source": SOURCE, "source_kind": SOURCE_KIND,
             "currency": "USD", "fetched_at": time.time(), "year_end_month": year_end_month(doc),
-            # its periods are halves (`_halves`): the record names them so, whatever gaps they have
-            "period_months": 6 if built.get("halves") else 3, **stmts}
+            # its periods are halves (`_halves`) or years: the record names them so, whatever gaps they have
+            "period_months": built.get("period_months") or 3, **stmts}
 
 
 # ── the reads (each small, so a test can stand in for it) ────────────────────

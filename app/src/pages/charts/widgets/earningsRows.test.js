@@ -799,6 +799,7 @@ describe('a twice-a-year reporter', () => {
   it('calls its periods halves, in the column and the CSV', () => {
     expect(periodWord({ period_months: 6 })).toBe('Half')
     expect(periodWord({ period_months: 3 })).toBe('Quarter')
+    expect(periodWord({ period_months: 12 })).toBe('Year')
     expect(periodWord({})).toBe('Quarter')
     const intel = { period_months: 6, quarters: [], estimates: [] }
     expect(tableExport(intel).csv.split('\n')[0].startsWith('Half,')).toBe(true)

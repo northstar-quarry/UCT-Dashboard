@@ -120,8 +120,10 @@ export function halfYearNote(intel) {
   }
 }
 
-/** The name of one period in the table's first column: a twice-a-year reporter's are halves. */
-export const periodWord = intel => (intel?.period_months === 6 ? 'Half' : 'Quarter')
+/** The name of one period in the table's first column: a twice-a-year reporter's are halves, and a
+ *  company that reports once a year (a foreign filer's 20-F) has years. */
+export const periodWord = intel => (intel?.period_months === 6 ? 'Half'
+  : intel?.period_months === 12 ? 'Year' : 'Quarter')
 
 /** "FY2026 Q3" → "FY26 Q3" — the narrow-panel form. The fiscal year still reads
  *  unambiguously; only the century goes. */
@@ -445,7 +447,7 @@ const round = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? Number(v.
 export function tableExport(intel, mode = 'quarterly', growth = 'yoy') {
   const annual = mode === 'annual'
   const rows = buildRows(intel, mode, 1000, growth).filter(r => r.kind === 'row')
-  const g = growth === 'qoq' && !annual ? 'QoQ' : 'YoY'
+  const g = growth === 'qoq' && !annual && periodWord(intel) !== 'Year' ? 'QoQ' : 'YoY'
   const head = annual
     ? ['Year', 'Type', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`]
     : [periodWord(intel), 'Type', 'Reported', 'EPS', `EPS ${g}`, 'Sales', `Sales ${g}`,
