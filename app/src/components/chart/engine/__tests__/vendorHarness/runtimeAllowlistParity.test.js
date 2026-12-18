@@ -137,7 +137,10 @@ describe('W2 — every allowlisted script still grades MATCH through the runtime
         // door answers no lane and a minted run half. Either way the per-bar run is what was admitted.
         if (door.lane === 'runtime') expect(door.runHalf).toBeUndefined()
         else expect(door.runHalf && door.runHalf.minted, 'neither a runtime-lane script nor a minted run half').toBe(true)
-        if (s.admission !== 'substituted') expect(door.lane).toBe('runtime')
+        // (engine 118) a host-partial record on the PLAIN path (trend-lines-supports-and-resistances: its captures carry an
+        // `objectsV2` grade, the run half's evidence) answers a minted run half too; any other plain record is runtime-lane
+        const runHalfRecord = (s.captures || []).some((x) => x && 'objectsV2' in x)
+        if (s.admission !== 'substituted' && !runHalfRecord) expect(door.lane).toBe('runtime')
         const { verdict } = gradeCapture(cap)
         // ⛔⛔ WHAT EACH GRADE HERE COVERS (2026-11-16 correction, after #1410 overstated it):
         //   · `verdict.objects` is objects v1: counts, texts and colours. NO coordinates, no x.

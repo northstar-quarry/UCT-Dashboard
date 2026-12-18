@@ -239,7 +239,8 @@ def test_the_allow_report_carries_the_admission_only_while_ON(on):
     # COND-TA: `conditional-ta` is admitted (conformant); it is no longer withheld
     assert "conditional-ta" in rep["admitted"] and "conditional-ta" not in rep["withheld"]
     assert rt.graded_allow_list() == ["d0853c4724651a1d3c63542a2ae767861030137cb1c75ea57a376c53a1630499",
-                                      "caa94fe31a8788c0f52ca571dbb1b3f8a7499dae913ed5e710720fc8662c5af0"]
+                                      "caa94fe31a8788c0f52ca571dbb1b3f8a7499dae913ed5e710720fc8662c5af0",
+                                      "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844"]
 
 
 # ═══ A1 — a non-conformant row never admits ════════════════════════════════════
@@ -1249,7 +1250,43 @@ def _draw1_host_exempt(sha: str, host: dict, rt_verdicts: dict) -> bool:
     AND every committed runtime-on capture of it grades MATCH (the runtime lane draws what TradingView draws).
     Positive evidence only: a runtime-on INCONCLUSIVE (the member door refusing it by name) or DIVERGE keeps the kill."""
     got = rt_verdicts.get(sha)
-    return sha in host and bool(got) and all(v == "MATCH" for v in got)
+    if sha in host and bool(got) and all(v == "MATCH" for v in got):
+        return True
+    return _draw1_run_half_exempt(sha, got)
+
+
+#: ⭐ (owner ruling in session 2026-12-18, engine 118) the sources freed from a DRAW-1 kill because their drawings are a RUN
+#: HALF's: the production lane is graded with the runtime DARK, so a host-partial script (its plots the host's, its
+#: drawings the run's) grades DIVERGE there for exactly the drawings the host program withholds by name, and a kill would
+#: only take the run half away and leave that same picture. Named, one by one: a community script is a member-served change.
+DRAW1_RUN_HALF_EXEMPT_SLUGS = {"trend-lines-supports-and-resistances"}
+
+
+def _draw1_run_half_exempt(sha: str, got) -> bool:
+    """Exempt only when the committed allowlist holds a record of THIS source whose run-half evidence admits
+    (`run_half_entry_admits`: two captures, each MATCH with objects v2 MATCH, runtime pane on), its slug is one of
+    `DRAW1_RUN_HALF_EXEMPT_SLUGS`, and EVERY committed runtime-on capture of it grades MATCH."""
+    doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
+    rec = next((s for s in doc.get("scripts") or [] if s.get("sha256") == sha), None)
+    if not rec or rec.get("slug") not in DRAW1_RUN_HALF_EXEMPT_SLUGS:
+        return False
+    served = next((e for e in rt.run_half_evidence() if e.get("sha256") == sha), None)
+    return bool(served) and rt.run_half_entry_admits(served) and bool(got) and all(v == "MATCH" for v in got)
+
+
+def test_DRAW1_a_run_half_source_with_admitting_evidence_is_not_a_kill_and_only_the_named_one():
+    doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
+    sha = next(s["sha256"] for s in doc["scripts"] if s["slug"] == "trend-lines-supports-and-resistances")
+    assert _draw1_run_half_exempt(sha, ["MATCH", "MATCH"]) is True
+    # CONTROL: one runtime-on capture that does not grade MATCH keeps the kill; so does no runtime-on capture at all,
+    # and a source the allowlist does not hold
+    assert _draw1_run_half_exempt(sha, ["MATCH", "DIVERGE"]) is False
+    assert _draw1_run_half_exempt(sha, ["MATCH", "INCONCLUSIVE"]) is False
+    assert _draw1_run_half_exempt(sha, []) is False
+    assert _draw1_run_half_exempt("0" * 64, ["MATCH"]) is False
+    # ...and without the exemption the scan names this source (the rule is what frees it, not a blind spot)
+    named = {s for _cid, s in _draw1_unkilled_diverging({})}
+    assert sha not in named
 
 
 def _draw1_unkilled_diverging(kills: dict, rt_results: list | None = None, host: dict | None = None) -> list:

@@ -213,6 +213,9 @@ def test_D1_the_save_SWITCH_is_still_asked_first(store, monkeypatch):
 #: RS Rating (fred6724), admitted 2026-11-16 on the SUBSTITUTED path (three MATCH_SUBSTITUTED captures,
 #: `syminfo.industry` answered from UCT data and disclosed): docs/pine/RS-RATING-TRANSFER.md.
 RS_RATING_HASH = "caa94fe31a8788c0f52ca571dbb1b3f8a7499dae913ed5e710720fc8662c5af0"
+#: (2026-12-18, engine 118) trend-lines-supports-and-resistances: its drawings are the RUN's (a run half), admitted on
+#: two captures with the x table, each MATCH with objects v2 MATCH (docs/pine/evidence/2026-12-18-trend-lines)
+TREND_LINES_HASH = "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844"
 #: its captures: the three at the defaults (Q-RS8 re-takes), then each settings set (A, B, C: the colours, D: the
 #: comparison symbol, E2: the see-through dot colours) on RDDT and ALAB
 RS_CAPTURES = ([f"rs-rating-fred6724-{s}-1d-2026-11-16" for s in ("rddt", "alab", "crwv")]
@@ -222,8 +225,11 @@ RS_CAPTURES = ([f"rs-rating-fred6724-{s}-1d-2026-11-16" for s in ("rddt", "alab"
 def test_D6_the_committed_allowlist_holds_ONLY_adx_and_di_for_v4():
     """The name is the history: it held one script until RS Rating was graded and admitted."""
     doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
-    assert [s["slug"] for s in doc["scripts"]] == ["adx-and-di-for-v4", "rs-rating-fred6724"]
-    assert rt.allow_list() == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH]
+    assert [s["slug"] for s in doc["scripts"]] == ["adx-and-di-for-v4", "rs-rating-fred6724", "trend-lines-supports-and-resistances"]
+    assert rt.allow_list() == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH]
+    # the third record is on the plain path (no substitution): two captures, each MATCH with objects v2 MATCH
+    tl = doc["scripts"][2]
+    assert "admission" not in tl and [(c["verdict"], c["runtimePane"], c["objectsV2"]) for c in tl["captures"]] == [("MATCH", "on", "MATCH")] * 2
     # the second record is on the substituted path and says what it substitutes
     rs = doc["scripts"][1]
     assert rs["admission"] == "substituted" and rs["substituted"] == ["syminfo.industry"]
@@ -296,10 +302,10 @@ def test_D6_a_stored_ungraded_row_is_SERVED_stamped_and_never_rewritten(store, m
 
 def test_D6_the_preview_read_carries_the_allowlist(store, monkeypatch):
     got = _client("member").get("/api/user-definitions/runtime-kill").json()
-    assert got["allow"] == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH]
+    assert got["allow"] == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH]
     monkeypatch.setenv(rt.ALLOW_ENV, "B" * 12)
     got = _client("member").get("/api/user-definitions/runtime-kill").json()
-    assert got["allow"] == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, "b" * 12]
+    assert got["allow"] == [ADX["meta"]["runtimeSourceHash"], RS_RATING_HASH, TREND_LINES_HASH, "b" * 12]
 
 
 # ═══ D2 — the cap, split by kind ═════════════════════════════════════════════
@@ -602,7 +608,7 @@ def test_WSI_R1_every_COMMITTED_script_passes_R1_and_its_evidence_is_real():
     script is a script somebody believed was served."""
     rep = rt.allow_report()
     assert rep["withheld"] == [], rep["withheld"]
-    assert [r["slug"] for r in rep["served"]] == ["adx-and-di-for-v4", "rs-rating-fred6724"]
+    assert [r["slug"] for r in rep["served"]] == ["adx-and-di-for-v4", "rs-rating-fred6724", "trend-lines-supports-and-resistances"]
     doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
     for s in doc["scripts"]:
         for c in s["captures"]:
