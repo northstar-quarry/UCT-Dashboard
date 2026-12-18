@@ -3,6 +3,7 @@ import { AuthContext } from '../../../context/AuthContext'
 import Watchlists from '../../Watchlists'
 import WatchlistPicker from './WatchlistPicker'
 import { ChartsSymContext } from '../ChartsSymContext'
+import { createSymStore } from '../symStore'
 import { useWorkspace, useListLinkedSym } from '../WorkspaceContext'
 import { ALIAS_PREFIX } from '../../watchlist/communityPick'
 import { KIND, channelFor, listRefCtx, usePublish, useChannel } from '../../../lib/context/contextChannels'
@@ -122,17 +123,24 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
   // ⭐ (2026-12-17, WorkspaceContext.useListLinkedSym) the list reads its OWN publishes (a row click, an arrow) at once, as
   // before, and a switch it did not make (a chart's typed ticker) after the charts' paint: never in the typed Enter's task.
   const [listSym, setSym] = useListLinkedSym(color, setGroupSym)
+  // ⭐ (2026-12-18, lever 2 S3) ...HANDED TO THE LIST AS A STORE (`symStore`), NOT IN THE VALUE: the value stays the same
+  // object across a switch, so the list's body does not run for one; the list follows the store (its selection, the two
+  // rows that flip, the selection's effects). Published after this widget's render commits (a layout effect: before the
+  // paint). `sym` stays on the value, read from the store, for any reader of `useChartsSym()` in the list.
+  const [symStore] = useState(() => createSymStore(listSym))
+  useLayoutEffect(() => { symStore.set(listSym) }, [symStore, listSym])
   // `tf` = the timeframe this group's chart is on, so the wrapped list warms
   // the cache key that chart actually reads (see ThemeTrackerPage's warmTf note).
   // `tfs` = EVERY linked chart's timeframe (a daily and an hourly chart on one colour), so the list
   // warms each of them (ChartsWorkspace registerGroupTf).
   const scopedSymContext = useMemo(() => ({
-    sym: listSym,
+    get sym() { return symStore.get() },
+    symStore,
     setSym,
     tf: groupTfs?.[color],
     tfs: groupTfSets?.[color],
     group: color,   // (PR 1.3) the colour, for the date its charts are at (groupViewDate)
-  }), [listSym, groupTfs, groupTfSets, color, setSym])
+  }), [symStore, groupTfs, groupTfSets, color, setSym])
 
   const watchKey = opts?.watchKey || null
 
