@@ -5955,7 +5955,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // `runtime:object-op` by name: no capture shows it.
   const DRAW_ARM_WITNESSED = Object.freeze({
     yes: Object.freeze(new Set(['label', 'line', 'box'])),
-    no: Object.freeze(new Set(['label'])),
+    // (2026-12-18, capture vw-else-arm-draw on RDDT and SPY 1D) ...and a LINE and a BOX in the ELSE arm: E01 / E02,
+    // one on every up bar (329 of RDDT's 690) and none on a down bar, where the declaration reads `na` (E05)
+    no: Object.freeze(new Set(['label', 'line', 'box'])),
   })
   /** The sentence a drawing made in one arm of `?:` is refused with (`lowerObjectCall`, and A6's frame form). */
   const DRAW_IN_ARM_WHY = 'a drawing call inside one arm of `?:` — Pine makes it only when that arm is taken, this lane evaluates both '
@@ -6017,7 +6019,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   const drawArmRoots = new WeakMap()
   const markDrawArmRoot = (value, scope) => {
-    if (atObjectDoor || owner !== null || loopDepth > 0 || condDepth > 0 || inRequestValue || armDepth > 0) return
+    // (2026-12-18, the same capture, E03 / E04) ...or the whole value of a declaration in a FUNCTION BODY: a label and a
+    // line made in the ELSE arm inside `f3()` / `f4()`, called on every bar, appear on the up bars only
+    if (atObjectDoor || loopDepth > 0 || condDepth > 0 || inRequestValue || armDepth > 0) return
     const shape = drawArmFamily(value, scope)
     if (!shape) return
     if (lexArmHistory(value[shape.arm])) return     // history in the arm: `armHistoryGuard` names it

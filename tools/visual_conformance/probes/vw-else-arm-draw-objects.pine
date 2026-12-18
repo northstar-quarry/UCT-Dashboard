@@ -1,0 +1,36 @@
+//@version=6
+indicator("UCTPROBE_VW_ELSE_ARM_DRAW_OBJECTS", overlay = true, max_lines_count = 500, max_boxes_count = 500, max_labels_count = 500)
+
+// PROVENANCE: written 2026-12-18 (vw-else-arm-draw without its `<family>.all.size()` count plots, which the runtime
+// lane does not read: this one is graded on its DRAWINGS, record by record) for the runtime lane's drawing-in-an-arm table (`DRAW_ARM_WITNESSED`). NEVER COMPILED ON
+// TRADINGVIEW before its capture. No licence-held text.
+//
+// --- A DRAWING MADE IN THE ELSE ARM OF `?:`, AT THE ROOT AND INSIDE A FUNCTION ---
+// Witnessed so far: THEN arm label / line / box, ELSE arm label only, each the whole value of a ROOT declaration.
+// trend-lines-supports-and-resistances writes `x = cond ? na : line.new(...)` inside a function body. Rows (each
+// condition is true on DOWN bars, so the drawing is made on UP bars only if Pine evaluates only the taken arm):
+//   A00  bar_index                                              control
+//   E01  lines alive after `l1 = down ? na : line.new(...)`     ELSE arm line, root declaration
+//   E02  boxes alive after `b2 = down ? na : box.new(...)`      ELSE arm box, root declaration
+//   E03  labels alive after `f3()` each bar                     ELSE arm label, inside a function body
+//   E04  lines alive after `f4()` each bar (E01's and E04's)    ELSE arm line, inside a function body
+//   E05  1 where `l1` is na                                     the declaration's own value on a bar the arm is not taken
+// The drawings themselves are the object records: a line / box / label on every UP bar and none on a DOWN bar.
+// CAPTURE: NYSE:RDDT 1D and AMEX:SPY 1D, each from the listing, inputs at defaults (none), after the close.
+down = close < open
+
+plot(bar_index, "A00_bar_index_CONTROL", display = display.data_window)
+
+l1 = down ? na : line.new(bar_index, low, bar_index, high, color = color.blue)
+plot(na(l1) ? 1 : 0, "E05_root_line_is_na", display = display.data_window)
+
+b2 = down ? na : box.new(bar_index, high, bar_index, low, border_color = color.orange, bgcolor = na)
+
+f3() =>
+    lb = down ? na : label.new(bar_index, high, "U", style = label.style_none, textcolor = color.green)
+    lb
+f4() =>
+    ln = down ? na : line.new(bar_index, open, bar_index, close, color = color.red, width = 2)
+    ln
+f3()
+f4()
