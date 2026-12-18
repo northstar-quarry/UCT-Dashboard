@@ -539,7 +539,7 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 if hl and _hl_differs(b["h"], b["l"], m[2], m[3]):
                     f["hl"] = True
                     st["flagged_hl"] += 1
-                if keep():
+                if True:
                     out["flags"].append(f)
         if missing:
             # (BARS THE PACK LACKS) bars-api's rows inside this symbol's packed span that the pack does not hold
