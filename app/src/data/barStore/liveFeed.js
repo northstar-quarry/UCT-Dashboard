@@ -217,6 +217,24 @@ export function anchorTick(st, { dayVol, day, def, heldV }) {
 }
 
 /**
+ * ⭐⭐ (2026-12-18, the slow-PC rig: 2-9 clicks a run in the extended sessions, 0.6-3.4 s each, the run's slowest) A LIVE PRICE
+ * OPENS NO ENTRY. A key a chart or a hidden layer has just subscribed holds NOTHING until its first copy lands (the device's,
+ * a saved one, the lake's, the server's answer), and its live subscriptions start in the same task (index.js _start): the
+ * live price's first publish (a quote whose last trade was 5 to 70 minutes old before the open and after the close) opened
+ * a forming bar of its own on the empty entry. That one bar shut the device's copy out: the entry was no longer empty
+ * (persist `_deviceMay`: the read was never asked, 'not-asked'), and a copy read anyway was refused for a forming bar not
+ * its own (`_joinRefused` 'forming'), so the switch waited for the server's answer, cold. A tick moves a candle the rows
+ * hold; on an entry holding no row, no forming bar, no answer and no claim it is dropped (it neither claims a bucket nor
+ * keeps its source live, as a refused print), and the next one after the first copy lands is applied as before (the
+ * server's answer holds the forming bar too). Every other entry, an empty server answer included (`restSeen`), takes it
+ * exactly as before. ⛔ NOT the stream's frames: the feed's frames and the server's answers converge in any order
+ * (liveFeed.test's ordering property), and a dropped final could be a closed bar no answer held yet.
+ */
+export function holdsNothing(s) {
+  return !s || (!s.restSeen && !(s.bars?.length) && !s.developing && s.error == null)
+}
+
+/**
  * @param {object} o
  * @param {ReturnType<import('./registry').createRegistry>} o.registry
  * @param {object} [o.stream]  barsStreamManager-shaped ({subscribe, getStatus})
@@ -349,7 +367,8 @@ export function createLiveFeed({
     // a later bucket or a quiet holder replaces it).
     const tick = (src, price, ms) => {
       if (!finite(price) || !finite(ms) || isStreamLive(key, session)) return
-      const st = registry.peek(key) ?? { key, sym: p.sym, tf: p.tf, bars: [], developing: null }
+      if (holdsNothing(registry.peek(key))) return
+      const st = registry.peek(key)
       // A print the reducer would refuse (sanity, a closed / past bucket) neither claims a bucket
       // nor keeps its source live — else a stream of refused prints froze the bar (#1157 review).
       if (!tickAdmission(st, { price, ts: ms })) return
