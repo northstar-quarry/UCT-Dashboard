@@ -1,9 +1,9 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1179,
-   "admitted": 940,
-   "runtimeLane": 290,
+   "scripts": 1183,
+   "admitted": 944,
+   "runtimeLane": 294,
    "hostLane": 381,
    "refused": 269,
    "coreOnly": 67
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1179,
+  "capture": 1183,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -10798,6 +10798,92 @@
     "max_bars_back",
     "obj:label",
     "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-forin-call-result-rddt-1d-2026-12-18",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "reassign",
+    "udt",
+    "var"
+   ]
+  },
+  {
+   "capture": "vw-forin-call-result-spy-1d-2026-12-18",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "reassign",
+    "udt",
+    "var"
+   ]
+  },
+  {
+   "capture": "vw-forin-call-slice-arg-rddt-1d-2026-12-18",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "udt",
+    "var"
+   ]
+  },
+  {
+   "capture": "vw-forin-call-slice-arg-spy-1d-2026-12-18",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "method-call",
+    "method-def",
+    "udt",
+    "var"
    ]
   },
   {

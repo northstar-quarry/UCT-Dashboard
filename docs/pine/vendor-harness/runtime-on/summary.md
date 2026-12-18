@@ -2,9 +2,9 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 743, host refusals 755) · objects-only pane ARMED · runtime drew 398, declined 345 · strategy lane: broker gate ON, 126 graded on their trades, 101 broker run(s)
+Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 741, host refusals 753) · objects-only pane ARMED · runtime drew 396, declined 345 · strategy lane: broker gate ON, 126 graded on their trades, 101 broker run(s)
 
-Graded at script engine **115**.
+Graded at script engine **116**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -177,10 +177,10 @@ auto-trendline-dojiemoji-spy-1d-2026-10-03   AMEX:SPY 1D      6      DIVERGE    
     Crossed lower trendline                  MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
     objects                                  DIVERGE       TradingView holds 2 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-removal-lost) — the object gate withheld the whole drawing program for a lost removal (line.delete)
 auto-trendlines-tradingfinder-support-resist NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:module) [runtime declined: runtime:library]: importing another script pulls in code this engine never sees — the library `TFlab/AlertSenderLibrary_TradingFinder/1` is not in this engine's library registry, so its code cannot be compiled
-average-day-range-adr-pivots-rddt-1d-2026-09 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
-average-day-range-adr-pivots-rddt-1d-2026-11 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
-average-day-range-adr-pivots-spy-1d-2026-10- AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
-average-day-range-adr-pivots-spy-1d-2026-11- AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
+average-day-range-adr-pivots-rddt-1d-2026-09 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView "Price near 'D' Support\n", ours "". It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
+average-day-range-adr-pivots-rddt-1d-2026-11 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView "Price near 'D' Support\n", ours "". It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
+average-day-range-adr-pivots-spy-1d-2026-10- AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView "Price near 'D' Support\n", ours "". It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
+average-day-range-adr-pivots-spy-1d-2026-11- AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView "Price near 'D' Support\n", ours "". It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
 black-scholes-option-pricing-model-w-greeks- NASDAQ:AAPL 1D   0      INCONCLUSIVE      refused on our side: member door refused (pine:library-denied) [runtime declined: pine:library-denied]: this library version is withheld until its drawing is verified against TradingView — the library `loxx/loxxexpandedsourcetypes/4` is not served: this library version is withheld until its drawing is verified against TradingView
 black-scholes-option-pricing-model-w-greeks- NYSE:JPM 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:library-denied) [runtime declined: pine:library-denied]: this library version is withheld until its drawing is verified against TradingView — the library `loxx/loxxexpandedsourcetypes/4` is not served: this library version is withheld until its drawing is verified against TradingView
 black-scholes-option-pricing-model-w-greeks- NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:library-denied) [runtime declined: pine:library-denied]: this library version is withheld until its drawing is verified against TradingView — the library `loxx/loxxexpandedsourcetypes/4` is not served: this library version is withheld until its drawing is verified against TradingView
@@ -5236,19 +5236,19 @@ vw-float-compare-tolerance-spy-1d-2026-11-18 AMEX:SPY 1D      13     INCONCLUSIV
 vw-fmt-tie-readings-rddt-1d-2026-11-15       NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:call-text-state]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture vw-fmt-tie-readings-rddt-1d-2026-11-15) it draws something that differs from TradingView: labels text of label #21: TradingView "T21 0.12345 percent|0.12%", ours null. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
 vw-fn-global-window-rddt-1d-2026-12-11       NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:window) [runtime declined: runtime:function-global-state]: a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.lowest`
 vw-fn-global-window-spy-1d-2026-12-11        AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:window) [runtime declined: runtime:function-global-state]: a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.lowest`
-vw-fn-global-window-v5-rddt-1d-2026-12-11    NYSE:RDDT 1D     5      INCONCLUSIVE      5 of 6 items could not be compared
-    A00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)
-    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)
-    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)
-    V03_change_right_of_and_in_fn            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)
-    V04_global_hist_in_body_block_some_calls INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)
+vw-fn-global-window-v5-rddt-1d-2026-12-11    NYSE:RDDT 1D     5      INCONCLUSIVE      2 of 6 items could not be compared
+    A00_bar_index_CONTROL                    MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
+    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
+    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
+    V03_change_right_of_and_in_fn            MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
+    V04_global_hist_in_body_block_some_calls MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-fn-global-window-v5-spy-1d-2026-12-11     AMEX:SPY 1D      5      INCONCLUSIVE      5 of 6 items could not be compared
-    A00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)
-    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)
-    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)
-    V03_change_right_of_and_in_fn            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)
-    V04_global_hist_in_body_block_some_calls INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)
+vw-fn-global-window-v5-spy-1d-2026-12-11     AMEX:SPY 1D      5      INCONCLUSIVE      2 of 6 items could not be compared
+    A00_bar_index_CONTROL                    MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
+    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
+    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
+    V03_change_right_of_and_in_fn            MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
+    V04_global_hist_in_body_block_some_calls MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 vw-fn-history-in-if-v2-rddt-1d-2026-11-15    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:fn-history-in-block) [runtime declined: runtime:output-map]: a script function reads a chart series at a bar offset and is called inside a block that does not run on every bar; in Pine v2 and v3 that read is a copy the function keeps of the series, repeating its last value on bars the call does not run (captures `vw-fn-history-in-if-v2` / `-v3`; v1 does not compile an `if`, s24), which this lane does not compute — `f2`
 vw-fn-history-in-if-v3-rddt-1d-2026-11-15    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:fn-history-in-block) [runtime declined: runtime:output-map]: a script function reads a chart series at a bar offset and is called inside a block that does not run on every bar; in Pine v2 and v3 that read is a copy the function keeps of the series, repeating its last value on bars the call does not run (captures `vw-fn-history-in-if-v2` / `-v3`; v1 does not compile an `if`, s24), which this lane does not compute — `f2`
@@ -5294,6 +5294,28 @@ vw-fn-series-history-rddt-1d-2026-09-30      NYSE:RDDT 1D     4      MATCH      
     E03_sma_every_bar                        MATCH             cmp 634 ok 634 warm 0/0 steady 0/634 maxRel 1.32e-15
     E04_highest_every_bar                    MATCH             cmp 634 ok 634 warm 0/0 steady 0/634 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 50 paired slots; coordinates are NOT compared by v1
+vw-forin-call-result-rddt-1d-2026-12-18      NYSE:RDDT 1D     5      MATCH             all 6 items agree
+    A00_bar_index_CONTROL                    MATCH             cmp 690 ok 690 warm 0/0 steady 0/690 maxRel 0.00e+0
+    F01_sum_over_call_result                 MATCH             cmp 690 ok 690 warm 0/0 steady 0/690 maxRel 0.00e+0
+    F02_pairs_walked                         MATCH             cmp 690 ok 690 warm 0/0 steady 0/690 maxRel 0.00e+0
+    F03_sum_over_named_list                  MATCH             cmp 690 ok 690 warm 0/0 steady 0/690 maxRel 0.00e+0
+    F05_other_list_changed_in_the_walk       MATCH             cmp 690 ok 690 warm 0/0 steady 0/690 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+vw-forin-call-result-spy-1d-2026-12-18       AMEX:SPY 1D      5      MATCH             all 6 items agree
+    A00_bar_index_CONTROL                    MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
+    F01_sum_over_call_result                 MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
+    F02_pairs_walked                         MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
+    F03_sum_over_named_list                  MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
+    F05_other_list_changed_in_the_walk       MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+vw-forin-call-slice-arg-rddt-1d-2026-12-18   NYSE:RDDT 1D     2      INCONCLUSIVE      2 of 3 items could not be compared
+    A00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:failed)
+    F04_sum_over_call_with_method_chain      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:failed)
+    objects                                  MATCH         neither side draws an object
+vw-forin-call-slice-arg-spy-1d-2026-12-18    AMEX:SPY 1D      2      INCONCLUSIVE      2 of 3 items could not be compared
+    A00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:failed)
+    F04_sum_over_call_with_method_chain      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:failed)
+    objects                                  MATCH         neither side draws an object
 vw-forin-collections-2-rddt-1d-2026-10-02    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign) [runtime declined: runtime:loop]: a name that is reassigned later cannot be folded into one expression — `G01` — and the fold stopped before it, at line 46: a Pine block spans several statements and this engine stores a single expression — `for`
 vw-forin-collections-rddt-1d-2026-10-01      NYSE:RDDT 1D     14     MATCH             all 15 items agree
     F01_forin_passes_5                       MATCH             cmp 635 ok 635 warm 0/0 steady 0/635 maxRel 0.00e+0
@@ -8995,10 +9017,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 MATCH_SUBSTITUTED 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 MATCH_SUBSTITUTED 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 INCONCLUSIVE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 MATCH_SUBSTITUTED 192 rounding-equal bars (sub-tick 3)
-TOTAL 1178 captures — MATCH 433 · DIVERGE 36 · INCONCLUSIVE 686 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 239 captures) — MATCH 434 · DIVERGE 36 · INCONCLUSIVE 685
+TOTAL 1182 captures — MATCH 435 · DIVERGE 36 · INCONCLUSIVE 688 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 239 captures) — MATCH 436 · DIVERGE 36 · INCONCLUSIVE 687
 CHANGED BY OBJECT COLOUR (1): w9-d11-late-first-use-rddt-1d-2026-11-16 MATCH → INCONCLUSIVE
-WITHOUT PAINTS (the verdict before B1; paints graded on 88 captures) — MATCH 436 · DIVERGE 36 · INCONCLUSIVE 683
+WITHOUT PAINTS (the verdict before B1; paints graded on 88 captures) — MATCH 438 · DIVERGE 36 · INCONCLUSIVE 685
 CHANGED BY PAINTS (3): supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE
 ```
 

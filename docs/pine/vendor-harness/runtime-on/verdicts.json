@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 115,
+ "scriptEngineVersion": 116,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -11,9 +11,9 @@
   "gateOpen": true,
   "declined": 345,
   "gated": 0,
-  "runtimeDrawn": 398,
-  "hostRefused": 755,
-  "reachedRuntime": 743,
+  "runtimeDrawn": 396,
+  "hostRefused": 753,
+  "reachedRuntime": 741,
   "declines": {
    "pine:function": 40,
    "pine:builtin": 33,
@@ -8660,7 +8660,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.",
+   "reason": "refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView \"Price near 'D' Support\\n\", ours \"\". It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.",
    "ourNotes": []
   },
   {
@@ -8674,7 +8674,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.",
+   "reason": "refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView \"Price near 'D' Support\\n\", ours \"\". It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.",
    "ourNotes": []
   },
   {
@@ -8688,7 +8688,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.",
+   "reason": "refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView \"Price near 'D' Support\\n\", ours \"\". It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.",
    "ourNotes": []
   },
   {
@@ -8702,7 +8702,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.",
+   "reason": "refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView \"Price near 'D' Support\\n\", ours \"\". It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.",
    "ourNotes": []
   },
   {
@@ -99073,12 +99073,6 @@
       "vendor": 0,
       "ours": 0,
       "agree": true
-     },
-     {
-      "family": "polylines",
-      "vendor": null,
-      "ours": 0,
-      "agree": null
      }
     ],
     "texts": [
@@ -99134,7 +99128,7 @@
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
-   "ourDoor": "runtime",
+   "ourDoor": "host",
    "objectsV2": {
     "verdict": "INCONCLUSIVE",
     "verdictWithoutX": "MATCH",
@@ -99523,12 +99517,6 @@
       "vendor": 0,
       "ours": 0,
       "agree": true
-     },
-     {
-      "family": "polylines",
-      "vendor": null,
-      "ours": 0,
-      "agree": null
      }
     ],
     "texts": [
@@ -99584,7 +99572,7 @@
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
-   "ourDoor": "runtime",
+   "ourDoor": "host",
    "objectsV2": {
     "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
@@ -99964,12 +99952,6 @@
       "vendor": 0,
       "ours": 0,
       "agree": true
-     },
-     {
-      "family": "polylines",
-      "vendor": null,
-      "ours": 0,
-      "agree": null
      }
     ],
     "texts": [
@@ -100025,7 +100007,7 @@
    "ourNotes": [
     "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)"
    ],
-   "ourDoor": "runtime",
+   "ourDoor": "host",
    "objectsV2": {
     "verdict": "INCONCLUSIVE",
     "verdictWithoutX": "MATCH",
@@ -100414,12 +100396,6 @@
       "vendor": 0,
       "ours": 0,
       "agree": true
-     },
-     {
-      "family": "polylines",
-      "vendor": null,
-      "ours": 0,
-      "agree": null
      }
     ],
     "texts": [
@@ -100475,7 +100451,7 @@
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
-   "ourDoor": "runtime",
+   "ourDoor": "host",
    "objectsV2": {
     "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
@@ -121830,6 +121806,8 @@
     "other symbol SPY: bars from the committed capture vw-float-compare-tolerance-spy-1d-2026-11-18.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-spy-1d-2026-12-11.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-v5-spy-1d-2026-12-11.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-result-spy-1d-2026-12-18.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-format-percent-spy-1d-2026-11-23-preopen.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-2-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-spy-1d-2026-10-01.json",
@@ -122790,6 +122768,8 @@
     "other symbol SPY: bars from the committed capture vw-float-compare-tolerance-spy-1d-2026-11-18.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-spy-1d-2026-12-11.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-v5-spy-1d-2026-12-11.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-result-spy-1d-2026-12-18.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-format-percent-spy-1d-2026-11-23-preopen.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-2-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-spy-1d-2026-10-01.json",
@@ -215894,6 +215874,8 @@
     "other symbol SPY: bars from the committed capture vw-float-compare-tolerance-spy-1d-2026-11-18.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-spy-1d-2026-12-11.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-v5-spy-1d-2026-12-11.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-result-spy-1d-2026-12-18.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-format-percent-spy-1d-2026-11-23-preopen.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-2-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-spy-1d-2026-10-01.json",
@@ -275056,8 +275038,48 @@
      "title": "A00_bar_index_CONTROL",
      "ours": "value",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "685 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 685,
+      "compared": 685,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 685,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 685,
+      "colorWithheld": 0,
+      "colorComparable": 685,
+      "valued": 685,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 685,
+       "compared": 685,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     },
     {
      "id": "plot_1",
@@ -275065,7 +275087,7 @@
      "ours": "out2",
      "rule": "M1-title",
      "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)"
+     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (pine:block)"
     },
     {
      "id": "plot_2",
@@ -275073,23 +275095,103 @@
      "ours": "out3",
      "rule": "M1-title",
      "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)"
+     "reason": "our side produced no column for this plot — computeFor returned no column for out3 (pine:block)"
     },
     {
      "id": "plot_3",
      "title": "V03_change_right_of_and_in_fn",
      "ours": "out4",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "685 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 251,
+     "color": "compared",
+     "stats": {
+      "bars": 685,
+      "compared": 685,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 685,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 685,
+      "colorWithheld": 0,
+      "colorComparable": 685,
+      "valued": 685,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 685,
+       "compared": 685,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     },
     {
      "id": "plot_4",
      "title": "V04_global_hist_in_body_block_some_calls",
      "ours": "out5",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "685 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 251,
+     "color": "compared",
+     "stats": {
+      "bars": 685,
+      "compared": 685,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 685,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 324,
+      "colorWithheld": 0,
+      "colorComparable": 324,
+      "valued": 324,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 685,
+       "compared": 685,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     }
    ],
    "notCompared": [],
@@ -275104,11 +275206,11 @@
     "reason": "neither side draws an object"
    },
    "verdict": "INCONCLUSIVE",
-   "reason": "5 of 6 items could not be compared",
+   "reason": "2 of 6 items could not be compared",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
-   "ourDoor": "runtime",
+   "ourDoor": "host",
    "objectsV2": {
     "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
@@ -275165,8 +275267,48 @@
      "title": "A00_bar_index_CONTROL",
      "ours": "value",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "8526 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 8526,
+      "compared": 8526,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8526,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8526,
+      "colorWithheld": 0,
+      "colorComparable": 8526,
+      "valued": 8526,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8526,
+       "compared": 8526,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     },
     {
      "id": "plot_1",
@@ -275174,7 +275316,7 @@
      "ours": "out2",
      "rule": "M1-title",
      "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)"
+     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (pine:block)"
     },
     {
      "id": "plot_2",
@@ -275182,23 +275324,103 @@
      "ours": "out3",
      "rule": "M1-title",
      "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)"
+     "reason": "our side produced no column for this plot — computeFor returned no column for out3 (pine:block)"
     },
     {
      "id": "plot_3",
      "title": "V03_change_right_of_and_in_fn",
      "ours": "out4",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "8526 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 251,
+     "color": "compared",
+     "stats": {
+      "bars": 8526,
+      "compared": 8526,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8526,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8526,
+      "colorWithheld": 0,
+      "colorComparable": 8526,
+      "valued": 8526,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8526,
+       "compared": 8526,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     },
     {
      "id": "plot_4",
      "title": "V04_global_hist_in_body_block_some_calls",
      "ours": "out5",
      "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)"
+     "verdict": "MATCH",
+     "reason": "8526 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 251,
+     "color": "compared",
+     "stats": {
+      "bars": 8526,
+      "compared": 8526,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8526,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 4471,
+      "colorWithheld": 0,
+      "colorComparable": 4471,
+      "valued": 4471,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8526,
+       "compared": 8526,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
     }
    ],
    "notCompared": [],
@@ -275213,11 +275435,11 @@
     "reason": "neither side draws an object"
    },
    "verdict": "INCONCLUSIVE",
-   "reason": "5 of 6 items could not be compared",
+   "reason": "2 of 6 items could not be compared",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
-   "ourDoor": "runtime",
+   "ourDoor": "host",
    "objectsV2": {
     "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
@@ -277452,6 +277674,794 @@
       "differsOnlyByCreationOrder": false
      }
     ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-forin-call-result-rddt-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-forin-call-result-rddt-1d-2026-12-18",
+   "script": "UCTPROBE_VW_FORIN_CALL_RESULT",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "A00_bar_index_CONTROL",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 690,
+      "colorWithheld": 0,
+      "colorComparable": 690,
+      "valued": 690,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_1",
+     "title": "F01_sum_over_call_result",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": null,
+     "color": "compared",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 690,
+      "colorWithheld": 0,
+      "colorComparable": 690,
+      "valued": 690,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_2",
+     "title": "F02_pairs_walked",
+     "ours": "out3",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": null,
+     "color": "compared",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 690,
+      "colorWithheld": 0,
+      "colorComparable": 690,
+      "valued": 690,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_3",
+     "title": "F03_sum_over_named_list",
+     "ours": "out4",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": null,
+     "color": "compared",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 690,
+      "colorWithheld": 0,
+      "colorComparable": 690,
+      "valued": 690,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_4",
+     "title": "F05_other_list_changed_in_the_walk",
+     "ours": "out5",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": null,
+     "color": "compared",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 690,
+      "colorWithheld": 0,
+      "colorComparable": 690,
+      "valued": 690,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "reason": "neither side draws an object"
+   },
+   "verdict": "MATCH",
+   "reason": "all 6 items agree",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "runtime",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: neither side draws an object",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-forin-call-result-spy-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-forin-call-result-spy-1d-2026-12-18",
+   "script": "UCTPROBE_VW_FORIN_CALL_RESULT",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "A00_bar_index_CONTROL",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 0,
+     "color": "compared",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8531,
+      "colorWithheld": 0,
+      "colorComparable": 8531,
+      "valued": 8531,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_1",
+     "title": "F01_sum_over_call_result",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": null,
+     "color": "compared",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8531,
+      "colorWithheld": 0,
+      "colorComparable": 8531,
+      "valued": 8531,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_2",
+     "title": "F02_pairs_walked",
+     "ours": "out3",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": null,
+     "color": "compared",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8531,
+      "colorWithheld": 0,
+      "colorComparable": 8531,
+      "valued": 8531,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_3",
+     "title": "F03_sum_over_named_list",
+     "ours": "out4",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": null,
+     "color": "compared",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8531,
+      "colorWithheld": 0,
+      "colorComparable": 8531,
+      "valued": 8531,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_4",
+     "title": "F05_other_list_changed_in_the_walk",
+     "ours": "out5",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": null,
+     "color": "compared",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 8531,
+      "colorWithheld": 0,
+      "colorComparable": 8531,
+      "valued": 8531,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "reason": "neither side draws an object"
+   },
+   "verdict": "MATCH",
+   "reason": "all 6 items agree",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "runtime",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: neither side draws an object",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-forin-call-slice-arg-rddt-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-forin-call-slice-arg-rddt-1d-2026-12-18",
+   "script": "UCTPROBE_VW_FORIN_CALL_SLICE_ARG",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "A00_bar_index_CONTROL",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for value (runtime:failed)"
+    },
+    {
+     "id": "plot_1",
+     "title": "F04_sum_over_call_with_method_chain",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (runtime:failed)"
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "reason": "neither side draws an object"
+   },
+   "verdict": "INCONCLUSIVE",
+   "reason": "2 of 3 items could not be compared",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "runtime",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: neither side draws an object",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-forin-call-slice-arg-spy-1d-2026-12-18",
+   "script": "UCTPROBE_VW_FORIN_CALL_SLICE_ARG",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "A00_bar_index_CONTROL",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for value (runtime:failed)"
+    },
+    {
+     "id": "plot_1",
+     "title": "F04_sum_over_call_with_method_chain",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (runtime:failed)"
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "reason": "neither side draws an object"
+   },
+   "verdict": "INCONCLUSIVE",
+   "reason": "2 of 3 items could not be compared",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "runtime",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: neither side draws an object",
+    "families": [],
     "ungraded": {
      "lines": [
       "xloc",
@@ -308414,6 +309424,8 @@
     "other symbol SPY: bars from the committed capture vw-float-compare-tolerance-spy-1d-2026-11-18.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-spy-1d-2026-12-11.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-v5-spy-1d-2026-12-11.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-result-spy-1d-2026-12-18.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-format-percent-spy-1d-2026-11-23-preopen.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-2-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-spy-1d-2026-10-01.json",

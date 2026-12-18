@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 115,
+ "scriptEngineVersion": 116,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -12,7 +12,7 @@
   "declined": 0,
   "gated": 0,
   "runtimeDrawn": 0,
-  "hostRefused": 561,
+  "hostRefused": 565,
   "reachedRuntime": 0,
   "declines": {},
   "strategy": {
@@ -91994,6 +91994,8 @@
     "other symbol SPY: bars from the committed capture vw-float-compare-tolerance-spy-1d-2026-11-18.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-spy-1d-2026-12-11.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-v5-spy-1d-2026-12-11.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-result-spy-1d-2026-12-18.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-format-percent-spy-1d-2026-11-23-preopen.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-2-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-spy-1d-2026-10-01.json",
@@ -92638,6 +92640,8 @@
     "other symbol SPY: bars from the committed capture vw-float-compare-tolerance-spy-1d-2026-11-18.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-spy-1d-2026-12-11.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-v5-spy-1d-2026-12-11.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-result-spy-1d-2026-12-18.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-format-percent-spy-1d-2026-11-23-preopen.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-2-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-spy-1d-2026-10-01.json",
@@ -219842,69 +219846,8 @@
      "title": "V01_global_hist_in_fn_even_bars",
      "ours": "out2",
      "rule": "M1-title",
-     "verdict": "DIVERGE",
-     "reason": "342 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 2) — persistent, last at bar 684",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 251,
-     "color": "compared",
-     "stats": {
-      "bars": 685,
-      "compared": 685,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 343,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 342,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 342,
-      "valued": 342,
-      "maxAbs": 1,
-      "maxRel": 1,
-      "firstDivergence": {
-       "bar": 2,
-       "time": 1711373400,
-       "kind": "value",
-       "vendor": 1,
-       "ours": 2
-      },
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 685,
-       "compared": 685,
-       "divergent": 342,
-       "first": {
-        "bar": 2,
-        "time": 1711373400,
-        "kind": "value",
-        "vendor": 1,
-        "ours": 2
-       },
-       "last": {
-        "bar": 684,
-        "time": 1796999400,
-        "kind": "value",
-        "vendor": 683,
-        "ours": 684
-       },
-       "pattern": {
-        "kind": "persistent",
-        "lastDivergentBar": 684
-       }
-      },
-      "vendorRowGapsAfterStart": 0
-     }
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (pine:block)"
     },
     {
      "id": "plot_2",
@@ -220022,8 +219965,8 @@
     "verdict": "MATCH",
     "reason": "neither side draws an object"
    },
-   "verdict": "DIVERGE",
-   "reason": "1 of 6 compared items diverge",
+   "verdict": "INCONCLUSIVE",
+   "reason": "2 of 6 items could not be compared",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
@@ -220132,69 +220075,8 @@
      "title": "V01_global_hist_in_fn_even_bars",
      "ours": "out2",
      "rule": "M1-title",
-     "verdict": "DIVERGE",
-     "reason": "4262 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 2) — scattered, last at bar 8524",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 251,
-     "color": "compared",
-     "stats": {
-      "bars": 8526,
-      "compared": 8526,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 4264,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 4262,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 4262,
-      "valued": 4262,
-      "maxAbs": 1,
-      "maxRel": 1,
-      "firstDivergence": {
-       "bar": 2,
-       "time": 728663400,
-       "kind": "value",
-       "vendor": 1,
-       "ours": 2
-      },
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 8526,
-       "compared": 8526,
-       "divergent": 4262,
-       "first": {
-        "bar": 2,
-        "time": 728663400,
-        "kind": "value",
-        "vendor": 1,
-        "ours": 2
-       },
-       "last": {
-        "bar": 8524,
-        "time": 1796913000,
-        "kind": "value",
-        "vendor": 8523,
-        "ours": 8524
-       },
-       "pattern": {
-        "kind": "scattered",
-        "lastDivergentBar": 8524
-       }
-      },
-      "vendorRowGapsAfterStart": 0
-     }
+     "verdict": "INCONCLUSIVE",
+     "reason": "our side produced no column for this plot — computeFor returned no column for out2 (pine:block)"
     },
     {
      "id": "plot_2",
@@ -220312,8 +220194,8 @@
     "verdict": "MATCH",
     "reason": "neither side draws an object"
    },
-   "verdict": "DIVERGE",
-   "reason": "1 of 6 compared items diverge",
+   "verdict": "INCONCLUSIVE",
+   "reason": "2 of 6 items could not be compared",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
@@ -222586,6 +222468,62 @@
      ]
     }
    }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-forin-call-result-rddt-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-forin-call-result-rddt-1d-2026-12-18",
+   "script": "UCTPROBE_VW_FORIN_CALL_RESULT",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — s1",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-forin-call-result-spy-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-forin-call-result-spy-1d-2026-12-18",
+   "script": "UCTPROBE_VW_FORIN_CALL_RESULT",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — s1",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-forin-call-slice-arg-rddt-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-forin-call-slice-arg-rddt-1d-2026-12-18",
+   "script": "UCTPROBE_VW_FORIN_CALL_SLICE_ARG",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — s4",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-forin-call-slice-arg-spy-1d-2026-12-18",
+   "script": "UCTPROBE_VW_FORIN_CALL_SLICE_ARG",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — s4",
+   "ourNotes": []
   },
   {
    "file": "tests/fixtures/vendor/harness/vw-forin-collections-2-rddt-1d-2026-10-02.json",
@@ -247727,6 +247665,8 @@
     "other symbol SPY: bars from the committed capture vw-float-compare-tolerance-spy-1d-2026-11-18.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-spy-1d-2026-12-11.json",
     "other symbol SPY: bars from the committed capture vw-fn-global-window-v5-spy-1d-2026-12-11.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-result-spy-1d-2026-12-18.json",
+    "other symbol SPY: bars from the committed capture vw-forin-call-slice-arg-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-format-percent-spy-1d-2026-11-23-preopen.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-2-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture vw-getter-history-spy-1d-2026-10-01.json",

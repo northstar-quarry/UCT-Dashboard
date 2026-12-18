@@ -842,7 +842,10 @@ describe('W4 T0: the census peel removes a LOGICAL statement, not one physical l
     // survive to be refused as a statement of its own
     const src = [...FIXTURE_HEAD,
       'x = 0.0',
-      'for [i, v] in array.from(1.0, 2.0)',
+      // (engine 116: a walk over a CALL's result, `for [i, v] in array.from(1.0, 2.0)`, is served now; any other
+      // expression after `in` is still this lane's wall)
+      'a = array.from(1.0, 2.0)',
+      'for [i, v] in (close > open ? a : a)',
       '    x += v',
       '    x += 1',
       'plot(close + x)',
