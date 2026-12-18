@@ -29,7 +29,7 @@
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createListSelection, useListSelection } from './watchlist/listSelection'
+import { createListSelection, useListSelection, useRowSelected, ListSelectionContext, SelectionEffect } from './watchlist/listSelection'
 import { createPortal, flushSync } from 'react-dom'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
@@ -592,6 +592,11 @@ const WatchRow = React.memo(function WatchRow({
   // (shown on row hover; a flagged ticker keeps a small solid one). Same toggle as the column.
   inlineFlag = false,
 }) {
+  // ⭐ (2026-12-18, lever 2 S2) THE ROW READS THE LIST'S SELECTION ITSELF (watchlist/listSelection.js useRowSelected): it
+  // renders again when the selection moves onto it or off it, in the lane of the pick that moved it, whether the list
+  // renders or not. `selected` is what the list's own render saw (a hub change it saw while rendering reaches the row in
+  // that same render through it).
+  const isSelected = useRowSelected(React.useContext(ListSelectionContext), sym, selected)
   // Touch long-press on the sym cell opens the SAME row menu desktop right-click
   // does (notes / price alerts / remove live there — iOS never fires
   // contextmenu, so without this phones have no row actions at all). The hook
@@ -806,7 +811,7 @@ const WatchRow = React.memo(function WatchRow({
   return (
     <div
       data-watch-sym={sym}
-      className={`${styles.listRow} ${styles.wlRow}${selected ? ' ' + styles.listRowSelected : ''}`}
+      className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       data-chrome-row=""
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
@@ -868,7 +873,7 @@ export function knownScrollOffset(virt, issued) {
   return own
 }
 
-export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, noScrollRef, measureOffset = false, sizeCacheKey = null, follow = true }) {
+export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChange, scrollToSym, selection = null, noScrollRef, measureOffset = false, sizeCacheKey = null, follow = true }) {
   // the row sizes this list measured on its last mount (see `rowSizesFor`), as this mount's view of them
   // (`measureRememberedRow`); none: measured as they mount, as before
   const [, commitCorrection] = useState(0)
@@ -1048,7 +1053,10 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   // we DON'T mark done, so a later `items` update (the expand) still lands the scroll once.
   const scrolledForRef = useRef(null)
   const issuedScrollRef = useRef(null)   // the offset this list's last scroll was sent to, and the virtualizer's then
-  useEffect(() => {
+  // ⭐ (2026-12-18, lever 2 S2) THE TARGET IS THE LIST'S SELECTION STORE when one is given (`selection`,
+  // watchlist/listSelection.js): this effect runs from a child that follows the store (SelectionEffect, rendered below),
+  // so a selection change scrolls the list without re-rendering these rows. `scrollToSym` (a plain symbol) runs it here.
+  const followSelection = (scrollToSym) => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
     // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the Sunday Scans list he walks, 85-92% of arrows <= 40 ms
@@ -1083,9 +1091,13 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
       }
     } catch { /* mid-mount */ }
     scrolledForRef.current = scrollToSym
-  }, [scrollToSym, items]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (items.length === 0) return <div className={styles.wlEmpty}>{emptyText}</div>
+  }
+  useEffect(() => { if (!selection) followSelection(scrollToSym) }, [scrollToSym, items]) // eslint-disable-line react-hooks/exhaustive-deps
+  const follower = selection ? <SelectionEffect store={selection} run={followSelection} deps={[items]} /> : null
+  if (items.length === 0) return <>{follower}<div className={styles.wlEmpty}>{emptyText}</div></>
   return (
+    <>
+    {follower}
     <div
       ref={hostRef}
       className={styles.wlItems}
@@ -1108,6 +1120,7 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
         )
       })}
     </div>
+    </>
   )
 }
 
@@ -1369,6 +1382,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   selection.observe(hubSym)
   const selectedSym = useListSelection(selection)
   const setSelectedSym = selection.pick
+  // (S2) the rows read the selection from the store (useRowSelected); after a commit, a row still lit for a selection
+  // this render moved off (a pick the list never rendered) renders again. Usually there is none: nothing renders.
+  useLayoutEffect(() => { selection.settle() })
   // ...but the MOUNT's hub symbol is still selected in an effect, one commit after the list first renders: the selection
   // scroll (below) then finds its row mounted (a review returning deep in the list: Watchlists.reviewreturn)
   useEffect(() => {
@@ -4061,7 +4077,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   renderRow={renderListItem}
                   emptyText={items.length === 0 ? 'No symbols yet.' : 'No matches.'}
                   onVisibleChange={handleListVisible(wl.id)}
-                  scrollToSym={selectedSym}
+                  selection={selection}
                   follow={isActiveWidget()}
                   noScrollRef={clickSelectRef}
                   measureOffset
@@ -4226,6 +4242,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }
 
   return (
+    <ListSelectionContext.Provider value={selection}>
     <div
       ref={pageRef}
       className={`${styles.page} ${embedded ? styles.pageEmbedded : ''}`}
@@ -4475,7 +4492,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               }}
               emptyText={scanWl.items.length === 0 ? (scanEmptyText || 'No matches yet.') : 'No matches.'}
               onVisibleChange={handleScanVisible}
-              scrollToSym={selectedSym}
+              selection={selection}
               follow={isActiveWidget()}
               noScrollRef={clickSelectRef}
               sizeCacheKey={rowSizeCacheKey({ kind: 'scan', id: colStorageKey, ...rowGeometry })}
@@ -5061,6 +5078,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       )}
 
     </div>
+    </ListSelectionContext.Provider>
   )
 }
 
