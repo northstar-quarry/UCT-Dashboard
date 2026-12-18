@@ -215,13 +215,26 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       }
       // W / M: the pack copy (it does not move within a build: never asked `newerThan`), then the D copy only when a
       // session has begun since the pack's as-of session; `newerThan` is held against the JOIN's own `through`
+      // ⭐ (2026-12-18, the slow-PC rig: W / M daily holds waited 300-700 ms, two worker round trips in a row, each reply queued
+      // behind the page's tasks) AN URGENT READ ASKS THE D COPY BESIDE THE PACK COPY, not after it: both replies come back in
+      // one wait, and the join is still made once, from both, exactly as before (the D copy only when `_needsDaily(w)` says the
+      // pack needs it; a D read that failed fails the read only then). A background read stays one after the other: its lane
+      // counts what it holds in the worker (client BACKGROUND_READS_MAX), and a D read the pack does not need would cost a place.
       const lane = urgent === true ? { urgent: true } : null
       return Promise.resolve(current() || load())
         .then(async (c) => {
           if (!c) return null
-          const w = await (lane ? c.getBars(sym, T, lane) : c.getBars(sym, T))
+          let dEarly = null
+          const wRead = lane ? c.getBars(sym, T, lane) : c.getBars(sym, T)
+          if (lane) {
+            dEarly = Promise.resolve().then(() => c.getBars(sym, 'D', opts)).then((v) => ({ v }), (e) => ({ e }))
+          }
+          const w = await wRead
           if (!w) return null
-          const d = _needsDaily(w) ? await (opts ? c.getBars(sym, 'D', opts) : c.getBars(sym, 'D')) : null
+          let d = null
+          if (_needsDaily(w)) {
+            if (dEarly) { const r = await dEarly; if (r.e) throw r.e; d = r.v } else d = await (opts ? c.getBars(sym, 'D', opts) : c.getBars(sym, 'D'))
+          }
           const cols = _join(w, d, T)
           if (cols && newer && !(cols.through > newerThan)) return null
           return _hit(cols)
