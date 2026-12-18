@@ -521,9 +521,11 @@ def test_an_unreadable_store_seeds_nothing_and_the_poll_writes_as_before(live, m
 def test_the_daily_write_is_split_into_short_transactions(live, monkeypatch):
     """2026-12-01 20:59Z boot (after the close, every day bar moved): the first daily write was ONE transaction of
     10,619 rows, 13.1 s under SQLite's write lock (hist 12.8 s cold), and the live pushes, tail repairs and the
-    coverage checkpoint queued behind it. It is now DAILY_WRITE_CHUNK rows per transaction, with a rest between."""
-    from api.services import massive, massive_adapter
+    coverage checkpoint queued behind it. It is now DAILY_WRITE_CHUNK rows per transaction, with a rest between.
+    (Outside market hours: in them the slice is sized by its own hold, the tests below.)"""
+    from api.services import massive, massive_adapter, rth_write_budget as rth
     monkeypatch.setattr(massive, "_regular_session_has_opened_today", lambda: True)
+    monkeypatch.setattr(rth, "TEST_MARKET_HOURS", False)
     n_tk = live.DAILY_WRITE_CHUNK * 2 + 7
 
     class _R:
@@ -539,3 +541,49 @@ def test_the_daily_write_is_split_into_short_transactions(live, monkeypatch):
     assert batches == [live.DAILY_WRITE_CHUNK, live.DAILY_WRITE_CHUNK, 7]
     assert len(rests) == 2 and all(r > 0 for r in rests)
     assert 500 <= live.DAILY_WRITE_CHUNK <= 2000
+
+
+def _timed_daily_poll(live, monkeypatch, n_tk, hold_s):
+    """One daily poll of `n_tk` moved rows in market hours, each slice's write taking `hold_s(call, rows)` seconds on a
+    fake clock. Returns the slice sizes."""
+    from api.services import massive, massive_adapter, rth_write_budget as rth
+    monkeypatch.setattr(massive, "_regular_session_has_opened_today", lambda: True)
+    monkeypatch.setattr(rth, "TEST_MARKET_HOURS", True)
+
+    class _R:
+        value = {"tickers": [{"ticker": f"T{i:05d}", "day": {"o": 1, "h": 2, "l": 1, "c": 2, "v": 9}}
+                             for i in range(n_tk)]}
+    monkeypatch.setattr(massive_adapter, "get", lambda *a, **k: _R())
+    clock, batches = [0.0], []
+
+    def _put(tf, by, **k):
+        clock[0] += hold_s(len(batches), len(by))
+        batches.append(len(by))
+        return sum(len(v) for v in by.values())
+    monkeypatch.setattr(bars_sqlite, "put_bars_many", _put)
+    monkeypatch.setattr(live.time, "sleep", lambda s: None)
+    monkeypatch.setattr(live.time, "monotonic", lambda: clock[0])
+    n, _ = live._daily_poll_once({})
+    assert n == n_tk == sum(batches)
+    return batches
+
+
+def test_in_market_hours_a_slow_daily_slice_makes_the_next_one_short(live, monkeypatch):
+    """2026-12-18 open, 13 min after a bars-api deploy: the daily CHILD's 1,000-row slices held SQLite's write lock
+    8.6-28 s, and a leader writer that reached BEGIN IMMEDIATE meanwhile slept holding the leader's write lock, so the
+    live push behind it waited 14.3 s and 18.0 s. In market hours the first slice is SLICE_FIRST_ROWS and each next one
+    is sized from the last one's time toward SLICE_TARGET_S: after a 25 s slice, the smallest slice."""
+    from api.services import rth_write_budget as rth
+    batches = _timed_daily_poll(live, monkeypatch, 1200,
+                                lambda call, rows: 25.0 if call == 0 else rows * 0.004)   # cold, then 0.2 s / 50 rows
+    assert batches[0] == min(live.DAILY_WRITE_CHUNK, rth.SLICE_FIRST_ROWS)
+    assert batches[1] == rth.SLICE_MIN_ROWS, batches[:4]
+    assert max(batches[1:]) * 0.004 <= 2 * rth.SLICE_TARGET_S      # every later slice holds about the target
+
+
+def test_in_market_hours_a_fast_daily_slice_never_exceeds_the_chunk(live, monkeypatch):
+    """A warm store: the slices grow back, at most to DAILY_WRITE_CHUNK (the market-hours bound never makes a slice
+    LONGER than the rule outside them)."""
+    batches = _timed_daily_poll(live, monkeypatch, 4 * live.DAILY_WRITE_CHUNK, lambda call, rows: rows * 1e-6)
+    assert max(batches) == live.DAILY_WRITE_CHUNK, batches
+    assert batches[0] < live.DAILY_WRITE_CHUNK
