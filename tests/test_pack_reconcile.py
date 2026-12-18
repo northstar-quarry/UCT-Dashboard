@@ -1553,3 +1553,61 @@ def test_no_crash_loop_the_loop_outlives_a_tick_that_raises(monkeypatch):
     with pytest.raises(_Enough):
         pr._loop()
     assert len(calls) == 2
+
+
+# ── FLAG CAP (2026-12-18): a comparison never holds more flags than PACK_RECONCILE_MAX_FLAGS ────────────────────────────
+
+def test_flag_cap_no_flag_past_it_is_held_and_it_stops_with_an_error(sq, r2, monkeypatch, tmp_path, caplog):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        full = pr.run(get=get, put=put)
+    assert full["flagged"] > 1 and not any(p.get("cut") for p in full["packs"])
+    assert not (tmp_path / pr._ROTATE_FILE).exists()
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("[pack-reconcile] flags of "))
+    assert f": {full['flagged']} | by kind " in line and "| by pack " in line and "sessions" in line
+    caplog.clear()
+    monkeypatch.setenv("PACK_RECONCILE_MAX_FLAGS", "1")
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        st = pr.run(get=get, put=put)
+    assert st["flagged"] == 1 and st["stopped"] == "flags", "one flag held, never more"
+    cut = [p for p in st["packs"] if p.get("cut") == "flags"]
+    assert cut and json.loads((tmp_path / pr._ROTATE_FILE).read_text())["start"] == f"{cut[0]['pack']}:{cut[0]['tf']}"
+    assert any(r.levelno == logging.ERROR and "FLAG CAP" in r.getMessage() for r in caplog.records)
+
+
+def test_flag_cap_the_next_run_starts_where_the_last_one_stopped(sq, r2, monkeypatch, tmp_path):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    keys = [f"{p['pack']}:{p['tf']}" for p in pr.run(get=get, put=put)["packs"]]
+    assert len(keys) > 2
+    (tmp_path / pr._ROTATE_FILE).write_text(json.dumps({"start": keys[2]}), encoding="ascii")
+    again = [f"{p['pack']}:{p['tf']}" for p in pr.run(get=get, put=put)["packs"]]
+    assert again == keys[2:] + keys[:2]
+    assert not (tmp_path / pr._ROTATE_FILE).exists(), "nothing cut: the next run starts from the top"
+
+
+def test_flag_cap_a_pack_keeps_no_missing_or_absent_bar_past_its_room(sq, r2, monkeypatch):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    monkeypatch.setenv("PACK_RECONCILE_MISSING", "1")
+    old, new = _worlds()
+    old["DIA"][MON] = [b for b in old["DIA"][MON] if b["t"] not in (DIA_T + 300, DIA_T + 600)]
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    main, eth = pr._manifests(get)
+    entry = next(e for label, tf, e in pr.pack_entries(main, eth) if label == "main" and tf == "5")
+    data = pr._pack_bytes(get, entry)
+    free = {"flags": [], "probes": [], "counted": {}}
+    st0 = pr.compare_pack(data, "main", "5", free)
+    assert st0.get("missing", 0) >= 1, "the pack lacks bars bars-api stores"
+    for room in (0, 1):
+        out = {"flags": [], "probes": [], "counted": {}}
+        st = pr.compare_pack(data, "main", "5", out, room=room)
+        assert len(out["flags"]) <= room and st["capped"] > 0 and st["cut"] == "flags"
