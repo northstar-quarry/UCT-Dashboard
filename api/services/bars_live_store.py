@@ -2155,7 +2155,7 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     rows = [r for r in cand if last.get(r[0]) != r]
     n = 0
     from api.services import rth_write_budget as _rth
-    paced = bool(rows) and _rth.in_market_hours()    # the slice sized by its own hold (block above DAILY_WRITE_CHUNK)
+    paced = bool(rows)    # the slice sized by its own hold (block above DAILY_WRITE_CHUNK)
     size = min(DAILY_WRITE_CHUNK, _rth.SLICE_FIRST_ROWS) if paced else DAILY_WRITE_CHUNK
     i = 0
     while i < len(rows):
@@ -2166,7 +2166,7 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
         n += _write_rows("D", part)
         i += len(part)
         if paced:
-            size = _rth.next_slice_rows(len(part), time.monotonic() - t0)
+            size = min(DAILY_WRITE_CHUNK, _rth.next_slice_rows(len(part), time.monotonic() - t0))
     for r in rows:
         last[r[0]] = r
     from api.services.vendor_symbols import app_symbol
