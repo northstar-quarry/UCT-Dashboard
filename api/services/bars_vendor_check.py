@@ -78,6 +78,8 @@ _state: dict = {"running": False, "night": None, "ended": None, "tickers": 0, "w
 def mode() -> str:
     """"dry" | "on" | "off" | "undo"."""
     v = os.environ.get("BARS_VENDOR_CHECK", "dry").strip().lower()
+    if v == "undo":
+        return "undo"
     return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
 
 
@@ -110,7 +112,7 @@ def target_window(spec: str) -> Optional[tuple]:
         lo, hi = _instant(a), _instant(b)
     except (ValueError, TypeError):
         return None
-    return (lo, hi)
+    return (lo, hi) if lo <= hi else None
 
 
 # ---- one ticker --------------------------------------------------------------------------------------------------
@@ -147,7 +149,7 @@ def _gaps(lo: int, end: int) -> list:
     while d <= last:
         out.append(halfday_gap.gap_window(d))
         d += timedelta(days=1)
-    return []
+    return [g for g in out if g]
 
 
 def _repaired(sym: str, lo: int, end: int) -> dict:
@@ -180,7 +182,9 @@ def wrong(bar: dict, stored) -> bool:
     CRWD on 2026-12-07 11:25 ET; ULS 12-03 15:25, with the print's 104,797 shares in Massive's volume). A stored row
     with no price is always another bar."""
     from api.services import bars_live_store as bls
-    if not bls._material(bar, stored) and int(bar['v']) == int(stored[5] or 0):
+    if not _priced(stored):
+        return True
+    if not bls._material(bar, stored):
         return False
     same = round(stored[1], 4) == round(bar["o"], 4) and round(stored[4], 4) == round(bar["c"], 4)
     return not (same and _shorter_wick(bar, stored))
@@ -191,7 +195,7 @@ def odd_lots(stored: dict, vendor: dict) -> dict:
     price, so no exchange bar is that small (another vendor's, stored before #4511); a row with no close (a NaN stored as
     NULL) is one too. ⛔ COUNTED AND LOGGED ONLY."""
     out = {tf: [t for t, r in rows.items() if t not in vendor[tf] and r[5] is not None and r[5] < 100
-                and r[4] < 100]
+                and (r[4] is None or r[4] < 100)]
            for tf, rows in stored.items()}
     return {tf: sorted(ts) for tf, ts in out.items() if ts}
 
@@ -234,7 +238,7 @@ def check(sym: str, end: int, spent: list, odd: Optional[dict] = None, days: int
             out[tf] = bad
     if set(out) - {"5"}:
         native = _made({}, _read(sym, lo, end, 15, spent))
-        out = {tf: [t for t in bad if tf == "5" or (t in native[tf] and not wrong(native[tf][t], stored[tf][t]))]
+        out = {tf: [t for t in bad if tf == "5" or (t in native[tf] and wrong(native[tf][t], stored[tf][t]))]
                for tf, bad in out.items()}
     return {tf: [(t, tuple(stored[tf][t]), _new(vendor[tf][t])) for t in sorted(bad)] for tf, bad in out.items() if bad}
 
@@ -258,7 +262,7 @@ def _failure(e: BaseException) -> str:
     while tb is not None and tb.tb_next is not None:
         tb = tb.tb_next
     at = f" (at {os.path.basename(tb.tb_frame.f_code.co_filename)}:{tb.tb_lineno})" if tb is not None else ""
-    return redact(str(e))
+    return f"{type(e).__name__}: {redact(str(e))}{at}"
 
 
 def _say(sym: str, found: dict, dry: bool) -> None:
@@ -441,7 +445,7 @@ def _window_tickers(lo: int, hi: int) -> list:
 
     from api.services import bars_sqlite
     a, b = int(lo) * 1000, int(hi) * 1000 + 999
-    for cols in (("rev", "history_rev"),):
+    for cols in (("rev", "history_rev", "history_changed_since"), ("rev", "history_rev")):
         where = " OR ".join(f"({x} BETWEEN ? AND ?)" for x in cols)
         try:
             rows = bars_sqlite._conn().execute(
@@ -504,7 +508,7 @@ def _order(st: dict, night: int, since: int, target: Optional[dict] = None) -> l
     deep = _target_left(target)
     todo = [s for s in ours if last.get(s, 0) < night or s in deep]
     todo += sorted(deep - set(ours))
-    return sorted(todo, key=lambda s: (s not in ahead, s not in charted, last.get(s, 0), s))
+    return sorted(todo, key=lambda s: (s not in ahead, s not in deep, s not in charted, last.get(s, 0), s))
 
 
 def _note_odd(sym: str, odd: dict, end: int) -> None:
@@ -587,7 +591,7 @@ def run(night: int, clock=None, splits=None) -> dict:
             if sym in named or bars_fetch.to_polygon_symbol(sym).upper() in named:
                 raise Skip("split")
             odd: dict = {}
-            found = check(sym, end, spent, odd, SPAN_DAYS)
+            found = check(sym, end, spent, odd, target_days() if sym in deep else SPAN_DAYS)
             errors = 0
             _note_odd(sym, odd, end)
             if found:
@@ -613,6 +617,7 @@ def run(night: int, clock=None, splits=None) -> dict:
         if why not in ("failed", "the rest another night"):
             st["checked"][mode()][sym] = night
             if sym in deep:
+                target["done"][mode()].append(sym)
                 deep.discard(sym)
         if _state["tickers"] % 50 == 0:
             _save(st)

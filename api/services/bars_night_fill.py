@@ -141,7 +141,7 @@ def _corrected(sym: str, first: date, lo: int, hi: int) -> bool:
 def agrees(stored: dict, vendor: dict) -> bool:
     """The stored 5m bars are on the answer's price basis: at least one shared bar, AGREE_SHARE of them within AGREE_TOL.
     A stored row with no close (a NaN stored as NULL: `bars_vendor_check._priced`) has no vote."""
-    shared = [t for t in stored if t in vendor]
+    shared = [t for t in stored if t in vendor and stored[t][4] is not None]
     near = sum(1 for t in shared if abs(float(stored[t][4]) - vendor[t]["c"]) <= AGREE_TOL * max(vendor[t]["c"], 0.01))
     return bool(shared) and near >= AGREE_SHARE * len(shared)
 
