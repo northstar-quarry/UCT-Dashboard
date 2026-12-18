@@ -82,7 +82,9 @@ def _annual_actuals_from_edgar(ticker: str) -> dict[int, dict]:
     except Exception as exc:  # noqa: BLE001 -- a fallback's failure is "nothing read"
         _log.info("EDGAR annual statements failed for %s: %s", ticker, exc)
         return {}
-    if snap.get("state") != "ok":
+    if snap.get("state") != "ok" or (snap.get("currency") or "USD") != "USD":
+        # these years sit beside dollar estimates: a company filing in its own currency (JEM, HKD) is
+        # not mixed into them
         return {}
     rows = ((snap.get("annual") or {}).get("income")) or []
     # diluted EPS when the filings state it for any year, else basic: one column never mixes the two

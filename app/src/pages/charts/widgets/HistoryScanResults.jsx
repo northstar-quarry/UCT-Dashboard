@@ -6,7 +6,7 @@
 // screened day's: that day's rows are published the next morning (asof_scan.entry_session); the
 // banner's count line says so on hover. A criterion with no history is never answered with today's
 // value: the scan says which one and why.
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useLayoutEffect } from 'react'
 import Watchlists from '../../Watchlists'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
@@ -111,7 +111,9 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   // replays from that new day, not the old one. No replay on → a pick only changes the ticker, as before.
   // The replay is read through a ref so setSym stays stable while the step bar plays (no table re-render per candle).
   const replayNow = useRef(null)
-  useEffect(() => { replayNow.current = { day, cutoff: replayCutoff, origin: replayOrigin, startReplayAt } })
+  // Set as the result is drawn (a layout effect), not after: a pick in the instant between the two only changed the
+  // ticker (the replay test lane caught it, 2026-12-12).
+  useLayoutEffect(() => { replayNow.current = { day, cutoff: replayCutoff, origin: replayOrigin, startReplayAt } })
   const setSym = useCallback((s) => {
     if (!color) return
     setGroupSym?.(color, s)

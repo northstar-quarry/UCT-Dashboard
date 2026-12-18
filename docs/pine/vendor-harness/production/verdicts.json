@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 117,
+ "scriptEngineVersion": 118,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -91924,6 +91924,7 @@
     "other symbol SPY: bars from the committed capture trend-duration-forecast-chartprime-spy-1d-2026-10-03.json",
     "other symbol SPY: bars from the committed capture trend-levels-chartprime-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-10-03.json",
+    "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-17.json",
@@ -92572,6 +92573,7 @@
     "other symbol SPY: bars from the committed capture trend-duration-forecast-chartprime-spy-1d-2026-10-03.json",
     "other symbol SPY: bars from the committed capture trend-levels-chartprime-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-10-03.json",
+    "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-17.json",
@@ -139021,6 +139023,172 @@
    }
   },
   {
+   "file": "tests/fixtures/vendor/harness/trend-lines-supports-and-resistances-rddt-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "trend-lines-supports-and-resistances-rddt-1d-2026-12-18",
+   "script": "TSR",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "High Pivots",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 40,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_2",
+     "title": "Low Pivots",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "690 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 40,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 690,
+      "compared": 690,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 690,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 690,
+       "compared": 690,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "DIVERGE",
+    "withheld": "pine:object-ops-refused",
+    "reason": "TradingView holds 9 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)"
+   },
+   "verdict": "DIVERGE",
+   "reason": "1 of 3 compared items diverge",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "DIVERGE",
+    "verdictWithoutX": "DIVERGE",
+    "v1": "DIVERGE",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: TradingView holds 9 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
    "file": "tests/fixtures/vendor/harness/trend-lines-supports-and-resistances-spy-1d-2026-10-03.json",
    "format": "harness-v1",
    "id": "trend-lines-supports-and-resistances-spy-1d-2026-10-03",
@@ -139150,6 +139318,172 @@
     "pairedNothing": true,
     "x": null,
     "reason": "no record was paired; v1: TradingView holds 11 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)",
+    "families": [],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/trend-lines-supports-and-resistances-spy-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "trend-lines-supports-and-resistances-spy-1d-2026-12-18",
+   "script": "TSR",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1D",
+   "plots": [
+    {
+     "id": "plot_0",
+     "title": "High Pivots",
+     "ours": "value",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 40,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    },
+    {
+     "id": "plot_2",
+     "title": "Low Pivots",
+     "ours": "out2",
+     "rule": "M1-title",
+     "verdict": "MATCH",
+     "reason": "8531 steady-state bars agree",
+     "warmupBars": 0,
+     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
+     "derivedLookback": 40,
+     "color": "nothing drawn on any bar — no colour to compare",
+     "stats": {
+      "bars": 8531,
+      "compared": 8531,
+      "oursUnread": 0,
+      "withheldBars": 0,
+      "withheldVendorValued": 0,
+      "withheldWarmupVendorValued": 0,
+      "floatOrderFloorUsed": 0,
+      "matching": 8531,
+      "vendorRowsMissing": 0,
+      "naMismatches": 0,
+      "valueMismatches": 0,
+      "colorMismatches": 0,
+      "colorCompared": 0,
+      "colorWithheld": 0,
+      "colorComparable": 0,
+      "valued": 0,
+      "maxAbs": 0,
+      "maxRel": 0,
+      "firstDivergence": null,
+      "warmup": {
+       "bars": 0,
+       "compared": 0,
+       "divergent": 0,
+       "first": null
+      },
+      "steady": {
+       "bars": 8531,
+       "compared": 8531,
+       "divergent": 0,
+       "first": null,
+       "last": null,
+       "pattern": null
+      },
+      "vendorRowGapsAfterStart": 0
+     }
+    }
+   ],
+   "notCompared": [],
+   "notMeasured": [],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "DIVERGE",
+    "withheld": "pine:object-ops-refused",
+    "reason": "TradingView holds 9 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)"
+   },
+   "verdict": "DIVERGE",
+   "reason": "1 of 3 compared items diverge",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "DIVERGE",
+    "verdictWithoutX": "DIVERGE",
+    "v1": "DIVERGE",
+    "pairedNothing": true,
+    "x": null,
+    "reason": "no record was paired; v1: TradingView holds 9 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)",
     "families": [],
     "ungraded": {
      "lines": [
@@ -247655,6 +247989,7 @@
     "other symbol SPY: bars from the committed capture trend-duration-forecast-chartprime-spy-1d-2026-10-03.json",
     "other symbol SPY: bars from the committed capture trend-levels-chartprime-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-10-03.json",
+    "other symbol SPY: bars from the committed capture trend-lines-supports-and-resistances-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-10-02.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-15.json",
     "other symbol SPY: bars from the committed capture trend-targets-algoalpha-spy-1d-2026-11-17.json",
@@ -248524,6 +248859,393 @@
    }
   },
   {
+   "file": "tests/fixtures/vendor/harness/vw-p2-bar-time-span-rddt-1m-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-p2-bar-time-span-rddt-1m-2026-12-18",
+   "script": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1M",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 11,
+      "ours": 11,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "polylines",
+      "vendor": 0,
+      "ours": null,
+      "agree": null
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 22,
+      "agreeing": 22,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 0,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 99 graded fields; x: 11 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 11,
+     "agreeing": 11,
+     "differing": 0,
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 11,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 99,
+      "agreeing": 99,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "y": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "text": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "style": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "size": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textalign": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "tooltip": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "color": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textcolor": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": true,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 11,
+       "agreeing": 11,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "polylines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
    "file": "tests/fixtures/vendor/harness/vw-p2-bar-time-span-rddt-1w-2026-12-18.json",
    "format": "harness-v1",
    "id": "vw-p2-bar-time-span-rddt-1w-2026-12-18",
@@ -248620,30 +249342,25 @@
    "reason": "all 1 items agree",
    "verdictWithoutColour": "MATCH",
    "ourNotes": [
-    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
-    "2 of 11 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
    "ourDoor": "host",
    "objectsV2": {
-    "verdict": "INCONCLUSIVE",
+    "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
     "v1": "MATCH",
     "pairedNothing": false,
     "differsOnlyByCreationOrder": false,
-    "reason": "every paired record agrees on 99 graded fields; x: 9 graded (0 differ), 2 not resolvable to a bar (our bar_time x is not on a loaded bar), so x is not witnessed and this is not a MATCH (G1); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "reason": "every paired record agrees on 99 graded fields; x: 11 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
     "first": null,
     "firstWithoutX": null,
     "x": {
-     "graded": 9,
-     "agreeing": 9,
+     "graded": 11,
+     "agreeing": 11,
      "differing": 0,
-     "missing": 2,
-     "missingWhy": {
-      "our bar_time x is not on a loaded bar": 2
-     },
-     "incompleteFamilies": [
-      "labels"
-     ]
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
     },
     "families": [
      {
@@ -248684,9 +249401,9 @@
       "undecoded": {},
       "byField": {
        "x": {
-        "agree": 9,
+        "agree": 11,
         "differ": 0,
-        "notGraded": 2
+        "notGraded": 0
        },
        "y": {
         "agree": 11,
@@ -248736,19 +249453,17 @@
       },
       "first": null,
       "firstWithoutX": null,
-      "agree": null,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
-       "graded": 9,
-       "agreeing": 9,
+       "graded": 11,
+       "agreeing": 11,
        "differing": 0,
-       "missing": 2,
-       "missingWhy": {
-        "our bar_time x is not on a loaded bar": 2
-       },
+       "missing": 0,
+       "missingWhy": {},
        "first": null
       },
-      "xIncomplete": true,
+      "xIncomplete": false,
       "differsOnlyByCreationOrder": false
      },
      {
@@ -249355,6 +250070,780 @@
    "script": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
    "symbol": "AMEX:SPY",
    "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 11,
+      "ours": 11,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "polylines",
+      "vendor": 0,
+      "ours": null,
+      "agree": null
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 22,
+      "agreeing": 22,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 0,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 99 graded fields; x: 11 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 11,
+     "agreeing": 11,
+     "differing": 0,
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 11,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 99,
+      "agreeing": 99,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "y": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "text": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "style": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "size": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textalign": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "tooltip": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "color": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textcolor": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": true,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 11,
+       "agreeing": 11,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "polylines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-p2-bar-time-span-spy-1m-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-p2-bar-time-span-spy-1m-2026-12-18",
+   "script": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1M",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 11,
+      "ours": 11,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "polylines",
+      "vendor": 0,
+      "ours": null,
+      "agree": null
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 22,
+      "agreeing": 22,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 0,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 99 graded fields; x: 11 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 11,
+     "agreeing": 11,
+     "differing": 0,
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 11,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 99,
+      "agreeing": 99,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "y": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "text": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "style": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "size": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textalign": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "tooltip": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "color": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textcolor": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": true,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 11,
+       "agreeing": 11,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "polylines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-p2-bar-time-span-spy-1w-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-p2-bar-time-span-spy-1w-2026-12-18",
+   "script": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1W",
    "plots": [],
    "notCompared": [],
    "notMeasured": [
@@ -278982,7 +280471,7 @@
    "verdict": "INCONCLUSIVE",
    "reason": "10 of 13 items could not be compared",
    "ourNotes": [
-    "plots/objects: cold: every candidate supplier was refused, cold replay (vw-bar-origin-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812; vw-lower-tf-1-30-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812; vw-lower-tf-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812; vw-time-close-tf-spy-1m-2026-10-01.json: bar 1788269400 volume 941127038 vs the capture's 940322812; vw-time-close-tf-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812; vw-time-tf-spy-1m-2026-10-01.json: bar 1788269400 volume 941127038 vs the capture's 940322812; vw-time-tf-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812)",
+    "plots/objects: cold: every candidate supplier was refused, cold replay (vw-bar-origin-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812; vw-lower-tf-1-30-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812; vw-lower-tf-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812; vw-p2-bar-time-span-spy-1m-2026-12-18.json: bar 1788269400 volume 941127038 vs the capture's 940322812; vw-time-close-tf-spy-1m-2026-10-01.json: bar 1788269400 volume 941127038 vs the capture's 940322812; vw-time-close-tf-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812; vw-time-tf-spy-1m-2026-10-01.json: bar 1788269400 volume 941127038 vs the capture's 940322812; vw-time-tf-spy-1m-2026-10-02.json: bar 1788269400 volume 941127037 vs the capture's 940322812)",
     "`bar_index` withheld (bar-index:window) on 1 plot(s) — `bar_index` counts bars from the first bar of the symbol's history on TradingView. This chart's loaded bars start later, so its count is lower by a number of bars it cannot know (measured: capture `vw-offset-na-spy-1d-2026-09-30` reads 8175 on the bar a 300-bar window calls 0). A value that depends on the count itself — a plotted `bar_index`, `bar_index % n`, a test against one exact bar — would not be TradingView's, so everything this indicator draws from such a value is withheld on this chart rather than drawn wrong. What only measures a distance between bars (`bar_index - bar_index[5]`) or places a drawing on a bar is drawn. On a daily chart whose bars start at the symbol's listing it draws. What would settle it: nothing to capture — bars reaching the listing."
    ],
    "ourDoor": "host",
@@ -279309,7 +280798,7 @@
    "verdict": "INCONCLUSIVE",
    "reason": "10 of 13 items could not be compared",
    "ourNotes": [
-    "plots/objects: cold: every candidate supplier was refused, cold replay (vw-bar-origin-spy-1w-2026-10-02.json: bar 1790602200 high 772.65 vs the capture's 769.54; vw-clock-close-tfchange-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-lower-tf-spy-1w-2026-09-30.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-object-gc-a-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-object-gc-b-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-object-gc-c-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-object-gc-d-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-request-htf-forming-spy-1w-2026-11-19-insession.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-time-close-tf-spy-1w-2026-10-01.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-time-close-tf-spy-1w-2026-10-02.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-time-tf-spy-1w-2026-10-01.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-time-tf-spy-1w-2026-10-02.json: bar 1789997400 volume 220869102 vs the capture's 220869101)",
+    "plots/objects: cold: every candidate supplier was refused, cold replay (vw-bar-origin-spy-1w-2026-10-02.json: bar 1790602200 high 772.65 vs the capture's 769.54; vw-clock-close-tfchange-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-lower-tf-spy-1w-2026-09-30.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-object-gc-a-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-object-gc-b-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-object-gc-c-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-object-gc-d-spy-1w-2026-09-28.json: bar 1790602200 low 763.715 vs the capture's 762.18; vw-p2-bar-time-span-spy-1w-2026-12-18.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-request-htf-forming-spy-1w-2026-11-19-insession.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-time-close-tf-spy-1w-2026-10-01.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-time-close-tf-spy-1w-2026-10-02.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-time-tf-spy-1w-2026-10-01.json: bar 1789997400 volume 220869102 vs the capture's 220869101; vw-time-tf-spy-1w-2026-10-02.json: bar 1789997400 volume 220869102 vs the capture's 220869101)",
     "`bar_index` withheld (bar-index:window) on 1 plot(s) — `bar_index` counts bars from the first bar of the symbol's history on TradingView. This chart's loaded bars start later, so its count is lower by a number of bars it cannot know (measured: capture `vw-offset-na-spy-1d-2026-09-30` reads 8175 on the bar a 300-bar window calls 0). A value that depends on the count itself — a plotted `bar_index`, `bar_index % n`, a test against one exact bar — would not be TradingView's, so everything this indicator draws from such a value is withheld on this chart rather than drawn wrong. What only measures a distance between bars (`bar_index - bar_index[5]`) or places a drawing on a bar is drawn. On a daily chart whose bars start at the symbol's listing it draws. What would settle it: nothing to capture — bars reaching the listing."
    ],
    "ourDoor": "host",
