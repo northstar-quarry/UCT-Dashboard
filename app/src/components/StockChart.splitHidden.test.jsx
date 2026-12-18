@@ -15,6 +15,7 @@
 //   H3d ...inside a SYNCHRONOUS pass (the press's freshener) the kept split's rest is applied and reported in it
 //   H6 a hidden pass inside a SYNCHRONOUS pass (the press's freshener, #3082) is never split: series and report in it
 //   H4 a visible pass is never split (every series in its task, the report in it)
+//   H10 (2026-12-18) nor the pass of a layer a list ROW named (`rowAimUntil`, a resting mouse or a press): the same as H9
 //   H9 (2026-12-17, the slow-PC typed sweeps) nor the pass of a layer a DECIDED typed name aims (`typedAimUntil`): every series
 //      and the report in its task; once the aim lapsed, the next new row is split again
 //   H5 the switch uct.splitHidden.off = '1' turns it off
@@ -417,6 +418,36 @@ describe('a hidden layer full pass is split across tasks', () => {
     expect(lw.log.filter((x) => x.tick === 2 && x.kind === 'line'), 'a series applied again after the pass').toEqual([])
     // the aim lapsed: the next new row is split again (the rule is the aim's, not the layer's)
     vis.typedAimUntil = performance.now() - 1
+    lw.log.length = 0; reports.length = 0; lw.tick = 3
+    act(() => { view.rerender(<Pane vis={vis} sym="CCCC" bars={FIXTURE_BARS} onReport={(r) => reports.push(r)} />) })
+    lw.tick = 4
+    expect(lw.log.filter((x) => x.tick === 3 && x.kind === 'line'), 'a lapsed aim still kept the pass whole').toEqual([])
+    expect(reports.filter((r) => r.sym === 'CCCC'), 'reported before its series were applied').toEqual([])
+    await idle()
+    expect(reports.filter((r) => r.sym === 'CCCC').length).toBe(1)
+    view.unmount()
+  })
+
+  // (2026-12-18, the slow-PC rig: a rest-named row reported 217 ms p50 after its re-target, 144 ms of it between the first pass and the
+  // report) the layer a list ROW names (useDoubleBuffer `rowAimUntil`): the click is the press that follows, onto this layer
+  it('H10 (2026-12-18) a hidden layer a list ROW named (rowAimUntil: a resting mouse, a press) is not split either: every series and the report in the pass task; once the aim lapsed, split again', async () => {
+    const reports = []
+    const vis = createBoardVisibility({ layer: true })
+    vis.state = 'hidden'
+    const view = render(<Pane vis={vis} onReport={(r) => reports.push(r)} />)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    await idle()
+    lw.log.length = 0; reports.length = 0; lw.tick = 1
+    vis.rowAimUntil = performance.now() + 60000
+    act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={BARS_B} onReport={(r) => reports.push(r)} />) })
+    lw.tick = 2
+    expect(lw.log.filter((x) => x.tick === 1 && x.kind === 'candle').length, 'NON-VACUITY: the pass ran').toBeGreaterThan(0)
+    expect(lw.log.filter((x) => x.tick === 1 && x.kind === 'line').length, 'an aimed layer was split: an average left for a later task').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(reports.filter((r) => r.sym === 'BBBB').length, 'the aimed layer did not report in its pass').toBe(1)
+    await idle()
+    expect(lw.log.filter((x) => x.tick === 2 && x.kind === 'line'), 'a series applied again after the pass').toEqual([])
+    // the aim lapsed: the next new row is split again (the rule is the aim's, not the layer's)
+    vis.rowAimUntil = performance.now() - 1
     lw.log.length = 0; reports.length = 0; lw.tick = 3
     act(() => { view.rerender(<Pane vis={vis} sym="CCCC" bars={FIXTURE_BARS} onReport={(r) => reports.push(r)} />) })
     lw.tick = 4

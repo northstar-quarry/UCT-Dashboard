@@ -128,7 +128,7 @@ export const TYPED_NEXT_MS = 15_000
 const _typedNext = new Map()
 
 /** Name `typed` as the next symbol of the charts showing `center` (null / the centre itself clears it). */
-export function publishTypedNext(center, typed, { decided = false } = {}) {
+export function publishTypedNext(center, typed, { decided = false, row = false } = {}) {
   if (!neighborFramesOn()) return
   const c = String(center || '').toUpperCase()
   if (!c) return
@@ -137,7 +137,8 @@ export function publishTypedNext(center, typed, { decided = false } = {}) {
   _typedNext.delete(c)
   if (t) {
     // (2026-12-17, typedLocal typedDecided) `decided`: nothing the member can still type makes another ticker of the text
-    _typedNext.set(c, decided === true ? { sym: t, at: Date.now(), decided: true } : { sym: t, at: Date.now() })
+    // (2026-12-18) `row`: a list ROW named it (a resting mouse, a press: Watchlists nameRowNext), not the search's text
+    _typedNext.set(c, { sym: t, at: Date.now(), ...(decided === true ? { decided: true } : {}), ...(row === true ? { row: true } : {}) })
     while (_typedNext.size > SCAN_KEEP) _typedNext.delete(_typedNext.keys().next().value)
   }
   _expose()
@@ -156,6 +157,12 @@ export function scanNeighborsFor(sym) {
 }
 
 /** (2026-12-17) Is the typed next symbol standing for `sym` a DECIDED text's (publishTypedNext `decided`)? */
+/** (2026-12-18) Was the typed next symbol standing for the charts on `sym` named by a list ROW (publishTypedNext `row`)? */
+export function typedNextFromRow(sym) {
+  const t = _typedNext.get(String(sym || '').toUpperCase())
+  return !!t && t.row === true && Date.now() - t.at <= TYPED_NEXT_MS
+}
+
 export function typedNextDecided(sym) {
   const t = _typedNext.get(String(sym || '').toUpperCase())
   return !!t && t.decided === true && Date.now() - t.at <= TYPED_NEXT_MS

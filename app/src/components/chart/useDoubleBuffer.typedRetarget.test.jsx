@@ -243,6 +243,24 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     expect(rec.hostHeld, 'another timeframe is another row').toBe(1)
   })
 
+  // ⭐ (2026-12-18, the slow-PC rig: a rest-named row reported 217 ms p50 after its re-target) a name a list ROW published (a resting
+  // mouse, a press: Watchlists nameRowNext `row`) aims its layer `rowAimUntil` (StockChart: its pass is not split); a name the
+  // search published does not (CONTROL), decided or not. Mutation proof: the `markRowAim()` call removed -> Y13 red.
+  it('Y13 a row-named next symbol aims the hidden layer (rowAimUntil); CONTROL: a typed name, decided or not, does not', async () => {
+    const h = await ready()
+    await act(async () => { nf.publishTypedNext('AAA', 'NVDA', { decided: true }) })
+    expect(h.result.current.syms[1], 'NON-VACUITY: re-targeted').toBe('NVDA')
+    expect(nf.typedNextFromRow('AAA')).toBe(false)
+    expect(h.result.current.handles[1].rowAimUntil ?? 0, 'CONTROL: a typed name').toBeLessThanOrEqual(performance.now())
+    const typedAim = h.result.current.handles[1].typedAimUntil
+    act(() => { nf.publishTypedNext('AAA', 'NVAX', { row: true }) })
+    expect(h.result.current.syms[1]).toBe('NVAX')
+    expect(nf.typedNextFromRow('AAA')).toBe(true)
+    expect(nf.typedNextDecided('AAA'), 'a row name is not a decided typed one').toBe(false)
+    expect(h.result.current.handles[1].rowAimUntil, 'aimed').toBeGreaterThan(performance.now())
+    expect(h.result.current.handles[1].typedAimUntil, 'the busy-page aim is not moved by a row name').toBe(typedAim)
+  })
+
   // ⚡ (2026-12-17, the slow-PC typed sweeps: a decided name's re-target waited 20-70 ms for React's scheduler, and its layer then
   // drew p50 15 ms before Enter) A DECIDED name's re-target is rendered at once, in a microtask of the publishing task
   // (flushSync), never left to React's scheduler; an undecided one (the CONTROL) still is. Outside act(): React's own

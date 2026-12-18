@@ -37,7 +37,7 @@ import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
-import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
+import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
@@ -963,6 +963,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // type makes another ticker of the text) draw a store change at once ON A BUSY PAGE TOO (boardVisibility `typedAimUntil`):
     // the only press left is Enter, and it flips onto exactly this draw. A busy page held it for input quiet, past Enter.
     const markTypedAim = () => { const until = _now() + PRESS_TARGET_MS; for (const i of hiddenOf(bufRef.current)) handles[i].typedAimUntil = until }
+    // ⭐ (2026-12-18, the slow-PC rig: a row named by a resting mouse reported 217 ms p50 after its re-target, 144 ms of that between
+    // the layer's first pass and its report, while the click came 90-300 ms after the name) A ROW'S LAYERS (`rowAimUntil`) DRAW
+    // THEIR PASS UNSPLIT (StockChart `_split`): the split's later series and the report each waited in its own posted-message task
+    // behind the page's frames and timers, and the press that follows the name is the click on exactly this layer.
+    const markRowAim = () => { const until = _now() + PRESS_TARGET_MS; for (const i of hiddenOf(bufRef.current)) handles[i].rowAimUntil = until }
     // (2026-12-03) a pressed timeframe button: at once, in the press's task (as a typed name), once the front has reported
     let tfIntentTimer = 0
     tfIntentRunRef.current = () => {
@@ -1006,6 +1011,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const typed = typedNextFor(c)
       if (typed && firstRetargetRef.current && reportsRef.current[bufRef.current.front]) {
         if (typedNextDecided(c)) markTypedAim()
+        if (typedNextFromRow(c)) markRowAim()
         // ⭐⭐ (2026-12-13, the normal-PC sweep: one row named on a linked board of 4-8 charts re-targeted every chart's hidden
         // layer in ONE task, 85-439 ms) A ROW STAGED FOR A BIG BOARD (pressBoard stageRowPrep) IS QUEUED, not drawn here: the
         // queue runs this chart's urgent re-target in a task of its own (rendered there: flushSync), one chart per task
