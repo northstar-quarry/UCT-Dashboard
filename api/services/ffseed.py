@@ -2456,6 +2456,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import bars_regrain
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
+    from api.services import intraday_precision_heal
+    intraday_precision_heal.before_build(asof)    # (BARS_PRECISION_HEAL_INTRADAY, off) the 2-decimal rows at the vendor's 4
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
     from api.services import ffseed_intraday as intraday
@@ -2670,6 +2672,14 @@ def start_ffseed_builder() -> bool:
     """Start the nightly builder thread on the worker. No-op unless FFSEED_ENABLED=1."""
     if os.environ.get("FFSEED_ENABLED", "0") != "1":
         return False
+    try:
+        # (2026-12-18) this service's BARS_DERIVE_FROM_BASE stamped for bars-api, and bars-api's read: the mode in force
+        # is the lower of the two (`bars_fetch.derive_mode`, so `ffseed_intraday.tf_roles`). Its own thread: the seed
+        # loop sleeps 30 min between turns and a build holds it longer.
+        from api.services import bars_fetch
+        bars_fetch.derive_peer_start("worker")
+    except Exception as e:  # noqa: BLE001
+        log.warning("[ffseed] derive peer start failed: %s", e)
     threading.Thread(target=_loop, daemon=True, name="ffseed-builder").start()
     log.info("[ffseed] builder started (tfs=%s)", ",".join(publish_tfs()))
     return True

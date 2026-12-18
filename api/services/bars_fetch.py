@@ -24,6 +24,7 @@ import json as _json
 import os as _os
 import threading as _threading
 import time as _time
+from time import monotonic as _monotonic  # (the derive peer stamp's age: never a pinned `_time`)
 from datetime import datetime, timedelta, timezone
 from operator import itemgetter as _itemgetter, sub as _op_sub
 from zoneinfo import ZoneInfo as _ZI
@@ -1389,10 +1390,172 @@ _DERIVE_HOOK_TFS = ("5", "15")
 _PX_FIELDS = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
 
 
-def derive_mode() -> str:
-    """"off" (the default) | "dry" | "on": BARS_DERIVE_FROM_BASE, read per call on every service."""
+def derive_own_mode() -> str:
+    """"off" (the default) | "dry" | "on": THIS service's BARS_DERIVE_FROM_BASE, read per call. ⛔ Only the clamp
+    (`derive_mode`) and the stamp (`derive_peer_step`) use it: every other reader goes through `derive_mode`
+    (tests/test_bars_derive_peer.py rails the env read to this function and the backfill's "undo")."""
     v = _os.environ.get("BARS_DERIVE_FROM_BASE", "0").strip().lower()
     return {"1": "on", "on": "on", "true": "on", "dry": "dry"}.get(v, "off")
+
+
+# ── THE TWO SERVICES SWITCH TOGETHER (2026-12-18) ───────────────────────────────────────────────────────────────────
+# WHY. The rule runs on two stores: bars-api's (it answers /api/bars) and the worker's (it builds the device packs:
+# `ffseed_intraday.tf_roles`, the seed's `_store` through the hook). Each read BARS_DERIVE_FROM_BASE from its OWN env,
+# so one could be "1" while the other was "dry" (a var set on one service, a deploy that restarted one first), and the
+# server's 15m / 30m / 60m and the packs' were then built by different rules: the very disagreement the rule exists
+# to end. NOW each service stamps its own switch in R2 (`bars-derive/mode-<role>.json` = {mode, at}: `derive_peer_step`,
+# every BARS_DERIVE_PEER_STEP_S (60) on its own thread, `derive_peer_start`) and reads the other's, and `derive_mode`
+# is the LOWER of the two (off < dry < on). ⛔ FAIL CLOSED: a peer stamp that is absent, unreadable, or older than
+# BARS_DERIVE_PEER_TTL_S (900) is not on: an "on" service then runs "dry" (counted: `peer_not_on`). "off" is off
+# whatever the peer says. `derive_mode` reads only this dict and the clock: no network call on the hot path.
+# THE AGE is judged ONCE, on the wall clock, when the stamp is read (`_derive_peer_take`: now minus the stamp's `at`);
+# what is left of its TTL then runs down on THIS process's monotonic clock (`until`), which no wall-clock jump (and no
+# test's pinned `_time`) can stretch or shrink.
+DERIVE_PEER_ROLES = ("bars-api", "worker")
+DERIVE_PEER_KEY = "bars-derive/mode-{role}.json"
+_DERIVE_ORDER = ("off", "dry", "on")
+#: the OTHER service's last stamp as read (mode None = unread / unreadable), and this service's own bookkeeping
+_DERIVE_PEER: dict = {"role": None, "mode": None, "at": 0.0, "until": 0.0, "read_at": 0.0, "stamped_at": 0.0,
+                      "peer_not_on": 0, "steps": 0, "errors": 0, "last": None}
+_derive_peer_lock = _threading.Lock()
+
+
+def derive_peer_ttl_s() -> float:
+    try:
+        return max(1.0, float(_os.environ.get("BARS_DERIVE_PEER_TTL_S") or 900))
+    except ValueError:
+        return 900.0
+
+
+def derive_peer_step_s() -> float:
+    try:
+        return max(1.0, float(_os.environ.get("BARS_DERIVE_PEER_STEP_S") or 60))
+    except ValueError:
+        return 60.0
+
+
+def _derive_peer_take(mode, at: float, now: float) -> None:
+    """Keep the peer's stamp as read at wall time `now`: trusted for what is left of its TTL (a stamp older than the
+    TTL, or further than it in the future, for none), counted from here on the monotonic clock."""
+    left = derive_peer_ttl_s() - abs(now - at) if mode in _DERIVE_ORDER else -1.0
+    _DERIVE_PEER.update(mode=mode, at=at, until=_monotonic() + left if left > 0 else 0.0)
+
+
+def _derive_peer_fresh() -> bool:
+    return _DERIVE_PEER["mode"] in _DERIVE_ORDER and _monotonic() <= _DERIVE_PEER["until"]
+
+
+def _derive_peer_mode() -> str:
+    """The peer's switch as this service may trust it: its stamp's mode while fresh, else "dry" (not on)."""
+    return _DERIVE_PEER["mode"] if _derive_peer_fresh() else "dry"
+
+
+def derive_mode() -> str:
+    """"off" (the default) | "dry" | "on": the LOWER of this service's BARS_DERIVE_FROM_BASE (`derive_own_mode`) and the
+    other service's fresh stamp (`derive_peer_step`), so bars-api and the worker switch together. Read per call on
+    every service; never the network."""
+    own = derive_own_mode()
+    if own == "off":
+        return "off"
+    peer = _derive_peer_mode()
+    out = own if _DERIVE_ORDER.index(own) <= _DERIVE_ORDER.index(peer) else peer
+    if own == "on" and out != "on":
+        _DERIVE_PEER["peer_not_on"] += 1
+    return out
+
+
+def derive_peer_state() -> dict:
+    """For status lines and probes: this service's switch, the peer's stamp as read, and the mode in force."""
+    p = dict(_DERIVE_PEER)
+    return {"role": p["role"], "own": derive_own_mode(), "peer": p["mode"], "peer_at": p["at"],
+            "peer_fresh": _derive_peer_fresh(),
+            "mode": derive_mode(), "read_at": p["read_at"], "stamped_at": p["stamped_at"],
+            "peer_not_on": p["peer_not_on"], "steps": p["steps"], "errors": p["errors"], "ttl_s": derive_peer_ttl_s()}
+
+
+def _derive_peer_parse(blob) -> tuple:
+    """(mode, at) of a stamp's bytes, or (None, 0.0) for anything that is not a well-formed stamp."""
+    try:
+        d = _json.loads(blob)
+        mode, at = d.get("mode"), float(d.get("at"))
+        if mode in _DERIVE_ORDER and at == at and at > 0:          # (at == at: not NaN)
+            return mode, at
+    except Exception:  # noqa: BLE001 — None, bytes that are not JSON, a JSON that is not a stamp
+        pass
+    return None, 0.0
+
+
+def derive_peer_step(role: str, get=None, put=None, now=None) -> dict:
+    """One step for `role` ("bars-api" | "worker"): write this service's switch (`derive_own_mode`) as its stamp, then
+    read the other role's stamp into `_DERIVE_PEER`. `get(key) -> bytes | None` and `put(key, bytes, content_type) ->
+    bool` default to R2 (`data_sync`). Without R2 credentials nothing is read or written and the peer stays as last
+    read (it goes stale by its age: not on). An unreadable peer is not on at once. Never raises."""
+    try:
+        if role not in DERIVE_PEER_ROLES:
+            raise ValueError(f"unknown role {role!r}")
+        if get is None or put is None:
+            from api.services import data_sync
+            if not data_sync.credentials_ok():
+                return derive_peer_state()
+            get = get or data_sync.get_bytes
+            put = put or data_sync.put_bytes
+        at = _time.time() if now is None else float(now)
+        own = derive_own_mode()
+        try:
+            stamped = bool(put(DERIVE_PEER_KEY.format(role=role),
+                               _json.dumps({"mode": own, "at": at}, sort_keys=True).encode(), "application/json"))
+        except Exception:  # noqa: BLE001 — the peer sees this stamp age: not on there
+            stamped = False
+        other = next(r for r in DERIVE_PEER_ROLES if r != role)
+        try:
+            mode, peer_at = _derive_peer_parse(get(DERIVE_PEER_KEY.format(role=other)))
+        except Exception:  # noqa: BLE001 — an unreadable peer is not on
+            mode, peer_at = None, 0.0
+        with _derive_peer_lock:
+            _derive_peer_take(mode, peer_at, at)
+            _DERIVE_PEER.update(role=role, read_at=at, steps=_DERIVE_PEER["steps"] + 1)
+            if stamped:
+                _DERIVE_PEER["stamped_at"] = at
+            else:
+                _DERIVE_PEER["errors"] += 1
+        state = derive_peer_state()
+        seen = (own, mode, state["peer_fresh"], state["mode"], stamped)
+        if seen != _DERIVE_PEER["last"]:          # one line when anything in it changes, never one a minute
+            _DERIVE_PEER["last"] = seen
+            import logging as _lg
+            _lg.getLogger(__name__).warning(
+                "[derive-peer] %s: own %s, %s %s%s, in force %s%s", role, own, other, mode or "unread",
+                "" if mode is None else f" ({round(at - peer_at)} s old)", state["mode"],
+                "" if stamped else " (own stamp NOT written)")
+        return state
+    except Exception as e:  # noqa: BLE001 — fail closed: the peer is not on
+        with _derive_peer_lock:
+            _DERIVE_PEER.update(mode=None, at=0.0, until=0.0, errors=_DERIVE_PEER["errors"] + 1)
+        import logging as _lg
+        _lg.getLogger(__name__).warning("[derive-peer] step failed (peer treated as not on): %s", type(e).__name__)
+        return {"mode": derive_mode(), "error": type(e).__name__}
+
+
+_derive_peer_thread: dict = {"role": None}
+
+
+def derive_peer_start(role: str) -> bool:
+    """Start `role`'s stamp thread, once per process: bars-api beside its settle loop (`bars_live_store.start`), the
+    worker beside its seed loop (`ffseed.start_ffseed_builder`). Its own thread, because those loops block for hours
+    (a settle pass, a build) and the seed loop sleeps 30 min between turns: the stamp's cadence
+    (BARS_DERIVE_PEER_STEP_S, 60) must stay well under the TTL (900). The first step runs at once. True when started."""
+    with _derive_peer_lock:
+        if _derive_peer_thread["role"] is not None or role not in DERIVE_PEER_ROLES:
+            return False
+        _derive_peer_thread["role"] = role
+    tick = _threading.Event()                 # an Event's wait, never time.sleep: a test that stubs sleep stays apart
+
+    def run():
+        while True:
+            derive_peer_step(role)
+            tick.wait(derive_peer_step_s())
+    _threading.Thread(target=_cpu_pin.bg(run), daemon=True, name="derive-peer").start()
+    return True
 
 
 def derive_log_every_s() -> float:

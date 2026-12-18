@@ -3645,6 +3645,12 @@ def _settle_loop() -> None:
             _ymd_due = _dprec.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _dprec.run(_ymd_due)
+            # (2026-12-18) LAST, while no pass above is due: the intraday rows still at 2 decimals, re-read and put back at
+            # 4 (BARS_PRECISION_HEAL_INTRADAY: off; dry first)
+            from api.services import intraday_precision_heal as _iprec
+            _ymd_due = _iprec.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _iprec.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
@@ -4003,6 +4009,13 @@ def start() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-live] settle marker read failed: %s", e)
     threading.Thread(target=_cpu_pin.bg(_settle_loop), daemon=True, name="bars-live-settle").start()
+    try:
+        # (2026-12-18) this service's BARS_DERIVE_FROM_BASE stamped for the worker, and the worker's read: the mode in
+        # force is the lower of the two (`bars_fetch.derive_mode`). Its own thread: the settle loop blocks for hours.
+        from api.services import bars_fetch as _bf
+        _bf.derive_peer_start("bars-api")
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] derive peer start failed: %s", e)
     try:
         from api.services import pack_reconcile as _reconcile
         _reconcile.start_loop()                      # (2026-12-17) its own loop, never behind the settle loop's passes
