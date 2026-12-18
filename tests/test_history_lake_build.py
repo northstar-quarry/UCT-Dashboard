@@ -22,7 +22,7 @@ import shutil
 import numpy as np
 import pytest
 
-from api.services import bar_rollup, extended_session
+from api.services import bar_rollup, bars_fetch, extended_session
 from tools.history_lake import build as BLD
 from tools.history_lake import bucketing as B
 from tools.history_lake import piece as P
@@ -182,8 +182,9 @@ def reference_pieces(files, symbols=None):
                     _to_micro(o), _to_micro(h), _to_micro(low), _to_micro(c), _to_micro(vol), int(n))
     out = {}
     for symbol, by_t in minutes.items():
+        by_series = {}
         for series, (tf, grid) in SERIES_GRID.items():
-            buckets = {}
+            buckets = by_series.setdefault(series, {})
             for t in sorted(by_t):                                # time order
                 o, h, low, c, v, n = by_t[t]
                 start = bar_rollup.tv_bucket_bounds(t * 1000, tf, grid)[0] // 1000
@@ -197,6 +198,16 @@ def reference_pieces(files, symbols=None):
                     cur[4] += v
                     cur[5] += n
                     assert cur[6] == _ref_period(series, t)       # a bucket never straddles a period
+        # (2026-12-18) a 30m / 60m / 60e bar's volume is bars-api's: ITS roll-up of the 15m bars, each truncated to
+        # whole shares (`bars_fetch._aggregate_buckets`, as `_derive_from_stored_base` / `_session_resample_hourly`)
+        fifteen = [{"t": t, "o": 0, "h": 0, "l": 0, "c": 0, "v": r[4] / 1_000_000} for t, r in sorted(by_series["15"].items())]
+        for series in ("30", "60", "60e"):
+            tf, grid = SERIES_GRID[series]
+            rolled = bars_fetch._aggregate_buckets(
+                fifteen, lambda t, _tf=tf, _g=grid: bar_rollup.tv_bucket_bounds(t * 1000, _tf, _g)[0] // 1000)
+            for b in rolled:
+                by_series[series][b["t"]][4] = int(b["v"]) * 1_000_000
+        for series, buckets in by_series.items():
             for start in sorted(buckets):
                 o, h, low, c, v, n, period = buckets[start]
                 out.setdefault((symbol, series, period), []).append((start, o, h, low, c, v, n))

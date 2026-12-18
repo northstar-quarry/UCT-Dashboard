@@ -29,7 +29,11 @@ volume. The encoder and the reference decoder are `piece.py`; the builder is
   bar and clock hours from 13:00 on a 13:00 early-close day). That is exactly
   what `tv_bucket_bounds(ts, "60", "rth")` returns.
 * Aggregation: open = first minute's open, high = max, low = min,
-  close = last minute's close, volume = sum, transactions = sum.
+  close = last minute's close, volume = sum, transactions = sum. Except
+  (2026-12-18, `server_volume.py`): a `30`, `60` or `60e` bar's volume is
+  bars-api's, the sum of its 15m bars' volumes each truncated to whole shares
+  (bars-api stores whole shares and rolls its 15m up). The same on every day
+  of whole-share volumes (all before 2026-02-23).
 * `basis` is always `"raw"`. Split adjustment happens at read time (later step).
 
 ## 2. Paths

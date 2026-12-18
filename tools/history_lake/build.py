@@ -73,9 +73,10 @@ if __package__ in (None, ""):  # script mode: python tools/history_lake/build.py
     import encode_job  # type: ignore[no-redef]
     import pack  # type: ignore[no-redef]
     import piece  # type: ignore[no-redef]
+    import server_volume  # type: ignore[no-redef]
     import spike_repairs  # type: ignore[no-redef]
 else:
-    from . import bucketing, encode_job, pack, piece, spike_repairs
+    from . import bucketing, encode_job, pack, piece, server_volume, spike_repairs
 
 SERIES = piece.SERIES_IDS
 RECORD = np.dtype([(k, "<i8") for k in piece.COLUMNS])
@@ -521,6 +522,7 @@ class Builder:
         rep = self.spike.map(day) if self.spike is not None else {}
         pos = {nm: i for i, nm in enumerate(dd.names)} if rep else {}
         held: Dict[str, tuple] = {}                  # series -> (rec, offs, changed) a roll-up reads
+        vol_base = None                              # the day's 15m (rec, offs): the 30 / 60 / 60e volume's base
         if dd.stats["rows"]:
             for series in SERIES:
                 rec, offs = aggregate(dd, series)
@@ -534,6 +536,15 @@ class Builder:
                         spike_repairs.rollup(series, rec, offs, base, base_offs, changed,
                                              lambda ts, _s=series: bucketing.series_bucket_starts(ts, _s, day),
                                              self.summary["spike"])
+                if series == server_volume.BASE:
+                    vol_base = (rec, offs)
+                elif series in server_volume.ROLLED:
+                    # bars-api's volume: the 15m bars' whole shares (server_volume.py)
+                    try:
+                        server_volume.apply(series, rec, offs, vol_base[0], vol_base[1],
+                                            lambda ts, _s=series: bucketing.series_bucket_starts(ts, _s, day))
+                    except server_volume.VolumeError as exc:
+                        raise BuildError(f"{day}: {exc}") from exc
                 period = piece.period_of(series, day)
                 blk_path = self.spill / f"{series}_{period}_{day}.bin"
                 with open(blk_path, "wb") as f:
@@ -544,6 +555,7 @@ class Builder:
                 bars[series] = int(rec.size)
                 del rec
             held.clear()
+            vol_base = None
         t2 = time.perf_counter()
         st = dd.stats
         self.day_info[day] = {"size": size, "rows": st["rows"], "session": bucketing.SESSION_RULE}
