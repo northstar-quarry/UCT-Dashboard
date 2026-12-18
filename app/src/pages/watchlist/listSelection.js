@@ -71,16 +71,18 @@ export function createListSelection(hub) {
   }
 }
 
-/** The selection, read in render; the component renders again after each pick, in the lane the pick was made in. */
-export function useListSelection(store) {
+/** The selection, read in render; the component renders again after each pick, in the lane the pick was made in.
+ *  (S3) `follow` false: read in render only, never rendered again for a pick (a list whose host hands it a store). */
+export function useListSelection(store, follow = true) {
   const [, bump] = useState(0)
   const at = store.version()   // (what this render saw)
   useLayoutEffect(() => {
+    if (!follow) return undefined
     const off = store.subscribe(() => bump((n) => n + 1))
     // (a pick made between this render and the subscription: render again)
     if (store.version() !== at) bump((n) => n + 1)
     return off
-  }, [store])   // eslint-disable-line react-hooks/exhaustive-deps -- `at` is read once, at subscription
+  }, [store, follow])   // eslint-disable-line react-hooks/exhaustive-deps -- `at` is read once, at subscription
   return store.get()
 }
 
@@ -147,4 +149,23 @@ export function SelectionEffect({ store, run, deps = [] }) {
   const value = useStoreValue(store)
   useEffect(() => run(value), [value, ...deps])   // eslint-disable-line react-hooks/exhaustive-deps -- `run` is the owner's latest
   return null
+}
+
+/** (S3) The selection, for a child that renders it: `children(selection)`, rendered again only when it moves. */
+export function SelectionView({ store, children }) {
+  return children(useStoreValue(store))
+}
+
+/**
+ * (S3) A host's PLAIN symbol (ChartsSymContext `sym`, no `symStore`), as the store the list's readers take: `saw(sym)` in
+ * the list's render; nobody is ever told, because a host with a plain symbol renders the list for each change, and the
+ * readers that render with it read it in that pass.
+ */
+export function createPlainHub() {
+  let sym = null
+  return {
+    get: () => sym,
+    subscribe: () => () => {},
+    saw(s) { sym = s },
+  }
 }

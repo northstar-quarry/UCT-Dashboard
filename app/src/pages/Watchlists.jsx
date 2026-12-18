@@ -29,7 +29,7 @@
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createListSelection, useListSelection, useRowSelected, ListSelectionContext, SelectionEffect } from './watchlist/listSelection'
+import { createListSelection, createPlainHub, useListSelection, useRowSelected, ListSelectionContext, SelectionEffect, SelectionView } from './watchlist/listSelection'
 import { createPortal, flushSync } from 'react-dom'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
@@ -1063,7 +1063,9 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
     // without it against 22-30% with it) A LIST THAT IS NOT THE ACTIVE ONE (`follow` false) MARKS THE SELECTION AND DOES
     // NOT SCROLL TO IT: each arrow in the other list re-centred this one on a far row, drew a new window of rows and
     // moved its live-price streams, every press. It keeps its place; the member's own list keeps the row in view.
-    if (!follow) { scrolledForRef.current = scrollToSym; return }
+    // (S3) `follow` may be a function, asked now: the list does not render for a switch, and which list is active moves
+    // without a render (a pointer press, a focus)
+    if (!(typeof follow === 'function' ? follow() : follow)) { scrolledForRef.current = scrollToSym; return }
     // A CLICK-selection (not a search): don't move the list — just mark it handled so a later
     // search of a different ticker still snaps. Only an external search scrolls the list.
     if (noScrollRef?.current === scrollToSym) { scrolledForRef.current = scrollToSym; noScrollRef.current = null; return }
@@ -1358,7 +1360,19 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // virtualized list is nudged fully into view a frame later, as a list rendered outright is. Its own ref, because
   // ScanRows' effect (which runs first) clears clickSelectRef.
   const clickNudgeRef = useRef(null)
-  const { sym: hubSym, setSym: setHubSym, tf: hubTf, tfs: hubTfs, group: hubGroup } = useChartsSym()
+  const hubCtx = useChartsSym()
+  const { setSym: setHubSym, tf: hubTf, tfs: hubTfs, group: hubGroup } = hubCtx
+  // ⭐ (2026-12-18, lever 2 S3) THE HUB'S SYMBOL, AS A STORE. A host that hands its symbol as a store (`symStore`, the /charts
+  // board's WatchlistWidget: ChartsSymContext) tells this list of a change without rendering it; the list's selection,
+  // its rows and the selection's effects follow it, and this body does not run for a switch. A host with a plain `sym`
+  // (the breadth drill, the scanner, a subscribed list) renders the list as before: `hub` is then what this render saw.
+  const hubStore = hubCtx.symStore || null
+  const plainHubRef = useRef(null)
+  if (!hubStore) {
+    if (plainHubRef.current === null) plainHubRef.current = createPlainHub()
+    plainHubRef.current.saw(hubCtx.sym)
+  }
+  const hub = hubStore || plainHubRef.current
   const hubGroupRef = useRef(hubGroup)
   const _urgentRef = useRef(null)   // (review of #3024) this list's urgent rows: its own owner (listUrgentWarm)
   if (_urgentRef.current === null) _urgentRef.current = createListUrgentWarm()
@@ -1376,11 +1390,25 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // ⭐ (2026-12-18, lever 2 S1) ...HELD IN THE LIST'S SELECTION STORE (watchlist/listSelection.js: the same rule, its inputs
   // kept outside React state), so the pieces that need the selection can subscribe to it. A render still looks at the hub
   // (counted, nobody told); a pick re-renders this list in the lane it was made in (an arrow's transition stays one).
+  // ⭐ (S3) ...AND ON A STORE HOST THIS BODY DOES NOT RENDER FOR IT. Every reader of the selection follows the store: the
+  // rows (useRowSelected), the effects of the selection and the right panel (children that follow it, rendered at the end
+  // of this list), the arrow keys and the Agent's view (`selection.get()` when they run).
   const selectionRef = useRef(null)
-  if (selectionRef.current === null) selectionRef.current = createListSelection(hubSym)
+  if (selectionRef.current === null) selectionRef.current = createListSelection(hub.get())
   const selection = selectionRef.current
-  selection.observe(hubSym)
-  const selectedSym = useListSelection(selection)
+  // a plain host: this render's look at its symbol (counted, nobody told: the rows and the children that render with
+  // this list read it in this pass). A store host: its changes, counted and told, this list not rendered.
+  if (!hubStore) selection.observe(hub.get())
+  useLayoutEffect(() => {
+    if (!hubStore) return undefined
+    const take = () => selection.hub(hubStore.get())
+    take()
+    return hubStore.subscribe(take)
+  }, [hubStore, selection])
+  // A plain host renders the list for its own hub change, and the list renders for each pick, as before (one rendered
+  // selection for everything this body draws, `seenSym`); a store host's list renders for neither.
+  const rendered = useListSelection(selection, !hubStore)
+  const seenSym = hubStore ? null : rendered
   const setSelectedSym = selection.pick
   // (S2) the rows read the selection from the store (useRowSelected); after a commit, a row still lit for a selection
   // this render moved off (a pick the list never rendered) renders again. Usually there is none: nothing renders.
@@ -1388,7 +1416,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // ...but the MOUNT's hub symbol is still selected in an effect, one commit after the list first renders: the selection
   // scroll (below) then finds its row mounted (a review returning deep in the list: Watchlists.reviewreturn)
   useEffect(() => {
-    if (hubSym && hubSym !== selectedSym) setSelectedSym(hubSym)
+    const h = hub.get()
+    if (h && h !== selection.get()) setSelectedSym(h)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- the mount's symbol only; later ones are adjusted in render
 
   // Group mode: member sym → its group name (UPPERCASE, matching scanGroups keys + row syms).
@@ -2251,6 +2280,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Keyboard nav: arrow up/down moves through every expanded list.
   const handleKeyDown = useCallback((e) => {
     if (isHiddenDeskKey(e)) return
+    // (S3) the selection when the key comes (the list does not render for a pick, so no render holds it)
+    const selectedSym = selection.get()
     // (review of #2901, H1) a hidden layer keep-alive board's list answers no key: the board in front may hold a list of
     // the same widget id, and this one would move a list nobody sees and switch the front board's linked charts
     if (boardHiddenNow(layerBoard)) return
@@ -2359,7 +2390,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       toggleFlag(selectedSym)
       setFlagToast(willFlag ? 'added' : 'removed')
     }
-  }, [visibleSymsFlat, selectedSym, flagged, toggleFlag, setHubSym, layerBoard])
+  }, [visibleSymsFlat, flagged, toggleFlag, setHubSym, layerBoard, selection])
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown)
@@ -2367,8 +2398,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }, [handleKeyDown])
 
   // Scroll the active row into view when selection changes via keyboard.
+  // (S3) run by a child that follows the selection (<SelectionEffect run={scrollSelectedIntoView}>, end of this list)
   const pageRef = useRef(null)
-  useEffect(() => {
+  const scrollSelectedIntoView = (selectedSym) => {
     if (!selectedSym || !pageRef.current) return
     // Only the active widget scrolls — otherwise all 4 watchlists force a synchronous
     // reflow on every selection change (the big cost when scanning up / wrapping).
@@ -2402,7 +2434,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // late at a list edge. Without IntersectionObserver: after paint (utils/afterPaint), when the layout is clean.
     if (row && typeof row.scrollIntoView === 'function') return scrollRowWhenOut(row)
     return undefined
-  }, [selectedSym])
+  }
 
   // Warm the WHOLE visible list up front the moment it opens/changes, so scrolling
   // or arrowing through it is instant from the first row — daily IMMEDIATELY (the
@@ -2486,7 +2518,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // replace it) and this one goes out at once, as every one did before: a scan keeps warming ahead of
   // itself, at most one press late.
   const _warmWaitingRef = useRef(false)   // the last selection's warm had not gone out when it was replaced
-  useEffect(() => {
+  // (S3) run by a child that follows the selection (<SelectionEffect run={warmAroundSelection}>, end of this list)
+  const warmAroundSelection = (selectedSym) => {
     const hurried = _warmWaitingRef.current
     _warmWaitingRef.current = false
     if (!selectedSym) return
@@ -2602,14 +2635,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const cancel = afterPaint(sendWarm)
     // Replaced or unmounted before the frame: the warm is dropped, and a replacement is told so.
     return () => { _warmWaitingRef.current = cancel() }
-  }, [selectedSym, visibleSymsFlat, warmTfs])
+  }
 
   // Prefetch all timeframes for current ticker + adjacent flagged tickers
   // ⛔ W-L (2026-11-11): ONLY ONCE THE SELECTION RESTS. Fired on every press, a 98-row scan
   // queued ~390 other-timeframe `warm=1` fetches (harness count) that competed with the rows
   // the member was about to reach. A member who stops on a ticker gets the warm ~0.6 s
   // later, when it can no longer delay a scan.
-  useEffect(() => {
+  // (S3) run by a child that follows the selection (<SelectionEffect run={dwellOnSelection}>, end of this list)
+  const dwellOnSelection = (selectedSym) => {
     if (!selectedSym) return
     const t = setTimeout(() => prefetchAllTimeframes(selectedSym), SCAN_DWELL_MS)
     if (!flagged.length) return () => clearTimeout(t)
@@ -2618,7 +2652,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const upcoming = flagged.slice(idx + 1, idx + 6)
     for (const tf of warmTfs) prefetchBars(upcoming, tf)
     return () => clearTimeout(t)
-  }, [selectedSym, flagged, warmTfs])
+  }
 
   function toggleList(id) {
     setExpandedLists(prev => {
@@ -3091,7 +3125,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const top = scanSymbols?.[0] ? String(scanSymbols[0]).toUpperCase() : null
     setExpandedGroups(top ? new Set([top]) : new Set())
     // The chart's current stock must not immediately re-open ITS group over the top one.
-    lastAutoExpandRef.current = selectedSym
+    lastAutoExpandRef.current = selection.get()
   }, [firstGroupKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // When the linked chart's ticker belongs to one of the ranked groups, auto-OPEN that
@@ -3099,7 +3133,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // PRIMARY: the backend member→group map. FALLBACK: the ticker's own industry/sector (from
   // the meta layer) matched to a group name — so a name missing from the backend member list
   // (e.g. a classification gap) still opens the right group. Fires once per selected-sym.
-  useEffect(() => {
+  // (S3) run by a child that follows the selection (<SelectionEffect run={expandSelectedGroup}>, end of this list)
+  const expandSelectedGroup = (selectedSym) => {
     if (!groupMode || !selectedSym || !memberToGroup) return
     if (lastAutoExpandRef.current === selectedSym) return
     const up = String(selectedSym).toUpperCase()
@@ -3122,7 +3157,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       }
       return prev.has(g) ? prev : new Set([g])
     })
-  }, [groupMode, selectedSym, memberToGroup, scanGroups, metaData])
+  }
 
   // Extra data columns (Market Cap / Next Earnings / UCT Rating) toggle on/off from the
   // right-click COLUMNS menu. Checking one APPENDS it to the RIGHT of the column order
@@ -3182,6 +3217,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   }
   // The hint strip's sample: the hovered column's value for the selected ticker (else the first row).
   const pickerSample = (key) => {
+    const selectedSym = selection.get()
     const sym = (selectedSym && visibleSymsFlat.includes(selectedSym)) ? selectedSym : visibleSymsFlat[0]
     if (!sym) return null
     const q = sessionQuote(prices[sym])
@@ -3422,7 +3458,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       return orderedSymsFlat
     },
     cfg: colCfg, sort: colSort, columns: orderedKeys, fixedColumns: !!isAllIdxList, persisted: !ephemeralCols,
-    selected: selectedSym, active: !!(activeRef && widgetKey && activeRef.current === widgetKey),
+    get selected() { return selection.get() }, active: !!(activeRef && widgetKey && activeRef.current === widgetKey),
     saveCols: saveColCfg,
     // UCT Agent (an Undo): the layout this widget's storage key holds now, null when none is saved; undefined when the
     // widget keeps none (ephemeralCols), so its Undo puts back the in-session columns
@@ -3551,7 +3587,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Handlers that read mutable render state reach it through a ref, so the callback identity
   // never changes even as the underlying value does. ──
   const rowStateRef = useRef({})
-  rowStateRef.current = { hubSym, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
+  rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
   // (onRowPress) the cancel of a press's pre-render still waiting for the press's paint; (onRowHoverRest) the rest's timer and
   // the row the mouse is on ({ sym, at, movedAt, slow, x, y })
   const pressNameRef = useRef(null)
@@ -3607,13 +3643,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     publishTypedNext(center, sym)
     rowNamedRef.current = { center, sym }
   }, [])
-  useEffect(() => {
+  // (S3) run by a child that follows the hub (<SelectionEffect store={hub} run={dropRowName}>, end of this list)
+  const dropRowName = () => {
     const n = rowNamedRef.current
     if (!n) return   // (runs on a change of the charts' symbol: they have left the centre the name was published from)
     rowNamedRef.current = null
     cancelRowPrep()   // (a staged preparation for that centre: moot from here)
     if (typedNextFor(n.center) === String(n.sym).toUpperCase()) publishTypedNext(n.center, null)
-  }, [hubSym])
+  }
   // A mouse press on a row names that row the next symbol of the charts on the symbol they show now
   // (neighborFrames.publishTypedNext, the typed ticker's door): their hidden layer moves to it in the press's own task,
   // and the click that follows ~80-120 ms later flips to it instead of drawing it in the click.
@@ -3811,7 +3848,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           key={sym} sym={sym} name={label} displayName={label} brandMark
           price={q.price} changePct={q.change_pct} volume={null}
           coName={idxq?.name ?? null}
-          flagged={isFlagged(sym)} selected={selectedSym === sym} orderedKeys={orderedKeys}
+          flagged={isFlagged(sym)} selected={seenSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
           onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
@@ -3875,7 +3912,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         a50={metaData[sym]?.a50 ?? null}
         thesisChip={thesisChips[sym] || null}
         flagged={isFlagged(sym)}
-        selected={selectedSym === sym}
+        selected={seenSym === sym}
         orderedKeys={orderedKeys}
         showLogos={wlSettings.showLogos}
         tintEnabled={wlSettings.tintEnabled}
@@ -4078,7 +4115,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   emptyText={items.length === 0 ? 'No symbols yet.' : 'No matches.'}
                   onVisibleChange={handleListVisible(wl.id)}
                   selection={selection}
-                  follow={isActiveWidget()}
+                  follow={isActiveWidget}
                   noScrollRef={clickSelectRef}
                   measureOffset
                   sizeCacheKey={rowSizeCacheKey({ kind: 'wl', id: wl.id, ...rowGeometry })}
@@ -4493,7 +4530,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               emptyText={scanWl.items.length === 0 ? (scanEmptyText || 'No matches yet.') : 'No matches.'}
               onVisibleChange={handleScanVisible}
               selection={selection}
-              follow={isActiveWidget()}
+              follow={isActiveWidget}
               noScrollRef={clickSelectRef}
               sizeCacheKey={rowSizeCacheKey({ kind: 'scan', id: colStorageKey, ...rowGeometry })}
             />
@@ -4667,7 +4704,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       {/* ── Right panel: chart ── */}
       {!embedded && (
         <div className={styles.rightPanel}>
-          {selectedSym ? (
+          {/* (S3) a child that follows the selection: a switch renders this panel, not the list */}
+          <SelectionView store={selection}>{(selectedSym) => selectedSym ? (
             <>
               <div className={styles.chartHeader}>
                 {flagToast && (
@@ -4700,7 +4738,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               <div className={styles.chartEmptyIcon}>◳</div>
               <div className={styles.chartEmptyText}>Select a ticker to view chart</div>
             </div>
-          )}
+          )}</SelectionView>
         </div>
       )}
 
@@ -5077,6 +5115,14 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         </Sheet>
       )}
 
+      {/* ⭐ (2026-12-18, lever 2 S3) THE SELECTION'S EFFECTS, each run by a child that follows the store and renders
+          nothing (watchlist/listSelection.js SelectionEffect): a switch runs them after its commit, as before, without
+          this body. In the order they ran in this body; ScanRows' scroll (above, in the rows) still runs first. */}
+      <SelectionEffect store={selection} run={scrollSelectedIntoView} />
+      <SelectionEffect store={selection} run={warmAroundSelection} deps={[visibleSymsFlat, warmTfs]} />
+      <SelectionEffect store={selection} run={dwellOnSelection} deps={[flagged, warmTfs]} />
+      <SelectionEffect store={selection} run={expandSelectedGroup} deps={[groupMode, memberToGroup, scanGroups, metaData]} />
+      <SelectionEffect store={hub} run={dropRowName} />
     </div>
     </ListSelectionContext.Provider>
   )
