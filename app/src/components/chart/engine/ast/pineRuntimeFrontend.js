@@ -7240,7 +7240,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const h = lastStatementAt(lines)
     for (let k = 0; k < h; k += 1) {
       const t = lines[k].header || []
-      if (blockKeywordOf(lines[k]) === 'else' || !isBindingHeader(t) || isPunct(t[0], '[')) continue
+      const kw = blockKeywordOf(lines[k])
+      // (engine 116) a `for i = a to b` line is a loop, not a binding of `i`: read as one, its "right-hand side" (`a to b`)
+      // did not parse, and the whole function's result was untyped (a helper that fills a list in a loop and hands it back)
+      if (kw === 'else' || kw === 'for' || kw === 'while' || !isBindingHeader(t) || isPunct(t[0], '[')) continue
       if (findTop(t, (x) => isPunct(x, ':=')) > 0 || findTop(t, isCompoundTok) > 0) continue
       const eq = findTop(t, (x) => isPunct(x, '='))
       const nt = boundName(t, eq)
@@ -15573,16 +15576,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       refuse('a loop header this lane does not read')
     }
     const srcToks = toks.slice(inAt + 1)
-    if (srcToks.length !== 1 || srcToks[0].kind !== 'ident') refuse('the walked collection is not a name or `<family>.all`')
-    const src = String(srcToks[0].value)
+    // ⭐⭐ ENGINE 116 (2026-12-18) — THE WALKED COLLECTION MAY BE A CALL'S RESULT: `for [i, v] in f(xs.slice(0, n))`
+    // (trend-lines-supports-and-resistances walks the pairs a function hands back). The call is read ONCE into the
+    // loop's own list slot, as a named list is, and walked live. It has no name, so the rules below that ask "does
+    // the body change THIS list by name" have nothing to find; the rule that refuses a change to any list of the
+    // walked list's TYPE (it may be the same array under another name) still stands, and is what guards a function
+    // that hands back a list the body also changes.
+    const exprSrc = !(srcToks.length === 1 && srcToks[0].kind === 'ident')
+    let exprNode = null
+    if (exprSrc) {
+      try { exprNode = srcToks.length ? parseWholeExpression(srcToks) : null } catch { exprNode = null }
+      if (!exprNode || exprNode.type !== 'call') refuse('the walked collection is not a name, `<family>.all` or a call')
+    }
+    const src = exprSrc ? 'the list the call hands back' : String(srcToks[0].value)
     const elem = String(elemTok.value)
     const idx = idxTok ? String(idxTok.value) : null
     if (elem.includes('.') || (idx !== null && idx.includes('.'))) refuse('a loop variable is not a plain name')
     if (src === 'polyline.all') refuse('`polyline.all` is not yet captured (W6-F1)')
-    const family = scope.lookup(src) === null && Object.prototype.hasOwnProperty.call(FOR_IN_SNAPSHOT_SOURCES, src)
+    const family = !exprSrc && scope.lookup(src) === null && Object.prototype.hasOwnProperty.call(FOR_IN_SNAPSHOT_SOURCES, src)
       ? FOR_IN_SNAPSHOT_SOURCES[src] : null
-    const srcNode = { type: 'name', name: src, tok: srcToks[0] }
-    const srcTy = family ? makeTy('array', { elem: makeTy('drawing', { name: family }) }) : exprType(srcNode, scope)
+    const srcNode = exprSrc ? exprNode : { type: 'name', name: src, tok: srcToks[0] }
+    const srcTy = family ? makeTy('array', { elem: makeTy('drawing', { name: family }) })
+      // a call's result is typed as a declaration from that call is (`receiverInitTy`: a script's own function by its body)
+      : (exprType(srcNode, scope) || (exprSrc ? receiverInitTy(srcNode, scope) : null))
     if (!srcTy) {
       // ⭐⭐ ENGINE 84 (U-LOOP) — AN UNTYPED PARAMETER TAKES ITS ARGUMENT'S TYPE, PER CALL.
       // The Pine v6 User Manual, *User-defined functions* > *Declaring parameter types*: "If a function

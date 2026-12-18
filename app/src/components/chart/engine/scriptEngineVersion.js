@@ -588,7 +588,18 @@
  *  It was withheld by name. volatility-trend-score-backquant's RDDT capture, INCONCLUSIVE for those four parts until now, grades
  *  MATCH on all nine items (666 bars). An unread `force_overlay` is still withheld by name.
  *  Rails: builder/memberPane/w4T13CandlePane.test.js, __tests__/vendorHarness/vendorHarness.candleNotDrawn.test.js. */
-export const SCRIPT_ENGINE_VERSION = 115
+/** 116 = (feat/pine-engine-116) THREE THINGS, EACH FROM A CAPTURE.
+ *  (1) RUNTIME LANE: `for x in f(...)` / `for [i, x] in f(...)`, a walk over a CALL'S RESULT, is read once into the loop's
+ *  own list and walked (it read only a name or `<family>.all`). Capture vw-forin-call-result on RDDT and SPY 1D
+ *  (2026-12-18): every row MATCH, 690 and 8,531 bars.
+ *  (2) RUNTIME LANE: a function whose body holds a `for i = a to b` loop is TYPED by its last line; the loop line was read
+ *  as a binding of `i` and the function's result had no type (a helper that fills a list in a loop and hands it back).
+ *  (3) HOST LANE: a function that reads a moving global at an offset (`g[1]`, `g` a `var` or reassigned at the root) keeps
+ *  the CALL's history, so a call that does not run on every bar is refused by name (`pine:block`), as a `ta.*` in the
+ *  body was. Capture vw-fn-global-window-v5 V01 (RDDT, SPY 1D): TradingView draws the global as it stood at the previous
+ *  CALL (1, 3, 5), the host lane drew the bar before (2, 4, 6).
+ *  Rails: __tests__/vendorHarness/vendorHarness.forInCallResult.test.js, vendorHarness.fnGlobalHistory.test.js. */
+export const SCRIPT_ENGINE_VERSION = 116
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -1,0 +1,42 @@
+//@version=6
+indicator("UCTPROBE_VW_FORIN_CALL_SLICE_ARG", overlay = false)
+
+// PROVENANCE: written 2026-12-18, split from vw-forin-call-result (its row F04). NEVER COMPILED ON TRADINGVIEW before its
+// capture. No licence-held text.
+//
+// --- A `for … in` OVER A CALL WHOSE ARGUMENT IS A METHOD CHAIN ON `array.slice` ---
+// The shape trend-lines-supports-and-resistances writes: `for [i, v] in f(xs.slice(0, n).rev())`, on a list the script
+// keeps writing to (`xs.unshift` every bar). The runtime lane holds a slice as a copy and refuses a later write to the
+// sliced array (`array.unshift: this array shares storage with an array.slice`), so it does not run this yet.
+//   A00  bar_index                                   control
+//   F04  the sum of a - b over f(xs.slice(0, 3).rev())
+// CAPTURE: NYSE:RDDT 1D and AMEX:SPY 1D, each from the listing, inputs at defaults (none), after the close.
+type pp
+    float a
+    float b
+
+f(array<float> src) =>
+    int n = array.size(src)
+    array<pp> out = array.new<pp>()
+    if n > 1
+        for i = 0 to n - 2
+            out.push(pp.new(a = src.get(i), b = src.get(i + 1)))
+    out
+
+method rev(array<float> id) =>
+    array<float> r = array.new<float>()
+    for [i, v] in id
+        r.unshift(v)
+    r
+
+var array<float> xs = array.new<float>()
+xs.unshift(close)
+if xs.size() > 6
+    xs.pop()
+
+plot(bar_index, "A00_bar_index_CONTROL")
+
+float s4 = 0.0
+for [i, v] in f(xs.slice(0, math.min(3, xs.size())).rev())
+    s4 += v.a - v.b
+plot(s4, "F04_sum_over_call_with_method_chain")

@@ -2,9 +2,9 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 561) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 117 graded on their trades, 0 broker run(s)
+Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 565) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 117 graded on their trades, 0 broker run(s)
 
-Graded at script engine **115**.
+Graded at script engine **116**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -3973,16 +3973,16 @@ vw-fmt-tie-readings-rddt-1d-2026-11-15       NYSE:RDDT 1D     0      DIVERGE    
     objects                                  DIVERGE       1 object families differ (count or text); colours agree on 50 paired slots; coordinates are NOT compared by v1
 vw-fn-global-window-rddt-1d-2026-12-11       NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:window): a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.lowest`
 vw-fn-global-window-spy-1d-2026-12-11        AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:window): a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.lowest`
-vw-fn-global-window-v5-rddt-1d-2026-12-11    NYSE:RDDT 1D     5      DIVERGE           V01_global_hist_in_fn_even_bars: bar 2 t=1711373400 value vendor=1 ours=2
+vw-fn-global-window-v5-rddt-1d-2026-12-11    NYSE:RDDT 1D     5      INCONCLUSIVE      2 of 6 items could not be compared
     A00_bar_index_CONTROL                    MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
-    V01_global_hist_in_fn_even_bars          DIVERGE           cmp 685 ok 343 warm 0/0 steady 342/685 maxRel 1.00e+0 — 342 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 2) — persistent, last at bar 684
+    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
     V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
     V03_change_right_of_and_in_fn            MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
     V04_global_hist_in_body_block_some_calls MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-vw-fn-global-window-v5-spy-1d-2026-12-11     AMEX:SPY 1D      5      DIVERGE           V01_global_hist_in_fn_even_bars: bar 2 t=728663400 value vendor=1 ours=2
+vw-fn-global-window-v5-spy-1d-2026-12-11     AMEX:SPY 1D      5      INCONCLUSIVE      2 of 6 items could not be compared
     A00_bar_index_CONTROL                    MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
-    V01_global_hist_in_fn_even_bars          DIVERGE           cmp 8526 ok 4264 warm 0/0 steady 4262/8526 maxRel 1.00e+0 — 4262 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 2) — scattered, last at bar 8524
+    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:block)
     V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
     V03_change_right_of_and_in_fn            MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
     V04_global_hist_in_body_block_some_calls MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
@@ -4031,6 +4031,10 @@ vw-fn-series-history-rddt-1d-2026-09-30      NYSE:RDDT 1D     4      MATCH      
     E03_sma_every_bar                        MATCH             cmp 634 ok 634 warm 0/0 steady 0/634 maxRel 1.32e-15
     E04_highest_every_bar                    MATCH             cmp 634 ok 634 warm 0/0 steady 0/634 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 50 paired slots; coordinates are NOT compared by v1
+vw-forin-call-result-rddt-1d-2026-12-18      NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — s1
+vw-forin-call-result-spy-1d-2026-12-18       AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — s1
+vw-forin-call-slice-arg-rddt-1d-2026-12-18   NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — s4
+vw-forin-call-slice-arg-spy-1d-2026-12-18    AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — s4
 vw-forin-collections-2-rddt-1d-2026-10-02    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `G01` — and the fold stopped before it, at line 46: a Pine block spans several statements and this engine stores a single expression — `for`
 vw-forin-collections-rddt-1d-2026-10-01      NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:reassign): a name that is reassigned later cannot be folded into one expression — `F01` — and the fold stopped before it, at line 63: a Pine block spans several statements and this engine stores a single expression — `for`
 vw-format-percent-rddt-1d-2026-11-23-preopen NYSE:RDDT 1D     1      DIVERGE           1 of 2 compared items diverge
@@ -6033,10 +6037,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1178 captures — MATCH 254 · DIVERGE 143 · INCONCLUSIVE 781
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 186 captures) — MATCH 254 · DIVERGE 143 · INCONCLUSIVE 781
+TOTAL 1182 captures — MATCH 254 · DIVERGE 141 · INCONCLUSIVE 787
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 186 captures) — MATCH 254 · DIVERGE 141 · INCONCLUSIVE 787
 CHANGED BY OBJECT COLOUR (0): none
-WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 264 · DIVERGE 143 · INCONCLUSIVE 771
+WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 264 · DIVERGE 141 · INCONCLUSIVE 777
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 

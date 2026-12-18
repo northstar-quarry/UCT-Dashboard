@@ -9,7 +9,8 @@
   "112": "179ef70a586e4765",
   "113": "2f71324cb6060e4f",
   "114": "d7f3d917ef4d0623",
-  "115": "fd9f5ffb01091e6b"
+  "115": "fd9f5ffb01091e6b",
+  "116": "5cf8b9f003ec4452"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -234,7 +235,7 @@
   ],
   "committed/delta-rsi-oscillator-strategy__z4Yj46FVTX.pine": [
    "refused:pine:tuple",
-   "b20b8d7b32edd4fa"
+   "ca0082e188d840bb"
   ],
   "committed/delta-volume-candles-lucf__qADnaAfCPp.pine": [
    "refused:pine:module",
@@ -614,7 +615,7 @@
   ],
   "committed/one-sided-gaussian-support-resistance-rate-loxx__c801e68b6c.pine": [
    "refused:pine:block",
-   "c2c22c9484f50f2a"
+   "4e276bc38044ebb2"
   ],
   "committed/open-interest-profile-fixed-range-by-leviathan__875691ab51.pine": [
    "refused:pine:input-kind",
@@ -950,7 +951,7 @@
   ],
   "committed/trend-lines-supports-and-resistances__413ee2ee3b.pine": [
    "8eaafc988f7423c1",
-   "refused:runtime:loop"
+   "refused:runtime:object-op"
   ],
   "committed/trend-targets-algoalpha__92ff5628d7.pine": [
    "refused:pine:state",
