@@ -129,3 +129,60 @@ def test_the_answer_says_it_is_halves():
     a = es._answer_from_doc(doc(ZYN_REV, ZYN_EPS), 1)
     assert a["state"] == es.OK and a["period_months"] == 6
     assert es._answer_from_doc(doc([f("2026-07-01", "2026-09-30", 30, "10-Q", "2026-11-01")]), 1)["period_months"] == 3
+
+
+# ── the filings' rhythm against the vendor's quarters (measured live 2026-12-17) ─────────────
+def test_a_vendor_that_holds_the_quarters_wins_over_filed_years():
+    # WQEY: years on its 20-F, 14 quarters at the vendor -> it reports quarterly
+    tier1 = {(2026, 2): {"eps_actual": 0.1}, (2026, 1): {"eps_actual": 0.1}, (2025, 4): {"eps_actual": 0.2}}
+    tier2 = {(2025, 4): {"revenue_actual": 9e6}, (2024, 4): {"revenue_actual": 8e6}}
+    assert ei._filed_cadence(12, tier1, tier2) == 3
+    assert tier2 == {} and len(tier1) == 3
+
+
+def test_one_stray_vendor_quarter_goes():
+    # KMRK: four filed years and one vendor "FY2027 Q1"
+    tier1 = {(2027, 1): {"eps_actual": 0.1}, (2026, 4): {"eps_actual": 0.5}}
+    tier2 = {(2026, 4): {"revenue_actual": 9e6}, (2025, 4): {"revenue_actual": 8e6}}
+    assert ei._filed_cadence(12, tier1, tier2) == 12
+    assert set(tier1) == {(2026, 4)} and len(tier2) == 2
+    # CRE: halves and one vendor "Q3"
+    t1, t2 = {(2026, 3): {}, (2025, 4): {}}, {(2025, 4): {}, (2025, 2): {}}
+    assert ei._filed_cadence(6, t1, t2) == 6 and set(t1) == {(2025, 4)}
+
+
+def test_quarterly_filings_are_left_alone():
+    t1, t2 = {(2026, 3): {}, (2026, 2): {}}, {(2026, 3): {}}
+    assert ei._filed_cadence(3, t1, t2) == 3 and len(t1) == 2 and len(t2) == 1
+    assert ei._filed_cadence(None, t1, t2) is None and len(t1) == 2
+
+
+def test_a_whole_build_with_vendor_quarters_is_not_named_in_years(monkeypatch):
+    from api.services import annual_financials as af
+    from api.services import earnings_estimates as ee
+    from api.services import earnings_table as et
+    years = [("2025-12-31", 9e6, 0.4), ("2024-12-31", 8e6, 0.3), ("2023-12-31", 7e6, 0.2)]
+    monkeypatch.setattr(fs, "get_statements", lambda s: {"meta": {"source": "SEC EDGAR", "period_months": 12,
+                                                                  "fiscal_year_end": "12-31"}, "income": {
+        "quarterly": [{"period": e, "values": {"revenue": r, "eps_diluted": x}} for e, r, x in years],
+        "annual": [{"period": e, "values": {"revenue": r, "eps_diluted": x}} for e, r, x in years]}})
+    monkeypatch.setattr(ee, "get_year_earnings", lambda s, y, **kw: [])
+    monkeypatch.setattr(et, "_forward_quarters", lambda *a, **kw: [])
+    monkeypatch.setattr(af, "get_annual_financials", lambda s, **kw: [])
+    monkeypatch.setattr(ei, "_held", lambda s: None)
+    monkeypatch.setattr(ei, "_reporting_currency", lambda s: None)
+    vendor = {(2026, q): {"period_end": f"2026-0{3 * q}-30", "fiscal_year": 2026, "fiscal_quarter": q,
+                          "eps_actual": 0.1, "eps_estimate": 0.09, "report_date": f"2026-0{3 * q + 1}-15",
+                          "eps_basis": "consensus"} for q in (1, 2)}
+    monkeypatch.setattr(ei, "_quarters_from_estimates", lambda s, cal: {k: dict(v) for k, v in vendor.items()})
+    out = ei._build("WQEY")
+    assert out["period_months"] == 3
+    assert not any(q.get("label", "").startswith("FY") and " " not in q.get("label", "") for q in out["quarters"])
+
+
+def test_a_period_filed_before_it_ended_is_not_a_result():
+    # OMSW: its 6-K of 2025-12-02 tags July-December 2025 with the first half's figure
+    b = built(doc([f("2025-01-01", "2025-06-30", 5216078, "6-K", "2025-12-02"),
+                   f("2025-07-01", "2025-12-31", 5216078, "6-K", "2025-12-02"),
+                   f("2025-01-01", "2025-12-31", 9519777, "20-F", "2026-04-28")]))
+    assert b["quarterly"]["income"][es.date(2025, 12, 31)]["revenue"] == 9519777 - 5216078

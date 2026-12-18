@@ -8,8 +8,9 @@ DIA 60m 12-07 09:30 ET +4,500 (1.97%: under the settle's own 2%), UNH 60m 12-04 
 what a settle replaces from now on; this carries what is ALREADY in the packs, as deep as they reach.
 
 THE SHAPE: the comparison is made where both copies are, and only differences travel.
-  * BARS-API (`step`, from its settle loop; the leader; once per pair of published builds, outside 09:30-21:30 ET on a
-    trading day, any time on any other day). It downloads the packs devices hold now (`ffseed/latest.json`: the main
+  * BARS-API (`step`, from its OWN loop since 2026-12-17 (`start_loop`, OWN LOOP below); the leader; once per pair of
+    published builds; from 21:30 to 04:00 ET on a trading day, any time on any other day; never while the night's
+    settle is due or running). It downloads the packs devices hold now (`ffseed/latest.json`: the main
     and `ext` packs; `ffseed/eth/latest.json`: the extended-hours packs and, since 2026-12-13, their `ext` packs; the sha256 of each checked), and for every
     symbol reads its OWN stored rows over the pack's range (raw SQL: nothing is served, nothing is written). A bar is
     FLAGGED when its volume differs (past the noise floor, below), or its open or close at the store's grain, while
@@ -67,6 +68,18 @@ before its publish, so the worker never got the vendor's rows. Now an attempt ke
 vendor budget is one budget across attempts) and finally publishes what every attempt decided. Another marker's files
 are dropped; `step` drops this one's once its done file is written. No partial object is published before the end: a
 flag not yet arbitrated goes with bars-api's recorded row, which the vendor's answer later in the run may overrule.
+OWN LOOP (2026-12-17). `step` was called from bars-api's settle loop, which runs its passes ONE AFTER ANOTHER and
+blocks on each: the settle, the spike backfill of past days (`spike_backfill_step`: until 04:00 ET while a day is
+pending), the night fill (~1h40m), own wicks, 15m-from-5m, regrain, derive backfill. `step` came last, so it was reached
+only once all of them had finished inside the same deployment. The night of 2026-12-16/17 (ten bars-api deploys) the
+loop sat in the settle until 04:52Z, the night fill 04:52-05:01Z, the spike backfill 05:19-07:02Z, the night fill
+07:02-07:37Z and the spike backfill 07:38-09:00Z (04:00 ET), each cut by a deploy or by the window: at most one
+17-minute deployment (05:01-05:18Z) could have started a run, and a killed run said nothing. On 12-15/16 (no deploy
+all night) it started at 05:53:19Z, two seconds after the night fill ended, and published at 04:00 ET. Now `start_loop` (bars_live_store's
+`start`) calls `step` every LOOP_S on a thread of its own; the settle loop no longer does. What `step` gave the settle
+loop's order, it now asks itself: never while the night's settle is due or running (`_settle_busy`; the arbitration
+also stops for a settle, `settle_running`). Each run says it STARTED (marker, done-file state, whether a finished
+comparison is resumed) and when its comparison is done, so a run a deploy kills is still seen.
 HIGH AND LOW (2026-12-13, `PACK_RECONCILE_HL=1`, default off). AZO 2026-12-10 19:00 ET: bars-api's 15m held a high of
 3162.05 (the 16:00 close) over 5m / 1m highs of 3154.99, and nothing compared a high. With the switch a bar whose high
 or low is not the same price at the store's grain (open and close within BASIS_TOL, as before) is flagged too (`hl` on
@@ -177,6 +190,26 @@ _COMPARED_FILE = "pack_reconcile_compared.json"
 #: (2026-12-12) how many times `step` runs a pair of builds again after its run FAILED (an exception, not a cut)
 RETRIES = 3
 _PROGRESS_FILE = "pack_reconcile_progress.json"
+#: (2026-12-18, NO CRASH LOOP) 2026-12-18 08:07-08:27Z: a 3,091,160-flag comparison saved as a 549 MB
+#: `_COMPARED_FILE`; every leader that started the run (one a minute: the loop on each newly promoted leader) died
+#: silently ~6 s later parsing it, and bars-api's processes failed `pthread_create` beside it. A resume file past this
+#: size is DROPPED UNREAD (`_load_progress`): the comparison / arbitration is made again instead.
+#: PACK_RECONCILE_RESUME_MAX_MB overrides it.
+RESUME_MAX_MB_DEFAULT = 64.0
+#: (NO CRASH LOOP) a comparison with more flags than this is not saved for a resume (`run`)
+RESUME_MAX_FLAGS = 250_000
+#: (NO CRASH LOOP) each start of a marker, kept until its run returns: a start that finds the last one of the same
+#: marker under FAST_DEATH_S old means that process died in the run (a deploy kills a run ~15 min or more in); after
+#: FAST_DEATHS_MAX such starts in a row the marker is REFUSED (an ERROR line) until the next pair of builds
+_STARTS_FILE = "pack_reconcile_starts.json"
+#: (2026-12-18, FLAG CAP) the flags one run holds at most (PACK_RECONCILE_MAX_FLAGS). 12-16's 1,019,620 flags ran
+#: all night; the 3,091,160 of 12-18 did not survive a reload. Past it the comparison stops (an ERROR, `cut` "flags"),
+#: no flag past the cap is ever held in memory (a pack's missing / absent bars are counted, not kept), and the next
+#: run starts its packs where this one stopped (`_ROTATE_FILE`), so the rest is compared on later runs.
+MAX_FLAGS_DEFAULT = 750_000
+_ROTATE_FILE = "pack_reconcile_rotate.json"
+FAST_DEATH_S = 300.0
+FAST_DEATHS_MAX = 3
 _running = threading.Event()
 
 
@@ -413,13 +446,15 @@ def _sign(dv: int) -> str:
 
 
 def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watch=(),
-                 stop: Optional[Callable[[], Optional[str]]] = None) -> dict:
+                 stop: Optional[Callable[[], Optional[str]]] = None, room: Optional[int] = None) -> dict:
     """One pack against this store. Appends each flagged bar to `out["flags"]` ({sym, pack, tf, t, packed, stored,
     dv, sign}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth | eth-ext
     (`is_eth`: eth 60 = the 15m resampled). `stop()`: a reason to stop now (the deadline, the quiet window), asked every symbol.
     (review L1) An extended hour bars-api holds fewer than four 15m rows of is never flagged (`eth_partial`): its sum is
     short of rows, not of trades. Over `breaker_pct()` of the compared bars flagged: an ERROR (`breaker`); the flags
-    stay, every one past the noise floor (review HIGH, 4)."""
+    stay, every one past the noise floor (review HIGH, 4).
+    (2026-12-18, FLAG CAP) `room`: the flags this pack may still add (None: no cap). A flag past it is never kept (a
+    missing / absent bar still counts toward its breaker); the pack stops there (`cut` "flags", `capped`)."""
     from api.services import bars_sqlite
     from api.services import ffseed_format as fmt
     c = conn or bars_sqlite._conn()
@@ -437,9 +472,20 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         st.update(absent_flagged=0, absent_outside=0, absent_breaker=False)
     lacking: List[dict] = []
     gaps: List[dict] = []
+    n_lacking = n_gaps = 0
+    f0 = len(out["flags"])
+    st["capped"] = 0
+
+    def keep() -> bool:                                 # (FLAG CAP) one more flag fits in this pack's room
+        if room is None or len(out["flags"]) - f0 + len(lacking) + len(gaps) < room:
+            return True
+        st["capped"] += 1
+        return False
     want = {(s, t) for s, wtf, t in watch if wtf == tf}
     for sym in fmt.iter_symbols(tr):
         why = stop() if stop else None
+        if not why and st["capped"]:
+            why = "flags"
         if why:
             st["cut"] = why
             break
@@ -473,9 +519,11 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 if absent and mine and min(mine) <= t <= max(mine):
                     # (BARS BARS-API LACKS) inside bars-api's own stored span of this series: the vendor decides
                     pv = int(round(float(b.get("v") or 0)))
-                    gaps.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "absent",
-                                 "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]), "stored": None,
-                                 "dv": -pv, "sign": "absent"})
+                    n_gaps += 1
+                    if keep():
+                        gaps.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "absent",
+                                     "packed": _row([b["o"], b["h"], b["l"], b["c"], b.get("v")]), "stored": None,
+                                     "dv": -pv, "sign": "absent"})
                 elif absent:
                     st["absent_outside"] += 1           # before bars-api's first / after its last row: counted only
             elif v == "basis":
@@ -491,7 +539,8 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 if hl and _hl_differs(b["h"], b["l"], m[2], m[3]):
                     f["hl"] = True
                     st["flagged_hl"] += 1
-                out["flags"].append(f)
+                if keep():
+                    out["flags"].append(f)
         if missing:
             # (BARS THE PACK LACKS) bars-api's rows inside this symbol's packed span that the pack does not hold
             packed = {int(b["t"]) for b in served}
@@ -499,28 +548,30 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 m = mine[t]
                 if t in packed or not lo <= t <= hi or not _packable(label, tf, t, m, eth60):
                     continue
-                lacking.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "missing", "packed": None,
-                                "stored": _row(m[1:6]), "dv": int(round(float(m[5] or 0))), "sign": "missing"})
+                n_lacking += 1
+                if keep():
+                    lacking.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "missing", "packed": None,
+                                    "stored": _row(m[1:6]), "dv": int(round(float(m[5] or 0))), "sign": "missing"})
                 if (sym, t) in want:
                     out["probes"].append({"sym": sym, "tf": tf, "t": t, "pack": label, "packed": None,
                                           "stored": _row(m[1:6]), "verdict": "missing"})
         time.sleep(0)                                   # the serving threads' turn
     compared = st["bars"] - st["absent"]
-    if lacking:
-        if len(lacking) > breaker_pct() / 100.0 * max(1, compared):
+    if n_lacking:
+        if n_lacking > breaker_pct() / 100.0 * max(1, compared):
             st["missing_breaker"] = True
             log.error("[pack-reconcile] MISSING BREAKER %s %sm: the pack lacks %d of bars-api's bars beside %d compared "
                       "(over %.1f%%): none of them is flagged (another session or grid, not a lost bar)", label, tf,
-                      len(lacking), compared, breaker_pct())
+                      n_lacking, compared, breaker_pct())
         else:
             st["missing"] = len(lacking)
             out["flags"].extend(lacking)
-    if gaps:
-        if len(gaps) > breaker_pct() / 100.0 * max(1, compared):
+    if n_gaps:
+        if n_gaps > breaker_pct() / 100.0 * max(1, compared):
             st["absent_breaker"] = True
             log.error("[pack-reconcile] ABSENT BREAKER %s %sm: bars-api lacks %d of the pack's bars beside %d compared "
                       "(over %.1f%%): none of them is flagged (another session or grid, not a lost bar)", label, tf,
-                      len(gaps), compared, breaker_pct())
+                      n_gaps, compared, breaker_pct())
         else:
             st["absent_flagged"] = len(gaps)
             out["flags"].extend(gaps)
@@ -529,6 +580,8 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         log.error("[pack-reconcile] BREAKER %s %sm: %d flags of %d compared bars (over %.1f%%, every one past the noise "
                   "floor): they still go to the vendor's arbitration", label, tf, st["flagged"], compared,
                   breaker_pct())
+    if st["capped"]:
+        st["cut"] = "flags"
     return st
 
 
@@ -1221,12 +1274,59 @@ def _save_progress(marker: str, rows: dict, done: set, counts: dict, symbols: Li
         "rows": {s: {tf: [ks[k] for k in sorted(ks)] for tf, ks in by.items()} for s, by in rows.items()}})
 
 
+def max_flags() -> int:
+    """(FLAG CAP) the flags one run holds at most (PACK_RECONCILE_MAX_FLAGS, MAX_FLAGS_DEFAULT)."""
+    try:
+        return max(0, int(os.environ.get("PACK_RECONCILE_MAX_FLAGS", MAX_FLAGS_DEFAULT)))
+    except ValueError:
+        return MAX_FLAGS_DEFAULT
+
+
+def _rotated(entries: List[Tuple[str, str, dict]], start: Optional[str]) -> List[Tuple[str, str, dict]]:
+    """(FLAG CAP) the packs in their order, from `start` ("label:tf", where the last run's cap stopped) round."""
+    keys = [f"{label}:{tf}" for label, tf, _e in entries]
+    i = keys.index(start) if start in keys else 0
+    return entries[i:] + entries[:i]
+
+
+def _log_breakdown(marker: Optional[str], flags: List[dict]) -> None:
+    """(FLAG CAP) what the flags ARE, before any vendor read: by kind, by pack, the largest tickers, the sessions."""
+    from collections import Counter
+    kinds = Counter(("hl" if f.get("hl") else f.get("kind") or f["sign"]) for f in flags)
+    packs = Counter(f"{f['pack']}:{f['tf']}" for f in flags)
+    syms = Counter(f["sym"] for f in flags)
+    days = Counter(datetime.fromtimestamp(int(f["t"]), _ET).strftime("%Y-%m-%d") for f in flags)
+    log.warning("[pack-reconcile] flags of %s: %d | by kind %s | by pack %s | %d tickers, the largest %s | %d sessions "
+                "%s..%s, the largest %s", marker, len(flags), dict(kinds.most_common()), dict(packs.most_common()),
+                len(syms), syms.most_common(10), len(days), min(days) if days else None, max(days) if days else None,
+                days.most_common(5))
+
+
+def resume_max_bytes() -> float:
+    """(NO CRASH LOOP) the largest resume file `_load_progress` parses (PACK_RECONCILE_RESUME_MAX_MB)."""
+    try:
+        mb = float(os.environ.get("PACK_RECONCILE_RESUME_MAX_MB", RESUME_MAX_MB_DEFAULT))
+    except ValueError:
+        mb = RESUME_MAX_MB_DEFAULT
+    return max(0.0, mb) * 1024 * 1024
+
+
 def _load_progress(marker: Optional[str]) -> Tuple[Optional[dict], Optional[dict]]:
     """(RESUME) (the comparison, the arbitration) an earlier attempt of THIS marker left (`run`'s, `arbitrate`'s
     `resume`), each None when there is none. Files of another marker are removed. A file that does not decode is not
     resumed from."""
     if not marker:
         return None, None
+    cap = resume_max_bytes()
+    for name in (_COMPARED_FILE, _PROGRESS_FILE):          # (NO CRASH LOOP) never parse one this large
+        try:
+            size = os.path.getsize(_data(name))
+        except OSError:
+            continue
+        if size > cap:
+            log.warning("[pack-reconcile] %s is %.1f MB, past the resume cap %.1f MB: dropped unread", name,
+                        size / 1e6, cap / 1e6)
+            _drop(name)
     comp, prog = _read_json(_COMPARED_FILE), _read_json(_PROGRESS_FILE)
     if comp.get("marker") != marker:
         comp = None
@@ -1307,8 +1407,9 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
         else:
             acc = {"flags": [], "probes": [], "counted": {}}
             packs = []
-            for label, tf, entry in pack_entries(main, eth):
-                why = stop()
+            cap = max_flags()
+            for label, tf, entry in _rotated(pack_entries(main, eth), _read_json(_ROTATE_FILE).get("start")):
+                why = stop() or ("flags" if len(acc["flags"]) >= cap else None)
                 if why:
                     packs.append({"pack": label, "tf": tf, "cut": why, "compared": False})
                     continue
@@ -1317,14 +1418,34 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     packs.append({"pack": label, "tf": tf, "error": "unreadable"})
                     continue
                 flags0 = len(acc["flags"])
-                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop)
+                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop,
+                                  room=None if tf in count_tfs() else cap - len(acc["flags"]))   # 1m: counted only
                 del data
                 if tf in count_tfs():                       # counted only: never published
                     acc["counted"][f"{label}:{tf}"] = acc["counted"].get(f"{label}:{tf}", 0) + st["flagged"]
                     del acc["flags"][flags0:]
                 packs.append(st)
+            first = next((p for p in packs if p.get("cut") == "flags"), None)
+            if first is not None:                       # (FLAG CAP) the next run starts where this one stopped
+                _write_json(_ROTATE_FILE, {"start": f"{first['pack']}:{first['tf']}", "marker": marker})
+                log.error("[pack-reconcile] FLAG CAP %s: %d flags held (cap %d), stopped at %s:%s; %d packs left to "
+                          "the next run", marker, len(acc["flags"]), cap, first["pack"], first["tf"],
+                          sum(1 for p in packs if p.get("cut") == "flags"))
+            else:
+                _drop(_ROTATE_FILE)
+            _log_breakdown(marker, acc["flags"])
             if marker and not any(p.get("cut") for p in packs):     # only a WHOLE comparison is resumed from
-                _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
+                if len(acc["flags"]) <= RESUME_MAX_FLAGS:
+                    _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
+                else:                                   # (NO CRASH LOOP) too large to parse again: not kept
+                    _drop(_COMPARED_FILE)
+                    log.warning("[pack-reconcile] comparison of %s not saved for a resume: %d flags (cap %d)", marker,
+                                len(acc["flags"]), RESUME_MAX_FLAGS)
+        # (2026-12-17, OWN LOOP) said BEFORE the arbitration, so a run a deploy kills there is still seen
+        log.warning("[pack-reconcile] compared %s: %d flags, %d packs (%d cut), %s in %.0f s; arbitration resumes %d "
+                    "symbols", marker, len(acc["flags"]), len(packs), sum(1 for p in packs if p.get("cut")),
+                    "resumed" if compared is not None else "compared now", time.monotonic() - t0,
+                    len((progress or {}).get("symbols") or ()))
         write_at = float(now if now is not None else time.time())
         save = (lambda rows, done, counts, syms: _save_progress(marker, rows, done, counts, syms)) if marker else None
         vrows, decided, arb = arbitrate(acc["flags"], refused=refused, write=(m == "1"), stop=stop, cap=max_rows(),
@@ -1438,9 +1559,10 @@ def _quiet(now: datetime) -> bool:
 
 def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool = True,
          clock: Optional[Callable[[], datetime]] = None) -> Optional[str]:
-    """bars-api's settle loop, every minute: when on, the leader, quiet hours, and the published pair of builds (or the
-    mode) has not been compared yet, `run` (in its own thread off the serving CPU), which stops when the quiet window
-    closes under it (`clock`, the wall clock by default). The marker it started, or None. Never raises."""
+    """bars-api's reconcile loop (`start_loop`), every minute: when on, the leader, quiet hours, the night's settle
+    neither due nor running (`_settle_busy`), and the published pair of builds (or the mode) has not been compared yet,
+    `run` (in its own thread off the serving CPU), which stops when the quiet window closes under it (`clock`, the wall
+    clock by default). The marker it started, or None. Never raises."""
     try:
         m = mode()
         if m == "0" or _running.is_set():
@@ -1448,7 +1570,8 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         from api.services import bars_api_roles, data_sync
         if bars_api_roles.is_follower() or (get is None and not data_sync.credentials_ok()):
             return None
-        if not _quiet(now or datetime.now(_ET)):
+        now = now or datetime.now(_ET)
+        if not _quiet(now) or _settle_busy(now):
             return None
         main, eth = _manifests(get or data_sync.get_bytes)
         if main is None:
@@ -1457,8 +1580,18 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         prev = _read_json(_DONE_FILE)
         if prev.get("marker") == marker and not (prev.get("failed") and int(prev.get("failures") or 0) < RETRIES):
             return None
+        if _crash_looped(marker):
+            return None
         _running.set()
         clock = clock or (lambda: datetime.now(_ET))
+        try:
+            saved = os.path.getsize(_data(_COMPARED_FILE))
+        except OSError:
+            saved = None
+        # (2026-12-17, OWN LOOP) every start says so: a run a deploy kills before its publish is no longer silent
+        log.warning("[pack-reconcile] started %s (last done %s, failures %s, saved comparison %s)", marker,
+                    prev.get("marker"), prev.get("failures") or 0,
+                    "none" if saved is None else f"{saved / 1e6:.1f} MB")
 
         def go():
             try:
@@ -1475,6 +1608,7 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
                                          "stopped": st.get("stopped")})
                 _drop(_COMPARED_FILE, _PROGRESS_FILE)       # (RESUME) this marker is done: nothing to resume
             finally:
+                _drop(_STARTS_FILE)                         # (NO CRASH LOOP) this process lived through it
                 _running.clear()
         if background:
             from api.services import bars_cpu_pin as _cpu_pin
@@ -1486,6 +1620,65 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         _running.clear()
         log.warning("[pack-reconcile] step failed: %s", type(e).__name__)
         return None
+
+
+def _crash_looped(marker: str) -> bool:
+    """(NO CRASH LOOP) Records this start of `marker`; True (do not start) once FAST_DEATHS_MAX starts in a row found
+    the last start of the same marker under FAST_DEATH_S old and never returned (its process died in the run), and from
+    then on for that marker. Never raises; a store it cannot read or write does not stop a run."""
+    try:
+        last = _read_json(_STARTS_FILE)
+        same = last.get("marker") == marker
+        if same and last.get("refused"):
+            return True
+        fast = int(last.get("fast") or 0) + 1 if same and time.time() - float(last.get("at") or 0) < FAST_DEATH_S else 0
+        if fast >= FAST_DEATHS_MAX:
+            _write_json(_STARTS_FILE, dict(last, refused=True))
+            log.error("[pack-reconcile] %s: %d starts in a row, each process gone within %.0f s of the last: NOT "
+                      "started again until the next pair of builds (%s)", marker, fast + 1, FAST_DEATH_S, _STARTS_FILE)
+            return True
+        _write_json(_STARTS_FILE, {"marker": marker, "at": time.time(), "fast": fast})
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
+def _settle_busy(now: datetime) -> bool:
+    """(2026-12-17, OWN LOOP) The night's settle is due or running: `step` waits for it, as it did when the settle loop
+    called it after `settle_pass` (a run begun under it would have its arbitration cut at once: `settle_running`).
+    False where the live store is not loaded or cannot say. Never raises."""
+    if settle_running():
+        return True
+    try:
+        from api.services import bars_live_store as bls
+        return bool(bls._settle_due(now))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+#: (2026-12-17, OWN LOOP) how often the reconcile loop asks `step`
+LOOP_S = 60
+_loop_started = threading.Event()
+
+
+def _loop() -> None:
+    while True:
+        try:
+            time.sleep(LOOP_S)
+            step()                                    # never raises; the loop outlives anything that does
+        except Exception:  # noqa: BLE001
+            log.exception("[pack-reconcile] loop tick failed")
+
+
+def start_loop() -> bool:
+    """(2026-12-17, OWN LOOP) bars-api's reconcile loop: `step` every LOOP_S on a thread of its own, never behind the
+    settle loop's long passes (module doc). Once a process; True when this call started it."""
+    if _loop_started.is_set():
+        return False
+    _loop_started.set()
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="pack-reconcile-loop").start()
+    return True
 
 
 # ── the worker ───────────────────────────────────────────────────────────────────────────────────────────────────────

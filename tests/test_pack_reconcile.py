@@ -1400,3 +1400,214 @@ def test_absent_run_due_drops_on_the_worker_s_own_switch(sq, r2, monkeypatch, tm
     assert st["absent"]["dropped"] == sum(HOLE_KEYS.values()) and _row(sq, "HOLE", "60", HOLE_LO) is None
     assert any("worker 1 drop HOLE tf=" in r.getMessage() for r in caplog.records)
     assert json.loads((tmp_path / "pack_reconcile_worker_1.json").read_text())["drops_total"] == 38
+
+
+# ── OWN LOOP (2026-12-17): the step is never behind the settle loop's passes ────────────────────────────────────────
+# The night of 2026-12-16/17 bars-api's settle loop sat in the settle, the spike backfill and the night fill until 04:00
+# ET, each cut by a deploy, so `step` (called after all of them) was never reached: no run, no line. It has a loop of
+# its own now, waits for the night's settle itself, and every start and every finished comparison says so.
+
+def test_own_loop_bars_api_starts_it_and_the_settle_loop_no_longer_steps_it():
+    import inspect
+    from api.services import bars_live_store as bls
+    assert "_reconcile.start_loop()" in inspect.getsource(bls.start)
+    assert "_reconcile.step()" not in inspect.getsource(bls._settle_loop), "behind the settle loop's passes again"
+
+
+def test_own_loop_runs_on_a_thread_of_its_own_once_a_process(monkeypatch):
+    import threading
+    monkeypatch.setattr(pr, "_loop_started", threading.Event())
+    ran, names = threading.Event(), []
+
+    def fake_loop():
+        names.append(threading.current_thread().name)
+        ran.set()
+    monkeypatch.setattr(pr, "_loop", fake_loop)
+    assert pr.start_loop() is True
+    assert ran.wait(10), "the loop never ran"
+    assert names == ["pack-reconcile-loop"]
+    assert pr.start_loop() is False, "once a process"
+
+
+def test_own_loop_steps_every_LOOP_S(monkeypatch):
+    class _Enough(BaseException):
+        pass
+    calls = []
+
+    def fake_step():
+        calls.append(1)
+        if len(calls) == 3:
+            raise _Enough
+    monkeypatch.setattr(pr, "LOOP_S", 0)
+    monkeypatch.setattr(pr, "step", fake_step)
+    with pytest.raises(_Enough):
+        pr._loop()
+    assert len(calls) == 3
+
+
+def test_own_loop_step_waits_for_the_nights_settle_then_says_it_started(sq, r2, monkeypatch, caplog):
+    from api.services import bars_api_roles
+    from api.services import bars_live_store as bls
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    fri_late = datetime(2026, 12, 11, 22, 0, tzinfo=ET)           # the quiet window of a trading day
+    go = dict(get=get, put=put, background=False, clock=lambda: fri_late)
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    monkeypatch.setattr(pr, "settle_running", lambda: False)
+    monkeypatch.setattr(bls, "_settle_due", lambda now: True)
+    assert pr.step(fri_late, **go) is None, "the night's settle is due: wait for it"
+    monkeypatch.setattr(bls, "_settle_due", lambda now: False)
+    monkeypatch.setattr(pr, "settle_running", lambda: True)
+    assert pr.step(fri_late, **go) is None, "the settle is running: wait for it"
+    assert pr.INDEX_KEY not in r2
+    monkeypatch.setattr(pr, "settle_running", lambda: False)
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        assert pr.step(fri_late, **go) == "dry|B1|E1"
+    assert pr.INDEX_KEY in r2
+    msgs = [r.getMessage() for r in caplog.records]
+    started = [m for m in msgs if m.startswith("[pack-reconcile] started dry|B1|E1 ")]
+    compared = [m for m in msgs if m.startswith("[pack-reconcile] compared dry|B1|E1: ")]
+    published = [i for i, m in enumerate(msgs) if m.startswith("[pack-reconcile] published ")]
+    assert len(started) == 1 and "saved comparison none" in started[0]
+    assert len(compared) == 1 and "compared now" in compared[0]
+    assert msgs.index(started[0]) < msgs.index(compared[0]) < published[0], "said BEFORE the arbitration and publish"
+
+
+# ── NO CRASH LOOP (2026-12-18): a resume can never take bars-api's leader down ─────────────────────────────────────────
+# 08:07-08:27Z: a 3,091,160-flag comparison was saved as a 549 MB resume file; every leader the loop started the run on
+# (one a minute, each promoted leader) died ~6 s later parsing it. A resume file past the cap is dropped unread, a
+# comparison that large is not saved, a marker whose process keeps dying is refused, and the loop outlives a bad tick.
+
+def test_no_crash_loop_a_resume_file_past_the_cap_is_dropped_unread(sq, monkeypatch, tmp_path):
+    big = {"marker": "1|B1|E1", "acc": {"flags": [], "probes": [], "counted": {}, "pad": "x" * 4000}, "packs": []}
+    (tmp_path / pr._COMPARED_FILE).write_text(json.dumps(big), encoding="ascii")
+    (tmp_path / pr._PROGRESS_FILE).write_text(json.dumps({"marker": "1|B1|E1", "pad": "y" * 4000}), encoding="ascii")
+    monkeypatch.setenv("PACK_RECONCILE_RESUME_MAX_MB", "1")
+    compared, _arb = pr._load_progress("1|B1|E1")
+    assert compared is not None, "under the cap: resumed"
+    read = []
+    real = pr._read_json
+    monkeypatch.setattr(pr, "_read_json",                     # a file still there when read is a parse
+                        lambda name: (read.append(name) if os.path.exists(pr._data(name)) else None) or real(name))
+    monkeypatch.setenv("PACK_RECONCILE_RESUME_MAX_MB", "0.001")            # ~1 KB: both files are past it
+    assert pr._load_progress("1|B1|E1") == (None, None)
+    assert pr._COMPARED_FILE not in read and pr._PROGRESS_FILE not in read, "never parsed"
+    assert not (tmp_path / pr._COMPARED_FILE).exists() and not (tmp_path / pr._PROGRESS_FILE).exists()
+
+
+def test_no_crash_loop_a_comparison_past_RESUME_MAX_FLAGS_is_not_saved(sq, r2, monkeypatch, tmp_path):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    assert pr.run(get=get, put=put, marker="dry|B1|E1")["flagged"] > 0
+    assert (tmp_path / pr._COMPARED_FILE).exists(), "a small comparison is kept for a resume"
+    monkeypatch.setattr(pr, "RESUME_MAX_FLAGS", 0)
+    assert pr.run(get=get, put=put, marker="dry|B1|E2")["flagged"] > 0
+    assert not (tmp_path / pr._COMPARED_FILE).exists(), "too large to parse again: not saved"
+
+
+def test_no_crash_loop_a_marker_whose_process_keeps_dying_is_refused(sq, monkeypatch, tmp_path, caplog):
+    with caplog.at_level(logging.ERROR, logger="api.services.pack_reconcile"):
+        got = [pr._crash_looped("1|B1|E1") for _ in range(pr.FAST_DEATHS_MAX + 2)]
+    assert got == [False] * pr.FAST_DEATHS_MAX + [True, True], "each start found the last one never returned"
+    assert sum("NOT started again" in r.getMessage() for r in caplog.records) == 1
+    assert pr._crash_looped("1|B2|E1") is False, "the next pair of builds: tried again"
+    old = json.loads((tmp_path / pr._STARTS_FILE).read_text())
+    (tmp_path / pr._STARTS_FILE).write_text(json.dumps(dict(old, at=old["at"] - pr.FAST_DEATH_S - 1, fast=2)))
+    assert pr._crash_looped("1|B2|E1") is False, "a start long after the last (a deploy) is no crash"
+    assert json.loads((tmp_path / pr._STARTS_FILE).read_text())["fast"] == 0
+
+
+def test_no_crash_loop_a_run_that_returns_clears_its_start(sq, r2, monkeypatch, tmp_path):
+    from api.services import bars_api_roles
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    sat = datetime(2026, 12, 12, 10, 0, tzinfo=ET)
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    for build in ("B1", "B2", "B3", "B4", "B5"):                  # more runs than FAST_DEATHS_MAX, each one returns
+        _publish_packs(old, r2, build=build)
+        assert pr.step(sat, get=get, put=put, background=False, clock=lambda: sat) == f"dry|{build}|E1"
+        assert not (tmp_path / pr._STARTS_FILE).exists(), "the process lived through the run"
+
+
+def test_no_crash_loop_the_loop_outlives_a_tick_that_raises(monkeypatch):
+    class _Enough(BaseException):
+        pass
+    calls = []
+
+    def bad_step():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("a tick that raises")
+        raise _Enough
+    monkeypatch.setattr(pr, "LOOP_S", 0)
+    monkeypatch.setattr(pr, "step", bad_step)
+    with pytest.raises(_Enough):
+        pr._loop()
+    assert len(calls) == 2
+
+
+# ── FLAG CAP (2026-12-18): a comparison never holds more flags than PACK_RECONCILE_MAX_FLAGS ────────────────────────────
+
+def test_flag_cap_no_flag_past_it_is_held_and_it_stops_with_an_error(sq, r2, monkeypatch, tmp_path, caplog):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        full = pr.run(get=get, put=put)
+    assert full["flagged"] > 1 and not any(p.get("cut") for p in full["packs"])
+    assert not (tmp_path / pr._ROTATE_FILE).exists()
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("[pack-reconcile] flags of "))
+    assert f": {full['flagged']} | by kind " in line and "| by pack " in line and "sessions" in line
+    caplog.clear()
+    monkeypatch.setenv("PACK_RECONCILE_MAX_FLAGS", "1")
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        st = pr.run(get=get, put=put)
+    assert st["flagged"] == 1 and st["stopped"] == "flags", "one flag held, never more"
+    cut = [p for p in st["packs"] if p.get("cut") == "flags"]
+    assert cut and json.loads((tmp_path / pr._ROTATE_FILE).read_text())["start"] == f"{cut[0]['pack']}:{cut[0]['tf']}"
+    assert any(r.levelno == logging.ERROR and "FLAG CAP" in r.getMessage() for r in caplog.records)
+
+
+def test_flag_cap_the_next_run_starts_where_the_last_one_stopped(sq, r2, monkeypatch, tmp_path):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    keys = [f"{p['pack']}:{p['tf']}" for p in pr.run(get=get, put=put)["packs"]]
+    assert len(keys) > 2
+    (tmp_path / pr._ROTATE_FILE).write_text(json.dumps({"start": keys[2]}), encoding="ascii")
+    again = [f"{p['pack']}:{p['tf']}" for p in pr.run(get=get, put=put)["packs"]]
+    assert again == keys[2:] + keys[:2]
+    assert not (tmp_path / pr._ROTATE_FILE).exists(), "nothing cut: the next run starts from the top"
+
+
+def test_flag_cap_a_pack_keeps_no_missing_or_absent_bar_past_its_room(sq, r2, monkeypatch):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    monkeypatch.setenv("PACK_RECONCILE_MISSING", "1")
+    old, new = _worlds()
+    old["DIA"][MON] = [b for b in old["DIA"][MON] if b["t"] not in (DIA_T + 300, DIA_T + 600)]
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    main, eth = pr._manifests(get)
+    entry = next(e for label, tf, e in pr.pack_entries(main, eth) if label == "main" and tf == "5")
+    data = pr._pack_bytes(get, entry)
+    free = {"flags": [], "probes": [], "counted": {}}
+    st0 = pr.compare_pack(data, "main", "5", free)
+    assert st0.get("missing", 0) >= 1, "the pack lacks bars bars-api stores"
+    for room in (0, 1):
+        out = {"flags": [], "probes": [], "counted": {}}
+        st = pr.compare_pack(data, "main", "5", out, room=room)
+        assert len(out["flags"]) <= room and st["capped"] > 0 and st["cut"] == "flags"

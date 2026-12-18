@@ -31,6 +31,46 @@ const plot = (plotKey, value, over = {}) => ({
   decimals: 2, value, hidden: false, text: `Uncharted Clouds ${value}`, ...over,
 })
 
+describe('IndicatorChip: several values on one row say which is which (2026-12-17)', () => {
+  const band = (plotKey, value, plotName, over = {}) => plot(plotKey, value, { label: 'Keltner', text: `Keltner ${value}`, ...(plotName ? { plotName } : {}), ...over })
+  for (const grid of [true, false]) {
+    it(`each value follows its own name (${grid ? 'stack' : 'inline'} row)`, () => {
+      const [row] = legendRows([band('up', 433.92, 'Upper band'), band('mid', 420.1, 'Middle'), band('lo', 407.3, 'Lower band')])
+      const { container } = render(<IndicatorChip chip={row.chip} more={row.more} grid={grid} onMenu={() => {}} />)
+      expect([...container.querySelectorAll('[data-value-name]')].map((n) => n.textContent)).toEqual(['Upper band', 'Middle', 'Lower band'])
+      // (the stack row spaces its cells in CSS, the inline row with spaces)
+      expect(container.textContent.replace(/\s+/g, '')).toContain('KeltnerUpperband433.92Middle420.10Lowerband407.30')
+      if (!grid) expect(container.textContent).toContain('Keltner Upper band 433.92 Middle 420.10 Lower band 407.30')
+      // the element addressed as a value still holds digits only
+      expect(container.querySelector('[data-more-value="mid"]').textContent).toBe('420.10')
+    })
+  }
+  it('a row with one unnamed value, or two values of one name, prints no names', () => {
+    for (const chips of [
+      [band('up', 1, 'Upper'), band('mid', 2, '')],
+      [band('up', 1, 'Band'), band('mid', 2, 'Band')],
+    ]) {
+      const [row] = legendRows(chips)
+      const { container } = render(<IndicatorChip chip={row.chip} more={row.more} grid onMenu={() => {}} />)
+      expect(container.querySelector('[data-value-name]')).toBeNull()
+      cleanup()
+    }
+  })
+  it('a single value never prints its own name: the chip is what it was', () => {
+    const [row] = legendRows([band('up', 433.92, 'Upper band')])
+    const { container } = render(<IndicatorChip chip={row.chip} more={row.more} onMenu={() => {}} />)
+    expect(container.querySelector('[data-value-name]')).toBeNull()
+    expect(container.textContent).toBe('Keltner 433.92')
+  })
+  it('a long name is cut, and the whole name stays in its title', () => {
+    const [row] = legendRows([band('a', 1, 'Upper volatility envelope'), band('b', 2, 'Stop')])
+    const { container } = render(<IndicatorChip chip={row.chip} more={row.more} grid onMenu={() => {}} />)
+    const n = container.querySelector('[data-value-name]')
+    expect(n.textContent.length).toBeLessThanOrEqual(16)
+    expect(n.getAttribute('title')).toBe('Upper volatility envelope')
+  })
+})
+
 describe('IndicatorChip — sibling plots ride on the one row', () => {
   it('the stack row prints the name once and each drawn plot\'s value', () => {
     const [row] = legendRows([

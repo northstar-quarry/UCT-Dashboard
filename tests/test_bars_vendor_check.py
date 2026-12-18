@@ -154,10 +154,13 @@ def test_a_shorter_wick_alone_is_the_spike_repairs(sq):
     r = stored(s, "WYNN", "5")[TEN]
     spoil(s, "WYNN", "5", TEN, h=max(r[0], r[3]), l=min(r[0], r[3]))
     assert found("WYNN") == {}
+    # (2026-12-18) the volume follows Massive's, the shorter wicks stay ours: Massive's longer ones are as likely prints
+    # bars-api keeps out of high / low (trade_conditions._HL_PINNED), whose shares count
     spoil(s, "WYNN", "5", TEN, h=max(r[0], r[3]), l=min(r[0], r[3]), v=r[4] + 9000)
-    assert found("WYNN") == {}, "whatever the volume"
-    spoil(s, "WYNN", "5", TEN, h=r[1] + 1.0, l=min(r[0], r[3]))
-    assert found("WYNN") == {}, "nor the other wick: Massive's bar is the one in doubt"
+    assert [x[2] for x in vc.check("WYNN", END, [0])["5"]] == [(r[0], max(r[0], r[3]), min(r[0], r[3]), r[3], r[4])]
+    spoil(s, "WYNN", "5", TEN, h=r[1] + 1.0, l=min(r[0], r[3]), v=r[4])
+    assert [x[2] for x in vc.check("WYNN", END, [0])["5"]] == [(r[0], r[1], min(r[0], r[3]), r[3], r[4])], \
+        "our longer high is Massive's again; our shorter low stays"
     spoil(s, "WYNN", "5", TEN, h=r[1], l=r[2], v=r[4] + 9000)
     assert found("WYNN") == {"5": [TEN]}, "the same four prices: the volume is wrong"
     spoil(s, "WYNN", "5", TEN, h=r[1], l=min(r[0], r[3]), c=r[3] - 0.03)
@@ -173,16 +176,21 @@ def test_a_shorter_wick_alone_is_the_spike_repairs(sq):
     ("ULS", (82.12, 82.14, 81.96, 82.14, 4652), (82.12, 82.875, 81.96, 82.14, 109449)),
     ("GEO", (33.74, 33.85, 33.74, 33.835, 18948), (33.74, 34.8, 33.74, 33.835, 118548))])
 def test_massives_bad_prints_are_not_copied_in(sq, sym, ours, theirs):
-    """2026-12-07 11:25 ET (and ULS on 12-03 at 15:25): Massive keeps the print, our bar does not."""
+    """2026-12-07 11:25 ET (and ULS on 12-03 at 15:25): Massive keeps the print, our bar does not. Its wick is never
+    copied in; its shares are (2026-12-18: trade_conditions._HL_PINNED counts them in the volume), where they make a
+    difference (ULS, GEO: the print's 104,797 and 99,600 shares)."""
     s, _v = sq
     flat = [{**b, "o": ours[0], "h": ours[1], "l": ours[2], "c": ours[3], "v": ours[4]} for b in DAY]
     put(sq, sym, flat)
     was = everything(s)
     by = [dict(b, **dict(zip("ohlcv", theirs))) if b["t"] == ts(11, 25) else b for b in flat]
     _v["by"][sym] = massive(by)
-    assert found(sym) == {}
+    shares = sym in ("ULS", "GEO")
+    assert found(sym) == ({"5": [ts(11, 25)], "15": [ts(11, 15)], "30": [ts(11, 0)], "60": [ts(10, 30)]} if shares else {})
     run()
-    assert everything(s) == was
+    assert [r[:7] for r in everything(s)] == [r[:7] for r in was], "no price moves"
+    assert stored(s, sym, "5")[ts(11, 25)][4] == (theirs[4] if shares else ours[4])
+    assert (stored(s, sym, "60")[ts(10, 30)][4] - 11 * ours[4] == theirs[4]) == shares
 
 
 def test_a_recorded_spike_repair_is_left(sq):

@@ -52,7 +52,8 @@ def test_days_to_fold_new_holes_and_rewritten_days():
     # a rewrite older than the revisit window is not re-checked; an empty ledger folds everything
     assert D.days_to_fold(sizes, ledger, revisit=1)["changed"] == []
     assert D.days_to_fold({"2026-11-16": 1}, {}) == {"new": ["2026-11-16"], "holes": [], "changed": [], "session": [],
-                                                    "asked": []}
+                                                    "asked": [], "repaired": [],
+                                                    "volume": []}
 
 
 def test_days_folded_before_the_lake_kept_the_servers_session_are_folded_again():

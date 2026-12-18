@@ -4669,8 +4669,19 @@ def unjoined_writes(ticker: str, tf: str) -> list[dict]:
 # (`checked_at=`: the settle, whose read of a day is the one that counts and whose pass ends with the spike repair; the
 # reseal reconcile) or names none. Off: BARS_KEEP_WICKS=0.
 _WICK_TFS = ("1", "5", "15", "30", "60")
+# ⭐ THE KEPT WICKS ARE RECORDED (2026-12-18): every bar this rule keeps (`drop` below) is recorded in `wick_kept_keys`
+# with its ET day, in the write's own transaction (kept even when nothing else is written). WHY: the vendor's later
+# aggregates (and its minute files, which the history lake folds) carry the late print this rule kept out (SPY 5m
+# 2026-12-14 11:10: a 48-share condition-32 trade at 710.125, executed 10:32, reported 11:12; bars-api 708.71), so a
+# lake-first chart painted the print and redrew when bars-api answered. `spike_share` publishes these keys' rows (as
+# bars-api stores them) in the day's `spike-repaired/<day>` object beside the spike repair's, and the worker and the
+# lake lay them over their copies by the same rule. ONE AUTHORITY: this rule's own decision; nothing re-judges it.
+# UNDO: `python -m api.services.spike_share unkeep TICKER [YYYYMMDD]` takes keys out of the record (logged; the next
+# object lists them as released, with the rows as stored). Off: BARS_KEEP_WICKS_RECORD=0 (the rule itself still keeps).
+KEPT_DDL = ("CREATE TABLE IF NOT EXISTS wick_kept_keys (ticker TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT NULL, "
+            "ymd INTEGER NOT NULL, at REAL NOT NULL, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
 _SAME_PRICE = 0.005
-_kept_wicks = {"rows": 0, "writes": 0}
+_kept_wicks = {"rows": 0, "writes": 0, "recorded": 0}
 
 
 def _rescaled(o, c, o0, c0) -> bool:
@@ -4726,9 +4737,21 @@ def _without_restatements(c, ticker: str, tf: str, rows: list) -> list:
         return rows
 
 
-def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
+def _record_kept(c, ticker: str, tf: str, keys, at: float) -> int:
+    """Record the kept bars' keys (`wick_kept_keys`, the block above) on `c`, in its transaction. The keys recorded."""
+    if os.environ.get("BARS_KEEP_WICKS_RECORD", "1") == "0" or not keys:
+        return 0
+    from api.services import spike_repair
+    c.execute(KEPT_DDL)
+    c.executemany("INSERT OR REPLACE INTO wick_kept_keys(ticker, tf, ts, ymd, at) VALUES (?, ?, ?, ?, ?)",
+                  [(ticker.upper(), str(tf), int(t), spike_repair._et_ymd(t), float(at)) for t in sorted(keys)])
+    return len(keys)
+
+
+def _without_late_wicks(c, ticker: str, tf: str, rows: list, recorded: "list | None" = None) -> list:
     """`rows` (a replacing intraday write of one series) without those that may not be written (see the block above).
-    Never raises: what cannot be read leaves the write as it is."""
+    The keys of the bars kept are recorded (`_record_kept`) and appended to `recorded`. Never raises: what cannot be
+    read leaves the write as it is."""
     if not rows or os.environ.get("BARS_KEEP_WICKS", "1") == "0":
         return rows
     try:
@@ -4759,7 +4782,16 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list) -> list:
         if drop:
             _kept_wicks["rows"] += len(drop)
             _kept_wicks["writes"] += 1
-            _logger.info(f"[sqlite] {ticker} tf={tf}: {len(drop)} bar(s) kept as they are: the write only lengthened a wick")
+            n = 0
+            try:
+                n = _record_kept(c, ticker, tf, drop, time.time())
+            except Exception as e:                       # noqa: BLE001 - the bar is still kept; only the record is lost
+                _logger.warning(f"[sqlite] kept wicks of {ticker} tf={tf} not recorded: {type(e).__name__}")
+            if n and recorded is not None:
+                recorded.extend((ticker, tf, int(t)) for t in drop)
+            _kept_wicks["recorded"] = _kept_wicks.get("recorded", 0) + n
+            _logger.info(f"[sqlite] {ticker} tf={tf}: {len(drop)} bar(s) kept as they are: the write only lengthened a wick"
+                         + (f" (recorded for the packs and the lake: {sorted(drop)[:5]})" if n else ""))
         return [r for r in rows if r[2] not in drop]
     except Exception as e:                               # noqa: BLE001
         _logger.warning(f"[sqlite] late wicks of {ticker} tf={tf} not judged: {type(e).__name__}")
@@ -4794,6 +4826,24 @@ def _rederive_above(ticker: str, tf: str, keys: list) -> None:
             bars_fetch.rederive_above(ticker, tf, keys)
     except Exception as e:  # noqa: BLE001
         _logger.warning(f"[sqlite] {ticker} tf={tf}: the derived bars above the write were not rebuilt: {type(e).__name__}")
+
+
+#: (2026-12-18) the timeframe a provider's write of passes the derived-bar rule before it is written
+_RULED_TFS = ("15",)
+
+
+def _provider_under_rule(ticker: str, bars: list) -> tuple:
+    """ONE AUTHORITY OVER A REBUILT 15m (`bars_fetch.provider_rows_under_rule`): a provider's replacing 15m write, as the
+    rule would leave each row (rebuilt, or not written where the stored row is already the rule's), so the vendor and the
+    rule never take turns at one row. (rows to write, rows not written). Off: one environment read. Never raises."""
+    try:
+        from api.services import bars_fetch
+        if bars_fetch.derive_mode() != "on":
+            return bars, 0, set()
+        return bars_fetch.provider_rows_under_rule(ticker, bars)
+    except Exception as e:  # noqa: BLE001
+        _logger.warning(f"[sqlite] {ticker}: a provider's 15m was not judged by the derived-bar rule: {type(e).__name__}")
+        return bars, 0, set()
 
 
 def _rederive_above_many(tf: str, rows: list) -> None:
@@ -4860,6 +4910,12 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     bars, snapped = _grid_rows(ticker, tf, bars, date_tf)
     if not bars and not snapped:
         return 0
+    _ruled, _own = 0, set()                              # rows the rule holds as stored / keys written as its bar
+    if (str(tf) in _RULED_TFS and bars and not date_tf and on_conflict != "ignore" and checked_at is None
+            and expect_revs is None and getattr(_check_ctx, "at", None) is not None):
+        bars, _ruled, _own = _provider_under_rule(ticker, bars)
+        if not bars and not snapped:
+            return _ruled
     rows = []
     for b in bars:
         t = b.get("t", 0)
@@ -4898,18 +4954,26 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                             _rolled_back(c)
                         return 0
                 _kept = len(rows)
+                _recorded: list = []                     # kept wicks recorded in this transaction (commit them)
                 if not date_tf and on_conflict != "ignore" and tf in _WICK_TFS and checked_at is None and _ck is not None:
-                    rows = _without_late_wicks(c, ticker, tf, rows)
+                    # the derived-bar rule's own bars (`_provider_under_rule`) are not a provider's late print: its
+                    # wick is its stored base's, which the rule's guards judged (its hook writes are never held here)
+                    rows = (_without_late_wicks(c, ticker, tf, [r for r in rows if r[2] not in _own], _recorded)
+                            + [r for r in rows if r[2] in _own]) if _own else _without_late_wicks(c, ticker, tf, rows,
+                                                                                               _recorded)
                 _kept -= len(rows)
                 if on_conflict != "ignore" and rows:
                     _n = len(rows)
                     rows = _without_restatements(c, ticker, tf, rows)
                     _kept += _n - len(rows)              # held at the grain already: accepted, as a kept wick is
                 if not rows and not snapped_rows:
-                    if began:
+                    if began and _recorded:
+                        c.commit()                       # every bar stays; the kept wicks' record is kept
+                        _committed(c)
+                    elif began:
                         c.rollback()                     # every bar stays as it is: release the write lock
                         _rolled_back(c)
-                    return _kept
+                    return _kept + _ruled
                 _kinds = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, replace=(on_conflict != "ignore"), kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
@@ -4939,7 +5003,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
             _track(((ticker, tf),))
             if _wrote and not date_tf and tf in _DERIVE_BASE_TFS:
                 _rederive_above(ticker, tf, [r[2] for r in rows] + [r[2] for r in snapped_rows])
-            return len(rows) + len(snapped_rows) + _kept
+            return len(rows) + len(snapped_rows) + _kept + _ruled
         except sqlite3.OperationalError as e:
             if began:
                 _rollback_quietly(c)

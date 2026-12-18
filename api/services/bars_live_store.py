@@ -3626,9 +3626,9 @@ def _settle_loop() -> None:
             # (2026-12-11) a repaired day whose keys changed since it was published goes to R2 again (spike_share)
             from api.services import spike_share as _share
             _share.republish_step()
-            # (2026-12-11) the published device packs against this store, once per pair of builds (PACK_RECONCILE)
-            from api.services import pack_reconcile as _reconcile
-            _reconcile.step()
+            # (2026-12-17) the published device packs against this store (PACK_RECONCILE) are NOT stepped here any more:
+            # behind the passes above `pack_reconcile.step` was never reached on a night of deploys. Its own loop
+            # (`pack_reconcile.start_loop`, from `start`) steps it, after the settle.
             # (2026-12-12) this store against the rows the packs were built from (ONE_WRITER_INSTALL: off; dry measures)
             from api.services import one_writer as _one_writer
             _one_writer.install_step()
@@ -4003,6 +4003,11 @@ def start() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-live] settle marker read failed: %s", e)
     threading.Thread(target=_cpu_pin.bg(_settle_loop), daemon=True, name="bars-live-settle").start()
+    try:
+        from api.services import pack_reconcile as _reconcile
+        _reconcile.start_loop()                      # (2026-12-17) its own loop, never behind the settle loop's passes
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] pack reconcile loop start failed: %s", e)
     if REHEAL_ENABLED:
         threading.Thread(target=_cpu_pin.bg(_reheal_loop), daemon=True, name="bars-live-reheal").start()
     how = _start_daily()

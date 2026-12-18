@@ -168,7 +168,7 @@ import {
   paneMode, computePaneLayout, paneStackHeightPx, SEPARATOR_PX, NO_STACK_MAIN_MARGINS,
   defaultPaneKeys, paneStretchPlan,
 } from './chart/engine/paneLayout'
-import { resolvePaneOrder, PRICE_PANE, VOLUME_PANE } from './chart/engine/paneOrder'
+import { resolvePaneOrder, movePaneTo, PRICE_PANE, VOLUME_PANE } from './chart/engine/paneOrder'
 import { orderPaneRows } from './chart/engine/paneSeriesOrder'
 import { storedPaneSizes, setPaneSizes, sizesFromStretch, clearPaneSize } from './chart/engine/paneSizes'
 import { nativeVolumeOwnsPane, volumePaneRequired, volumeResidentKeys, volumeHasOverlay } from './chart/engine/volumePresentation'
@@ -748,7 +748,18 @@ function chipMenuSigRow(it) {
  * its tooltip, not a second line); an orphan target is one greyed line with its reason as the
  * tooltip. No icons. Keys, handlers and order are `displaySubmenu`'s, unchanged.
  */
-function displayPageSigRows(backLabel, options, onBack) {
+function displayPageSigRows(backLabel, options, onBack, groups = []) {
+  const sigOption = (s) => ({
+    ...s,
+    icon: undefined,
+    hint: s.hint || (typeof s.disabled === 'string' ? s.disabled : undefined),
+    label: s.checked === true ? (
+      <span className={`${styles.sigRow} ${styles.sigChosen}`}>
+        <span className={styles.sigName}>{s.label}</span>
+        <span className={styles.sigCheck} aria-hidden="true">✓</span>
+      </span>
+    ) : s.label,
+  })
   return [
     { key: '_back', keepOpen: true, onClick: onBack, hint: 'Back to the menu',
       label: (
@@ -758,17 +769,9 @@ function displayPageSigRows(backLabel, options, onBack) {
         </span>
       ) },
     { groupLabel: 'Display in' },
-    ...options.map((s) => ({
-      ...s,
-      icon: undefined,
-      hint: s.hint || (typeof s.disabled === 'string' ? s.disabled : undefined),
-      label: s.checked === true ? (
-        <span className={`${styles.sigRow} ${styles.sigChosen}`}>
-          <span className={styles.sigName}>{s.label}</span>
-          <span className={styles.sigCheck} aria-hidden="true">✓</span>
-        </span>
-      ) : s.label,
-    })),
+    ...options.map(sigOption),
+    // ⭐ (owner 12-17) further groups on the same page, e.g. "Pane position" for a line in its own pane
+    ...groups.flatMap((g) => (g && g.rows && g.rows.length ? [{ groupLabel: g.label }, ...g.rows.map(sigOption)] : [])),
   ]
 }
 
@@ -6356,6 +6359,10 @@ function StockChartBody({
   // it so the 300 ms sampler does not have to take `cs` as a dependency and
   // re-subscribe on every settings object identity change.
   const volPctSettingRef = useRef(null)
+  // ⭐ (owner 12-17) The pane keys and options the layout last resolved its order from, so the chip menu's
+  // "Pane position" rows move a pane within the SAME list the chart draws (`paneOrder.movePaneTo`, the one
+  // writer Chart Settings' drag and Move up / down use too). Stamped where the layout asks for it.
+  const paneArrangeRef = useRef(null)
   const volMaTailSeriesRef = useRef(null)  // candleFrameFade: post-setup tail of the volume MA (crossfades with everything else)
   const lastBarRef = useRef(null)
   // Symbol that lastBarRef/liveBarRef's developing bar belongs to. The refs are
@@ -7883,6 +7890,18 @@ function StockChartBody({
     const key = inst ? paneOwnerOf(inst, cs) : null
     if (!key) return
     writeInstance(clearPaneSize(cs, key))
+  }, [cs, writeInstance])
+
+  // ⭐ (owner 12-17) "Pane position" on the Display in page: put this instance's OWN pane above the chart (right
+  // over the candles) or below it (the bottom of the stack). Through `paneOrder.movePaneTo`, the one reorder writer
+  // Chart Settings' drag and Move up / down end at, over the keys the layout last resolved (`paneArrangeRef`).
+  const handleChipPanePosition = useCallback((instanceId, where) => {
+    const inst = findInstance(cs, instanceId)
+    const key = inst ? paneOwnerOf(inst, cs) : null
+    const arr = paneArrangeRef.current
+    if (!key || !arr) return
+    const next = movePaneTo(cs, arr.keys, key, where === 'above' ? PRICE_PANE : null, arr.opts)
+    if (next !== cs) writeInstance(next)
   }, [cs, writeInstance])
 
   // ⭐ Phase 2a (A6) — PRESET ▸ IN THE CHIP MENU. The same writer the dialog's
@@ -14533,9 +14552,11 @@ function StockChartBody({
       keepKeys: paneOwnersNeeded(engineInstances, cs),
       includeKeys: paneOwnKeys(engineInstances, cs),
     }
+    const _paneKeysNow = defaultPaneKeys(engineInstances, _paneKeySets)
+    paneArrangeRef.current = { keys: _paneKeysNow, opts: { volumePane: volumePaneLive } }
     const _paneOrder = resolvePaneOrder(
       cs,
-      defaultPaneKeys(engineInstances, _paneKeySets),
+      _paneKeysNow,
       { volumePane: volumePaneLive },
     )
     const paneLayout = computePaneLayout(engineInstances, {
@@ -22278,6 +22299,7 @@ function StockChartBody({
               anchor={chipMenu.anchor}
               width={296}
               dense
+              signature
               sheetClassName={sheetCls}
               /* ⭐ a11y gate §12.2: the tour opens on Next, its primary action (not
                  on Skip tour, first in reading order: `data-autofocus` on Next/Done
@@ -22355,8 +22377,26 @@ function StockChartBody({
         // ⭐ UCT Signature on EVERY indicator's Display in page (owner 11-17: "all of them"),
         // the same `displayPageSigRows` page Volume's uses.
         const onMovePage = chipPage === 'move' && move && !move.disabled
+        // ⭐ (owner 12-17) PANE POSITION — a line in its own pane (or a guest in one) can put that pane above the
+        // chart or below it, from the same page that sent it there. Read off the order the chart last drew.
+        const panePosition = (() => {
+          if (!onMovePage || !inst) return null
+          const key = paneOwnerOf(inst, cs)
+          const arr = paneArrangeRef.current
+          if (!key || !arr) return null
+          const order = resolvePaneOrder(cs, arr.keys, arr.opts)
+          const at = order.indexOf(key)
+          if (at < 0) return null
+          const above = at < order.indexOf(PRICE_PANE)
+          const row = (where, label, chosen) => ({
+            key: `pane-${where}`, label, checked: chosen,
+            disabled: chosen ? 'the pane is already here' : undefined,
+            onClick: chosen ? undefined : () => { close(); handleChipPanePosition(c.instanceId, where) },
+          })
+          return { label: 'Pane position', rows: [row('above', 'Above the chart', above), row('below', 'Below the chart', !above)] }
+        })()
         const page = onMovePage
-          ? displayPageSigRows(menuName, move.submenu, () => setChipPage(null))
+          ? displayPageSigRows(menuName, move.submenu, () => setChipPage(null), panePosition ? [panePosition] : [])
           : items.map((it) => {
               if (it.key === 'move' && !it.disabled) return { ...it, keepOpen: true, onClick: () => setChipPage('move') }
               // ⭐ A6 — `Preset   Classic (O'Neil) ›`: the current preset as a muted
@@ -22375,6 +22415,7 @@ function StockChartBody({
               width={menuWidth}
               dense
               sheetClassName={sheetCls}
+              signature
             >
               <LegendPresetPage rows={presetRow.submenu} onBack={() => setChipPage(null)} />
             </ContextPopover>
@@ -22448,6 +22489,7 @@ function StockChartBody({
               width={menuWidth}
               dense
               sheetClassName={sheetCls}
+              signature
             >
               <LegendMenuCard row={cardRow} def={def} scalars={cardScalars} onBack={() => {
                 cardReturnRef.current = cardParent ? null : cardRow.key
@@ -22478,7 +22520,10 @@ function StockChartBody({
           // menu closes so the member sees the chart while they talk.
           <div className={styles.legAsk} data-legend-ask=""
             onClick={(e) => { if (e.target && e.target.closest && e.target.closest('button')) close() }}>
-            <CompassAssistButton pageHint={askHint} label="Ask Compass about this"
+            {/* UCT Signature (owner 12-17): a quiet soft button — gold only on the assistant's mark (§2b.5),
+                never a gold-outlined button */}
+            <CompassAssistButton pageHint={askHint} className={styles.legAskBtn}
+              label={<><span className={styles.sigGold} aria-hidden="true"><UIcon name="compass" size={13} gold={false} /></span>Ask Compass about this</>}
               ariaLabel="Ask Compass about this" />
           </div>
         ) : null
@@ -22497,9 +22542,6 @@ function StockChartBody({
             width={menuWidth}
             dense
             signature  /* UCT Signature on the menu AND the Display in page (owner 11-17) */
-            /* the page holds the READOUT header (`data-legend-head="readout"`) exactly when this is true: every page but
-               Display in renders LegendMenuHeader with `readout={readoutMenu}`; Display in renders only the marker */
-            readoutHead={readoutMenu && chipPage !== 'move'}
             /* ⛔ NO HEADER ON THE DISPLAY-IN PAGE. That page already opens with a
                back row carrying the label, and a second copy of the name directly
                above it reads as a bug.
@@ -22589,12 +22631,14 @@ function StockChartBody({
           onClose={() => setChipAbout(null)}
           anchor={chipAbout.anchor}
           title={VOLUME_ABOUT.title}
+          titleClassName={styles.legAboutTitle}
           width={280}
+          signature  /* UCT Signature, like the menu it opened from (owner 12-17) */
           sheetClassName={canvasTheme === 'sunrise' ? 'uctSunSheet' : ''}
         >
-          <div data-volume-about="" style={{ padding: '4px 10px 10px', fontSize: 12, lineHeight: 1.55, color: 'var(--text-secondary, #b8b3a5)' }}>
+          <div data-volume-about="" className={styles.legAboutText}>
             {VOLUME_ABOUT.text}
-            <div style={{ marginTop: 8, fontSize: 11, opacity: 0.75 }}>{VOLUME_ABOUT.category}</div>
+            <div className={styles.legAboutCat}>{VOLUME_ABOUT.category}</div>
           </div>
         </ContextPopover>
       )}
@@ -22608,13 +22652,15 @@ function StockChartBody({
             onClose={() => setChipAbout(null)}
             anchor={chipAbout.anchor}
             title={meta.name || chipAbout.chip.defId}
+            titleClassName={styles.legAboutTitle}
             width={280}
+            signature  /* UCT Signature, like the menu it opened from (owner 12-17) */
             sheetClassName={canvasTheme === 'sunrise' ? 'uctSunSheet' : ''}
           >
-            <div className={styles.legAboutBody} style={{ padding: '4px 10px 10px', fontSize: 12, lineHeight: 1.55, color: 'var(--text-secondary, #b8b3a5)' }}>
+            <div className={`${styles.legAboutBody} ${styles.legAboutText}`}>
               {meta.description || 'This indicator declares no description.'}
               {meta.category && (
-                <div style={{ marginTop: 8, fontSize: 11, opacity: 0.75 }}>{meta.category}</div>
+                <div className={styles.legAboutCat}>{meta.category}</div>
               )}
               {/* ⭐ Phase 2a (unit 2a-10) — the lessons the definition declares
                   (`meta.learn`), as Desk video links. Nothing for a definition

@@ -523,7 +523,13 @@ export function displayTargetOptions(instance, cs, defOf) {
   const def = lookup(instance.defId)
   const declared = def && def.placement && def.placement.target
   if (typeof declared !== 'string' || !declared) return []
-  if (declared !== 'pane' && sourceInputsOf(def, instance).length === 0) return []
+  // ⭐ (owner 12-17) …OR DRAWS ON ITS OWN SCALE. A price-pane default with `ownScale` (UCT RS: its own invisible
+  // scale under the bars) is a separate series that only borrows the candles' rectangle, so it can always go to a
+  // pane of its own — its definition says so ("Display in moves it to its own pane"). The gate below refused it for
+  // having no `source` input, which left RS's Display in greyed out. A plain overlay on the candles' scale
+  // (Bollinger, VWAP) still has nowhere else to go.
+  const ownScale = !!(def.placement && def.placement.ownScale === true)
+  if (declared !== 'pane' && !ownScale && sourceInputsOf(def, instance).length === 0) return []
 
   const instances = Array.isArray(cs?.indicatorInstances) ? cs.indicatorInstances : []
   const self = instance.instanceId

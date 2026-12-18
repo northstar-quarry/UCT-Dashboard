@@ -25,7 +25,7 @@ THE ROW (keyed by the as-of session the numbers are ABOUT, never by the clock th
 The worker's side (what its applies wrote: `pack_reconcile_worker_<mode>.json`, `settle_share_dry_<ymd>.json`) is on
 the worker's volume, not this one, and is not in the row.
 
-WHEN. `step()` from bars-api's settle loop (beside `pack_reconcile.step` and `one_writer.install_step`): with the flag on,
+WHEN. `step()` from bars-api's settle loop (beside `one_writer.install_step`): with the flag on,
 in the LEADER, at most once per STEP_EVERY_S, the row of every session the files name is rebuilt and the store
 (`chart_data_invariant.json`, the newest KEEP_SESSIONS sessions) replaced atomically. A source that has moved on to a
 newer session leaves the older session's row as it was last seen. `current()` builds the same rows WITHOUT writing

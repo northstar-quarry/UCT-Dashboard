@@ -360,6 +360,36 @@ def mark_pending_bump(acc: dict, ticker: str, tf: str, changed_from: int) -> Non
     acc["marker"] = (ticker.upper(), str(tf))
 
 
+def mark_pending_bumps(items) -> None:
+    """`mark_pending_bump` for many series in ONE transaction: [(ticker, tf, changed_from), ...] (the derived-bar
+    queue's pass, `bars_fetch._derive_flush`, which bumps them all at its end)."""
+    rows = [(BUMP_KIND, str(t).upper(), str(tf), int(k), time.time()) for t, tf, k in items]
+    if not rows:
+        return
+    with _dlock:
+        c = _conn()
+        try:
+            c.executemany("INSERT INTO rth_deferred (kind, ticker, tf, arg, queued_at) VALUES (?, ?, ?, ?, ?) "
+                          "ON CONFLICT (kind, ticker, tf) DO UPDATE SET arg = MIN(arg, excluded.arg)", rows)
+            c.commit()
+        finally:
+            c.close()
+
+
+def clear_pending_bumps(keys) -> None:
+    """`clear_pending_bump` for many (ticker, tf) in ONE transaction."""
+    rows = [(BUMP_KIND, str(t).upper(), str(tf)) for t, tf in keys]
+    if not rows:
+        return
+    with _dlock:
+        c = _conn()
+        try:
+            c.executemany("DELETE FROM rth_deferred WHERE kind=? AND ticker=? AND tf=?", rows)
+            c.commit()
+        finally:
+            c.close()
+
+
 def clear_pending_bump(ticker: str, tf: str) -> None:
     with _dlock:
         c = _conn()

@@ -10,8 +10,8 @@ from datetime import datetime
 import pytest
 
 from api.services import bars_sanitize, ffseed, ffseed_basis_reread as br, ffseed_format as fmt
-from tests.test_ffseed import _ALL, _fake_read, _offline_split_sources  # noqa: F401
-from tests.test_ffseed_split_basis import ASOF, CLIFF, DAYS, ROWS, SPLIT
+from tests.test_ffseed import _ALL, _eth_day, _fake_read, _offline_split_sources  # noqa: F401
+from tests.test_ffseed_split_basis import ASOF, CLIFF, DAYS, ROWS, SPLIT, _times
 
 NOW = datetime(2026, 11, 18, 23, 0, tzinfo=ffseed.ET)        # the as-of evening, after the build
 ROLES = (("5", "15"), ("30", "60"), "15")                    # bars_fetch's split (BARS_DERIVE_FROM_BASE off)
@@ -141,24 +141,74 @@ def test_one_re_reads_the_pack_depth_and_the_next_build_packs_it(monkeypatch):
     assert s.run() is None, "once per build"
 
 
-def test_a_series_still_cliffed_after_the_re_read_stays_out_and_says_why(monkeypatch, caplog):
-    """The vendor does not answer the stored last close before the split (a row only the stream wrote): it stays on
-    the old basis, THE detector still sees the step, and the symbol stays out of the pack."""
+def test_a_row_the_vendor_does_not_answer_is_put_on_the_vendors_basis_by_the_detectors_ratio(monkeypatch):
+    """(2026-12-18) The vendor does not answer the stored last close before the split (a row only the stream wrote).
+    Its close sits on the vendor's price of that day times the split's ratio as THE detector reported it (3:1): it is
+    divided by it (`scale_bar`, the one rounding), its pre-image logged first, and the series is on one basis. A row
+    the vendor does not answer that is already on the vendor's basis is left as it is."""
     last = ffseed.last_rth_bucket_ts("15", DAYS[7])
-    holed = [b for b in ROWS if b["t"] != last]
+    after = ffseed.last_rth_bucket_ts("15", DAYS[9])
+    holed = [b for b in ROWS if b["t"] not in (last, after)]
+    s = Store({("AAA", "15"): CLIFF, ("BBB", "15"): ROWS})
+    _noted(monkeypatch, "1")
+    st = s.run(answer=holed)
+    assert st["reread"] == st["cleared"] == 1 and st["still"] == 0 and st["rescaled"] == 1
+    want = next(b for b in ROWS if b["t"] == last)
+    got = next(b for b in s.table[("AAA", "15")] if b["t"] == last)
+    assert {k: got[k] for k in "ohlc"} == {k: want[k] for k in "ohlc"} and got["v"] == want["v"] * 3
+    assert [b for b in s.table[("AAA", "15")] if b["t"] == after] == [b for b in CLIFF if b["t"] == after]
+    assert last in s.undo[0][2] and after not in s.undo[0][2]
+    assert build(s)[0] == {"AAA", "BBB"}
+
+
+def test_a_series_still_cliffed_after_the_re_read_stays_out_and_says_why(monkeypatch, caplog):
+    """The vendor answers nothing of the last session before the split (rows only the stream wrote): no price of the
+    vendor's judges them, so they stay on the old basis, THE detector still sees the step, and the symbol stays out."""
+    day = {b["t"] for b in ROWS if ffseed._et(b["t"]).date() == DAYS[7]}
+    holed = [b for b in ROWS if b["t"] not in day]
     s = Store({("AAA", "15"): CLIFF, ("BBB", "15"): ROWS})
     _noted(monkeypatch, "1")
     caplog.set_level("WARNING", logger="api.services.ffseed")
     st = s.run(answer=holed)
-    assert st["reread"] == st["still"] == 1 and st["cleared"] == 0
-    assert [b for b in s.table[("AAA", "15")] if b["t"] == last] == [b for b in CLIFF if b["t"] == last]
+    assert st["reread"] == st["still"] == 1 and st["cleared"] == 0 and st["rescaled"] == 0
+    assert [b for b in s.table[("AAA", "15")] if b["t"] in day] == [b for b in CLIFF if b["t"] in day]
     why = [r.getMessage() for r in caplog.records if "AAA 15: still on two bases" in r.getMessage()]
-    assert len(why) == 1 and "1 stored row(s)" in why[0] and "left out of the packs" in why[0]
+    assert len(why) == 1 and f"{len(day)} stored row(s)" in why[0] and "(0 put on the split's basis)" in why[0]
+    assert "left out of the packs" in why[0]
     packed, nst = build(s)
     assert packed == {"BBB"} and nst["basis_names"] == ["AAA"]
     # the next build names it again: it waits out its cooldown, never re-read every night
     br.note_build("B2", ASOF, {"AAA": ["15"]})
     assert s.run()["cooldown"] == 1 and len(s.fetched) == 1
+
+
+def test_a_thin_series_is_read_back_to_the_first_session_of_its_window(monkeypatch):
+    """(2026-12-18, build 20261218T0250Z: 13 of 20 still on two bases) A full session's count of 1m rows (5 sessions
+    for a 1000-row pack) reaches only the split's own session, but a thin series' window spans every stored day: the
+    read starts at the window's first session, so every row before the split is the vendor's again."""
+    from api.services import ffseed_onemin
+    thin = [b for d in DAYS for b in _eth_day(d, 30)]          # 1m rows, 13 a regular session
+    s = Store({("AAA", "1"): _times(thin, 3.0)})
+    _noted(monkeypatch, "1", {"AAA": ["1"]})
+
+    def vendor(sym, tf, frm, to):                               # the vendor answers the days it is asked for
+        s.fetched.append((sym, tf, frm, to))
+        return [dict(b) for b in thin if frm <= ffseed._et(b["t"]).date() <= to]
+
+    assert ffseed_onemin.sessions_back(ASOF, br.plan_reads(["1"], ROLES)["1"]) == SPLIT
+    st = br.run_due(NOW, fetch=vendor, store=s.store, derive=lambda *a: [], held=s.held, undo=s.log_undo,
+                    read=s.read, pace=lambda: None, roles=ROLES)
+    assert s.fetched == [("AAA", "1", DAYS[0], ASOF)]
+    assert st["cleared"] == 1 and st["still"] == 0 and s.table[("AAA", "1")] == thin
+
+
+def test_a_symbol_the_first_ledger_holds_is_due_again(monkeypatch):
+    """The first ledger's cooldowns were earned by reads that could not reach the window: they are not this one's."""
+    br._write_json("ffseed_basis_reread_ledger.json", {"AAA": time.time()})
+    s = Store({("AAA", "15"): CLIFF})
+    _noted(monkeypatch, "1")
+    st = s.run()
+    assert st["cooldown"] == 0 and st["reread"] == st["cleared"] == 1
 
 
 def test_an_empty_answer_writes_nothing():

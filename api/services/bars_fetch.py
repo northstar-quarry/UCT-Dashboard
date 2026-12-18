@@ -2064,9 +2064,19 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
     plan read (`bars_sqlite.put_bars(expect_revs=)`; each 15m slice moves the 15m rev the next ones expect);
     `RevConflict`: a base moved since the plan, nothing more is written (what was written is re-planned).
     `paced` (the hook queue's thread): before each slice the write gives way to a live push in flight
-    (`_derive_yield`) and waits for the write rate (BARS_DERIVE_WRITE_RATE, block above `DERIVE_WRITE_ROWS`)."""
+    (`_derive_yield`) and waits for the write rate (BARS_DERIVE_WRITE_RATE, block above `DERIVE_WRITE_ROWS`).
+    (2026-12-18) On the queue's thread inside a pass (`_derive_ctx.drain`, block above `_derive_flush`): every slice
+    folds its history step into the pass's ONE accumulator and nothing is bumped here; the pass bumps each series once
+    at its end (`_derive_flush`), each series marked as owing it before its first write of the pass."""
     written = {} if written is None else written
     exp = {str(k): v for k, v in expect.items()} if expect else None
+    drain = getattr(_derive_ctx, "drain", None) if paced else None
+    if drain is not None:
+        owed = [(sym.upper(), tf, min(int(n["t"]) for _t, _o, n in changes[tf])) for tf in _DERIVE_TFS
+                if changes.get(tf) and (sym.upper(), tf) not in drain.setdefault("marked", set())]
+        if owed:                                  # owed if killed before the pass's bump (one marker write)
+            _rth.mark_pending_bumps(owed)
+            drain["marked"].update((t, tf) for t, tf, _k in owed)
     with derive_deferred(), _no_provider_check():
         for tf in _DERIVE_TFS:
             got = changes.get(tf) or []
@@ -2078,7 +2088,7 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                 _rb._log_changes(sym, tf, held, [int(t) for t, _o, _n in got], log_reason)
             rows = sorted((dict(n) for _t, _o, n in got), key=lambda b: int(b["t"]))
             acc: dict = {}
-            if len(rows) > DERIVE_WRITE_ROWS:        # slices: one history bump for all of them (owed if killed)
+            if drain is None and len(rows) > DERIVE_WRITE_ROWS:   # slices: one history bump for all (owed if killed)
                 _rth.mark_pending_bump(acc, sym.upper(), tf, int(rows[0]["t"]))
             done = False
             try:
@@ -2086,7 +2096,8 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                     part = rows[i:i + DERIVE_WRITE_ROWS]
                     if paced:
                         _derive_yield(len(part))
-                    hk = {"history_acc": acc} if acc else {}  # one slice: put_bars' own history bump, as before
+                    # the pass's accumulator; else one slice: put_bars' own history bump, as before
+                    hk = {"history_acc": drain} if drain is not None else {"history_acc": acc} if acc else {}
                     if exp is None:
                         n = _sqlite.put_bars(sym, tf, part, checked_at=checked_at, **hk)
                     else:
@@ -2194,7 +2205,9 @@ def _derive_tally_reset(now: float) -> None:
                           "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid", "base_short",
                                                          *DERIVE_GUARD_COUNTS), 0)
                                       for tf in _DERIVE_TFS},
-                          "vol_floor": dict.fromkeys(_DERIVE_TFS, 0)})
+                          "vol_floor": dict.fromkeys(_DERIVE_TFS, 0),
+                          "provider": dict.fromkeys(_PROVIDER_COUNTS, 0), "provider_ms": 0.0,
+                          "history": dict.fromkeys(("passes", "series", "deep", "deep_max"), 0)})
 
 
 def _derive_pct(old, new) -> float:
@@ -2241,6 +2254,8 @@ def derive_tally(log: bool = False) -> dict:
            "planned": planned, "planned_beyond": t["beyond"],
            "written": dict(t["written"]), "skipped": {k: dict(v) for k, v in t["skipped"].items()},
            "vol_floor": dict(t.get("vol_floor") or {}), "queue": t.get("queue") or derive_queue_state(),
+           "provider": {**dict(t.get("provider") or {}), "ms": round(float(t.get("provider_ms") or 0.0), 1)},
+           "history": dict(t.get("history") or {}),
            "top": _derive_top(t["keys"])}
     if log:
         _lg.getLogger(__name__).warning("[derive-from-base]%s %s", "" if out["mode"] == "on" else f" ({out['mode']})",
@@ -2444,12 +2459,68 @@ def _derive_loop(gen: int) -> None:
             since, _dq_state["since"] = _dq_state["since"], _time.monotonic()
             if since is not None:
                 _dq_state["wait_max_ms"] = max(_dq_state["wait_max_ms"], (_time.monotonic() - since) * 1000.0)
+        drain: dict = {}
+        _derive_ctx.drain = drain                 # every write of this pass folds its history step here
         try:
             _derive_run(work)
-            _derive_log_if_due()
         except Exception as e:            # noqa: BLE001 — the store stands as written; the next write queues again
             import logging as _lg
             _lg.getLogger(__name__).warning("[derive-from-base] the hook queue: %s", type(e).__name__)
+        finally:
+            _derive_ctx.drain = None
+            _derive_flush(drain)                  # what the pass wrote is told, whatever ended it
+        try:
+            _derive_log_if_due()
+        except Exception as e:            # noqa: BLE001
+            import logging as _lg
+            _lg.getLogger(__name__).warning("[derive-from-base] the line: %s", type(e).__name__)
+
+
+# ── ONE HISTORY STEP PER SERIES PER QUEUE PASS (2026-12-18) ────────────────────────────────────────────────────────────
+# WHY. bars-api's `[bars-history-bump]` lines with BARS_DERIVE_FROM_BASE=1 (2026-12-17 23:00Z .. 12-18 03:50Z): the
+# queue's writes made 162 deep history bumps, one per plan: a deep backlog is planned DERIVE_HOOK_CHUNK 15m buckets at a
+# time and `_apply_rederive` bumped `history_rev` once per call, so WMT/30 took 21 bumps in 18 minutes (changed_from
+# stepping 2,575 -> 1,933 days back), PRCH/30 37, TAK/60 24, SAIC/60 19. The writes themselves were mostly HOLES the
+# rule filled inside the stored span (the lines' top rows: `None -> ...`), which `bars_sqlite._history_keys` already
+# marks "additive", mixed with rewrites (a price the rule fixes: "rewrite"). That kind did not save a holder: the
+# server describes only its NEWEST history step (`history_changed_since` = the history_rev before it), so a copy that
+# missed one of 21 steps cannot use the claim and drops everything from `history_changed_from` (years) to re-read it;
+# and even a copy that saw every step took 21 merges.
+# NOW: a queue pass (`_derive_loop`: everything pending when it starts) folds every write's history step into ONE
+# accumulator (`_derive_ctx.drain`; each slice is still its own short transaction and moves `rev`, as a sliced write's
+# slices always have) and `_derive_flush` bumps each series it changed ONCE at the pass's end: `history_changed_from`
+# the oldest key over the pass, the kind "rewrite" if any write rewrote held history, else "additive". A member never
+# misses a change: rows a pass wrote are read as stored by any read meanwhile, and the bump after them names the oldest
+# one (a copy read in between is at the old history_rev, which is the bump's `history_changed_since`). A kill before the
+# bump: each series was marked as owing it before its first write of the pass (`rth_write_budget.mark_pending_bumps`),
+# and the leader applies the markers at boot. Counted in the `[derive-from-base]` line as `history`: passes, series
+# bumped, deep bumps (changed_from more than DEEP_HISTORY_LOG_S behind now) and the most deep bumps of one pass.
+def _derive_flush(drain: dict) -> None:
+    """The pass's history bump: every series it changed held history of, once (block above); then the pass's markers
+    go. A failed bump keeps the markers (the leader's boot applies them). Never raises."""
+    hist = dict(drain.get("hist") or {})
+    marked = sorted(drain.get("marked") or ())
+    deep = 0
+    try:
+        if hist:
+            _sqlite.bump_history_once(drain)
+            cut = _time.time() - _sqlite.DEEP_HISTORY_LOG_S
+            deep = sum(1 for (_t, tf), frm in hist.items() if frm is not None and _sqlite._key_seconds(tf, frm) < cut)
+        if marked:
+            _rth.clear_pending_bumps(marked)
+    except Exception as e:                 # noqa: BLE001 — the markers stay: the bump is owed, not lost
+        import logging as _lg
+        _lg.getLogger(__name__).warning("[derive-from-base] the pass's history bump (%d series): %s", len(hist),
+                                        type(e).__name__)
+        return
+    with _derive_tally_lock:
+        if not _derive_tally:
+            _derive_tally_reset(_time.time())
+        h = _derive_tally["history"]
+        h["passes"] += 1
+        h["series"] += len(hist)
+        h["deep"] += deep
+        h["deep_max"] = max(h["deep_max"], deep)
 
 
 def _derive_log_if_due() -> None:
@@ -2556,6 +2627,95 @@ def _derive_queue_reset() -> None:
         _dq.clear()
         _dq_state.update(running=False, thread=None, gen=_dq_state["gen"] + 1, pending=0, deferred=0, dropped=0,
                          wait_max_ms=0.0, since=None)
+
+
+# ── ONE AUTHORITY OVER A REBUILT 15m (2026-12-18): a provider's 15m is written as the rule would leave it ───────────────
+# WHY. With BARS_DERIVE_FROM_BASE=1 two writers held one 15m row: every provider answer (the tail repair, the SWR and
+# cold fetches, the deep fill, `_put_fetched_intraday`: all inside `bars_sqlite.provider_check`) wrote the vendor's
+# native 15m, and the write's own hook rebuilt the same row from the stored 5m right after. Where the two disagree the
+# row flipped on EVERY fetch: two writes, two revisions, and a member holding the chart redrew it twice. Measured
+# 2026-12-18, production's served 15m / 5m against the vendor's own 15m (32 tickers, 2026-12-10..17, 11,322 rows of the
+# regular and extended hours): the vendor's answer rewrites 178 rows; the rule rewrites 57 of them again, all 57 back
+# to the very value the row held (a ping-pong, not a correction). 55 of the 57 are SUB-DOLLAR names one PRICE_DP tick
+# apart (URG 21, NMRA 13, SIDU 13, AIRS 8: the stored 5m 0.3922 where the vendor's 1m, 5m and 15m all say 0.3923); 2 are
+# a few shares (AAPL 12-15 16:45 ET 6,790 vs 6,799; MU 12-14 07:30 ET). The bad-print class (12-14 10:09 / 10:11 ET:
+# TSLA 349.03, MU 756.45, SPY 705.01 in the vendor's 15m and 1m, gone from the stored 5m) flips as well wherever the
+# vendor's open or close also differs: `bars_sqlite._without_late_wicks` holds only rows whose open and close match.
+# THE RULE NOW: a provider's replacing 15m write passes the rule BEFORE it is written (`provider_rows_under_rule`,
+# called by `bars_sqlite.put_bars`). Each row that differs from the stored one is planned by the hook's own planner
+# (`_plan_from`, every guard included) with the vendor's row standing as the stored one, exactly what the hook would
+# judge after the write. Where the rule would rebuild it, the rule's bar is written instead; a row the rule would put
+# back exactly as stored is not written at all. Where the rule abstains (no 5m under it, `base_short`: the vendor holds
+# prints the 5m lacks, another basis, a spike repair, a bucket still forming, the base guard) the vendor's row is
+# written as before. One value per row, whichever writer comes first; the hook after the write finds those rows `same`.
+# Counted in the `[derive-from-base]` line as `provider`: the writes judged, the rows planned, the rows written as the
+# rule's (`ruled`), the rows left as stored (`kept`). Only "on" (off and dry: every write as before); only a provider's
+# replacing 15m write (`bars_sqlite.put_bars` decides that); at most DERIVE_PROVIDER_MAX rows planned a write (the
+# newest; older ones are written as before and the hook converges them, as it did).
+DERIVE_PROVIDER_MAX = 4_000
+_PROVIDER_COUNTS = ("writes", "planned", "ruled", "kept")
+
+
+def provider_rows_under_rule(ticker: str, bars: list, now: float | None = None) -> tuple:
+    """(the rows to write, how many were left out, the keys written as the rule's bar) of a provider's replacing 15m
+    write `bars` (block above): a row the rule would rebuild is written as its rebuilt bar; a row the rule would put
+    back exactly as stored is left out (the stored row is already the rule's answer). Reads the store, never writes it.
+    Off / dry, the rule's own writes (`derive_deferred`), nothing to judge, or any doubt: (bars, 0, set()), the write
+    as before."""
+    if derive_mode() != "on" or not bars or getattr(_derive_ctx, "busy", 0):
+        return bars, 0, set()
+    t0 = _time.perf_counter()
+    sym = str(ticker).upper()
+    try:
+        keyed = {}
+        for b in bars:
+            t = int(b["t"])
+            if t % 900 == 0 and None not in (b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v")):
+                keyed[t] = b
+        if not keyed:
+            return bars, 0, set()
+        c = _sqlite._conn()
+        held = _raw_rows(c, sym, _DERIVED_BASE_TF, min(keyed), max(keyed) + 1)
+        cand = sorted(t for t, b in keyed.items() if t not in held or _derived_differs(b, held[t]))
+        cand = cand[-DERIVE_PROVIDER_MAX:]
+        ruled: dict = {}
+        if cand:
+            sp = _plan_spans(cand)
+            got = _derive_read(c, sym, sp[3])
+            rows15 = got["rows"][_DERIVED_BASE_TF]
+            for t in cand:                       # the vendor's row as the stored one: what the hook would judge
+                b = keyed[t]
+                rows15[t] = (t, b["o"], b["h"], b["l"], b["c"], int(float(b["v"])))
+            changes, _counts = _plan_from(sym, got, sp, insert=True, whole_hi=None,
+                                          now=int(now if now is not None else _time.time()), refused_out=None)
+            ruled = {int(b0): new for b0, _old, new in changes[_DERIVED_BASE_TF] if int(b0) in keyed}
+        out, kept, own = [], 0, set()
+        for b in bars:
+            t = int(b["t"])
+            new = ruled.get(t)
+            if new is None:
+                out.append(b)
+            elif t in held and not _derived_differs(new, held[t]):
+                kept += 1                        # the stored row IS the rule's answer: not written
+            else:
+                out.append({**b, **{k: new[k] for k in ("o", "h", "l", "c", "v")}})
+                own.add(t)
+    except Exception as e:                 # noqa: BLE001 — the write goes ahead as the provider answered
+        import logging as _lg
+        _lg.getLogger(__name__).warning("[derive-from-base] %s: a provider's 15m not judged: %s", sym, type(e).__name__)
+        return bars, 0, set()
+    _note_provider(len(cand), len(own), kept, (_time.perf_counter() - t0) * 1000.0)
+    return out, kept, own
+
+
+def _note_provider(planned: int, ruled: int, kept: int, ms: float) -> None:
+    with _derive_tally_lock:
+        if not _derive_tally:
+            _derive_tally_reset(_time.time())
+        p = _derive_tally["provider"]
+        for k, n in (("writes", 1), ("planned", planned), ("ruled", ruled), ("kept", kept)):
+            p[k] += int(n)
+        _derive_tally["provider_ms"] += ms
 
 
 def _hook_buckets(tf: str, keys) -> list:

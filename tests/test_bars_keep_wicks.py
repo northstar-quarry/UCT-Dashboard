@@ -171,7 +171,7 @@ def test_how_many_were_kept_is_in_the_status(sq, monkeypatch):
     monkeypatch.setattr(bs, "_kept_wicks", {"rows": 0, "writes": 0})
     read("SPY", "15", [BAD, {**BAD, "t": ts(15, 45)}])
     put(h=725.0)
-    assert bls.status()["kept_wicks"] == {"rows": 2, "writes": 2}
+    assert bls.status()["kept_wicks"] == {"rows": 2, "writes": 2, "recorded": 2}     # (2026-12-18) and recorded
 
 
 def test_off(sq, monkeypatch):

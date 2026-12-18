@@ -127,13 +127,21 @@
 /* ⭐ UCT SIGNATURE floating menu (owner 11-16) — the chart right-click menu exactly (`.chartCtxMenu`
  * / `.chartCtxLabel`, ChartsWorkspace.module.css, M4): #111214 panel, 1px #383b41, radius 10,
  * padding 5; rows 13px #ededed, 6px 10px, radius 6; hover #1a1b1f + #f8f7f3; no icons (only the
- * UCT Agent's gold ✦); a checked row is bold with a white ✓. Desktop menu only; a readout (RS)
- * menu keeps its page-theme host (its header uses the page's inks). */
-/* `.sigFlat` = signature WITHOUT a readout header (ContextPopover sets it). (0,3,0), the specificity the `:has()` form
+ * UCT Agent's gold ✦); a checked row is bold with a white ✓. Desktop menu only; since 12-17 a readout (RS)
+ * menu takes this panel too (it kept the page-theme host before). */
+/* `.sigFlat` = every signature popover (ContextPopover sets it). (0,3,0), the specificity the `:has()` form
    had, so every rule below still outranks what it outranked. */
 .menu.signature.sigFlat {
   background: #111214; border: 1px solid #383b41; border-radius: 10px; padding: 5px; gap: 0;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); color-scheme: dark;
+}
+/* ⭐ (owner 12-17) THE PANEL'S OWN INKS FOR WHAT IT HOLDS. Content inside the panel that paints with the page-theme
+   tokens (an RS chip's readout rows, its About cards, its Preset page) would carry a LIGHT theme's dark inks onto this
+   fixed graphite. Remapped here, once, so every page of the popover reads like the Signature rows around it.
+   `.themed` (Breadth) keeps the active theme's own tokens, which match its own surface. */
+.menu.signature.sigFlat:not(.themed) {
+  --text-bright: #f8f7f3; --text: #ededed; --text-secondary: #a9a59b; --text-muted: #93939a; --ink-faint: #6e6e75;
+  --border: #2a2c31; --bg-hover: #1a1b1f;
 }
 .menu.signature.sigFlat .item {
   gap: 0; color: #ededed; font-family: var(--font-sans); font-size: 13px; padding: 6px 10px; border-radius: 6px;

@@ -137,6 +137,9 @@ function anchorOf(e) {
   return { x: e?.clientX ?? 0, y: e?.clientY ?? 0 }
 }
 
+/** The most characters of an output's own name printed before its value on a shared legend row. */
+const VALUE_NAME_MAX = 16
+
 export default function IndicatorChip({
   chip, className, onMenu, onBodyTap, repaint,
   // ⭐⭐ `grid` — THE VERTICAL LEGEND'S TWO-COLUMN VARIANT (owner, 2026-09-10).
@@ -242,11 +245,18 @@ export default function IndicatorChip({
       key: m.plotKey,
       text: (typeof m.value === 'number' && Number.isFinite(m.value)) ? formatChipValue(m) : '',
       color: inkCssColour(m.color),
+      name: typeof m.plotName === 'string' ? m.plotName : '',
     }))
     .filter((m) => m.text)
   const moreRoom = Math.max(0, LEGEND_ROW_VALUES_MAX - (valueText ? 1 : 0))
   const moreVals = moreAll.slice(0, moreRoom)
   const moreOver = moreAll.length - moreVals.length
+  // (2026-12-17) SEVERAL VALUES ON ONE ROW SAY WHICH IS WHICH, when every one of them has a name of its own and no two
+  // share it (a script's outputs, `readout.js` `plotName`). A row whose values are unnamed prints as it always did.
+  const rowNames = [typeof chip.plotName === 'string' ? chip.plotName : '', ...moreVals.map((m) => m.name)]
+  const namedRow = moreVals.length > 0 && rowNames.every(Boolean) && new Set(rowNames).size === rowNames.length
+  const shortName = (n) => (n.length > VALUE_NAME_MAX ? `${n.slice(0, VALUE_NAME_MAX - 1).trimEnd()}\u2026` : n)
+  const nameOf = (n) => (namedRow ? <><span className={styles.chipValName} data-value-name="" title={n}>{shortName(n)}</span>{' '}</> : null)
 
   // One sentence, both layouts.
   const chipTitle = chip.computed === false
@@ -358,7 +368,7 @@ export default function IndicatorChip({
     )
   } else {
     body = valueText
-      ? <>{chip.label}{' '}<span className={styles.chipVal}>{valueText}</span></>
+      ? <>{chip.label}{' '}{nameOf(chip.plotName)}<span className={styles.chipVal}>{valueText}</span></>
       : chip.text
   }
 
@@ -367,7 +377,7 @@ export default function IndicatorChip({
   const moreInline = moreVals.length ? (
     <>
       {moreVals.map((m) => (
-        <span key={m.key}>{' '}<span className={styles.chipVal} data-more-value={m.key}
+        <span key={m.key}>{' '}{nameOf(m.name)}<span className={styles.chipVal} data-more-value={m.key}
           style={m.color ? { '--chip-color': m.color } : undefined}>{m.text}</span></span>
       ))}
       {moreOver > 0 ? <>{' '}<span className={styles.chipValsOver} data-more-over="">+{moreOver}</span></> : null}
@@ -430,14 +440,18 @@ export default function IndicatorChip({
               member had picked. The label keeps the hue — it is the identity — and the
               number is always the same crisp white, so the eye lands on it first at
               every hue. */}
-        <span className={styles.chipGridVal}>{valueText ? <StickyText k={chip.instanceId != null ? `${chip.instanceId}|v` : null}>{valueText}</StickyText> : (fallback
+        <span className={styles.chipGridVal}>{valueText ? nameOf(chip.plotName) : null}{valueText ? <StickyText k={chip.instanceId != null ? `${chip.instanceId}|v` : null}>{valueText}</StickyText> : (fallback
           ? <span className={styles.chipValStale} data-stale-value="">{fallback.text}</span> : null)}</span>
         {/* ⭐ ONE ROW PER NAME — each sibling plot's value, in its own line's colour (its own
             `--chip-color`, so the value's lightness clamp reads this plot's colour, not the
             row's). Inside the row box, so the row stays one continuous hover target. */}
         {moreVals.map((m) => (
-          <span key={m.key} className={styles.chipGridVal} data-more-value={m.key}
-            style={m.color ? { '--chip-color': m.color } : undefined}><StickyText k={chip.instanceId != null ? `${chip.instanceId}|${m.key}` : null}>{m.text}</StickyText></span>
+          namedRow
+            /* a named value: the name sits in the cell, and the element addressed as the VALUE still holds digits only */
+            ? <span key={m.key} className={styles.chipGridVal} style={m.color ? { '--chip-color': m.color } : undefined}>
+              {nameOf(m.name)}<span data-more-value={m.key} style={m.color ? { '--chip-color': m.color } : undefined}><StickyText k={chip.instanceId != null ? `${chip.instanceId}|${m.key}` : null}>{m.text}</StickyText></span></span>
+            : <span key={m.key} className={styles.chipGridVal} data-more-value={m.key}
+              style={m.color ? { '--chip-color': m.color } : undefined}><StickyText k={chip.instanceId != null ? `${chip.instanceId}|${m.key}` : null}>{m.text}</StickyText></span>
         ))}
         {moreOver > 0 ? <span className={styles.chipValsOver} data-more-over="">+{moreOver}</span> : null}
         {/* ⛔ THE THIRD CELL IS STILL EMITTED, EMPTY. `.legendVertical` is ONE grid
