@@ -1572,14 +1572,18 @@ function _supersedeRefused(state, p, action) {
   const h = numOrNull(p.history_rev ?? p.historyRev)
   return h != null && h < revOf(state.pendingHistoryRev)
 }
-/** The saved entry `state` without what the device copy starting at `from` supersedes: its rows from `from` on, its seals
- *  cut at `from`, a hole it named there, its own forming bar (`keepOlder`: the older rows' basis is proven, so they and
- *  the stamps they were saved with stay). Not proven: the whole saved copy goes, its stamps too (a fresh entry, as a copy
- *  of a newer history replaces one above). A live row (a push, a final, a tick) and a live forming bar stay either way:
- *  they are this page's, and the merge judges them as ever. */
-function _supersededFrom(state, from, keepOlder, ctx) {
+/** The saved entry `state` without what the device copy spanning `from`..`to` (its first and last rows) supersedes: its
+ *  rows in that span, its seals cut at `from`, a hole it named there, its own forming bar (`keepOlder`: the older rows'
+ *  basis is proven, so they and the stamps they were saved with stay). Not proven: the whole saved copy goes, its stamps
+ *  too (a fresh entry, as a copy of a newer history replaces one above). A live row (a push, a final, a tick) and a live
+ *  forming bar stay either way: they are this page's, and the merge judges them as ever.
+ *  ⭐ (2026-12-18) ...AND, PROVEN, THE SAVED ROWS NEWER THAN THE DEVICE COPY'S LAST ROW STAY: rows the copy does not
+ *  hold and so cannot supersede. persist `_joinRefused` lets a regular-hours device copy join a saved answer whose tail is
+ *  the post-market of the copy's own last session ("the join keeps them"); dropped here, those bars vanished from the
+ *  first paint and came back with the server's answer (a staged redraw). */
+function _supersededFrom(state, from, to, keepOlder, ctx) {
   const live = (b) => b.src === 'push' || b.src === 'final' || b.src === 'tick'
-  const bars = state.bars.filter((b) => live(b) || (keepOlder && b.t < from))
+  const bars = state.bars.filter((b) => live(b) || (keepOlder && (b.t < from || b.t > to)))
   const dev = state.developing && state.developing.src !== DEV_SRC.LOCAL && state.developing.src !== DEV_SRC.SERVER ? state.developing : null
   const kept = { bars: bars.length ? Object.freeze(bars) : EMPTY_BARS, developing: dev }
   if (!keepOlder) {
@@ -1704,7 +1708,7 @@ function _applyLocal(state, action, ctx, source) {
     const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
     const proven = held.length > 0 && basisVerdict(rows, held) === 'same'
     if (proven || over === 'wm') {
-      state = _supersededFrom(state, rows[0].t, proven, ctx)
+      state = _supersededFrom(state, rows[0].t, rows[rows.length - 1].t, proven, ctx)
       ;({ working, extra } = _localIngest(state, p))
       superseded = true
     }
@@ -2198,7 +2202,8 @@ export const RISE_RETRY_POLLS = Object.freeze([1, 4, 16])
  *     reaches its floor; one deeper than a window is PAGED there (network `_floorPager`);
  *   • a staged frame joins rows that MAY have changed only on PROOF at the seam (the held row at the oldest new bar,
  *     closes within BASIS_EPS: #3170, a 0.99 re-basing is never glued). Without it the held frame stays whole and only
- *     the answer's rows NEWER than the held newest row land on it (review B2: the tail never freezes).
+ *     the answer's rows NEWER than the held newest row land on it (review B2: the tail never freezes), with (2026-12-18)
+ *     its rows for buckets the held frame LACKS between two agreeing shared bars (`_holeRows`), never over a held row.
  * Intraday, non-window keys only (D/W/M and dated windows have no left window to re-read from: as before). Pure.
  */
 function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
@@ -2280,11 +2285,16 @@ function _riseNeverShrinks(state, action, out, joinedDeeper, ctx) {
 
 /** (review of #3438, B2) A staged rise whose seam cannot be proven: the held frame stays whole, and only the answer's rows
  *  NEWER than the held newest row (and its forming bar, when newer still) land on it, so the tail never freezes. The held
- *  seals stay only below the floor (no un-re-read row is marked sealed), the same as the glued staged frame. */
+ *  seals stay only below the floor (no un-re-read row is marked sealed), the same as the glued staged frame.
+ *  ⭐ (2026-12-18) ...AND THE ANSWER'S ROWS FOR BUCKETS THE HELD FRAME LACKS land too (`_holeRows`), never over a held row.
+ *  Dropped, the server's own bar for a bucket the held copy never had (a hole in a device or lake copy, a pre- or
+ *  post-market bar beside a regular-hours copy) was missing from the chart until the rise ended or a later read covered it. */
 function _stagedTail(state, out, stagedRise, floor, ctx) {
   const last = state.bars.length ? state.bars[state.bars.length - 1].t : -Infinity
   const newer = out.bars.filter((b) => b.t > last)
-  const bars = newer.length ? Object.freeze([...state.bars, ...newer]) : state.bars
+  const holes = _holeRows(state.bars, out.bars, last)
+  const held = holes.length ? _mergeByT(state.bars, holes) : state.bars
+  const bars = newer.length ? Object.freeze([...held, ...newer]) : (holes.length ? Object.freeze(held) : state.bars)
   const top = bars.length ? bars[bars.length - 1].t : -Infinity
   const developing = out.developing && out.developing.t > top ? out.developing
     : (state.developing && state.developing.t > top ? state.developing : null)
@@ -2292,6 +2302,42 @@ function _stagedTail(state, out, stagedRise, floor, ctx) {
     .map((sp) => Object.freeze([sp[0], Math.min(sp[1], floor)])))
   return finalize(state, { bars, developing, stagedRise, sealedSpans, needsFull: false, pendingHistoryRev: null, error: null,
     invalidatedFor: null }, ctx)
+}
+
+/** ⛔ (2026-12-18) THE ANSWER'S ROWS (`ans`, ascending) AT OR BEFORE `last` WHOSE BUCKET THE HELD FRAME (`held`, ascending)
+ *  LACKS, as a staged frame with an UNPROVEN seam may add them (_stagedTail). The seam is unproven, so the answer may be on
+ *  another basis than the held rows: a row is taken only where its NEAREST SHARED NEIGHBOURS (the answer's closest rows on
+ *  either side whose bucket the held frame also has) BOTH agree with the held row of their bucket within BASIS_EPS (closes,
+ *  the seam's own rule). No shared neighbour on a side, or one that disagrees: the hole stays, as before. Pure. */
+function _holeRows(held, ans, last) {
+  if (!held.length || !ans.length) return EMPTY_BARS
+  const at = new Map()
+  for (const b of held) at.set(b.t, b)
+  const n = ans.length
+  // agree[i]: null where the held frame lacks ans[i]'s bucket, else whether the two closes agree
+  const agree = new Array(n)
+  for (let i = 0; i < n; i++) {
+    const h = at.get(ans[i].t)
+    agree[i] = h ? Math.abs(ans[i].c / h.c - 1) <= BASIS_EPS : null
+  }
+  // below[i]: the verdict of the nearest shared row below i (undefined: none)
+  const below = new Array(n)
+  let v
+  for (let i = 0; i < n; i++) { below[i] = v; if (agree[i] !== null) v = agree[i] }
+  const out = []
+  v = undefined   // now: the verdict of the nearest shared row above i
+  for (let i = n - 1; i >= 0; i--) {
+    if (agree[i] !== null) { v = agree[i]; continue }
+    if (ans[i].t <= last && below[i] === true && v === true) out.push(ans[i])
+  }
+  return out.reverse()
+}
+/** Two ascending row lists with no bucket in common, as one ascending list (the rows themselves kept as they are). */
+function _mergeByT(a, b) {
+  const out = []
+  let i = 0, j = 0
+  while (i < a.length || j < b.length) out.push(j >= b.length || (i < a.length && a[i].t < b[j].t) ? a[i++] : b[j++])
+  return out
 }
 
 /** Drop everything held for the key (the one exception to S2's monotonicity). */
