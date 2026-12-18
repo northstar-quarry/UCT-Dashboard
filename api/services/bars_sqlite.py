@@ -4796,6 +4796,24 @@ def _rederive_above(ticker: str, tf: str, keys: list) -> None:
         _logger.warning(f"[sqlite] {ticker} tf={tf}: the derived bars above the write were not rebuilt: {type(e).__name__}")
 
 
+#: (2026-12-18) the timeframe a provider's write of passes the derived-bar rule before it is written
+_RULED_TFS = ("15",)
+
+
+def _provider_under_rule(ticker: str, bars: list) -> tuple:
+    """ONE AUTHORITY OVER A REBUILT 15m (`bars_fetch.provider_rows_under_rule`): a provider's replacing 15m write, as the
+    rule would leave each row (rebuilt, or not written where the stored row is already the rule's), so the vendor and the
+    rule never take turns at one row. (rows to write, rows not written). Off: one environment read. Never raises."""
+    try:
+        from api.services import bars_fetch
+        if bars_fetch.derive_mode() != "on":
+            return bars, 0, set()
+        return bars_fetch.provider_rows_under_rule(ticker, bars)
+    except Exception as e:  # noqa: BLE001
+        _logger.warning(f"[sqlite] {ticker}: a provider's 15m was not judged by the derived-bar rule: {type(e).__name__}")
+        return bars, 0, set()
+
+
 def _rederive_above_many(tf: str, rows: list) -> None:
     """`_rederive_above` for a `put_bars_many` batch (rows (ticker, tf, ts, ...) as written): every ticker's derived
     buckets above its rows, by the same rule, read in ONE statement for the batch (`bars_fetch.rederive_above_many`).
@@ -4860,6 +4878,12 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     bars, snapped = _grid_rows(ticker, tf, bars, date_tf)
     if not bars and not snapped:
         return 0
+    _ruled, _own = 0, set()                              # rows the rule holds as stored / keys written as its bar
+    if (str(tf) in _RULED_TFS and bars and not date_tf and on_conflict != "ignore" and checked_at is None
+            and expect_revs is None and getattr(_check_ctx, "at", None) is not None):
+        bars, _ruled, _own = _provider_under_rule(ticker, bars)
+        if not bars and not snapped:
+            return _ruled
     rows = []
     for b in bars:
         t = b.get("t", 0)
@@ -4899,7 +4923,10 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                         return 0
                 _kept = len(rows)
                 if not date_tf and on_conflict != "ignore" and tf in _WICK_TFS and checked_at is None and _ck is not None:
-                    rows = _without_late_wicks(c, ticker, tf, rows)
+                    # the derived-bar rule's own bars (`_provider_under_rule`) are not a provider's late print: its
+                    # wick is its stored base's, which the rule's guards judged (its hook writes are never held here)
+                    rows = (_without_late_wicks(c, ticker, tf, [r for r in rows if r[2] not in _own])
+                            + [r for r in rows if r[2] in _own]) if _own else _without_late_wicks(c, ticker, tf, rows)
                 _kept -= len(rows)
                 if on_conflict != "ignore" and rows:
                     _n = len(rows)
@@ -4909,7 +4936,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                     if began:
                         c.rollback()                     # every bar stays as it is: release the write lock
                         _rolled_back(c)
-                    return _kept
+                    return _kept + _ruled
                 _kinds = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, replace=(on_conflict != "ignore"), kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
@@ -4939,7 +4966,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
             _track(((ticker, tf),))
             if _wrote and not date_tf and tf in _DERIVE_BASE_TFS:
                 _rederive_above(ticker, tf, [r[2] for r in rows] + [r[2] for r in snapped_rows])
-            return len(rows) + len(snapped_rows) + _kept
+            return len(rows) + len(snapped_rows) + _kept + _ruled
         except sqlite3.OperationalError as e:
             if began:
                 _rollback_quietly(c)
