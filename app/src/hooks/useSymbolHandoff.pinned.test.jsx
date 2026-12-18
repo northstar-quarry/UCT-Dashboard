@@ -56,14 +56,14 @@ describe('the copy a switch is about to show', () => {
     expect(st.pins).toEqual(['NVDA_60'])
     expect([...st.live]).toEqual([])
   })
-  it('S5 held while the hidden layer finishes drawing it', () => {
+  it('S5 held while the hidden layer finishes drawing it', async () => {
     st.columns = null; st.soon = true
     const member = {}
     const h = renderHook(({ s }) => useSymbolHandoff(s, '60', { member }), { initialProps: { s: 'A' } })
-    act(() => { h.rerender({ s: 'NVDA' }) })
+    await act(async () => { h.rerender({ s: 'NVDA' }) })
     expect([h.result.current, typeof st.report], 'NON-VACUITY: it waits for the layer').toEqual(['A', 'function'])
     expect([...st.live]).toEqual(['NVDA_60'])
-    act(() => { st.report() })
+    await act(async () => { st.report() })
     expect(h.result.current).toBe('NVDA')
     expect([...st.live]).toEqual([])
   })
