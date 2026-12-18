@@ -130,10 +130,11 @@ describe('objects v2 — x, through the capture\'s x table (U13)', () => {
     expect(v2({ lines: [vLine(1, { x2: 4 })] }, [oLine(1, { x2: 11 })]).first).toMatchObject({ field: 'x2', vendor: 10, ours: 11 })
   })
 
-  it('xloc.bar_time lands on the bar whose span holds it (the render state\'s rule)', () => {
+  it('xloc.bar_time lands on the first bar that opens at or after it (the render state\'s rule, 2026-12-18)', () => {
     const ms = (i, plusSec = 0) => (TIMES[i] + plusSec) * 1000
     expect(v2({ labels: [lab()] }, [oLab({ x: ms(7), xloc: 'bar_time' })]).verdict).toBe('MATCH')
-    expect(v2({ labels: [lab()] }, [oLab({ x: ms(7, 3600), xloc: 'bar_time' })]).verdict).toBe('MATCH')
+    expect(v2({ labels: [lab()] }, [oLab({ x: ms(6, 3600), xloc: 'bar_time' })]).verdict).toBe('MATCH')   // an hour into bar 6: bar 7
+    expect(v2({ labels: [lab()] }, [oLab({ x: ms(7, 3600), xloc: 'bar_time' })]).first).toMatchObject({ field: 'x', vendor: 7, ours: 8 })
     expect(v2({ labels: [lab()] }, [oLab({ x: ms(8), xloc: 'bar_time' })]).first).toMatchObject({ field: 'x', vendor: 7, ours: 8 })
   })
 

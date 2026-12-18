@@ -20,7 +20,9 @@
 //     and x2 on the last bar's date;
 //   · TradingView's records: same ids, same prices, and its x order (the capture's x is
 //     a dense rank) — the lines' right ends share a rank with the forty labels made at
-//     `time_close`, i.e. TradingView puts that instant on the last bar too.
+//     `time_close`. ⚰️ That was read as "TradingView puts that instant on the last bar too". The rank cannot say which
+//     bar; the 2026-11-15 captures record the bar itself (x table): one PAST the last bar (666 of 666 loaded). An
+//     instant is drawn on the first bar that opens at or after it (capture vw-p2-bar-time-span, 2026-12-18).
 //
 // ⭐ The forty labels are not P2's. Their text's run was over the per-bar budget (200,000) and they were pinned
 // as withheld; since census wave 3 (2026-12-10, `INSTRUCTIONS_PER_BAR` 25,000,000, measured) they are drawn and
@@ -34,7 +36,7 @@ import { toProductBars } from './ourSide'
 import { memberPaneDefinition } from '../../../builder/memberPane/memberPaneDefinition'
 import { objectReaderFor } from '../../objectColumns'
 import { evaluateObjects } from '../../objectRuntime'
-import { toRenderState } from '../../objectRenderState'
+import { toRenderState, makeBarClock } from '../../objectRenderState'
 // ⭐ importing the runtime lane is what lets the object reader ask it (C18)
 import { runtimeObjectValues } from '../../runtime/runtimeColumns'
 
@@ -87,14 +89,16 @@ describe('⭐ P2 — poor-man\'s volume profile: the two lines line.set_xloc mov
     for (const l of lines) expect([l.props.x1, l.props.x2]).toEqual([openOf(n - 1 - BLOCK), lastClose])
   })
 
-  it('⭐⭐ the RENDER STATE draws both lines, nothing dropped, on bar n-1-200 and on the last bar', () => {
+  it('⭐⭐ the RENDER STATE draws both lines, nothing dropped, from bar n-1-200 to the first slot past the last bar', () => {
     const { cap, bars, state } = run()
     const n = bars.length
     expect(state.dropped.line).toBe(0)
     expect(state.lines).toHaveLength(2)
     for (const l of state.lines) {
       expect(l.x1).toBe(bars[n - 1 - BLOCK].t)
-      expect(l.x2).toBe(bars[n - 1].t)
+      // the last bar's 16:00 close is past its open: the first future session (the day after a Monday is a Tuesday)
+      expect(l.x2).toBe(makeBarClock(bars, 'D').timeAt(n))
+      expect(l.x2 > bars[n - 1].t).toBe(true)
     }
     // TradingView's records: same ids, same prices
     const vLines = cap.objects.records.lines

@@ -240,22 +240,42 @@ export function makeBarClock(bars, tf) {
     const o = stringly ? barOpenInstant(raw[i], tf) : epoch[i]
     opens[i] = Number.isFinite(o) ? o : null
   }
-  /** The loaded bar whose span holds `sec`, or -1. The LAST bar's span is one
-   *  measured step (`step`: the median gap, a day on a daily series, a week on a
-   *  weekly one) — `time_close` of the last daily bar is 16:00 on its own date. */
-  const barHolding = (sec) => {
+  /** ⭐⭐ (2026-12-18, capture vw-p2-bar-time-span-rddt-1d-2026-12-18) THE FIRST BAR THAT OPENS AT OR AFTER `sec`: where
+   *  TradingView draws an `xloc.bar_time` instant. On that capture a label at a bar's open is on that bar (B0); one three
+   *  hours into its session (B1) and one at its close (B2) are on the NEXT bar; one an hour before its open (B3) is on
+   *  it; the last bar's `time_close` (B4) is on the first slot past the newest bar; and an instant three days and two
+   *  hours on (B5) is on the first session that opens after it.
+   *  ⚰️ Until then an instant was placed on the bar whose span [open, next open) held it (P2b, 2026-10-30, inferred from
+   *  a capture whose x was a dense rank and could not tell the two apart): every such drawing sat one bar to the left
+   *  (poor-man's volume profile: the right end of its lines and its 40 labels, TradingView 666, ours 665).
+   *  The index of that loaded bar; `n` when `sec` is past the newest bar's open; -1 when it is before the first loaded
+   *  bar (history this chart does not hold) or an open is unknown. */
+  const barAtOrAfter = (sec) => {
+    if (n === 0 || opens[0] === null || sec < opens[0]) return -1
     let lo = 0
     let hi = n - 1
-    let at = -1
+    let at = n
     while (lo <= hi) {
       const mid = (lo + hi) >> 1
       const o = opens[mid]
-      if (o === null) return -1   // ⛔ an unknown open: no span is knowable, so no snap
-      if (o <= sec) { at = mid; lo = mid + 1 } else hi = mid - 1
+      if (o === null) return -1   // ⛔ an unknown open: no place is knowable
+      if (o >= sec) { at = mid; hi = mid - 1 } else lo = mid + 1
     }
-    if (at < 0) return -1
-    const end = at + 1 < n ? opens[at + 1] : opens[at] + step
-    return end !== null && sec < end ? at : -1
+    return at
+  }
+  /** How many sessions past the newest bar an instant is looked for (the chart's own future slots are days, not years). */
+  const FUTURE_SESSIONS = 40
+  /** The first FUTURE session that opens at or after `sec`, in the series' own shape, or undefined when this series'
+   *  future slots are not sessions the clock can name (an intraday series, a weekly or monthly one). */
+  const futureAtOrAfter = (sec) => {
+    if (!(stringly || dated) || !sessionWise || tf === 'W' || tf === 'M') return undefined
+    for (let j = 1; j <= FUTURE_SESSIONS; j += 1) {
+      const key = shaped(advanceSessions(epoch[n - 1], j))
+      const iso = typeof key === 'string' ? key : new Date(key * 1000).toISOString().slice(0, 10)
+      const o = barOpenInstant(iso, tf)
+      if (Number.isFinite(o) && o >= sec) return key
+    }
+    return undefined
   }
   return {
     count: n,
@@ -292,8 +312,12 @@ export function makeBarClock(bars, tf) {
       // so `line.set_xloc(l, …, time_close, xloc.bar_time)` (16:00 on a daily
       // chart) was dropped by the render state while the program held the line —
       // a drawing reported clean and drawn as nothing (poor-man's volume profile).
-      const k = barHolding(sec)
-      if (k >= 0) return raw[k]
+      const k = barAtOrAfter(sec)
+      if (k >= 0 && k < n) return raw[k]
+      if (k === n) {
+        const ahead = futureAtOrAfter(sec)
+        if (ahead !== undefined) return ahead
+      }
       // ⭐ A SERIES KEYED BY INSTANTS IS ALREADY IN THIS UNIT: the instant IS the
       // time, in range or not, and the chart decides whether it holds a slot there.
       if (!stringly && !dated) return sec

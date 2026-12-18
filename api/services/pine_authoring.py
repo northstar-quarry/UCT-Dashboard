@@ -85,6 +85,8 @@ CAPABILITY_WORDS: Dict[str, str] = {
     "collections:array": "arrays (`array.*`)",
     "method-call": "method-call syntax on built-in types (`xs.push(v)`)",
     "udt": "your own types (`type Point` with fields, `Point.new(...)`)",
+    # (2026-12-18, admit:method-def) the probe and a community script, each MATCH on the lane that runs them
+    "method-def": "your own methods on your own types (`method add(Acc this, float x) => ...`, called `a.add(x)`)",
     "generics": "generic type arguments (`array<line>`)",
     "max_bars_back": "`max_bars_back`",
     "realtime-state": "`barstate.*` reads (a value read on the newest bar can move until that bar closes)",

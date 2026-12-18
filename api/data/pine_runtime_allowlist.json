@@ -598,6 +598,17 @@
       ],
       "note": "type declarations, their fields and methods (U3b, 2026-11-15; S20 supplied the second community script). Evidence: the runtime-on harness over tests/fixtures/vendor at master 7a74a90f45 (2026-11-15, x graded since U13 #1335; VENDOR_HARNESS_RUNTIME_ON=1; docs/pine/vendor-harness/runtime-on/verdicts.json is that run), each capture drawn by the runtime lane (capabilityAdmission.measure.test.js CAPADMIT_MODE=lanes); docs/pine/evidence/2026-11-15-u3b-admission."
     },
+    "method-def": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 115, "rowSha256": "d56ffddbf4e0ac4646ad5d4d980472707a77b6c72e0c440d3ecb7b7f01ce13f1"},
+      "evidence": [
+        {"capture": "volatility-trend-score-backquant-rddt-1d-2026-11-14", "script": "Volatility Trend Score [BackQuant]", "community": true, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "vw-method-def-runtime-rddt-1d-2026-12-17", "script": "UCTPROBE_VW_METHOD_DEF_RUNTIME", "community": false, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "vw-method-def-runtime-spy-1d-2026-12-17", "script": "UCTPROBE_VW_METHOD_DEF_RUNTIME", "community": false, "verdict": "MATCH", "runtimePane": "on"}
+      ],
+      "note": "a script's own `method` declarations (admit:method-def, 2026-12-18, owner go-ahead in session). Two distinct scripts, one community, each drawn by the runtime lane and graded MATCH runtime-on at engine 115: the probe vw-method-def-runtime (two methods on a `var` user type whose state carries across bars: a running total, its mean and a count, which a run that ignored the methods could not draw; 689 bars on RDDT, 8,530 on SPY) and volatility-trend-score-backquant (all 9 items on 666 bars, INCONCLUSIVE until engine 115 drew its forced-overlay candle). Capture queue rows Q-MD-2a / Q-MD-2b; docs/pine/evidence/2026-12-18-admit-method-def."
+    },
     "generics": {
       "status": "conformant",
       "admitted": true,
