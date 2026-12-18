@@ -137,6 +137,7 @@ import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
+import { typingBurstActive, whenTypingBurstOver, noteBurstDeferred } from '../../utils/typingBurst'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -192,6 +193,8 @@ export const VISIBLE_HEARTBEAT_MS = 60_000
 export const RECHECK_MS = 30 * 60_000
 /** Background reads in the worker at a time (the urgent lane is never counted and never waits). */
 export const BACKGROUND_READS_MAX = 2
+/** (2026-12-19) while a typing burst holds the background lane, the reads waiting may reach this many times WAITING_READS_MAX. */
+export const BURST_WAITING_FACTOR = 4
 /** How long a read waits for the worker's answer before it gives up (answers null) and frees its place. A real
  *  read answers in 1 to 20 ms, a cold open of a timeframe in a few hundred; this is for a worker that hangs (its
  *  storage open never settling, a leader tab frozen in the background), which otherwise held every asker of the
@@ -282,6 +285,9 @@ export function createDeviceClient({
   diskSpace = _desktopDisk,
   skew = serverSkewMs,
   serverClock = serverNow,
+  // (2026-12-19, utils/typingBurst) a typing burst holds the background reads not sent yet; `burstOver(fn)` runs fn at its end
+  burstHeld = typingBurstActive,
+  burstOver = whenTypingBurstOver,
 } = {}) {
   let worker = null
   let dead = false
@@ -351,6 +357,20 @@ export function createDeviceClient({
   const askOf = new Map()        // `${tf}|${SYM}` → the ask it waits in
   let openAsk = null             // the ask this task's reads join (closed by a timer: the task is over)
   let backgroundOut = 0          // background reads the worker has not answered
+  // ⭐ (2026-12-19, utils/typingBurst) WHILE A TICKER IS BEING TYPED NO NEW BACKGROUND READ IS SENT: the worker answers in the
+  // order asked, and a late typed Enter found ~12 list warms queued in front of the typed name's urgent read. They wait here
+  // (not dropped to the bound, up to BURST_WAITING_FACTOR times it) and leave once the burst ends (`burstOver`).
+  let burstWait = false
+  function _held() {
+    let on = false
+    try { on = burstHeld() === true } catch { on = false }
+    if (!on) { burstWait = false; return false }
+    if (!burstWait) {
+      burstWait = true
+      try { burstOver(() => { burstWait = false; _pump() }) } catch { burstWait = false; return false }
+    }
+    return true
+  }
   let status = null
   /** (2026-12-06) THE ABSENT LIST, AS THE PAGE HOLDS IT: tf -> {until, set}: the symbols the nightly build proved have no
    *  intraday bars, as the leader's engine vouched for them when last asked (engine.absentFor: its build, its day, its
@@ -586,7 +606,8 @@ export function createDeviceClient({
     }
     openAsk.set(k, w)
     askOf.set(k, openAsk)
-    if (askOf.size <= waitingMax) return
+    // (2026-12-19) a typing burst's held reads are not dropped to the bound (they are sent once it ends), up to four times it
+    if (askOf.size <= waitingMax || (burstWait && askOf.size <= waitingMax * BURST_WAITING_FACTOR)) return
     for (const ask of asks) {
       if (!ask.size) continue
       let last
@@ -599,6 +620,7 @@ export function createDeviceClient({
   /** Send waiting background reads while the worker holds fewer than `backgroundMax` of them: the newest ask
    *  first, each ask in the order it was asked. */
   function _pump() {
+    if (_held()) return
     while (backgroundOut < backgroundMax && askOf.size) {
       let ask = null
       for (let i = asks.length - 1; i >= 0 && !ask; i--) if (asks[i].size) ask = asks[i]   // (the open ask may be empty)
@@ -624,8 +646,8 @@ export function createDeviceClient({
     // a dropped read is forgotten at once, so the key's next ask in this same task is a read of its own
     const drop = () => { st.dropped = true; if (st.p && reads.get(k) === st.p) reads.delete(k); settle(null) }
     if (urgent) send(false)
-    else if (backgroundOut < backgroundMax) send(true)
-    else _wait(k, { send, drop })
+    else if (backgroundOut < backgroundMax && !_held()) send(true)
+    else { if (burstWait) noteBurstDeferred('read'); _wait(k, { send, drop }) }
     return raw
   }
 

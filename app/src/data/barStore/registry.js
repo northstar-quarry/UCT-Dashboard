@@ -28,6 +28,11 @@
 import { reduce, initialState, invalidate as invalidateState, refreshStatus, isDevOnlyChange } from './reducer'
 import { parseKey, isDateTf, ACTION } from './types'
 import { BAR_BUDGET_DESKTOP, noteKeyEvicted } from '../../lib/barBudget'
+import { typingBurstActive, noteBurstWork } from '../../utils/typingBurst'
+const _burstNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
+/** (the typing burst's counters) a store action's kind: a server answer, a device copy, a lake copy, or other */
+const _burstKind = (t) => (t === ACTION.REST_FULL || t === ACTION.REST_DELTA || t === ACTION.REST_ERROR || t === ACTION.SCROLL_BACK ? 'server'
+  : t === ACTION.DEVICE_HIT ? 'device' : t === ACTION.LAKE_HIT ? 'lake' : 'other')
 
 // ⭐ (review of #2935, E1) EVERY ENTRY LIFE HAS ITS OWN GENERATIONS. An action carries the `gen` read when its work began
 // (a request, a read) and the reducer refuses another (`staleReason` 'gen'). A new entry started at gen 0, and so had
@@ -343,10 +348,14 @@ export function createRegistry({
     },
     /** Apply one reducer action to `key`; returns the (possibly unchanged) snapshot. */
     dispatch(key, action, extraCtx) {
+      // (2026-12-19, utils/typingBurst: the rig's counters) during a typing burst each dispatch's time is counted by kind,
+      // the symbol's class and lane. Counting only.
+      const t0 = typingBurstActive() ? _burstNow() : null
       const e = _entry(key)
       e.used = ++clock
       _set(key, e, reduce(e.state, action, ctxFor(key, extraCtx)))
       _evict(key)
+      if (t0 != null) { try { noteBurstWork(_burstKind(action?.type), parseKey(key)?.sym, _burstNow() - t0, (entries.get(key)?.refs ?? e.refs ?? 0) > 0) } catch { /* a measurement only */ } }
       return entries.get(key)?.state ?? e.state
     },
     /**

@@ -62,6 +62,7 @@ import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { registerBarHolder } from '../../lib/barBudget'
 import { lastPress, ensurePressClock, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { createQuietGate, INPUT_QUIET_MS, INPUT_QUIET_HOLD_MAX_MS } from './inputQuiet'
+import { typingBurstSuperseded, noteBurstDeferred } from '../../utils/typingBurst'
 
 export const PERSIST_DEBOUNCE_MS = 1000
 /** At most this many warm answers wait for their write (`writeSoon`); past it the oldest is written at once. Each one waiting
@@ -777,7 +778,15 @@ export function createPersist({
     const deeper = before?.deviceExt === true && got.eth !== true
     return before?.source === 'device' && held != null && !(got.through > held) && !deeper
   }
+  // ⭐ (2026-12-19, utils/typingBurst) A SUPERSEDED TYPED NAME'S COPY IS NOT APPLIED: a name a typed lane told earlier in the
+  // burst that the text no longer starts (GL on the way to GLD), for a key no chart shows. Its read was asked at its key and
+  // answers after the text moved on; applying it built a store entry (rows, a reducer pass, a wake) in front of the name the
+  // member is typing. The device client's cache keeps the copy: a later look at the key reads it from there.
   function _deviceHit(key, p, gen, got, ownDev = null, atIdle = false, vouched = false) {
+    if (got && typingBurstSuperseded(p?.sym) && !(registry.refs?.(key) > 0)) { noteBurstDeferred('copy'); return false }
+    return _deviceHitApply(key, p, gen, got, ownDev, atIdle, vouched)
+  }
+  function _deviceHitApply(key, p, gen, got, ownDev = null, atIdle = false, vouched = false) {
     // (`n`: the copy's row count without building its rows, deviceStore/source.js; a copy with no `n` has rows)
     if (!got || !(got.n ?? got.rows?.length)) return false
     if (p.tf === 'D') _dAnswer(p.sym)   // (`dWaits`: a copy in hand, peeked or read, is the device's answer)

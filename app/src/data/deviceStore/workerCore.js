@@ -195,7 +195,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
   quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null) } = {}) {
+  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null),
+  // (2026-12-19, READS_URGENT_FIRST) the next task: this tab's reads are taken from their queue one a task, the urgent first
+  nextTask = (fn) => (setTimer || setTimeout)(fn, 0) } = {}) {
   let engine = null
   let disk = null            // the engine's files (io.js), the leader's
   let ready = null
@@ -718,21 +720,33 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     onEvent: (ev) => post({ type: 'event', event: ev }),
   })
 
+  // ⭐ (2026-12-19, switch lever A: a typed Enter whose name's device read was answered late found the worker's own queue holding
+  // the list's background reads ahead of it, served in the order they came) THIS TAB'S READS ARE SERVED URGENT FIRST. A read or
+  // readMany is put in a queue and started one per task: the oldest URGENT one (the member's own: a key press, the typed name)
+  // ahead of every background one that came before it, then the others in the order they came. Each read still starts in a
+  // task of its own, as when each message was served in its own; nothing else changes (other ops are served at once, and a
+  // follower tab's reads reach the leader through crossTab as before).
+  const readQ = []
+  let readArmed = false
+  const _nextRead = () => {
+    readArmed = false
+    if (!readQ.length) return
+    let i = readQ.findIndex((x) => x.msg.urgent === true)
+    if (i < 0) i = 0
+    const [x] = readQ.splice(i, 1)
+    if (readQ.length) { readArmed = true; nextTask(_nextRead) }
+    _onMessage(x.msg).then(x.done, x.done)
+  }
+
   return {
-    async onMessage(msg) {
-      const { id, op } = msg || {}
-      if (id == null) return
-      try {
-        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
-            ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
-          post({ id, ok: true, res: res ?? null }, transferablesOf(res))
-        } else {
-          post({ id, ok: false, error: `unknown op ${op}` })
-        }
-      } catch (e) {
-        post({ id, ok: false, error: String(e?.message || e) })
+    onMessage(msg) {
+      if (msg && msg.id != null && (msg.op === 'read' || msg.op === 'readMany')) {
+        return new Promise((done) => {
+          readQ.push({ msg, done })
+          if (!readArmed) { readArmed = true; nextTask(_nextRead) }
+        })
       }
+      return _onMessage(msg)
     },
     isLeader: () => xt.isLeader(),
     /** The leader's engine (tests). */
@@ -746,5 +760,21 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       pieces = null
       try { appliedCh?.close() } catch { /* gone */ } appliedCh = null
     },
+  }
+
+  async function _onMessage(msg) {
+      const { id, op } = msg || {}
+      if (id == null) return
+      try {
+        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+            ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
+          post({ id, ok: true, res: res ?? null }, transferablesOf(res))
+        } else {
+          post({ id, ok: false, error: `unknown op ${op}` })
+        }
+      } catch (e) {
+        post({ id, ok: false, error: String(e?.message || e) })
+      }
   }
 }

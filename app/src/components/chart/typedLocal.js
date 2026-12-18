@@ -36,6 +36,7 @@ import { canonicalTicker } from './symbolSearchModel'
 import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
+import { noteTypingName } from '../../utils/typingBurst'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
@@ -305,6 +306,8 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       cur = mine
       const opts = { showExtended }
       const top = syms[0]
+      // (2026-12-19, utils/typingBurst) the names this burst told: once the text no longer starts one, its work is superseded
+      noteTypingName(top); if (guess) noteTypingName(guess)
       let landed = false
       let held = false
       // the device rule paints its copy, or (2026-12-11) the switch paints the copy the store holds (`heldPaints`)
@@ -315,6 +318,12 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         let on = false
         try { on = live(top) !== false } catch { on = false }
         if (!on || !ready() || !typedNameable(top, decided)) return
+        // (2026-12-18) the same name this lane already told stands: told again only to say it is decided (publishTypedLocal)
+        if (!decided && named && named.center === c && named.sym === top) {
+          let stands = true
+          if (typeof standing === 'function') { try { stands = standing(c) === top } catch { stands = false } }
+          if (stands) return
+        }
         // ⛔ `named` ONLY WHEN THIS LANE PUBLISHED (review of #3723, B). A publish skipped because the name already stands
         // (publishTypedLocal answers false) is the OTHER lane's name: end() must not take it back.
         // (a decided name says so: the hidden layers it aims draw it on a busy page too, useDoubleBuffer typedNow)
@@ -351,14 +360,26 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         // read, and a linked layer whose copy came a task later drew it only after Enter (the group then took the normal switch:
         // one layer that has not reported is a switch that does not flip). Told after them, every layer draws it in one task.
         const waitLinked = decided && linkedRead != null && typeof linkedRead.then === 'function'
-        read.then(() => {}, () => {}).then(() => {
+        let arrived = false
+        const onLanded = () => {
+          if (arrived) return
+          arrived = true
           landAt = _perfNow()
           if (!waitLinked) { landed = true; maybeName(); return }
           let gone = false
           const go = () => { if (gone) return; gone = true; landed = true; maybeName() }
           linkedRead.then(go, go)
           timers.set(go, TYPED_LINKED_WAIT_MS)
-        })
+        }
+        read.then(() => {}, () => {}).then(onLanded)
+        // ⭐ (2026-12-18, lever A: in the slow-PC production sweeps 47 of 109 typed switches that did not flip had their name told
+        // only once THIS key's device read landed, p50 254 ms after the key and so after Enter; a flip's landed in 107) A COPY THE
+        // STORE ALREADY HOLDS THAT PAINTS AND COVERS THE VIEW (read at an earlier key: the prefix's top completion, the guess the
+        // device's cache took a key early and the read above hydrated in this call, a list's warm) IS LANDED NOW. The name waits
+        // only for its hold (decided: its linked reads), never for a worker round trip whose copy the store already draws. The
+        // read still goes; what it brings reaches the layer as any store change does, and the flip still proves at the press
+        // that the layer's bars are the store's.
+        if (ready()) onLanded()
         // (typedPredicted) ...and the guess after it, into the device's cache only (or the slot emptied)
         const g = _up(guess)
         ahead(g && g !== c && g !== top ? g : null, tfsAll, aheadOpts)

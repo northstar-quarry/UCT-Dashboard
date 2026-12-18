@@ -62,6 +62,7 @@ import { windowEndOf } from './historyFeed'
 import { _closeMismatch } from '../../utils/barsMerge'
 // (the date-window diagnostics' switch: the device diagnostics' key, the one the rig sets; diag.js imports nothing)
 import { DEVICE_DIAG_KEY } from '../deviceStore/diag'
+import { typingBurstDefers, typingBurstOver, noteBurstDeferred } from '../../utils/typingBurst'
 
 /** (review of #2947, N1) A window answered `filling` is asked again after this many seconds (the server's Retry-After),
  *  at most WINDOW_FILL_ROUNDS times (~30 s), then left to the next chart or warm of the key. */
@@ -2080,6 +2081,16 @@ export function createNetwork({
       // new entry it would create (a `since=` delta would land on an EMPTY entry as "answered"). Dropped; the next
       // chart or warm of the key asks again, on its own life.
       if (!registry.has(r.key)) return { aborted: true, evicted: true }
+      // ⭐ (2026-12-19, utils/typingBurst) WHILE A TICKER IS BEING TYPED, AN ANSWER FOR A KEY NO CHART SHOWS, OF A SYMBOL THE TEXT
+      // CANNOT BECOME (a list's warm, a prefetch, a superseded name's warm), IS INGESTED ONCE THE BURST ENDS: its rows, its
+      // reducer pass and the renders they wake were measured in front of the typed name's own read and of Enter. Nothing is
+      // dropped: it lands after the paint that follows the burst, exactly as an answer that took that long to arrive.
+      if (!(r.refs > 0) && typingBurstDefers(parseKey(r.key)?.sym)) {
+        noteBurstDeferred('answer')
+        await typingBurstOver()
+        if (ac?.signal.aborted) return { aborted: true }
+        if (!registry.has(r.key)) return { aborted: true, evicted: true }
+      }
       // (F1) a split-off key's full read answered: cleared BEFORE its rows land, so the wake they cause reads it settled.
       // ⛔ ONLY that read (review of #2989): the edge fallback's side cover, or any other tail, settling while it is still
       // queued is a shallow answer, and clearing on it read the depth done before the full depth landed
