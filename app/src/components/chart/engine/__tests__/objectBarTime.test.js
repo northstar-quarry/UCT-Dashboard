@@ -148,10 +148,15 @@ describe('⭐⭐ a daily series keyed by DATES', () => {
     expect(rs.labels[0].x).toBe('2026-08-14')
     // ⭐ (2026-12-18, capture vw-p2-bar-time-span-rddt-1w) an instant after that week's open (Tuesday) is on the NEXT week
     expect(toRenderState([label((wopen + 86400) * 1000)], { bars: WEEKLY, tf: 'W' }).labels[0].x).toBe('2026-08-21')
-    // a projection past the last loaded week is dropped rather than keyed by a
-    // guess at the product's future-week key
+    // ⭐ (2026-12-18, captures vw-p2-bar-time-span 1W / 1M) a projection past the last loaded week is on the chart's own
+    // next weekly slot, keyed as its bars are (the following Friday). It was dropped "rather than keyed by a guess":
+    // the key is the chart's (`StockChart.jsx::buildFutureWhitespace`), and TradingView draws it one slot on.
     const next = barOpenInstant('2026-08-28', 'W')
-    expect(toRenderState([label(next * 1000)], { bars: WEEKLY, tf: 'W' }).dropped.label).toBe(1)
+    const placed = toRenderState([label(next * 1000)], { bars: WEEKLY, tf: 'W' })
+    expect(placed.dropped.label).toBe(0)
+    expect(placed.labels[0].x).toBe('2026-08-28')
+    // ⛔ CONTROL: half a year on, past the weekly slots the chart keeps, is still dropped and counted
+    expect(toRenderState([label((next + 200 * 86400) * 1000)], { bars: WEEKLY, tf: 'W' }).dropped.label).toBe(1)
   })
 
   it('lines and boxes take the same road', () => {
