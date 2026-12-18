@@ -987,6 +987,21 @@ def _filed_agrees(row: dict, filed: dict | None) -> bool:
     return bool(a and b and abs(a - b) <= 0.1 * abs(b))
 
 
+def _result(fut, timeout: float = 10):
+    try:
+        return fut.result(timeout=timeout)
+    except Exception:  # noqa: BLE001 -- unread
+        return None
+
+
+def _filed_currency(statements: dict) -> str | None:
+    """The currency the SEC statements were filed in (`edgar_statements._reading`: JEM -> "HKD"),
+    when they are the record's statements; None otherwise. Their rows are in it, whatever the
+    vendor's profile says."""
+    meta = (statements or {}).get("meta") or {}
+    return meta.get("currency") if meta.get("source") == _SOURCE_EDGAR else None
+
+
 def _reporting_currency(sym: str) -> str | None:
     """The company's reporting currency (TSM -> "TWD"), or None when unread.
 
@@ -1311,6 +1326,11 @@ def _build(sym: str) -> dict:
     estimates = _without_placeholders(estimates)
     estimates = _hold_estimates(estimates, held, full)
     converted = _rescale_estimates(estimates, scale, full)
+    filed_ccy = _filed_currency(statements)
+    if not scale and filed_ccy not in (None, "USD") and _result(_ccy_fut) != filed_ccy:
+        # History in the currency the company files (HKD, from SEC) and estimates in one nobody
+        # confirmed: a growth figure across the two would be the exchange rate.
+        estimates = []
     for e in estimates:
         prior = full.get(_year_ago_fiscal(e["fiscal_year"], e["fiscal_quarter"]))
         eps_yoy, eps_note = _yoy(e.get("eps_estimate"), prior.get("eps_actual") if prior else None)
@@ -1403,10 +1423,7 @@ def _build(sym: str) -> dict:
         _log.warning("earnings reaction failed for %s: %s", sym, e)
         reaction = None
 
-    try:
-        currency = _ccy_fut.result(timeout=10)
-    except Exception:  # noqa: BLE001
-        currency = None
+    currency = _result(_ccy_fut) or filed_ccy
     try:                          # a company that reports every six months: its latest half, beside the quarters
         from api.services import earnings_half
         half_year = earnings_half.get(sym, quarters)
@@ -1422,7 +1439,7 @@ def _build(sym: str) -> dict:
         "currency": currency,
         # What the QUARTERLY rows are quoted in: US dollars when the earnings feed quotes a
         # foreign filer in them, else the reporting currency. `annual` stays in `currency`.
-        "quarters_currency": "USD" if scale else currency,
+        "quarters_currency": "USD" if scale else (filed_ccy or currency),
         "annual": annual,
         # {"period_end", "months": 6, "filed", "url", "revenue", "eps"} in US dollars, from the
         # company's own release, when it is newer than the latest quarter; else None.
