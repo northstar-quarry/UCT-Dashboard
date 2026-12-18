@@ -1490,7 +1490,8 @@ def test_no_crash_loop_a_resume_file_past_the_cap_is_dropped_unread(sq, monkeypa
     assert compared is not None, "under the cap: resumed"
     read = []
     real = pr._read_json
-    monkeypatch.setattr(pr, "_read_json", lambda name: read.append(name) or real(name))
+    monkeypatch.setattr(pr, "_read_json",                     # a file still there when read is a parse
+                        lambda name: (read.append(name) if os.path.exists(pr._data(name)) else None) or real(name))
     monkeypatch.setenv("PACK_RECONCILE_RESUME_MAX_MB", "0.001")            # ~1 KB: both files are past it
     assert pr._load_progress("1|B1|E1") == (None, None)
     assert pr._COMPARED_FILE not in read and pr._PROGRESS_FILE not in read, "never parsed"
