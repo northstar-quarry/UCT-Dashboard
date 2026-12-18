@@ -12,6 +12,7 @@
  *   pageHint: string           — describes the current surface/field for Compass
  *   disabled?: bool
  *   label?: string             — button text (default '🧭 Assist')
+ *   className?: string         — the caller's own look; replaces the gold-outlined default style
  *   ariaLabel?: string         — accessible name override. Pass it when `label`
  *                                is custom text, so the name CONTAINS the visible
  *                                words (WCAG 2.5.3); omitted = the old name.
@@ -27,14 +28,14 @@ import UIcon from '../ui/UIcon'
 
 const DEFAULT_LABEL = <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Assist</>
 
-export default function CompassAssistButton({ pageHint, disabled = false, label = DEFAULT_LABEL, ariaLabel = null }) {
+export default function CompassAssistButton({ pageHint, disabled = false, label = DEFAULT_LABEL, ariaLabel = null, className = '' }) {
   const isPaid = useIsPaid()
   const voice = useContext(VoiceContext)
   // Voice/Compass is a paid, API-cost feature — hidden entirely for free users.
   if (!isPaid) return null
   if (!voice) return null
   return (
-    <CompassAssistInner pageHint={pageHint} disabled={disabled} label={label} ariaLabel={ariaLabel} />
+    <CompassAssistInner pageHint={pageHint} disabled={disabled} label={label} ariaLabel={ariaLabel} className={className} />
   )
 }
 
@@ -42,7 +43,7 @@ export default function CompassAssistButton({ pageHint, disabled = false, label 
  * Inner — only mounts inside a VoiceProvider, so useRealtimeSession (which
  * calls useVoice and would throw without a provider) is safe here.
  */
-function CompassAssistInner({ pageHint, disabled, label, ariaLabel }) {
+function CompassAssistInner({ pageHint, disabled, label, ariaLabel, className }) {
   const { connect } = useRealtimeSession()
   const onClick = useCallback(() => {
     if (pageHint) setVoicePageHint(pageHint)
@@ -58,7 +59,10 @@ function CompassAssistInner({ pageHint, disabled, label, ariaLabel }) {
         ? `Talk to Compass about: ${pageHint}`
         : 'Talk to Compass'}
       aria-label={ariaLabel || `Talk to Compass${pageHint ? ` about ${pageHint}` : ''}`}
-      style={{
+      // A caller with its own look (the chart's UCT Signature chip menu) passes `className` and the
+      // gold-outlined default style steps aside; every other caller keeps it unchanged.
+      className={className || undefined}
+      style={className ? undefined : {
         padding: '4px 10px', fontSize: 11, fontWeight: 600,
         background: 'transparent',
         color: 'var(--ut-gold, #c9a84c)',

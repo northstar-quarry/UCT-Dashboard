@@ -95,11 +95,13 @@ export default function ContextPopover({
   /** With `signature`: the panel takes the ACTIVE APP THEME's surfaces and inks instead of the fixed graphite (Breadth,
    *  owner 2026-12-02: "it should match whatever app theme you have chosen"). Other callers keep the graphite. */
   themed,
-  /** With `signature`: the header is a READOUT's (an RS chip's, `data-legend-head="readout"`), so the menu keeps its
-   *  page-theme host instead of the fixed-dark signature panel. ⛔ A PROP, never `:not(:has([data-legend-head]))`
-   *  (until 2026-12-02): that rule's `.icon > *` put "invalidates subtree" into the document's ONE shared `:has()`
-   *  invalidation set, so every `:has()` re-check anywhere restyled its anchor's whole subtree (styles/hasNoTypeOnRight.test.js). */
-  readoutHead = false,
+  /** ⚰️ (2026-12-02 → 12-17) With `signature`, a READOUT header (an RS chip's) kept the page-theme host instead of the
+   *  graphite panel. Owner 12-17: the RS menu is a UCT Signature menu like every other chip's, so the panel no longer
+   *  depends on its header; readout content takes the panel's inks from the token remap on `.sigFlat` in the
+   *  stylesheet. Accepted and ignored so an older caller cannot break. (Never bring back a `:has()` form of this:
+   *  styles/hasNoTypeOnRight.test.js.) */
+  // eslint-disable-next-line no-unused-vars
+  readoutHead: _readoutHead = false,
   /** Desktop only: a class for the title row (ColumnsMenu keeps it for screen readers only). */
   titleClassName = '',
 }) {
@@ -198,7 +200,7 @@ export default function ContextPopover({
   // separators `role="separator"`. The touch branch is a Sheet (a dialog), where the rows stay
   // plain buttons.
   const sig = signature
-    ? ' ' + styles.signature + (readoutHead ? '' : ' ' + styles.sigFlat) + (themed ? ' ' + styles.themed : '')
+    ? ' ' + styles.signature + ' ' + styles.sigFlat + (themed ? ' ' + styles.themed : '')
     : ''
   const renderItems = (asMenu = false) =>
     items?.map((it, i) => {
