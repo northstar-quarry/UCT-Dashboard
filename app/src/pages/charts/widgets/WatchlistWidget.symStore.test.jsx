@@ -10,6 +10,7 @@ import { render, act } from '@testing-library/react'
 import { useCallback, useState } from 'react'
 import { vi, describe, it, expect } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
+import { createGroupSymsStore } from '../groupSymsStore'
 import { useChartsSym } from '../ChartsSymContext'
 import WatchlistWidget from './WatchlistWidget'
 
@@ -62,13 +63,21 @@ describe('WatchlistWidget hands its list the symbol as a store', () => {
     expect(ctx.symStore.get()).toBe('MSFT')
   })
 
-  it('W3 a switch does not render the list', () => {
+  it('W3 a switch does not render the list', async () => {
+    // the board's workspace: its groups' symbols in a store, its value the same object across a switch
+    const groups = createGroupSymsStore({ A: 'AAPL', B: null, C: null, D: null })
+    const ws = { groupSymsStore: groups, setGroupSym: (c, v) => groups.set((prev) => ({ ...prev, [c]: v })) }
     seen.ctx = []
-    render(<Wrap />)
+    render(
+      <WorkspaceContext.Provider value={ws}>
+        <WatchlistWidget color="A" opts={OPTS} onOptsChange={NOOP} />
+      </WorkspaceContext.Provider>,
+    )
+    const ctx = seen.ctx.at(-1)
     const before = seen.ctx.length
-    act(() => { setGroup('A', 'NVDA') })
-    act(() => { setGroup('A', 'TSLA') })
+    act(() => { ctx.setSym('NVDA') })                                   // the list's own publish (a click, an arrow)
+    await act(async () => { ws.setGroupSym('A', 'TSLA'); await new Promise((r) => setTimeout(r, 100)) })   // a chart's search
+    expect(ctx.symStore.get()).toBe('TSLA')
     expect(seen.ctx.length - before, 'the list rendered for a switch').toBe(0)
-    expect(seen.ctx.at(-1).symStore.get()).toBe('TSLA')
   })
 })
