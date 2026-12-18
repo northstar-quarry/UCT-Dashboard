@@ -4,6 +4,7 @@
 //   D1 a newer device copy lacking a held bar inside its span: the bar is gone, every other row stays
 //   D2 held rows OLDER than the new copy's first row (a lake's depth) stay
 //   D3 (control) a LAKE copy lacking the bar does not remove it: only the device's own copy replaces the device's rows
+//   D4 an extended-hours copy lacking a pre-market bar drops it; a regular-hours copy, which never carries one, does not
 // Synthetic prices only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { reduce, initialState } from './reducer'
@@ -18,7 +19,7 @@ const K = keyOf({ sym: 'SIM', tf: '5' })
 const bar = (t) => ({ t, o: 100, h: 101, l: 99, c: 100.5, v: 10 })
 const day = (d) => { const o = []; for (let m = 570; m < 960; m += 5) o.push(bar(T(d, m))); return o }
 const B = T('2026-11-09', 700)                           // the bar the vendor lacks (11:40 ET)
-const device = (bars, through) => ({ type: ACTION.DEVICE_HIT, payload: { sym: 'SIM', bars, through } })
+const device = (bars, through, eth = false) => ({ type: ACTION.DEVICE_HIT, payload: { sym: 'SIM', bars, through, ...(eth ? { eth: true } : {}) } })
 const lake = (bars) => ({ type: ACTION.LAKE_HIT, payload: { sym: 'SIM', bars } })
 const ts = (s) => s.bars.map((b) => b.t)
 
@@ -53,5 +54,16 @@ describe('a newer device copy over the device copy the entry holds', () => {
     const s0 = reduce(initialState(K, ctx), device(build1, T(TODAY, 955)), ctx)
     const s = reduce(s0, lake(build2), ctx)
     expect(ts(s)).toContain(B)
+  })
+
+  it('D4 a pre-market bar goes only with a copy of the session that carries it', () => {
+    const E = T('2026-11-09', 420)                          // 07:00 ET, pre-market
+    const ext = [bar(E), ...build1]
+    const s0 = reduce(initialState(K, ctx), device(ext, T(TODAY, 955), true), ctx)
+    expect(ts(s0)).toContain(E)
+    const regular = reduce(s0, device(build1, T(TODAY, 960)), ctx)
+    expect(ts(regular)).toContain(E)                        // a regular copy says nothing of the pre-market
+    const extended = reduce(s0, device(build1, T(TODAY, 960), true), ctx)
+    expect(ts(extended)).not.toContain(E)                   // the extended copy dropped it
   })
 })

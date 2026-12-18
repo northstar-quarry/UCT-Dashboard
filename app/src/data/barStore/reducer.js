@@ -1817,11 +1817,14 @@ function _applyLocal(state, action, ctx, source) {
   // the earlier copy (a held row no incoming row matches is kept) and the chart went on drawing it. Inside the new copy's
   // first..last row, a held row it lacks goes, unless it is this page's live row (a push, a final, a tick) or the server's.
   // Older and newer held rows (a lake's depth, the live tail) stay; the merge below judges the rest as ever.
+  // ⛔ ONLY THE SESSION THE COPY CARRIES: a regular-hours copy (no `eth`) says nothing of the pre- and post-market rows an
+  // extended-hours copy put on the same key (store.deviceExtHours), so on an intraday key it drops regular-session rows only.
   if (source === 'device' && state.deviceRows && !superseded && working.bars.length) {
     const lo = rows[0].t, hi = rows[rows.length - 1].t
     const has = new Set()
     for (const r of rows) has.add(r.t)
-    const keep = (b) => b.t < lo || b.t > hi || has.has(b.t)
+    const covers = p.eth === true || !isIntradayTf(state.tf) ? () => true : (t) => isRthBar(t)
+    const keep = (b) => b.t < lo || b.t > hi || has.has(b.t) || !covers(b.t)
       || b.src === 'push' || b.src === 'final' || b.src === 'tick' || b.src === 'rest'
     if (!working.bars.every(keep)) {
       const kept = working.bars.filter(keep)
