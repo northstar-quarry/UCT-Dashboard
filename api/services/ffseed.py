@@ -2438,9 +2438,13 @@ def building() -> bool:
 
 
 def nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None) -> dict:
+    from api.services import bars_fetch
     _building.set()
     try:
-        return _nightly(asof, forced=forced, **({"now": now} if now is not None else {}))
+        # (2026-12-18) ONE derive mode for the whole build (`bars_fetch.derive_mode_pinned`): a peer stamp going stale
+        # mid-build never splits it between two `tf_roles`
+        with bars_fetch.derive_mode_pinned():
+            return _nightly(asof, forced=forced, **({"now": now} if now is not None else {}))
     finally:
         _building.clear()
 
@@ -2617,19 +2621,27 @@ def wm_step(now: Optional[datetime] = None) -> bool:
         _building.clear()
 
 
+def _pinned(step: Callable[[], object]) -> None:
+    """(2026-12-18) One unit of the builder loop under ONE derive mode, read at its start (`bars_fetch.derive_mode_pinned`):
+    a peer stamp going stale while it runs never splits it; the next unit reads the mode afresh."""
+    from api.services import bars_fetch
+    with bars_fetch.derive_mode_pinned():
+        step()
+
+
 def _loop() -> None:
     time.sleep(_BOOT_DELAY)
     while True:
-        _loop_once()
+        _pinned(_loop_once)
         from api.services import ffseed_eth
-        ffseed_eth.run_due()        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
+        _pinned(ffseed_eth.run_due)        # (2026-12-10) the extended-hours packs, off by default: only after the main build is out
         from api.services import ffseed_preopen
-        ffseed_preopen.run_due()    # (2026-12-12) the as-of session's late prints (the closing cross), read again before the open
+        _pinned(ffseed_preopen.run_due)    # (2026-12-12) the as-of session's late prints (the closing cross), read again before the open
         # (2026-12-13) the rows the extended-hours packs were built from, for bars-api (one_writer THE EXTENDED-HOURS
         # PACKS; ONE_WRITER_PUBLISH): right after they are out, BEFORE `share_steps` writes anything. Never raises.
         from api.services import one_writer
         one_writer.publish_eth_due()
-        share_steps()
+        _pinned(share_steps)
         time.sleep(_SLEEP_SECONDS)
 
 

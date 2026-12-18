@@ -1453,7 +1453,46 @@ def _derive_peer_mode() -> str:
 def derive_mode() -> str:
     """"off" (the default) | "dry" | "on": the LOWER of this service's BARS_DERIVE_FROM_BASE (`derive_own_mode`) and the
     other service's fresh stamp (`derive_peer_step`), so bars-api and the worker switch together. Read per call on
-    every service; never the network."""
+    every service; never the network. Inside `derive_mode_pinned` (a worker build): the mode read at its start."""
+    pinned = _DERIVE_PIN["mode"]
+    if pinned is not None:
+        return pinned
+    return _derive_mode_live()
+
+
+# ── ONE MODE PER BUILD (2026-12-18) ───────────────────────────────────────────────────────────────────────────────
+# WHY. The worker reads the mode many times in one build: `ffseed_intraday.tf_roles` (the pass, the gated retry's
+# proof count, the build), the backfill before it, the put_bars hook on every write of the pass. With the peer clamp
+# the mode can now change WHILE a build runs (bars-api's stamp goes stale during a long restart: "on" drops to "dry"),
+# and one build would then fetch its 15m natively for some symbols and derive it from the 5m for others. So the
+# builder pins the mode it read at the START of each build (`ffseed.nightly`, each unit of `ffseed._loop`) for the
+# whole of it, process-wide (the build fans out to pools): every reader in the worker sees that one mode until the
+# build ends; the next build reads it afresh. Reentrant: an inner pin keeps the outer build's mode.
+_DERIVE_PIN: dict = {"mode": None, "depth": 0}
+_derive_pin_lock = _threading.Lock()
+
+
+class derive_mode_pinned:
+    """`with derive_mode_pinned() as mode:` `derive_mode()` answers `mode` (read once, here) in every thread of this
+    process until the outermost pin exits."""
+
+    def __enter__(self) -> str:
+        with _derive_pin_lock:
+            if _DERIVE_PIN["depth"] == 0:
+                _DERIVE_PIN["mode"] = _derive_mode_live()
+            _DERIVE_PIN["depth"] += 1
+            return _DERIVE_PIN["mode"]
+
+    def __exit__(self, *exc) -> bool:
+        with _derive_pin_lock:
+            _DERIVE_PIN["depth"] = max(0, _DERIVE_PIN["depth"] - 1)
+            if _DERIVE_PIN["depth"] == 0:
+                _DERIVE_PIN["mode"] = None
+        return False
+
+
+def _derive_mode_live() -> str:
+    """`derive_mode` as of now, whatever is pinned."""
     own = derive_own_mode()
     if own == "off":
         return "off"
@@ -1469,7 +1508,7 @@ def derive_peer_state() -> dict:
     p = dict(_DERIVE_PEER)
     return {"role": p["role"], "own": derive_own_mode(), "peer": p["mode"], "peer_at": p["at"],
             "peer_fresh": _derive_peer_fresh(),
-            "mode": derive_mode(), "read_at": p["read_at"], "stamped_at": p["stamped_at"],
+            "mode": derive_mode(), "pinned": _DERIVE_PIN["mode"] is not None, "read_at": p["read_at"], "stamped_at": p["stamped_at"],
             "peer_not_on": p["peer_not_on"], "steps": p["steps"], "errors": p["errors"], "ttl_s": derive_peer_ttl_s()}
 
 
