@@ -34,7 +34,7 @@ export const PRESS_BUSY_WINDOW_MS = 250
 export const PRESS_BUSY_FRAME_MS = 50
 
 const _now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _stats = { big: 0, busy: 0, longEnd: -Infinity, restSlow: 0, restStill: 0, clickDrop: 0 }
+const _stats = { big: 0, busy: 0, longEnd: -Infinity, restSlow: 0, restStill: 0, clickDrop: 0, restQuiet: 0, restMoved: 0, restNamed: 0, restOverdue: 0, rests: [] }
 // (the staged preparation) `stages` begun, `steps` run (`pressSteps` of them at a press), `busy` steps held for a long frame,
 // `dropped` queued charts dropped (their row's name gone), `ownLong` long frames that were a step's own, `stepMs` the newest
 // steps' cost (ms), `queued` charts waiting now
@@ -44,11 +44,15 @@ try { if (typeof window !== 'undefined') window.__uctPressBoard = _stats } catch
 /** (rails, the rig) presses that drew nothing for the board's size (`big`) or a long frame just before (`busy`), and when
  *  the newest long frame ended (`longEnd`, performance.now); (slowPressDevice) rests armed on a slow device's still rule
  *  (`restSlow`), rows that rule named before the plain rest would have (`restStill`), and press pre-renders a click
- *  dropped before they ran (`clickDrop`). */
-export function pressBoardStats() { return { ..._stats } }
+ *  dropped before they ran (`clickDrop`); (2026-12-17) rests the key-quiet rule refused (`restQuiet`), let through for a pointer
+ *  that moved onto the row since the key (`restMoved`), rests that named their row (`restNamed`), rests a press found
+ *  overdue and named itself (`restOverdue`), and the newest few of
+ *  those as { k, sym, t } (`rests`, performance.now). */
+export function pressBoardStats() { return { ..._stats, rests: _stats.rests.slice() } }
 export function __resetPressBoardForTests() {
   cancelRowPrep()
   _stats.big = 0; _stats.busy = 0; _stats.longEnd = -Infinity; _stats.restSlow = 0; _stats.restStill = 0; _stats.clickDrop = 0
+  _stats.restQuiet = 0; _stats.restMoved = 0; _stats.restNamed = 0; _stats.restOverdue = 0; _stats.rests.length = 0
   for (const k of ['stages', 'steps', 'pressSteps', 'busy', 'dropped', 'ownLong', 'queued']) _prepStats[k] = 0
   _prepStats.stepMs.length = 0; _own.length = 0
 }
@@ -173,11 +177,22 @@ export function slowPressDevice() {
   return m != null && m > PRESS_RENDER_SLOW_MS
 }
 /** (Watchlists, the rig's counts) a rest armed on the still rule ('slow'), a row it named first ('still'), a press
- *  pre-render a click dropped ('clickDrop'). */
-export function noteRowRest(kind) {
+ *  pre-render a click dropped ('clickDrop'); a rest the key-quiet rule refused ('quiet'), one it let through for a pointer
+ *  that moved since the key ('moved'), a rest that named its row ('named'), a rest still due at the press, which the press ran
+ *  ('overdue'): those four with the row `sym`. */
+const RESTS_KEPT = 8
+export function noteRowRest(kind, sym = null) {
   if (kind === 'slow') _stats.restSlow += 1
   else if (kind === 'still') _stats.restStill += 1
   else if (kind === 'clickDrop') _stats.clickDrop += 1
+  else if (kind === 'quiet' || kind === 'moved' || kind === 'named' || kind === 'overdue') {
+    if (kind === 'quiet') _stats.restQuiet += 1
+    else if (kind === 'moved') _stats.restMoved += 1
+    else if (kind === 'overdue') _stats.restOverdue += 1
+    else _stats.restNamed += 1
+    _stats.rests.push({ k: kind, sym: sym == null ? null : String(sym), t: Math.round(_now()) })
+    if (_stats.rests.length > RESTS_KEPT) _stats.rests.shift()
+  }
 }
 
 /** May a press pre-render `charts` charts now (the board and the page's load)? Ask it BEFORE

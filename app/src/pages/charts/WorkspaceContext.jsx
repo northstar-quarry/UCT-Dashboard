@@ -1,5 +1,7 @@
 import { createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
+import { onPress } from '../../lib/pressClock'
+import { flushSync } from 'react-dom'
 
 export const WorkspaceContext = createContext(null)
 
@@ -222,6 +224,70 @@ export function useOwnLinkedSym(color, setGroupSym) {
   const publish = useCallback((s) => { setOwn(s); setGroupSym(color, s) }, [color, setGroupSym])
   const live = store ? (store.get()?.[color] ?? null) : linked
   return [own != null && live === own ? own : linked, publish]
+}
+
+/**
+ * ⭐ (2026-12-17, the slow-PC typed sweeps: Enter's task was ~30 ms, the group's charts' flip plus the watchlist's whole
+ * re-render for the new row's highlight; CPU profiles of 10 typed Enters at 3x CPU: Watchlists, its rows and WatchlistWidget
+ * 3.5-4.5 ms of it) A LIST WIDGET'S LINKED SYMBOL: ITS OWN PUBLISHES AT ONCE, ANY OTHER CHANGE AFTER THE PAINT.
+ * `[sym, publish] = useListLinkedSym(color, setGroupSym)`. A symbol the list itself published (`publish`: a row click, an
+ * arrow, a review) is read in the very render the store tells its readers of, exactly as a useWorkspace reader reads it: the
+ * arrow's list render stays in its key task, ONE render, never a second one after the paint (useOwnLinkedSym's would be).
+ * A change the list did not make (a chart's typed ticker, another list, the board restoring) is read in the first task after
+ * the frame that shows the charts' new symbol (utils/afterPaint), so the list's re-render and its highlight are never in
+ * front of the charts' paint. The store's value is what is read, never a symbol the group no longer has. A host with a plain
+ * `groupSyms` (no store) answers at once.
+ * ⛔ ...AND A PRESS BEFORE THAT TASK (a key, a pointer press, the wheel) TAKES IT FIRST: an arrow right after a typed Enter must step from the typed row,
+ * never from the one before it. The press clock's capture listener (lib/pressClock) runs before the list's own key handler,
+ * and renders the list there (flushSync).
+ */
+function makeListSymTracker(store, color) {
+  const cur = () => store.get()?.[color] ?? null
+  let shown = cur()
+  let own
+  let pending = null
+  let offKey = null
+  const drop = () => { if (pending) { pending(); pending = null } if (offKey) { offKey(); offKey = null } }
+  const take = (cb) => {
+    if (pending || offKey) return
+    let done = false
+    const now = () => { if (done) return; done = true; drop(); shown = cur(); cb() }
+    const p = afterPaint(now)   // (a hidden document draws no frame: afterPaint runs it at once)
+    if (done) return
+    pending = p
+    offKey = onPress(() => { flushSync(now) })   // (any press: a key, a pointer press, the wheel)
+  }
+  return {
+    store,
+    color,
+    own: (s) => { own = s },
+    // the store's value once it is this list's own publish (or once the paint after another's has passed), else the last
+    getSnapshot: () => { const v = cur(); if (v !== shown && v === own) shown = v; return shown },
+    subscribe: (cb) => {
+      const off = store.subscribe(() => {
+        const v = cur()
+        if (v === shown) return
+        if (v === own) { cb(); return }
+        take(cb)
+      })
+      // a change made while nothing was subscribed (a re-subscribe dropped the pending one) is taken after the paint too
+      if (cur() !== shown && cur() !== own) take(cb)
+      return () => { off(); drop() }
+    },
+  }
+}
+export function useListLinkedSym(color, setGroupSym) {
+  const value = useContext(WorkspaceContext) || FALLBACK
+  const store = value.groupSymsStore || null
+  const [tracker, setTracker] = useState(() => (store ? makeListSymTracker(store, color) : null))
+  const live = tracker && store && tracker.store === store && tracker.color === color ? tracker : null
+  if (store && !live) setTracker(makeListSymTracker(store, color))
+  const sym = useSyncExternalStore(
+    live ? live.subscribe : NO_SUBSCRIPTION,
+    live ? live.getSnapshot : () => value.groupSyms?.[color] ?? null,
+  )
+  const publish = useCallback((s) => { if (live) live.own(s); setGroupSym(color, s) }, [live, color, setGroupSym])
+  return [sym, publish]
 }
 
 // For hosts OUTSIDE the charts workspace that need to provide one real member
