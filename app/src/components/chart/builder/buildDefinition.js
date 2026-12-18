@@ -7,6 +7,7 @@
 // 2026-11-20): the member door (`memberPane/memberPaneDefinition.js`) builds a pasted script in a
 // Web Worker now, and a worker's module graph may hold no React component: importing the sheet put
 // React, the chart and every builder panel into it. ⛔ Pure: no React, no DOM, no network.
+import { PANE_PARTS } from '../engine/paneParts'
 import { SCHEMA_VERSION, PLOT_LINE_STYLES } from '../engine/defSchema'
 import { astHash } from '../engine/ast/parse'
 // ⛔ THE SECOND MACHINE-ASSIGNED BADGE, AND IT IS MEASURED HERE (`buildDefinition`) FOR THE SAME
@@ -276,6 +277,8 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // `color.rgb(255, 255, 255, 70)` line is `#ffffff4d` there and was
       // `#ffffffff` here on 631/631 bars — `lesson_a_projection_drops_what_it_does_not_name`.
       ...(Number.isFinite(r.opacity) ? { opacity: r.opacity } : {}),
+      // (2026-12-17) the pane a row names (`engine/paneParts.js`): a Pine candle forced onto the price chart from a pane script
+      ...(PANE_PARTS.includes(r.pane) ? { pane: r.pane } : {}),
       // ⭐⭐ C3A — THE GLYPH THE AUTHOR ASKED FOR. `plotshape`/`plotchar` already
       // reached this door as a 0/1 column with `style: 'markers'`; what was
       // missing was WHICH glyph, WHERE, and WHAT IT SAYS.

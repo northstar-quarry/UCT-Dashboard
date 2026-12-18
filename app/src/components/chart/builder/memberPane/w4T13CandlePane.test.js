@@ -7,6 +7,7 @@
 // engine's own output: open / high / low / close columns, the body / wick / border colours, an `na`
 // open hiding the candle. TradingView's own behaviour is the open item W4-P1 (a capture); see
 // docs/pine/capture-queue-2026-11-04-w4-t13.md.
+import { panePartsOf, partDefinition, expandPaneParts } from '../../engine/paneParts'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
 import * as registry from '../../engine/nativeRegistry'
@@ -106,9 +107,8 @@ describe('W4-T13 - the document', () => {
     expect(why('plotcandle(open, high, low, close, "C", color = color.green)'))
       .toMatch(/`C` is not drawn: it does not write `wickcolor =`.*not captured/)
     expect(why(`plotcandle(${full}, show_last = 5)`)).toMatch(/show_last/)
-    // force_overlay over a script that is not an overlay asks for the price chart
-    expect(why(`plotcandle(${full}, force_overlay = true)`, H.replace('overlay = true', 'overlay = false')))
-      .toMatch(/force_overlay = true/)
+    // an unread force_overlay is still withheld by name
+    expect(why(`plotcandle(${full}, force_overlay = close > open)`)).toMatch(/force_overlay/)
     // ⭐ (2026-12-11) a v4 candle is captured (`vw-candle-v4-colours`), its defaults included: one that leaves a colour
     // to its default is DRAWN in it (wick #737375, border #000000), on this lane too
     const v4 = door(`${H.replace('@version=6', '@version=4').replace('indicator(', 'study(')}plotcandle(open, high, low, close, "C", color = color.green)\nplot(mn, "mn")\n`, 'u_t13_w4')
@@ -116,6 +116,30 @@ describe('W4-T13 - the document', () => {
     const row = v4.definition.plots.find((p) => p.style === 'candles')
     expect(row, JSON.stringify(v4.definition.plots.map((p) => p.style))).toBeTruthy()
     expect(Object.keys(row.ohlcColors).sort()).toEqual(['body', 'border', 'wick'])
+  })
+
+  it('⭐ (2026-12-17) force_overlay from a script that is NOT an overlay: the candle is drawn on the PRICE CHART, its columns with it', () => {
+    const full = 'open, high, low, close, "C", color.green, color.green, bordercolor = color.green'
+    const pane = H.replace('overlay = true', 'overlay = false')
+    const d = door(`${pane}plotcandle(${full}, force_overlay = true)\nplot(mn, "mn")\n`, 'u_t13_fo')
+    expect(d.ok, JSON.stringify(d.runtimeDeclined)).toBe(true)
+    const plots = d.definition.plots
+    const candle = plots.find((p) => p.style === 'candles')
+    expect(candle, JSON.stringify(plots.map((p) => p.style))).toBeTruthy()
+    expect(candle.pane).toBe('price')
+    // the script itself keeps its pane, and so does its line
+    expect(d.definition.placement.target).toBe('pane')
+    expect(plots.find((p) => p.label === 'mn').pane).toBeUndefined()
+    // every column the candle reads goes to the price chart with it, so that pane's part holds what it draws from
+    const cols = [...Object.values(candle.ohlc), ...Object.values(candle.ohlcColors)]
+    for (const k of cols) expect(plots.find((p) => p.key === k).pane, k).toBe('price')
+    expect(panePartsOf(d.definition)).toEqual(['own', 'price'])
+    expect(partDefinition(d.definition, 'price').plots.map((p) => p.key).sort()).toEqual([candle.key, ...cols].sort())
+    expect(d.definition.meta.disclosures.map((n) => n.note).join(' ')).not.toMatch(/force_overlay/)
+    // ⛔ CONTROL: the same candle from an overlay script names no pane (it is already on the price chart)
+    const o = door(`${H}plotcandle(${full}, force_overlay = true)\nplot(mn, "mn")\n`, 'u_t13_fo2')
+    expect(o.definition.plots.find((p) => p.style === 'candles').pane).toBeUndefined()
+    expect(panePartsOf(o.definition)).toEqual([])
   })
 
   it('⭐ a v4 candle that writes every colour is drawn, as the v4 capture shows (vw-candle-v4-colours K2)', () => {
@@ -171,6 +195,38 @@ describe('W4-T13 - the series payload the chart is handed', () => {
         color: GREEN, wickColor: BLUE, borderColor: GREEN,
       })
     })
+  })
+
+  it('⭐ (2026-12-17) a candle forced onto the price chart from a pane script is DRAWN by the price part, the same points', () => {
+    const id = 'u_t13_fo_draw'
+    const src = CANDLE.replace('overlay = true', 'overlay = false').replace('bordercolor = up ? color.green : na)', 'bordercolor = up ? color.green : na, force_overlay = true)') + 'plot(mn, "mn")\n'
+    const built = door(src, id)
+    expect(built.ok, JSON.stringify(built.runtimeDeclined || built.reason)).toBe(true)
+    const { installed, errors } = registry.installUserDefinitions([built.definition])
+    expect(installed.length, errors.join(' | ')).toBe(1)
+    try {
+      const parts = expandPaneParts([{ instanceId: `i:${id}`, defId: id, inputs: {} }], registry.getDefinition)
+      expect(parts.map((i) => i.partOf && i.partOf.part)).toEqual(['own', 'price'])
+      const fake = createFakeChart()
+      const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
+      const priceSeries = fake.chart.addSeries(fake.LWC.CandlestickSeries, {}, 0)
+      binder.sync({
+        enabled: true, instances: parts, registry, bars: BARS, adjustTime: (t) => t, plan: { fresh: true },
+        applyData: (series, data) => series.setData(data),
+        resolvePlacement: (inst) => { const pane = inst.partOf && inst.partOf.part === 'price' ? 0 : 1; return { paneIndex: pane, scaleId: 'right', scaleOptions: null } },
+        priceSeries: () => priceSeries, tf: 'D', newestBarIsForming: false, historyFromListing: true,
+      })
+      const made = fake.seriesCreated.filter((x) => x !== priceSeries)
+      const candles = made.filter((x) => x.seriesType() === 'CandlestickSeries')
+      expect(candles.length, made.map((x) => x.seriesType()).join(',')).toBe(1)
+      const points = dataOf(fake, candles[0])
+      BARS.forEach((b, i) => {
+        if (!up(b)) { expect(points[i], `bar ${i}`).toEqual({ time: b.t }); return }
+        expect(points[i], `bar ${i}`).toEqual({ time: b.t, open: b.o, high: b.h, low: lowest(i), close: b.c, color: GREEN, wickColor: BLUE, borderColor: GREEN })
+      })
+      // the script's own line is still drawn, by the part in its own pane
+      expect(made.some((x) => x.seriesType() === 'LineSeries')).toBe(true)
+    } finally { registry.uninstallUserDefinition(id) }
   })
 
   it('⛔ the library draws the per-point colours: borders and wicks are not switched off on the series', () => {

@@ -44,7 +44,9 @@ describe('e98 P3 — a candle the host door withholds by name', () => {
     expect(d.candlesNotDrawn).toHaveLength(1)
     const c = d.candlesNotDrawn[0]
     expect(c).toMatchObject({ by: 'withheld', label: SMVI_LABEL })
-    expect(c.why).toMatch(/force_overlay = true/)
+    // (2026-12-17) `force_overlay = true` from a pane script no longer withholds a candle (it is drawn on the price chart);
+    // this one is still withheld, by the next thing the door cannot carry: its colour
+    expect(c.why).toMatch(/could not carry its `color =`/)
     const outs = d.translation.outputs
     // (its outputs are titled by role alone: `pine.js::outputTitle`, a candle whose `title` is not its first argument)
     expect(c.outputs.map((i) => outs[i].title)).toEqual(['open', 'high', 'low', 'close'])

@@ -94,19 +94,21 @@ describe('e97 U5 — a candle our door did not draw is named by the door\'s reas
     expect(r.plots.filter((p) => /^M1-title/.test(p.rule || '')).map((p) => p.verdict)).toEqual(['MATCH', 'MATCH', 'MATCH'])
   }, 120000)
 
-  it('volatility-trend-score RDDT, runtime lane: a candle the door withholds for its PRESENTATION is INCONCLUSIVE by that reason', () => {
+  it('volatility-trend-score RDDT, runtime lane: its candle forced onto the price chart is DRAWN there and graded MATCH (2026-12-17)', () => {
     __permitRuntimePaneForTests()
     __allowEveryRuntimeScriptForTests()
     const { capture } = loadCapture(path.resolve(process.cwd(),
       '../tests/fixtures/vendor/harness/volatility-trend-score-backquant-rddt-1d-2026-11-14.json'))
     const ours = runOurSide(capture)
     expect(ours.ok, ours.refusal).toBe(true)
-    const why = 'withheld by name on our side (`Trend Candles`): it asks for the price chart (`force_overlay = true`) '
-      + 'from a script that is not an overlay'
+    // ⚰️ Until 2026-12-17 the door withheld it by name (`force_overlay = true` from a script that is not an overlay), so
+    // the four parts were INCONCLUSIVE and the capture could be evidence for nothing.
     const candles = (ours.plots || []).filter((p) => p.kind === 'plotcandle')
     expect(candles).toHaveLength(4)
-    for (const p of candles) expect(p).toMatchObject({ candleNotDrawn: 'withheld', missingReason: why })
-    const parts = compareCapture(capture, ours).plots.filter((p) => /^C1-candle-order/.test(p.rule || ''))
-    expect(parts.map((p) => [p.verdict, p.reason])).toEqual(Array(4).fill(['INCONCLUSIVE', why]))
+    for (const p of candles) expect(p.candleNotDrawn).toBeUndefined()
+    const graded = compareCapture(capture, ours)
+    const parts = graded.plots.filter((p) => /^C1-candle-order/.test(p.rule || ''))
+    expect(parts.map((p) => p.verdict)).toEqual(['MATCH', 'MATCH', 'MATCH', 'MATCH'])
+    expect(graded.verdict).toBe('MATCH')
   }, 120000)
 })
