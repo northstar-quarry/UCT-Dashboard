@@ -993,7 +993,9 @@ def declared_outputs(source: Any) -> List[Dict[str, Any]]:
         label = re.search(r"\blabel\s*:\s*(['\"`])((?:(?!\1).){0,200})\1", inner)
         price = re.search(r"\bprice\s*:\s*(-?" + _NUM + r")", inner)
         out.append({"key": e.group(1), "type": t.group(1) if t else "line",
-                    "label": label.group(2) if label else "", "price": float(price.group(1)) if price else None})
+                    "label": label.group(2) if label else "", "price": float(price.group(1)) if price else None,
+                    # (2026-12-17) a `value` the member reads in the legend (`legend: true`): undrawn, and shown there
+                    "legend": bool(re.search(r"\blegend\s*:\s*true\b", inner))})
     return out
 
 

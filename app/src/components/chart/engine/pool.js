@@ -947,6 +947,10 @@ export function seriesOptionsForPlot(plot, ctx) {
   // walked, while the point markers draw regardless (`drawSeriesPointMarkers` keys
   // on `pointMarkersRadius` alone).
   base.lineVisible = !levelOnly && !markers
+  // ⭐⭐ (2026-12-17) A READING THE CHART DOES NOT DRAW (`jsLane/scriptDrawings.js`, a script's `value` output with
+  // `legend: true`): the series is there for the legend's number alone. No line, no axis tag, and no part in the scale.
+  const readingOnly = plot.readingOnly === true
+  if (readingOnly) { base.lineVisible = false; base.lastValueVisible = false; base.priceLineVisible = false; base.autoscaleInfoProvider = AUTOSCALE_EXCLUDE }
   if (levelOnly) { base.priceLineVisible = true; base.lastValueVisible = true }
 
   if (pk === 'area') {

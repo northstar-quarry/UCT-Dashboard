@@ -266,3 +266,39 @@ def test_a_rank_of_one_series_is_not_a_ranked_table(ask):
 def test_the_edit_rule_does_not_ride_with_an_ask_that_words_no_setting_or_removal(monkeypatch, named):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
     assert rules.EDIT_LEAVES_RULE not in "".join(b["text"] for b in js.system_blocks(named))
+
+
+# ⭐⭐ (2026-12-17, dev sets K and J) what one bar does is its own event, and a mark can be checked on the chart
+@pytest.mark.parametrize("named", [
+    "Mark a bar when price taps into an open bullish imbalance and closes back above it",
+    "When volume is more than 3 times its 50-day average on an up day, what happens 5 and 10 days later?",
+    "put a dot on the price chart when that line makes a new 50-day high",
+    "Show bullish and bearish engulfing candles with arrows",
+    "Table of how often the stock is higher 3 days after an inside day",
+])
+def test_an_ask_about_what_one_bar_does_reads_the_bar_event_rule(monkeypatch, named):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    assert rules.BAR_EVENT_RULE in "".join(b["text"] for b in js.system_blocks(named))
+
+
+@pytest.mark.parametrize("named", [
+    "plot a 20 ema",
+    "shade the background while price is above the 200 day average",
+    "RSI with overbought and oversold levels",
+    "indicator({ outputs: { a: { type: 'line' } }, compute(bar) { const gap = bar.open - bar.close; return { a: gap } } })",
+])
+def test_the_bar_event_rule_does_not_ride_with_a_state_or_a_plain_line(monkeypatch, named):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    assert rules.BAR_EVENT_RULE not in "".join(b["text"] for b in js.system_blocks(named))
+
+
+def test_the_bar_event_rule_is_never_in_the_text_every_ask_reads():
+    assert rules.BAR_EVENT_RULE not in rules.js_core_text()
+    assert rules.BAR_EVENT_RULE in rules.js_gated_text(None)
+
+
+def test_a_backtest_is_told_to_draw_what_it_trades_on_and_no_unasked_equity_curve(monkeypatch):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    said = js.gated_tools_text("backtest buying the 10 EMA cross above the 30 EMA")[0]
+    assert "Draw what the entries and exits are read from" in said
+    assert "equity curve only when the member asks for one" in said

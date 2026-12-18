@@ -39,8 +39,10 @@ Output types: `line`, `histogram` (a number per bar), `marker` (true/false per b
 `'diamond'`, `'cross'`, `'xcross'`, `'flag'`, `'labelUp'`, `'labelDown'` (the twelve the chart draws; with no shape, an
 arrow pointing at the bar);
 `text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
-`value` (a number per bar that is NOT drawn: the source of a marker's text; it is NOT in the legend either, so a
-number the member should read is a line, a label or a table cell, and the reply never says a `value` shows in the legend). A volume label over the day it happened:
+`value` (a number per bar that is NOT drawn: the source of a marker's text; it is NOT in the legend either, unless it
+declares `legend: true`: then the legend reads it under its `label` beside the indicator's name and nothing is drawn.
+Give an indicator that only draws (levels, zones, boxes, a table) one or two such readings of what it found, e.g.
+`rate: { type: 'value', legend: true, label: 'Win rate', format: 'percent' }`; the reply never says any other `value` shows in the legend). A volume label over the day it happened:
 `outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
 `{ big: isBiggest, vol: bar.volume }`. Return `null` for "no value on this bar": it is not drawn. A value that is not a
 finite number is treated as `null`. Return only the declared keys. An output's name never contains `__`.

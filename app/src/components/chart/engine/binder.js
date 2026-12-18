@@ -4048,8 +4048,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       const id = inst && inst.instanceId
       const layer0 = objectLayers.get(id)
       const layer = layer0 && typeof layer0.state === 'function' ? layer0 : null
-      if (!id || inst.hidden === true || held.some((b) => b.instanceId === id && b.series)) continue
+      if (!id || inst.hidden === true) continue
       const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      // (2026-12-17) a reading the chart does not draw frames nothing (`pool`, `readingOnly`): the pane still needs this
+      const unframed = new Set(((def && def.plots) || []).filter((p) => p && p.readingOnly === true).map((p) => p.key))
+      if (held.some((b) => b.instanceId === id && b.series && !unframed.has(b.plotKey))) continue
       // ⭐⭐ (2026-12-13, set d style_heavy-D003 "colour the whole pane background by RSI value": an EMPTY pane) a background
       // in a pane of its own whose every plot is hidden binds no series, and a background is drawn on a series: the anchor
       // is its host too (`syncPaints`)
