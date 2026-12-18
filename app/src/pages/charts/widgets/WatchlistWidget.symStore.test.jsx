@@ -4,6 +4,7 @@
  *   W1 across a switch, the list reads the same value object; the store holds the new symbol, tells its listener once,
  *      and the value's `sym` (kept for any reader of useChartsSym) reads it
  *   W2 the list's `setSym` still publishes to the group: the store follows the group's symbol
+ *   W3 (S4) a switch renders the widget, not its list: every prop the list is handed is the same across it (ListPane)
  */
 import { render, act } from '@testing-library/react'
 import { useCallback, useState } from 'react'
@@ -59,5 +60,15 @@ describe('WatchlistWidget hands its list the symbol as a store', () => {
     const ctx = seen.ctx.at(-1)
     act(() => { ctx.setSym('MSFT') })
     expect(ctx.symStore.get()).toBe('MSFT')
+  })
+
+  it('W3 a switch does not render the list', () => {
+    seen.ctx = []
+    render(<Wrap />)
+    const before = seen.ctx.length
+    act(() => { setGroup('A', 'NVDA') })
+    act(() => { setGroup('A', 'TSLA') })
+    expect(seen.ctx.length - before, 'the list rendered for a switch').toBe(0)
+    expect(seen.ctx.at(-1).symStore.get()).toBe('TSLA')
   })
 })
