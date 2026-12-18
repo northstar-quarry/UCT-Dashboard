@@ -62,14 +62,26 @@ def as_row(b):
     return (b["o"], b["h"], b["l"], b["c"], b["v"])
 
 
+def _halfday_afternoon(tf, t):
+    """The bucket meets 13:00-16:00 ET of a half day: never derived (2026-12-18, `bars_fetch._derive_halfday`)."""
+    from api.services.nyse_calendar import NYSE_EARLY_CLOSES_YYYYMMDD
+    d = datetime.fromtimestamp(t, ET)
+    if int(d.strftime("%Y%m%d")) not in NYSE_EARLY_CLOSES_YYYYMMDD:
+        return False
+    lo, hi = (int(datetime(d.year, d.month, d.day, h, 0, tzinfo=ET).timestamp()) for h in (13, 16))
+    return t < hi and bars_fetch._bucket_end(tf, t, int(tf) * 60) > lo
+
+
 def assert_the_rule(sym="AZO", tfs=TFS, floor=False):
-    """Every tier as its stored 5m makes it. `floor`: a stored volume over the made one inside the rounding stays
-    (a derive never lowers a stored volume, `bars_fetch._derive_volume`): the prices exact, the shares in
-    [made, made + DERIVE_VOL_TOL_PER_MIN a minute]."""
+    """Every tier as its stored 5m makes it (but a half day's afternoon, never derived). `floor`: a stored volume over
+    the made one inside the rounding stays (a derive never lowers a stored volume, `bars_fetch._derive_volume`): the
+    prices exact, the shares in [made, made + DERIVE_VOL_TOL_PER_MIN a minute]."""
     want = made_of_5m(sym)
     for tf in tfs:
         held = stored(bs, sym, tf)
         for b in want[tf]:
+            if _halfday_afternoon(tf, b["t"]):
+                continue
             where = (tf, datetime.fromtimestamp(b["t"], ET))
             if not floor:
                 assert held[b["t"]] == as_row(b), where
@@ -458,7 +470,8 @@ def test_the_write_path_cost_is_batched_whatever_the_series(sq, monkeypatch):
            f"1-row write: planner {one[0]['plan']} SELECTs, writes {one[0]['hook']} more for {one[3]} rows, "
            f"hook {one[1]:.1f} ms (the whole write {one[2]:.1f} ms)")
     warnings.warn(msg)
-    assert big[3] == 7680 + 3840 + 2040 and one[3] == 3, msg
+    # every bucket but the 2026-11-27 half day's 13:00-16:00 (12 15m, 6 30m, 3 60m: never derived, 2026-12-18)
+    assert big[3] == 7680 + 3840 + 2040 - 21 and one[3] == 3, msg
     assert big[0]["plan"] == one[0]["plan"] == 1, "one statement a plan, whatever the write: " + msg
     assert big[0]["hook"] < big[3] / 50, msg            # the derived writes read in batches, never a row at a time
     assert big[1] < 20_000 and one[1] < 500, msg
@@ -588,7 +601,8 @@ def test_the_hook_costs_its_touched_buckets_not_the_store(sq, monkeypatch):
         bars_fetch._derive_tally.clear()
         sq.put_bars(sym, "5", rows)
         t = bars_fetch.derive_tally()
-        assert t["calls"] == 1 and t["planned"]["15"] >= 64, t
+        # 64 15m a session; a half day's 13:00-16:00 is never planned (`halfday`, 2026-12-18)
+        assert t["calls"] == 1 and t["planned"]["15"] + t["skipped"]["15"]["halfday"] >= 64, t
         assert {x["old"] is None for x in t["top"]} == {True}, "new buckets, never held"
         return t["ms"], box["steps"]
 
