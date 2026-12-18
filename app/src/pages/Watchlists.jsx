@@ -29,7 +29,7 @@
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createHubSeen, observeHub, NO_PICK, pickAt, selectionOf } from './watchlist/hubSelection'
+import { createListSelection, useListSelection } from './watchlist/listSelection'
 import { createPortal, flushSync } from 'react-dom'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
@@ -1360,15 +1360,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // React ran this whole body twice in every arrow press's key task. The hub's changes are counted as renders see them
   // and the newer of the hub and the member's pick is the selection (watchlist/hubSelection.js). `setSelectedSym` is a
   // pick, one stable function as the state setter was.
-  const hubSeenRef = useRef(null)
-  if (hubSeenRef.current === null) hubSeenRef.current = createHubSeen(hubSym)
-  observeHub(hubSeenRef.current, hubSym)
-  const [selPick, setSelPick] = useState(NO_PICK)
-  const selectedSym = selectionOf(hubSeenRef.current, selPick)
-  const [setSelectedSym] = useState(() => (sym) => {
-    const next = pickAt(hubSeenRef.current, sym)
-    setSelPick((p) => (p.sym === next.sym && p.seq === next.seq ? p : next))
-  })
+  // ⭐ (2026-12-18, lever 2 S1) ...HELD IN THE LIST'S SELECTION STORE (watchlist/listSelection.js: the same rule, its inputs
+  // kept outside React state), so the pieces that need the selection can subscribe to it. A render still looks at the hub
+  // (counted, nobody told); a pick re-renders this list in the lane it was made in (an arrow's transition stays one).
+  const selectionRef = useRef(null)
+  if (selectionRef.current === null) selectionRef.current = createListSelection(hubSym)
+  const selection = selectionRef.current
+  selection.observe(hubSym)
+  const selectedSym = useListSelection(selection)
+  const setSelectedSym = selection.pick
   // ...but the MOUNT's hub symbol is still selected in an effect, one commit after the list first renders: the selection
   // scroll (below) then finds its row mounted (a review returning deep in the list: Watchlists.reviewreturn)
   useEffect(() => {
