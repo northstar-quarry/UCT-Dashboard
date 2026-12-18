@@ -1433,7 +1433,6 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                           sum(1 for p in packs if p.get("cut") == "flags"))
             else:
                 _drop(_ROTATE_FILE)
-            _log_breakdown(marker, acc["flags"])
             if marker and not any(p.get("cut") for p in packs):     # only a WHOLE comparison is resumed from
                 if len(acc["flags"]) <= RESUME_MAX_FLAGS:
                     _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
