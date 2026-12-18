@@ -178,3 +178,11 @@ def test_a_whole_build_with_vendor_quarters_is_not_named_in_years(monkeypatch):
     out = ei._build("WQEY")
     assert out["period_months"] == 3
     assert not any(q.get("label", "").startswith("FY") and " " not in q.get("label", "") for q in out["quarters"])
+
+
+def test_a_period_filed_before_it_ended_is_not_a_result():
+    # OMSW: its 6-K of 2025-12-02 tags July-December 2025 with the first half's figure
+    b = built(doc([f("2025-01-01", "2025-06-30", 5216078, "6-K", "2025-12-02"),
+                   f("2025-07-01", "2025-12-31", 5216078, "6-K", "2025-12-02"),
+                   f("2025-01-01", "2025-12-31", 9519777, "20-F", "2026-04-28")]))
+    assert b["quarterly"]["income"][es.date(2025, 12, 31)]["revenue"] == 9519777 - 5216078

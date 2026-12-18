@@ -142,6 +142,10 @@ def _latest_by_period(facts, tag: str, unit: str) -> tuple[dict, dict]:
     for f in facts:
         if f.tag != tag or f.unit != unit or f.form not in _PERIODIC_FORMS:
             continue
+        if f.end > f.filed:
+            # a period that had not ended when it was filed is a tagging error, never a result: OMSW's 6-K
+            # of 2025-12-02 tags 2025-07-01..2025-12-31 sales with its first half's figure
+            continue
         if f.start is None:
             prev = inst.get(f.end)
             if prev is None or f.filed >= prev[0]:

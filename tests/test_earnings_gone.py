@@ -243,3 +243,13 @@ def test_a_young_record_is_rebuilt_the_night_its_consensus_arrives(monkeypatch):
     assert ep._due("ARGX", TODAY) == 1.3
     eg.snap_store.put(ei._KIND, "ARGX", {"quarters": [{"report_date": "2026-10-22"}], "estimates": []}, 9e6)
     assert ep._due("ARGX", TODAY) is None                              # rebuilt after it: asked once
+
+
+def test_a_ticker_the_sec_still_lists_is_not_renamed():
+    # OMSW: the current list maps it to Ohmyswift, whose submissions name OMH
+    s = subs([("10-Q", "2026-11-05")], "Ohmyswift Ltd", ["OMH"])
+    assert eg.stopped(s, "OMSW") == {"kind": eg.RENAMED, "now": "OMH", "name": "Ohmyswift Ltd"}
+    assert eg.stopped(s, "OMSW", listed=True) is None
+    sec = Sec({"OMSW": 1944902}, {1944902: s})
+    eg.refresh(["OMSW"], today=TODAY, client=sec)
+    assert eg.held("OMSW") is None

@@ -30,7 +30,7 @@ from api.services import fundamentals_snapshot_store as snap_store
 
 _log = logging.getLogger(__name__)
 
-_KIND = "earnings_gone"
+_KIND = "earnings_gone_v2"           # v2: a ticker still on the SEC list is never "renamed" (OMSW)
 KEEP_S = 30 * 86400
 REREAD_S = 7 * 86400
 STALE_DAYS = 130                 # a quarter and a bit with no new report: worth asking why
@@ -55,8 +55,10 @@ def _day(iso: str | None) -> str:
     return f"{d:%b} {d.day}, {d.year}"
 
 
-def stopped(subs: dict, sym: str) -> dict | None:
-    """What the submissions prove about a company that has stopped reporting under `sym`, or None."""
+def stopped(subs: dict, sym: str, listed: bool = False) -> dict | None:
+    """What the submissions prove about a company that has stopped reporting under `sym`, or None.
+    `listed`: the SEC's current ticker list still maps `sym` to this company, so it is not renamed,
+    whatever its submissions say (OMSW: listed, while its submissions name OMH)."""
     r = ((subs or {}).get("filings") or {}).get("recent") or {}
     forms = list(zip(r.get("form", []), r.get("filingDate", [])))
     last_periodic = max((d for f, d in forms if f in _PERIODIC), default="")
@@ -68,7 +70,7 @@ def stopped(subs: dict, sym: str) -> dict | None:
         return {"kind": DEREGISTERED, "form": f, "filed": d, "last_periodic": last_periodic or None,
                 "name": (subs or {}).get("name")}
     tickers = [_norm(t) for t in (subs or {}).get("tickers") or [] if t]
-    if tickers and _norm(sym) not in tickers:
+    if tickers and _norm(sym) not in tickers and not listed:
         return {"kind": RENAMED, "now": tickers[0], "name": (subs or {}).get("name")}
     return None
 
@@ -122,7 +124,9 @@ def refresh(syms, budget_s: float = 300.0, today: date | None = None, client=Non
             continue
         try:
             cik = _cik(sym, tickers, client)
-            got = stopped(client.get_json(f"{client.DATA}/submissions/CIK{cik:010d}.json"), sym) if cik else None
+            listed = bool(tickers.get(sym) or tickers.get(sym.replace("-", ".")))
+            got = (stopped(client.get_json(f"{client.DATA}/submissions/CIK{cik:010d}.json"), sym, listed)
+                   if cik else None)
         except Exception as e:  # noqa: BLE001 -- one company never stops the rest
             out["errors"] += 1
             _log.debug("gone %s: %s", sym, e)
