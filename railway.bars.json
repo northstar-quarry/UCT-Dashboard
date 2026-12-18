@@ -89,6 +89,7 @@
       "api/services/bars_cpu_pin.py",
       "api/services/bars_daily_holes.py",
       "api/services/bars_derive_backfill.py",
+      "api/services/bars_derive_regrade.py",
       "api/services/bars_disk_cache.py",
       "api/services/bars_fetch.py",
       "api/services/bars_fillers.py",
