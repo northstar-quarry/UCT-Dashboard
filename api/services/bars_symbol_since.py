@@ -157,4 +157,6 @@ def _reset_for_tests() -> None:
     with _lock:
         _verdicts.clear()
         _inflight.clear()
-    _table.cache_clear()
+    clear = getattr(_table, "cache_clear", None)   # (a test may have swapped the table for a plain function)
+    if clear is not None:
+        clear()
