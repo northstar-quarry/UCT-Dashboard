@@ -50,8 +50,9 @@ if __package__ in (None, ""):  # script mode (the scheduled task runs this file 
     sys.path.insert(0, str(HERE))
     import bucketing  # type: ignore[no-redef]
     import lake_state  # type: ignore[no-redef]
+    import spike_repairs  # type: ignore[no-redef]
 else:
-    from . import bucketing, lake_state
+    from . import bucketing, lake_state, spike_repairs
 HEAVY_LOCK = Path(r"C:\Users\Patrick\uct-clips\tools\heavy_lock.py")
 SERIES_PERIOD = {"1": "month", "5": "quarter", "15": "year", "30": "year", "60": "year", "60e": "year"}
 BACKUP_KEEP_DAYS = 7
@@ -91,7 +92,8 @@ def new_days(raw: Sequence[str], ledger_days: Iterable[str]) -> List[str]:
     return [d for d in raw if d > last and d not in have]
 
 
-def days_to_fold(sizes: dict, ledger: dict, *, revisit: int = REVISIT_DAYS, asked: Iterable[str] = ()) -> dict:
+def days_to_fold(sizes: dict, ledger: dict, *, revisit: int = REVISIT_DAYS, asked: Iterable[str] = (),
+                 spike: Optional[dict] = None) -> dict:
     """What this run folds, by reason, each list ascending:
       new      after the newest held day;
       holes    present now, inside the tree's range, but never folded (a failed download fixed later):
@@ -102,10 +104,14 @@ def days_to_fold(sizes: dict, ledger: dict, *, revisit: int = REVISIT_DAYS, aske
                (bucketing.folded_under_another_rule: from 2026-12-07, folded before the lake kept exactly that
                session). Folding it again is what takes those bars out (build.py), whatever its age;
       asked    held days named by `--refold` (their files present): folded again as they are, which rewrites
-               every pack they touch (build.py --rebuild; a rewritten pack keeps only the session's bars)."""
+               every pack they touch (build.py --rebuild; a rewritten pack keeps only the session's bars);
+      repaired (2026-12-18) `spike` ({day: digest} of bars-api's spike-repair objects, spike_repairs.fetch; None:
+               not read this run, no day for this reason): a held day whose ledger names another repair digest
+               than bars-api's object now has (repaired since it was folded, again, or undone), whatever its age.
+               build.py --spike-repairs folds it again and records the digest."""
     held = {d: (v or {}) for d, v in (ledger or {}).items()}
     if not held:
-        return {"new": sorted(sizes), "holes": [], "changed": [], "session": [], "asked": []}
+        return {"new": sorted(sizes), "holes": [], "changed": [], "session": [], "asked": [], "repaired": []}
     first, last = min(held), max(held)
     recent = set(sorted(held)[-revisit:]) if revisit > 0 else set()
     changed = sorted(d for d in sizes if d in recent and held[d].get("size") is not None
@@ -117,6 +123,8 @@ def days_to_fold(sizes: dict, ledger: dict, *, revisit: int = REVISIT_DAYS, aske
         "session": sorted(d for d in sizes if d in held and d not in changed
                           and bucketing.folded_under_another_rule(d, held[d])),
         "asked": sorted({d for d in asked if d in held and d in sizes}),
+        "repaired": [] if spike is None else sorted(
+            d for d in sizes if d in held and d not in changed and held[d].get("spike") != spike.get(d)),
     }
 
 
@@ -142,7 +150,7 @@ def plan_days(plan: dict) -> List[str]:
 
 
 #: The reasons days_to_fold names, every one of them folded.
-PLAN_REASONS = ("new", "holes", "changed", "session", "asked")
+PLAN_REASONS = ("new", "holes", "changed", "session", "asked", "repaired")
 
 
 def period_of(day: str, series: str) -> str:
@@ -211,10 +219,14 @@ def _bucket_index(bucket: str, prefix: str, symbol: str) -> Optional[dict]:
 def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = False,
         runner: Callable = _run, read_index: Callable = _bucket_index, today: Optional[_dt.date] = None,
         log: Callable[[str], None] = print, now: Callable[[], float] = time.time, state=None,
-        holder: str = "pc", refold: Sequence[str] = ()) -> int:
+        holder: str = "pc", refold: Sequence[str] = (),
+        spike_fetch: Optional[Callable[[Path], dict]] = None) -> int:
     """`state` (lake_state.LakeState, main() passes one): the R2 lease both writers take around build and
     publish, the shared references and the shared ledger. None: no coordination (the rails, --no-lease).
-    `refold`: held days to fold again this run (`--refold`), any year whose day file is on disk."""
+    `refold`: held days to fold again this run (`--refold`), any year whose day file is on disk.
+    `spike_fetch(folder)` (main() passes spike_repairs.fetch): mirrors bars-api's spike-repair objects into
+    `folder` and returns {day: digest}; the build lays them over the bars (build.py --spike-repairs) and the plan
+    folds again every held day whose repairs changed (`repaired`). None, or a fetch that fails: neither."""
     root = Path(root)
     tree_dir = root / tree
     today = today or _dt.date.today()
@@ -236,11 +248,21 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
     if not dry_run and runner(dl, log) != 0:
         log("[lake-daily] download failed; folding whatever is already on disk")
 
+    spike, spike_dir = None, root / "spike-repaired"
+    if spike_fetch is not None:
+        status["step"] = "spike-repairs"
+        try:
+            spike = spike_fetch(spike_dir)
+            status["spike_repaired_days"] = len(spike)
+        except Exception as e:  # noqa: BLE001 - folded without them; the next run that reads them folds again
+            log(f"[lake-daily] bars-api's spike repairs not read ({type(e).__name__}); folding without them")
+            status["spike_error"] = type(e).__name__
+
     ledger = json.loads((tree_dir / "ledger.json").read_text(encoding="utf-8"))
     held_days = ledger.get("days") or {}
     held = list(held_days.keys())
     plan = days_to_fold(raw_sizes(root / "raw", sorted(set(years) | {int(d[:4]) for d in refold})), held_days,
-                        asked=refold)
+                        asked=refold, spike=spike)
     days = plan_days(plan)
     status["days"] = days
     status["plan"] = plan
@@ -269,7 +291,7 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
         try:
             return _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=state,
                          holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                         rebuild=bool(plan["asked"]))
+                         rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None)
         finally:
             try:
                 state.release()
@@ -277,7 +299,7 @@ def run(root: Path, tree: str, bucket: str, prefix: str, *, dry_run: bool = Fals
                 log(f"[lake-daily] lease not released ({type(e).__name__}); it expires on its own")
     return _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, state=None,
                  holder=holder, runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                 rebuild=bool(plan["asked"]))
+                 rebuild=bool(plan["asked"]), spike_dir=spike_dir if spike is not None else None)
 
 
 #: How long the PC may hold the lake: a build and a publish can each take hours on its disk.
@@ -304,7 +326,7 @@ def _sync_refs(root: Path, state, holder: str, splits_fresh: bool, log) -> Optio
 
 
 def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish, *, state, holder, runner,
-          read_index, log, now, dry_run, rebuild=False) -> int:
+          read_index, log, now, dry_run, rebuild=False, spike_dir=None) -> int:
     if state is not None:
         # ⛔ EVERY PACK THE BUCKET HOLDS STAYS IN EVERY INDEX (publish.refuse_lost_history refuses a publish that would
         # drop one). Until 2026-12-17 a PC lacking a pack stopped here; the PC that took the job over on 2026-12-06
@@ -354,6 +376,8 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
              "--days", ",".join(days), "--packs", "--jobs", "4"]
     if rebuild:
         build.append("--rebuild")       # --refold: the asked days are held at their size; fold them again anyway
+    if spike_dir is not None:
+        build += ["--spike-repairs", str(spike_dir)]    # bars-api's repaired high / low over the days' bars
     if not dry_run and runner(_locked("lake-daily-build", build, 4 * 3600), log, low_priority=True) != 0:
         return finish(EXIT_FAILED, reason=f"build failed; packs backed up in {backup}")
 
@@ -439,6 +463,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--refold", default="",
                     help="held days to fold again this run (A..B and/or a comma list): every pack they touch is "
                          "rewritten, keeping only the session's bars, and published like a new day")
+    ap.add_argument("--no-spike-repairs", action="store_true",
+                    help="fold the vendor's bars as they are: do not read bars-api's spike repairs (nor plan the "
+                         "days whose repairs changed)")
     ap.add_argument("--no-lease", action="store_true",
                     help="do not coordinate with the cloud runner (never while both are scheduled)")
     a = ap.parse_args(argv)
@@ -446,8 +473,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not a.no_lease and not a.dry_run:
         import publish
         state = lake_state.LakeState(publish.s3_client_from_env(), a.bucket, a.prefix)
+    def spike_fetch(folder):
+        import publish
+        return spike_repairs.fetch(publish.s3_client_from_env(), a.bucket, folder)
     return run(a.root, a.tree, a.bucket, a.prefix, dry_run=a.dry_run, state=state,
-               holder=lake_state.holder_name("pc"), refold=expand_days(a.refold))
+               holder=lake_state.holder_name("pc"), refold=expand_days(a.refold),
+               spike_fetch=None if a.no_spike_repairs else spike_fetch)
 
 
 if __name__ == "__main__":
