@@ -30,6 +30,11 @@ THE SHARE. Three parts:
   * THE EXTENDED-HOURS PACKS APPLY THE DAY IN MEMORY (`overlay`): they are built after the main packs, often after
     bars-api's repair of the as-of day, so `ffseed_eth` lays that day's high / low over what it reads, by the same rule
     (no store write).
+THE KEPT WICKS RIDE ALONG (2026-12-18). `bars_sqlite`'s keep-wicks rule refuses a later read that only lengthens a finished
+bar's wick (the vendor adds late prints after our evening read) and records the bar's key (`wick_kept_keys`). Those keys
+are this object's too (`_day_keys`), so the worker and the history lake (tools/history_lake/spike_repairs.py) take
+bars-api's row there exactly as they take a repaired one; a day whose kept keys change is published again
+(`fingerprints`, `republish_step`), whether or not the spike repair marked it. UNDO: `unkeep` (below).
 ACCEPTED LIMIT: the main packs are built at 20:15 ET, before bars-api's settle of that day, so a print of the as-of day
 stays in them for that one night.
 
@@ -129,15 +134,11 @@ def day_object(ymd: int, prev: Optional[dict] = None, *, now: Optional[float] = 
     them back (`apply_day`) instead of keeping the repair. A key repaired again leaves the released set. READ ONLY."""
     from api.services import bars_sqlite
     c = bars_sqlite._conn()
-    try:
-        got = c.execute("SELECT ticker, tf, ts, at FROM spike_repaired_keys WHERE ymd=? ORDER BY ticker, tf, ts",
-                        (int(ymd),)).fetchall()
-    except Exception:  # noqa: BLE001 - no table: nothing was repaired here
-        got = []
     by: Dict[str, dict] = {}
-    for sym, tf, ts, at in got:
+    for sym, tf, ts, at in _day_keys(c, int(ymd)):
         e = by.setdefault(str(sym), {"at": 0.0, "keys": {}})
-        e["keys"].setdefault(str(tf), []).append(int(ts))
+        if int(ts) not in e["keys"].setdefault(str(tf), []):
+            e["keys"][str(tf)].append(int(ts))
         e["at"] = max(e["at"], float(at))
     out = {}
     for sym, e in by.items():
@@ -160,16 +161,37 @@ def day_object(ymd: int, prev: Optional[dict] = None, *, now: Optional[float] = 
     return {"v": VERSION, "ymd": int(ymd), "digest": digest, **body}
 
 
+#: the tables whose keys a day's object carries: the spike repair's, and the keep-wicks rule's (bars_sqlite)
+KEY_TABLES = ("spike_repaired_keys", "wick_kept_keys")
+
+
+def _day_keys(c, ymd: int) -> list:
+    """[(ticker, tf, ts, at)] of ET day `ymd` in every KEY_TABLES table (a key in both: both rows), sorted. READ ONLY."""
+    got = []
+    for table in KEY_TABLES:
+        try:
+            got += c.execute(f"SELECT ticker, tf, ts, at FROM {table} WHERE ymd=?", (int(ymd),)).fetchall()
+        except Exception:  # noqa: BLE001 - no table: nothing recorded there
+            pass
+    return sorted(got)
+
+
 def fingerprints(since_ymd: int) -> Dict[int, list]:
-    """{ymd: [keys, newest repair instant, sum of their times]} of the repair's record from `since_ymd` on: a day whose
-    keys change (a re-repair, an undo) changes its fingerprint. READ ONLY."""
+    """{ymd: [keys, newest instant, sum of their times]} of the record (KEY_TABLES) from `since_ymd` on: a day whose keys
+    change (a re-repair, a wick kept, an undo) changes its fingerprint. READ ONLY."""
     from api.services import bars_sqlite
-    try:
-        return {int(r[0]): [int(r[1]), round(float(r[2]), 3), int(r[3])] for r in bars_sqlite._conn().execute(
-            "SELECT ymd, COUNT(*), MAX(at), SUM(ts) FROM spike_repaired_keys WHERE ymd >= ? GROUP BY ymd",
-            (int(since_ymd),)).fetchall()}
-    except Exception:  # noqa: BLE001 - no table: nothing repaired
-        return {}
+    out: Dict[int, list] = {}
+    for table in KEY_TABLES:
+        try:
+            rows = bars_sqlite._conn().execute(
+                f"SELECT ymd, COUNT(*), MAX(at), SUM(ts) FROM {table} WHERE ymd >= ? GROUP BY ymd",
+                (int(since_ymd),)).fetchall()
+        except Exception:  # noqa: BLE001 - no table: nothing recorded there
+            continue
+        for ymd, n, at, total in rows:
+            fp = out.setdefault(int(ymd), [0, 0.0, 0])
+            fp[0], fp[1], fp[2] = fp[0] + int(n), max(fp[1], round(float(at), 3)), fp[2] + int(total)
+    return out
 
 
 def _json_file(name: str) -> dict:
@@ -266,7 +288,8 @@ def republish_step(now: Optional[datetime] = None, *, put=None, get=None, force:
         since = int((now.date() - timedelta(days=REPUBLISH_DAYS)).strftime("%Y%m%d"))
         fps = fingerprints(since)
         pub = _json_file(_PUBLISHED_FILE)
-        done = {y for y in spike_repair.done_days() if y >= since}
+        # the days the repair marked, and (2026-12-18) any day with a recorded key (a wick kept on an unmarked day)
+        done = {y for y in spike_repair.done_days() if y >= since} | set(fps)
         waiting = [ymd for ymd in sorted(done, reverse=True)      # the newest first: the one the packs hold now
                    if str(ymd) not in pub or pub[str(ymd)] != fps.get(ymd)]
         _republished["backlog"] = len(waiting) > 1
@@ -522,3 +545,36 @@ def run_due(now: Optional[datetime] = None, *, get=None) -> Optional[dict]:
     except Exception:  # noqa: BLE001 - the next tick tries again
         log.exception("[spike-share] apply failed")
         return None
+
+
+# ── undo of the kept wicks' record (bars-api's leader, by hand) ────────────────────────────────────────────────────────
+
+def unkeep(ticker: Optional[str] = None, ymd: Optional[int] = None) -> int:
+    """Take the keep-wicks rule's recorded keys of `ticker` (all: None) of ET day `ymd` (all: None) out of the record.
+    The next object of each day lists them as released, with the rows as bars-api stores them (the bar itself stays as
+    it is). Logged. The keys removed."""
+    from api.services import bars_sqlite
+    where, args = [], []
+    if ticker:
+        where.append("ticker=?")
+        args.append(str(ticker).upper())
+    if ymd:
+        where.append("ymd=?")
+        args.append(int(ymd))
+    sql = " WHERE " + " AND ".join(where) if where else ""
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(bars_sqlite.KEPT_DDL)
+        n = c.execute(f"DELETE FROM wick_kept_keys{sql}", args).rowcount
+        c.commit()
+    log.warning("[spike-share] unkeep %s %s: %d kept-wick key(s) taken out of the record", ticker or "ALL", ymd or "ALL", n)
+    return int(n or 0)
+
+
+if __name__ == "__main__":                              # python -m api.services.spike_share unkeep TICKER|ALL [YYYYMMDD]
+    import sys
+    if len(sys.argv) >= 3 and sys.argv[1] == "unkeep":
+        logging.basicConfig(level=logging.INFO)
+        print(unkeep(None if sys.argv[2].upper() == "ALL" else sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else None))
+    else:
+        print("usage: python -m api.services.spike_share unkeep TICKER|ALL [YYYYMMDD]")
