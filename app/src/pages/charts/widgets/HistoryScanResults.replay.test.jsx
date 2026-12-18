@@ -129,6 +129,25 @@ describe('Replay this day', () => {
     expect(calls).toEqual([['sym', 'A', 'BBB'], ['start', '2020-10-21']])
   })
 
+  // R7 failed on a loaded CI lane (2026-12-12): the click landed in the instant after the result was drawn and before
+  // React ran the effect that told the pick which day was screened, so the pick only changed the ticker. Here the
+  // pick is made in that instant, every time: the moment the banner appears, before anything else runs.
+  it('R7b a pick made the instant the result appears still opens at the scanned day', async () => {
+    const calls = []
+    let picked = false
+    const watch = new MutationObserver(() => {
+      if (picked) return
+      const replay = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Replay this day')
+      const row = [...document.querySelectorAll('button')].find((b) => b.textContent === 'row BBB')
+      if (replay && row) { picked = true; row.click() }
+    })
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true })
+    render(<Host calls={calls} onToday={() => {}} initialCutoff="2024-11-15" origin="2024-11-15" stepTo="2024-11-27" />)
+    await waitFor(() => expect(picked).toBe(true))
+    watch.disconnect()
+    expect(calls).toEqual([['sym', 'A', 'BBB'], ['start', '2020-10-21']])
+  })
+
   it('R8 CONTROL no replay on: a pick only changes the ticker', async () => {
     const calls = []
     render(<Host calls={calls} onToday={() => {}} />)

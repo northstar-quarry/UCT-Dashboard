@@ -420,7 +420,7 @@ def _build_financials(sym):
     if from_fmp:
         currency = _statement_currency(q_hist, quarterly, a_hist, annual)
     elif from_edgar:
-        # EDGAR's facts are read in USD only (edgar_statements), so that is stated.
+        # EDGAR's facts are read in the currency the company files in (edgar_statements._reading).
         currency = edgar.get("currency")
     else:
         # yfinance statement frames are in the company's REPORTING currency
