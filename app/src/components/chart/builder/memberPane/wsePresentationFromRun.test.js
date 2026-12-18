@@ -232,9 +232,10 @@ describe('WS-E 2 — the run draws what the host object program lost', () => {
   // `DRAW_ARM_WITNESSED`), so it went red on this branch by design and stays green on master
   // (which has no L4c). The guard it exists for is unchanged: a getter in an arm licenses no
   // drawing an arm may NOT make, so it asks an UNWITNESSED pair (a line in the ELSE arm).
+  // ⭐ engine 117: a line in the ELSE arm is witnessed too (vw-else-arm-draw); the unwitnessed pair asked is a TABLE.
   it('⛔ CONTROL — a getter in an arm is not a licence to MAKE a drawing there', () => {
     flags()
-    const d = door(`${H}${ACC}${HOST_LABELS}x = acc > 20000 ? na : line.new(bar_index - 1, close, bar_index, close)\n`)
+    const d = door(`${H}${ACC}${HOST_LABELS}x = acc > 20000 ? table.new(position.top_right, 1, 1) : na\n`)
     expect(d.ok).toBe(false)
     expect(d.runtimeDeclined.why).toMatch(/one arm of `\?:`/)
   })
