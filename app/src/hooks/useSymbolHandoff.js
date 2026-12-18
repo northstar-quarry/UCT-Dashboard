@@ -56,6 +56,7 @@ import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
 const INTRADAY = new Set(['1', '5', '15', '30', '60'])
 import { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS } from './handoffBudget'
 import { parseRatio } from '../lib/ratioSymbol'
+import { commitShown, inRun } from './showCommit'
 export { HANG_COVER_GRACE_MS, COLUMNS_WAIT_MS }
 
 // ⭐ P3-S1: the handoff prepares through the SAME source the chart reads (chart/barStoreSwitch.js,
@@ -685,14 +686,14 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       if (action === 'defer') {
         if (scoped) noteSwitchRoute(group, requestedSym, ROUTE_DEFERRED)   // (the switch-speed instrument: how it was shown)
         let inner
-        const t = setTimeout(() => { clock.applied(Date.now()); inner = run() }, BURST_SETTLE_MS)
+        const t = setTimeout(() => { clock.applied(Date.now()); inner = inRun(run) }, BURST_SETTLE_MS)
         // (review of #3009, F1) a request LEFT before it ever ran (a held key's repeat) ends the run of unshown requests:
         // the row the key is released on gets its own full hang guard, never one carried from the first row of the burst
         return () => { clearTimeout(t); if (typeof inner === 'function') inner(); else unshownSinceRef.current = null }
       }
       clock.applied(now)
     }
-    return run()
+    return inRun(run)
 
     function run() {
       const gen = ++genRef.current
@@ -723,7 +724,15 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       let shown = false
       // (2026-12-09) the record's `shown`: when the chart was SHOWN (after its panes' columns and its group's round), beside
       // `at`, its commit (the decision)
-      const show = () => { if (genRef.current === gen) { shown = true; stopHold(); if (rec) rec.shown = performance.now(); setDisplayedSym(requestedSym) } }
+      // ⭐ (2026-12-18, hooks/showCommit) RENDERED IN THIS TASK: a show decided in a device reply's continuation (a watcher, a
+      // promise, a timer: outside this run) was a default-lane update React rendered in a task of its own, at the back of the
+      // page's queue; now one flushSync from a microtask (never inside React), the generation checked again there. A show
+      // inside the run itself (`inRun`) is set at once, as before.
+      const show = () => {
+        if (genRef.current !== gen) return
+        shown = true; stopHold(); if (rec) rec.shown = performance.now()
+        commitShown(() => { if (genRef.current === gen) setDisplayedSym(requestedSym) })
+      }
       // ⛔⛔ THE CHART'S OWN REFUSAL, ASKED AT THE MOMENT OF SHOWING (review of #2558, P4-M1). Every route below decides on
       // what the store holds NOW and shows the chart LATER: after its panes' columns (COLUMNS_WAIT_MS), after the intraday
       // prepare's lake join, after its group's last member. A bucket that ends in between makes the chart refuse the device
