@@ -43,7 +43,10 @@ describe('the keys', () => {
   it('a symbol key is for a real symbol: none for an empty one or a synthetic index', () => {
     expect(delistedKey('YHOO')).toBe('/api/delisted/YHOO')
     expect(delistedKey('BRK.B')).toBe('/api/delisted/BRK.B')
-    expect(delistedKey('A/B')).toBe('/api/delisted/A%2FB')
+    expect(delistedKey('M&T')).toBe('/api/delisted/M%26T')
+    // A ratio (lib/ratioSymbol) is not an instrument: no delisted record to ask for.
+    expect(delistedKey('A/B')).toBeNull()
+    expect(delistedKey('QQQ/SPY')).toBeNull()
     expect(delistedKey('')).toBeNull()
     expect(delistedKey(null)).toBeNull()
     expect(delistedKey('$IDX:ai-chips')).toBeNull()
