@@ -224,5 +224,6 @@ def test_a_stray_print_of_the_base_is_never_taken_and_a_thin_bucket_never_widene
     assert {(s, tf): stored(sq, s, tf) for s in ("AAON", "AAOI") for tf in ("15", "30", "60")} == was
     assert stored(sq, "AAON", "15")[q] == (110.0, 120.0, 110.0, 120.0, 3718)
     monkeypatch.setattr(bars_fetch, "_derive_eth", lambda b0: False)       # the pass as it was: it imports both
+    monkeypatch.setenv("BARS_DERIVE_RTH_THIN_VOL", "0")                   # (and no regular-hours thin guard either)
     assert m15.run(NIGHT + 1, clock=lambda: AT)["written"] >= 4
     assert stored(sq, "AAON", "15")[q][1] == 143.0 and stored(sq, "AAOI", "60")[ts(6, 0, D1)][1] == 53.12
