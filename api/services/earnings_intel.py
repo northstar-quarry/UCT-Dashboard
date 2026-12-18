@@ -1152,6 +1152,7 @@ def _build(sym: str) -> dict:
     tier2 = _actuals_from_statements(statements, cal)
     tier1 = _quarters_from_estimates(sym, cal)
     carried = _hold_quarters(tier1, held) if cal else 0
+    filed_months = _filed_cadence((statements.get("meta") or {}).get("period_months"), tier1, tier2)
     _drop_half_figures(tier1, tier2, cal)
     tier1 = {k: r for k, r in tier1.items() if not r.pop("_deep", False) or _filed_agrees(r, tier2.get(k))}
     for row in tier1.values():
@@ -1457,7 +1458,7 @@ def _build(sym: str) -> dict:
         },
     }
     try:
-        name_halves(payload, (statements.get("meta") or {}).get("period_months"))
+        name_halves(payload, filed_months)
     except Exception as e:  # noqa: BLE001 -- a label is an extra
         _log.debug("half-year labels failed for %s: %s", sym, e)
     return payload
@@ -1530,6 +1531,28 @@ def name_halves(payload: dict, filed_months: int | None = None) -> None:
     lab = s.get("next_report_label")
     if isinstance(lab, str) and lab.endswith((" Q2", " Q4")):
         s["next_report_label"] = f"{lab[:-3]} H{int(lab[-1]) // 2}"
+
+
+_FITS = {6: (2, 4), 12: (4,)}
+
+
+def _filed_cadence(months, tier1: dict, tier2: dict) -> int | None:
+    """The period length the company's own filings give (6: halves, 12: years; `edgar_statements`), squared
+    with the vendor's reported quarters, IN PLACE. Measured live 2026-12-17: WQEY's filings are years but
+    the vendor holds 14 of its quarters (it reports quarterly in releases it does not tag), and KMRK's years
+    came with one stray vendor "Q1". Two or more vendor quarters off the filed rhythm: the company reports
+    quarterly, so the vendor's quarters stand and the filed years or halves are not periods (`tier2` is
+    emptied, 3 is returned). One: it is the stray, and goes. A row is keyed (fiscal_year, fiscal_quarter)."""
+    fits = _FITS.get(months)
+    if not fits:
+        return months
+    off = [k for k in tier1 if k[1] not in fits]
+    if len(off) >= 2:
+        tier2.clear()
+        return 3
+    for k in off:
+        tier1.pop(k, None)
+    return months
 
 
 def _name_years(payload: dict) -> None:
