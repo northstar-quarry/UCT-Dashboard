@@ -53,6 +53,7 @@ import argparse
 import datetime as _dt
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -69,6 +70,7 @@ import lake_state  # noqa: E402
 import pack  # noqa: E402
 import piece  # noqa: E402
 import publish  # noqa: E402
+import spike_repairs  # noqa: E402
 
 VENDOR_BUCKET = "flatfiles"
 VENDOR_PREFIX = "us_stocks_sip/minute_aggs_v1/"
@@ -228,11 +230,18 @@ def check_lag(r2, bucket: str, prefix: str, vendor_days: Iterable[str], today: _
     return lag_verdict(lake_last_day(doc), vendor_days, today)
 
 
+#: bars-api's spike-repair objects, mirrored beside the tree (spike_repairs.fetch) only when this run read them
+SPIKE_DIR = "spike-repaired"
+
+
 def _build(raw: Path, tree: Path, days: List[str], jobs: int) -> int:
-    """build.py --packs; its output goes to a file beside the tree, never the (public) log."""
+    """build.py --packs; its output goes to a file beside the tree, never the (public) log. With bars-api's spike
+    repairs when this run read them (`SPIKE_DIR` beside the tree)."""
+    spike = Path(tree).parent / SPIKE_DIR
+    extra = ["--spike-repairs", str(spike)] if (spike / spike_repairs.ETAGS).exists() else []
     with open(Path(tree).parent / "build.log", "wb") as out:
         return subprocess.run([sys.executable, str(HERE / "build.py"), "--raw", str(raw), "--out", str(tree),
-                               "--days", ",".join(days), "--packs", "--jobs", str(jobs)],
+                               "--days", ",".join(days), "--packs", "--jobs", str(jobs), *extra],
                               stdout=out, stderr=subprocess.STDOUT).returncode
 
 
@@ -275,10 +284,18 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
     if unproven:
         log(f"[lake-cloud] ledger days not in the live index, folded again: {unproven}")
         ledger["days"] = {d: v for d, v in ledger["days"].items() if d not in unproven}
-    plan = daily.days_to_fold(sizes, ledger["days"])
+    # bars-api's spike repairs (spike_repairs.py): laid over the folded bars, and a held day whose repairs changed
+    # is folded again. Not read: neither (the next run that reads them folds those days again).
+    spike = None
+    try:
+        spike = spike_repairs.fetch(r2, bucket, work / SPIKE_DIR, log=log)
+    except Exception as e:  # noqa: BLE001
+        log(f"[lake-cloud] bars-api's spike repairs not read ({type(e).__name__}); folding without them")
+        shutil.rmtree(work / SPIKE_DIR, ignore_errors=True)
+    plan = daily.days_to_fold(sizes, ledger["days"], spike=spike)
     days = sorted(set(daily.plan_days(plan)) | (set(unproven) & set(sizes)))
     log(f"plan: new={plan['new']} holes={plan['holes']} changed={plan['changed']} session={plan['session']} "
-        f"unproven={unproven}")
+        f"repaired={plan['repaired']} unproven={unproven}")
     if not days:
         code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
         log(f"[lake-cloud] nothing to fold; {msg}")

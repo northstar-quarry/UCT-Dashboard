@@ -45,6 +45,11 @@ it touches is on disk; a rerun skips ledger days whose file size is unchanged
 (``--rebuild`` ignores the ledger and folds the days in again). Because merging
 replaces by bar time and encoding is deterministic, folding the same days twice
 yields byte-identical pieces, and building A then B equals building A..B.
+
+Spike repairs (``--spike-repairs DIR``, 2026-12-18; spike_repairs.py): each day's aggregated
+bars take bars-api's own repaired high / low (its published repair objects, mirrored into DIR)
+before they are written, and the ledger records the day's object digest (``spike``). A held day
+whose digest differs from the folder's is folded again (as a changed file size is).
 """
 from __future__ import annotations
 
@@ -68,8 +73,9 @@ if __package__ in (None, ""):  # script mode: python tools/history_lake/build.py
     import encode_job  # type: ignore[no-redef]
     import pack  # type: ignore[no-redef]
     import piece  # type: ignore[no-redef]
+    import spike_repairs  # type: ignore[no-redef]
 else:
-    from . import bucketing, encode_job, pack, piece
+    from . import bucketing, encode_job, pack, piece, spike_repairs
 
 SERIES = piece.SERIES_IDS
 RECORD = np.dtype([(k, "<i8") for k in piece.COLUMNS])
@@ -373,7 +379,7 @@ class Builder:
                  rebuild: bool = False, quality: int = piece.DEFAULT_QUALITY,
                  foreign_rows: str = "error", chunk_rows: int = 1_000_000, jobs: int = 1,
                  packs: bool = False, spill_dir: Optional[Path] = None, min_spill_free_gb: float = 15.0,
-                 log=_log):
+                 spike_dir: Optional[Path] = None, log=_log):
         self.raw, self.out = Path(raw), Path(out)
         self.symbols = frozenset(symbols) if symbols else None
         self.rebuild, self.quality = rebuild, int(quality)
@@ -397,6 +403,12 @@ class Builder:
         # `min_spill_free_gb` free.
         self.spill = (Path(spill_dir) / f"_spill_{self.out.name}") if spill_dir else (self.out / "_spill")
         self.min_spill_free = float(min_spill_free_gb) * 2 ** 30 if spill_dir else 0.0
+        # --spike-repairs: bars-api's repair objects (spike_repairs.Repairs); None: the days are folded as the
+        # vendor's files have them, and their ledger entries name no repair
+        try:
+            self.spike = spike_repairs.Repairs(spike_dir) if spike_dir is not None else None
+        except spike_repairs.SpikeError as exc:
+            raise BuildError(f"--spike-repairs: {exc}") from exc
         self.lock_path = self.out / "build.lock"
         self.ledger_path = self.out / "ledger.json"
         self.open_periods: Dict[Tuple[str, str], List[_Block]] = {}
@@ -413,6 +425,9 @@ class Builder:
             # bars a piece already held outside the session, left out when the build rewrote it
             "off_session_bars_removed": 0, "pieces_emptied": 0,
             "uncovered_calendar_days": [],
+            # bars-api's spike repairs laid over the days' bars (spike_repairs.py): bars changed per series, and
+            # rows left as they are (`unchanged`, another `basis`, `missing` from the lake)
+            "spike": spike_repairs.new_stats(),
         }
 
     # ---- ledger ---------------------------------------------------------
@@ -464,10 +479,14 @@ class Builder:
                 done = self.ledger["days"].get(day)
                 if done and not self.rebuild:
                     stale_rule = bucketing.folded_under_another_rule(day, done)
-                    if done.get("size") == size and not stale_rule:
+                    # (2026-12-18) bars-api repaired the day (again, or undid a repair) since it was folded
+                    new_repair = self.spike is not None and done.get("spike") != self.spike.digest(day)
+                    if done.get("size") == size and not stale_rule and not new_repair:
                         self.summary["skipped_days"].append(day)
                         continue
-                    if stale_rule:
+                    if new_repair and done.get("size") == size and not stale_rule:
+                        self.log(f"{day}: bars-api's spike repairs changed since it was folded; folding it in again")
+                    elif stale_rule:
                         self.log(f"{day}: folded under session rule {done.get('session')!r}, not "
                                  f"{bucketing.SESSION_RULE!r}; folding it in again")
                     else:
@@ -499,9 +518,22 @@ class Builder:
         t1 = time.perf_counter()
         keys = set()
         bars = {}
+        rep = self.spike.map(day) if self.spike is not None else {}
+        pos = {nm: i for i, nm in enumerate(dd.names)} if rep else {}
+        held: Dict[str, tuple] = {}                  # series -> (rec, offs, changed) a roll-up reads
         if dd.stats["rows"]:
             for series in SERIES:
                 rec, offs = aggregate(dd, series)
+                if rep and series in spike_repairs.SERVER_SERIES:
+                    changed = spike_repairs.overlay(series, rec, offs, pos, rep, self.summary["spike"])
+                    if series in spike_repairs.ROLLUP_SERIES.values():
+                        held[series] = (rec, offs, changed)
+                elif rep and series in spike_repairs.ROLLUP_SERIES:
+                    base, base_offs, changed = held.pop(spike_repairs.ROLLUP_SERIES[series])
+                    if changed:
+                        spike_repairs.rollup(series, rec, offs, base, base_offs, changed,
+                                             lambda ts, _s=series: bucketing.series_bucket_starts(ts, _s, day),
+                                             self.summary["spike"])
                 period = piece.period_of(series, day)
                 blk_path = self.spill / f"{series}_{period}_{day}.bin"
                 with open(blk_path, "wb") as f:
@@ -511,9 +543,13 @@ class Builder:
                 keys.add((series, period))
                 bars[series] = int(rec.size)
                 del rec
+            held.clear()
         t2 = time.perf_counter()
         st = dd.stats
         self.day_info[day] = {"size": size, "rows": st["rows"], "session": bucketing.SESSION_RULE}
+        spike = self.spike.digest(day) if self.spike is not None else None
+        if spike is not None:
+            self.day_info[day]["spike"] = spike      # the repair object these bars carry
         self.pending[day] = keys
         s = self.summary
         s["rows"] += st["rows"]
@@ -767,6 +803,10 @@ def format_summary(s: dict) -> str:
     if s["off_session_bars_removed"] or s["pieces_emptied"]:
         lines.append(f"held bars outside the session, left out: {s['off_session_bars_removed']:,}"
                      f"  (pieces left empty, out of their pack: {s['pieces_emptied']:,})")
+    sp = s.get("spike") or {}
+    if sp.get("bars") or sp.get("basis") or sp.get("missing"):
+        lines.append(f"spike repairs    bars changed {sp['bars']}  unchanged {sp['unchanged']:,}  "
+                     f"other basis {sp['basis']:,}  not in the lake {sp['missing']:,}")
     if s["uncovered_calendar_days"]:
         lines.append(f"WARNING: early-close calendar does not cover {len(s['uncovered_calendar_days'])} day(s), "
                      f"e.g. {s['uncovered_calendar_days'][0]}; they were bucketed as full days")
@@ -794,13 +834,17 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="with --spill-dir: stop (resumable) when that disk has less free than this")
     ap.add_argument("--packs", action="store_true",
                     help="write one pack file per series and period (pack.py) instead of a file per piece")
+    ap.add_argument("--spike-repairs", type=Path, default=None,
+                    help="folder of bars-api's spike-repair objects (spike_repairs.fetch): lay their high / low "
+                         "over the days' bars, and fold again a held day whose repairs changed")
     args = ap.parse_args(argv)
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None
     try:
         summary = Builder(Path(args.raw), Path(args.out), symbols=symbols, rebuild=args.rebuild,
                           quality=args.quality, foreign_rows=args.foreign_rows,
                           chunk_rows=args.chunk_rows, jobs=args.jobs, packs=args.packs,
-                          spill_dir=args.spill_dir, min_spill_free_gb=args.min_spill_free_gb).run(args.days)
+                          spill_dir=args.spill_dir, min_spill_free_gb=args.min_spill_free_gb,
+                          spike_dir=args.spike_repairs).run(args.days)
     except BuildError as exc:
         print(f"BUILD FAILED: {exc}", file=sys.stderr)
         return 2
