@@ -183,7 +183,14 @@ export function ourXResolver(objects) {
           keyAt = new Map(F.bars.map((b, i) => [String(b.t), i]))
         }
         const t = clock.timeAtInstant(v / 1000)
-        const i = t === null || t === undefined ? undefined : keyAt.get(String(t))
+        let i = t === null || t === undefined ? undefined : keyAt.get(String(t))
+        // (2026-12-18) a slot past the newest bar (the last bar's `time_close` is on the first one): the clock's own
+        // future sessions, counted from the newest bar
+        if (i === undefined && t !== null && t !== undefined) {
+          for (let j = 1; j <= 40 && i === undefined; j += 1) {
+            if (String(clock.timeAt(F.bars.length - 1 + j)) === String(t)) i = F.bars.length - 1 + j
+          }
+        }
         if (i === undefined) return { missing: 'our bar_time x is not on a loaded bar' }
         return { bar: i - F.windowStart }
       }
