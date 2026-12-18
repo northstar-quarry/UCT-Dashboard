@@ -216,8 +216,9 @@
       "source": "corpus/committed/volatility-coil-edge-bullbyte__604f0fd1c6.pine",
       "reason": "its \"Signal Bar BG\" background is not drawn on the runtime lane where TradingView paints it, on both RDDT daily captures; the SPY daily capture's run is withheld by name (runtime:history-start)",
       "evidence": {
-        "capture": "volatility-coil-edge-bullbyte-rddt-1d-2026-11-17",
-        "verdict": "DIVERGE",
+        "capture": "volatility-coil-edge-bullbyte-spy-1d-2026-11-17",
+        "verdict": "INCONCLUSIVE",
+        "restated": "2026-12-18, engine 115 snapshot regen: both RDDT captures now grade MATCH runtime-on (all 5 items, the Signal Bar BG paint included). The liftWhen also names the SPY capture, whose run is withheld by name (runtime:history-start) and grades INCONCLUSIVE, so the entry stays until that capture is MATCH or the owner rules the lift on the two RDDT captures",
         "paints": "1 paint differs (first: bgcolor plot_0 \"Signal Bar BG\" notDrawn); the objects INCONCLUSIVE by name (interpret:bind-time-text). Restated 2026-11-27 (coordinator ruling (a)): the evidence was the SPY 1D capture, whose run the e102 curtain off (#2893) now withholds by name as runtime:history-start, so it grades INCONCLUSIVE; the RDDT 2026-11-14 capture also DIVERGEs on the same paint",
         "session": "local regen of master df6d39a8b6 + fix/harness-history-start-paints (2026-11-27, official tools, exact production store), vendor harness runtime-on lane"
       },
@@ -379,7 +380,8 @@
       "reason": "a probe script: two of its other-symbol reads (BRK.B, bare and with its exchange) are blank on every bar where TradingView reads them",
       "evidence": {
         "capture": "vw-other-symbol-rddt-1d-2026-09-30",
-        "verdict": "INCONCLUSIVE",
+        "verdict": "DIVERGE",
+        "restated": "2026-12-18, engine 115 snapshot regen: the member's runtime lane now builds it and grades DIVERGE (3 of 9 compared items), where at engine 84 it could not build (runtime:request) and graded INCONCLUSIVE",
         "production": "DIVERGE",
         "lanes": "host lane DIVERGE; member's runtime lane INCONCLUSIVE / cannot build: runtime:request",
         "session": "vendor harness runtime-on lane at engine 84, re-verified on this PR's regenerated snapshot (docs/pine/vendor-harness/runtime-on/verdicts.json)"
@@ -630,6 +632,83 @@
       },
       "liftWhen": "remove this entry when an engine fix leaves none of its captures grading DIVERGE on a production re-grade (and host_divergence.py --write drops its host entry)",
       "addedBy": "E105 (2026-11-28, fix/pine-intraday-request #3080): the per-chart minute read lets it through the door, and it grades DIVERGE"
+    },
+    {
+      "slug": "poor-man039s-volume-profile",
+      "sha256": "85b2dd7ca093b474bf2aa422dbcdd61eb4859407f55ba1611bb4e11ecd57090e",
+      "source": "corpus/committed/poor-man039s-volume-profile__ZnFTCYyvGJ.pine",
+      "reason": "its volume-profile lines are drawn one bar to the left of where TradingView draws them, on both 2026-11-15 daily captures (the right end of each line: TradingView 666, ours 665, on 42 of 44 graded positions)",
+      "evidence": {
+        "capture": "poor-man039s-volume-profile-rddt-1d-2026-11-15",
+        "verdict": "DIVERGE",
+        "production": "DIVERGE",
+        "objectsV2": "2 object families differ field by field (first: lines x2 of line #1, vendor 666, ours 665); x: 44 graded, 42 differ (exact bar); counts, texts and colours agree",
+        "lanes": "runtime-on and production DIVERGE on poor-man039s-volume-profile-rddt-1d-2026-11-15 and poor-man039s-volume-profile-spy-1d-2026-11-15; the 2026-09-28 and 2026-10-03 captures, taken before x was graded, read MATCH",
+        "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store); the committed snapshots were last regenerated at engine 98"
+      },
+      "liftWhen": "an engine fix puts each line's right end on TradingView's bar, then a re-grade to MATCH on poor-man039s-volume-profile-rddt-1d-2026-11-15 and poor-man039s-volume-profile-spy-1d-2026-11-15 on both lanes",
+      "addedBy": "engine 115 snapshot regen (2026-12-18, admit:method-def): admitted by request-other and a committed capture grades DIVERGE (the DRAW-1 rule, test_REQOTHER_every_newly_admitted_request_script_with_a_DIVERGE_capture_is_killed)"
+    },
+    {
+      "slug": "vw-cf-const-fold-2",
+      "sha256": "87911674c998d80489728384b2080acdc3a09882c3e9a65f6379d032f01ff6ee",
+      "source": "tools/visual_conformance/probes/vw-cf-const-fold-2.pine",
+      "reason": "a probe script. Its constant-folding residuals read 0 where TradingView reads the folded constant's last bits (G1 `pi/180` reassigned, scaled 1e18: TradingView 3.47, ours 0, from bar 0), on 8 of its 19 compared plots: TradingView folds literal-only subexpressions at compile time (Q-CF) and we do not",
+      "evidence": {
+        "capture": "vw-cf-const-fold-2-spy-1d-2026-11-20",
+        "verdict": "DIVERGE",
+        "production": "INCONCLUSIVE",
+        "lanes": "member's runtime lane DIVERGE on vw-cf-const-fold-2-spy-1d-2026-11-20 (G1 to G8, persistent from bar 0); the host lane refuses it by name (pine:collection)",
+        "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store)"
+      },
+      "liftWhen": "Q-CF lands (compile-time folding of literal-only subexpressions), then a runtime-on re-grade to MATCH on vw-cf-const-fold-2-spy-1d-2026-11-20",
+      "addedBy": "engine 115 snapshot regen (2026-12-18, admit:method-def): REACH stop (drawn by the runtime lane and graded DIVERGE), as vw-cf-const-fold was at engine 92"
+    },
+    {
+      "slug": "rs-syminfo-industry",
+      "sha256": "76539c135b16008f845873c52d2155ceeea3070c9eede4195621ff5d71895aae",
+      "source": "tools/visual_conformance/probes/rs-syminfo-industry.pine",
+      "reason": "a probe script. Its label reads the symbol's industry, sector and type (`syminfo.industry`, `syminfo.sector`, `syminfo.type`); TradingView prints its own classification (\"IND=Telecommunications Equipment|SEC=Electronic Technology|TYPE=stock\" on AAPL) and our label's text is empty",
+      "evidence": {
+        "capture": "rs-syminfo-industry-aapl-1d-2026-11-15",
+        "verdict": "DIVERGE",
+        "production": "DIVERGE",
+        "objectsV2": "1 object family differs field by field (first: labels text of label #1, vendor the classification text, ours null)",
+        "lanes": "runtime-on and production DIVERGE on all 44 rs-syminfo-industry captures (2026-11-15 and 2026-11-16)",
+        "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store); host-listed (host_divergence.py --write)"
+      },
+      "liftWhen": "the engine serves TradingView's industry, sector and type words for a symbol (or refuses the read by name), then a re-grade leaving none of its captures DIVERGE on either lane",
+      "addedBy": "engine 115 snapshot regen (2026-12-18, admit:method-def): REACH stop (drawn by the runtime lane and graded DIVERGE)"
+    },
+    {
+      "slug": "vw-fn-global-window-v5",
+      "sha256": "7e7ce17a7524f62ba15ffc58d14dbeeaec6540fb4030e6966e7fab2ab4ce7dcb",
+      "source": "tools/visual_conformance/probes/vw-fn-global-window-v5.pine",
+      "reason": "a probe script. A global's history read inside a function that runs on even bars only (V01) is 2 where TradingView reads 1, from bar 2 on (342 of 685 bars)",
+      "evidence": {
+        "capture": "vw-fn-global-window-v5-rddt-1d-2026-12-11",
+        "verdict": "DIVERGE",
+        "production": "DIVERGE",
+        "lanes": "runtime-on and production DIVERGE on vw-fn-global-window-v5-rddt-1d-2026-12-11 and vw-fn-global-window-v5-spy-1d-2026-12-11 (V01, persistent)",
+        "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store); host-listed (host_divergence.py --write)"
+      },
+      "liftWhen": "an engine fix reads a global's history inside a conditionally run function as TradingView does, then a re-grade to MATCH on vw-fn-global-window-v5-rddt-1d-2026-12-11 and vw-fn-global-window-v5-spy-1d-2026-12-11 on both lanes",
+      "addedBy": "engine 115 snapshot regen (2026-12-18, admit:method-def): REACH stop (drawn by the runtime lane and graded DIVERGE)"
+    },
+    {
+      "slug": "trend-lines-supports-and-resistances",
+      "sha256": "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844",
+      "source": "corpus/committed/trend-lines-supports-and-resistances__413ee2ee3b.pine",
+      "reason": "its trend lines, boxes and labels are not drawn where TradingView holds 14 of them at the last bar: the drawing program carries none of its 6 drawing steps and is withheld by name (pine:object-ops-refused)",
+      "evidence": {
+        "capture": "trend-lines-supports-and-resistances-rddt-1d-2026-09-28",
+        "verdict": "DIVERGE",
+        "production": "DIVERGE",
+        "lanes": "runtime-on and production DIVERGE on trend-lines-supports-and-resistances-rddt-1d-2026-09-28 and trend-lines-supports-and-resistances-spy-1d-2026-10-03 (1 of 3 compared items: the objects)",
+        "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store)"
+      },
+      "liftWhen": "the drawing program carries the script's line, box and label steps, then a re-grade to MATCH on trend-lines-supports-and-resistances-rddt-1d-2026-09-28 and trend-lines-supports-and-resistances-spy-1d-2026-10-03 on both lanes",
+      "addedBy": "admit:method-def (2026-12-18): newly admitted by method-def and a committed capture grades DIVERGE (the DRAW-1 rule, test_DRAW1_every_newly_admitted_object_script_with_a_DIVERGE_capture_is_killed)"
     }
   ]
 }

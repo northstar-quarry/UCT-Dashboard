@@ -148,6 +148,9 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         "obj:getter", "switch", "for-in", "max_bars_back", "realtime-state",
         # U3b (2026-11-15): S20 supplied the second community scripts; calc-bars HELD (non-binding windows)
         "udt", "generics",
+        # admit:method-def (2026-12-18): the probe vw-method-def-runtime (RDDT, SPY) and volatility-trend-score-backquant,
+        # each drawn by the runtime lane and MATCH at engine 115 (docs/pine/evidence/2026-12-18-admit-method-def)
+        "method-def",
         # coordinator rulings 2026-11-13: the one evidence rule, no exceptions in either direction;
         # distinct script families, at least one community script (generics: probes only, out);
         # the array namespace on its own evidence (matrix and map have none)
@@ -1955,12 +1958,9 @@ _FRED_2893_WHY = ("drawings withheld (pine:object-removal-lost) since #2893 swit
                   "restored by #2919 in e100, which must remove these 4 entries")
 #: ⭐ (2026-11-27, coordinator ruling (c)) four runtime-on DIVERGEs of the allowlisted sha, family `objects`: the plots
 #: are served and agree (MATCH_SUBSTITUTED), the drawing program is withheld by name; TradingView holds 2 objects.
-SERVED_BY_OWN_SHA: dict = {
-    "rs-rating-fred6724-m-nvda-1m-2026-11-18": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-m-rddt-1m-2026-11-18": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-w-nvda-1w-2026-11-17": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-w-rddt-1w-2026-11-17": ("objects", _FRED_2893_WHY),
-}
+# (2026-12-18, engine 115 regen) EMPTY: none of the four captures it named grades DIVERGE runtime-on any more (m-nvda is
+# MATCH_SUBSTITUTED; m-rddt and the two 2026-11-17 weekly captures are INCONCLUSIVE). The rule and its controls stay.
+SERVED_BY_OWN_SHA: dict = {}
 
 
 def _allowlisted_shas() -> set:
