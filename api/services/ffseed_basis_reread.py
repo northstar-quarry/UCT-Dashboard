@@ -29,9 +29,21 @@ repair's high / low), once per build and outside the hours the store is the day'
     the old basis, remain in the window) STAYS LEFT OUT and the log says which splits and how many stored rows the vendor
     did not answer. Its rows stay as written (the vendor's, adjusted as of now; the undo log holds the old ones).
 
+⛔ THE READ REACHES THE WINDOW, NOT A FULL SESSION'S COUNT (2026-12-18, build 20261218T0250Z: 13 of the 20 re-read
+stayed on two bases). The sessions `plan_reads` counts assume a full session of rows (390 1m rows a day), but the
+series left out are THIN: the 1m window (1000 regular-session rows) of a symbol that trades a few minutes an hour spans
+weeks, so the 5-session 1m read began on 12-11 and never reached a row before the boundary: ARCX, DGNX, IGC, LWLX,
+NVTX, PATX, QBTX, RMBX, UPSX (boundary 12-11), HPAI (12-10), COZX (12-08), VIVS (12-04), NTCL (11-19); the 15-session
+5m read (from 11-27) likewise for VIVS (11-27) and NTCL (11-19). Each provider read now starts no later than the
+oldest session of the window the detector judged (`judge`), so every row of that window is re-read.
+⛔ A ROW THE VENDOR DOES NOT ANSWER (a minute only the stream wrote) cannot be re-read: inside the read, a stored row
+whose close sits on the vendor's own price of that session times a ratio the detector reported for the symbol (THE
+split record, `ffseed.unapplied_splits`; never a ratio of its own) is put on the vendor's basis by that ratio
+(`bars_sanitize.scale_bar`, the one rounding), logged first like every other write (`_old_basis`).
+
 Files (<DATA_DIR>): `ffseed_basis_candidates.json` (the last build's), `ffseed_basis_reread_done.json` (the build each
-mode last finished), `ffseed_basis_reread_ledger.json` (symbol -> last re-read), `ffseed_basis_reread_<mode>.json` (the
-last run's stats and list). Never raises.
+mode last finished), `ffseed_basis_reread_ledger_v2.json` (symbol -> last re-read), `ffseed_basis_reread_<mode>.json`
+(the last run's stats and list). Never raises.
 """
 from __future__ import annotations
 
@@ -49,7 +61,9 @@ log = logging.getLogger("api.services.ffseed")
 
 _CANDIDATES_FILE = "ffseed_basis_candidates.json"
 _DONE_FILE = "ffseed_basis_reread_done.json"
-_LEDGER_FILE = "ffseed_basis_reread_ledger.json"
+#: (2026-12-18) `_v2`: the reads now reach the judged window, so a series the short reads could not clear (each waiting
+#: out COOLDOWN_DAYS in the first ledger) is due again at once.
+_LEDGER_FILE = "ffseed_basis_reread_ledger_v2.json"
 MAX_DEFAULT = 20
 MAX_S_DEFAULT = 900
 COOLDOWN_DAYS = 7
@@ -147,12 +161,34 @@ def plan_reads(tfs: Iterable[str], roles: Optional[Tuple[Sequence[str], Sequence
     if roles is None:
         from api.services import ffseed_intraday
         roles = ffseed_intraday.tf_roles()
-    provider, _derived, base = roles
     out: Dict[str, int] = {}
     for tf in tfs:
-        tf = str(tf)
-        src = tf if (tf == "1" or tf in provider) else str(base)
-        out[src] = max(out.get(src, 0), sessions_for(tf))
+        src = source_of(tf, roles)
+        out[src] = max(out.get(src, 0), sessions_for(str(tf)))
+    return out
+
+
+def source_of(tf: str, roles: Tuple[Sequence[str], Sequence[str], str]) -> str:
+    """The provider timeframe whose read rewrites `tf`: itself (1m included), or a derived one's base."""
+    provider, _derived, base = roles
+    tf = str(tf)
+    return tf if (tf == "1" or tf in provider) else str(base)
+
+
+def read_from(tfs: Iterable[str], asof: date, reach: Optional[Dict[str, date]] = None,
+              roles: Optional[Tuple[Sequence[str], Sequence[str], str]] = None) -> Dict[str, date]:
+    """{provider timeframe: the first session it is read from}: `plan_reads`' sessions back from `asof`, or, when it is
+    older, the oldest session of the judged window of a timeframe it rewrites (`reach`, {tf: session}; module doc: a
+    thin series' window spans more sessions than a full session's count of rows)."""
+    from api.services import ffseed_onemin
+    if roles is None:
+        from api.services import ffseed_intraday
+        roles = ffseed_intraday.tf_roles()
+    out = {src: ffseed_onemin.sessions_back(asof, k) for src, k in plan_reads(tfs, roles).items()}
+    for tf, first in (reach or {}).items():
+        src = source_of(tf, roles)
+        if src in out and isinstance(first, date) and first < out[src]:
+            out[src] = first
     return out
 
 
@@ -199,22 +235,89 @@ def _differs(old, b: dict) -> bool:
         return True
 
 
-def replace_rows(sym: str, tf: str, rows: list, checked_at: float, *, held=None, store=None, undo=None) -> dict:
-    """Write the rows of `rows` that differ from the store, their pre-image logged FIRST (the undo log). {written,
-    logged, unanswered: stored rows in the answer's span the answer does not hold}."""
+def _day_of(ts: int) -> date:
+    from api.services import ffseed
+    return ffseed._et(int(ts)).date()
+
+
+def _old_basis(before: dict, answer: list, keys: Iterable[int], ratios: Iterable) -> Dict[int, float]:
+    """{ts: ratio} for each stored row of `keys` (rows the vendor's `answer` does not hold) still on the price basis of
+    a split the detector reported: its close sits nearer (in log terms) the vendor's price of that ET day times the
+    ratio than the vendor's price itself. The vendor's price is its bar of the same day nearest the row in time. A row
+    with no answered bar that day, or a price that cannot be read, is left as it is. `ratios`: the detector's own
+    (old close / new close at the boundary, `bars_sanitize.unadjusted_splits`), never one of this module's."""
+    import bisect
+    fs = set()
+    for r in ratios or ():
+        try:
+            f = float(r)
+        except (TypeError, ValueError):
+            continue
+        if f > 0 and math.isfinite(f) and f != 1.0:
+            fs.add(f)
+    if not fs:
+        return {}
+    days: Dict[date, Tuple[List[int], List[float]]] = {}
+    for b in sorted(answer, key=lambda b: int(b["t"])):
+        try:
+            c = float(b["c"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if c > 0 and math.isfinite(c):
+            ts, cs = days.setdefault(_day_of(b["t"]), ([], []))
+            ts.append(int(b["t"]))
+            cs.append(c)
+    out: Dict[int, float] = {}
+    for t in keys:
+        day = days.get(_day_of(t))
+        try:
+            c = float(before[int(t)][4])
+        except (TypeError, ValueError, KeyError, IndexError):
+            continue
+        if not day or not (c > 0 and math.isfinite(c)):
+            continue
+        ts, cs = day
+        i = bisect.bisect_left(ts, int(t))
+        j = min((k for k in (i - 1, i) if 0 <= k < len(ts)), key=lambda k: abs(ts[k] - int(t)))
+        p = cs[j]
+        best, pick = abs(math.log(c / p)), None
+        for f in sorted(fs):
+            d = abs(math.log(c / (p * f)))
+            if d < best:
+                best, pick = d, f
+        if pick is not None:
+            out[int(t)] = pick
+    return out
+
+
+def replace_rows(sym: str, tf: str, rows: list, checked_at: float, *, held=None, store=None, undo=None,
+                 ratios: Iterable = ()) -> dict:
+    """Write the rows of `rows` that differ from the store, and (given the detector's split `ratios`) the stored rows the
+    answer does not hold that are still on a split's old basis, put on the answer's (`_old_basis`, `scale_bar`), every
+    pre-image logged FIRST (the undo log). {written, logged, unanswered: stored rows in the answer's span the answer
+    does not hold, rescaled: those of them put on the answer's basis}."""
     held, store, undo = held or _held, store or _store, undo or _undo
     good = [b for b in rows if isinstance(b.get("t"), (int, float)) and not isinstance(b.get("t"), bool)]
     if not good:
-        return {"written": 0, "logged": 0, "unanswered": 0}
+        return {"written": 0, "logged": 0, "unanswered": 0, "rescaled": 0}
     lo, hi = min(int(b["t"]) for b in good), max(int(b["t"]) for b in good)
     before = {int(r[0]): tuple(r) for r in held(sym, tf, lo) if int(r[0]) >= lo}
     answered = {int(b["t"]) for b in good}
     todo = [b for b in good if _differs(before.get(int(b["t"])), b)]
-    out = {"written": 0, "logged": 0, "unanswered": sum(1 for t in before if t <= hi and t not in answered)}
+    missing = [t for t in before if t <= hi and t not in answered]
+    out = {"written": 0, "logged": 0, "unanswered": len(missing), "rescaled": 0}
+    moved = []
+    if missing and ratios:
+        from api.services import bars_sanitize
+        for t, f in sorted(_old_basis(before, good, missing, ratios).items()):
+            r = before[t]
+            moved.append(bars_sanitize.scale_bar({"t": t, "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]}, f))
+    todo += moved
     if not todo:
         return out
     out["logged"] = int(undo(sym, tf, before, [int(b["t"]) for b in todo], UNDO_REASON) or 0)
     out["written"] = int(store(sym, tf, todo, checked_at) or 0)
+    out["rescaled"] = len(moved)
     return out
 
 
@@ -232,34 +335,63 @@ def _said(splits) -> list:
 def cliffed(sym: str, tf: str, asof: date, read=None) -> list:
     """The declared splits the build's window of (sym, tf) shows unapplied: THE detector (`ffseed.unapplied_splits`)
     over the window `build_tf` reads (`ffseed.seed_window_all`, the pack's depth). Raises when the window cannot be read."""
+    return judge(sym, tf, asof, read)[0]
+
+
+def judge(sym: str, tf: str, asof: date, read=None) -> Tuple[list, Optional[date]]:
+    """(`cliffed`'s splits, the ET session of the window's oldest bar: how far back a re-read must reach to rewrite
+    every row the detector judged; None for an empty window). Raises when the window cannot be read."""
     from api.services import ffseed
     read = read or ffseed.store_read
     bars, _every = ffseed.seed_window_all(sym, str(tf), ffseed.depth_for(str(tf)), int(asof.strftime("%Y%m%d")),
                                           read=read)
-    return list(ffseed.unapplied_splits(sym, bars)) if bars else []
+    if not bars:
+        return [], None
+    return list(ffseed.unapplied_splits(sym, bars)), _day_of(bars[0]["t"])
+
+
+def _ratios(judged: Dict[str, Tuple[list, Optional[date]]]) -> List[float]:
+    """The ratios of the splits the detector reported in any judged window of the symbol (a note is no ratio)."""
+    out = set()
+    for splits, _first in judged.values():
+        for x in splits or ():
+            try:
+                out.add(float(x[1]))
+            except (TypeError, ValueError, IndexError):
+                continue
+    return sorted(out)
 
 
 def reread_symbol(sym: str, tfs: Sequence[str], asof: date, *, fetch=None, store=None, derive=None, held=None,
                   undo=None, read=None, pace: Optional[Callable[[], None]] = None,
-                  roles: Optional[Tuple[Sequence[str], Sequence[str], str]] = None) -> dict:
-    """Re-read `sym` from the vendor over the pack depth of `tfs`, write what differs (undo log first), re-derive the
-    derived timeframes from a rewritten base, then ask the detector again (module doc). Raises what the undo log raises
-    (`reseal_backfill.UndoLogFull`) and a failed read."""
-    from api.services import ffseed_onemin
+                  roles: Optional[Tuple[Sequence[str], Sequence[str], str]] = None,
+                  judged: Optional[Dict[str, Tuple[list, Optional[date]]]] = None) -> dict:
+    """Re-read `sym` from the vendor over the pack depth of `tfs` and at least the whole window the detector judged
+    (`judged`, {tf: `judge`'s answer}; asked here when not given), write what differs and the unanswered rows still on
+    a reported split's basis (undo log first), re-derive the derived timeframes from a rewritten base, then ask the
+    detector again (module doc). Raises what the undo log raises (`reseal_backfill.UndoLogFull`) and a failed read."""
     fetch, derive = fetch or _fetch, derive or _derive
     if roles is None:
         from api.services import ffseed_intraday
         roles = ffseed_intraday.tf_roles()
     _provider, derived, base = roles
-    out = {"sym": sym, "tfs": list(tfs), "calls": 0, "written": {}, "logged": 0, "unanswered": 0,
+    out = {"sym": sym, "tfs": list(tfs), "calls": 0, "written": {}, "logged": 0, "unanswered": 0, "rescaled": 0,
            "status": None, "why": ""}
-    plan = plan_reads(tfs, roles)
+    if judged is None:
+        judged = {}
+        for tf in tfs:
+            try:
+                judged[str(tf)] = judge(sym, tf, asof, read)
+            except Exception:  # noqa: BLE001 - no reach and no ratio from it: the plan's sessions alone
+                continue
+    starts = read_from(tfs, asof, {tf: first for tf, (_s, first) in judged.items() if first is not None}, roles)
+    ratios = _ratios(judged)
     checked = time.time()                     # BEFORE the reads: a newer check's sealed rows are never overwritten
     answers: Dict[str, list] = {}
-    for tf in sorted(plan, key=int):
+    for tf in sorted(starts, key=int):
         if pace is not None:
             pace()
-        frm = ffseed_onemin.sessions_back(asof, plan[tf])
+        frm = starts[tf]
         rows = list(fetch(sym, tf, frm, asof) or ())
         out["calls"] += 1
         if not rows:
@@ -268,10 +400,11 @@ def reread_symbol(sym: str, tfs: Sequence[str], asof: date, *, fetch=None, store
         answers[tf] = rows
     kw = {"held": held, "store": store, "undo": undo}
     for tf in sorted(answers, key=int):
-        r = replace_rows(sym, tf, answers[tf], checked, **kw)
+        r = replace_rows(sym, tf, answers[tf], checked, ratios=ratios, **kw)
         out["written"][tf] = r["written"]
         out["logged"] += r["logged"]
         out["unanswered"] += r["unanswered"]
+        out["rescaled"] += r["rescaled"]
     if str(base) in answers:
         first = min(int(b["t"]) for b in answers[str(base)])
         for tf in derived:                     # (15m first under BARS_DERIVE_FROM_BASE: 30m / 60m are built from it)
@@ -291,7 +424,9 @@ def reread_symbol(sym: str, tfs: Sequence[str], asof: date, *, fetch=None, store
         out["still"] = {tf: _said(v) for tf, v in still.items()}
         out["why"] = (f"still on two bases after the re-read at {', '.join(sorted(still, key=int))}m "
                       f"({out['still']}); {out['unanswered']} stored row(s) in the re-read span the vendor did not "
-                      f"answer: left out of the packs")
+                      f"answer ({out['rescaled']} put on the split's basis), read from "
+                      f"{', '.join(f'{tf}m {d.isoformat()}' for tf, d in sorted(starts.items(), key=lambda kv: int(kv[0])))}"
+                      f": left out of the packs")
     else:
         out["status"] = "cleared"
     return out
@@ -328,7 +463,7 @@ def run_due(now: Optional[datetime] = None, *, fetch=None, store=None, derive=No
         syms = sorted(cand["symbols"].items(), key=lambda kv: (-len(kv[1]), kv[0]))
         st = {"mode": m, "build": build, "asof": asof.isoformat(), "candidates": len(syms), "cooldown": 0,
               "already_clean": 0, "unreadable": 0, "listed": 0, "reread": 0, "cleared": 0, "still": 0, "empty": 0,
-              "failed": 0, "calls": 0, "written": {}, "logged": 0, "over_budget": 0, "cut": None}
+              "failed": 0, "calls": 0, "written": {}, "logged": 0, "rescaled": 0, "over_budget": 0, "cut": None}
         if pace is None and m == "1":
             from api.services import ffseed_onemin
             pace = ffseed_onemin.Pacer(ffseed_onemin.eth_per_min()).take
@@ -345,16 +480,17 @@ def run_due(now: Optional[datetime] = None, *, fetch=None, store=None, derive=No
             if clock() - t0 > max_s:
                 st["cut"] = "deadline"
                 break
-            pre = {}
+            pre, judged = {}, {}
             for tf in tfs:
                 try:
-                    got = cliffed(sym, tf, asof, read)
+                    got, first = judge(sym, tf, asof, read)
                 except Exception as e:  # noqa: BLE001 - asked again next build
                     log.info("[ffseed-basis] %s %sm: the window could not be read (%s)", sym, tf, type(e).__name__)
                     got = None
                     st["unreadable"] += 1
                 if got:
                     pre[str(tf)] = got
+                    judged[str(tf)] = (got, first)
             if not pre:
                 st["already_clean"] += 1
                 continue
@@ -367,7 +503,7 @@ def run_due(now: Optional[datetime] = None, *, fetch=None, store=None, derive=No
             ledger[sym] = time.time()                       # BEFORE the read: a failed one is not re-fired nightly
             try:
                 res = reread_symbol(sym, todo, asof, fetch=fetch, store=store, derive=derive, held=held, undo=undo,
-                                    read=read, pace=pace, roles=roles)
+                                    read=read, pace=pace, roles=roles, judged=judged)
             except Exception as e:  # noqa: BLE001
                 from api.services import reseal_backfill
                 if isinstance(e, reseal_backfill.UndoLogFull):
@@ -380,6 +516,7 @@ def run_due(now: Optional[datetime] = None, *, fetch=None, store=None, derive=No
             st["reread"] += 1
             st["calls"] += res["calls"]
             st["logged"] += res["logged"]
+            st["rescaled"] += res.get("rescaled", 0)
             for tf, n in res["written"].items():
                 st["written"][tf] = st["written"].get(tf, 0) + int(n)
             st[res["status"]] = st.get(res["status"], 0) + 1
