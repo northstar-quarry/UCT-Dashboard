@@ -15,7 +15,9 @@ THE JUDGE, per logged row (ticker, tf, start, old, new), one ticker's rows at a 
 PROVEN complete (`bars_vendor_check._read`: `bars_night_fill.read_proven`, at the settle's vendor pace), the 15m / 30m /
 60m made from it (`bars_vendor_check._made`: the store's resample, the 60m on the session grid whose last regular bar is
 15:30-16:00), and Massive's NATIVE 15m with the 30m / 60m made from it: the vendor check's two answers. A bar is RIGHT
-when it is not `bars_live_store._material`ly different from EITHER answer (an odd lot counts in a 5m and not in a 15m).
+when the vendor check would leave it as it is against EITHER answer (`bars_vendor_check.mend`: nothing material by the
+settle's measure, and a wick of ours shorter than Massive's is kept: bars-api keeps condition-32 and other pinned prints
+out of high / low, `trade_conditions._HL_PINNED`). (An odd lot counts in a 5m and not in a 15m.)
   * new right                 -> kept (the backfill fixed the bar, or kept it right);
   * new wrong and old right   -> DEGRADED: `old` is put back, compare-and-set (only where the stored row is still exactly
                                  `new`), each row logged in `derive_regrade_log` INSIDE the write's own transaction;
@@ -138,12 +140,13 @@ def groups(path: str, offset: int = 0) -> Iterator[tuple]:
 
 
 def right(ans: list, tf: str, t: int, row) -> Optional[bool]:
-    """Is `row` (o, h, l, c, v) not materially different from either answer's bar at (tf, t)? None: neither has one."""
-    from api.services import bars_live_store as bls
+    """Is `row` (o, h, l, c, v) what the vendor check would leave as it is (`bars_vendor_check.mend`: nothing material,
+    a shorter wick of ours kept) against either answer's bar at (tf, t)? None: neither has one."""
+    from api.services import bars_vendor_check as vc
     bars = [a[tf][t] for a in ans if t in a.get(tf, {})]
     if not bars:
         return None
-    return any(not bls._material(b, (t, *row)) for b in bars)
+    return any(vc.mend(b, (t, *row)) is None for b in bars)
 
 
 def _stored(sym: str, tf: str, t: int) -> Optional[tuple]:

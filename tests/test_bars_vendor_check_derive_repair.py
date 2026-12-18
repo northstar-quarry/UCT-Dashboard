@@ -261,6 +261,93 @@ def test_a_row_the_rule_fixed_is_left(sq):
     assert everything(s) == was
 
 
+# ---- the live stream's bars the settle never replaced; the high / low rule kept ---------------------------------------
+
+O21 = (2026, 10, 21)
+E21 = at(O21, 20, 0)
+
+
+def premarket_and_session(day, p, step, v):
+    return session(day, p, step, v, start=(4, 0), n=66) + session(day, p, step, v * 20)
+
+
+@pytest.mark.parametrize("sym, p", [("SPY", 671.2), ("TSLA", 442.6)])
+def test_the_streams_thin_04_00_bar_takes_massives_volume(sq, sym, p):
+    """2026-10-21 04:00 5m: bars-api's bar (the live stream's) holds 7,099 shares, Massive's 45,912; and its high a
+    print short of Massive's, which stays ours."""
+    s, v = sq
+    t = at(O21, 4, 0)
+    hi, hi2, lo, c = round(p + 0.3, 4), round(p + 0.4, 4), round(p - 0.1, 4), round(p + 0.2, 4)
+    theirs = edit(premarket_and_session(O21, p, 0.05, 3000), {t: (p, hi2, lo, c, 45912)})
+    ours = edit(theirs, {t: (p, hi, lo, c, 7099)})
+    store(s, sym, ours)
+    answer(v, sym, theirs)
+    found = vc.check(sym, E21, [0])
+    assert found["5"] == [(t, (t, p, hi, lo, c, 7099), (p, hi, lo, c, 45912))]
+    vc.write(sym, NIGHT, found)
+    assert stored(s, sym, "5")[t] == (p, hi, lo, c, 45912)
+    assert stored(s, sym, "15")[t][1] == max(hi, *(b["h"] for b in ours if t < b["t"] < t + 900))
+
+
+D14 = (2026, 12, 14)
+
+
+@pytest.mark.parametrize("close, high", [(708.5, 708.71), (708.0, 708.71), (709.4, 709.4)])
+def test_a_pinned_late_print_never_makes_our_wick(sq, close, high):
+    """SPY 12-14 11:10 5m: Massive's high 710.125 is a condition-32 print (sold out of sequence), which bars-api keeps out
+    of high / low (`trade_conditions._HL_PINNED`) and counts in the volume. Ours stays 708.71, whatever Massive's close;
+    only a close of Massive's above it lifts the high, as far as that close."""
+    s, v = sq
+    t = at(D14, 11, 10)
+    theirs = edit(session(D14, 708.0, 0.05, 60000), {t: (708.2, 710.125, 707.9, close, 260000)})
+    ours = edit(theirs, {t: (708.2, 708.71, 707.9, 708.5, 251000)})
+    store(s, "SPY", ours)
+    answer(v, "SPY", theirs)
+    found = vc.check("SPY", at(D14, 20, 0), [0])
+    assert found["5"][0][2] == (708.2, high, 707.9, close, 260000)
+    vc.write("SPY", NIGHT, found)
+    assert max(r[1] for r in stored(s, "SPY", "5").values()) < 710.125
+    assert all(r[1] < 710.125 for tf in ("15", "30", "60") for r in stored(s, "SPY", tf).values())
+
+
+@pytest.mark.parametrize("sym, n", [("NVDA", 7), ("AAPL", 3)])
+def test_the_streams_bars_of_a_settled_day_that_differ(sq, sym, n):
+    """12-09: NVDA's 7 5m bars and AAPL's 3 that the settle left and Massive's differ from."""
+    s, v = sq
+    put(sq, sym, DAY)
+    keys5 = [b["t"] for b in DAY[20:20 + 3 * n:3]]
+    for k in keys5:
+        o, h, l, c, vol = stored(s, sym, "5")[k]
+        s.put_bars(sym, "5", [{"t": k, "o": o, "h": h, "l": l, "c": round(c - 0.02, 4), "v": vol - 400}])
+    found = vc.check(sym, END, [0])
+    assert [r[0] for r in found["5"]] == keys5
+    run()
+    assert vc.check(sym, END, [0]) == {}
+
+
+def test_the_1m_of_the_last_30_days_are_judged_against_massives_1m(sq, monkeypatch):
+    s, v = sq
+    t = at(O21, 4, 0)
+    five = premarket_and_session(O21, 671.2, 0.05, 3000)
+    ones = [{"t": t + 60 * i, "o": 671.2, "h": 671.3, "l": 671.1, "c": 671.2, "v": 900 + i} for i in range(30)]
+    store(s, "SPY", five)
+    answer(v, "SPY", five)
+    v["by"]["SPY"][1] = [dict(b) for b in ones]
+    s.put_bars("SPY", "1", edit(ones, {t: (671.2, 671.3, 671.1, 671.2, 120)}))
+    assert keys(vc.check("SPY", E21, [0])) == {"1": [t]}
+    v["reads"].clear()
+    assert vc.check("SPY", E21 + 31 * 86400, [0]) == {} and ("SPY", 1) not in v["reads"], "past 30 days: not read"
+    monkeypatch.setenv("BARS_VENDOR_CHECK_1M_DAYS", "0")
+    v["reads"].clear()
+    assert vc.check("SPY", E21, [0]) == {} and ("SPY", 1) not in v["reads"], "0: no 1m"
+    monkeypatch.delenv("BARS_VENDOR_CHECK_1M_DAYS")
+    v["by"]["SPY"][1] = []
+    assert vc.check("SPY", E21, [0]) == {}, "no 1m answer: the 1m are not judged, the rest are"
+    v["by"]["SPY"][1] = [dict(b) for b in ones]
+    vc.write("SPY", NIGHT, vc.check("SPY", E21, [0]))
+    assert stored(s, "SPY", "1")[t][4] == 900
+
+
 # ---- the targeted pass ---------------------------------------------------------------------------------------------
 
 F13 = (2026, 2, 13)                                        # 300 days before the night: past SPAN_DAYS, inside 400
@@ -367,21 +454,24 @@ def regrade_case(sq, tmp_path, monkeypatch):
     put(sq, "XYZ", DAY)
     right = {k: stored(s, "XYZ", "15")[k] for k in (ts(10, 0), ts(10, 15), ts(10, 30), ts(10, 45), ts(11, 0))}
     o, _h, l, c, vol = right[ts(10, 0)]
-    narrowed = (o, max(o, c), l, c, vol)
+    widened = (o, round(_h + 0.9, 4), l, c, vol)                   # a stray print in the base
+    o1, _h1, l1, c1, vol1 = right[ts(11, 0)]
+    narrowed = (o1, max(o1, c1), l1, c1, vol1)                       # (Massive's longer high: a pinned print, ours kept)
     wrong = tuple(x + 0.5 for x in right[ts(10, 30)][:4]) + (right[ts(10, 30)][4],)
     other = tuple(x + 0.7 for x in right[ts(10, 30)][:4]) + (right[ts(10, 30)][4],)
     rows = [
-        ["XYZ", "15", ts(10, 0), right[ts(10, 0)], narrowed],         # degraded: a narrower high, same open and close
+        ["XYZ", "15", ts(10, 0), right[ts(10, 0)], widened],          # degraded: a stray high, same open and close
         ["XYZ", "15", ts(10, 15), wrong, right[ts(10, 15)]],          # fixed
         ["XYZ", "15", ts(10, 30), wrong, other],                      # both wrong
         ["XYZ", "15", ts(10, 45), right[ts(10, 45)], other],          # degraded, but written since
+        ["XYZ", "15", ts(11, 0), right[ts(11, 0)], narrowed],         # a shorter high on the same open and close: kept
     ]
     for _sym, tf, t, _old, new in rows:
         s.put_bars("XYZ", tf, [{"t": t, **dict(zip("ohlcv", new))}])
     s.put_bars("XYZ", "15", [{"t": ts(10, 45), **dict(zip("ohlcv", right[ts(10, 45)]))}])   # written since
     logged(tmp_path, [[r[0], r[1], r[2], list(r[3]), list(r[4])] for r in rows])
     monkeypatch.setenv("BARS_VENDOR_CHECK", "dry")
-    return s, right, narrowed
+    return s, right, widened
 
 
 def test_the_regrade_is_off_by_default(regrade_case, monkeypatch):
@@ -393,9 +483,9 @@ def test_the_regrade_is_off_by_default(regrade_case, monkeypatch):
 
 
 def test_the_regrade_puts_back_only_what_the_backfill_made_worse(regrade_case, monkeypatch, caplog):
-    s, right, narrowed = regrade_case
-    assert keys(vc.check("XYZ", END, [0])) == {"15": [ts(10, 30)]}, \
-        "the check leaves the narrower wick (its own rule): the regrade is what puts it back"
+    s, right, widened = regrade_case
+    assert keys(vc.check("XYZ", END, [0])) == {"15": [ts(10, 0), ts(10, 30)]}, \
+        "the check judges the same rows: the regrade puts back the row as it was where only the backfill made it wrong"
     monkeypatch.setenv("BARS_DERIVE_REGRADE", "dry")
     was = everything(s)
     with caplog.at_level("WARNING"):
@@ -403,8 +493,8 @@ def test_the_regrade_puts_back_only_what_the_backfill_made_worse(regrade_case, m
     assert everything(s) == was
     st = rg._load()
     assert {k: v for k, v in st["counts"].items() if v} == {
-        "tickers": 1, "rows": 4, "degraded": 2, "kept_right": 1, "both_wrong": 1, "moved": 1}
-    assert st["done"] and st["per_tf"]["15"] == {"degraded": 2, "both_wrong": 1, "kept_right": 1}
+        "tickers": 1, "rows": 5, "degraded": 2, "kept_right": 2, "both_wrong": 1, "moved": 1}
+    assert st["done"] and st["per_tf"]["15"] == {"degraded": 2, "both_wrong": 1, "kept_right": 2}
     line = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[derive-regrade] (dry)")]
     assert len(line) == 1 and json.loads(line[0].split(" ", 2)[2])["degraded"][0]["et"] == "2026-12-10 10:00"
     monkeypatch.setenv("BARS_DERIVE_REGRADE", "1")
@@ -416,7 +506,7 @@ def test_the_regrade_puts_back_only_what_the_backfill_made_worse(regrade_case, m
         ("XYZ", "15", ts(10, 0), None)]
     monkeypatch.setenv("BARS_DERIVE_REGRADE", "undo")
     vc.run(NIGHT + 2, clock=lambda: AT, splits=lambda f: set())
-    assert stored(s, "XYZ", "15")[ts(10, 0)] == narrowed, "undo: as the backfill left it"
+    assert stored(s, "XYZ", "15")[ts(10, 0)] == widened, "undo: as the backfill left it"
 
 
 def test_the_regrade_resumes_where_the_clock_stopped_it(regrade_case, monkeypatch, tmp_path):

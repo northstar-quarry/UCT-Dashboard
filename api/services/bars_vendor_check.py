@@ -7,9 +7,15 @@ that lost the 10:20 bar on 12-09 stayed 307,705 shares where its own 5m bars hel
 
 WHAT. For each ticker, Massive's own 5m over the last SPAN_DAYS, PROVEN complete (`bars_night_fill.read_proven`), and the
 15m / 30m / 60m made from it, as the settle makes them. A stored bar is wrong when it differs MATERIALLY (the settle's
-measure: any price at 4 decimals, or the volume by 2% and 100 shares). It is then Massive's bar that is stored.
+measure: any price at 4 decimals, or the volume by 2% and 100 shares). It is then Massive's bar that is stored, with
+bars-api's high / low rule kept (`mend`, 2026-12-18): Massive's open, close and volume, its wick where it reaches no
+further than ours, ours where Massive's reaches past it (as far as Massive's open / close need): a print bars-api keeps
+out of high / low (`trade_conditions._HL_PINNED`, condition 32 sold out of sequence among them) still counts in the
+volume, never in a wick (SPY 12-14 11:10: Massive's high 710.125, ours 708.71). And the 1m too (2026-12-18), over the
+last BARS_VENDOR_CHECK_1M_DAYS (30; "0": none) against Massive's own 1m: the live stream's minutes the settle never
+replaced (SPY / TSLA 2026-10-21 04:00: 7,099 shares where Massive holds 45,912).
 ⛔ NEVER: no bar is added or removed (`bars_night_fill` fills); nothing of a ticker with a split or a published
-correction in the span; no bar the spike repair put right; no wick made longer on the same open and close (`wrong`);
+correction in the span; no bar the spike repair put right; no wick made longer than ours past Massive's open / close;
 nothing of a series that does not agree with the answer (9 in 10 closes within 0.5%: another price basis); no bar of a
 half day's 13:01 to 16:00 ET (rebuilt from trades Massive's bars do not hold); no impossible bar; and a 15m / 30m / 60m
 bar only when Massive's own 15m says it is wrong too (thin names: an odd-lot minute counts in a 5m bar and not in a 15m
@@ -66,6 +72,8 @@ BATCH, PAUSE_S, REST = 2000, 0.05, 3.0
 ODD_SAMPLE, ODD_RECENT_DAYS = 40, 43             # tickers with odd-lot bars named in the log; 30 sessions
 LOG_BARS = 20                                 # bars named per series in the log
 TFS = ("5", "15", "30", "60")
+ONE = "1"                                     # the 1m, judged over its own shorter span (ONE_DAYS)
+ONE_DAYS_DEFAULT = 30
 _FILE = "bars_vendor_check.json"
 _DDL = ("CREATE TABLE IF NOT EXISTS vendor_check_log (night INTEGER NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
         "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v INTEGER, o2 REAL, h2 REAL, l2 REAL, c2 REAL, v2 INTEGER, "
@@ -156,10 +164,10 @@ def _repaired(sym: str, lo: int, end: int) -> dict:
     """{tf: the bars the spike repair changed}: the repair records the bars it wrote (1m, 5m, or 15m), and every longer
     bar was then made from those."""
     from api.services import bars_fetch, spike_repair
-    out: dict = {tf: set() for tf in TFS}
+    out: dict = {tf: set() for tf in (ONE, *TFS)}
     for src in ("1", "5", "15"):
         for t in spike_repair.repaired_keys(sym, src, lo, end):
-            for tf in TFS:
+            for tf in (ONE, *TFS):
                 if int(tf) >= int(src):
                     out[tf].add(bars_fetch._derived_bucket_start(tf, t))
     return out
@@ -176,18 +184,41 @@ def _shorter_wick(bar: dict, stored) -> bool:
     return round(stored[2], 4) < round(bar["h"], 4) or round(stored[3], 4) > round(bar["l"], 4)
 
 
-def wrong(bar: dict, stored) -> bool:
-    """Is `stored` (ts, o, h, l, c, v) another bar than Massive's `bar`? Not when Massive's only has a longer wick on the
-    same open and close, whatever the volume: that wick is as likely a bad print Massive keeps and we do not (NVDA, META,
-    CRWD on 2026-12-07 11:25 ET; ULS 12-03 15:25, with the print's 104,797 shares in Massive's volume). A stored row
-    with no price is always another bar."""
+def mend(bar: dict, stored) -> Optional[tuple]:
+    """What is stored over `stored` (ts, o, h, l, c, v) from Massive's `bar`, as (o, h, l, c, v), or None: nothing that
+    differs MATERIALLY (the settle's measure). Massive's open, close and volume; its high and low where they reach no
+    further out than ours (a stray print or an inflated base of ours is taken out). Where Massive's wick reaches past
+    ours it is not copied in: only as far as Massive's own open and close need. That wick is as likely a print bars-api
+    keeps out of high / low (`trade_conditions._HL_PINNED`: 10, 32 / 33 sold out of sequence, 52, 53), whose shares
+    still count: NVDA, META, CRWD on 2026-12-07 11:25 ET; ULS 12-03 15:25 (104,797 shares of the print in Massive's
+    volume); SPY 12-14 11:10 (Massive's high 710.125 from a condition-32 print, ours 708.71). So the volume follows
+    Massive and the wick stays ours (2026-12-18; before, such a bar was left whole, its volume too). A stored row with
+    no price takes Massive's bar whole."""
     from api.services import bars_live_store as bls
+    new = _new(bar)
     if not _priced(stored):
-        return True
-    if not bls._material(bar, stored):
-        return False
-    same = round(stored[1], 4) == round(bar["o"], 4) and round(stored[4], 4) == round(bar["c"], 4)
-    return not (same and _shorter_wick(bar, stored))
+        return new
+    o, h, l, c, v = new
+    sh, sl = round(float(stored[2]), 4), round(float(stored[3]), 4)
+    if h > sh:
+        h = max(sh, o, c)
+    if l < sl:
+        l = min(sl, o, c)
+    out = (o, h, l, c, v)
+    return out if bls._material(dict(zip("ohlcv", out)), stored) else None
+
+
+def wrong(bar: dict, stored) -> bool:
+    """Is there anything to store over `stored` from Massive's `bar` (`mend`)?"""
+    return mend(bar, stored) is not None
+
+
+def one_days() -> int:
+    """BARS_VENDOR_CHECK_1M_DAYS: how far back the stored 1m are judged (30 calendar days; "0": not at all)."""
+    try:
+        return max(0, int(os.environ.get("BARS_VENDOR_CHECK_1M_DAYS") or ONE_DAYS_DEFAULT))
+    except ValueError:
+        return ONE_DAYS_DEFAULT
 
 
 def odd_lots(stored: dict, vendor: dict) -> dict:
@@ -201,9 +232,11 @@ def odd_lots(stored: dict, vendor: dict) -> dict:
 
 
 def check(sym: str, end: int, spent: list, odd: Optional[dict] = None, days: int = SPAN_DAYS) -> dict:
-    """{tf: [(start, the stored row, Massive's (o, h, l, c, v))]} of `sym`'s wrong bars that ended by `end`, over the
-    last `days` (SPAN_DAYS; the targeted pass's are longer). READ-ONLY. `spent[0]` counts the vendor reads; `odd` is
-    given the ticker's `odd_lots`, as {tf: {start: row}}. Raises Skip, or what the read raised."""
+    """{tf: [(start, the stored row, what is stored instead (o, h, l, c, v): `mend`)]} of `sym`'s wrong bars that ended
+    by `end`, over the last `days` (SPAN_DAYS; the targeted pass's are longer); its 1m over the last `one_days()` only
+    (the live stream's minutes the settle never replaced), against Massive's own 1m, when it holds any. READ-ONLY.
+    `spent[0]` counts the vendor reads; `odd` is given the ticker's `odd_lots`, as {tf: {start: row}}. Raises Skip, or
+    what the read raised."""
     from api.services import bars_corrections, bars_fetch, bars_live_store as bls, bars_night_fill as fill, spike_repair
     lo = end - int(days) * 86400
     stored = {tf: bls._stored_rows(sym, tf, lo, end) for tf in TFS}
@@ -219,6 +252,12 @@ def check(sym: str, end: int, spent: list, odd: Optional[dict] = None, days: int
     if not five:
         raise Skip("no answer")
     vendor = {"5": five, **_made(five)}
+    reach = min(int(days), one_days())
+    ones = bls._stored_rows(sym, ONE, max(lo, end - reach * 86400), end) if reach > 0 else {}
+    if ones:
+        vendor[ONE] = _read(sym, min(ones), end, 1, spent)
+        if vendor[ONE]:                                  # (no 1m answer: the 1m are not judged, the rest are)
+            stored[ONE] = ones
     out, repaired, gaps = {}, _repaired(sym, lo, end), _gaps(lo, end)
     unrecorded = spike_repair.unrecorded_repair_days()       # (days repaired before the repair recorded its bars)
 
@@ -236,11 +275,12 @@ def check(sym: str, end: int, spent: list, odd: Optional[dict] = None, days: int
         bad = [t for t, r in rows.items() if t in vendor[tf] and wrong(vendor[tf][t], r) and not not_ours(tf, t, r)]
         if bad:
             out[tf] = bad
-    if set(out) - {"5"}:
+    if set(out) - {"5", ONE}:
         native = _made({}, _read(sym, lo, end, 15, spent))
-        out = {tf: [t for t in bad if tf == "5" or (t in native[tf] and wrong(native[tf][t], stored[tf][t]))]
+        out = {tf: [t for t in bad if tf in ("5", ONE) or (t in native[tf] and wrong(native[tf][t], stored[tf][t]))]
                for tf, bad in out.items()}
-    return {tf: [(t, tuple(stored[tf][t]), _new(vendor[tf][t])) for t in sorted(bad)] for tf, bad in out.items() if bad}
+    return {tf: [(t, tuple(stored[tf][t]), mend(vendor[tf][t], stored[tf][t])) for t in sorted(bad)]
+            for tf, bad in out.items() if bad}
 
 
 def _new(b: dict) -> tuple:
@@ -382,7 +422,7 @@ def undo(syms: Sequence[str] = ()) -> dict:
         out["restored"] += n
         out["kept"] += len(rows) - n
     for sym in out["tickers"]:
-        ish._invalidate_served_caches(sym, list(TFS))
+        ish._invalidate_served_caches(sym, [ONE, *TFS])
     return out
 
 
