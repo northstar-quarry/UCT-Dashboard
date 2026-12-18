@@ -165,8 +165,8 @@ def _cycle(state: dict) -> None:
             conn.execute("PRAGMA busy_timeout=1000")
             state["conn"] = conn
         line = _run_once(state["conn"])
-        if line:
-            _log.warning(line)                       # outside DB_SWAP_LOCK: a log write never holds up a store swap
+    if line:
+        _log.warning(line)                       # outside DB_SWAP_LOCK: a log write never holds up a store swap
 
 
 def _loop() -> None:
