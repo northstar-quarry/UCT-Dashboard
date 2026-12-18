@@ -98,6 +98,7 @@ def _ticks(monkeypatch, *seconds):
 
 def test_a_truncate_is_not_started_while_a_live_push_is_applied(monkeypatch):
     monkeypatch.setattr(ck, "_TRUNCATE_HWM", 2000)
+    monkeypatch.setattr(ck, "_push_idle_s", lambda: None)      # no live store: only the in-flight signal decides
     before = ck.last_status()["truncates_deferred"]
     monkeypatch.setattr(ck, "_push_in_flight", lambda: True)
     c = _Conn()
@@ -122,6 +123,7 @@ def test_the_push_signal_is_the_live_stores_own(monkeypatch):
 
 def test_a_slow_truncate_is_named_with_its_time(monkeypatch):
     monkeypatch.setattr(ck, "_push_in_flight", lambda: False)
+    monkeypatch.setattr(ck, "_push_idle_s", lambda: None)
     monkeypatch.setattr(ck, "_TRUNCATE_HWM", 2000)
     _ticks(monkeypatch, 0.0, 0.010, 1.0, 8.5)                  # PASSIVE 10 ms, TRUNCATE 7,500 ms
     line = ck._run_once(_Conn())
@@ -132,6 +134,7 @@ def test_a_slow_truncate_is_named_with_its_time(monkeypatch):
 
 def test_a_fast_checkpoint_logs_nothing(monkeypatch):
     monkeypatch.setattr(ck, "_push_in_flight", lambda: False)
+    monkeypatch.setattr(ck, "_push_idle_s", lambda: None)
     monkeypatch.setattr(ck, "_TRUNCATE_HWM", 2000)
     _ticks(monkeypatch, 0.0, 0.010, 1.0, 1.020)
     assert ck._run_once(_Conn()) is None
@@ -144,3 +147,92 @@ def test_the_slow_line_is_logged_after_the_swap_lock_is_released(monkeypatch):
     monkeypatch.setattr(ck._log, "warning", lambda msg, *a: seen.append((msg, bs.DB_SWAP_LOCK.locked())))
     ck._cycle({"conn": object(), "epoch": bs._db_epoch})
     assert seen == [("[bars-wal] slow checkpoint: x", False)]
+
+
+# ── 2026-12-18 (later): no TRUNCATE while pushes are arriving at all; PASSIVE alone keeps the WAL bounded ────────────
+
+def test_no_truncate_until_the_store_has_been_push_idle(monkeypatch):
+    # 17:42Z: a TRUNCATE started between two pushes held the write lock 15.9 s; the next push waited 10.7 s behind it
+    monkeypatch.setattr(ck, "_TRUNCATE_HWM", 2000)
+    monkeypatch.setattr(ck, "TRUNCATE_IDLE_S", 60.0)
+    monkeypatch.setattr(ck, "_push_in_flight", lambda: False)  # BETWEEN two pushes: none in flight
+    before = ck.last_status()["truncates_deferred"]
+    for idle in (0.0, 3.0, 59.9):                              # session cadence: the last push was seconds ago
+        monkeypatch.setattr(ck, "_push_idle_s", lambda idle=idle: idle)
+        c = _Conn()
+        ck._run_once(c)
+        assert not any("TRUNCATE" in s for s in c.sql), (idle, c.sql)
+        assert any("PASSIVE" in s for s in c.sql)
+    assert ck.last_status()["truncates_deferred"] == before + 3
+    for idle in (60.0, 3600.0, None):                          # push-idle a minute, overnight, no live store (web)
+        monkeypatch.setattr(ck, "_push_idle_s", lambda idle=idle: idle)
+        c = _Conn()
+        ck._run_once(c)
+        assert any("TRUNCATE" in s for s in c.sql), (idle, c.sql)
+    c = _Conn(wal=1999)                                        # and only when the WAL is large
+    ck._run_once(c)
+    assert not any("TRUNCATE" in s for s in c.sql), c.sql
+
+
+def test_push_idle_is_the_live_stores_own_clock(monkeypatch):
+    from api.services import bars_live_store as bls
+    import sys
+    assert sys.modules.get("api.services.bars_live_store") is bls
+    now = [1000.0]
+    monkeypatch.setattr(bls, "_now_mono", lambda: now[0])
+    monkeypatch.setattr(bls, "_push_done_mono", [900.0])
+    monkeypatch.setitem(bls._state, "last_push_mono", 800.0)
+    monkeypatch.setitem(bls._s1, "m1_last_push_mono", 950.0)
+    monkeypatch.setattr(bls, "_applying", set())
+    assert ck._push_idle_s() == 50.0                           # the newest of: push done, 5m push, 1m push
+    monkeypatch.setattr(bls, "_applying", {(1, 1)})
+    assert ck._push_idle_s() == 0.0                            # a push being applied is never idle
+    monkeypatch.setattr(bls, "_applying", set())
+    monkeypatch.setattr(bls, "_ingest_once", lambda *a, **k: {"accepted": 0})
+    now[0] = 2000.0
+    bls._ingest({"epoch_ms": 1, "seq": 1, "rows": []})         # a push that finishes restarts the idle clock
+    assert bls._push_done_mono[0] == 2000.0
+    now[0] = 2007.5
+    assert ck._push_idle_s() == 7.5
+
+
+def test_passive_alone_keeps_the_wal_bounded_while_pushes_keep_arriving(tmp_path, monkeypatch):
+    # The session: a write every cycle, never push-idle, so never a TRUNCATE. The WAL must not grow with the session:
+    # each complete PASSIVE backfill lets the next writer restart the log at frame 0, and journal_size_limit trims the
+    # file after that reset (bars_sqlite sets it on every store connection).
+    monkeypatch.setattr(ck, "_TRUNCATE_HWM", 1)
+    monkeypatch.setattr(ck, "_push_in_flight", lambda: False)
+    monkeypatch.setattr(ck, "_push_idle_s", lambda: 0.0)
+    db = str(tmp_path / "bars.db")
+    w = sqlite3.connect(db, isolation_level=None)
+    w.execute("PRAGMA journal_mode=WAL")
+    w.execute("PRAGMA wal_autocheckpoint=0")                   # BARS_SQLITE_AUTOCHECKPOINT_OFF=1: the thread owns it
+    w.execute("PRAGMA journal_size_limit=%d" % (256 << 10))
+    w.execute("CREATE TABLE ohlcv (ticker TEXT, tf TEXT, ts INT, c BLOB, PRIMARY KEY (ticker, tf, ts)) WITHOUT ROWID")
+    ckc = sqlite3.connect(db, check_same_thread=False)
+    ckc.execute("PRAGMA busy_timeout=1000")
+    wal = db + "-wal"
+    frames, sizes, modes = [], [], set()
+
+    def push(i):
+        w.execute("BEGIN IMMEDIATE")
+        w.executemany("INSERT OR REPLACE INTO ohlcv VALUES (?,?,?,?)",
+                      [("T%03d" % k, "5", i % 2, os.urandom(200)) for k in range(150)])  # the forming bucket
+        w.execute("COMMIT")
+
+    rounds = 60
+    for i in range(rounds):
+        push(i)
+        ck._run_once(ckc)
+        st = ck.last_status()
+        modes.add(st["mode"])
+        frames.append(st["wal_frames"])
+        sizes.append(os.path.getsize(wal))
+    assert modes == {"PASSIVE"}, modes
+    pages = w.execute("PRAGMA page_count").fetchone()[0]
+    # One push's frames (a push cannot dirty more pages than the store has), however long the session runs: without
+    # the restart the log would hold all 60 pushes, ~60x that.
+    assert 0 < max(frames) <= pages + 2, (pages, frames)
+    assert max(sizes[rounds // 2:]) <= max(sizes[:rounds // 2]), sizes
+    ckc.close()
+    w.close()
