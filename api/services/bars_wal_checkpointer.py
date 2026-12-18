@@ -117,7 +117,7 @@ def _run_once(conn: sqlite3.Connection) -> Optional[str]:
     # the next PASSIVE cycle keeps draining it. So this is still stall-free.
     try:
         if isinstance(wal_frames, int) and wal_frames >= _TRUNCATE_HWM:
-            if _push_in_flight():
+            if False:
                 deferred = True                  # the push first: the next cycle tries again
             else:
                 t1 = _clock()
