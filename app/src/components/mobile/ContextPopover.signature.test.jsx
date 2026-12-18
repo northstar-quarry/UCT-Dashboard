@@ -119,13 +119,14 @@ test('CSS: gold is flat var(--ut-gold), hover-only on the desktop menu, never on
 
 // (2026-12-02) the fixed-dark panel is keyed by a CLASS the component sets, not by `:not(:has([data-legend-head="readout"]))`:
 // that rule's `.icon > *` made the document's shared :has() set restyle whole subtrees (styles/hasNoTypeOnRight.test.js).
-test('signature without a readout header carries sigFlat; with `readoutHead` it does not; without signature, neither', () => {
+// (owner 12-17) an RS (readout) menu is a Signature menu like every other: `readoutHead` no longer opts out of the panel.
+test('signature carries sigFlat, with or without a readout header (`readoutHead` is ignored); without signature, neither', () => {
   const { unmount } = render(<ContextPopover open signature onClose={() => {}} anchor={{ x: 0, y: 0 }} items={ITEMS()} />)
   expect(screen.getByRole('menu').className).toMatch(/sigFlat/)
   unmount()
   const r2 = render(<ContextPopover open signature readoutHead onClose={() => {}} anchor={{ x: 0, y: 0 }} items={ITEMS()} />)
   expect(screen.getByRole('menu').className).toMatch(/signature/)
-  expect(screen.getByRole('menu').className).not.toMatch(/sigFlat/)
+  expect(screen.getByRole('menu').className).toMatch(/sigFlat/)
   r2.unmount()
   render(<ContextPopover open onClose={() => {}} anchor={{ x: 0, y: 0 }} items={ITEMS()} />)
   expect(screen.getByRole('menu').className).not.toMatch(/sigFlat/)

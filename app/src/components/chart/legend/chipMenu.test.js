@@ -310,6 +310,25 @@ describe('⛔ the Display-in page IS `displayTargetOptions`, shaped — not a se
     expect(move.submenu).toEqual([])
     expect(move.disabled, 'every destination is refused and the ROW is still live').toBeTruthy()
   })
+
+  it('(owner 12-17) UCT RS — a price default on its OWN scale — can go to its own pane: Display in is live', () => {
+    // The slim UCT RS Line (what the RS-split build registers as `rsLine`) declares `price` + `ownScale`, and no
+    // `source` input: before 12-17 that answered EMPTY and the member's Display in row was greyed out.
+    const slim = engineRegistry.RS_LINE_SLIM_RAW
+    expect(slim.placement).toMatchObject({ target: 'price', ownScale: true })
+    const defOf = (id) => (id === 'rsLine' ? slim : engineRegistry.getDefinition(id))
+    const cs = addInstance(mergeChartSettings({}), 'rsLine', engineRegistry)
+    const inst = (cs.indicatorInstances || []).find(i => i && i.defId === 'rsLine')
+    const options = displayTargetOptions(inst, cs, defOf)
+    expect(options.map((o) => o.value)).toEqual(['price', 'volume', 'pane'])
+    const move = chipMenuItems(
+      chip({ instanceId: inst.instanceId, defId: 'rsLine', label: 'UCT RS · SPY · 60' }),
+      slim, handlers(),
+      { displayOptions: options, displayCurrent: 'price' },
+    ).find(i => i.key === 'move')
+    expect(move.disabled).toBeUndefined()
+    expect(move.submenu.find((s) => s.target === 'pane').disabled).toBeUndefined()
+  })
 })
 
 // ─── §21 · THE SUBSTRATE'S NAME NEVER REACHES A MEMBER ──────────────────────

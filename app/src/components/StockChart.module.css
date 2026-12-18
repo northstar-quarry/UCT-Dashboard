@@ -2009,6 +2009,15 @@
 .legAboutLessons { margin-top: 8px; }
 /* H15: the About page's body never pushes the phone's bottom sheet wider than the screen (a long word breaks). */
 .legAboutBody { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+/* UCT Signature About popover (owner 12-17): the chip menu header's title (13px/600 #ededed, hairline under it),
+   body #a9a59b, the category a quiet grey line. `div.` outranks ContextPopover's `.menuTitle` whatever the
+   stylesheets' load order. */
+div.legAboutTitle {
+  font: 600 13px 'Instrument Sans', sans-serif; letter-spacing: normal; color: #ededed;
+  padding: 6px 10px 7px; margin: 0 0 3px; border-bottom: 1px solid #2a2c31;
+}
+.legAboutText { padding: 4px 10px 10px; font-size: 12px; line-height: 1.55; color: var(--text-secondary, #a9a59b); }
+.legAboutCat { margin-top: 8px; font-size: 11px; color: var(--text-muted); }
 /* ⭐ 4-05 — the About page's Glossary link: a lesson-row look, under the lessons. */
 .legAboutGlossary {
   display: flex;
@@ -2033,6 +2042,16 @@
   border-bottom: 1px solid var(--border);
 }
 .legAsk:empty { display: none; }
+/* UCT Signature (owner 12-17): the soft button (fill .06, hover .11, white label) with the
+   assistant's mark in flat gold — §2b.5 — instead of the shared gold-outlined default. */
+.legAskBtn {
+  appearance: none; display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 10px; border: 0; border-radius: 7px;
+  background: rgba(248, 247, 243, 0.06); color: var(--text);
+  font: 600 12px 'Instrument Sans', sans-serif; cursor: pointer;
+}
+.legAskBtn:hover:not(:disabled), .legAskBtn:focus-visible { background: rgba(248, 247, 243, 0.11); color: var(--text-bright); }
+.legAskBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 /* The shared CompassAssistButton is a 24 px chip; in the readout SHEET every other row
    is a 44 px tap, so on a touch width the ask button takes the same floor (4-11 pass). */
 @media (max-width: 1024px) {

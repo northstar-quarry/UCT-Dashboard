@@ -297,12 +297,45 @@ describe('the row note and the Display-in page (visual round, 2026-11-07)', () =
     }
     let page = await open('rsf-1')
     expect(page.querySelector('[data-readout-mark]'), 'the readout chip marks its Display-in page').not.toBeNull()
-    // (2026-12-02) Display in holds only the marker, no readout header: the page wears the fixed-dark signature class, as
-    // the :has() it replaced matched it (StockChart's `readoutHead={readoutMenu && chipPage !== 'move'}`)
+    // every page of the RS popover wears the Signature graphite panel (owner 12-17)
     expect(page.className).toMatch(/sigFlat/)
     await closeMenu()
     page = await open('rsi-1')
     expect(page.querySelector('[data-readout-mark]'), 'RSI is untouched').toBeNull()
+    await closeMenu()
+  })
+
+  it('(owner 12-17) a line in its own pane can put that pane above or below the chart from Display in', async () => {
+    const persisted = []
+    const { container } = render(<MemoryRouter><StockChart {...CHART_PROPS} onSettingsPersist={(s) => persisted.push(s)} /></MemoryRouter>)
+    const openPage = async () => {
+      const menu = await openMenu(container, 'rsi-1')
+      const item = [...menu.querySelectorAll('[role="menuitem"]')].find((el) => /Display in/.test(el.textContent))
+      await act(async () => { fireEvent.click(item) })
+      await vi.waitFor(() => expect(menuEl().textContent).toMatch(/Pane position/))
+      return menuEl()
+    }
+    const rowOf = (page, id) => page.querySelector(`[data-menu-id="${id}"]`)
+    let page = await openPage()
+    // a new pane sits under the candles: Below is the chosen one (✓, refused), Above is offered
+    expect(rowOf(page, 'pane-below').textContent).toContain('✓')
+    expect(rowOf(page, 'pane-below').disabled).toBe(true)
+    expect(rowOf(page, 'pane-above').disabled).toBe(false)
+    await act(async () => { fireEvent.click(rowOf(page, 'pane-above')) })
+    await vi.waitFor(() => expect(menuEl()).toBeNull())
+    // one write, through the chart's one reorder writer: RSI's pane now sits above the candles
+    await vi.waitFor(() => expect(persisted.length).toBeGreaterThan(0))
+    const order = persisted[persisted.length - 1].paneOrder
+    expect(order.indexOf('rsi-1')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('rsi-1')).toBeLessThan(order.indexOf('price'))
+    // a line on the price pane has no pane to place: no Pane position group
+    const menu = await openMenu(container, 'rsf-1')
+    const item = [...menu.querySelectorAll('[role="menuitem"]')].find((el) => /Display in/.test(el.textContent))
+    if (item && !item.disabled) {
+      await act(async () => { fireEvent.click(item) })
+      await vi.waitFor(() => expect(menuEl().textContent).toMatch(/Display in/))
+      if (!/Own pane ✓|Own pane✓/.test(menuEl().textContent)) expect(menuEl().textContent).not.toMatch(/Pane position/)
+    }
     await closeMenu()
   })
 })
