@@ -165,11 +165,15 @@ describe('RT5 — a drawing call in one arm of ?:', () => {
     const { fin } = run('l = bar_index % 10 != 0 ? na : label.new(bar_index, close)\n')
     expect(ofFamily(fin, 'label')).toHaveLength(30)
   })
-  it('refuses by name a LINE in the ELSE arm (no capture witnesses it)', () => {
-    const r = build('l = bar_index % 10 == 0 ? na : line.new(bar_index, close, bar_index + 1, close)\n')
+  // ⭐ engine 117 (re-pinned): a LINE in the ELSE arm is witnessed (vw-else-arm-draw E01, `vendorHarness.elseArmDraw.test.js`)
+  it('engine 117: a line in the ELSE arm builds and draws only on the bars the test is false', () => {
+    const { fin } = run('l = bar_index % 10 != 0 ? na : line.new(bar_index, close, bar_index + 1, close)\n')
+    expect(ofFamily(fin, 'line')).toHaveLength(30)
+  })
+  it('refuses by name a LINEFILL in an arm (no capture witnesses it)', () => {
+    const r = build('a = line.new(bar_index, close, bar_index + 1, close)\nb = line.new(bar_index, open, bar_index + 1, open)\nf = bar_index % 10 == 0 ? na : linefill.new(a, b, color.red)\n')
     expect(r.ok).toBe(false)
     expect(r.refusal.guard).toBe('runtime:object-op')
-    expect(r.refusal.message).toMatch(/\?:/)
   })
 
   it('control: the same drawing in an if builds and draws only on the taken bars', () => {

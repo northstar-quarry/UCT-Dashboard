@@ -179,9 +179,8 @@ describe('controls — every other drawing in an arm still refuses runtime:objec
   })
   // ⭐ L4d: a label in the ELSE arm and a box in the THEN arm are now witnessed (Q-RS5 E01 / X01,
   // `l4dArmShapes.test.js`); the pairs no capture shows keep the refusal.
+  // ⭐ engine 117: a line and a box in the ELSE arm are witnessed too (vw-else-arm-draw, `vendorHarness.elseArmDraw.test.js`)
   it.each([
-    ['a line in the ELSE arm', 't = close > open ? na : line.new(bar_index, high, bar_index + 1, high)'],
-    ['a box in the ELSE arm', 't = close > open ? na : box.new(bar_index, high, bar_index + 1, low)'],
     ['a drawing in both arms', 't = close > open ? label.new(bar_index, high) : label.new(bar_index, low)'],
     ['an ELSE arm that is not `na`', 'var label k = na\nt = close > open ? label.new(bar_index, high) : k'],
     ['a THEN arm that is not `na` around an ELSE label', 'var label k = na\nt = close > open ? k : label.new(bar_index, high)'],
