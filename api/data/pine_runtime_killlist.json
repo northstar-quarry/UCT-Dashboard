@@ -634,22 +634,6 @@
       "addedBy": "E105 (2026-11-28, fix/pine-intraday-request #3080): the per-chart minute read lets it through the door, and it grades DIVERGE"
     },
     {
-      "slug": "poor-man039s-volume-profile",
-      "sha256": "85b2dd7ca093b474bf2aa422dbcdd61eb4859407f55ba1611bb4e11ecd57090e",
-      "source": "corpus/committed/poor-man039s-volume-profile__ZnFTCYyvGJ.pine",
-      "reason": "its volume-profile lines are drawn one bar to the left of where TradingView draws them, on both 2026-11-15 daily captures (the right end of each line: TradingView 666, ours 665, on 42 of 44 graded positions)",
-      "evidence": {
-        "capture": "poor-man039s-volume-profile-rddt-1d-2026-11-15",
-        "verdict": "DIVERGE",
-        "production": "DIVERGE",
-        "objectsV2": "2 object families differ field by field (first: lines x2 of line #1, vendor 666, ours 665); x: 44 graded, 42 differ (exact bar); counts, texts and colours agree",
-        "lanes": "runtime-on and production DIVERGE on poor-man039s-volume-profile-rddt-1d-2026-11-15 and poor-man039s-volume-profile-spy-1d-2026-11-15; the 2026-09-28 and 2026-10-03 captures, taken before x was graded, read MATCH",
-        "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store); the committed snapshots were last regenerated at engine 98"
-      },
-      "liftWhen": "an engine fix puts each line's right end on TradingView's bar, then a re-grade to MATCH on poor-man039s-volume-profile-rddt-1d-2026-11-15 and poor-man039s-volume-profile-spy-1d-2026-11-15 on both lanes",
-      "addedBy": "engine 115 snapshot regen (2026-12-18, admit:method-def): admitted by request-other and a committed capture grades DIVERGE (the DRAW-1 rule, test_REQOTHER_every_newly_admitted_request_script_with_a_DIVERGE_capture_is_killed)"
-    },
-    {
       "slug": "vw-cf-const-fold-2",
       "sha256": "87911674c998d80489728384b2080acdc3a09882c3e9a65f6379d032f01ff6ee",
       "source": "tools/visual_conformance/probes/vw-cf-const-fold-2.pine",
@@ -671,10 +655,10 @@
       "reason": "a probe script. Its label reads the symbol's industry, sector and type (`syminfo.industry`, `syminfo.sector`, `syminfo.type`); TradingView prints its own classification (\"IND=Telecommunications Equipment|SEC=Electronic Technology|TYPE=stock\" on AAPL) and our label's text is empty",
       "evidence": {
         "capture": "rs-syminfo-industry-aapl-1d-2026-11-15",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
         "objectsV2": "1 object family differs field by field (first: labels text of label #1, vendor the classification text, ours null)",
-        "lanes": "runtime-on and production DIVERGE on all 44 rs-syminfo-industry captures (2026-11-15 and 2026-11-16)",
+        "lanes": "production (host lane) DIVERGE on its rs-syminfo-industry captures; the member's runtime lane drew the same empty label until the host list named the script, and grades INCONCLUSIVE (refused by name) since",
         "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store); host-listed (host_divergence.py --write)"
       },
       "liftWhen": "the engine serves TradingView's industry, sector and type words for a symbol (or refuses the read by name), then a re-grade leaving none of its captures DIVERGE on either lane",

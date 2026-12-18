@@ -88,31 +88,25 @@
    "sha256": "2e89665acd634797854c1c27c48d5365f5b8f522aeb975aa0ecde3e75ed4c5b0",
    "title": "ADR Pivots",
    "source": "corpus/committed/average-day-range-adr-pivots__38b8c996e9.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665",
+   "reason": "on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView \"Price near 'D' Support\\n\", ours \"\"",
    "evidence": {
     "diverge": [
-     {
-      "capture": "average-day-range-adr-pivots-rddt-1d-2026-11-15",
-      "symbol": "NYSE:RDDT",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "lines x2 of line #3340: TradingView 666, ours 665"
-     },
      {
       "capture": "average-day-range-adr-pivots-spy-1d-2026-11-15",
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "lines x2 of line #42700: TradingView 8507, ours 8506"
+      "firstDiverging": "tableCells text of cell (0,1) of table #1: TradingView \"Price near 'D' Support\\n\", ours \"\""
      }
     ],
     "match": [
      "average-day-range-adr-pivots-rddt-1d-2026-09-28",
+     "average-day-range-adr-pivots-rddt-1d-2026-11-15",
      "average-day-range-adr-pivots-spy-1d-2026-10-03"
     ],
     "inconclusive": []
    },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of average-day-range-adr-pivots-rddt-1d-2026-11-15, average-day-range-adr-pivots-spy-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of average-day-range-adr-pivots-spy-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "ema-ribbon-trend-filter-strixedge",
@@ -225,37 +219,6 @@
     "inconclusive": []
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of htf-liquidity-dashboard-tfo-rddt-1d-2026-09-28, htf-liquidity-dashboard-tfo-spy-1d-2026-10-03 DIVERGE (MATCH, or INCONCLUSIVE by name)"
-  },
-  {
-   "slug": "poor-man039s-volume-profile",
-   "sha256": "85b2dd7ca093b474bf2aa422dbcdd61eb4859407f55ba1611bb4e11ecd57090e",
-   "title": "PMVolProf",
-   "source": "corpus/committed/poor-man039s-volume-profile__ZnFTCYyvGJ.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture poor-man039s-volume-profile-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #1: TradingView 666, ours 665",
-   "evidence": {
-    "diverge": [
-     {
-      "capture": "poor-man039s-volume-profile-rddt-1d-2026-11-15",
-      "symbol": "NYSE:RDDT",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "lines x2 of line #1: TradingView 666, ours 665"
-     },
-     {
-      "capture": "poor-man039s-volume-profile-spy-1d-2026-11-15",
-      "symbol": "AMEX:SPY",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "lines x2 of line #1: TradingView 8507, ours 8506"
-     }
-    ],
-    "match": [
-     "poor-man039s-volume-profile-rddt-1d-2026-09-28",
-     "poor-man039s-volume-profile-spy-1d-2026-10-03"
-    ],
-    "inconclusive": []
-   },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of poor-man039s-volume-profile-rddt-1d-2026-11-15, poor-man039s-volume-profile-spy-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "position-size-calc",

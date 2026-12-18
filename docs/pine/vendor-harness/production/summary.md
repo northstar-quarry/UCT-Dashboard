@@ -259,7 +259,7 @@ average-day-range-adr-pivots-rddt-1d-2026-09 NYSE:RDDT 1D     7      MATCH      
     MA 2                                     MATCH             cmp 632 ok 632 warm 0/0 steady 0/632 maxRel 0.00e+0
     MA 3                                     MATCH             cmp 632 ok 632 warm 0/0 steady 0/632 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 16 paired slots; coordinates are NOT compared by v1
-average-day-range-adr-pivots-rddt-1d-2026-11 NYSE:RDDT 1D     7      DIVERGE           1 of 8 compared items diverge
+average-day-range-adr-pivots-rddt-1d-2026-11 NYSE:RDDT 1D     7      MATCH             all 8 items agree
     ADR 1 Resistance                         MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
     ADR 1 Support                            MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
     ADR 2 Resistance                         MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
@@ -267,7 +267,7 @@ average-day-range-adr-pivots-rddt-1d-2026-11 NYSE:RDDT 1D     7      DIVERGE    
     MA 1                                     MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
     MA 2                                     MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
     MA 3                                     MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
-    objects                                  DIVERGE       the records differ field by field (objectsV2, first: lines x2 of line #3340 — vendor 666, ours 665); v1, which compares no coordinate and no fill count, read MATCH: object counts and texts agree; colours agree on 16 paired slots; coordinates are NOT compared by v1
+    objects                                  MATCH         object counts and texts agree; colours agree on 16 paired slots; coordinates are NOT compared by v1
 average-day-range-adr-pivots-spy-1d-2026-10- AMEX:SPY 1D      7      MATCH             all 8 items agree
     ADR 1 Resistance                         MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
     ADR 1 Support                            MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
@@ -1283,12 +1283,12 @@ pmax-explorer-spy-1d-2026-10-02              AMEX:SPY 1D      7      DIVERGE    
     objects                                  DIVERGE       TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)
 poor-man039s-volume-profile-rddt-1d-2026-09- NYSE:RDDT 1D     0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
-poor-man039s-volume-profile-rddt-1d-2026-11- NYSE:RDDT 1D     0      DIVERGE           1 of 1 compared items diverge
-    objects                                  DIVERGE       the records differ field by field (objectsV2, first: lines x2 of line #1 — vendor 666, ours 665); v1, which compares no coordinate and no fill count, read MATCH: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
+poor-man039s-volume-profile-rddt-1d-2026-11- NYSE:RDDT 1D     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
 poor-man039s-volume-profile-spy-1d-2026-10-0 AMEX:SPY 1D      0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
-poor-man039s-volume-profile-spy-1d-2026-11-1 AMEX:SPY 1D      0      DIVERGE           1 of 1 compared items diverge
-    objects                                  DIVERGE       the records differ field by field (objectsV2, first: lines x2 of line #1 — vendor 8507, ours 8506); v1, which compares no coordinate and no fill count, read MATCH: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
+poor-man039s-volume-profile-spy-1d-2026-11-1 AMEX:SPY 1D      0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
 position-size-calc-rddt-1d-2026-09-28        NYSE:RDDT 1D     0      DIVERGE           1 of 1 compared items diverge
     objects                                  DIVERGE       2 object families differ (count or text); colours agree on 21 paired slots; coordinates are NOT compared by v1
 position-size-calc-spy-1d-2026-10-03         AMEX:SPY 1D      0      DIVERGE           1 of 1 compared items diverge
@@ -4441,6 +4441,14 @@ vw-other-symbol-rddt-1d-2026-09-30           NYSE:RDDT 1D     8      DIVERGE    
     O06_NYSE_BRKB                            DIVERGE           cmp 634 ok 300 warm 0/0 steady 334/634 maxRel 0.00e+0 — 334 steady-state bars disagree; first at bar 0 (na: vendor 413.78 vs ours na) — scattered, last at bar 333
     O07_brkb_bare_eq_nyse                    DIVERGE           cmp 634 ok 300 warm 0/0 steady 334/634 maxRel 1.00e+0 — 334 steady-state bars disagree; first at bar 0 (value: vendor 1 vs ours 0) — scattered, last at bar 333
     objects                                  MATCH         object counts and texts agree; colours agree on 2 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-rddt-1d-2026-12-18       NYSE:RDDT 1D     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-rddt-1w-2026-12-18       NYSE:RDDT 1W     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-rddt-60-2026-12-18       NYSE:RDDT 60     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-spy-1d-2026-12-18        AMEX:SPY 1D      0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
 vw-plotshape-abovebar-spy-1d-2026-11-26      AMEX:SPY 1D      61     MATCH             all 62 items agree
     triangleup tiny k0                       MATCH             cmp 8515 ok 8515 warm 0/0 steady 0/8515 maxRel 0.00e+0
     triangleup small k1                      MATCH             cmp 8515 ok 8515 warm 0/0 steady 0/8515 maxRel 0.00e+0
@@ -6025,10 +6033,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1174 captures — MATCH 247 · DIVERGE 146 · INCONCLUSIVE 781
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 182 captures) — MATCH 247 · DIVERGE 146 · INCONCLUSIVE 781
+TOTAL 1178 captures — MATCH 254 · DIVERGE 143 · INCONCLUSIVE 781
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 186 captures) — MATCH 254 · DIVERGE 143 · INCONCLUSIVE 781
 CHANGED BY OBJECT COLOUR (0): none
-WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 257 · DIVERGE 146 · INCONCLUSIVE 771
+WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 264 · DIVERGE 143 · INCONCLUSIVE 771
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 

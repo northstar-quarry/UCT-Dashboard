@@ -2,7 +2,7 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 693, host refusals 705) · objects-only pane ARMED · runtime drew 348, declined 345 · strategy lane: broker gate ON, 126 graded on their trades, 101 broker run(s)
+Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 743, host refusals 755) · objects-only pane ARMED · runtime drew 398, declined 345 · strategy lane: broker gate ON, 126 graded on their trades, 101 broker run(s)
 
 Graded at script engine **115**.
 
@@ -1633,12 +1633,12 @@ pmax-explorer-spy-1d-2026-10-02              AMEX:SPY 1D      7      DIVERGE    
     objects                                  DIVERGE       TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)
 poor-man039s-volume-profile-rddt-1d-2026-09- NYSE:RDDT 1D     0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
-poor-man039s-volume-profile-rddt-1d-2026-11- NYSE:RDDT 1D     0      DIVERGE           1 of 1 compared items diverge
-    objects                                  DIVERGE       the records differ field by field (objectsV2, first: lines x2 of line #1 — vendor 666, ours 665); v1, which compares no coordinate and no fill count, read MATCH: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
+poor-man039s-volume-profile-rddt-1d-2026-11- NYSE:RDDT 1D     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
 poor-man039s-volume-profile-spy-1d-2026-10-0 AMEX:SPY 1D      0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
-poor-man039s-volume-profile-spy-1d-2026-11-1 AMEX:SPY 1D      0      DIVERGE           1 of 1 compared items diverge
-    objects                                  DIVERGE       the records differ field by field (objectsV2, first: lines x2 of line #1 — vendor 8507, ours 8506); v1, which compares no coordinate and no fill count, read MATCH: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
+poor-man039s-volume-profile-spy-1d-2026-11-1 AMEX:SPY 1D      0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1
 position-size-calc-rddt-1d-2026-09-28        NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture position-size-calc-rddt-1d-2026-09-28) it draws something that differs from TradingView: tableCells count of tableCells held: TradingView 10, ours 9. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
 position-size-calc-spy-1d-2026-10-03         AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture position-size-calc-rddt-1d-2026-09-28) it draws something that differs from TradingView: tableCells count of tableCells held: TradingView 10, ours 9. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
 position-size-calculator-rddt-1d-2026-09-28  NYSE:RDDT 1D     3      MATCH             all 4 items agree
@@ -2013,270 +2013,270 @@ rs-spx-daily-spy-1d-2026-11-15               AMEX:SPY 1D      6      INCONCLUSIV
     X05_spx_period_close                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (other-symbol:no-bars)
     X06_chart_close_CONTROL                  MATCH             cmp 8507 ok 8507 warm 0/0 steady 0/8507 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
-rs-syminfo-industry-aapl-1d-2026-11-15       NASDAQ:AAPL 1D   4      DIVERGE           1 of 5 compared items diverge
+rs-syminfo-industry-aapl-1d-2026-11-15       NASDAQ:AAPL 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-alab-1d-2026-11-15       NASDAQ:ALAB 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-alab-1d-2026-11-15       NASDAQ:ALAB 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 667 ok 667 warm 0/0 steady 0/667 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-alab-1d-2026-11-16       NASDAQ:ALAB 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-alab-1d-2026-11-16       NASDAQ:ALAB 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 667 ok 667 warm 0/0 steady 0/667 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-amd-1d-2026-11-15        NASDAQ:AMD 1D    4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-amd-1d-2026-11-15        NASDAQ:AMD 1D    4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-arkk-1d-2026-11-15       CBOE:ARKK 1D     4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-coin-1d-2026-11-15       NASDAQ:COIN 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-crwv-1d-2026-11-15       NASDAQ:CRWV 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-arkk-1d-2026-11-15       CBOE:ARKK 1D     4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-crwv-1d-2026-11-16       NASDAQ:CRWV 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-coin-1d-2026-11-15       NASDAQ:COIN 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-gld-1d-2026-11-15        AMEX:GLD 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-iwm-1d-2026-11-15        AMEX:IWM 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-jpm-1d-2026-11-15        NYSE:JPM 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-ko-1d-2026-11-15         NYSE:KO 1D       4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-listing-aapl-1d-2026-11- NASDAQ:AAPL 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-crwv-1d-2026-11-15       NASDAQ:CRWV 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-listing-amzn-1d-2026-11- NASDAQ:AMZN 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 411 ok 411 warm 0/0 steady 0/411 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-crwv-1d-2026-11-16       NASDAQ:CRWV 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-listing-goog-1d-2026-11- NASDAQ:GOOG 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-listing-nflx-1d-2026-11- NASDAQ:NFLX 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 411 ok 411 warm 0/0 steady 0/411 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-gld-1d-2026-11-15        AMEX:GLD 1D      4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-listing-tsla-1d-2026-11- NASDAQ:TSLA 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-iwm-1d-2026-11-15        AMEX:IWM 1D      4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-msft-1d-2026-11-15       NASDAQ:MSFT 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-a-1d-2026-11-19    NYSE:A 1D        4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-adt-1d-2026-11-19  NYSE:ADT 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-aer-1d-2026-11-19  NYSE:AER 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-appn-1d-2026-11-19 NASDAQ:APPN 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-avpt-1d-2026-11-19 NASDAQ:AVPT 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-azta-1d-2026-11-19 NASDAQ:AZTA 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-bgin-1d-2026-11-19 NASDAQ:BGIN 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-box-1d-2026-11-19  NYSE:BOX 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-brkr-1d-2026-11-19 NASDAQ:BRKR 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-cyrx-1d-2026-11-19 NASDAQ:CYRX 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-frog-1d-2026-11-19 NASDAQ:FROG 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nhdot-gct-1d-2026-11-19  NASDAQ:GCT 1D    4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-nvda-1d-2026-11-15       NASDAQ:NVDA 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-jpm-1d-2026-11-15        NYSE:JPM 1D      4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-pltr-1d-2026-11-15       NASDAQ:PLTR 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-pm-alab-1d-2026-11-16    NASDAQ:ALAB 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-ko-1d-2026-11-15         NYSE:KO 1D       4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-pm-rddt-1d-2026-11-16    NYSE:RDDT 1D     4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-listing-aapl-1d-2026-11- NASDAQ:AAPL 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-qqq-1d-2026-11-15        NASDAQ:QQQ 1D    4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 11572 ok 11572 warm 0/0 steady 0/11572 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-listing-amzn-1d-2026-11- NASDAQ:AMZN 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-rddt-1d-2026-11-15       NYSE:RDDT 1D     4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 7426 ok 7426 warm 0/0 steady 0/7426 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-listing-goog-1d-2026-11- NASDAQ:GOOG 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-rddt-1d-2026-11-16       NYSE:RDDT 1D     4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 3183 ok 3183 warm 0/0 steady 0/3183 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-listing-nflx-1d-2026-11- NASDAQ:NFLX 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-smh-1d-2026-11-15        NASDAQ:SMH 1D    4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-spy-1d-2026-11-15        AMEX:SPY 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 6164 ok 6164 warm 0/0 steady 0/6164 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-listing-tsla-1d-2026-11- NASDAQ:TSLA 1D   4      DIVERGE           1 of 5 compared items diverge
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-tlt-1d-2026-11-15        NASDAQ:TLT 1D    4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-tsla-1d-2026-11-15       NASDAQ:TSLA 1D   4      INCONCLUSIVE      5 of 5 items could not be compared
     I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
     I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
     I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 4125 ok 4125 warm 0/0 steady 0/4125 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-msft-1d-2026-11-15       NASDAQ:MSFT 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-a-1d-2026-11-19    NYSE:A 1D        4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 6792 ok 6792 warm 0/0 steady 0/6792 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-adt-1d-2026-11-19  NYSE:ADT 1D      4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 2222 ok 2222 warm 0/0 steady 0/2222 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-aer-1d-2026-11-19  NYSE:AER 1D      4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 5030 ok 5030 warm 0/0 steady 0/5030 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-appn-1d-2026-11-19 NASDAQ:APPN 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 2386 ok 2386 warm 0/0 steady 0/2386 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-avpt-1d-2026-11-19 NASDAQ:AVPT 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 1722 ok 1722 warm 0/0 steady 0/1722 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-azta-1d-2026-11-19 NASDAQ:AZTA 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 8003 ok 8003 warm 0/0 steady 0/8003 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-bgin-1d-2026-11-19 NASDAQ:BGIN 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 271 ok 271 warm 0/0 steady 0/271 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-box-1d-2026-11-19  NYSE:BOX 1D      4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 3600 ok 3600 warm 0/0 steady 0/3600 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-brkr-1d-2026-11-19 NASDAQ:BRKR 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 6613 ok 6613 warm 0/0 steady 0/6613 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-cyrx-1d-2026-11-19 NASDAQ:CYRX 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 5251 ok 5251 warm 0/0 steady 0/5251 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-frog-1d-2026-11-19 NASDAQ:FROG 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 1553 ok 1553 warm 0/0 steady 0/1553 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nhdot-gct-1d-2026-11-19  NASDAQ:GCT 1D    4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 1069 ok 1069 warm 0/0 steady 0/1069 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-nvda-1d-2026-11-15       NASDAQ:NVDA 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 6997 ok 6997 warm 0/0 steady 0/6997 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-pltr-1d-2026-11-15       NASDAQ:PLTR 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-pm-alab-1d-2026-11-16    NASDAQ:ALAB 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 668 ok 668 warm 0/0 steady 0/668 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-pm-rddt-1d-2026-11-16    NYSE:RDDT 1D     4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 667 ok 667 warm 0/0 steady 0/667 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-qqq-1d-2026-11-15        NASDAQ:QQQ 1D    4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-rddt-1d-2026-11-15       NYSE:RDDT 1D     4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-rddt-1d-2026-11-16       NYSE:RDDT 1D     4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-smh-1d-2026-11-15        NASDAQ:SMH 1D    4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-spy-1d-2026-11-15        AMEX:SPY 1D      4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 8507 ok 8507 warm 0/0 steady 0/8507 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-tlt-1d-2026-11-15        NASDAQ:TLT 1D    4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 344 ok 344 warm 0/0 steady 0/344 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-tsla-1d-2026-11-15       NASDAQ:TSLA 1D   4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-unh-1d-2026-11-15        NYSE:UNH 1D      4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-xlk-1d-2026-11-15        AMEX:XLK 1D      4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
-rs-syminfo-industry-xom-1d-2026-11-15        NYSE:XOM 1D      4      DIVERGE           1 of 5 compared items diverge
-    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
-    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
-    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
-    I04_len_ticker_CONTROL                   INCONCLUSIVE      cmp 343 ok 343 warm 0/0 steady 0/343 maxRel 0.00e+0 — values agree, but the capture records per-bar colour and our side's colour could not be resolved (our pane draws no series for this row — hidden (constant))
-    objects                                  DIVERGE       1 object families differ (count or text); no colour slot was paired, so no colour was graded; coordinates are NOT compared by v1
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (interpret:bind-time-text), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-unh-1d-2026-11-15        NYSE:UNH 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-xlk-1d-2026-11-15        AMEX:XLK 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
+rs-syminfo-industry-xom-1d-2026-11-15        NYSE:XOM 1D      4      INCONCLUSIVE      5 of 5 items could not be compared
+    I01_len_industry                         INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:history-start)
+    I02_len_sector                           INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:history-start)
+    I03_is_fund_industry                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:history-start)
+    I04_len_ticker_CONTROL                   INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:history-start)
+    objects                                  INCONCLUSIVE  our object lane did not run: withheld by name (runtime:objects-without-run) — This script's drawings are not drawn: its run computed nothing on this chart (runtime:history-start), and its drawings belong to that run — drawn alone they would be a picture TradingView does not draw. Nothing is drawn rather than a guess.
 rsi-horizontal-resistance-levels-rddt-1d-202 NYSE:RDDT 1D     0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 5 paired slots; coordinates are NOT compared by v1
 rsi-horizontal-resistance-levels-spy-1d-2026 AMEX:SPY 1D      0      MATCH             all 1 items agree
@@ -5236,19 +5236,19 @@ vw-float-compare-tolerance-spy-1d-2026-11-18 AMEX:SPY 1D      13     INCONCLUSIV
 vw-fmt-tie-readings-rddt-1d-2026-11-15       NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:call-text-state]: this script is not drawn: on a captured NYSE:RDDT 1D chart (capture vw-fmt-tie-readings-rddt-1d-2026-11-15) it draws something that differs from TradingView: labels text of label #21: TradingView "T21 0.12345 percent|0.12%", ours null. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
 vw-fn-global-window-rddt-1d-2026-12-11       NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:window) [runtime declined: runtime:function-global-state]: a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.lowest`
 vw-fn-global-window-spy-1d-2026-12-11        AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:window) [runtime declined: runtime:function-global-state]: a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.lowest`
-vw-fn-global-window-v5-rddt-1d-2026-12-11    NYSE:RDDT 1D     5      DIVERGE           V01_global_hist_in_fn_even_bars: bar 2 t=1711373400 value vendor=1 ours=2
-    A00_bar_index_CONTROL                    MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
-    V01_global_hist_in_fn_even_bars          DIVERGE           cmp 685 ok 343 warm 0/0 steady 342/685 maxRel 1.00e+0 — 342 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 2) — persistent, last at bar 684
-    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
-    V03_change_right_of_and_in_fn            MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
-    V04_global_hist_in_body_block_some_calls MATCH             cmp 685 ok 685 warm 0/0 steady 0/685 maxRel 0.00e+0
+vw-fn-global-window-v5-rddt-1d-2026-12-11    NYSE:RDDT 1D     5      INCONCLUSIVE      5 of 6 items could not be compared
+    A00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)
+    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)
+    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)
+    V03_change_right_of_and_in_fn            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)
+    V04_global_hist_in_body_block_some_calls INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)
     objects                                  MATCH         neither side draws an object
-vw-fn-global-window-v5-spy-1d-2026-12-11     AMEX:SPY 1D      5      DIVERGE           V01_global_hist_in_fn_even_bars: bar 2 t=728663400 value vendor=1 ours=2
-    A00_bar_index_CONTROL                    MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
-    V01_global_hist_in_fn_even_bars          DIVERGE           cmp 8526 ok 4264 warm 0/0 steady 4262/8526 maxRel 1.00e+0 — 4262 steady-state bars disagree; first at bar 2 (value: vendor 1 vs ours 2) — scattered, last at bar 8524
-    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:block)
-    V03_change_right_of_and_in_fn            MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
-    V04_global_hist_in_body_block_some_calls MATCH             cmp 8526 ok 8526 warm 0/0 steady 0/8526 maxRel 0.00e+0
+vw-fn-global-window-v5-spy-1d-2026-12-11     AMEX:SPY 1D      5      INCONCLUSIVE      5 of 6 items could not be compared
+    A00_bar_index_CONTROL                    INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:conditional-history)
+    V01_global_hist_in_fn_even_bars          INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:conditional-history)
+    V02_change_of_global_in_fn_even_bars     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:conditional-history)
+    V03_change_right_of_and_in_fn            INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:conditional-history)
+    V04_global_hist_in_body_block_some_calls INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:conditional-history)
     objects                                  MATCH         neither side draws an object
 vw-fn-history-in-if-v2-rddt-1d-2026-11-15    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:fn-history-in-block) [runtime declined: runtime:output-map]: a script function reads a chart series at a bar offset and is called inside a block that does not run on every bar; in Pine v2 and v3 that read is a copy the function keeps of the series, repeating its last value on bars the call does not run (captures `vw-fn-history-in-if-v2` / `-v3`; v1 does not compile an `if`, s24), which this lane does not compute — `f2`
 vw-fn-history-in-if-v3-rddt-1d-2026-11-15    NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:fn-history-in-block) [runtime declined: runtime:output-map]: a script function reads a chart series at a bar offset and is called inside a block that does not run on every bar; in Pine v2 and v3 that read is a copy the function keeps of the series, repeating its last value on bars the call does not run (captures `vw-fn-history-in-if-v2` / `-v3`; v1 does not compile an `if`, s24), which this lane does not compute — `f2`
@@ -5838,6 +5838,14 @@ vw-other-symbol-rddt-1d-2026-09-30           NYSE:RDDT 1D     8      DIVERGE    
     O06_NYSE_BRKB                            DIVERGE           cmp 634 ok 300 warm 0/0 steady 334/634 maxRel 0.00e+0 — 334 steady-state bars disagree; first at bar 0 (na: vendor 413.78 vs ours na) — scattered, last at bar 333
     O07_brkb_bare_eq_nyse                    DIVERGE           cmp 634 ok 300 warm 0/0 steady 334/634 maxRel 1.00e+0 — 334 steady-state bars disagree; first at bar 0 (value: vendor 1 vs ours 0) — scattered, last at bar 333
     objects                                  MATCH         object counts and texts agree; colours agree on 2 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-rddt-1d-2026-12-18       NYSE:RDDT 1D     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-rddt-1w-2026-12-18       NYSE:RDDT 1W     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-rddt-60-2026-12-18       NYSE:RDDT 60     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-spy-1d-2026-12-18        AMEX:SPY 1D      0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
 vw-plotshape-abovebar-spy-1d-2026-11-26      AMEX:SPY 1D      61     MATCH             all 62 items agree
     triangleup tiny k0                       MATCH             cmp 8515 ok 8515 warm 0/0 steady 0/8515 maxRel 0.00e+0
     triangleup small k1                      MATCH             cmp 8515 ok 8515 warm 0/0 steady 0/8515 maxRel 0.00e+0
@@ -8987,10 +8995,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 MATCH_SUBSTITUTED 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 MATCH_SUBSTITUTED 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 INCONCLUSIVE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 MATCH_SUBSTITUTED 192 rounding-equal bars (sub-tick 3)
-TOTAL 1174 captures — MATCH 427 · DIVERGE 84 · INCONCLUSIVE 640 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 279 captures) — MATCH 428 · DIVERGE 84 · INCONCLUSIVE 639
+TOTAL 1178 captures — MATCH 433 · DIVERGE 36 · INCONCLUSIVE 686 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 239 captures) — MATCH 434 · DIVERGE 36 · INCONCLUSIVE 685
 CHANGED BY OBJECT COLOUR (1): w9-d11-late-first-use-rddt-1d-2026-11-16 MATCH → INCONCLUSIVE
-WITHOUT PAINTS (the verdict before B1; paints graded on 88 captures) — MATCH 430 · DIVERGE 84 · INCONCLUSIVE 637
+WITHOUT PAINTS (the verdict before B1; paints graded on 88 captures) — MATCH 436 · DIVERGE 36 · INCONCLUSIVE 683
 CHANGED BY PAINTS (3): supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE
 ```
 

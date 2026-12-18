@@ -15067,9 +15067,9 @@
     "absReason": "1e-6 of the tick (pricescale 100)"
    },
    "objects": {
-    "verdict": "DIVERGE",
-    "verdictWithoutColour": "DIVERGE",
-    "reason": "the records differ field by field (objectsV2, first: lines x2 of line #3340 — vendor 666, ours 665); v1, which compares no coordinate and no fill count, read MATCH: object counts and texts agree; colours agree on 16 paired slots; coordinates are NOT compared by v1",
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 16 paired slots; coordinates are NOT compared by v1",
     "counts": [
      {
       "family": "lines",
@@ -15168,39 +15168,28 @@
     "colourUnpaired": {
      "ours": 0,
      "vendor": 0
-    },
-    "overruledBy": "objectsV2",
-    "v1Verdict": "MATCH",
-    "v1Reason": "object counts and texts agree; colours agree on 16 paired slots; coordinates are NOT compared by v1"
+    }
    },
-   "verdict": "DIVERGE",
-   "reason": "1 of 8 compared items diverge",
-   "verdictWithoutColour": "DIVERGE",
+   "verdict": "MATCH",
+   "reason": "all 8 items agree",
+   "verdictWithoutColour": "MATCH",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
    "ourDoor": "host",
    "objectsV2": {
-    "verdict": "DIVERGE",
+    "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
     "v1": "MATCH",
     "pairedNothing": false,
     "differsOnlyByCreationOrder": false,
-    "reason": "2 object families differ field by field (first: lines x2 of line #3340 — vendor 666, ours 665); x: 8 graded, 4 differ (exact bar); v1: object counts and texts agree; colours agree on 16 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
-    "first": {
-     "family": "lines",
-     "field": "x2",
-     "vendor": 666,
-     "ours": 665,
-     "vendorId": 3340,
-     "ourId": 3340,
-     "where": "line #3340"
-    },
+    "reason": "every paired record agrees on 67 graded fields; x: 8 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 16 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
     "firstWithoutX": null,
     "x": {
      "graded": 8,
-     "agreeing": 4,
-     "differing": 4,
+     "agreeing": 8,
+     "differing": 0,
      "missing": 0,
      "missingWhy": {},
      "incompleteFamilies": []
@@ -15228,8 +15217,8 @@
         "notGraded": 0
        },
        "x2": {
-        "agree": 0,
-        "differ": 2,
+        "agree": 2,
+        "differ": 0,
         "notGraded": 0
        },
        "y2": {
@@ -15258,31 +15247,17 @@
         "notGraded": 0
        }
       },
-      "first": {
-       "field": "x2",
-       "vendor": 666,
-       "ours": 665,
-       "vendorId": 3340,
-       "ourId": 3340,
-       "where": "line #3340"
-      },
+      "first": null,
       "firstWithoutX": null,
-      "agree": false,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
        "graded": 4,
-       "agreeing": 2,
-       "differing": 2,
+       "agreeing": 4,
+       "differing": 0,
        "missing": 0,
        "missingWhy": {},
-       "first": {
-        "field": "x2",
-        "vendor": 666,
-        "ours": 665,
-        "vendorId": 3340,
-        "ourId": 3340,
-        "where": "line #3340"
-       }
+       "first": null
       },
       "xIncomplete": false,
       "differsOnlyByCreationOrder": false
@@ -15329,8 +15304,8 @@
         "notGraded": 0
        },
        "right": {
-        "agree": 0,
-        "differ": 2,
+        "agree": 2,
+        "differ": 0,
         "notGraded": 0
        },
        "bottom": {
@@ -15394,31 +15369,17 @@
         "notGraded": 0
        }
       },
-      "first": {
-       "field": "right",
-       "vendor": 666,
-       "ours": 665,
-       "vendorId": 3338,
-       "ourId": 3338,
-       "where": "box #3338"
-      },
+      "first": null,
       "firstWithoutX": null,
-      "agree": false,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
        "graded": 4,
-       "agreeing": 2,
-       "differing": 2,
+       "agreeing": 4,
+       "differing": 0,
        "missing": 0,
        "missingWhy": {},
-       "first": {
-        "field": "right",
-        "vendor": 666,
-        "ours": 665,
-        "vendorId": 3338,
-        "ourId": 3338,
-        "where": "box #3338"
-       }
+       "first": null
       },
       "xIncomplete": false,
       "differsOnlyByCreationOrder": false
@@ -17043,15 +17004,15 @@
     "v1": "DIVERGE",
     "pairedNothing": false,
     "differsOnlyByCreationOrder": false,
-    "reason": "3 object families differ field by field (first: lines x2 of line #42700 — vendor 8507, ours 8506); x: 8 graded, 4 differ (exact bar); v1: 1 object families differ (count or text); colours agree on 15 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "reason": "1 object family differs field by field (first: tableCells text of cell (0,1) of table #1 — vendor \"Price near 'D' Support\\n\", ours \"\"); x: 8 graded, 0 differ (exact bar); v1: 1 object families differ (count or text); colours agree on 15 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
     "first": {
-     "family": "lines",
-     "field": "x2",
-     "vendor": 8507,
-     "ours": 8506,
-     "vendorId": 42700,
-     "ourId": 42700,
-     "where": "line #42700"
+     "family": "tableCells",
+     "field": "text",
+     "vendor": "Price near 'D' Support\n",
+     "ours": "",
+     "vendorId": 42704,
+     "ourId": "1:0,1",
+     "where": "cell (0,1) of table #1"
     },
     "firstWithoutX": {
      "family": "tableCells",
@@ -17064,8 +17025,8 @@
     },
     "x": {
      "graded": 8,
-     "agreeing": 4,
-     "differing": 4,
+     "agreeing": 8,
+     "differing": 0,
      "missing": 0,
      "missingWhy": {},
      "incompleteFamilies": []
@@ -17093,8 +17054,8 @@
         "notGraded": 0
        },
        "x2": {
-        "agree": 0,
-        "differ": 2,
+        "agree": 2,
+        "differ": 0,
         "notGraded": 0
        },
        "y2": {
@@ -17123,31 +17084,17 @@
         "notGraded": 0
        }
       },
-      "first": {
-       "field": "x2",
-       "vendor": 8507,
-       "ours": 8506,
-       "vendorId": 42700,
-       "ourId": 42700,
-       "where": "line #42700"
-      },
+      "first": null,
       "firstWithoutX": null,
-      "agree": false,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
        "graded": 4,
-       "agreeing": 2,
-       "differing": 2,
+       "agreeing": 4,
+       "differing": 0,
        "missing": 0,
        "missingWhy": {},
-       "first": {
-        "field": "x2",
-        "vendor": 8507,
-        "ours": 8506,
-        "vendorId": 42700,
-        "ourId": 42700,
-        "where": "line #42700"
-       }
+       "first": null
       },
       "xIncomplete": false,
       "differsOnlyByCreationOrder": false
@@ -17194,8 +17141,8 @@
         "notGraded": 0
        },
        "right": {
-        "agree": 0,
-        "differ": 2,
+        "agree": 2,
+        "differ": 0,
         "notGraded": 0
        },
        "bottom": {
@@ -17259,31 +17206,17 @@
         "notGraded": 0
        }
       },
-      "first": {
-       "field": "right",
-       "vendor": 8507,
-       "ours": 8506,
-       "vendorId": 42698,
-       "ourId": 42698,
-       "where": "box #42698"
-      },
+      "first": null,
       "firstWithoutX": null,
-      "agree": false,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
        "graded": 4,
-       "agreeing": 2,
-       "differing": 2,
+       "agreeing": 4,
+       "differing": 0,
        "missing": 0,
        "missingWhy": {},
-       "first": {
-        "field": "right",
-        "vendor": 8507,
-        "ours": 8506,
-        "vendorId": 42698,
-        "ourId": 42698,
-        "where": "box #42698"
-       }
+       "first": null
       },
       "xIncomplete": false,
       "differsOnlyByCreationOrder": false
@@ -78619,9 +78552,9 @@
     "absReason": "1e-6 of the tick (pricescale 100)"
    },
    "objects": {
-    "verdict": "DIVERGE",
-    "verdictWithoutColour": "DIVERGE",
-    "reason": "the records differ field by field (objectsV2, first: lines x2 of line #1 — vendor 666, ours 665); v1, which compares no coordinate and no fill count, read MATCH: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1",
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1",
     "counts": [
      {
       "family": "lines",
@@ -78699,39 +78632,28 @@
     "colourUnpaired": {
      "ours": 0,
      "vendor": 0
-    },
-    "overruledBy": "objectsV2",
-    "v1Verdict": "MATCH",
-    "v1Reason": "object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1"
+    }
    },
-   "verdict": "DIVERGE",
-   "reason": "1 of 1 compared items diverge",
-   "verdictWithoutColour": "DIVERGE",
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
    "ourDoor": "host",
    "objectsV2": {
-    "verdict": "DIVERGE",
+    "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
     "v1": "MATCH",
     "pairedNothing": false,
     "differsOnlyByCreationOrder": false,
-    "reason": "2 object families differ field by field (first: lines x2 of line #1 — vendor 666, ours 665); x: 44 graded, 42 differ (exact bar); v1: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
-    "first": {
-     "family": "lines",
-     "field": "x2",
-     "vendor": 666,
-     "ours": 665,
-     "vendorId": 1,
-     "ourId": 1,
-     "where": "line #1"
-    },
+    "reason": "every paired record agrees on 372 graded fields; x: 44 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
     "firstWithoutX": null,
     "x": {
      "graded": 44,
-     "agreeing": 2,
-     "differing": 42,
+     "agreeing": 44,
+     "differing": 0,
      "missing": 0,
      "missingWhy": {},
      "incompleteFamilies": []
@@ -78759,8 +78681,8 @@
         "notGraded": 0
        },
        "x2": {
-        "agree": 0,
-        "differ": 2,
+        "agree": 2,
+        "differ": 0,
         "notGraded": 0
        },
        "y2": {
@@ -78789,31 +78711,17 @@
         "notGraded": 0
        }
       },
-      "first": {
-       "field": "x2",
-       "vendor": 666,
-       "ours": 665,
-       "vendorId": 1,
-       "ourId": 1,
-       "where": "line #1"
-      },
+      "first": null,
       "firstWithoutX": null,
-      "agree": false,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
        "graded": 4,
-       "agreeing": 2,
-       "differing": 2,
+       "agreeing": 4,
+       "differing": 0,
        "missing": 0,
        "missingWhy": {},
-       "first": {
-        "field": "x2",
-        "vendor": 666,
-        "ours": 665,
-        "vendorId": 1,
-        "ourId": 1,
-        "where": "line #1"
-       }
+       "first": null
       },
       "xIncomplete": false,
       "differsOnlyByCreationOrder": false
@@ -78830,8 +78738,8 @@
       "undecoded": {},
       "byField": {
        "x": {
-        "agree": 0,
-        "differ": 40,
+        "agree": 40,
+        "differ": 0,
         "notGraded": 0
        },
        "y": {
@@ -78880,31 +78788,17 @@
         "notGraded": 0
        }
       },
-      "first": {
-       "field": "x",
-       "vendor": 666,
-       "ours": 665,
-       "vendorId": 3,
-       "ourId": 3,
-       "where": "label #3"
-      },
+      "first": null,
       "firstWithoutX": null,
-      "agree": false,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
        "graded": 40,
-       "agreeing": 0,
-       "differing": 40,
+       "agreeing": 40,
+       "differing": 0,
        "missing": 0,
        "missingWhy": {},
-       "first": {
-        "field": "x",
-        "vendor": 666,
-        "ours": 665,
-        "vendorId": 3,
-        "ourId": 3,
-        "where": "label #3"
-       }
+       "first": null
       },
       "xIncomplete": false,
       "differsOnlyByCreationOrder": false
@@ -79537,9 +79431,9 @@
     "absReason": "1e-6 of the tick (pricescale 100)"
    },
    "objects": {
-    "verdict": "DIVERGE",
-    "verdictWithoutColour": "DIVERGE",
-    "reason": "the records differ field by field (objectsV2, first: lines x2 of line #1 — vendor 8507, ours 8506); v1, which compares no coordinate and no fill count, read MATCH: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1",
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1",
     "counts": [
      {
       "family": "lines",
@@ -79617,39 +79511,28 @@
     "colourUnpaired": {
      "ours": 0,
      "vendor": 0
-    },
-    "overruledBy": "objectsV2",
-    "v1Verdict": "MATCH",
-    "v1Reason": "object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1"
+    }
    },
-   "verdict": "DIVERGE",
-   "reason": "1 of 1 compared items diverge",
-   "verdictWithoutColour": "DIVERGE",
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
    "ourNotes": [
     "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
    "ourDoor": "host",
    "objectsV2": {
-    "verdict": "DIVERGE",
+    "verdict": "MATCH",
     "verdictWithoutX": "MATCH",
     "v1": "MATCH",
     "pairedNothing": false,
     "differsOnlyByCreationOrder": false,
-    "reason": "2 object families differ field by field (first: lines x2 of line #1 — vendor 8507, ours 8506); x: 44 graded, 42 differ (exact bar); v1: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
-    "first": {
-     "family": "lines",
-     "field": "x2",
-     "vendor": 8507,
-     "ours": 8506,
-     "vendorId": 1,
-     "ourId": 1,
-     "where": "line #1"
-    },
+    "reason": "every paired record agrees on 372 graded fields; x: 44 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 82 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
     "firstWithoutX": null,
     "x": {
      "graded": 44,
-     "agreeing": 2,
-     "differing": 42,
+     "agreeing": 44,
+     "differing": 0,
      "missing": 0,
      "missingWhy": {},
      "incompleteFamilies": []
@@ -79677,8 +79560,8 @@
         "notGraded": 0
        },
        "x2": {
-        "agree": 0,
-        "differ": 2,
+        "agree": 2,
+        "differ": 0,
         "notGraded": 0
        },
        "y2": {
@@ -79707,31 +79590,17 @@
         "notGraded": 0
        }
       },
-      "first": {
-       "field": "x2",
-       "vendor": 8507,
-       "ours": 8506,
-       "vendorId": 1,
-       "ourId": 1,
-       "where": "line #1"
-      },
+      "first": null,
       "firstWithoutX": null,
-      "agree": false,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
        "graded": 4,
-       "agreeing": 2,
-       "differing": 2,
+       "agreeing": 4,
+       "differing": 0,
        "missing": 0,
        "missingWhy": {},
-       "first": {
-        "field": "x2",
-        "vendor": 8507,
-        "ours": 8506,
-        "vendorId": 1,
-        "ourId": 1,
-        "where": "line #1"
-       }
+       "first": null
       },
       "xIncomplete": false,
       "differsOnlyByCreationOrder": false
@@ -79748,8 +79617,8 @@
       "undecoded": {},
       "byField": {
        "x": {
-        "agree": 0,
-        "differ": 40,
+        "agree": 40,
+        "differ": 0,
         "notGraded": 0
        },
        "y": {
@@ -79798,31 +79667,17 @@
         "notGraded": 0
        }
       },
-      "first": {
-       "field": "x",
-       "vendor": 8507,
-       "ours": 8506,
-       "vendorId": 3,
-       "ourId": 3,
-       "where": "label #3"
-      },
+      "first": null,
       "firstWithoutX": null,
-      "agree": false,
+      "agree": true,
       "agreeWithoutX": true,
       "x": {
        "graded": 40,
-       "agreeing": 0,
-       "differing": 40,
+       "agreeing": 40,
+       "differing": 0,
        "missing": 0,
        "missingWhy": {},
-       "first": {
-        "field": "x",
-        "vendor": 8507,
-        "ours": 8506,
-        "vendorId": 3,
-        "ourId": 3,
-        "where": "label #3"
-       }
+       "first": null
       },
       "xIncomplete": false,
       "differsOnlyByCreationOrder": false
@@ -81664,8 +81519,7 @@
    "reason": "all 4 items agree",
    "verdictWithoutColour": "MATCH",
    "ourNotes": [
-    "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)",
-    "1 of 4 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+    "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)"
    ],
    "ourDoor": "host",
    "objectsV2": {
@@ -87176,8 +87030,7 @@
    "reason": "all 8 items agree",
    "verdictWithoutColour": "MATCH",
    "ourNotes": [
-    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
-    "1 of 1 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
    ],
    "ourDoor": "host",
    "objectsV2": {
@@ -87899,8 +87752,7 @@
    "reason": "all 8 items agree",
    "verdictWithoutColour": "MATCH",
    "ourNotes": [
-    "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)",
-    "1 of 1 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+    "plots/objects: replayed: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume; graded as the STANDALONE daily chart computes it (8477 of at most 12500 bars; a grid cell first-paints shallow, and W / M stay cold)"
    ],
    "ourDoor": "host",
    "objectsV2": {
@@ -92184,6 +92036,7 @@
     "other symbol SPY: bars from the committed capture vw-object-gc-d-spy-1d-2026-09-28.json",
     "other symbol SPY: bars from the committed capture vw-offset-na-spy-1d-2026-09-30.json",
     "other symbol SPY: bars from the committed capture vw-once-ta-helper-spy-1d-2026-10-02.json",
+    "other symbol SPY: bars from the committed capture vw-p2-bar-time-span-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-abovebar-spy-1d-2026-11-26.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-absolute-spy-1d-2026-11-26.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-belowbar-spy-1d-2026-11-26.json",
@@ -92827,6 +92680,7 @@
     "other symbol SPY: bars from the committed capture vw-object-gc-d-spy-1d-2026-09-28.json",
     "other symbol SPY: bars from the committed capture vw-offset-na-spy-1d-2026-09-30.json",
     "other symbol SPY: bars from the committed capture vw-once-ta-helper-spy-1d-2026-10-02.json",
+    "other symbol SPY: bars from the committed capture vw-p2-bar-time-span-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-abovebar-spy-1d-2026-11-26.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-absolute-spy-1d-2026-11-26.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-belowbar-spy-1d-2026-11-26.json",
@@ -247915,6 +247769,7 @@
     "other symbol SPY: bars from the committed capture vw-object-gc-d-spy-1d-2026-09-28.json",
     "other symbol SPY: bars from the committed capture vw-offset-na-spy-1d-2026-09-30.json",
     "other symbol SPY: bars from the committed capture vw-once-ta-helper-spy-1d-2026-10-02.json",
+    "other symbol SPY: bars from the committed capture vw-p2-bar-time-span-spy-1d-2026-12-18.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-abovebar-spy-1d-2026-11-26.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-absolute-spy-1d-2026-11-26.json",
     "other symbol SPY: bars from the committed capture vw-plotshape-belowbar-spy-1d-2026-11-26.json",
@@ -248111,6 +247966,1605 @@
        "first": null
       },
       "xIncomplete": true,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "polylines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-p2-bar-time-span-rddt-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-p2-bar-time-span-rddt-1d-2026-12-18",
+   "script": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 11,
+      "ours": 11,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "polylines",
+      "vendor": 0,
+      "ours": null,
+      "agree": null
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 22,
+      "agreeing": 22,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 0,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 99 graded fields; x: 11 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 11,
+     "agreeing": 11,
+     "differing": 0,
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 11,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 99,
+      "agreeing": 99,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "y": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "text": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "style": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "size": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textalign": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "tooltip": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "color": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textcolor": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": true,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 11,
+       "agreeing": 11,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "polylines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-p2-bar-time-span-rddt-1w-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-p2-bar-time-span-rddt-1w-2026-12-18",
+   "script": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1W",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 11,
+      "ours": 11,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "polylines",
+      "vendor": 0,
+      "ours": null,
+      "agree": null
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 22,
+      "agreeing": 22,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 0,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
+    "2 of 11 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "INCONCLUSIVE",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 99 graded fields; x: 9 graded (0 differ), 2 not resolvable to a bar (our bar_time x is not on a loaded bar), so x is not witnessed and this is not a MATCH (G1); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 9,
+     "agreeing": 9,
+     "differing": 0,
+     "missing": 2,
+     "missingWhy": {
+      "our bar_time x is not on a loaded bar": 2
+     },
+     "incompleteFamilies": [
+      "labels"
+     ]
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 11,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 99,
+      "agreeing": 99,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 9,
+        "differ": 0,
+        "notGraded": 2
+       },
+       "y": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "text": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "style": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "size": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textalign": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "tooltip": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "color": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textcolor": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 9,
+       "agreeing": 9,
+       "differing": 0,
+       "missing": 2,
+       "missingWhy": {
+        "our bar_time x is not on a loaded bar": 2
+       },
+       "first": null
+      },
+      "xIncomplete": true,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "polylines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-p2-bar-time-span-rddt-60-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-p2-bar-time-span-rddt-60-2026-12-18",
+   "script": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "60",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 11,
+      "ours": 11,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "polylines",
+      "vendor": 0,
+      "ours": null,
+      "agree": null
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 22,
+      "agreeing": 22,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 0,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0",
+    "2 of 11 held labels cannot be drawn (a coordinate is na) — counted as held, the way the capture counts them"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "DIVERGE",
+    "verdictWithoutX": "DIVERGE",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": true,
+    "reason": "1 object family differs field by field (first: labels y of label #1 — vendor 101.15, ours 101.5) — ONLY in creation order: paired by equal ids, every field agrees; x: 8 graded (7 differ), 3 not resolvable to a bar (our x is na); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": {
+     "family": "labels",
+     "field": "y",
+     "vendor": 101.15,
+     "ours": 101.5,
+     "vendorId": 2,
+     "ourId": 1,
+     "where": "label #1"
+    },
+    "firstWithoutX": {
+     "family": "labels",
+     "field": "y",
+     "vendor": 101.15,
+     "ours": 101.5,
+     "vendorId": 2,
+     "ourId": 1,
+     "where": "label #1"
+    },
+    "x": {
+     "graded": 8,
+     "agreeing": 1,
+     "differing": 7,
+     "missing": 3,
+     "missingWhy": {
+      "our x is na": 2,
+      "our bar_time x is not on a loaded bar": 1
+     },
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 11,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 99,
+      "agreeing": 73,
+      "differing": 26,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 1,
+        "differ": 7,
+        "notGraded": 3
+       },
+       "y": {
+        "agree": 1,
+        "differ": 10,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "text": {
+        "agree": 1,
+        "differ": 10,
+        "notGraded": 0
+       },
+       "style": {
+        "agree": 5,
+        "differ": 6,
+        "notGraded": 0
+       },
+       "size": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textalign": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "tooltip": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "color": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textcolor": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       }
+      },
+      "first": {
+       "field": "y",
+       "vendor": 101.15,
+       "ours": 101.5,
+       "vendorId": 2,
+       "ourId": 1,
+       "where": "label #1"
+      },
+      "firstWithoutX": {
+       "field": "y",
+       "vendor": 101.15,
+       "ours": 101.5,
+       "vendorId": 2,
+       "ourId": 1,
+       "where": "label #1"
+      },
+      "agree": false,
+      "agreeWithoutX": false,
+      "x": {
+       "graded": 8,
+       "agreeing": 1,
+       "differing": 7,
+       "missing": 3,
+       "missingWhy": {
+        "our x is na": 2,
+        "our bar_time x is not on a loaded bar": 1
+       },
+       "first": {
+        "field": "x",
+        "vendor": 10663,
+        "ours": 10662,
+        "vendorId": 4,
+        "ourId": 2,
+        "where": "label #2"
+       }
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": true
+     },
+     {
+      "family": "boxes",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tables",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "tableCells",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "linefills",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "polylines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     }
+    ],
+    "ungraded": {
+     "lines": [
+      "xloc",
+      "force_overlay"
+     ],
+     "labels": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "boxes": [
+      "xloc",
+      "text_font_family",
+      "text_formatting",
+      "force_overlay"
+     ],
+     "tables": [
+      "force_overlay"
+     ],
+     "tableCells": [
+      "width",
+      "height",
+      "text_formatting",
+      "colspan",
+      "rowspan"
+     ],
+     "linefills": [],
+     "polylines": [
+      "xloc",
+      "force_overlay"
+     ]
+    }
+   }
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/vw-p2-bar-time-span-spy-1d-2026-12-18.json",
+   "format": "harness-v1",
+   "id": "vw-p2-bar-time-span-spy-1d-2026-12-18",
+   "script": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+   "symbol": "AMEX:SPY",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [
+    "colour"
+   ],
+   "tolerance": {
+    "rel": 1e-9,
+    "abs": 1e-8,
+    "absReason": "1e-6 of the tick (pricescale 100)"
+   },
+   "objects": {
+    "verdict": "MATCH",
+    "verdictWithoutColour": "MATCH",
+    "reason": "object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1",
+    "counts": [
+     {
+      "family": "lines",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "labels",
+      "vendor": 11,
+      "ours": 11,
+      "agree": true
+     },
+     {
+      "family": "boxes",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tables",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "tableCells",
+      "vendor": 0,
+      "ours": 0,
+      "agree": true
+     },
+     {
+      "family": "polylines",
+      "vendor": 0,
+      "ours": null,
+      "agree": null
+     }
+    ],
+    "texts": [
+     {
+      "family": "labels text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     },
+     {
+      "family": "tableCells text",
+      "agree": true,
+      "onlyVendor": [],
+      "onlyOurs": []
+     }
+    ],
+    "colours": [
+     {
+      "family": "labels colour",
+      "agree": true,
+      "slots": 22,
+      "agreeing": 22,
+      "themeRelative": 0,
+      "differing": 0,
+      "undecodable": 0,
+      "undrawn": 0,
+      "undrawnDiffering": 0,
+      "first": null,
+      "firstUndrawn": null
+     }
+    ],
+    "colourUnpaired": {
+     "ours": 0,
+     "vendor": 0
+    }
+   },
+   "verdict": "MATCH",
+   "reason": "all 1 items agree",
+   "verdictWithoutColour": "MATCH",
+   "ourNotes": [
+    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0); there is no history before bar 0"
+   ],
+   "ourDoor": "host",
+   "objectsV2": {
+    "verdict": "MATCH",
+    "verdictWithoutX": "MATCH",
+    "v1": "MATCH",
+    "pairedNothing": false,
+    "differsOnlyByCreationOrder": false,
+    "reason": "every paired record agrees on 99 graded fields; x: 11 graded, 0 differ (exact bar); v1: object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1; not graded: xloc (TradingView records none; the bar it resolves to is the x grade)",
+    "first": null,
+    "firstWithoutX": null,
+    "x": {
+     "graded": 11,
+     "agreeing": 11,
+     "differing": 0,
+     "missing": 0,
+     "missingWhy": {},
+     "incompleteFamilies": []
+    },
+    "families": [
+     {
+      "family": "lines",
+      "paired": 0,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 0,
+      "agreeing": 0,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {},
+      "first": null,
+      "firstWithoutX": null,
+      "agree": null,
+      "agreeWithoutX": null,
+      "x": {
+       "graded": 0,
+       "agreeing": 0,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
+      "differsOnlyByCreationOrder": false
+     },
+     {
+      "family": "labels",
+      "paired": 11,
+      "unpairedVendor": 0,
+      "unpairedOurs": 0,
+      "graded": 99,
+      "agreeing": 99,
+      "differing": 0,
+      "notGraded": 0,
+      "undecoded": {},
+      "byField": {
+       "x": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "y": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "yloc": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "text": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "style": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "size": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textalign": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "tooltip": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "color": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       },
+       "textcolor": {
+        "agree": 11,
+        "differ": 0,
+        "notGraded": 0
+       }
+      },
+      "first": null,
+      "firstWithoutX": null,
+      "agree": true,
+      "agreeWithoutX": true,
+      "x": {
+       "graded": 11,
+       "agreeing": 11,
+       "differing": 0,
+       "missing": 0,
+       "missingWhy": {},
+       "first": null
+      },
+      "xIncomplete": false,
       "differsOnlyByCreationOrder": false
      },
      {

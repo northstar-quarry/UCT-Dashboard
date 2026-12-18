@@ -87,6 +87,7 @@
     "library:TradingView/ta/7",
     "max_bars_back",
     "method-call",
+    "method-def",
     "obj:box",
     "obj:collection",
     "obj:delete",
