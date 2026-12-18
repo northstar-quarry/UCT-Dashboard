@@ -1,18 +1,18 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1175,
-   "admitted": 929,
+   "scripts": 1179,
+   "admitted": 937,
    "runtimeLane": 287,
-   "hostLane": 373,
+   "hostLane": 381,
    "refused": 269,
    "coreOnly": 67
   },
   "committed": {
    "scripts": 266,
-   "admitted": 202,
+   "admitted": 203,
    "runtimeLane": 54,
-   "hostLane": 66,
+   "hostLane": 67,
    "refused": 82,
    "coreOnly": 4
   },
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1175,
+  "capture": 1179,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -5016,6 +5016,82 @@
     "core",
     "if-block",
     "reassign",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "poor-man039s-volume-profile-rddt-1d-2026-09-28",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "for",
+    "if-block",
+    "max_bars_back",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "poor-man039s-volume-profile-rddt-1d-2026-11-15",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "for",
+    "if-block",
+    "max_bars_back",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "poor-man039s-volume-profile-spy-1d-2026-10-03",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "for",
+    "if-block",
+    "max_bars_back",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "poor-man039s-volume-profile-spy-1d-2026-11-15",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "for",
+    "if-block",
+    "max_bars_back",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
     "ternary",
     "var"
    ]
@@ -11515,6 +11591,54 @@
     "conditional-ta",
     "core",
     "fn-single",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-p2-bar-time-span-rddt-1d-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-p2-bar-time-span-rddt-1w-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-p2-bar-time-span-rddt-60-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-p2-bar-time-span-spy-1d-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
     "if-block",
     "obj:label",
     "realtime-state"
@@ -22432,6 +22556,23 @@
     "core",
     "if-block",
     "reassign",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "key": "committed:poor-man039s-volume-profile__ZnFTCYyvGJ",
+   "lane": "host",
+   "caps": [
+    "core",
+    "for",
+    "if-block",
+    "max_bars_back",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "request-other",
     "ternary",
     "var"
    ]

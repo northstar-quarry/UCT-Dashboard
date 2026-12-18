@@ -671,9 +671,9 @@
       "reason": "a probe script. A global's history read inside a function that runs on even bars only (V01) is 2 where TradingView reads 1, from bar 2 on (342 of 685 bars)",
       "evidence": {
         "capture": "vw-fn-global-window-v5-rddt-1d-2026-12-11",
-        "verdict": "DIVERGE",
+        "verdict": "INCONCLUSIVE",
         "production": "DIVERGE",
-        "lanes": "runtime-on and production DIVERGE on vw-fn-global-window-v5-rddt-1d-2026-12-11 and vw-fn-global-window-v5-spy-1d-2026-12-11 (V01, persistent)",
+        "lanes": "production (host lane) DIVERGE on vw-fn-global-window-v5-rddt-1d-2026-12-11 and vw-fn-global-window-v5-spy-1d-2026-12-11 (V01, persistent); the member's runtime lane drew the same until the host list named the script, and grades INCONCLUSIVE (refused by name) since",
         "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store); host-listed (host_divergence.py --write)"
       },
       "liftWhen": "an engine fix reads a global's history inside a conditionally run function as TradingView does, then a re-grade to MATCH on vw-fn-global-window-v5-rddt-1d-2026-12-11 and vw-fn-global-window-v5-spy-1d-2026-12-11 on both lanes",
