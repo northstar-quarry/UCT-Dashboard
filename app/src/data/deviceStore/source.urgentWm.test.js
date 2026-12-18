@@ -8,6 +8,8 @@
 //       pack that is not whole, and a session begun since the pack's as-of session (the D copy joined)
 //   UW5 a background read stays one after the other: no D read before the pack copy answered, none when it is not needed
 //   UW6 a D read that fails fails the read only when the D copy is needed
+//   UW7 no D read beside a pack copy that is not there: a browser holding no pack of the timeframe (packsHere false: the
+//       client's dsOf) or a symbol the build proved absent at it (client.isAbsent) asks the pack copy alone
 import { describe, it, expect, vi } from 'vitest'
 import { STORED_TFS } from './tfs'
 import { createDeviceSource, deviceReadFailures } from './source'
@@ -38,10 +40,10 @@ function weekPack({ whole = true } = {}) {
 }
 const WM_ON = new Set([...STORED_TFS, 'W', 'M'])
 /** a client whose reads answer only when `release()`d (the worker's replies, queued) */
-function heldClient(by, { failD = false } = {}) {
+function heldClient(by, { failD = false, ...more } = {}) {
   const out = []
   const getBars = vi.fn((_s, tf) => new Promise((resolve, reject) => out.push(() => (tf === 'D' && failD ? reject(new Error('read failed')) : resolve(by[tf] ?? null)))))
-  return { client: { getBars, peekBars: () => null }, release: () => { for (const r of out.splice(0)) r() } }
+  return { client: { getBars, peekBars: () => null, ...more }, release: () => { for (const r of out.splice(0)) r() } }
 }
 const nowClient = (by) => ({ getBars: vi.fn(async (_s, tf) => by[tf] ?? null), peekBars: () => null })
 const src = (client, now) => createDeviceSource({ load: async () => client, current: () => client, now: () => now, tfs: WM_ON, wholePacks: true })
@@ -106,5 +108,32 @@ describe('an urgent W / M read', () => {
       if (ok) expect(r?.n).toBe(30); else expect(r).toBeNull()
     }
     expect(deviceReadFailures()).toBe(before + 1)
+  })
+
+  it('UW7 no D read beside a pack copy that is not there (no pack of the timeframe here, or a symbol proved absent)', async () => {
+    const asks = async (more, by = { W: weekPack(), D: dailyCols('2026-08-03', '2026-11-19') }) => {
+      const { client, release } = heldClient(by, more)
+      const p = src(client, et('2026-11-19', 11)).read('AAA', 'W', { urgent: true })
+      await flush()
+      const first = client.getBars.mock.calls.map((c) => c[1])
+      release(); await flush(); release()
+      return { first, r: await p }
+    }
+    // CONTROL: the client says the pack is held (and the symbol is not absent): both leave together
+    const held = await asks({ dsOf: () => 'ready', isAbsent: () => false })
+    expect(held.first).toEqual(['W', 'D'])
+    expect(held.r.n, 'NON-VACUITY: an answer').toBe(30)
+    for (const ds of ['seeding', 'no-quota', 'no-opfs']) {
+      const none = await asks({ dsOf: () => ds }, { D: dailyCols('2026-08-03', '2026-11-19') })
+      expect(none.first, ds).toEqual(['W'])
+      expect(none.r).toBeNull()
+    }
+    const absent = await asks({ dsOf: () => 'ready', isAbsent: (s, tf) => s === 'AAA' && tf === 'W' }, { D: dailyCols('2026-08-03', '2026-11-19') })
+    expect(absent.first).toEqual(['W'])
+    expect(absent.r).toBeNull()
+    // ...and a pack copy that IS there after all still joins its D copy (one after the other, as before the change)
+    const late = await asks({ dsOf: () => 'seeding' })
+    expect(late.first).toEqual(['W'])
+    expect(late.r.n).toBe(30)
   })
 })
