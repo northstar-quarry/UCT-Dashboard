@@ -928,3 +928,21 @@ def _isolate_bars_series_meta():
     _clear()
     yield
     _clear()
+
+
+@pytest.fixture(autouse=True)
+def _derive_peer_on(monkeypatch):
+    """BARS_DERIVE_FROM_BASE is the LOWER of this service's switch and the other service's fresh R2 stamp
+    (`bars_fetch.derive_mode`, 2026-12-18): with no stamp read, "1" runs as "dry". The suite has no R2 and no peer, so
+    every test starts with a fresh "on" stamp from the peer and BARS_DERIVE_FROM_BASE alone decides, as before.
+    tests/test_bars_derive_peer.py sets its own stamps (its fixtures run after this one). Looked up via sys.modules
+    (no forced import of bars_fetch)."""
+    import sys
+    import time as _t
+
+    bf = sys.modules.get("api.services.bars_fetch")
+    peer = getattr(bf, "_DERIVE_PEER", None)
+    if isinstance(peer, dict):
+        monkeypatch.setitem(peer, "mode", "on")
+        monkeypatch.setitem(peer, "at", _t.time())
+    yield
