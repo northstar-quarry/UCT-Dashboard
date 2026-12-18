@@ -171,6 +171,21 @@ describe('a fund or an index', () => {
     expect(link.getAttribute('href')).toBe('https://www.sec.gov/x.htm')
     expect(screen.getByTestId('earnings-not-applicable').textContent).toMatch(/^TGE is a foreign company\. Read the results$/)
   })
+  it('a company that stopped reporting keeps its table and says why above it', async () => {
+    mockApi({ intel: payload({ not_applicable: 'deregistered', estimates: [], next_report_date: null,
+      reason: 'AVB has stopped reporting: AVALONBAY COMMUNITIES INC filed to end its SEC reporting on Sep 16, 2026 (Form 15-15D), most often after a buyout. The table ends with its last results.',
+      quarters: [quarter(2026, 2, { eps_actual: 2.9 })] }) })
+    render(<DockEarnings sym="AVB" />)
+    expect((await screen.findByTestId('earnings-stopped')).textContent).toMatch(/^AVB has stopped reporting: .*Form 15-15D/)
+    expect(screen.getByText('FY2026 Q2')).toBeTruthy()
+    expect(screen.queryByTestId('earnings-not-applicable')).toBeNull()
+  })
+  it('a company that reports shows no such note', async () => {
+    mockApi({ intel: payload({ quarters: [quarter(2026, 3, { eps_actual: 2.68 })] }) })
+    render(<DockEarnings sym="NVDA" />)
+    await screen.findByText('FY2026 Q3')
+    expect(screen.queryByTestId('earnings-stopped')).toBeNull()
+  })
 })
 
 

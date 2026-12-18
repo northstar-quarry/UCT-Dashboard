@@ -37,6 +37,7 @@ from api.middleware.auth_middleware import (
 from api.services import calendar_personalization as _cp
 from api.services.earnings_session_resolver import resolve_tbd_sessions as _resolve_tbd_sessions
 from api.services.earnings_time import attach as _attach_release_times
+from api.services.earnings_gone import prune_calendar as _prune_stopped
 from api.services.earnings_session_resolver import quality as _earnings_quality
 from api.services.research.entity_resolution import resolve_entity
 
@@ -1882,6 +1883,7 @@ def _build_range_week(monday: date) -> dict:
     _resolve_tbd_sessions(days)
     # The usual release time (from the company's own 8-K record), once the
     # session is settled: a time only lands on a row whose session it agrees with.
+    _prune_stopped(days, _today_et().isoformat())
     _attach_release_times(days)
 
     # Called for EVERY week. `_curate_econ_events` owns the source decision: FMP
@@ -2451,6 +2453,7 @@ def _build_current_week() -> dict:
     # 8-K record). BEFORE the roster harvest, so the remembered session is the
     # resolved one; after `_supplement_live_days`' caps, so nothing is cut.
     _resolve_tbd_sessions(days)
+    _prune_stopped(days, _today_et().isoformat())
     _attach_release_times(days)
     # Re-add reporters a degraded past-day rebuild dropped (yesterday loses its
     # roster when EW rolls it forward and the provider backfill lags a day) —

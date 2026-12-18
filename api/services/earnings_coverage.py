@@ -60,6 +60,24 @@ _BARE_WORDS = {"blank_check": "a blank-check company (SPAC)", "fund": "a fund or
                "no_figures": "its filings hold no EPS or sales"}
 
 
+def _not_a_company_now(sym: str) -> str | None:
+    """Why `sym` has nothing more to tabulate though it may hold a record: it stopped reporting
+    (`earnings_gone`: a Form 15, most often a buyout) or it is a fund (GLD, a gold trust that files
+    10-Qs). None for a company that reports."""
+    try:
+        from api.services import earnings_gone
+        gone = earnings_gone.held(sym)
+        if gone:
+            return ("no table: stopped reporting (deregistered)" if gone["kind"] == earnings_gone.DEREGISTERED
+                    else "no table: trades under another ticker now")
+        from api.services import ticker_search_index as tsi
+        if tsi.is_fund(sym):
+            return f"no table: {_BARE_WORDS['fund']}"
+    except Exception as e:  # noqa: BLE001 -- unknown: judged as a company
+        _log.debug("coverage apart %s: %s", sym, e)
+    return None
+
+
 def judge(payload: dict | None, held_out: list[str] | None, today: date,
           bare: dict | None = None) -> tuple[str, list[str]]:
     """(state, reasons) for one company. `payload` is the record shown (None: nothing is);
@@ -258,6 +276,10 @@ def report(syms, shown: dict, bad: dict, today: date | None = None, lookup=None,
     checked = 0
     from api.services import earnings_bare
     for sym in syms:
+        apart = _not_a_company_now(sym)
+        if apart:                    # stopped reporting, or a fund with a record: nothing more to tabulate
+            listed[sym] = {"state": "not_applicable", "why": [apart]}
+            continue
         nothing = shown.get(sym) is None and not bad.get(sym)
         state, why = judge(shown.get(sym), bad.get(sym), today, earnings_bare.held(sym) if nothing else None)
         if why:

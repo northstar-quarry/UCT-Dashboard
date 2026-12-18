@@ -380,8 +380,12 @@ def _due(sym: str, today: date):
         return 1.25               # the filing states the newest quarter's GAAP EPS the record lacks: tonight
     if days > 0.5 and _fourth_waiting(sym, payload):
         return 1.26               # a fourth quarter's EPS the year less its quarters shows is another figure
-    if days > 0.5 and not (payload or {}).get("estimates") and _calendar_newer(sym, age):
-        return 1.3                # no estimates shown, and the calendar now holds a consensus: tonight
+    if not (payload or {}).get("estimates") and _calendar_newer(sym, age):
+        # No estimates shown, and the calendar now holds a consensus: tonight, however young the record.
+        # The source check reads it just before this pass (ARGX 2026-12-17: the consensus landed at
+        # 18:45 ET, the record was 10 h old, and the half-day floor held it back a whole night). Once
+        # rebuilt the record is younger than the consensus, so this asks once.
+        return 1.3
     near = [(payload or {}).get("next_report_date")]
     near += [((q or {}).get("report_date")) for q in ((payload or {}).get("quarters") or [])[:1]]
     for d in near:
@@ -540,12 +544,32 @@ def collect(syms: list[str], bad: dict):
             good = snap_store.get(_GOOD, sym)
             if good is None or good[0] != payload:
                 snap_store.put(_GOOD, sym, payload, ei._STALE_MAX)
-            yield sym, payload
+            out = _as_shown(sym, payload)
+            if out is not None:
+                yield sym, out
             continue
         bad[sym] = wrong
         last = snap_store.get(_GOOD, sym)
         if last is not None:
-            yield sym, last[0]
+            out = _as_shown(sym, last[0])
+            if out is not None:
+                yield sym, out
+
+
+def _as_shown(sym: str, payload: dict):
+    """The record as the page's own route would answer it: a fund is left out (its table asks the server,
+    which says it is a fund: GLD held a 2023 record), and a company that stopped reporting carries why,
+    with no estimates or next report date (earnings_gone). The pack is read before the route, so it must
+    not say less than the route does."""
+    try:
+        from api.services import ticker_search_index as tsi
+        if tsi.is_fund(sym):
+            return None
+        from api.services import earnings_gone
+        return earnings_gone.mark(payload, sym) or payload
+    except Exception as e:  # noqa: BLE001 -- the record as built
+        _log.debug("as shown %s: %s", sym, e)
+        return payload
 
 
 _status: dict = {"last": None, "error": None, "running": False}
@@ -629,6 +653,15 @@ def _check_sources() -> None:
             print(f"[earnings_bare] {r}", flush=True)
     except Exception as e:  # noqa: BLE001
         _log.warning("[earnings_bare] %s", e)
+    try:                      # a company whose record went stale: did it stop reporting (a Form 15)?
+        from api.services import earnings_gone, earnings_intel as ei
+        today = datetime.now(_ET).date()
+        stale = earnings_gone.candidates(universe(), lambda s: (snap_store.get(ei._KIND, s) or (None,))[0], today)
+        r = earnings_gone.refresh(stale, today=today)
+        if r.get("read"):
+            print(f"[earnings_gone] {r}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[earnings_gone] %s", e)
     try:                      # the usual time of day each company puts results out, for the calendar
         from api.services import earnings_time
         if earnings_time.is_enabled():
