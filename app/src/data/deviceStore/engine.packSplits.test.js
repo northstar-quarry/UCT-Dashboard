@@ -160,7 +160,7 @@ describe('PS3 a generation from before packs kept a list', () => {
     await after.ingestAll(manifestOf(pN1, 'bN1', LIST_N1), { base: BASE })
     expect(after.why('AAA', 'W'), 'the marker took its own build\'s list').toBe('seed-only:pack')
   })
-  it('a manifest of ANOTHER build never writes its list onto a held pack', async () => {
+  it("the W marker on disk holds build N's own list, not the newer manifest's", async () => {
     const { eng, disk } = await nightOf()
     eng.close()
     const dec = new TextDecoder()
