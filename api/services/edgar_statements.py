@@ -14,7 +14,8 @@ Financials tab grids) and `annual_financials` (the annual actuals widget).
 WHAT IS READ. One document per company, `data.sec.gov/api/xbrl/companyfacts`, through
 `fundamentals_pit.sec_client` (the repo's one fair-access EDGAR client: declared
 User-Agent, one process-wide rate limiter). Only `us-gaap` facts in the units below
-(USD, USD per share, shares), from periodic forms (10-K, 10-Q and their amendments).
+(USD, USD per share, shares), from periodic forms (10-K, 10-Q, and a foreign filer's 20-F / 40-F
+and 6-K, with their amendments). A company that reports every six months gets halves (`_halves`).
 A filer that reports in IFRS (most 20-F filers) or in another currency has nothing
 here, and this module says `none` for it rather than guessing.
 
@@ -68,7 +69,13 @@ SEC_RETRIES = 1
 ANNUAL_KEEP = 12
 QUARTER_KEEP = 24
 
-_PERIODIC_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A", "10-QT", "10-QT/A"})
+_PERIODIC_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A", "10-QT", "10-QT/A",
+                             # a foreign private issuer's year (20-F / 40-F) and the interim results it
+                             # furnishes on 6-K, when it tags them (2026-12-17: 28 of the 67 foreign filers
+                             # with no table carried a recent year in US-GAAP dollars, 13 a recent half)
+                             "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A"})
+HALF_DAYS = (170, 200)
+STALE_QUARTERS_DAYS = 400
 
 FLOW, PER_SHARE, INSTANT = "flow", "per_share", "instant"
 _USD, _PER_SH, _SHARES = "USD", "USD/shares", "shares"
@@ -179,6 +186,15 @@ def build_statements(facts) -> dict:
                     for (s, e), v in dur.items():
                         if within(_days(s, e), QUARTER_DAYS):
                             quarterly[stmt].setdefault(e, {}).setdefault(key, sign * v)
+    # Quarters that stopped years before the newest year (HCM: 6-K quarters to 2019, 20-F years to
+    # 2025) are not the company's rhythm now: its halves are.
+    q_new, y_new = max(quarterly["income"], default=None), max(annual["income"], default=None)
+    if q_new and y_new and (y_new - q_new).days > STALE_QUARTERS_DAYS:
+        quarterly = {s: {} for s in STATEMENTS}
+    halves = False
+    if not quarterly["income"]:
+        _halves(facts, quarterly, within, YEAR_DAYS)
+        halves = bool(quarterly["income"])
     # balance sheet: instants at every period end the flows describe
     for basis, out in (("annual", annual), ("quarterly", quarterly)):
         ends = set(out["income"]) | set(out["cashflow"])
@@ -188,7 +204,34 @@ def build_statements(facts) -> dict:
                 for e in ends:
                     if e in inst:
                         out["balance"].setdefault(e, {}).setdefault(key, sign * inst[e])
-    return {"annual": annual, "quarterly": quarterly}
+    return {"annual": annual, "quarterly": quarterly, "halves": halves}
+
+
+def _halves(facts, quarterly: dict, within, year_days) -> None:
+    """A company that reports every six months (most foreign filers: a 20-F year and a 6-K half),
+    in place, as its periods: the first half as filed, and the second as the year less the first
+    (flows only; a per-share figure is not additive, so the second half has one only when the
+    company filed it). Never for a company with quarters. Every value is one the company filed,
+    or the difference of two it filed, as quarterly flows are (`standalone_quarters`)."""
+    for stmt, spec in STATEMENTS.items():
+        if stmt == "balance":
+            continue
+        for key, kind, unit, cands, sign in spec:
+            for concept in cands:
+                dur, _inst = _latest_by_period(facts, f"us-gaap:{concept}", unit)
+                halves = {k: v for k, v in dur.items() if within(_days(*k), HALF_DAYS)}
+                if not halves:
+                    continue
+                years = {k: v for k, v in dur.items() if within(_days(*k), year_days)}
+                for (s, e), v in halves.items():
+                    quarterly[stmt].setdefault(e, {}).setdefault(key, sign * v)
+                if kind == FLOW:
+                    for (s, e), fy in years.items():
+                        first = next((v for (hs, he), v in halves.items() if hs == s and he < e), None)
+                        if first is not None:
+                            quarterly[stmt].setdefault(e, {}).setdefault(key, sign * (fy - first))
+                # every tag is read: a period takes the first tag that reports it (HCM moved its sales from
+                # Revenues to RevenueFromContractWithCustomer...), and a second half is never across tags
 
 
 def rows_of(built: dict, basis: str, stmt: str) -> list[dict]:
@@ -238,7 +281,9 @@ def _answer_from_doc(doc: dict, cik: int) -> dict:
     if not any(stmts[b][s] for b in stmts for s in STATEMENTS):
         return {"state": NONE, "cik": cik, "reason": "no us-gaap statements in USD"}
     return {"state": OK, "cik": cik, "source": SOURCE, "source_kind": SOURCE_KIND,
-            "currency": "USD", "fetched_at": time.time(), "year_end_month": year_end_month(doc), **stmts}
+            "currency": "USD", "fetched_at": time.time(), "year_end_month": year_end_month(doc),
+            # its periods are halves (`_halves`): the record names them so, whatever gaps they have
+            "period_months": 6 if built.get("halves") else 3, **stmts}
 
 
 # ── the reads (each small, so a test can stand in for it) ────────────────────

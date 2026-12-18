@@ -1457,7 +1457,7 @@ def _build(sym: str) -> dict:
         },
     }
     try:
-        name_halves(payload)
+        name_halves(payload, (statements.get("meta") or {}).get("period_months") == 6)
     except Exception as e:  # noqa: BLE001 -- a label is an extra
         _log.debug("half-year labels failed for %s: %s", sym, e)
     return payload
@@ -1495,14 +1495,16 @@ def half_yearly(quarters: list, annual: list | None = None) -> bool:
     return all(HALF_GAP[0] <= (a - b).days <= HALF_GAP[1] for a, b in zip(ends, ends[1:]))
 
 
-def name_halves(payload: dict) -> None:
+def name_halves(payload: dict, filed_halves: bool = False) -> None:
     """A twice-a-year reporter's periods named as the halves they are, in place: "FY2026 H1" for
     the feed's Q2 and "H2" for its Q4, on every reported row and estimate, with `period_months`
     on the record. Their figures, growth and surprises are unchanged: each already compares a half
     with the same half (and its estimate is the half's)."""
     quarters = payload.get("quarters") or []
     same = payload.get("quarters_currency") in (None, payload.get("currency"))
-    months = 6 if half_yearly(quarters, (payload.get("annual") or {}).get("reported") if same else None) else 3
+    # `filed_halves`: the statements themselves are halves (a foreign filer's 6-K and 20-F, read from the
+    # SEC), so a missing half cannot make them read as quarters
+    months = 6 if filed_halves or half_yearly(quarters, (payload.get("annual") or {}).get("reported") if same else None) else 3
     payload["period_months"] = months
     if months != 6:
         return

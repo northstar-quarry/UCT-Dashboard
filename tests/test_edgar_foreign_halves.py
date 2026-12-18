@@ -1,0 +1,102 @@
+"""A foreign filer's own figures make its table: a 20-F year and a 6-K half, read from the SEC.
+
+Measured 2026-12-17: of the 67 foreign filers with no table, 28 had a recent year tagged in US-GAAP
+dollars and 13 a recent half, but `edgar_statements` read only 10-K and 10-Q forms. Read with 20-F /
+40-F / 6-K and built into halves, 15 of the 67 get a table (CRE, ZYN, HCM, UZX ...).
+"""
+from api.services import earnings_intel as ei
+from api.services import edgar_statements as es
+from api.services import financial_statements as fs
+
+
+def f(start, end, val, form, filed, unit="USD"):
+    return {"start": start, "end": end, "val": val, "form": form, "filed": filed, "accn": f"{form}-{end}-{filed}"}
+
+
+def doc(revenue=(), eps=(), revenue_tag="Revenues"):
+    facts = {revenue_tag: {"units": {"USD": list(revenue)}}}
+    if eps:
+        facts["EarningsPerShareDiluted"] = {"units": {"USD/shares": list(eps)}}
+    return {"facts": {"us-gaap": facts}}
+
+
+# ZYN as the SEC held it on 2026-12-17: years on 20-F, first halves on 6-K
+ZYN_REV = [f("2025-01-01", "2025-12-31", 71647383, "20-F", "2026-04-20"),
+           f("2025-01-01", "2025-06-30", 43555675, "6-K", "2025-09-15"),
+           f("2024-01-01", "2024-12-31", 98133646, "20-F", "2025-04-20"),
+           f("2024-01-01", "2024-06-30", 50273589, "6-K", "2024-09-15")]
+ZYN_EPS = [f("2025-01-01", "2025-06-30", 0.05, "6-K", "2025-09-15"),
+           f("2025-01-01", "2025-12-31", 0.09, "20-F", "2026-04-20")]
+
+
+def built(d):
+    from api.services.fundamentals_pit.facts import parse_companyfacts
+    return es.build_statements(parse_companyfacts(d, tags=set(es.ALL_TAGS)))
+
+
+def test_a_foreign_filers_year_and_halves_are_read():
+    b = built(doc(ZYN_REV, ZYN_EPS))
+    inc = b["quarterly"]["income"]
+    assert b["halves"] is True
+    first, second = inc[es.date(2025, 6, 30)], inc[es.date(2025, 12, 31)]
+    assert first == {"revenue": 43555675, "eps_diluted": 0.05}
+    assert second == {"revenue": 71647383 - 43555675}                 # the year less the first half
+    assert "eps_diluted" not in second                                 # a per-share figure is not additive
+    assert b["annual"]["income"][es.date(2025, 12, 31)]["revenue"] == 71647383
+
+
+def test_a_10_k_filer_with_quarters_is_untouched():
+    q = [f("2026-07-01", "2026-09-30", 30, "10-Q", "2026-11-01"), f("2026-04-01", "2026-06-30", 20, "10-Q", "2026-08-01"),
+         f("2026-01-01", "2026-06-30", 40, "10-Q", "2026-08-01"), f("2025-01-01", "2025-12-31", 100, "10-K", "2026-02-20")]
+    b = built(doc(q))
+    assert b["halves"] is False
+    assert b["quarterly"]["income"][es.date(2026, 9, 30)] == {"revenue": 30}
+    assert es.date(2026, 6, 30) in b["quarterly"]["income"] and b["quarterly"]["income"][es.date(2026, 6, 30)]["revenue"] == 20
+
+
+def test_quarters_that_stopped_long_before_the_newest_year_give_way_to_halves():
+    # HCM: 6-K quarters to 2019, 20-F years and 6-K halves to 2025
+    old_q = [f("2019-01-01", "2019-03-31", 52, "6-K", "2019-05-01")]
+    b = built(doc(old_q + ZYN_REV))
+    assert b["halves"] is True and es.date(2019, 3, 31) not in b["quarterly"]["income"]
+
+
+def test_every_tag_is_read_and_a_half_never_spans_two():
+    # HCM moved its sales from Revenues to RevenueFromContractWithCustomer...: the newer halves are not hidden
+    d = doc([f("2019-01-01", "2019-06-30", 5, "6-K", "2019-09-01")])
+    d["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"] = {"units": {"USD": [
+        f("2025-01-01", "2025-06-30", 277677000, "6-K", "2025-09-01"),
+        f("2025-01-01", "2025-12-31", 548512000, "20-F", "2026-04-01")]}}
+    inc = built(d)["quarterly"]["income"]
+    assert inc[es.date(2025, 6, 30)]["revenue"] == 277677000
+    assert inc[es.date(2025, 12, 31)]["revenue"] == 548512000 - 277677000
+    assert inc[es.date(2019, 6, 30)]["revenue"] == 5
+
+
+def test_a_6_k_with_no_half_is_not_a_period():
+    assert built(doc([f("2025-01-01", "2025-12-31", 100, "20-F", "2026-04-01")]))["quarterly"]["income"] == {}
+
+
+def test_the_record_names_them_halves_even_with_one_missing():
+    # BRNX: no second half in 2024, so the gaps alone would read as quarters
+    a = {"state": "ok", "cik": 1, "currency": "USD", "fetched_at": 0, "year_end_month": None, "period_months": 6,
+         "annual": {"income": [{"period_end": "2025-12-31", "values": {"revenue": 387000}}]},
+         "quarterly": {"income": [{"period_end": e, "values": {"revenue": r, "eps_diluted": x}} for e, r, x in
+                                  (("2025-12-31", 0.0, None), ("2025-06-30", 387000.0, -3.79),
+                                   ("2024-06-30", None, -2.25), ("2023-12-31", 41000.0, None))]}}
+    st = fs._build_edgar("BRNX", a)
+    assert st["meta"]["period_months"] == 6
+    payload = {"quarters": [{"label": f"FY{y} Q{q}", "fiscal_year": y, "fiscal_quarter": q, "reported": True}
+                            for y, q in ((2025, 4), (2025, 2), (2024, 2), (2023, 4))], "estimates": []}
+    ei.name_halves(payload, True)
+    assert payload["period_months"] == 6
+    assert [q["label"] for q in payload["quarters"]] == ["FY2025 H2", "FY2025 H1", "FY2024 H1", "FY2023 H2"]
+    plain = {"quarters": [{"label": "FY2025 Q4", "fiscal_year": 2025, "fiscal_quarter": 4, "reported": True}], "estimates": []}
+    ei.name_halves(plain)
+    assert plain["period_months"] == 3 and plain["quarters"][0]["label"] == "FY2025 Q4"
+
+
+def test_the_answer_says_it_is_halves():
+    a = es._answer_from_doc(doc(ZYN_REV, ZYN_EPS), 1)
+    assert a["state"] == es.OK and a["period_months"] == 6
+    assert es._answer_from_doc(doc([f("2026-07-01", "2026-09-30", 30, "10-Q", "2026-11-01")]), 1)["period_months"] == 3
