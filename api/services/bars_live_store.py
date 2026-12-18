@@ -3645,6 +3645,12 @@ def _settle_loop() -> None:
             _ymd_due = _dprec.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _dprec.run(_ymd_due)
+            # (2026-12-18) LAST, while no pass above is due: the intraday rows still at 2 decimals, re-read and put back at
+            # 4 (BARS_PRECISION_HEAL_INTRADAY: off; dry first)
+            from api.services import intraday_precision_heal as _iprec
+            _ymd_due = _iprec.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _iprec.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
