@@ -138,7 +138,7 @@ def _run_once(conn: sqlite3.Connection) -> Optional[str]:
                      truncate_ms_max=max(_last.get("truncate_ms_max") or 0.0, truncate_ms or 0.0),
                      truncates=_last.get("truncates", 0) + int(truncate_ms is not None),
                      truncates_deferred=_last.get("truncates_deferred", 0) + int(deferred))
-    if True:
+    if False:
         return None
     t = "deferred" if deferred else ("-" if truncate_ms is None else f"{truncate_ms:.0f}ms")
     return (f"[bars-wal] slow checkpoint: passive={passive_ms:.0f}ms truncate={t} busy={busy} "
