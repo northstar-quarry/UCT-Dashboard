@@ -621,5 +621,7 @@ def get_earnings_intel_endpoint(ticker: str = Depends(ticker_path)):
     out = get_earnings(sym)
     # Nothing to show at all: say why, from what the company files (a SPAC, a fund, a foreign filer
     # whose results are only in its releases). Read at night (earnings_bare); a figure is never relabelled.
-    from api.services import earnings_bare
-    return earnings_bare.explain(out, sym) or out
+    # A company that stopped reporting (a Form 15, most often a buyout): the history stays, the page says
+    # why it ends, and no projected next report or estimate is shown (earnings_gone).
+    from api.services import earnings_bare, earnings_gone
+    return earnings_bare.explain(out, sym) or earnings_gone.mark(out, sym) or out

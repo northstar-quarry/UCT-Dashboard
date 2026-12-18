@@ -549,6 +549,11 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
           )}
         </p>
       )}
+      {/* A company that stopped reporting (a Form 15, most often a buyout): the history stays, and
+          the page says why it ends instead of promising a next report (api/services/earnings_gone.py). */}
+      {intel?.not_applicable && intel.reason && rows.length > 0 && (
+        <p className={styles.etStopped} data-testid="earnings-stopped">{intel.reason}</p>
+      )}
       {intel && rows.length > 0 && (
         <div className={styles.etTop}>
           <p className={styles.etFactsLine}>
