@@ -1474,3 +1474,82 @@ def test_own_loop_step_waits_for_the_nights_settle_then_says_it_started(sq, r2, 
     assert len(started) == 1 and "saved comparison none" in started[0]
     assert len(compared) == 1 and "compared now" in compared[0]
     assert msgs.index(started[0]) < msgs.index(compared[0]) < published[0], "said BEFORE the arbitration and publish"
+
+
+# ── NO CRASH LOOP (2026-12-18): a resume can never take bars-api's leader down ─────────────────────────────────────────
+# 08:07-08:27Z: a 3,091,160-flag comparison was saved as a 549 MB resume file; every leader the loop started the run on
+# (one a minute, each promoted leader) died ~6 s later parsing it. A resume file past the cap is dropped unread, a
+# comparison that large is not saved, a marker whose process keeps dying is refused, and the loop outlives a bad tick.
+
+def test_no_crash_loop_a_resume_file_past_the_cap_is_dropped_unread(sq, monkeypatch, tmp_path):
+    big = {"marker": "1|B1|E1", "acc": {"flags": [], "probes": [], "counted": {}, "pad": "x" * 4000}, "packs": []}
+    (tmp_path / pr._COMPARED_FILE).write_text(json.dumps(big), encoding="ascii")
+    (tmp_path / pr._PROGRESS_FILE).write_text(json.dumps({"marker": "1|B1|E1", "pad": "y" * 4000}), encoding="ascii")
+    monkeypatch.setenv("PACK_RECONCILE_RESUME_MAX_MB", "1")
+    compared, _arb = pr._load_progress("1|B1|E1")
+    assert compared is not None, "under the cap: resumed"
+    read = []
+    real = pr._read_json
+    monkeypatch.setattr(pr, "_read_json",                     # a file still there when read is a parse
+                        lambda name: (read.append(name) if os.path.exists(pr._data(name)) else None) or real(name))
+    monkeypatch.setenv("PACK_RECONCILE_RESUME_MAX_MB", "0.001")            # ~1 KB: both files are past it
+    assert pr._load_progress("1|B1|E1") == (None, None)
+    assert pr._COMPARED_FILE not in read and pr._PROGRESS_FILE not in read, "never parsed"
+    assert not (tmp_path / pr._COMPARED_FILE).exists() and not (tmp_path / pr._PROGRESS_FILE).exists()
+
+
+def test_no_crash_loop_a_comparison_past_RESUME_MAX_FLAGS_is_not_saved(sq, r2, monkeypatch, tmp_path):
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    assert pr.run(get=get, put=put, marker="dry|B1|E1")["flagged"] > 0
+    assert (tmp_path / pr._COMPARED_FILE).exists(), "a small comparison is kept for a resume"
+    monkeypatch.setattr(pr, "RESUME_MAX_FLAGS", 0)
+    assert pr.run(get=get, put=put, marker="dry|B1|E2")["flagged"] > 0
+    assert not (tmp_path / pr._COMPARED_FILE).exists(), "too large to parse again: not saved"
+
+
+def test_no_crash_loop_a_marker_whose_process_keeps_dying_is_refused(sq, monkeypatch, tmp_path, caplog):
+    with caplog.at_level(logging.ERROR, logger="api.services.pack_reconcile"):
+        got = [pr._crash_looped("1|B1|E1") for _ in range(pr.FAST_DEATHS_MAX + 2)]
+    assert got == [False] * pr.FAST_DEATHS_MAX + [True, True], "each start found the last one never returned"
+    assert sum("NOT started again" in r.getMessage() for r in caplog.records) == 1
+    assert pr._crash_looped("1|B2|E1") is False, "the next pair of builds: tried again"
+    old = json.loads((tmp_path / pr._STARTS_FILE).read_text())
+    (tmp_path / pr._STARTS_FILE).write_text(json.dumps(dict(old, at=old["at"] - pr.FAST_DEATH_S - 1, fast=2)))
+    assert pr._crash_looped("1|B2|E1") is False, "a start long after the last (a deploy) is no crash"
+    assert json.loads((tmp_path / pr._STARTS_FILE).read_text())["fast"] == 0
+
+
+def test_no_crash_loop_a_run_that_returns_clears_its_start(sq, r2, monkeypatch, tmp_path):
+    from api.services import bars_api_roles
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    sat = datetime(2026, 12, 12, 10, 0, tzinfo=ET)
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    for build in ("B1", "B2", "B3", "B4", "B5"):                  # more runs than FAST_DEATHS_MAX, each one returns
+        _publish_packs(old, r2, build=build)
+        assert pr.step(sat, get=get, put=put, background=False, clock=lambda: sat) == f"dry|{build}|E1"
+        assert not (tmp_path / pr._STARTS_FILE).exists(), "the process lived through the run"
+
+
+def test_no_crash_loop_the_loop_outlives_a_tick_that_raises(monkeypatch):
+    class _Enough(BaseException):
+        pass
+    calls = []
+
+    def bad_step():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("a tick that raises")
+        raise _Enough
+    monkeypatch.setattr(pr, "LOOP_S", 0)
+    monkeypatch.setattr(pr, "step", bad_step)
+    with pytest.raises(_Enough):
+        pr._loop()
+    assert len(calls) == 2
