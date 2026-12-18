@@ -2166,7 +2166,7 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
         n += _write_rows("D", part)
         i += len(part)
         if paced:
-            size = size
+            size = _rth.next_slice_rows(len(part), time.monotonic() - t0)
     for r in rows:
         last[r[0]] = r
     from api.services.vendor_symbols import app_symbol
