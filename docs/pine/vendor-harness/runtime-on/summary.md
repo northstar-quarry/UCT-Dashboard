@@ -4,7 +4,7 @@ Directories: `tests/fixtures/vendor`
 
 Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 745, host refusals 757) · objects-only pane ARMED · runtime drew 398, declined 347 · strategy lane: broker gate ON, 126 graded on their trades, 101 broker run(s)
 
-Graded at script engine **117**.
+Graded at script engine **118**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -3237,14 +3237,22 @@ trend-duration-forecast-chartprime-spy-1d-20 AMEX:SPY 1D      1      MATCH      
 trend-levels-chartprime-rddt-1d-2026-11-15   NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:window) [runtime declined: runtime:call-text-state]: a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.highest`
 trend-levels-chartprime-spy-1d-2026-11-15    AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:window) [runtime declined: runtime:call-text-state]: a Pine length has to reach the engine as a plain whole number — argument 2 of `ta.highest`
 trend-line-harrybot-rddt-1d-2026-11-14       NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block) [runtime declined: runtime:conditional-history]: a Pine block spans several statements and this engine stores a single expression — `for` (reached through `care`)
-trend-lines-supports-and-resistances-rddt-1d NYSE:RDDT 1D     2      DIVERGE           1 of 3 compared items diverge
+trend-lines-supports-and-resistances-rddt-1d NYSE:RDDT 1D     2      MATCH             all 3 items agree
     High Pivots                              MATCH             cmp 632 ok 632 warm 0/0 steady 0/632 maxRel 0.00e+0
     Low Pivots                               MATCH             cmp 632 ok 632 warm 0/0 steady 0/632 maxRel 0.00e+0
-    objects                                  DIVERGE       TradingView holds 14 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)
-trend-lines-supports-and-resistances-spy-1d- AMEX:SPY 1D      2      DIVERGE           1 of 3 compared items diverge
+    objects                                  MATCH         object counts and texts agree; colours agree on 23 paired slots; coordinates are NOT compared by v1
+trend-lines-supports-and-resistances-rddt-1d NYSE:RDDT 1D     2      MATCH             all 3 items agree
+    High Pivots                              MATCH             cmp 690 ok 690 warm 0/0 steady 0/690 maxRel 0.00e+0
+    Low Pivots                               MATCH             cmp 690 ok 690 warm 0/0 steady 0/690 maxRel 0.00e+0
+    objects                                  MATCH         object counts and texts agree; colours agree on 13 paired slots; coordinates are NOT compared by v1
+trend-lines-supports-and-resistances-spy-1d- AMEX:SPY 1D      2      MATCH             all 3 items agree
     High Pivots                              MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
     Low Pivots                               MATCH             cmp 1800 ok 1800 warm 0/0 steady 0/1800 maxRel 0.00e+0
-    objects                                  DIVERGE       TradingView holds 11 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 6 drawing steps (dropped: never carried: box.new, label.delete, label.new, line.delete, line.new, line.set_color, line.set_extend, line.set_style)
+    objects                                  MATCH         object counts and texts agree; colours agree on 18 paired slots; coordinates are NOT compared by v1
+trend-lines-supports-and-resistances-spy-1d- AMEX:SPY 1D      2      MATCH             all 3 items agree
+    High Pivots                              MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
+    Low Pivots                               MATCH             cmp 8531 ok 8531 warm 0/0 steady 0/8531 maxRel 0.00e+0
+    objects                                  MATCH         object counts and texts agree; colours agree on 15 paired slots; coordinates are NOT compared by v1
 trend-targets-algoalpha-rddt-1d-2026-10-02   NYSE:RDDT 1D     5      MATCH             all 7 items agree
     Bullish Rejection                        MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
     Bearish Rejection                        MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 3.81e-16
@@ -9027,10 +9035,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 MATCH_SUBSTITUTED 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 MATCH_SUBSTITUTED 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 INCONCLUSIVE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 MATCH_SUBSTITUTED 192 rounding-equal bars (sub-tick 3)
-TOTAL 1186 captures — MATCH 437 · DIVERGE 36 · INCONCLUSIVE 690 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 241 captures) — MATCH 438 · DIVERGE 36 · INCONCLUSIVE 689
+TOTAL 1188 captures — MATCH 441 · DIVERGE 34 · INCONCLUSIVE 690 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 245 captures) — MATCH 442 · DIVERGE 34 · INCONCLUSIVE 689
 CHANGED BY OBJECT COLOUR (1): w9-d11-late-first-use-rddt-1d-2026-11-16 MATCH → INCONCLUSIVE
-WITHOUT PAINTS (the verdict before B1; paints graded on 88 captures) — MATCH 440 · DIVERGE 36 · INCONCLUSIVE 687
+WITHOUT PAINTS (the verdict before B1; paints graded on 88 captures) — MATCH 444 · DIVERGE 34 · INCONCLUSIVE 687
 CHANGED BY PAINTS (3): supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE
 ```
 

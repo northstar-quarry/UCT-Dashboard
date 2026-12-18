@@ -607,7 +607,17 @@
  *  (E05). vw-else-arm-draw-objects (the same drawings, graded record by record): MATCH on both symbols.
  *  ⛔ Still refused by name: an arm whose arguments keep history or have an effect, a table or a linefill in an arm.
  *  Rail: __tests__/vendorHarness/vendorHarness.elseArmDraw.test.js. */
-export const SCRIPT_ENGINE_VERSION = 117
+/** 118 = (feat/pine-trend-lines) RUNTIME LANE, THE LAST WALLS OF trend-lines-supports-and-resistances, WHOSE DRAWINGS NOW
+ *  MATCH TRADINGVIEW FIELD BY FIELD (captures of 2026-12-18 on RDDT and SPY 1D, with the x table: objects v2 MATCH on 64
+ *  and 69 graded fields, x 16 of 16 and 15 of 15 on the exact bar):
+ *  (1) a drawing made in an arm of `?:` may take arguments that READ a record's field (`p.index` of a `chart.point`
+ *  parameter) or a read-only collection call (`array.get(str.split(mode, ""), 0)`): neither keeps history nor has an effect;
+ *  (2) a drawing member called in its method form on a FIELD PATH (`id.mainLine.get_x1()`) is the run's to read: it was
+ *  handed to the columnar resolver, which does not hold the name (`pine:builtin`);
+ *  (3) `extend` given as Pine's own string value ("r", "l", "b", "n": what `extend.right` IS) is recorded as TradingView
+ *  records it (`right`): the script builds it from a setting's first letter.
+ *  Rails: __tests__/vendorHarness/vendorHarness.trendLines.test.js. */
+export const SCRIPT_ENGINE_VERSION = 118
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
