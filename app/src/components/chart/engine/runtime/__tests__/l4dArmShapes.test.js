@@ -94,9 +94,8 @@ describe('L4d — Q-RS5 over the committed 636 RDDT bars: the vendor records, ex
 describe('L4d — every pair no capture shows keeps runtime:object-op', () => {
   const W = (...lines) => ['//@version=5', 'indicator("t", overlay = true)', ...lines].join('\n') + '\n'
   const refusalOf = (src) => { const b = build(src); return b.ok ? null : b.refusal.guard }
+  // ⭐ engine 117: a line and a box in the ELSE arm are witnessed (vw-else-arm-draw, `vendorHarness.elseArmDraw.test.js`)
   it.each([
-    ['a line in the ELSE arm', 't = close > open ? na : line.new(bar_index, high, bar_index + 1, high)'],
-    ['a box in the ELSE arm', 't = close > open ? na : box.new(bar_index, high, bar_index + 1, low)'],
     ['a table in the THEN arm', 't = barstate.islast ? table.new(position.top_right, 1, 1) : na'],
     ['a linefill in the THEN arm', 'a = line.new(bar_index, high, bar_index + 1, high)\nb = line.new(bar_index, low, bar_index + 1, low)\nt = close > open ? linefill.new(a, b, color.red) : na'],
     ['a label in both arms', 't = close > open ? label.new(bar_index, high) : label.new(bar_index, low)'],

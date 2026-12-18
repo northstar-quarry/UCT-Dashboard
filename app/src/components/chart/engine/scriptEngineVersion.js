@@ -599,7 +599,15 @@
  *  body was. Capture vw-fn-global-window-v5 V01 (RDDT, SPY 1D): TradingView draws the global as it stood at the previous
  *  CALL (1, 3, 5), the host lane drew the bar before (2, 4, 6).
  *  Rails: __tests__/vendorHarness/vendorHarness.forInCallResult.test.js, vendorHarness.fnGlobalHistory.test.js. */
-export const SCRIPT_ENGINE_VERSION = 116
+/** 117 = (feat/pine-else-arm-draw) RUNTIME LANE: A LINE OR A BOX MADE IN THE ELSE ARM OF `?:` (`t = c ? na : line.new(…)`),
+ *  AND SUCH A DECLARATION INSIDE A FUNCTION BODY, are made only on the bars that arm is taken (a jump), as a label in the
+ *  ELSE arm and a label / line / box in the THEN arm of a ROOT declaration already were. Capture vw-else-arm-draw on RDDT
+ *  and SPY 1D (2026-12-18): 329 of RDDT's 690 bars are up bars, and TradingView holds 329 boxes (root, E02) and 329 labels
+ *  (inside `f3()`, E03); two lines on every up bar (root E01 and `f4()` E04); the root declaration reads `na` on a down bar
+ *  (E05). vw-else-arm-draw-objects (the same drawings, graded record by record): MATCH on both symbols.
+ *  ⛔ Still refused by name: an arm whose arguments keep history or have an effect, a table or a linefill in an arm.
+ *  Rail: __tests__/vendorHarness/vendorHarness.elseArmDraw.test.js. */
+export const SCRIPT_ENGINE_VERSION = 117
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
