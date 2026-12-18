@@ -4010,6 +4010,13 @@ def start() -> None:
         _log.warning("[bars-live] settle marker read failed: %s", e)
     threading.Thread(target=_cpu_pin.bg(_settle_loop), daemon=True, name="bars-live-settle").start()
     try:
+        # (2026-12-18) this service's BARS_DERIVE_FROM_BASE stamped for the worker, and the worker's read: the mode in
+        # force is the lower of the two (`bars_fetch.derive_mode`). Its own thread: the settle loop blocks for hours.
+        from api.services import bars_fetch as _bf
+        _bf.derive_peer_start("bars-api")
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] derive peer start failed: %s", e)
+    try:
         from api.services import pack_reconcile as _reconcile
         _reconcile.start_loop()                      # (2026-12-17) its own loop, never behind the settle loop's passes
     except Exception as e:  # noqa: BLE001
