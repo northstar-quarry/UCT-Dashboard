@@ -1,11 +1,11 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1183,
-   "admitted": 944,
-   "runtimeLane": 294,
+   "scripts": 1187,
+   "admitted": 948,
+   "runtimeLane": 296,
    "hostLane": 381,
-   "refused": 269,
+   "refused": 271,
    "coreOnly": 67
   },
   "committed": {
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1183,
+  "capture": 1187,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -10418,6 +10418,70 @@
     "obj:line",
     "reassign",
     "var"
+   ]
+  },
+  {
+   "capture": "vw-else-arm-draw-objects-rddt-1d-2026-12-18",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "obj:box",
+    "obj:label",
+    "obj:line",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "vw-else-arm-draw-objects-spy-1d-2026-12-18",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "obj:box",
+    "obj:label",
+    "obj:line",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "vw-else-arm-draw-rddt-1d-2026-12-18",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "obj:box",
+    "obj:collection",
+    "obj:label",
+    "obj:line",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "vw-else-arm-draw-spy-1d-2026-12-18",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "obj:box",
+    "obj:collection",
+    "obj:label",
+    "obj:line",
+    "ternary"
    ]
   },
   {
