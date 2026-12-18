@@ -74,6 +74,14 @@ def tonight(day: str | None = None, _admin: dict = Depends(require_admin)):
     return Response(json.dumps(earnings_live.board(day)), media_type="application/json", headers=_NO_CACHE)
 
 
+@router.get("/release-times")
+def release_times(_admin: dict = Depends(require_admin)):
+    """ADMIN: how the vendor's press-release times compare with the SEC filing times for the companies
+    read both ways, and whether they are trusted yet for companies with no filing time (earnings_time)."""
+    from api.services import earnings_time
+    return Response(json.dumps(earnings_time.checks()), media_type="application/json", headers=_NO_CACHE)
+
+
 @router.post("/rebuild/{ticker}")
 def rebuild(ticker: str, _admin: dict = Depends(require_admin)):
     """ADMIN: rebuild one company's record now, from every source, and keep it if it is whole (the
@@ -101,7 +109,8 @@ def sources(ticker: str, finnhub: bool = False, week: str | None = None,
     if not sym or len(sym) > 12 or not all(c.isalnum() or c in ".-" for c in sym):
         return Response(json.dumps({"error": "bad ticker"}), status_code=400, media_type="application/json")
     out = {}
-    kinds = list(earnings_pack._SOURCES) + [("earnings_calendar_estimates", "_KIND"), ("earnings_foreign", "_SEEN")]
+    kinds = list(earnings_pack._SOURCES) + [("earnings_calendar_estimates", "_KIND"), ("earnings_foreign", "_SEEN"),
+                                            ("earnings_time", "_KIND")]
     for mod, attr in kinds:
         try:
             held = snap_store.get(getattr(importlib.import_module(f"api.services.{mod}"), attr), sym)
