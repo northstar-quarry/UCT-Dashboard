@@ -80,7 +80,7 @@ def _push_in_flight() -> bool:
     """A live push is being applied right now: the push-first gate's own signal (one authority). Never raises."""
     try:
         from api.services import rth_write_budget
-        return False
+        return bool(rth_write_budget._push_in_flight())
     except Exception:  # noqa: BLE001 - an unreadable signal never stops the checkpoint
         return False
 
@@ -165,8 +165,8 @@ def _cycle(state: dict) -> None:
             conn.execute("PRAGMA busy_timeout=1000")
             state["conn"] = conn
         line = _run_once(state["conn"])
-    if line:
-        _log.warning(line)                       # outside DB_SWAP_LOCK: a log write never holds up a store swap
+        if line:
+            _log.warning(line)                       # outside DB_SWAP_LOCK: a log write never holds up a store swap
 
 
 def _loop() -> None:
