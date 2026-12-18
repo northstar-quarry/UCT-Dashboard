@@ -263,6 +263,27 @@ function _splitsOf(m) {
   if (!sp || typeof sp.session !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(sp.session) || !sp.symbols || typeof sp.symbols !== 'object') return null
   return { session: sp.session, symbols: new Set(Object.keys(sp.symbols).map((x) => x.toUpperCase().replace(/\./g, '-'))) }
 }
+/** A kept list ({session, symbols: Set} or null) as it is written to disk (SPLITS_FILE, a generation's marker). */
+const _splitsFile = (sp) => (sp ? { session: sp.session, symbols: [...sp.symbols] } : null)
+/** ...and read back: a malformed one is no list (null), never a throw (a marker read must not fail on it). */
+function _splitsOfFile(j) {
+  return _splitsOf({ splits: j && Array.isArray(j.symbols) ? { session: j.session, symbols: Object.fromEntries(j.symbols.map((x) => [String(x), 1])) } : null })
+}
+/**
+ * ⭐ (2026-12-18) EACH HELD PACK CARRIES THE SPLIT LIST OF THE MANIFEST IT CAME FROM. `entry.splits` is that manifest's
+ * raw `splits` field (_entryAt puts it on every entry of a manifest; a malformed or null one is NO list: fail closed); the list is
+ * kept with the generation (`L.splits`, and its marker's `splits`), so a pack is judged by the list of its OWN build,
+ * never by a newer one. Why: the nightly build publishes latest.json without W / M, and the W / M packs follow about
+ * 15 minutes later (api/services/ffseed_wm_exceptions.py). In between, the engine-wide list was the NEW build's (its
+ * session one later than the held W / M packs' next session), so every held W / M pack answered 'split' (2026-12-18,
+ * 03:22 to 03:50Z: 17 to 19 W / M switches a run went to the server) though its own list cleared it.
+ * `undefined`: no list of its own is kept, and the engine-wide list decides (_spOf), exactly as before: an entry that did
+ * not come from a manifest (a direct `ingest` call), or one of a manifest with no `splits` field (an extended-hours
+ * manifest that names none is read beside the main one's). That fallback is never less safe than a list of its own:
+ * a list of another session fails closed.
+ */
+const _entrySplits = (entry) => (entry?.splits === undefined ? undefined : _splitsOf({ splits: entry.splits }))
+const _sameSplits = (a, b) => a === b || (!!a && !!b && a.session === b.session && a.symbols.size === b.symbols.size && [...a.symbols].every((s) => b.symbols.has(s)))
 
 /**
  * (2026-12-06) THE ABSENT LIST of the manifest, as the engine keeps it: {asof, tfs: Set, symbols: string[]} or null.
@@ -332,8 +353,15 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *  seed, and a joined copy would paint a fake cliff the server's answer then resets. The manifest names
    *  the symbols whose split executes on the session after `asof` (`splits: {session, symbols}`); a copy
    *  is used on a later date only when that list covers the session after its `asof` and does not name
-   *  the symbol. No list, or one for another session: no device copy past `asof` (fail closed). */
+   *  the symbol. No list, or one for another session: no device copy past `asof` (fail closed).
+   *  (2026-12-18) A held pack reads the list of ITS OWN manifest (`L.splits`, _entrySplits; a held piece too). This
+   *  engine-wide list, the latest manifest's, is only the FALLBACK for a generation committed before packs kept a list
+   *  (its marker has no `splits`): exactly the rule such a pack was read by before, so no held copy becomes LESS usable
+   *  by the change. Such a pack takes its own list as soon as a manifest of its build is read again (_noteSplits), and
+   *  is gone with the next build of its timeframe. */
   let splits = null
+  /** The split list the held file (or piece) `L` is judged by: its own, or (none kept: an older generation) the engine's. */
+  const _spOf = (L) => (L?.splits === undefined ? splits : L.splits)
   /** (2026-12-06) THE ABSENT LIST (_absentOf, ABSENT_FILE): the symbols the build proved have no intraday bars. Handed out
    *  only by `absentFor`, under its guards; no read of a pack ever looks at it. */
   let absent = null
@@ -418,7 +446,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         h = await _open(packName(tf, gen))
         if (h.size() !== ok.bytes) throw new DeviceFormatError('pack: size does not match its marker')
         const index = _indexOf(h, tf)
-        _install(tf, { gen, build: ok.build, handle: h, index, bytes: ok.bytes, src: _srcOf(ok), via: ok.via === 'delta' ? 'delta' : 'full', proven: ok.proven === true })
+        // (2026-12-18) the generation's own split list, kept in its marker; a marker without one (written before packs
+        // kept a list) leaves it undefined: the engine-wide list then decides, as it did (_spOf)
+        const sp = Object.prototype.hasOwnProperty.call(ok, 'splits') ? _splitsOfFile(ok.splits) : undefined
+        _install(tf, { gen, build: ok.build, handle: h, index, bytes: ok.bytes, src: _srcOf(ok), via: ok.via === 'delta' ? 'delta' : 'full', proven: ok.proven === true, splits: sp })
         h = null
         return
       } catch { /* unreadable: the next older generation */ } finally { if (h) h.close() }
@@ -436,15 +467,17 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       try { await io.remove(name) } catch { /* busy or gone: the next ingest retries */ }
     }
   }
-  /** Does a copy adjusted as of `asof` pass the split guard today for SOME symbol (_basisHolds without a symbol)? */
-  function _dayHolds(asof) {
+  /** Does a copy adjusted as of `asof` pass the split guard today for SOME symbol (_basisHolds without a symbol), under
+   *  the list `sp` (the held file's own: _spOf)? */
+  function _dayHolds(asof, sp) {
     const today = etDateLabel(Math.floor(now() / 1000))
     if (today <= asof) return true
     const next = nextSessionISO(asof)
-    return !!splits && splits.session === next && today <= next
+    return !!sp && sp.session === next && today <= next
   }
-  /** May the seed copy of `sym` (adjusted as of `asof`) be used today? See the split guard above. */
-  function _basisHolds(sym, asof, sp = splits) {
+  /** May the seed copy of `sym` (adjusted as of `asof`) be used today, under the list `sp` (the held file's own: _spOf)?
+   *  See the split guard above. */
+  function _basisHolds(sym, asof, sp) {
     const today = etDateLabel(Math.floor(now() / 1000))
     if (today <= asof) return true                       // still the as-of day: the seed's own basis
     const next = nextSessionISO(asof)
@@ -497,6 +530,19 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     try {
       const ok = await _readJson(okName(tf, cur.gen))
       if (ok && ok.build === cur.build) await _writeJson(okName(tf, cur.gen), { ...ok, proven: true })
+    } catch { /* memory holds it; the next manifest read marks it again */ }
+  }
+  /** (2026-12-18) A held generation of the manifest's OWN build takes that manifest's split list (_entrySplits): one
+   *  committed before packs kept a list gets its own here, and a republished manifest of the same build (the W / M step
+   *  adds its packs to it) carries a list of that same as-of session, never a newer one's. Kept in
+   *  the marker like `proven`; another build's manifest never touches it. */
+  async function _noteSplits(tf, cur, entry) {
+    const sp = _entrySplits(entry)
+    if (!cur || sp === undefined || cur.build !== entry.build || (cur.splits !== undefined && _sameSplits(cur.splits, sp))) return
+    cur.splits = sp
+    try {
+      const ok = await _readJson(okName(tf, cur.gen))
+      if (ok && ok.build === cur.build) await _writeJson(okName(tf, cur.gen), { ...ok, splits: _splitsFile(sp) })
     } catch { /* memory holds it; the next manifest read marks it again */ }
   }
   /** The key `sym` is held under in L ('BRK-B' or its 'BRK.B' spelling), or null. */
@@ -576,11 +622,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     return { out: r.out, why: `piece:${r.why}` }
   }
   /** The copy of `S`, a row of the held file `L` (a main or an ext pack of `tf`, or a held piece), and the rule that decided
-   *  it. A piece carries its own manifest's next-session split list (`L.splits`); a pack reads the engine's. */
+   *  it. A piece and a pack each carry their own manifest's next-session split list (`L.splits`, _spOf). */
   function _serve(L, S, tf) {
     const i = L.index.row.get(S)
     const asof = isoOfYmd(L.index.asof[i])
-    if (!_basisHolds(S, asof, L.splits === undefined ? splits : L.splits)) return { out: null, why: 'split' }
+    if (!_basisHolds(S, asof, _spOf(L))) return { out: null, why: 'split' }
     let seed
     try { seed = _decodeRow(L, i) } catch { L.bad++; return { out: null, why: 'bad' } }
     if (!seed) return { out: null, why: 'bad' }
@@ -651,11 +697,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     return { out, why: 'ok' }
   }
   /** The copy of `S` in an extended-hours pack `L`: the pack's rows of both sessions, complete through the extended close of
-   *  their as-of day, then today's (live.js, the same slot). Under the split guard; only a proven pack. */
+   *  their as-of day, then today's (live.js, the same slot). Under the split guard (its own manifest's list, _spOf); only a proven pack. */
   function _serveEth(L, S, slot) {
     const i = L.index.row.get(S)
     const asof = isoOfYmd(L.index.asof[i])
-    if (!_basisHolds(S, asof)) return { out: null, why: 'split' }
+    if (!_basisHolds(S, asof, _spOf(L))) return { out: null, why: 'split' }
     if (L.proven !== true) return { out: null, why: 'unproven' }
     let seed
     try { seed = _decodeRow(L, i) } catch { L.bad++; return { out: null, why: 'bad' } }
@@ -865,7 +911,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      * False: every read() answers null ('split') until a newer seed lands, so the leader stops the minute feed.
      */
     serves() {
-      for (const L of live.values()) if (L.asofMax && _dayHolds(L.asofMax)) return true
+      for (const L of live.values()) if (L.asofMax && _dayHolds(L.asofMax, _spOf(L))) return true
       return false
     },
     /** (2026-12-09) The newest as-of session ('YYYY-MM-DD') any held MAIN timeframe file holds, or null (none held):
@@ -882,8 +928,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      * (DOWNLOAD_JITTER_MS, the second exception). False when none is held.
      */
     expired(slot) {
-      const asof = live.get(String(slot))?.asofMax
-      return !!asof && !_dayHolds(asof)
+      const L = live.get(String(slot))
+      return !!L?.asofMax && !_dayHolds(L.asofMax, _spOf(L))
     },
 
     /** M5: this browser has no room for timeframe `tf` (until the marker expires): {status: 'no-room', ...} or null.
@@ -1148,7 +1194,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (delta && typeof delta === 'object' && typeof delta.url === 'string' && delta.url && base) {
       try { delta = { ...delta, url: new URL(delta.url, base).href } } catch { delta = { ...delta, url: '' } }
     }
-    return { build: manifest.build, ...e, tf, url, delta }
+    // (2026-12-18) the manifest's split list rides on each of its entries, to be kept with the pack it commits (_entrySplits).
+    // A manifest with no `splits` field at all leaves it undefined: its packs stay on the engine's list, as before.
+    return { build: manifest.build, ...e, tf, url, delta, splits: manifest?.splits }
   }
   /** What an ingest answers, as a caller reads it: an ext slot's result names its timeframe and says `ext`. */
   const _pub = (r) => (r && isExtSlot(r.tf) ? { ...r, tf: tfOfSlot(r.tf), ext: true } : r)
@@ -1407,7 +1455,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
-    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
+    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); await _noteSplits(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
     // ⛔ AN EXT PACK ONLY BESIDE ITS TIMEFRAME'S MAIN PACK OF THE SAME BUILD: never before it, never instead of it
     if (isExtSlot(tf) && live.get(tfOfSlot(tf))?.build !== entry.build) return { tf, status: 'waits-main', build: entry.build }
     if (api.ingestBlocked(tf)) await _recheckRoom()    // P5: a record whose room is back goes
@@ -1589,8 +1637,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
 
       // 4. commit, exactly like a download: marker, swap, the older generations removed
       const src = { sha256: entry.sha256, bytes: entry.bytes }
-      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: null, bytes: size, src, via: 'delta', base: dt.base, delta: { sha256: d.sha256, bytes: d.bytes }, ...(_provenOf(entry) ? { proven: true } : {}) })
-      _install(tf, { gen, build: entry.build, handle: h, index, bytes: size, src, via: 'delta', proven: _provenOf(entry) })
+      const sp = _entrySplits(entry)
+      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: null, bytes: size, src, via: 'delta', base: dt.base, delta: { sha256: d.sha256, bytes: d.bytes }, ...(_provenOf(entry) ? { proven: true } : {}), ...(sp !== undefined ? { splits: _splitsFile(sp) } : {}) })
+      _install(tf, { gen, build: entry.build, handle: h, index, bytes: size, src, via: 'delta', proven: _provenOf(entry), splits: sp })
       committed = true
       h = null
     } catch (e) {
@@ -1607,7 +1656,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const tf = _checkEntry(entry)
     await api.open()
     const cur = live.get(tf)
-    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
+    if (_isCurrent(cur, entry)) { await _noteProven(tf, cur, entry); await _noteSplits(tf, cur, entry); return { tf, status: 'current', build: cur.build, via: cur.via ?? 'full' } }
 
     const gens = _scan(await io.list()).get(tf) ?? new Map()
     // A partial download of THIS file (a reload mid-ingest) resumes; any other uncommitted generation
@@ -1711,8 +1760,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         try { e.badPack = true } catch { /* not an object */ }
         throw e
       }
-      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: entry.sha256, bytes: entry.bytes, ...(_provenOf(entry) ? { proven: true } : {}) })
-      _install(tf, { gen, build: entry.build, handle: h, index, bytes: entry.bytes, src: { sha256: entry.sha256, bytes: entry.bytes }, via: 'full', proven: _provenOf(entry) })
+      // (2026-12-18) the generation keeps its manifest's split list in its marker (a reload reads it before any manifest)
+      const sp = _entrySplits(entry)
+      await _writeJson(okName(tf, gen), { v: 1, tf, gen, build: entry.build, sha256: entry.sha256, bytes: entry.bytes, ...(_provenOf(entry) ? { proven: true } : {}), ...(sp !== undefined ? { splits: _splitsFile(sp) } : {}) })
+      _install(tf, { gen, build: entry.build, handle: h, index, bytes: entry.bytes, src: { sha256: entry.sha256, bytes: entry.bytes }, via: 'full', proven: _provenOf(entry), splits: sp })
       h = null
       try { await io.remove(progName(tf, gen)) } catch { /* harmless */ }
       for (const g of gens.keys()) if (g !== gen) await _removeGen(tf, g)
