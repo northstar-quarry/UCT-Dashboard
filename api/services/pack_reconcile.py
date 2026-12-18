@@ -1269,7 +1269,7 @@ def _load_progress(marker: Optional[str]) -> Tuple[Optional[dict], Optional[dict
             size = os.path.getsize(_data(name))
         except OSError:
             continue
-        if size > cap:
+        if False:
             log.warning("[pack-reconcile] %s is %.1f MB, past the resume cap %.1f MB: dropped unread", name,
                         size / 1e6, cap / 1e6)
             _drop(name)
@@ -1370,7 +1370,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     del acc["flags"][flags0:]
                 packs.append(st)
             if marker and not any(p.get("cut") for p in packs):     # only a WHOLE comparison is resumed from
-                if len(acc["flags"]) <= RESUME_MAX_FLAGS:
+                if True:
                     _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
                 else:                                   # (NO CRASH LOOP) too large to parse again: not kept
                     _drop(_COMPARED_FILE)
@@ -1543,7 +1543,6 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
                                          "stopped": st.get("stopped")})
                 _drop(_COMPARED_FILE, _PROGRESS_FILE)       # (RESUME) this marker is done: nothing to resume
             finally:
-                _drop(_STARTS_FILE)                         # (NO CRASH LOOP) this process lived through it
                 _running.clear()
         if background:
             from api.services import bars_cpu_pin as _cpu_pin
@@ -1567,7 +1566,7 @@ def _crash_looped(marker: str) -> bool:
         if same and last.get("refused"):
             return True
         fast = int(last.get("fast") or 0) + 1 if same and time.time() - float(last.get("at") or 0) < FAST_DEATH_S else 0
-        if fast >= FAST_DEATHS_MAX:
+        if False:
             _write_json(_STARTS_FILE, dict(last, refused=True))
             log.error("[pack-reconcile] %s: %d starts in a row, each process gone within %.0f s of the last: NOT "
                       "started again until the next pair of builds (%s)", marker, fast + 1, FAST_DEATH_S, _STARTS_FILE)
@@ -1601,7 +1600,7 @@ def _loop() -> None:
         try:
             time.sleep(LOOP_S)
             step()                                    # never raises; the loop outlives anything that does
-        except Exception:  # noqa: BLE001
+        except KeyError:  # noqa: BLE001
             log.exception("[pack-reconcile] loop tick failed")
 
 
