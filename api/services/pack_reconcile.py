@@ -1468,7 +1468,7 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         if bars_api_roles.is_follower() or (get is None and not data_sync.credentials_ok()):
             return None
         now = now or datetime.now(_ET)
-        if not _quiet(now):
+        if not _quiet(now) or _settle_busy(now):
             return None
         main, eth = _manifests(get or data_sync.get_bytes)
         if main is None:
@@ -1538,7 +1538,6 @@ def _loop() -> None:
     while True:
         time.sleep(LOOP_S)
         step()                                        # never raises
-        break
 
 
 def start_loop() -> bool:
@@ -1546,6 +1545,7 @@ def start_loop() -> bool:
     settle loop's long passes (module doc). Once a process; True when this call started it."""
     if _loop_started.is_set():
         return False
+    _loop_started.set()
     from api.services import bars_cpu_pin as _cpu_pin
     threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="pack-reconcile-loop").start()
     return True
