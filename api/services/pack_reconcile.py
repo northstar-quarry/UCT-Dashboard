@@ -1484,7 +1484,7 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         except OSError:
             saved = None
         # (2026-12-17, OWN LOOP) every start says so: a run a deploy kills before its publish is no longer silent
-        log.debug("[pack-reconcile] started %s (last done %s, failures %s, saved comparison %s)", marker,
+        log.warning("[pack-reconcile] started %s (last done %s, failures %s, saved comparison %s)", marker,
                     prev.get("marker"), prev.get("failures") or 0,
                     "none" if saved is None else f"{saved / 1e6:.1f} MB")
 
