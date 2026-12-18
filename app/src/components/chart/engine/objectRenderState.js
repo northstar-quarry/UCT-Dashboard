@@ -237,7 +237,10 @@ export function makeBarClock(bars, tf) {
   const dated = !stringly && n > 0 && !keepsMidnightInstants(bars, tf) && raw.every((t) => barDateKey(t, tf) !== null)
   const opens = new Array(n)
   for (let i = 0; i < n; i += 1) {
-    const o = stringly ? barOpenInstant(raw[i], tf) : epoch[i]
+    // (2026-12-18) a bar keyed by its date's midnight OPENS at its session's open too: with the midnight here, a label
+    // at the bar's own `time` (the session open, hours after that midnight) was past its "open" and went to the next bar
+    const o = stringly ? barOpenInstant(raw[i], tf)
+      : dated ? barOpenInstant(new Date(epoch[i] * 1000).toISOString().slice(0, 10), tf) : epoch[i]
     opens[i] = Number.isFinite(o) ? o : null
   }
   /** ⭐⭐ (2026-12-18, capture vw-p2-bar-time-span-rddt-1d-2026-12-18) THE FIRST BAR THAT OPENS AT OR AFTER `sec`: where
