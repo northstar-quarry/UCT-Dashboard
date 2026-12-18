@@ -1400,3 +1400,77 @@ def test_absent_run_due_drops_on_the_worker_s_own_switch(sq, r2, monkeypatch, tm
     assert st["absent"]["dropped"] == sum(HOLE_KEYS.values()) and _row(sq, "HOLE", "60", HOLE_LO) is None
     assert any("worker 1 drop HOLE tf=" in r.getMessage() for r in caplog.records)
     assert json.loads((tmp_path / "pack_reconcile_worker_1.json").read_text())["drops_total"] == 38
+
+
+# ── OWN LOOP (2026-12-17): the step is never behind the settle loop's passes ────────────────────────────────────────
+# The night of 2026-12-16/17 bars-api's settle loop sat in the settle, the spike backfill and the night fill until 04:00
+# ET, each cut by a deploy, so `step` (called after all of them) was never reached: no run, no line. It has a loop of
+# its own now, waits for the night's settle itself, and every start and every finished comparison says so.
+
+def test_own_loop_bars_api_starts_it_and_the_settle_loop_no_longer_steps_it():
+    import inspect
+    from api.services import bars_live_store as bls
+    assert "_reconcile.start_loop()" in inspect.getsource(bls.start)
+    assert "_reconcile.step()" not in inspect.getsource(bls._settle_loop), "behind the settle loop's passes again"
+
+
+def test_own_loop_runs_on_a_thread_of_its_own_once_a_process(monkeypatch):
+    import threading
+    monkeypatch.setattr(pr, "_loop_started", threading.Event())
+    ran, names = threading.Event(), []
+
+    def fake_loop():
+        names.append(threading.current_thread().name)
+        ran.set()
+    monkeypatch.setattr(pr, "_loop", fake_loop)
+    assert pr.start_loop() is True
+    assert ran.wait(10), "the loop never ran"
+    assert names == ["pack-reconcile-loop"]
+    assert pr.start_loop() is False, "once a process"
+
+
+def test_own_loop_steps_every_LOOP_S(monkeypatch):
+    class _Enough(BaseException):
+        pass
+    calls = []
+
+    def fake_step():
+        calls.append(1)
+        if len(calls) == 3:
+            raise _Enough
+    monkeypatch.setattr(pr, "LOOP_S", 0)
+    monkeypatch.setattr(pr, "step", fake_step)
+    with pytest.raises(_Enough):
+        pr._loop()
+    assert len(calls) == 3
+
+
+def test_own_loop_step_waits_for_the_nights_settle_then_says_it_started(sq, r2, monkeypatch, caplog):
+    from api.services import bars_api_roles
+    from api.services import bars_live_store as bls
+    old, new = _worlds()
+    _load(sq, new)
+    _publish_packs(old, r2)
+    get, put = _io(r2)
+    fri_late = datetime(2026, 12, 11, 22, 0, tzinfo=ET)           # the quiet window of a trading day
+    go = dict(get=get, put=put, background=False, clock=lambda: fri_late)
+    monkeypatch.setattr(bars_api_roles, "is_follower", lambda: False)
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    monkeypatch.setattr(pr, "settle_running", lambda: False)
+    monkeypatch.setattr(bls, "_settle_due", lambda now: True)
+    assert pr.step(fri_late, **go) is None, "the night's settle is due: wait for it"
+    monkeypatch.setattr(bls, "_settle_due", lambda now: False)
+    monkeypatch.setattr(pr, "settle_running", lambda: True)
+    assert pr.step(fri_late, **go) is None, "the settle is running: wait for it"
+    assert pr.INDEX_KEY not in r2
+    monkeypatch.setattr(pr, "settle_running", lambda: False)
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        assert pr.step(fri_late, **go) == "dry|B1|E1"
+    assert pr.INDEX_KEY in r2
+    msgs = [r.getMessage() for r in caplog.records]
+    started = [m for m in msgs if m.startswith("[pack-reconcile] started dry|B1|E1 ")]
+    compared = [m for m in msgs if m.startswith("[pack-reconcile] compared dry|B1|E1: ")]
+    published = [i for i, m in enumerate(msgs) if m.startswith("[pack-reconcile] published ")]
+    assert len(started) == 1 and "saved comparison none" in started[0]
+    assert len(compared) == 1 and "compared now" in compared[0]
+    assert msgs.index(started[0]) < msgs.index(compared[0]) < published[0], "said BEFORE the arbitration and publish"

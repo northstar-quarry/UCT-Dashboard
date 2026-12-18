@@ -8,8 +8,9 @@ DIA 60m 12-07 09:30 ET +4,500 (1.97%: under the settle's own 2%), UNH 60m 12-04 
 what a settle replaces from now on; this carries what is ALREADY in the packs, as deep as they reach.
 
 THE SHAPE: the comparison is made where both copies are, and only differences travel.
-  * BARS-API (`step`, from its settle loop; the leader; once per pair of published builds, outside 09:30-21:30 ET on a
-    trading day, any time on any other day). It downloads the packs devices hold now (`ffseed/latest.json`: the main
+  * BARS-API (`step`, from its OWN loop since 2026-12-17 (`start_loop`, OWN LOOP below); the leader; once per pair of
+    published builds; from 21:30 to 04:00 ET on a trading day, any time on any other day; never while the night's
+    settle is due or running). It downloads the packs devices hold now (`ffseed/latest.json`: the main
     and `ext` packs; `ffseed/eth/latest.json`: the extended-hours packs and, since 2026-12-13, their `ext` packs; the sha256 of each checked), and for every
     symbol reads its OWN stored rows over the pack's range (raw SQL: nothing is served, nothing is written). A bar is
     FLAGGED when its volume differs (past the noise floor, below), or its open or close at the store's grain, while
@@ -67,6 +68,18 @@ before its publish, so the worker never got the vendor's rows. Now an attempt ke
 vendor budget is one budget across attempts) and finally publishes what every attempt decided. Another marker's files
 are dropped; `step` drops this one's once its done file is written. No partial object is published before the end: a
 flag not yet arbitrated goes with bars-api's recorded row, which the vendor's answer later in the run may overrule.
+OWN LOOP (2026-12-17). `step` was called from bars-api's settle loop, which runs its passes ONE AFTER ANOTHER and
+blocks on each: the settle, the spike backfill of past days (`spike_backfill_step`: until 04:00 ET while a day is
+pending), the night fill (~1h40m), own wicks, 15m-from-5m, regrain, derive backfill. `step` came last, so it was reached
+only once all of them had finished inside the same deployment. The night of 2026-12-16/17 (ten bars-api deploys) the
+loop sat in the settle until 04:52Z, the night fill 04:52-05:01Z, the spike backfill 05:19-07:02Z, the night fill
+07:02-07:37Z and the spike backfill 07:38-09:00Z (04:00 ET), each cut by a deploy or by the window: at most one
+17-minute deployment (05:01-05:18Z) could have started a run, and a killed run said nothing. On 12-15/16 (no deploy
+all night) it started at 05:53:19Z, two seconds after the night fill ended, and published at 04:00 ET. Now `start_loop` (bars_live_store's
+`start`) calls `step` every LOOP_S on a thread of its own; the settle loop no longer does. What `step` gave the settle
+loop's order, it now asks itself: never while the night's settle is due or running (`_settle_busy`; the arbitration
+also stops for a settle, `settle_running`). Each run says it STARTED (marker, done-file state, whether a finished
+comparison is resumed) and when its comparison is done, so a run a deploy kills is still seen.
 HIGH AND LOW (2026-12-13, `PACK_RECONCILE_HL=1`, default off). AZO 2026-12-10 19:00 ET: bars-api's 15m held a high of
 3162.05 (the 16:00 close) over 5m / 1m highs of 3154.99, and nothing compared a high. With the switch a bar whose high
 or low is not the same price at the store's grain (open and close within BASIS_TOL, as before) is flagged too (`hl` on
@@ -1325,6 +1338,11 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                 packs.append(st)
             if marker and not any(p.get("cut") for p in packs):     # only a WHOLE comparison is resumed from
                 _write_json(_COMPARED_FILE, {"marker": marker, "acc": acc, "packs": packs})
+        # (2026-12-17, OWN LOOP) said BEFORE the arbitration, so a run a deploy kills there is still seen
+        log.warning("[pack-reconcile] compared %s: %d flags, %d packs (%d cut), %s in %.0f s; arbitration resumes %d "
+                    "symbols", marker, len(acc["flags"]), len(packs), sum(1 for p in packs if p.get("cut")),
+                    "resumed" if compared is not None else "compared now", time.monotonic() - t0,
+                    len((progress or {}).get("symbols") or ()))
         write_at = float(now if now is not None else time.time())
         save = (lambda rows, done, counts, syms: _save_progress(marker, rows, done, counts, syms)) if marker else None
         vrows, decided, arb = arbitrate(acc["flags"], refused=refused, write=(m == "1"), stop=stop, cap=max_rows(),
@@ -1438,9 +1456,10 @@ def _quiet(now: datetime) -> bool:
 
 def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool = True,
          clock: Optional[Callable[[], datetime]] = None) -> Optional[str]:
-    """bars-api's settle loop, every minute: when on, the leader, quiet hours, and the published pair of builds (or the
-    mode) has not been compared yet, `run` (in its own thread off the serving CPU), which stops when the quiet window
-    closes under it (`clock`, the wall clock by default). The marker it started, or None. Never raises."""
+    """bars-api's reconcile loop (`start_loop`), every minute: when on, the leader, quiet hours, the night's settle
+    neither due nor running (`_settle_busy`), and the published pair of builds (or the mode) has not been compared yet,
+    `run` (in its own thread off the serving CPU), which stops when the quiet window closes under it (`clock`, the wall
+    clock by default). The marker it started, or None. Never raises."""
     try:
         m = mode()
         if m == "0" or _running.is_set():
@@ -1448,7 +1467,8 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         from api.services import bars_api_roles, data_sync
         if bars_api_roles.is_follower() or (get is None and not data_sync.credentials_ok()):
             return None
-        if not _quiet(now or datetime.now(_ET)):
+        now = now or datetime.now(_ET)
+        if not _quiet(now) or _settle_busy(now):
             return None
         main, eth = _manifests(get or data_sync.get_bytes)
         if main is None:
@@ -1459,6 +1479,14 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
             return None
         _running.set()
         clock = clock or (lambda: datetime.now(_ET))
+        try:
+            saved = os.path.getsize(_data(_COMPARED_FILE))
+        except OSError:
+            saved = None
+        # (2026-12-17, OWN LOOP) every start says so: a run a deploy kills before its publish is no longer silent
+        log.warning("[pack-reconcile] started %s (last done %s, failures %s, saved comparison %s)", marker,
+                    prev.get("marker"), prev.get("failures") or 0,
+                    "none" if saved is None else f"{saved / 1e6:.1f} MB")
 
         def go():
             try:
@@ -1486,6 +1514,41 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         _running.clear()
         log.warning("[pack-reconcile] step failed: %s", type(e).__name__)
         return None
+
+
+def _settle_busy(now: datetime) -> bool:
+    """(2026-12-17, OWN LOOP) The night's settle is due or running: `step` waits for it, as it did when the settle loop
+    called it after `settle_pass` (a run begun under it would have its arbitration cut at once: `settle_running`).
+    False where the live store is not loaded or cannot say. Never raises."""
+    if settle_running():
+        return True
+    try:
+        from api.services import bars_live_store as bls
+        return bool(bls._settle_due(now))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+#: (2026-12-17, OWN LOOP) how often the reconcile loop asks `step`
+LOOP_S = 60
+_loop_started = threading.Event()
+
+
+def _loop() -> None:
+    while True:
+        time.sleep(LOOP_S)
+        step()                                        # never raises
+
+
+def start_loop() -> bool:
+    """(2026-12-17, OWN LOOP) bars-api's reconcile loop: `step` every LOOP_S on a thread of its own, never behind the
+    settle loop's long passes (module doc). Once a process; True when this call started it."""
+    if _loop_started.is_set():
+        return False
+    _loop_started.set()
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_loop), daemon=True, name="pack-reconcile-loop").start()
+    return True
 
 
 # ── the worker ───────────────────────────────────────────────────────────────────────────────────────────────────────
