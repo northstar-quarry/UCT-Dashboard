@@ -6,7 +6,7 @@
  *   W2 the list's `setSym` still publishes to the group: the store follows the group's symbol
  */
 import { render, act } from '@testing-library/react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { vi, describe, it, expect } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { useChartsSym } from '../ChartsSymContext'
@@ -23,13 +23,16 @@ vi.mock('../../Watchlists', () => ({
 vi.mock('./WatchlistPicker', () => ({ default: () => <div /> }))
 
 let setGroup
+const OPTS = { watchKey: 'flagged', watchName: 'Flagged' }   // (the board's layout hands the same opts across a switch)
+const NOOP = () => {}
 function Wrap() {
   const [groupSyms, setGroupSyms] = useState({ A: 'AAPL', B: null, C: null, D: null })
-  const setGroupSym = (c, s) => setGroupSyms((prev) => ({ ...prev, [c]: s }))
+  // stable, as the board's is (a new setter would hand the list a new `setSym`, and a new value with it)
+  const setGroupSym = useCallback((c, s) => setGroupSyms((prev) => ({ ...prev, [c]: s })), [])
   setGroup = setGroupSym
   return (
     <WorkspaceContext.Provider value={{ groupSyms, setGroupSym }}>
-      <WatchlistWidget color="A" opts={{ watchKey: 'flagged', watchName: 'Flagged' }} onOptsChange={() => {}} />
+      <WatchlistWidget color="A" opts={OPTS} onOptsChange={NOOP} />
     </WorkspaceContext.Provider>
   )
 }
