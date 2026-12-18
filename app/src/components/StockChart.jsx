@@ -244,6 +244,7 @@ import IndicatorChip from './chart/legend/IndicatorChip'
 import LegendRow from './chart/legend/LegendRow'
 import { priceStackChips, legendRows } from './chart/legend/legendRows'
 import { createLegendPointerHold } from './chart/legend/legendPointerHold'
+import { createLegendHoverPeek, legendZone } from './chart/legend/legendHoverPeek'
 import { menuAnchorWithRoom } from './chart/legend/legendMenuPlace'
 import { stackDrawnOpen, stackExpandIsStale } from './chart/legend/stackExpand'
 import { studiesCollapsedOf, withStudiesCollapsed } from './chart/legend/studiesCollapsed'
@@ -7017,6 +7018,54 @@ function StockChartBody({
       window.removeEventListener('pointercancel', up)
       // A mode change or unmount mid-press must not strand the peek on screen.
       setLegendHeld(false)
+    }
+  }, [legendMode, chartReady])
+
+  // ── 'Hold' mode, second door: HOVERING THE LEGEND'S CORNER REVEALS IT ─────
+  //
+  // Member feedback 2026-12-17 (Manrav, #ideas): on 'hold' the indicator rows'
+  // gear / eye / ⋯ were unreachable — the legend existed only while the button
+  // was down, and a held button cannot click a gear. So a mouse resting over the
+  // legend's area shows it too. The rule lives in `legend/legendHoverPeek.js`.
+  //
+  // Listened for on the WRAPPER (the legend is a sibling of the canvas container,
+  // so its rows' moves never reach `containerRef`). The zone is the legend's own
+  // last-drawn rectangle, re-measured on every move while it is mounted; before
+  // it has ever been drawn, a top-left block of the price pane stands in.
+  // Observe-only, like the press listener: no preventDefault, no capture.
+  const [legendHoverPeek, setLegendHoverPeek] = useState(false)
+  const legendLastRectRef = useRef(null)
+  useEffect(() => {
+    if (legendMode !== 'hold') return undefined
+    const host = wrapperRef.current
+    if (!host) return undefined
+    const peek = createLegendHoverPeek({
+      setPeek: setLegendHoverPeek,
+      zone: () => {
+        const box = host.getBoundingClientRect()
+        const leg = legendRef.current
+        if (leg && leg.isConnected) {
+          const r = leg.getBoundingClientRect()
+          if (r.width > 0 && r.height > 0) {
+            legendLastRectRef.current = { left: r.left - box.left, top: r.top - box.top, width: r.width, height: r.height }
+          }
+        }
+        const pane = containerRef.current
+        const paneTop = pane ? pane.getBoundingClientRect().top - box.top : 0
+        return legendZone(legendLastRectRef.current, paneTop)
+      },
+    })
+    const move = (e) => {
+      const box = host.getBoundingClientRect()
+      peek.move(e, e.clientX - box.left, e.clientY - box.top)
+    }
+    const leave = () => peek.leave()
+    host.addEventListener('pointermove', move, { passive: true })
+    host.addEventListener('pointerleave', leave)
+    return () => {
+      host.removeEventListener('pointermove', move)
+      host.removeEventListener('pointerleave', leave)
+      peek.reset()
     }
   }, [legendMode, chartReady])
 
@@ -23166,7 +23215,7 @@ function StockChartBody({
           day-change colour was fixed in one of them and read as a no-op. */}
       <ReadoutIsland store={readoutStore} afterCommit={markChipsWrapped} render={(crosshairData) =>
         crosshairData && !hideLegend && legendMode !== 'off'
-        && (legendMode !== 'hold' || legendHeld) && (() => {
+        && (legendMode !== 'hold' || legendHeld || legendHoverPeek || !!chipMenu) && (() => {
         // User override for the BASE legend text (time + O/H/L/C/V). Inline so it beats
         // the base classes' own color; change%/overlays/indicators are intentionally
         // left to their semantic colors. undefined = keep the CSS-class default.
