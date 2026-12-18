@@ -71,3 +71,76 @@ def test_db_path_is_sourced_from_bars_sqlite():
     # Never a second path literal — must resolve from the store module.
     from api.services.bars_sqlite import _DB_PATH
     assert ck._db_path() == _DB_PATH
+
+
+# ── 2026-12-18: a TRUNCATE takes SQLite's write lock; it says for how long and gives way to a live push ──────────────
+
+class _Conn:
+    """Answers the two checkpoint pragmas (a WAL of `wal` frames); records what ran."""
+
+    def __init__(self, wal=60_000):
+        self.sql, self.wal = [], wal
+
+    def execute(self, sql):
+        self.sql.append(sql)
+        row = (0, self.wal, self.wal) if "PASSIVE" in sql else (0, 0, 0)
+
+        class _R:
+            def fetchone(_self):
+                return row
+        return _R()
+
+
+def _ticks(monkeypatch, *seconds):
+    it = iter(seconds)
+    monkeypatch.setattr(ck, "_clock", lambda: next(it))
+
+
+def test_a_truncate_is_not_started_while_a_live_push_is_applied(monkeypatch):
+    monkeypatch.setattr(ck, "_TRUNCATE_HWM", 2000)
+    before = ck.last_status()["truncates_deferred"]
+    monkeypatch.setattr(ck, "_push_in_flight", lambda: True)
+    c = _Conn()
+    ck._run_once(c)
+    assert not any("TRUNCATE" in s for s in c.sql), c.sql
+    assert any("PASSIVE" in s for s in c.sql)                  # PASSIVE never takes the write lock: it still runs
+    assert ck.last_status()["truncates_deferred"] == before + 1
+    monkeypatch.setattr(ck, "_push_in_flight", lambda: False)  # control: no push, the large WAL is truncated
+    c = _Conn()
+    ck._run_once(c)
+    assert any("TRUNCATE" in s for s in c.sql)
+    assert ck.last_status()["mode"] == "TRUNCATE"
+
+
+def test_the_push_signal_is_the_live_stores_own(monkeypatch):
+    from api.services import bars_live_store as bls
+    monkeypatch.setattr(bls, "_applying", {(1, 1)})
+    assert ck._push_in_flight() is True
+    monkeypatch.setattr(bls, "_applying", set())
+    assert ck._push_in_flight() is False
+
+
+def test_a_slow_truncate_is_named_with_its_time(monkeypatch):
+    monkeypatch.setattr(ck, "_push_in_flight", lambda: False)
+    monkeypatch.setattr(ck, "_TRUNCATE_HWM", 2000)
+    _ticks(monkeypatch, 0.0, 0.010, 1.0, 8.5)                  # PASSIVE 10 ms, TRUNCATE 7,500 ms
+    line = ck._run_once(_Conn())
+    assert line is not None and "truncate=7500ms" in line and "passive=10ms" in line, line
+    st = ck.last_status()
+    assert st["truncate_ms"] == 7500.0 and st["truncate_ms_max"] >= 7500.0
+
+
+def test_a_fast_checkpoint_logs_nothing(monkeypatch):
+    monkeypatch.setattr(ck, "_push_in_flight", lambda: False)
+    monkeypatch.setattr(ck, "_TRUNCATE_HWM", 2000)
+    _ticks(monkeypatch, 0.0, 0.010, 1.0, 1.020)
+    assert ck._run_once(_Conn()) is None
+
+
+def test_the_slow_line_is_logged_after_the_swap_lock_is_released(monkeypatch):
+    from api.services import bars_sqlite as bs
+    monkeypatch.setattr(ck, "_run_once", lambda conn: "[bars-wal] slow checkpoint: x")
+    seen = []
+    monkeypatch.setattr(ck._log, "warning", lambda msg, *a: seen.append((msg, bs.DB_SWAP_LOCK.locked())))
+    ck._cycle({"conn": object(), "epoch": bs._db_epoch})
+    assert seen == [("[bars-wal] slow checkpoint: x", False)]
