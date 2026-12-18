@@ -82,11 +82,16 @@ class TestEdgarStatementsBuild:
         assert rows[0]["values"]["gross_profit"] is None
         assert set(rows[0]["values"]) == {k for k, *_ in es.INCOME}
 
-    def test_no_usgaap_usd_facts_is_none(self):
+    def test_an_ifrs_filer_is_read_in_its_currency_and_no_statements_is_none(self):
+        # (2026-12-18) IFRS and a filer's own currency are read (test_edgar_foreign_currency.py); this was "none"
         doc = {"facts": {"ifrs-full": {"Revenue": {"units": {"EUR": [
             {"start": "2024-01-01", "end": "2024-12-31", "val": 1, "accn": "a", "form": "20-F",
              "filed": "2025-03-01"}]}}}}}
-        assert es._answer_from_doc(doc, 1)["state"] == "none"
+        a = es._answer_from_doc(doc, 1)
+        assert a["state"] == "ok" and a["currency"] == "EUR"
+        shell = {"facts": {"dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": [
+            {"end": "2025-03-01", "val": 1, "accn": "a", "form": "20-F", "filed": "2025-03-01"}]}}}}}
+        assert es._answer_from_doc(shell, 1)["state"] == "none"
 
 
 class TestEdgarReadAndSnapshot:
