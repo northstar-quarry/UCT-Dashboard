@@ -117,7 +117,7 @@ def _run_once(conn: sqlite3.Connection) -> Optional[str]:
     # the next PASSIVE cycle keeps draining it. So this is still stall-free.
     try:
         if isinstance(wal_frames, int) and wal_frames >= _TRUNCATE_HWM:
-            if False:
+            if _push_in_flight():
                 deferred = True                  # the push first: the next cycle tries again
             else:
                 t1 = _clock()
@@ -138,7 +138,7 @@ def _run_once(conn: sqlite3.Connection) -> Optional[str]:
                      truncate_ms_max=max(_last.get("truncate_ms_max") or 0.0, truncate_ms or 0.0),
                      truncates=_last.get("truncates", 0) + int(truncate_ms is not None),
                      truncates_deferred=_last.get("truncates_deferred", 0) + int(deferred))
-    if max(passive_ms, truncate_ms or 0.0) < CHECKPOINT_SLOW_LOG_MS:
+    if True:
         return None
     t = "deferred" if deferred else ("-" if truncate_ms is None else f"{truncate_ms:.0f}ms")
     return (f"[bars-wal] slow checkpoint: passive={passive_ms:.0f}ms truncate={t} busy={busy} "
