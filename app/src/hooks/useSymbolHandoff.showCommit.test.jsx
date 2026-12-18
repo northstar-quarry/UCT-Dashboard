@@ -37,10 +37,9 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 const handed = []
 vi.mock('./showCommit', () => ({ commitShown: (fn) => { handed.push(fn) }, inRun: (fn) => fn() }))
 import useSymbolHandoff from './useSymbolHandoff'
-import { __resetSwitchInFlightForTests } from '../lib/switchInFlight'
 
-beforeEach(() => { Object.assign(st, { shows: false, join: false, prepares: 0 }); wakes.clear(); handed.length = 0; __resetSwitchInFlightForTests(); vi.useFakeTimers() })
-afterEach(() => { __resetSwitchInFlightForTests(); vi.useRealTimers() })
+beforeEach(() => { Object.assign(st, { shows: false, join: false, prepares: 0 }); wakes.clear(); handed.length = 0; vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 
 describe('the handoff shows through commitShown', () => {
   it("SH1 the watcher's show hands its update over; that update shows the symbol", async () => {

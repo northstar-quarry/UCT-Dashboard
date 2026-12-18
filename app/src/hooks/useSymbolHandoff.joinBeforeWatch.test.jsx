@@ -61,7 +61,7 @@ describe("a copy made paintable by the prepare's own synchronous start", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     expect(result.current).toBe('MU')
     st.shows = true
-    act(() => { for (const cb of [...wakes]) cb() })
+    await act(async () => { for (const cb of [...wakes]) cb() })
     expect(result.current).toBe('GOOGL')
   })
 })

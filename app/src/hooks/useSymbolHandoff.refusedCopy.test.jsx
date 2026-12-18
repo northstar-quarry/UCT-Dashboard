@@ -32,7 +32,8 @@ vi.mock('../components/chart/engine/serverCompute', () => ({ columnsReadyFor: ()
 import useSymbolHandoff, { DAILY_HOLD_MAX_MS, HANDOFF_HANG_MS } from './useSymbolHandoff'
 import { CHAIN_MIN_OWN_MS } from './handoffBudget'
 
-const wake = () => act(() => { for (const cb of [...wakes]) cb() })
+// (hooks/showCommit: a watcher's show renders from a microtask in its task: await it)
+const wake = () => act(async () => { for (const cb of [...wakes]) cb() })
 const flip = (tf = 'D') => {
   const h = renderHook(({ s }) => useSymbolHandoff(s, tf), { initialProps: { s: 'AAA' } })
   act(() => { h.rerender({ s: 'BBB' }) })
@@ -52,17 +53,17 @@ describe('a saved daily copy the chart refuses', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(DAILY_HOLD_MAX_MS + 50) })
     expect(result.current, 'a chart with nothing to draw is never shown').toBe('AAA')
     st.answered = true
-    wake()
+    await wake()
     expect(result.current).toBe('BBB')
   })
 
-  it('a device copy the chart refuses does not land either', () => {
+  it('a device copy the chart refuses does not land either', async () => {
     st.device = true
     const { result } = flip()
-    wake()
+    await wake()
     expect(result.current).toBe('AAA')
     st.refused = false
-    wake()
+    await wake()
     expect(result.current).toBe('BBB')
   })
 
