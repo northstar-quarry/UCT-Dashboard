@@ -72,7 +72,8 @@ export function ownerOf(field, def, owners = inputOwners(def)) {
 /** "4 lines", "1 line, 2 markers and a table": what the indicator draws, for the panel's subtitle. */
 export function drawnSummary(kinds) {
   const count = (k) => kinds.filter((x) => x === k).length
-  const parts = [['line', count('line') + count('step') + count('area')], ['histogram', count('histogram')], ['marker', count('marker')], ['candle series', count('candles')], ['table', count('table')]]
+  // (2026-12-17) a value read in the legend and never drawn (`readingOnly`) is a legend value, not a line
+  const parts = [['line', count('line') + count('step') + count('area')], ['histogram', count('histogram')], ['marker', count('marker')], ['candle series', count('candles')], ['table', count('table')], ['legend value', count('reading')]]
     .filter(([, n]) => n).map(([w, n]) => (n === 1 ? `1 ${w}` : `${n} ${w === 'candle series' ? w : `${w}s`}`))
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] || ''
 }
@@ -86,6 +87,9 @@ export function guideName(plot) {
 
 /** The kind of sample an output's row shows. `style` is the member's word (`resolvePlotStyle`), else the author's. */
 export function sampleKind(style, plot) {
+  // (2026-12-17, dev asks K013, K015, K017: "legend-only values are listed as drawable lines") a number the member reads
+  // beside the name and the chart draws nowhere (`scriptDrawings.js`, `readingOnly`) is shown as a number
+  if (plot && plot.readingOnly === true) return 'reading'
   const s = style || (plot && plot.style) || 'line'
   if (['candles', 'bars', 'ohlcBars'].includes(s)) return 'candles'
   if (['histogram', 'columns'].includes(s)) return 'histogram'
