@@ -27,6 +27,7 @@ export function Sample({ kind, color, down, width = 2, dash, shape, className })
       {kind === 'area' && <><path d="M4 15 15 8.5 25 12.500 34 6 44 10V20H4z" fill={c} opacity="0.25" /><path d="M4 15 15 8.5 25 12.500 34 6 44 10" {...line} /></>}
       {kind === 'histogram' && [3, 6, 8, 4, -4, -7, -4, 2].map((h, i) => (
         <rect key={i} x={5 + i * 5} width="3.4" y={h > 0 ? 11 - h : 11} height={Math.abs(h)} fill={h > 0 ? c : d} />))}
+      {kind === 'reading' && <text x="24" y="15.5" textAnchor="middle" fontSize="11" fontWeight="600" fill={c} style={{ fontVariantNumeric: 'tabular-nums' }}>1.23</text>}
       {kind === 'candles' && [[8, 12, 7, c], [19, 8, 8, d], [30, 5, 8, c]].map(([x, y, h, fill]) => (
         <g key={x} fill={fill}><rect x={x + 2.6} y={y - 3} width="1.2" height={h + 6} /><rect x={x} y={y} width="6.400" height={h} /></g>))}
       {kind === 'marker' && (/down/i.test(shape || '') ? <path d="M24 17 30 6H18z" fill={c} />

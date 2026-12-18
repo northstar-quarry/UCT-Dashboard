@@ -677,6 +677,10 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       ...(format ? { format } : {}),
       ...(observation ? { observation } : {}),
       ...(valueHidden ? { valueHidden: true } : {}),
+      // (2026-12-17) a script's output keeps its OWN name beside the indicator's: when several of them share one legend
+      // row (`legend/legendRows.js`) each value is printed after its name, so a member can tell the upper band from the stop
+      ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
+        ? { plotName: plot.label.trim() } : {}),
       value,
       text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation })}`,
       ...(frameSuffix ? { frameSuffix } : {}),

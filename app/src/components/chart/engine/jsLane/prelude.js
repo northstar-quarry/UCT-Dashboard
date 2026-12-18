@@ -2165,8 +2165,12 @@ var __trades = (function () {
     var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
     if (stopGap) return close(o, "stop");
     if (tgtGap) return close(o, "target");
-    if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) return close(t.stop, "stop");
-    if (t.target !== null && (long ? h >= t.target : l <= t.target)) return close(t.target, "target");
+    // (2026-12-17, K001: "the engine tests an intrabar stop before a sell planned at the same bar's open, so some exits fill
+    // worse than the open") a level reached INSIDE this bar came after its open, and compute has not run yet: what the trade
+    // was is kept beside the close, so an exit the script makes at this bar's open is taken first (exit, below)
+    var was = { left: t.left, eq: st.eq };
+    if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) { was.px = t.stop; was.reason = "stop"; close(t.stop, "stop"); st.last.inside = was; return; }
+    if (t.target !== null && (long ? h >= t.target : l <= t.target)) { was.px = t.target; was.reason = "target"; close(t.target, "target"); st.last.inside = was; return; }
     if (t.maxBars !== null && __i - t.bar >= t.maxBars) { var c = __at("close", __i); if (c !== null) return close(c, "time"); }
     if (t.trail !== null || t.trailPct !== null) { t.best = long ? Math.max(t.best, h) : Math.min(t.best, l); trailTo(t, t.best); }
   }
@@ -2241,7 +2245,16 @@ var __trades = (function () {
     },
     // exit(): all of it at this bar's close. exit({ pct: 50 }): that share of a FULL position, the rest stays open
     exit: function (opts) {
-      if (!st.open) return false; var c = __at("close", __i); if (c === null) return false;
+      var late = null;
+      if (!st.open) {
+        // an exit AT THIS BAR'S OPEN is ahead of a stop or target the bar reached later: that close is taken back and the
+        // exit made at the open; of a part exit, the rest still leaves at the level the bar reached
+        var z = st.last, zo = __at("open", __i);
+        if (!z || !z.inside || z.exitBar !== __i || zo === null || !opts || typeof opts !== "object" || opts.price === undefined
+          || opts.price === null || level(opts.price, "bar.trade.exit's price") !== zo) return false;
+        late = z.inside; z.inside = null; st.closed.pop(); st.eq = late.eq; z.left = late.left; st.open = z; st.last = null;
+      }
+      var c = __at("close", __i); if (c === null) return false;
       var part = opts && typeof opts === "object" && opts.pct !== undefined && opts.pct !== null ? amount(opts.pct, "bar.trade.exit's pct") / 100 : 1;
       var t = st.open;
       // (2026-12-16, K009 / K015: "entries fill at the next open while exits fill at the same close") an exit fills where its
@@ -2252,7 +2265,7 @@ var __trades = (function () {
         if (xh === null || xl === null || xp > xh || xp < xl) return false;
         c = xp;
       }
-      if (part < t.left - 1e-9) { t.banked += part * pctOf(t, c); t.left -= part; return true; }
+      if (part < t.left - 1e-9) { t.banked += part * pctOf(t, c); t.left -= part; if (late) close(late.px, late.reason); return true; }
       close(c, "exit"); return true;
     },
     // a commission and a slippage, each a percent of the trade PER SIDE: both sides come off every trade closed from here on

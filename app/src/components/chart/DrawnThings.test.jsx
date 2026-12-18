@@ -233,6 +233,11 @@ describe('whose a setting is', () => {
     expect(drawnSummary(['line', 'marker', 'marker', 'table'])).toBe('1 line, 2 markers and 1 table')
     expect(drawnSummary(['line', 'step', 'histogram'])).toBe('2 lines and 1 histogram')
     expect(drawnSummary([])).toBe('')
+    // (2026-12-17) a value read in the legend and never drawn is a legend value, not a line
+    expect(sampleKind('line', { style: 'line', readingOnly: true })).toBe('reading')
+    expect(sampleKind('line', { style: 'line' })).toBe('line')
+    expect(drawnSummary(['marker', 'reading', 'reading'])).toBe('1 marker and 2 legend values')
+    expect(drawnSummary(['line', 'reading'])).toBe('1 line and 1 legend value')
     expect([sampleKind('dots', {}), sampleKind(null, { style: 'stepline' }), sampleKind('bars', {}), sampleKind(null, {})]).toEqual(['marker', 'step', 'candles', 'line'])
   })
 })
