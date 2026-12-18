@@ -549,7 +549,7 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                 if t in packed or not lo <= t <= hi or not _packable(label, tf, t, m, eth60):
                     continue
                 n_lacking += 1
-                if True:
+                if keep():
                     lacking.append({"sym": sym, "pack": label, "tf": tf, "t": t, "kind": "missing", "packed": None,
                                     "stored": _row(m[1:6]), "dv": int(round(float(m[5] or 0))), "sign": "missing"})
                 if (sym, t) in want:
@@ -1408,7 +1408,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             acc = {"flags": [], "probes": [], "counted": {}}
             packs = []
             cap = max_flags()
-            for label, tf, entry in _rotated(pack_entries(main, eth), None):
+            for label, tf, entry in _rotated(pack_entries(main, eth), _read_json(_ROTATE_FILE).get("start")):
                 why = stop() or ("flags" if len(acc["flags"]) >= cap else None)
                 if why:
                     packs.append({"pack": label, "tf": tf, "cut": why, "compared": False})
@@ -1428,7 +1428,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             first = next((p for p in packs if p.get("cut") == "flags"), None)
             if first is not None:                       # (FLAG CAP) the next run starts where this one stopped
                 _write_json(_ROTATE_FILE, {"start": f"{first['pack']}:{first['tf']}", "marker": marker})
-                log.warning("[pack-reconcile] FLAG CAP %s: %d flags held (cap %d), stopped at %s:%s; %d packs left to "
+                log.error("[pack-reconcile] FLAG CAP %s: %d flags held (cap %d), stopped at %s:%s; %d packs left to "
                           "the next run", marker, len(acc["flags"]), cap, first["pack"], first["tf"],
                           sum(1 for p in packs if p.get("cut") == "flags"))
             else:
