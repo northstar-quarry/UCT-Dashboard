@@ -11,6 +11,10 @@
 //      two share (the volume the server rewrote since the save), the deeper saved rows and their seals stay
 //   B2 CONTROL ...a build older than the saved history: the sealed saved bars stand, as before
 //   B3 CONTROL ...a device copy on another basis: refused whole, as before
+//   B4 (2026-12-18) ...a saved copy whose tail is the POST-MARKET of the device copy's last session (persist `_joinRefused`
+//      lets a regular-hours device copy join it: "the join keeps them"): those saved bars, newer than the device copy's last
+//      row, stay; dropped, they vanished from the first paint and came back with the server's answer
+//   B5 CONTROL ...a saved bar INSIDE the device copy's span that the device copy lacks still goes (superseded, as before)
 // Synthetic prices only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { reduce, initialState, isSealedRow } from './reducer'
@@ -124,5 +128,31 @@ describe('a device intraday copy built after a saved copy\'s history', () => {
   it('B3 CONTROL ...a device copy on another basis: refused whole', () => {
     const s0 = reduce(initialState(K, ctx), saved(), ctx)
     expect(reduce(s0, device(NOW - 3600e3, { k: 2 }), ctx)).toBe(s0)
+  })
+
+  // today's post-market, 16:00-16:50 ET: bars a regular-hours device copy never holds
+  const POST = []
+  for (let m = 960; m <= 1010; m += 5) POST.push({ t: T(TODAY, m), o: 100, h: 101, l: 99, c: 100.5, v: 7 })
+
+  it("B4 ...a saved tail of post-market bars newer than the device copy's last row: they stay, the device rows replace the rest", () => {
+    const s0 = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { ...saved().payload, bars: [...SAVED, ...POST] } }, ctx)
+    expect([s0.source, s0.bars.length], 'NON-VACUITY: the saved post-market bars are held').toEqual(['idb', SAVED.length + POST.length])
+    const s = reduce(s0, device(NOW - 3600e3), ctx)
+    expect(s.source).toBe('device')
+    expect(s.bars.filter((b) => b.t >= DEV[0].t && b.t <= DEV.at(-1).t).every((b) => b.v === 20), 'the device rows over its span').toBe(true)
+    for (const p of POST) expect(s.bars.find((b) => b.t === p.t)?.v, `post-market ${p.t}`).toBe(7)
+    expect(s.bars.length).toBe(SAVED.length + POST.length)
+    expect(s.bars.at(-1).t).toBe(POST.at(-1).t)
+  })
+
+  it("B5 CONTROL ...a saved bar inside the device copy's span that the device copy lacks still goes", () => {
+    const GONE = T(TODAY, 11 * 60)
+    const s0 = reduce(initialState(K, ctx), saved(), ctx)
+    expect(s0.bars.some((b) => b.t === GONE), 'NON-VACUITY: the saved copy holds it').toBe(true)
+    const pay = { ...device(NOW - 3600e3).payload, bars: DEV.filter((r) => r.t !== GONE) }
+    const s = reduce(s0, { type: ACTION.DEVICE_HIT, payload: pay }, ctx)
+    expect(s.source).toBe('device')
+    expect(s.bars.some((b) => b.t === GONE)).toBe(false)
+    expect(s.bars.length).toBe(SAVED.length - 1)
   })
 })
