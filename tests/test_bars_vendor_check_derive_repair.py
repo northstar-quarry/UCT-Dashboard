@@ -566,3 +566,12 @@ def test_the_log_is_read_a_ticker_at_a_time(tmp_path):
     got = list(rg.groups(str(p)))
     assert [(g[0], [r[:2] for r in g[1]]) for g in got] == [("AAA", [("15", 1), ("30", 2)]), ("BBB", [("60", 3)])]
     assert [g[0] for g in rg.groups(str(p), got[0][2])] == ["BBB"]
+
+
+def test_a_line_still_being_appended_is_left_for_a_later_read(tmp_path):
+    """The hook appends to its log while the regrade reads it: a last line with no newline yet is not consumed."""
+    p = tmp_path / "log.jsonl"
+    whole = json.dumps(["AAA", "15", 1, [1] * 5, [2] * 5]) + "\n"
+    p.write_bytes((whole + json.dumps(["AAA", "15", 2, [1] * 5, [2] * 5])[:20]).encode("utf-8"))
+    got = list(rg.groups(str(p)))
+    assert [(g[0], [r[:2] for r in g[1]], g[2]) for g in got] == [("AAA", [("15", 1)], len(whole))]

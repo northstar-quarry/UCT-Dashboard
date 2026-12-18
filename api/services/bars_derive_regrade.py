@@ -121,18 +121,22 @@ def _fresh(how: str) -> dict:
 
 def groups(path: str, offset: int = 0) -> Iterator[tuple]:
     """(ticker, [(tf, start, old or None, new)], the byte offset after them) of the log from `offset`: one ticker's
-    CONSECUTIVE lines at a time (the backfill writes in ticker order). A line that cannot be read is passed over."""
+    CONSECUTIVE lines at a time (the backfill writes in ticker order). A line that cannot be read is passed over; a last
+    line with no newline yet (the hook's log, being appended) is left for a later read."""
     try:
         f = open(path, "rb")
     except OSError:
         return
     with f:
         f.seek(int(offset))
-        cur, rows = None, []
+        cur, rows, end = None, [], None
         while True:
             at = f.tell()
             line = f.readline()
             if not line:
+                break
+            if not line.endswith(b"\n"):
+                end = at                         # a line still being appended (the hook's log): a later night reads it
                 break
             try:
                 sym, tf, t, old, new = json.loads(line)
@@ -147,7 +151,7 @@ def groups(path: str, offset: int = 0) -> Iterator[tuple]:
             if tf in TFS:
                 rows.append(row)
         if cur is not None:
-            yield cur, rows, f.tell()
+            yield cur, rows, end if end is not None else f.tell()
 
 
 def right(ans: list, tf: str, t: int, row) -> Optional[bool]:
