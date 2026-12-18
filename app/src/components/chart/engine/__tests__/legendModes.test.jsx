@@ -284,6 +284,44 @@ const drawWithVolPane = (legendMode) => render(
   />,
 )
 
+// ⭐ Member feedback 2026-12-17 (Manrav): on 'hold' the indicator rows' gear / ⋯ were
+// unreachable — the legend only existed while the button was down. Hovering the
+// legend's corner now reveals it too. jsdom lays nothing out, so every rect is 0×0
+// and the zone is the default top-left block (see `legendHoverPeek.js`).
+const moveTo = (x, y, close = 1.5) => pump(() => {
+  fireEvent.mouseEnter(chartEl())
+  fireEvent.pointerMove(chartEl(), { clientX: x, clientY: y, pointerType: 'mouse' })
+  for (const fn of [...H.crosshairHandlers]) fn(eventAt(close))
+})
+
+describe("legendMode 'hold' — hovering the legend's corner also reveals it", () => {
+  it('a mouse over the legend area shows the legend without a press', async () => {
+    const view = draw('hold')
+    await moveTo(40, 40)
+    expect(legendTextOf(view)).toMatch(/O\s*1/)
+  })
+
+  it('moving away from the legend area hides it again', async () => {
+    const view = draw('hold')
+    await moveTo(40, 40)
+    expect(legendTextOf(view)).toMatch(/O\s*1/)
+    await moveTo(900, 900)
+    expect(legendTextOf(view), 'the hover peek outlived the pointer leaving its zone').toBe('')
+  })
+
+  it('a hover elsewhere on the chart still draws nothing — hold stays a clean chart', async () => {
+    const view = draw('hold')
+    await moveTo(900, 900)
+    expect(legendTextOf(view)).toBe('')
+  })
+
+  it("'always' is untouched — the hover listener is not installed there", async () => {
+    const view = draw('always')
+    await moveTo(900, 900)
+    expect(legendTextOf(view)).toMatch(/O\s*1/)
+  })
+})
+
 describe("the volume pane's readout is NOT the OHLC legend", () => {
   it("'always' mode: both readouts are on — the control that makes the next case mean something", async () => {
     const view = drawWithVolPane('always')
