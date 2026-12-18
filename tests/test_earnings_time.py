@@ -156,11 +156,11 @@ def test_a_company_not_yet_known_is_read_once_and_kept(monkeypatch):
 
 def test_an_answer_over_a_week_old_is_read_again(monkeypatch):
     import time
-    et.snap_store.put(et._KIND, "OLD", {"usual": None}, 999, now=time.time() - et.KEEP_S - 60)
-    et.snap_store.put(et._KIND, "NEW", {"usual": None}, 999)
-    assert et.known("OLD") is None and et.known("NEW") == {"usual": None}
+    et.snap_store.put(et._KIND, "OLD", {"usual": None, "press": None}, 999, now=time.time() - et.KEEP_S - 60)
+    et.snap_store.put(et._KIND, "NEW", {"usual": None, "press": None}, 999)
+    assert et.known("OLD") is None and et.known("NEW") == {"usual": None, "press": None}
     calls = []
-    monkeypatch.setattr(et, "_fetch", lambda s: calls.append(s) or {"usual": None})
+    monkeypatch.setattr(et, "_fetch", lambda s: calls.append(s) or {"usual": None, "press": None})
     et.learn(["OLD", "NEW"], budget_s=5)
     assert calls == ["OLD"]
 
@@ -220,3 +220,91 @@ def test_the_season_screen_carries_the_time():
     tree = ast.parse(src)
     keys = {k.value for n in ast.walk(tree) if isinstance(n, ast.Dict) for k in n.keys if isinstance(k, ast.Constant)}
     assert {"time_et", "time_src"} <= keys
+
+
+# ── press-release times, for a company with no results 8-K ──────────────────────────────────
+def pr(day, hhmm, title="Acme Reports Third Quarter 2026 Results"):
+    return {"publishedDate": f"{day} {hhmm}:00", "title": title}
+
+
+def test_press_releases_keep_the_results_releases_one_a_quarter():
+    items = [pr("2026-11-05", "07:00"), pr("2026-11-05", "07:02"),
+             pr("2026-09-21", "16:05", "Acme to Report Results on November 5"),   # an announcement, in no release's window
+             pr("2026-10-01", "09:00", "Acme Declares Quarterly Dividend"),
+             pr("2026-08-06", "07:01"), pr("2026-05-07", "06:59"), {"publishedDate": "bad", "title": "Acme Reports Results"}]
+    assert et.press_releases(items) == [("2026-11-05", 420), ("2026-08-06", 421), ("2026-05-07", 419)]
+
+
+class Calls:
+    def __init__(self, monkeypatch, filed=None, press=()):
+        from api.services import earnings_session_resolver as r
+        self.press_asked = []
+        monkeypatch.setattr(r, "_cik_for", lambda s: "1" if filed is not None else None)
+        monkeypatch.setattr(r, "_sec_fetch", lambda cik: filed)
+        monkeypatch.setattr(et, "_press_items", lambda s: self.press_asked.append(s) or list(press))
+
+
+PRESS_AMC = [pr("2026-11-05", "16:01"), pr("2026-08-06", "16:02"), pr("2026-05-07", "16:01")]
+
+
+def test_a_company_with_a_filing_time_reads_press_only_when_sampled(monkeypatch):
+    c = Calls(monkeypatch, filed=NKE, press=[pr("2026-12-17", "16:16"), pr("2026-10-01", "16:15"),
+                                             pr("2026-06-30", "16:15")])
+    assert not et._sampled("NKE")
+    assert et._fetch("NKE")["press"] is None and c.press_asked == []
+    monkeypatch.setattr(et, "_sampled", lambda s: True)
+    got = et._fetch("NKE")
+    assert got["usual"]["minute"] == 975 and got["press"]["minute"] == 975
+    assert et.checks() == {"compared": 1, "agree": 1, "trusted": False}
+
+
+def test_a_company_with_no_filing_time_is_timed_from_its_press_releases(monkeypatch):
+    c = Calls(monkeypatch, filed=None, press=PRESS_AMC)
+    got = et._fetch("ASML")
+    assert got["usual"] is None and got["press"]["minute"] == 960 and c.press_asked == ["ASML"]
+
+
+@pytest.mark.parametrize("n, bad, trusted", [(29, 0, False), (30, 0, True), (30, 3, True), (30, 4, False)])
+def test_press_times_are_trusted_only_once_measured(n, bad, trusted):
+    for i in range(n):
+        et._note_check(i >= bad)
+    assert et.checks() == {"compared": n, "agree": n - bad, "trusted": trusted}
+
+
+def test_agreement_is_one_session_within_a_quarter_hour():
+    f = {"minute": 975, "session": "amc"}
+    assert et.agree(f, {"minute": 960, "session": "amc"})
+    assert not et.agree(f, {"minute": 955, "session": "amc"})
+    assert not et.agree({"minute": 420, "session": "bmo"}, {"minute": 420, "session": "dmh"})
+
+
+def test_a_foreign_row_gets_its_press_time_only_once_press_is_trusted(monkeypatch):
+    et.snap_store.put(et._KIND, "ASML", {"usual": None, "press": {"minute": 60, "session": "bmo", "n": 4,
+                                                                    "spread": 2, "last": "x"}}, 999)
+    days = lambda: {"2026-12-18": {"bmo": [{"sym": "ASML"}], "amc": [], "tbd": []}}
+    d = days()
+    et.attach(d, "2026-12-17", budget_s=0)
+    assert "time_et" not in d["2026-12-18"]["bmo"][0]
+    for _ in range(30):
+        et._note_check(True)
+    d = days()
+    et.attach(d, "2026-12-17", budget_s=0)
+    assert d["2026-12-18"]["bmo"][0]["time_et"] == "2026-12-18T01:00-05:00"
+
+
+def test_a_company_read_before_press_times_is_read_again(monkeypatch):
+    et.snap_store.put(et._KIND, "OLDF", {"usual": None}, 999)          # stored by the first version
+    et.snap_store.put(et._KIND, "DONE", {"usual": None, "press": None}, 999)
+    et.snap_store.put(et._KIND, "NKE", {"usual": {"minute": 975, "session": "amc"}}, 999)
+    asked = []
+    monkeypatch.setattr(et, "_fetch", lambda s: asked.append(s) or {"usual": None, "press": None})
+    et.learn(["OLDF", "DONE", "NKE"], budget_s=5)
+    assert asked == ["OLDF"]
+
+
+def test_the_admin_view_reports_the_checks():
+    from api.routers import earningspack_router as epr
+    for _ in range(3):
+        et._note_check(True)
+    import json
+    assert json.loads(epr.release_times({}).body) == {"compared": 3, "agree": 3, "trusted": False}
