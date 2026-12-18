@@ -2,9 +2,9 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 565) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 117 graded on their trades, 0 broker run(s)
+Lane: **production**. LANE MEASURED: production (gate CLOSED, runtime lane reached 0, host refusals 569) · objects-only pane ARMED · runtime drew 0, declined 0 · strategy lane: broker gate off, 117 graded on their trades, 0 broker run(s)
 
-Graded at script engine **116**.
+Graded at script engine **117**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -3400,6 +3400,10 @@ vw-default-param-spy-1d-2026-10-02           AMEX:SPY 1D      16     MATCH      
     objects                                  MATCH         neither side draws an object
 vw-draw-count-at-cap-rddt-1d-2026-11-16      NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `boxesMade` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.
 vw-draw-count-at-cap-spy-1d-2026-11-16       AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `boxesMade` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.
+vw-else-arm-draw-objects-rddt-1d-2026-12-18  NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `line.new`
+vw-else-arm-draw-objects-spy-1d-2026-12-18   AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `line.new`
+vw-else-arm-draw-rddt-1d-2026-12-18          NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `line.new`
+vw-else-arm-draw-spy-1d-2026-12-18           AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:drawing): a drawing object paints on a chart and answers with no number — `line.new`
 vw-fcmp-arrays-rddt-1d-2026-11-18            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `array.lastindexof`
 vw-fcmp-arrays-spy-1d-2026-11-18             AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `array.lastindexof`
 vw-fcmp-builtins-rddt-1d-2026-11-18          NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `this name` is read as an array here and nothing in this script creates it, so there are no slots to read
@@ -6037,10 +6041,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1182 captures — MATCH 254 · DIVERGE 141 · INCONCLUSIVE 787
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 186 captures) — MATCH 254 · DIVERGE 141 · INCONCLUSIVE 787
+TOTAL 1186 captures — MATCH 254 · DIVERGE 141 · INCONCLUSIVE 791
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 186 captures) — MATCH 254 · DIVERGE 141 · INCONCLUSIVE 791
 CHANGED BY OBJECT COLOUR (0): none
-WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 264 · DIVERGE 141 · INCONCLUSIVE 777
+WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 264 · DIVERGE 141 · INCONCLUSIVE 781
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 

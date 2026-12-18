@@ -10,7 +10,8 @@
   "113": "2f71324cb6060e4f",
   "114": "d7f3d917ef4d0623",
   "115": "fd9f5ffb01091e6b",
-  "116": "5cf8b9f003ec4452"
+  "116": "5cf8b9f003ec4452",
+  "117": "ee3428f45bf54bbb"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -1308,6 +1309,10 @@
   "probe/block-name-in-a-loop": [
    "refused:pine:reassign",
    "refused:runtime:conditional-history"
+  ],
+  "probe/else-arm-draw": [
+   "refused:pine:drawing",
+   "73bcac7ed112f18d"
   ],
   "probe/block-local-history": [
    "refused:pine:state",
