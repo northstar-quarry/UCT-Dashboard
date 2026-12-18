@@ -356,6 +356,9 @@ export function createDeviceClient({
   const parked = []
   let parkTimer = null
   let parkedN = 0               // (diagnostics) answers parked on this page
+  // ...and the keys asked URGENTLY while their background read was already in the worker (getBars joins it): that answer
+  // is the member's too, so it is never parked
+  const hurried = new Set()
   function _unpark() {
     if (parkTimer != null) { clearTimer(parkTimer); parkTimer = null }
     const xs = parked.splice(0)
@@ -534,7 +537,7 @@ export function createDeviceClient({
           pending.delete(m.id)
           const v = m.ok ? (m.res ?? null) : null
           // (REPLY_PARK_MAX_MS) a background read's answer waits while an urgent one is still owed
-          if (r.parks === true && urgentOut > 0) { parked.push([r, v]); parkedN++; _unparkIn(replyParkMs) } else r(v)
+          if (r.parks === true && urgentOut > 0 && !(r.key != null && hurried.has(r.key))) { parked.push([r, v]); parkedN++; _unparkIn(replyParkMs) } else r(v)
         }
       } else if (m.type === 'event') {
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
@@ -564,7 +567,7 @@ export function createDeviceClient({
 
   /** One message to the worker and its answer. `timeoutMs` > 0: unanswered after that long, it resolves null and is
    *  forgotten (an answer that arrives later finds no entry and is ignored). The timer never outlives its answer. */
-  function _call(msg, timeoutMs = 0) {
+  function _call(msg, timeoutMs = 0, key = null) {
     const w = _worker()
     if (!w) return Promise.resolve(null)
     const id = nextId++
@@ -585,6 +588,7 @@ export function createDeviceClient({
       }
       const done = (v) => { sentOf.delete(id); if (timer != null) { clearTimer(timer); timer = null } settleUrgent(); resolve(v) }
       done.parks = !urgent && (op === 'read' || op === 'readMany')
+      done.key = key
       pending.set(id, done)
       sentOf.set(id, { op: msg?.op ?? null, sym: msg?.sym ?? null, tf: msg?.tf ?? null, at: now() })
       if (timeoutMs > 0) {
@@ -663,7 +667,7 @@ export function createDeviceClient({
       if (background) backgroundOut++
       // (the urgent lane says so: the member's own read pauses the leader's pack download; the leader's feed replay
       // yields to it every slice and never waits on its I/O, workerCore)
-      _call({ op: 'read', sym, tf, ...NO_EXT, ...PIECE, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
+      _call({ op: 'read', sym, tf, ...NO_EXT, ...PIECE, ...(background ? {} : { urgent: true }) }, readTimeoutMs, k).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()
@@ -835,13 +839,15 @@ export function createDeviceClient({
         // ...or, asked for again by a warm, it joins this task's ask: the newest, served first
         const w = _take(k)
         if (w) { if (urgent === true) w.send(false); else _wait(k, w) }
+        // (REPLY_PARK_MAX_MS) already in the worker as a background read: its answer is the member's now, never parked
+        else if (urgent === true) hurried.add(k)
         return running
       }
       const st = { dropped: false, p: null }
       const p = _read(k, String(sym).toUpperCase(), tf, urgent === true, st).then((res) => {
         if (res && res.t?.length) { const cols = Object.freeze(res); _put(k, cols); return cols }
         return null
-      }).finally(() => { if (reads.get(k) === p) reads.delete(k) })
+      }).finally(() => { if (reads.get(k) === p) { reads.delete(k); hurried.delete(k) } })
       st.p = p
       if (!st.dropped) reads.set(k, p)
       return p

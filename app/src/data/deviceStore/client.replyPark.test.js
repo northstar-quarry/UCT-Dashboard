@@ -7,6 +7,8 @@
 //   R3 an urgent read left unanswered: the parked answers are handed over at the bound, not later
 //   R4 an urgent read that times out releases what was parked behind it
 //   R5 the background lane sends nothing new while its answers are parked; the hand-over frees its places
+//   R7 an urgent ask that JOINS a background read already in the worker (getBars) is the member's: that answer is never
+//      parked, even with another urgent read owed; CONTROL: a plain background answer then is
 //   R6 nothing is lost: the parked answer is the worker's answer, and a dispose hands a parked answer over
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createDeviceClient, REPLY_PARK_MAX_MS, BACKGROUND_READS_MAX, READ_TIMEOUT_MS } from './client'
@@ -118,5 +120,22 @@ describe('client: a background answer waits for the urgent one (REPLY_PARK_MAX_M
     w.answer('BG', 'D', COLS(4))
     c.dispose()
     expect((await p)?.c?.[0]).toBe(4)                            // (it had its answer: the dispose hands it over)
+  })
+
+  it('R7 an urgent ask that joined a background read in the worker: its answer is never parked; CONTROL: a plain one is', async () => {
+    const { w, c } = boot()
+    const log = []
+    c.getBars('ROW', '60').then(() => log.push('row'))             // a warm: sent on the background lane
+    c.getBars('BG', '60').then(() => log.push('bg'))               // another warm
+    c.getBars('ROW', '60', { urgent: true })                       // the member's own ask joins the read in flight
+    c.getBars('ROW', 'D', { urgent: true })                        // ...and the other chart's urgent read, still owed
+    expect(w.reads()).toEqual(['ROW|60', 'BG|60', 'ROW|D!'])
+    w.answer('ROW', '60')
+    w.answer('BG', '60')
+    await flush()
+    expect(log, 'the joined answer at once; CONTROL: the plain warm parked').toEqual(['row'])
+    w.answer('ROW', 'D')
+    await turn(1); await flush()
+    expect(log).toEqual(['row', 'bg'])
   })
 })
