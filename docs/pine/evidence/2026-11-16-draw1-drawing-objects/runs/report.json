@@ -2,16 +2,16 @@
  "populations": {
   "capture": {
    "scripts": 1179,
-   "admitted": 937,
-   "runtimeLane": 287,
+   "admitted": 940,
+   "runtimeLane": 290,
    "hostLane": 381,
    "refused": 269,
    "coreOnly": 67
   },
   "committed": {
    "scripts": 266,
-   "admitted": 203,
-   "runtimeLane": 54,
+   "admitted": 204,
+   "runtimeLane": 55,
    "hostLane": 67,
    "refused": 82,
    "coreOnly": 4
@@ -8643,6 +8643,87 @@
    "caps": [
     "core",
     "ternary"
+   ]
+  },
+  {
+   "capture": "volatility-coil-edge-bullbyte-rddt-1d-2026-11-14",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "volatility-coil-edge-bullbyte-rddt-1d-2026-11-17",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "volatility-coil-edge-bullbyte-spy-1d-2026-11-17",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "tuple-destructure",
+    "var"
    ]
   },
   {
@@ -23500,6 +23581,31 @@
    "caps": [
     "core",
     "ternary"
+   ]
+  },
+  {
+   "key": "committed:volatility-coil-edge-bullbyte__604f0fd1c6",
+   "lane": "runtime",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:label",
+    "obj:line",
+    "obj:table",
+    "realtime-state",
+    "reassign",
+    "ternary",
+    "tuple-destructure",
+    "var"
    ]
   },
   {
