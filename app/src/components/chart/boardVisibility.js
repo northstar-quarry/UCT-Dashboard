@@ -688,6 +688,35 @@ const _inputPending = () => {
   try { return !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { return false }
 }
 const _gateStats = { held: 0 }
+/** The page's task scheduler when it has background priority (scheduler.postTask with a TaskController), else null. */
+function _bgScheduler() {
+  try {
+    const s = globalThis.scheduler
+    return s && typeof s.postTask === 'function' && typeof globalThis.TaskController === 'function' ? s : null
+  } catch { return null }
+}
+/**
+ * ⭐ (2026-12-18, the slow-PC traces) Run `fn` after `delay` ms in a BACKGROUND-priority task (scheduler.postTask): the
+ * page's other tasks go first, the device worker's replies to a chart on screen among them (p50 175 ms queued behind the
+ * hidden passes). ⛔ BOUNDED: a plain timer at `deadline` ms runs it if the background task has not (a page never idle
+ * enough), so HIDDEN_GATE_MAX_MS still holds. Without postTask (jsdom, older browsers): a plain timer at `delay`, as before.
+ * Exactly one of the two runs `fn`. Returns the cancel.
+ */
+function _laterInBackground(fn, delay, deadline) {
+  const s = _bgScheduler()
+  if (!s) { const t = setTimeout(fn, delay); return () => clearTimeout(t) }
+  let done = false
+  let ctl = null
+  try { ctl = new globalThis.TaskController({ priority: 'background' }) } catch { ctl = null }
+  const stop = () => { done = true; clearTimeout(t); try { ctl?.abort() } catch { /* ignore */ } }
+  const once = () => { if (done) return; stop(); fn() }
+  const t = setTimeout(once, Math.max(delay, deadline))
+  try {
+    const p = s.postTask(once, ctl ? { signal: ctl.signal, delay } : { priority: 'background', delay })
+    if (p && typeof p.catch === 'function') p.catch(() => {})   // (aborted: the timer ran it, or it was cancelled)
+  } catch { /* the timer runs it */ }
+  return stop
+}
 /** (rails, the rig) how many hidden passes the input gate held back on this page */
 export function inputGateStats() { return { ..._gateStats } }
 /**
@@ -714,15 +743,16 @@ export function whenInputQuiet(fn, { sync = false } = {}) {
     const left = _lastInput + quietMs - now
     if ((left > 0 || _inputPending()) && held < HIDDEN_GATE_MAX_MS) {
       if (!heldOnce) { heldOnce = true; _gateStats.held++ }
-      timer = setTimeout(check, Math.max(0, Math.min(left, quietMs)))
+      // ⭐ (2026-12-18) its next look is a BACKGROUND task (_laterInBackground), at the latest when the gate's bound is up
+      timer = _laterInBackground(check, Math.max(0, Math.min(left, quietMs)), Math.max(0, HIDDEN_GATE_MAX_MS - held))
       return
     }
     live = false
     fn()
   }
   if (sync) check()
-  else timer = setTimeout(check, 0)
-  return () => { live = false; if (timer != null) clearTimeout(timer); timer = null }
+  else timer = _laterInBackground(check, 0, HIDDEN_GATE_MAX_MS)
+  return () => { live = false; if (timer != null) timer(); timer = null }
 }
 const _boardQueues = new WeakMap()
 const _stats = { batches: 0, runs: 0, deferredInput: 0 }
