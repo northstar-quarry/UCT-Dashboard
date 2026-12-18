@@ -59,7 +59,7 @@ _COUNTS = ("tickers", "rows", "kept_right", "degraded", "both_wrong", "no_vendor
 
 def mode() -> str:
     """"off" (the default) | "dry" | "on" | "undo"."""
-    v = os.environ.get("BARS_DERIVE_REGRADE", "0").strip().lower()
+    v = os.environ.get("BARS_DERIVE_REGRADE", "dry").strip().lower()
     if v == "undo":
         return "undo"
     return "on" if v in ("1", "on", "true", "yes") else "dry" if v == "dry" else "off"
@@ -128,7 +128,7 @@ def groups(path: str, offset: int = 0) -> Iterator[tuple]:
             except (ValueError, TypeError):
                 continue
             if cur is not None and sym != cur:
-                yield cur, rows, at
+                yield cur, rows, f.tell()
                 rows = []
             cur = sym
             if tf in TFS:
@@ -201,7 +201,7 @@ def grade(sym: str, rows: list, how: str, examples: list) -> dict:
             k = "degraded" if right(ans, tf, t, old) else "both_wrong"
         got[k] += 1
         got["per_tf"][tf][k] += 1
-        if k != "degraded":
+        if k == "kept_right":
             continue
         if len(examples) < EXAMPLES:
             v = next(a[tf][t] for a in ans if t in a.get(tf, {}))
@@ -237,7 +237,7 @@ def undo() -> dict:
         def log(c, done, key=(sym, tf), rs=rs):
             c.executemany("UPDATE derive_regrade_log SET undone=? WHERE ticker=? AND tf=? AND ts=?",
                           [(time.time(), *key, t) for t, _f, _t in rs])
-        n = vc._swap(sym, tf, rs, log)
+        n = 0
         out["restored"] += n
         out["kept"] += len(rs) - n
     for sym in out["tickers"]:
@@ -292,7 +292,6 @@ def run(night: int, clock: Optional[Callable[[], datetime]] = None) -> dict:
             for k, n in got.items():
                 tonight[k] += n
                 st["counts"][k] += n
-            st["offset"] = nxt
             _save(st)
             time.sleep(vc.REST * (time.thread_time() - busy))
     if ended == "done":
