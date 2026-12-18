@@ -4007,6 +4007,16 @@ def _reheal_loop() -> None:
             _log.warning("[bars-live] reheal loop error: %s", e)
 
 
+def _start_push_warm() -> None:
+    """(2026-12-18) A fresh process reads back the pages its live writes will touch, for the universe the checkpoint
+    named (`bars_push_warm`: background, rate-limited, once per process). Never raises."""
+    try:
+        from api.services import bars_push_warm
+        bars_push_warm.start(_restored)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] push warm did not start (non-fatal): %s", e)
+
+
 def start() -> None:
     global _threads_started
     if _threads_started:
@@ -4017,6 +4027,7 @@ def start() -> None:
             load_checkpoint()
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] checkpoint read failed: %s", e)
+        _start_push_warm()
     if RETAIN1_ENABLED:
         threading.Thread(target=_cpu_pin.bg(_retain1_loop), daemon=True, name="bars-live-retain1").start()
     threading.Thread(target=_cpu_pin.bg(_backfill_loop), daemon=True, name="bars-live-backfill").start()
