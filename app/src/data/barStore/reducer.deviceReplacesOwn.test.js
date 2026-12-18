@@ -58,12 +58,14 @@ describe('a newer device copy over the device copy the entry holds', () => {
 
   it('D4 a pre-market bar goes only with a copy of the session that carries it', () => {
     const E = T('2026-11-09', 420)                          // 07:00 ET, pre-market
-    const ext = [bar(E), ...build1]
-    const s0 = reduce(initialState(K, ctx), device(ext, T(TODAY, 955), true), ctx)
+    const P = T('2026-11-09', 240)                          // 04:00 ET, the extended copy's first row
+    const s0 = reduce(initialState(K, ctx), device([bar(P), bar(E), ...build1], T(TODAY, 955), true), ctx)
     expect(ts(s0)).toContain(E)
-    const regular = reduce(s0, device(build1, T(TODAY, 960)), ctx)
-    expect(ts(regular)).toContain(E)                        // a regular copy says nothing of the pre-market
-    const extended = reduce(s0, device(build1, T(TODAY, 960), true), ctx)
+    // a regular copy whose span covers the pre-market bar (it starts days earlier) says nothing of it
+    const regular = reduce(s0, device([...day('2026-11-06'), ...build1], T(TODAY, 960)), ctx)
+    expect(ts(regular)).toContain(E)
+    const extended = reduce(s0, device([bar(P), ...build1], T(TODAY, 960), true), ctx)
     expect(ts(extended)).not.toContain(E)                   // the extended copy dropped it
+    expect(ts(extended)).toContain(P)
   })
 })
