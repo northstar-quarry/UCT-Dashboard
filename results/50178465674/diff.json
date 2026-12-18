@@ -1,0 +1,164 @@
+{
+  "verdict": "NEW_FAILURES",
+  "counts": {
+    "new": 5,
+    "fixed": 10,
+    "unchanged": 104,
+    "missing": 0,
+    "baseline": 114,
+    "current": 109,
+    "current_ran": 287385,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 0,
+    "new_ours": 0,
+    "new_others": 0,
+    "new_unattributed": 5
+  },
+  "arithmetic": "baseline 114 = unchanged 104 + fixed 10 + missing 0  |  current 109 = unchanged 104 + new 5 + new-but-flaky 0",
+  "invalid_because": [],
+  "baseline_run_id": "49946561894",
+  "current_run_id": "50178465674",
+  "baseline_sha": "8096fd85a75bd5cfc967d6ce5177c69365539b21",
+  "current_sha": "ac5199500eacb43d67cb4d56f7246b57127c2862",
+  "commit_range": "8096fd85a75bd5cfc967d6ce5177c69365539b21..ac5199500eacb43d67cb4d56f7246b57127c2862",
+  "first_run": false,
+  "new": [
+    "pytest|api.services.bars_sqlite_test|test_bump_db_epoch_propagates_across_threads",
+    "pytest|tests.test_dashboard_warm|test_dashboard_warm_fires_enrichment_batch_for_the_current_week",
+    "pytest|tests.test_screener_live_read_path|test_a_STALE_overlay_row_serves_nightly__the_dead_sweeper_contract",
+    "vitest|src/hooks/perSymbolKeys.test.js|the keys > a symbol key is for a real symbol: none for an empty one or a synthetic index",
+    "vitest|src/pages/journal-2-0/components/notebook/library/SlotPicker.test.jsx|the member's own values > lists a folder by name and answers its id; Any is offered where allowed"
+  ],
+  "missing": [],
+  "fixed": [
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family",
+    "pytest|tests.test_contract_stamp|test_GEN_every_commit_and_rollback_of_the_store_names_its_connection",
+    "pytest|tests.test_earnings_window_single_walk|test_both_consumers_agree_across_the_window",
+    "pytest|tests.test_econ_search|test_DARK_type_economic_is_the_pre_econ_unknown_chip_answer",
+    "pytest|tests.test_history_rev_content_base|test_a_merged_history_change_takes_the_shipped_number_when_it_rises",
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound",
+    "vitest|src/data/barStore/prefetch.firstFrameClosedBar.test.js|B: a copy read before a minute roll is not the frontier > B3b ...and a re-ask that FAILED is not repeated in the bucket either",
+    "vitest|src/pages/charts/widgets/HistoryScanResults.replay.test.jsx|Replay this day > R6 stepped Oct 21 -> Oct 27, then the next stock: the replay goes back to Oct 21",
+    "vitest|src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx|New note: pick a kind > \"Use this style\" inside the preview makes the note and closes the preview",
+    "vitest|src/pages/journal-2-0/components/notebook/styles/StylesManager.views.test.jsx|the manager is the one room: its views > (1) Archive pressed BEFORE the usage read answers asks with the real count, and archives only on confirm"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [],
+  "missing_buckets": {},
+  "attribution": {
+    "pytest|api.services.bars_sqlite_test|test_bump_db_epoch_propagates_across_threads": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched api/services/bars_sqlite_test.py or anything it imports"
+    },
+    "pytest|tests.test_dashboard_warm|test_dashboard_warm_fires_enrichment_batch_for_the_current_week": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched tests/test_dashboard_warm.py or anything it imports"
+    },
+    "pytest|tests.test_screener_live_read_path|test_a_STALE_overlay_row_serves_nightly__the_dead_sweeper_contract": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched tests/test_screener_live_read_path.py or anything it imports"
+    },
+    "vitest|src/hooks/perSymbolKeys.test.js|the keys > a symbol key is for a real symbol: none for an empty one or a synthetic index": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched src/hooks/perSymbolKeys.test.js or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/library/SlotPicker.test.jsx|the member's own values > lists a folder by name and answers its id; Any is offered where allowed": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched src/pages/journal-2-0/components/notebook/library/SlotPicker.test.jsx or anything it imports"
+    },
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched tests/test_breadth_library_serve.py or anything it imports"
+    },
+    "pytest|tests.test_contract_stamp|test_GEN_every_commit_and_rollback_of_the_store_names_its_connection": {
+      "class": "test-file-change",
+      "commits": [
+        "0d8cb44cc"
+      ],
+      "workstreams": [
+        {
+          "commit": "0d8cb44cc",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_earnings_window_single_walk|test_both_consumers_agree_across_the_window": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched tests/test_earnings_window_single_walk.py or anything it imports"
+    },
+    "pytest|tests.test_econ_search|test_DARK_type_economic_is_the_pre_econ_unknown_chip_answer": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched tests/test_econ_search.py or anything it imports"
+    },
+    "pytest|tests.test_history_rev_content_base|test_a_merged_history_change_takes_the_shipped_number_when_it_rises": {
+      "class": "test-file-change",
+      "commits": [
+        "0d8cb44cc"
+      ],
+      "workstreams": [
+        {
+          "commit": "0d8cb44cc",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched tests/test_workspace_prune_background.py or anything it imports"
+    },
+    "vitest|src/data/barStore/prefetch.firstFrameClosedBar.test.js|B: a copy read before a minute roll is not the frontier > B3b ...and a re-ask that FAILED is not repeated in the bucket either": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched src/data/barStore/prefetch.firstFrameClosedBar.test.js or anything it imports"
+    },
+    "vitest|src/pages/charts/widgets/HistoryScanResults.replay.test.jsx|Replay this day > R6 stepped Oct 21 -> Oct 27, then the next stock: the replay goes back to Oct 21": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched src/pages/charts/widgets/HistoryScanResults.replay.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx|New note: pick a kind > \"Use this style\" inside the preview makes the note and closes the preview": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched src/pages/journal-2-0/components/notebook/styles/KindSection.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/styles/StylesManager.views.test.jsx|the manager is the one room: its views > (1) Archive pressed BEFORE the usage read answers asks with the real count, and archives only on confirm": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 8096fd85a..ac5199500 touched src/pages/journal-2-0/components/notebook/styles/StylesManager.views.test.jsx or anything it imports"
+    }
+  },
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

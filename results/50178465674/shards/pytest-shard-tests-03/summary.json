@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2861,
+  "passed": 2849,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 9,
+  "wall_s": 471.83,
+  "failed_files": [
+    "tests/test_annual_field_merge.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 2849 passed, 9 skipped, 17 warnings in 471.83s (0:07:51)",
+  "ok": true
+}
