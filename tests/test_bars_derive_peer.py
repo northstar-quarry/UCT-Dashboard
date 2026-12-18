@@ -29,13 +29,14 @@ KEY = bars_fetch.DERIVE_PEER_KEY
 def peer(monkeypatch):
     """`peer(mode, age_s)`: the other service's stamp as last read (mode None: nothing read)."""
     monkeypatch.delenv("BARS_DERIVE_PEER_TTL_S", raising=False)
-    for k, v in (("mode", None), ("at", 0.0), ("peer_not_on", 0), ("last", None), ("errors", 0), ("steps", 0),
-                 ("role", None), ("read_at", 0.0), ("stamped_at", 0.0)):
+    for k, v in (("mode", None), ("at", 0.0), ("until", 0.0), ("peer_not_on", 0), ("last", None), ("errors", 0),
+                 ("steps", 0), ("role", None), ("read_at", 0.0), ("stamped_at", 0.0)):
         monkeypatch.setitem(bars_fetch._DERIVE_PEER, k, v)
 
     def set_(mode, age_s=0.0):
-        bars_fetch._DERIVE_PEER["mode"] = mode
-        bars_fetch._DERIVE_PEER["at"] = time.time() - age_s if mode is not None else 0.0
+        """Read now, through the step's own bookkeeping (`_derive_peer_take`)."""
+        now = time.time()
+        bars_fetch._derive_peer_take(mode, now - age_s if mode is not None else 0.0, now)
     return set_
 
 
@@ -66,6 +67,31 @@ def test_a_stale_on_stamp_is_not_on(peer, monkeypatch):
     assert bars_fetch.derive_mode() == "dry"
     peer("on", age_s=30)
     assert bars_fetch.derive_mode() == "on"
+
+
+def test_the_age_left_runs_down_on_the_monotonic_clock(peer, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(bars_fetch, "_monotonic", lambda: clock[0])
+    monkeypatch.setenv(ENV, "1")
+    peer("on", age_s=bars_fetch.derive_peer_ttl_s() - 100)        # 100 s of trust left when read
+    assert bars_fetch.derive_mode() == "on"
+    clock[0] += 99
+    assert bars_fetch.derive_mode() == "on"
+    clock[0] += 2
+    assert bars_fetch.derive_mode() == "dry"
+
+
+def test_a_pinned_or_jumping_wall_clock_neither_stretches_nor_shrinks_it(peer, monkeypatch):
+    monkeypatch.setenv(ENV, "1")
+    peer("on")
+    for wall in (0.0, time.time() - 86_400 * 9, time.time() + 86_400 * 9):     # a test's pinned clock; an NTP jump
+        monkeypatch.setattr(bars_fetch._time, "time", lambda w=wall: w)
+        assert bars_fetch.derive_mode() == "on"
+    monkeypatch.undo()
+    monkeypatch.setenv(ENV, "1")
+    peer("on", age_s=bars_fetch.derive_peer_ttl_s() + 5)
+    monkeypatch.setattr(bars_fetch._time, "time", lambda: 0.0)
+    assert bars_fetch.derive_mode() == "dry"
 
 
 def test_a_stamp_from_the_future_is_not_fresh_either(peer, monkeypatch):
@@ -185,12 +211,13 @@ def test_a_failing_get_is_not_on_and_a_failing_put_is_counted(peer, monkeypatch)
     monkeypatch.setenv(ENV, "1")
     peer("on")
     r2.fail_get = True
-    st = bars_fetch.derive_peer_step("bars-api", r2.get, r2.put, now=1000.0)
-    assert bars_fetch.derive_mode() == "dry" and st["stamped_at"] == 1000.0 and st["errors"] == 0
+    st = bars_fetch.derive_peer_step("bars-api", r2.get, r2.put)            # (the real clock: only the get fails)
+    stamped_at = st["stamped_at"]
+    assert bars_fetch.derive_mode() == "dry" and stamped_at > 0 and st["errors"] == 0 and st["peer"] is None
     r2.fail_get, r2.fail_put = False, True
     r2.objs[KEY.format(role="worker")] = json.dumps({"mode": "on", "at": time.time()}).encode()
     st = bars_fetch.derive_peer_step("bars-api", r2.get, r2.put)
-    assert st["errors"] == 1 and st["stamped_at"] == 1000.0 and bars_fetch.derive_mode() == "on"
+    assert st["errors"] == 1 and st["stamped_at"] == stamped_at and bars_fetch.derive_mode() == "on"
 
 
 def test_the_step_never_raises_and_fails_closed(peer, monkeypatch):

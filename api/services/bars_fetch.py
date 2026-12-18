@@ -24,6 +24,7 @@ import json as _json
 import os as _os
 import threading as _threading
 import time as _time
+from time import monotonic as _monotonic  # (the derive peer stamp's age: never a pinned `_time`)
 from datetime import datetime, timedelta, timezone
 from operator import itemgetter as _itemgetter, sub as _op_sub
 from zoneinfo import ZoneInfo as _ZI
@@ -1407,12 +1408,15 @@ def derive_own_mode() -> str:
 # is the LOWER of the two (off < dry < on). ⛔ FAIL CLOSED: a peer stamp that is absent, unreadable, or older than
 # BARS_DERIVE_PEER_TTL_S (900) is not on: an "on" service then runs "dry" (counted: `peer_not_on`). "off" is off
 # whatever the peer says. `derive_mode` reads only this dict and the clock: no network call on the hot path.
+# THE AGE is judged ONCE, on the wall clock, when the stamp is read (`_derive_peer_take`: now minus the stamp's `at`);
+# what is left of its TTL then runs down on THIS process's monotonic clock (`until`), which no wall-clock jump (and no
+# test's pinned `_time`) can stretch or shrink.
 DERIVE_PEER_ROLES = ("bars-api", "worker")
 DERIVE_PEER_KEY = "bars-derive/mode-{role}.json"
 _DERIVE_ORDER = ("off", "dry", "on")
 #: the OTHER service's last stamp as read (mode None = unread / unreadable), and this service's own bookkeeping
-_DERIVE_PEER: dict = {"role": None, "mode": None, "at": 0.0, "read_at": 0.0, "stamped_at": 0.0, "peer_not_on": 0,
-                      "steps": 0, "errors": 0, "last": None}
+_DERIVE_PEER: dict = {"role": None, "mode": None, "at": 0.0, "until": 0.0, "read_at": 0.0, "stamped_at": 0.0,
+                      "peer_not_on": 0, "steps": 0, "errors": 0, "last": None}
 _derive_peer_lock = _threading.Lock()
 
 
@@ -1430,12 +1434,20 @@ def derive_peer_step_s() -> float:
         return 60.0
 
 
+def _derive_peer_take(mode, at: float, now: float) -> None:
+    """Keep the peer's stamp as read at wall time `now`: trusted for what is left of its TTL (a stamp older than the
+    TTL, or further than it in the future, for none), counted from here on the monotonic clock."""
+    left = derive_peer_ttl_s() - abs(now - at) if mode in _DERIVE_ORDER else -1.0
+    _DERIVE_PEER.update(mode=mode, at=at, until=_monotonic() + left if left > 0 else 0.0)
+
+
+def _derive_peer_fresh() -> bool:
+    return _DERIVE_PEER["mode"] in _DERIVE_ORDER and _monotonic() <= _DERIVE_PEER["until"]
+
+
 def _derive_peer_mode() -> str:
     """The peer's switch as this service may trust it: its stamp's mode while fresh, else "dry" (not on)."""
-    mode, at = _DERIVE_PEER["mode"], float(_DERIVE_PEER["at"] or 0.0)
-    if mode not in _DERIVE_ORDER or abs(_time.time() - at) > derive_peer_ttl_s():
-        return "dry"
-    return mode
+    return _DERIVE_PEER["mode"] if _derive_peer_fresh() else "dry"
 
 
 def derive_mode() -> str:
@@ -1455,8 +1467,8 @@ def derive_mode() -> str:
 def derive_peer_state() -> dict:
     """For status lines and probes: this service's switch, the peer's stamp as read, and the mode in force."""
     p = dict(_DERIVE_PEER)
-    fresh = p["mode"] in _DERIVE_ORDER and abs(_time.time() - float(p["at"] or 0.0)) <= derive_peer_ttl_s()
-    return {"role": p["role"], "own": derive_own_mode(), "peer": p["mode"], "peer_at": p["at"], "peer_fresh": fresh,
+    return {"role": p["role"], "own": derive_own_mode(), "peer": p["mode"], "peer_at": p["at"],
+            "peer_fresh": _derive_peer_fresh(),
             "mode": derive_mode(), "read_at": p["read_at"], "stamped_at": p["stamped_at"],
             "peer_not_on": p["peer_not_on"], "steps": p["steps"], "errors": p["errors"], "ttl_s": derive_peer_ttl_s()}
 
@@ -1500,7 +1512,8 @@ def derive_peer_step(role: str, get=None, put=None, now=None) -> dict:
         except Exception:  # noqa: BLE001 — an unreadable peer is not on
             mode, peer_at = None, 0.0
         with _derive_peer_lock:
-            _DERIVE_PEER.update(role=role, mode=mode, at=peer_at, read_at=at, steps=_DERIVE_PEER["steps"] + 1)
+            _derive_peer_take(mode, peer_at, at)
+            _DERIVE_PEER.update(role=role, read_at=at, steps=_DERIVE_PEER["steps"] + 1)
             if stamped:
                 _DERIVE_PEER["stamped_at"] = at
             else:
@@ -1517,7 +1530,7 @@ def derive_peer_step(role: str, get=None, put=None, now=None) -> dict:
         return state
     except Exception as e:  # noqa: BLE001 — fail closed: the peer is not on
         with _derive_peer_lock:
-            _DERIVE_PEER.update(mode=None, at=0.0, errors=_DERIVE_PEER["errors"] + 1)
+            _DERIVE_PEER.update(mode=None, at=0.0, until=0.0, errors=_DERIVE_PEER["errors"] + 1)
         import logging as _lg
         _lg.getLogger(__name__).warning("[derive-peer] step failed (peer treated as not on): %s", type(e).__name__)
         return {"mode": derive_mode(), "error": type(e).__name__}

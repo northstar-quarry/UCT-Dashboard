@@ -945,4 +945,5 @@ def _derive_peer_on(monkeypatch):
     if isinstance(peer, dict):
         monkeypatch.setitem(peer, "mode", "on")
         monkeypatch.setitem(peer, "at", _t.time())
+        monkeypatch.setitem(peer, "until", _t.monotonic() + 86_400)   # (its age runs on the monotonic clock)
     yield
