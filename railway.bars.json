@@ -259,6 +259,7 @@
       "api/services/insider.py",
       "api/services/intraday_gap_audit.py",
       "api/services/intraday_grid.py",
+      "api/services/intraday_precision_heal.py",
       "api/services/intraday_split_heal.py",
       "api/services/jobs_split.py",
       "api/services/journal_two/__init__.py",

@@ -410,17 +410,19 @@ def _owed(night: int) -> bool:
                 and (st.get("done") or st.get("last_night") == int(night)))
 
 
-#: the settle loop's other night passes, in its order: this one waits while any of them is due
-_BEFORE_US = ("bars_night_fill", "bars_own_wicks", "bars_15m_from_5m", "bars_regrain", "bars_derive_backfill",
-              "bars_vendor_check", "daily_precision_heal")
+def _before_us() -> tuple:
+    """The settle loop's other night passes, in its order: this one waits while any of them is due."""
+    from api.services import bars_15m_from_5m, bars_derive_backfill, bars_night_fill, bars_own_wicks, bars_regrain
+    from api.services import bars_vendor_check, daily_precision_heal
+    return (bars_night_fill, bars_own_wicks, bars_15m_from_5m, bars_regrain, bars_derive_backfill, bars_vendor_check,
+            daily_precision_heal)
 
 
 def _another_due(now: datetime) -> Optional[str]:
-    import importlib
-    for name in _BEFORE_US:
+    for mod in _before_us():
         try:
-            if importlib.import_module(f"api.services.{name}").due(now) is not None:
-                return name
+            if mod.due(now) is not None:
+                return mod.__name__.rsplit(".", 1)[-1]
         except Exception:  # noqa: BLE001 - a pass whose due cannot be read does not hold this one back
             continue
     return None

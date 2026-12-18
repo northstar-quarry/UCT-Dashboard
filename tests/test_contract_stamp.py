@@ -529,7 +529,8 @@ ROLLBACK_LINE = re.compile(r'^\s*(?P<c>[\w.()]+?)\.(?:rollback\(\)|execute\("ROL
 #: (#3422), bars_fetch's W/M completed-period writer (#3425), bars_vendor_check (#4556), bars_regrain (#5214).
 #: Listing them holds EVERY commit and rollback in those modules to the pairing rule, which is stricter than before.
 STORE_WRITERS = ("bars_sqlite", "data_sync", "bars_reconciliation", "intraday_grid",
-                 "bars_split_repair", "junction_repair", "bars_fetch", "bars_vendor_check", "bars_regrain")
+                 "bars_split_repair", "junction_repair", "bars_fetch", "bars_vendor_check", "bars_regrain",
+                 "intraday_precision_heal")
 #: (module, function) -> why its commit owes the stamp nothing
 COMMIT_EXEMPT = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store"}
 #: commits on the bars.db connection that write NEITHER series_meta NOR store_meta (review 3 of #3202, note 3):
