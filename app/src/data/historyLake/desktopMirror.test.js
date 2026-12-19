@@ -2,7 +2,7 @@
 // DT1: the desktop lake mirror's page half (desktopMirror.js). A piece is asked of the shell first; only an answer that
 // source.js can decode and check exactly as an edge answer is used; everything else reads the network unchanged.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { createMirrorFetch, pieceAskOf, lakeMirrorOn, LAKE_MIRROR_DEFAULT, PIECE_HEADER } from './desktopMirror'
+import { createMirrorFetch, pieceAskOf, indexEncOf, lakeMirrorOn, LAKE_MIRROR_DEFAULT, PIECE_HEADER, INDEX_REASK_MS } from './desktopMirror'
 import { createHistorySource, HEADER_NAME } from './source'
 import FIX from './__fixtures__/pieces.json'
 import { brotliDecompressSync } from 'node:zlib'
@@ -110,11 +110,47 @@ describe('end to end through createHistorySource: the local answer is checked ex
     expect(ask).toHaveBeenCalledTimes(1)
     expect(Array.from(got.c).length).toBe(c.header.bars)
   })
+  it('with the local index too, a whole load reads NOTHING from the network', async () => {
+    const ask = vi.fn(async () => ({ header: piece.headerJson, body: piece.inflated.buffer.slice(0) }))
+    const net = vi.fn(async () => { throw new Error('network') })
+    const src = createHistorySource({ fetch: createMirrorFetch({ ask, askIndex: async () => JSON.stringify(index), doFetch: net }), decoder: { decode: (h, b) => inlineDecode(h, b) } })
+    const got = await src.loadBars(symbol, tf, opts)
+    expect(Array.from(got.c).length).toBe(c.header.bars)
+    expect(net).not.toHaveBeenCalled()
+  })
   it('a shell answer that is ANOTHER piece (another crc) is refused by source.js, never painted', async () => {
     const other = { ...JSON.parse(piece.headerJson), crc: (c.header.crc + 1) >>> 0 }
     const ask = vi.fn(async () => ({ header: JSON.stringify(other), body: piece.inflated.buffer.slice(0) }))
     const src = createHistorySource({ fetch: createMirrorFetch({ ask, doFetch: netFetch }), decoder: { decode: (h, b) => inlineDecode(h, b) } })
     await expect(src.loadBars(symbol, tf, opts)).rejects.toBeTruthy()
+  })
+})
+
+describe('the local index (DT1 step 3)', () => {
+  const IDX_URL = '/api/hist/v1/index/s-BRK_2EB.json'
+  it('indexEncOf reads an index url and nothing else', () => {
+    expect(indexEncOf(IDX_URL)).toBe('s-BRK_2EB')
+    for (const u of ['/api/hist/v1/index/s-brk.json', URL_, '/api/hist/v1/index/s-SPY.json?x=1', null]) expect(indexEncOf(u), String(u)).toBeNull()
+  })
+  it('the shell answers: the document, no network; a re-ask within INDEX_REASK_MS (a 409 refresh) goes to the edge', async () => {
+    let t = 1000
+    const askIndex = vi.fn(async () => '{"symbol":"BRK.B","v":1,"series":{}}')
+    const net = vi.fn(async () => new Response('{"from":"edge"}'))
+    const f = createMirrorFetch({ ask: vi.fn(), askIndex, doFetch: net, now: () => t })
+    expect(await (await f(IDX_URL, {})).json()).toEqual({ symbol: 'BRK.B', v: 1, series: {} })
+    expect(net).not.toHaveBeenCalled()
+    t += 5_000
+    expect(await (await f(IDX_URL, {})).json()).toEqual({ from: 'edge' })
+    expect(askIndex).toHaveBeenCalledTimes(1)
+    t += INDEX_REASK_MS
+    await f(IDX_URL, {})
+    expect(askIndex).toHaveBeenCalledTimes(2)
+    expect(f.stats).toMatchObject({ indexLocal: 2, indexNetwork: 1 })
+  })
+  it('no answer (not held, not fresh, an old shell): the edge, unchanged', async () => {
+    const net = vi.fn(async () => new Response('{}'))
+    await createMirrorFetch({ askIndex: async () => null, doFetch: net })(IDX_URL, { credentials: 'same-origin' })
+    expect(net).toHaveBeenCalledWith(IDX_URL, { credentials: 'same-origin' })
   })
 })
 

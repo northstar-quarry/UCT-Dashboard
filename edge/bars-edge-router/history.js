@@ -389,6 +389,7 @@ export async function handleHistory(request, env, entitled, ctx) {
 //
 //   /api/hist/v1/packs/<series>.json             the series' packs: {v, series, packs: [{period, bytes, etag, uploaded}]}
 //   /api/hist/v1/packs/<series>/<period>.pack    one whole pack, streamed from R2; one `Range: bytes=a-b` / `bytes=a-` honoured
+//   /api/hist/v1/packs/index.json.gz             every symbol's index in one gzip object (served as bytes, like a pack)
 //
 // ⛔ OFF unless `env.HIST_PACKS === "1"`: off, both answer 404 before the entitlement check or the bucket (exactly the
 // answer of a path that does not exist). Same entitlement as a piece. Everything is `private, no-store`: a pack is up to a
@@ -398,12 +399,15 @@ export async function handleHistory(request, env, entitled, ctx) {
 // answers a piece only when the bytes at the CURRENT index's (o, n) are that very piece with that very CRC (the check
 // handleHistory makes above), so a stale local pack falls through to this edge, never paints.
 export const PACK_LIST_MAX = 2000;
+export const BULK_INDEX_KEY = "v1/indexes.json.gz";
 const PACK_SERIES_RE = /^(1|5|15|30|60|60e)$/;
 const packPeriodOk = (series, period) => (PERIOD_RE[series] || YEAR_RE).test(period);
 
 /** What a packs path names, or null. Only `v1/packs/<series>.json` and `v1/packs/<series>/<period>.pack`. */
 export function parsePacksPath(pathname) {
   if (typeof pathname !== "string" || !pathname.startsWith(HIST_PREFIX + "v1/packs/")) return null;
+  // the bulk index (tools/history_lake/publish.py BULK_INDEX_KEY): every symbol's index in one gzip object
+  if (pathname === HIST_PREFIX + "v1/packs/index.json.gz") return { kind: "pack", key: BULK_INDEX_KEY };
   const parts = pathname.slice(HIST_PREFIX.length).split("/");
   if (parts.length === 3 && parts[2].endsWith(".json")) {
     const series = parts[2].slice(0, -5);

@@ -13,6 +13,7 @@ const FEATURE_METHODS = {
   'app-update': ['getAppUpdate', 'onAppUpdate', 'restartToUpdate'],
   'disk-space': ['getDiskSpace'],
   'lake-mirror': ['getLakePiece'],
+  'lake-index': ['getLakeIndex'],
 }
 
 const noop = () => {}
@@ -128,6 +129,22 @@ export async function getDesktopLakePiece(ask) {
   try {
     const got = await getBridge().getLakePiece(ask)
     return got && typeof got.header === 'string' && got.body instanceof ArrayBuffer ? { header: got.header, body: got.body } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * ONE symbol's lake index from the desktop app's own copy of the lake's bulk index (DT1 step 3), by its encoded name
+ * (`s-SPY`): the index document's JSON text, exactly the document the edge serves at `/api/hist/v1/index/<enc>.json`. The
+ * shell answers only while its copy is the edge's current one (it re-checks the edge's ETag every pass and answers
+ * nothing past a freshness limit). Null: no shell 'lake-index', no copy, not fresh, no such symbol, any failure.
+ */
+export async function getDesktopLakeIndex(enc) {
+  if (!hasDesktopFeature('lake-index')) return null
+  try {
+    const got = await getBridge().getLakeIndex(enc)
+    return typeof got === 'string' && got ? got : null
   } catch {
     return null
   }

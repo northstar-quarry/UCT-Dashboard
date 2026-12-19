@@ -14,7 +14,7 @@
 // ⛔ OFF BY DEFAULT: only where `localStorage['uct.lakeMirror']` is '1' (LAKE_MIRROR_DEFAULT false) AND the shell lists
 // 'lake-mirror'. Off, source.js uses the plain fetch it always did: not one call more.
 
-import { getDesktopLakePiece, hasDesktopFeature } from '../../lib/desktopBridge'
+import { getDesktopLakeIndex, getDesktopLakePiece, hasDesktopFeature } from '../../lib/desktopBridge'
 
 /** source.js HEADER_NAME (not imported: source.js imports this module; desktopMirror.test.js holds them equal). */
 export const PIECE_HEADER = 'X-Ubh-Header'
@@ -31,6 +31,17 @@ export function pieceAskOf(url) {
   return { series, enc, period, c: Number(m[4]), o: Number(m[5]), n: Number(m[6]) }
 }
 
+/** `/.../v1/index/<s-SYMBOL>.json` -> the encoded symbol, or null. */
+const INDEX_RE = /\/v1\/index\/(s-(?:[A-Z0-9]|_[0-9A-F]{2}){1,64})\.json$/
+export function indexEncOf(url) {
+  const m = INDEX_RE.exec(String(url || ''))
+  return m ? m[1] : null
+}
+/** ⭐ (DT1 step 3) A second ask for the same index within this long is source.js RE-READING it (a piece answered 409: the
+ *  index is older than the pack, source.js refreshIndex): that one always goes to the edge, so a local index that is
+ *  behind can cost one retry, never a failed load. */
+export const INDEX_REASK_MS = 60_000
+
 /** Is the mirror asked on this page? The member's key ('1' on, '0' off, else the default) and the shell's capability. */
 export function lakeMirrorOn({ read = null, has = hasDesktopFeature, dflt = LAKE_MIRROR_DEFAULT } = {}) {
   let v = null
@@ -46,10 +57,34 @@ const abortOf = (signal) => signal.reason ?? new DOMException('The load was abor
  * The mirror-first fetch. `ask`: the shell (lib/desktopBridge getDesktopLakePiece); `doFetch`: the network. `stats`
  * counts where pieces came from (diagnostics: `local`, `network`, `refused`).
  */
-export function createMirrorFetch({ ask = getDesktopLakePiece, doFetch = (...a) => fetch(...a), stats = { local: 0, network: 0, refused: 0 } } = {}) {
+export function createMirrorFetch({ ask = getDesktopLakePiece, askIndex = getDesktopLakeIndex, doFetch = (...a) => fetch(...a),
+  now = () => Date.now(), stats = { local: 0, network: 0, refused: 0, indexLocal: 0, indexNetwork: 0 } } = {}) {
+  const answeredAt = new Map()   // enc -> when this page last took its index from the shell
+  const indexFetch = async (enc, url, init) => {
+    const signal = init?.signal
+    const last = answeredAt.get(enc)
+    if (last == null || now() - last >= INDEX_REASK_MS) {
+      let text = null
+      try { text = await askIndex(enc) } catch { text = null }
+      if (signal?.aborted) throw abortOf(signal)
+      if (typeof text === 'string' && text) {
+        answeredAt.set(enc, now())
+        if (answeredAt.size > 2000) answeredAt.delete(answeredAt.keys().next().value)
+        stats.indexLocal = (stats.indexLocal || 0) + 1
+        return new Response(text, { status: 200, headers: { 'content-type': 'application/json', 'x-bars-edge': 'desktop-mirror' } })
+      }
+    } else {
+      answeredAt.delete(enc)   // the re-read: the edge's own index
+    }
+    stats.indexNetwork = (stats.indexNetwork || 0) + 1
+    return doFetch(url, init)
+  }
   const mirrorFetch = async (url, init) => {
     const q = pieceAskOf(url)
-    if (!q) return doFetch(url, init)
+    if (!q) {
+      const enc = indexEncOf(url)
+      return enc ? indexFetch(enc, url, init) : doFetch(url, init)
+    }
     const signal = init?.signal
     if (signal?.aborted) throw abortOf(signal)
     let got = null
