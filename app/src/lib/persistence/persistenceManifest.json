@@ -2285,6 +2285,17 @@
       ]
     },
     {
+      "key": "uct.lakeMirror",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Deep history from the desktop app's own lake copy (DT1 switch)",
+      "files": [
+        "app/src/data/historyLake/desktopMirror.js"
+      ]
+    },
+    {
       "key": "uct.barsPool.disabled",
       "store": "localStorage",
       "scope": "device-local",

@@ -312,6 +312,8 @@ export async function readObject(bucket, key, range, { origin, ctx, cache = defa
 export async function handleHistory(request, env, entitled, ctx) {
   const url = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "method_not_allowed", { allow: "GET, HEAD" });
+  const packs = parsePacksPath(url.pathname);
+  if (packs) return handlePacks(request, env, entitled, packs);
   const what = parseHistoryPath(url.pathname);
   if (!what) return plain(404, "not_found");
   let range = null;
@@ -378,4 +380,112 @@ export async function handleHistory(request, env, entitled, ctx) {
     encodeBody: "manual",
     headers: { ...base, "content-type": COLUMNS_TYPE, "content-encoding": "br", [HEADER_NAME]: piece.headerJson },
   });
+}
+
+// ── THE LAKE'S PERIOD PACKS, WHOLE (DT1, 2026-12-19) ───────────────────────────────────────────────
+// The desktop app keeps a copy of the lake on the member's disk (uct-desktop src/main/lake-mirror.ts), so a jump to any
+// date reads local bytes. It needs the period packs themselves, not one piece at a time (a year of 60m bars is ~13,000
+// pieces in ONE object):
+//
+//   /api/hist/v1/packs/<series>.json             the series' packs: {v, series, packs: [{period, bytes, etag, uploaded}]}
+//   /api/hist/v1/packs/<series>/<period>.pack    one whole pack, streamed from R2; one `Range: bytes=a-b` / `bytes=a-` honoured
+//
+// ⛔ OFF unless `env.HIST_PACKS === "1"`: off, both answer 404 before the entitlement check or the bucket (exactly the
+// answer of a path that does not exist). Same entitlement as a piece. Everything is `private, no-store`: a pack is up to a
+// few hundred MB and the desktop keeps its own copy; neither the browser's cache nor a shared one should.
+// CORRECTNESS: the mirror never trusts a pack by its name. A pack is replaced in R2 when a period is rebuilt (the daily
+// build, a repair, a junk removal): its ETag changes, the list says so, the mirror downloads it again. And the mirror
+// answers a piece only when the bytes at the CURRENT index's (o, n) are that very piece with that very CRC (the check
+// handleHistory makes above), so a stale local pack falls through to this edge, never paints.
+export const PACK_LIST_MAX = 2000;
+const PACK_SERIES_RE = /^(1|5|15|30|60|60e)$/;
+const packPeriodOk = (series, period) => (PERIOD_RE[series] || YEAR_RE).test(period);
+
+/** What a packs path names, or null. Only `v1/packs/<series>.json` and `v1/packs/<series>/<period>.pack`. */
+export function parsePacksPath(pathname) {
+  if (typeof pathname !== "string" || !pathname.startsWith(HIST_PREFIX + "v1/packs/")) return null;
+  const parts = pathname.slice(HIST_PREFIX.length).split("/");
+  if (parts.length === 3 && parts[2].endsWith(".json")) {
+    const series = parts[2].slice(0, -5);
+    return PACK_SERIES_RE.test(series) ? { kind: "list", series, prefix: `packs/${series}/` } : null;
+  }
+  if (parts.length === 4 && PACK_SERIES_RE.test(parts[2]) && parts[3].endsWith(".pack")) {
+    const series = parts[2];
+    const period = parts[3].slice(0, -5);
+    return packPeriodOk(series, period) ? { kind: "pack", series, period, key: `packs/${series}/${period}.pack` } : null;
+  }
+  return null;
+}
+
+/** One `Range` header: `bytes=a-b` or `bytes=a-` (a single range; anything else is no range, the whole object). */
+export function parseRange(header) {
+  const m = /^bytes=(\d{1,15})-(\d{0,15})$/.exec((header || "").trim());
+  if (!m) return null;
+  const start = Number(m[1]);
+  const end = m[2] === "" ? null : Number(m[2]);
+  if (end != null && end < start) return null;
+  return { start, end };
+}
+
+const NO_STORE = "private, no-store";
+
+async function handlePacks(request, env, entitled, what) {
+  if (!env || env.HIST_PACKS !== "1") return plain(404, "not_found");
+  let ok = false;
+  try { ok = (await entitled(request)) === true; } catch (_e) { ok = false; }
+  if (!ok) return plain(401, "not_entitled");
+  const bucket = env.HISTORY;
+  if (!bucket) return plain(503, "history_not_configured", { "retry-after": "30" });
+  const prefix = typeof env.HISTORY_PREFIX === "string" ? env.HISTORY_PREFIX : "";
+  const head = request.method === "HEAD";
+  if (what.kind === "list") {
+    const out = [];
+    try {
+      let cursor;
+      for (let page = 0; page < 20; page++) {
+        const got = await bucket.list({ prefix: prefix + what.prefix, cursor, limit: 1000 });
+        for (const o of got.objects || []) {
+          const name = o.key.slice((prefix + what.prefix).length);
+          if (!name.endsWith(".pack")) continue;
+          const period = name.slice(0, -5);
+          if (!packPeriodOk(what.series, period)) continue;
+          out.push({ period, bytes: o.size, etag: o.etag, uploaded: o.uploaded ? new Date(o.uploaded).getTime() : null });
+        }
+        if (!got.truncated || out.length >= PACK_LIST_MAX) break;
+        cursor = got.cursor;
+      }
+    } catch (_e) {
+      return plain(503, "history_unavailable", { "retry-after": "2" });
+    }
+    out.sort((a, b) => (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));
+    const body = JSON.stringify({ v: 1, series: what.series, packs: out.slice(0, PACK_LIST_MAX) });
+    return new Response(head ? null : body, {
+      status: 200, headers: { "content-type": "application/json", "cache-control": NO_STORE, "x-bars-edge": "history-packs" },
+    });
+  }
+  const key = prefix + what.key;
+  const range = parseRange(request.headers.get("range"));
+  let meta;
+  try { meta = await bucket.head(key); } catch (_e) { return plain(503, "history_unavailable", { "retry-after": "2" }); }
+  if (!meta) return plain(404, "no_such_pack", { "cache-control": NO_STORE });
+  const size = meta.size;
+  const base = { "content-type": "application/octet-stream", "cache-control": NO_STORE, "x-bars-edge": "history-packs",
+    "accept-ranges": "bytes", etag: meta.httpEtag || `"${meta.etag}"` };
+  if (range && range.start >= size) return plain(416, "range_not_satisfiable", { "content-range": `bytes */${size}` });
+  const start = range ? range.start : 0;
+  const end = range ? Math.min(range.end ?? size - 1, size - 1) : size - 1;
+  const length = end - start + 1;
+  const status = range ? 206 : 200;
+  const headers = { ...base, "content-length": String(length), ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}) };
+  if (head) return new Response(null, { status, headers });
+  let obj;
+  try {
+    // onlyIf: the object read must be the one whose size and ETag were just named (a pack replaced in between is a 503,
+    // and the mirror asks again: it never stitches two versions of a pack together)
+    obj = await bucket.get(key, { range: { offset: start, length }, onlyIf: { etagMatches: meta.etag } });
+  } catch (_e) {
+    return plain(503, "history_unavailable", { "retry-after": "2" });
+  }
+  if (!obj || !("body" in obj) || !obj.body) return plain(503, "pack_changed", { "retry-after": "1" });
+  return new Response(obj.body, { status, headers });
 }
