@@ -92,3 +92,23 @@ describe('running extremes since an event', () => {
     eq(run(p.ast || p.tree || p), run(DRAWDOWN))
   })
 })
+
+// ⭐⭐ (2026-12-19, dev ask M009) a windowed line BESIDE the anchored value never read it
+describe('an anchored value beside a windowed one (`cummaxSince(...) - 3 * sma(close, 14)`)', () => {
+  const HIGH = call('cummaxSince', S('close'), NEW_YEAR)
+  const SMA = call('sma', S('close'), num(14))
+  const first = RESET.indexOf(true)
+  it('THE FINDING: it is drawn from the anchor\'s own first bar, with the value worked by hand', () => {
+    const got = run(op('-', HIGH, op('*', num(3), SMA)))
+    const high = byHand(BARS.map((b) => b.c), RESET, Math.max)
+    const sma = BARS.map((_, i) => (i < 13 ? NaN : BARS.slice(i - 13, i + 1).reduce((a, b) => a + b.c, 0) / 14))
+    expect(first).toBeGreaterThan(14)
+    expect(Number.isFinite(got[first])).toBe(true)          // (before: withheld for the 14 bars after the anchor)
+    eq(got, high.map((h, i) => h - 3 * sma[i]))
+  })
+  it('CONTROL: a window OVER the anchored value still waits for its own bars after the anchor', () => {
+    const got = run(op('-', call('sma', HIGH, num(5)), SMA))
+    for (let i = 0; i < first + 4; i++) expect(Number.isNaN(got[i]), `bar ${i}`).toBe(true)
+    expect(Number.isFinite(got[first + 30])).toBe(true)
+  })
+})
