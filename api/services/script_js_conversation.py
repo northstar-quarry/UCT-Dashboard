@@ -495,6 +495,22 @@ def _cap_noun(name: str) -> str:
             else "boxes" if "box" in name else "drawings")
 
 
+#: the oldest entry leaving a list
+_DROPS_OLDEST = re.compile(r"\.\s*shift\s*\(|\.\s*splice\s*\(\s*0\b")
+
+
+def _own_body(code: str, at: int) -> str:
+    """What a test at ``at`` governs: its `{ ... }` block (to the first closing brace), else its one statement (to the
+    first `;` or line end); at most 160 characters either way."""
+    rest = code[at:at + 160]
+    opened = re.match(r"[\s)&|!\w.<>=+\-*/\[\]'\"]*?\)\s*\{", rest)
+    if opened:
+        end = rest.find("}", opened.end())
+        return rest[:end if end >= 0 else len(rest)]
+    end = min((i for i in (rest.find(";"), rest.find("\n")) if i >= 0), default=len(rest))
+    return rest[:end]
+
+
 def _input_default(code: str, setting: str) -> Optional[int]:
     m = re.search(r"\b" + re.escape(setting) + r"\s*:\s*\{[^{}]*?\bdefault\s*:\s*(\d{1,5})\b", code)
     return int(m.group(1)) if m else None
@@ -508,7 +524,11 @@ def drawing_cap_setting(source: Any) -> Optional[Tuple[int, str, Optional[str]]]
         for m in _CAP_TEST.finditer(code):
             # (2026-12-16, capability K022: "It keeps only the newest 0 drawings") `length > 0` asks whether anything is
             # held, never how many are kept
-            if int(m.group(2)) and _REMOVAL.search(code[m.end():m.end() + 160]):
+            # ⭐⭐ (2026-12-19, capability K022 again: "It keeps only the newest 2 drawings" under 49 labels) a GUARD is
+            # not a cap: `if (P.length >= 2) bar.remove('zl' + last[0]); P.pop()` replaces the NEWEST point when a swing
+            # extends. A cap drops the OLDEST (`.shift()`, `.splice(0, ...)`) in the test's OWN statement or block
+            body = _own_body(code, m.end())
+            if int(m.group(2)) and _REMOVAL.search(body) and _DROPS_OLDEST.search(body):
                 return int(m.group(2)), _cap_noun(m.group(1) or ""), None
         for m in _CAP_INPUT_TEST.finditer(code):
             if not _REMOVAL.search(code[m.end():m.end() + 160]):
