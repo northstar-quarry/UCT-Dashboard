@@ -54,6 +54,21 @@ THE SHAPE: the comparison is made where both copies are, and only differences tr
         a |dv| histogram (<=1, <=100, <=0.1%, larger). The breaker (`PACK_RECONCILE_BREAKER_PCT`) is an ERROR alarm:
         the pack's flags above the floor still go to arbitration.
     Refused keys, mode: review L2 / L3 (`build_object`, `run_due`).
+BARS-API'S OWN VENDOR-PROVEN WRITES ARE RECORDED READS (2026-12-19). The vendor check (`bars_vendor_check`,
+BARS_VENDOR_CHECK=1) writes the vendor's bar (its open, close and volume; bars-api's wick rule) over a stored bar the
+vendor reads otherwise, logged in `vendor_check_log`. Those rows reached the worker only through the arbitration, which
+reads the vendor AGAIN and is the scarce part: run 1|20261219T0241Z arbitrated 1,036 symbols before its deadline, its
+vendor rows filled the object's 250,000 keys, and 688,465 flags went unarbitrated, none of them even looked at (the
+cap was reached first). Now (`_proven`) a key the vendor check wrote, still exactly as it wrote it and not undone, is a
+RECORDED read of bars-api's, at its night's 20:00 ET (the check never runs 04:00-20:00 ET, `bars_vendor_check._must_stop`:
+a lower bound, so the worker's own read must be OLDER than the check's earliest possible read to lose to it). A flagged
+bar whose own key is so recorded (`proven_flags`) is NOT sent to the arbitration (no vendor read is spent on it); its
+keys are RESERVED in the object first (`_reserve`: at most half of `max_rows()`), the arbitration gets the rest, and the
+object takes those flags before every other unarbitrated one. Each row travels with its own instant and the worker
+applies it by the rule above (`settle_share.apply_day`: newer than ours, or nothing; another basis, nothing). A row the
+check wrote that anything has written over since is not recorded by it, and neither is a key the check's undo put back.
+Only the vendor check's writes: the intraday precision heal never proves a volume (it writes prices only, and each
+tier runs its own), and the derive regrade's put-back rows are right within the settle's 2%, not the vendor's bar.
 THE DRY LOG. bars-api: stats (packs, symbols, bars compared, absent, basis, flagged, count-only flags, rows, raw and
 gzipped bytes, ms, capped) and the largest changes (`pack_reconcile_publish.json` in DATA_DIR holds every flag); the
 worker: what it would change (`pack_reconcile_worker_<mode>.json`). Both log every PROBE on every run
@@ -253,6 +268,8 @@ ABSENT_CASES = 50
 
 #: the 8th field of a published row: the pack lacked this key; the worker may insert it (settle_share.apply_day)
 MISSING_MARK = 1
+#: (VENDOR-PROVEN WRITES) the ET minute from which a vendor check night may run (`bars_vendor_check._must_stop`)
+VENDOR_CHECK_FROM_MIN = 20 * 60
 #: (HIGH AND LOW) the vendor family a high / low flag is judged and published in: its 15m made of its own 5m
 HL_FAMILY = {"5": "5", "15": "15d", "30": "30d", "60": "60d", "eth60": "eth60d"}
 NATIVE_FAMILY = {"5": "5", "15": "15", "30": "30", "60": "60", "eth60": "eth60"}
@@ -658,6 +675,63 @@ def _recorded(c, sym: str) -> Dict[int, float]:
             "SELECT ts, at FROM settle_replaced WHERE ticker=? AND tf IN ('1', '5')", (sym,)).fetchall()}
     except Exception:  # noqa: BLE001 - no record
         return {}
+
+
+def _night_start(night: int) -> float:
+    """20:00 ET of the vendor check's `night` (YYYYMMDD): the earliest instant its reads can have been made."""
+    d = datetime(night // 10000, night // 100 % 100, night % 100, VENDOR_CHECK_FROM_MIN // 60,
+                 VENDOR_CHECK_FROM_MIN % 60, tzinfo=_ET)
+    return float(d.timestamp())
+
+
+def _proven(c, sym: str) -> Dict[Tuple[str, int], float]:
+    """(VENDOR-PROVEN WRITES) {(tf, key): the earliest instant of the vendor read} of every key of `sym` the vendor check
+    wrote, not undone, whose stored row is STILL exactly what it wrote (anything written over it since is another
+    writer's, unproven). Empty with no log. READ ONLY."""
+    try:
+        got = c.execute(
+            "SELECT l.tf, l.ts, MAX(l.night) FROM vendor_check_log l JOIN ohlcv o ON o.ticker = l.ticker AND o.tf = l.tf "
+            "AND o.ts = l.ts WHERE l.ticker = ? AND l.undone IS NULL AND o.o IS l.o2 AND o.h IS l.h2 AND o.l IS l.l2 "
+            "AND o.c IS l.c2 AND o.v IS l.v2 GROUP BY l.tf, l.ts", (sym,)).fetchall()
+    except Exception:  # noqa: BLE001 - no log: the vendor check never wrote here
+        return {}
+    return {(str(tf), int(ts)): _night_start(int(n)) for tf, ts, n in got}
+
+
+def proven_flags(flags: List[dict], *, conn=None) -> set:
+    """(VENDOR-PROVEN WRITES) The ids (`_fid`) of the flagged bars whose OWN stored key the vendor check wrote and still
+    holds as written (`_proven`): bars-api's row there is a recorded vendor read, the arbitration's question answered.
+    An extended hour (eth 60: no stored key of its own), a missing or an absent bar is never one. READ ONLY."""
+    from api.services import bars_sqlite
+    out: set = set()
+    by: Dict[str, List[dict]] = {}
+    for f in flags:
+        if f.get("kind") in ("missing", "absent") or (is_eth(f["pack"]) and f["tf"] == "60"):
+            continue
+        by.setdefault(f["sym"], []).append(f)
+    for sym, fs in by.items():
+        prov = _proven(conn or bars_sqlite._conn(), sym)
+        if prov:
+            out.update(_fid(f) for f in fs if (str(f["tf"]), int(f["t"])) in prov)
+    return out
+
+
+def _reserve(flags: List[dict], ids: set, cap: int, *, conn=None) -> int:
+    """(VENDOR-PROVEN WRITES) The object keys the proven flags take (their spans, `span_keys`), at most half of `cap`:
+    what the arbitration leaves for them. READ ONLY."""
+    from api.services import bars_sqlite
+    room, n, held = cap // 2, 0, {}
+    for f in flags:
+        if _fid(f) not in ids:
+            continue
+        mine = held.setdefault(f["sym"], {})
+        for tf, ks in span_keys(conn or bars_sqlite._conn(), f).items():
+            new = ks - mine.get(tf, set())
+            n += len(new)
+            mine.setdefault(tf, set()).update(new)
+        if n >= room:
+            return room
+    return n
 
 
 def _row_at(rec: Dict[int, float], tf: str, t: int) -> Optional[float]:
@@ -1146,14 +1220,17 @@ def _refused_flag(f: dict, refused: set) -> bool:
 
 def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, watch=(), refused: Optional[set] = None,
                  stop: Optional[Callable[[], Optional[str]]] = None, run_mode: str = "dry",
-                 vendor: Optional[Tuple[dict, set]] = None) -> Tuple[dict, dict]:
+                 vendor: Optional[Tuple[dict, set]] = None, first: Optional[set] = None) -> Tuple[dict, dict]:
     """(the object, its counts). The vendor's rows of the arbitrated bars first (`vendor`: `arbitrate`'s rows and the
     flags it decided); then, for a flagged bar not arbitrated, bars-api's stored rows at its keys that carry a RECORDED
     read instant (`_row_at`; a row with none is not sent: `unrecorded`). Order: bars the worker did not refuse last
     time first (review L3), then the largest |dv|. A bar whose keys would take the object past `cap` is left out
     (`capped`) and a smaller one that still fits goes in; once `cap` is reached, or `stop()` names a reason (the
-    deadline), nothing more is looked at (review M2). Every row's 7th field is its read instant. READ ONLY."""
+    deadline), nothing more is looked at (review M2). Every row's 7th field is its read instant. READ ONLY.
+    (VENDOR-PROVEN WRITES) `first`: the flags `proven_flags` named, taken before every other unarbitrated one; a key the
+    vendor check wrote (`_proven`) carries that read's instant, the newer of it and a settle record's."""
     from api.services import bars_sqlite, settle_share
+    first = first or set()
     c = conn or bars_sqlite._conn()
     refused = refused or set()
     vrows, decided = vendor if vendor is not None else ({}, set())
@@ -1166,7 +1243,8 @@ def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, wat
     # (BARS BARS-API LACKS) nor an absent one: bars-api holds no row of it to send
     absent_un = sum(1 for f in flags if f.get("kind") == "absent" and _fid(f) not in decided)
     order = sorted((f for f in flags if _fid(f) not in decided and f.get("kind") not in ("missing", "absent")),
-                   key=lambda x: (_refused_flag(x, refused), -abs(x["dv"]), x["sym"], x["tf"], x["t"]))
+                   key=lambda x: (_fid(x) not in first, _refused_flag(x, refused), -abs(x["dv"]), x["sym"], x["tf"],
+                                  x["t"]))
     for i, f in enumerate(order):
         if n >= cap:
             capped += len(order) - i
@@ -1190,10 +1268,11 @@ def build_object(flags: List[dict], *, conn=None, write_at: float, cap: int, wat
         rows: Dict[str, Dict[int, list]] = {}
         by = want.get(sym) or {}
         if by:
-            rec = _recorded(c, sym)
+            rec, prov = _recorded(c, sym), _proven(c, sym)
             for tf, ks in sorted(by.items()):
                 for r in settle_share._rows_at(c, sym, tf, ks):
-                    at = _row_at(rec, tf, int(r[0]))
+                    ats = [a for a in (_row_at(rec, tf, int(r[0])), prov.get((str(tf), int(r[0])))) if a is not None]
+                    at = max(ats) if ats else None
                     if None in r[1:5] or at is None:
                         unrecorded += 1 if at is None else 0
                         continue
@@ -1473,10 +1552,14 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     len((progress or {}).get("symbols") or ()))
         write_at = float(now if now is not None else time.time())
         save = (lambda rows, done, counts, syms: _save_progress(marker, rows, done, counts, syms)) if marker else None
-        vrows, decided, arb = arbitrate(acc["flags"], refused=refused, write=(m == "1"), stop=stop, cap=max_rows(),
-                                        resume=progress, checkpoint=save)
+        # (VENDOR-PROVEN WRITES) the flags bars-api's vendor check already answered: no vendor read, their keys first
+        proven = proven_flags(acc["flags"])
+        reserved = _reserve(acc["flags"], proven, max_rows()) if proven else 0
+        vrows, decided, arb = arbitrate([f for f in acc["flags"] if _fid(f) not in proven], refused=refused,
+                                        write=(m == "1"), stop=stop, cap=max_rows() - reserved, resume=progress,
+                                        checkpoint=save)
         obj, cs = build_object(acc["flags"], write_at=write_at, cap=max_rows(), watch=_worker_watch(watch, acc["probes"]),
-                               refused=refused, stop=stop, run_mode=m, vendor=(vrows, decided))
+                               refused=refused, stop=stop, run_mode=m, vendor=(vrows, decided), first=proven)
         obj["build"], obj["eth_build"] = main.get("build"), (eth or {}).get("build")
         raw = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("ascii")
         body = gzip.compress(raw, 6, mtime=0)
@@ -1499,7 +1582,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
               "flagged_up": signs["up"], "flagged_down": signs["down"], "flagged_price": signs["price"],
               "tickers": len(obj["tickers"]), "rows": rows, "keys": cs["keys"], "capped": cs["capped"] + arb["capped"],
               "refused_last": cs["refused_last"], "refused_known": len(refused), "counted": acc["counted"],
-              "arbitration": arb, "unrecorded": cs["unrecorded"],
+              "arbitration": arb, "unrecorded": cs["unrecorded"], "proven": len(proven), "proven_reserved": reserved,
               "resumed": {"compare": compared is not None, "symbols": arb["resumed"]},
               "unarbitrated": len(acc["flags"]) - len(decided & {_fid(f) for f in acc["flags"]}),
               "flagged_missing": signs["missing"], "flagged_hl": sum(1 for f in acc["flags"] if f.get("hl")),
