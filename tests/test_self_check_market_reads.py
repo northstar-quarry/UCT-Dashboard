@@ -37,7 +37,7 @@ def held(monkeypatch):
         outs = request["envelope"]["ops"][0]["outputs"]
         return {"ok": True, "columns": {o["key"]: [by_t.get(o["tree"]["value"], {}).get(b["t"]) for b in request["bars"]]
                                         for o in outs}}
-    monkeypatch.delenv("DOOR_VERIFY_MARKET_READS", raising=False)
+    monkeypatch.delenv("DOOR_VERIFY_CHART_READS", raising=False)
     monkeypatch.setattr(dsv, "enabled", lambda: True)
     monkeypatch.setattr(dve, "available", lambda: True)
     monkeypatch.setattr(dve, "run", engine)
@@ -71,7 +71,7 @@ def test_CONTROL_a_series_this_server_does_not_hold_is_skipped_by_name(held, mon
 
 
 def test_CONTROL_switched_off_it_is_skipped_as_before(held, monkeypatch):
-    monkeypatch.setenv("DOOR_VERIFY_MARKET_READS", "0")
+    monkeypatch.setenv("DOOR_VERIFY_CHART_READS", "0")
     v = dsv.verify_js(SRC, "x", CHART)
     assert not v.ran and v.skipped == "declares-reads" and held == []
 
@@ -86,3 +86,63 @@ def test_an_engine_that_does_not_answer_is_a_skip_never_a_blank_column(held, mon
     monkeypatch.setattr(dve, "run", lambda request, **_kw: {"ok": False, "skip": "other-symbol:no-bars"})
     v = dsv.verify_js(SRC, "x", CHART)
     assert not v.ran and v.skipped == "supply-missing"
+
+
+# ── a higher intraday timeframe on an intraday chart: the chart's engine resamples the chart's own bars ──────────────
+MIN5 = [{"t": T0 + 300 * i, "o": 100 + i * .01, "h": 100.2 + i * .01, "l": 99.8 + i * .01, "c": 100.1 + i * .01, "v": 1000}
+        for i in range(600)]
+HOURLY = """indicator({ name: 'Hourly close', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: ['60'],
+  outputs: { h: { type: 'step', label: 'Hourly close', color: '#2962ff' },
+             up: { type: 'marker', label: 'Above the hour', position: 'above', shape: 'circle', color: '#ff9800' } },
+  compute(bar) { const x = bar.tf('60', 'close'); return { h: x, up: x !== null && bar.close > x * 5 } } })"""
+
+
+@pytest.fixture
+def intraday(monkeypatch):
+    asked = []
+
+    def engine(request, **_kw):
+        asked.append(request)
+        outs = request["envelope"]["ops"][0]["outputs"]
+        bars = request["bars"]
+        # each read: the field of the bar twelve 5-minute bars back (a stand-in for "the last closed hour")
+        cols = {}
+        for o in outs:
+            node = o["tree"]["args"][0]
+            field = (node["args"][0] if node["type"] == "offset" else node)["name"]
+            cols[o["key"]] = [None if i < 12 else bars[i - 12][{"open": "o", "high": "h", "low": "l", "close": "c",
+                                                               "volume": "v"}[field]] for i in range(len(bars))]
+        return {"ok": True, "columns": cols}
+    monkeypatch.delenv("DOOR_VERIFY_CHART_READS", raising=False)
+    monkeypatch.setattr(dsv, "enabled", lambda: True)
+    monkeypatch.setattr(dve, "available", lambda: True)
+    monkeypatch.setattr(dve, "run", engine)
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(MIN5))
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: list(MIN5))
+    return asked
+
+
+def test_THE_FINDING_an_hourly_read_on_a_five_minute_chart_is_run_on_the_engine_s_values(intraday):
+    v = dsv.verify_js(HOURLY, "plot the hourly close as steps and mark bars above it", {"sym": "AAPL", "tf": "5"})
+    assert v.ran and not v.skipped
+    # the line holds the engine's values (blank for the first hour), and the mark's silence is read off this run
+    assert v.record["outputs"]["h"]["finite"] == len(MIN5) - 12
+    assert v.facts["events"][0]["count"] == 0 and "did not fire" in v.facts["quiet"]
+    first = intraday[0]
+    assert first["tf"] == "5" and "otherBars" not in first
+    assert {"type": "tf", "value": "60", "args": [{"type": "series", "name": "close"}]} in [
+        o["tree"] for o in first["envelope"]["ops"][0]["outputs"]]
+
+
+def test_CONTROL_an_hourly_read_on_a_daily_chart_and_a_switch_off_are_skipped_as_before(intraday, monkeypatch):
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(ROWS))
+    assert dsv.verify_js(HOURLY, "x", CHART).skipped == "declares-reads"
+    monkeypatch.setenv("DOOR_VERIFY_CHART_READS", "0")
+    assert dsv.verify_js(HOURLY, "x", {"sym": "AAPL", "tf": "5"}).skipped == "declares-reads"
+
+
+def test_CONTROL_an_engine_refusal_of_the_timeframe_is_a_skip(intraday, monkeypatch):
+    monkeypatch.setattr(dve, "run", lambda request, **_kw: {"ok": False, "skip": "patch-refused"})
+    v = dsv.verify_js(HOURLY, "x", {"sym": "AAPL", "tf": "5"})
+    assert not v.ran and v.skipped == "supply-missing"
+
