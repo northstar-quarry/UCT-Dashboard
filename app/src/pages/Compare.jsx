@@ -128,7 +128,7 @@ export default function Compare() {
                 className={styles.ctaGold}
                 onClick={() => track('compare_cta_signup_click', { location: 'hero' })}
               >
-                Start free
+                Get started
               </Link>
               <a href="#table" className={styles.ctaGhost}>See the comparison</a>
             </div>
@@ -235,7 +235,7 @@ export default function Compare() {
           <div className={styles.closeInner}>
             <h2 className={styles.closeH2}>Switch to a journal that coaches.</h2>
             <p className={styles.closeP}>
-              Start free, keep your history, and let Compass grade your next setup before
+              Bring your history with you, and let Compass grade your next setup before
               you take it.
             </p>
             <div className={styles.ctas}>
@@ -244,7 +244,7 @@ export default function Compare() {
                 className={styles.ctaGold}
                 onClick={() => track('compare_cta_signup_click', { location: 'close' })}
               >
-                Start free
+                Get started
               </Link>
             </div>
             <Link
