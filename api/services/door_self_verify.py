@@ -739,8 +739,12 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         # ⭐⭐ (2026-12-13, failure study) an ask for signals whose build marks them as a 0/1 LINE (no marker): a line at 0
         # on every bar of the history is a signal that never fired, said as one (not "the same value on every bar")
         if intent.events:
+            # ⭐⭐ (2026-12-19, dev ask J027 again: squeeze dots drawn as a LINE of circles at 0, red or grey bar by bar;
+            # "`Squeeze dots` never fired" was said under dots that show the squeeze) a line at one level COLOURED BAR BY
+            # BAR in more than one colour is a state shown as a row, and its colour is what it says
             return [Finding("never-fires", k, f"`{_label(k, s)}` never fired") for k, s in _outputs(meta).items()
-                    if not s.get("hidden") and _yes_no_silent(k, s, columns.get(k))]
+                    if not s.get("hidden") and _yes_no_silent(k, s, columns.get(k))
+                    and not _state_row(columns.get(f"{k}__color"), range(len(columns.get(k) or [])))]
         return []
     out: List[Finding] = []
     total = 0
@@ -1574,6 +1578,12 @@ def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], 
         # any indicator with no declared output (`defSchema.js` "at least one plot or one event")
         return [Finding("chart-refuses", NO_OUTPUT_GUARD, NO_OUTPUT_SAID)]
     found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
+    # ⭐⭐ (2026-12-19, dev ask J028: a table in the price pane, a line added in a pane of its own; "the price pane holds
+    # only `ADR`, which is not drawn, so that pane would be empty; draw something there" was said under a table that
+    # draws) a program's DRAWINGS stand in its own pane: that pane is not empty while the run drew any
+    if isinstance(drawings, Mapping) and int(drawings.get("count") or 0) > 0 and isinstance(meta, Mapping):
+        outs, home = _outputs(meta), _home_pane(meta)
+        found = [f for f in found if not (f.code == "pane-empty" and f.key in outs and pane_of(meta, outs[f.key]) == home)]
     if not any(f.code in EMPTY_SAID for f in found):
         found += check_pane_empty(meta, columns, drawings)
     return found
