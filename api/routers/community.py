@@ -65,6 +65,9 @@ def _is_mentor(user: dict) -> bool:
 
 
 _MENTOR_AUTHOR = {"name": "UCT Mentor", "is_mentor": True}
+# A deleted member's kept post (owner ruling 2026-12-19; `community_erasure.FORMER_MEMBER_ID`).
+# No name, no avatar, no profile, no badges: the Floor renders it muted and unclickable.
+_FORMER_AUTHOR = {"name": "Former member", "is_mentor": False, "former": True}
 
 
 def _author_map(ids):
@@ -87,17 +90,22 @@ def _author_map(ids):
 
 
 def _attach_authors(items):
+    from api.services.community_erasure import FORMER_MEMBER_ID
     ids = [i.get("author_id") for i in items]
-    amap = _author_map(ids)
+    live = [a for a in ids if a and a != FORMER_MEMBER_ID]
+    amap = _author_map(live)
     try:
         from api.services import community_badges
-        bmap = community_badges.badges_for([a for a in ids if a])
+        bmap = community_badges.badges_for(live)
     except Exception:
         bmap = {}
     for i in items:
         aid = i.get("author_id")
-        author = dict(_MENTOR_AUTHOR) if aid is None else \
-            dict(amap.get(aid, {"name": "member", "is_mentor": False}))
+        if aid == FORMER_MEMBER_ID:
+            author = dict(_FORMER_AUTHOR)
+        else:
+            author = dict(_MENTOR_AUTHOR) if aid is None else \
+                dict(amap.get(aid, {"name": "member", "is_mentor": False}))
         if aid and bmap.get(aid):
             author["badges"] = bmap[aid]
         i["author"] = author

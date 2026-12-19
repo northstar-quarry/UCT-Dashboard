@@ -310,8 +310,28 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
       steps: [...(g === 'converse:too-large' ? [] : again), ...partsOf(words), { label: 'Describe it a different way', action: 'describe', words }].slice(0, 4) }
   }
   // unsupported (a symbol, a timeframe, data a formula cannot read): the door's own sentence, made plain
+  // ⭐⭐ (2026-12-19, dev asks L028, L032, M011, M013, M016: nine grader notes) A DECLINE THAT OFFERS THE NEAREST BUILD LETS THE
+  // MEMBER TAKE IT IN ONE PRESS: "Want a pane plotting the daily company news count instead?" stood over two generic buttons,
+  // so the offer could only be accepted by typing it out
+  const offer = offeredBuild(reason)
   return { tone: 'cant', text: first || 'I can’t build that here, so nothing on your chart changed.',
-    steps: [{ label: 'Describe it a different way', action: 'describe' }, { label: 'Browse UCT’s built-in indicators', action: 'library' }] }
+    steps: [...(offer ? [{ label: 'Yes, build that', message: offer }] : []),
+      { label: 'Describe it a different way', action: 'describe' }, { label: 'Browse UCT’s built-in indicators', action: 'library' }].slice(0, 3) }
+}
+
+/**
+ * The build a decline offers in its closing question, as the request that accepts it ("Want me to build that estimate?"
+ * gives "Yes, build that estimate"; "Want a pane plotting the news count instead?" gives "Yes, build a pane plotting the
+ * news count instead"). '' when the reply does not end on such an offer.
+ * @param {string} reason the door's reply
+ * @returns {string}
+ */
+export function offeredBuild(reason) {
+  const m = String(reason || '').trim().match(/(?:^|[.!?:]\s+)(?:Want|Would you like|Should I|Shall I)\s+([^.!?]{8,240})\?\s*$/)
+  if (!m) return ''
+  const rest = m[1].trim().replace(/^(?:me\s+)?to\s+/i, '')
+  const acts = /^(?:build|make|draw|plot|add|show|put|write|create|use|switch|set|mark|shade|colou?r)\b/i.test(rest)
+  return `Yes, ${acts ? rest : `build ${rest}`}`
 }
 
 /**

@@ -910,8 +910,11 @@ CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
      "When the request asks for those bars, they are the bar times before 09:30 or from 16:00 New York: build "
      "from them, and never put regular-session values under a pre-market or after-hours name (UCT adds where it "
      "does not draw to the reply)",
-     "draw pre-market or after-hours levels on a daily or longer chart, or while the chart shows Regular Hours only "
-     "(UCT's intraday bars carry 04:00 to 20:00 New York only with the chart's Extended Hours on)"),
+     # ⭐⭐ (2026-12-19, dev asks M029, L012: "reads like an instruction rather than a limit", "a clipped capability
+     # label rather than a plain sentence") was "draw pre-market or after-hours levels on a daily or longer chart, or
+     # while the chart shows Regular Hours only (UCT's intraday bars carry ...)": it names the limit, in a sentence
+     "pre-market and after-hours levels on a daily or longer chart, or on a chart set to Regular Hours only (UCT's "
+     "intraday bars cover 04:00 to 20:00 New York only while the chart shows Extended Hours)"),
 )
 
 

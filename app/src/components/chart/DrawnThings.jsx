@@ -34,6 +34,7 @@ export function Sample({ kind, color, down, width = 2, dash, shape, className })
         : /up/i.test(shape || '') ? <path d="M24 5 30 16H18z" fill={c} />
           : /square|flag/i.test(shape || '') ? <rect x="19" y="6" width="10" height="10" fill={c} />
             : /cross/i.test(shape || '') ? <path d="M19 6 29 16M29 6 19 16" stroke={c} strokeWidth="2.4" />
+              : /diamond/i.test(shape || '') ? <path d="M24 4.500 30.500 11 24 17.500 17.500 11z" fill={c} />
               : <circle cx="24" cy="11" r="4.200" fill={c} />)}
       {kind === 'background' && <><rect x="4" y="2" width="16" height="18" fill={c} opacity="0.45" /><rect x="28" y="2" width="16" height="18" fill={d} opacity="0.45" /></>}
       {kind === 'box' && <rect x="10" y="4" width="28" height="14" fill={c} fillOpacity="0.3" stroke={c} strokeWidth="1.4" />}

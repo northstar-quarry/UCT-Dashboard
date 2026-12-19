@@ -1084,6 +1084,67 @@ def _number_defaults(source: Any) -> Dict[str, float]:
     return out
 
 
+#: words that make an edit about how the build LOOKS (a colour name is `reply_voice.names_a_colour`)
+_LOOK_WORD = re.compile(r"#[0-9a-f]{3,8}\b|\b(?:colou?r\w*|shade\w*|tint\w*|hue|palette|theme|bright\w*|dark\w*|light\w*|"
+                        r"pale\w*|bold\w*|vivid|muted|dim\w*|contrast|visible|stand\w* out|pop|fad\w+|transparen\w+|"
+                        r"opac\w+|neutral|style\w*|looks?)\b", re.I)
+
+
+def _colour_settings(source: str) -> List[Dict[str, Any]]:
+    """Every colour setting of the program, in order: its key, its label (lower case) and where its default's text is."""
+    out: List[Dict[str, Any]] = []
+    m = re.search(r"\binputs\s*:\s*\{", source)
+    if not m:
+        return out
+    base = m.end()
+    body = _block(source, m.end() - 1)
+    i = 0
+    for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+        if e.start() < i:
+            continue
+        inner = _block(body, e.end() - 1)
+        i = e.end() + len(inner)
+        if not re.search(r"""\btype\s*:\s*['"]color['"]""", inner):
+            continue
+        d = re.search(r"""\bdefault\s*:\s*(['"])(#[0-9a-fA-F]{3,8})\1""", inner)
+        label = re.search(r"""\blabel\s*:\s*(['"])((?:(?!\1).){1,80})\1""", inner)
+        if d:
+            at = base + e.end() + d.start(2)
+            out.append({"key": e.group(1), "label": label.group(2).strip().lower() if label else "",
+                        "value": d.group(2), "at": at})
+    return out
+
+
+def kept_colour_settings(prior_source: Any, source: Any, message: Any) -> Any:
+    """⭐⭐ (2026-12-19, dev ask M033 again: "make rising mean higher than 3 days ago" came back as a whole new script whose
+    'Downtrend colour' had moved from the member's red to another red, which the candle-colour check then turned orange)
+    AN EDIT THAT NAMES NO COLOUR KEEPS THE COLOUR SETTINGS THE MEMBER HAS. A colour setting the new script still carries
+    (the same key, or the same label) gets the working script's default back when the member's words say nothing about
+    how the build looks. A setting that is new, or one the words could be about, is left as written. Never raises."""
+    try:
+        if not isinstance(prior_source, str) or not isinstance(source, str) or not isinstance(message, str):
+            return source
+        from api.services import reply_voice
+        if reply_voice.names_a_colour(message) or _LOOK_WORD.search(message):
+            return source
+        before = _colour_settings(prior_source)
+        by_key = {c["key"]: c["value"] for c in before}
+        by_label = {c["label"]: c["value"] for c in before if c["label"]}
+        out = source
+        for c in reversed(_colour_settings(source)):          # last first: an earlier offset stays true
+            was = by_key.get(c["key"]) or by_label.get(c["label"])
+            if was and was.lower() != c["value"].lower():
+                out = out[:c["at"]] + was + out[c["at"] + len(c["value"]):]
+        return out
+    except Exception:                                   # noqa: BLE001 -- the script as written
+        return source
+
+
+def colour_settings_kept_on() -> bool:
+    """The switch for `kept_colour_settings` (``DOOR_EDIT_KEEPS_COLOUR_SETTINGS``; off: 0/false/off/no)."""
+    return os.environ.get("DOOR_EDIT_KEEPS_COLOUR_SETTINGS", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 def _names_in(source: str) -> List[str]:
     """The names a member reads: the indicator's name and every label (an output's, a setting's)."""
     return [m.group(2) for m in re.finditer(r"""\b(?:name|label)\s*:\s*(['"`])((?:(?!\1).){1,80})\1""", source)]
@@ -2122,7 +2183,33 @@ VAGUE_REPAIR = ("[js:clarify] These few words name no rule, number, symbol or in
 
 #: a last word that only leads to the next one
 _DANGLING = re.compile(r"\s+(?:the|a|an|of|to|in|on|at|by|for|with|from|and|or|its|their|whether|than|as|is|are|was|"
-                       r"when|where|that|which|if)$", re.I)
+                       r"when|where|that|which|if|while|but|so|previous|prior|last|next|each|every)$", re.I)
+#: ⭐⭐ (2026-12-19, dev asks M020, L010) A CUT ON A WHOLE WORD CAN STILL STOP MID-PHRASE. The buttons read "... ratio to
+#: SPY is at a 50-day" (the words went on "high") and "... price tags the 50-day while volume": every word whole, the last
+#: one no article or preposition, and the phrase still open. Two more places a reader stops, tried in this order after the
+#: punctuation: before the word that opens the NEXT clause (`_NEXT_CLAUSE`), and, on a word cut, before a last word that
+#: only describes the noun the cut took (`_NEEDS_A_NOUN`).
+#: "and" / "or" open a clause only when they do not join two sides or two numbers ("above or below", "10 and 20").
+_NEXT_CLAUSE = re.compile(r"\s+(?:(?:while|when|but|so|if|that|which)|(?:and|or)(?!\s+(?:above|below|over|under|higher|"
+                          r"lower|up|down|\d)))\s", re.I)
+#: a last word that describes a noun the cut took: a number with its unit ("50-day", "20-bar", "52-week"), a possessive
+#: ("session's"), and a count or an ordinal that follows a determiner ("the 50", "its 3rd"). A number after any other word
+#: is a VALUE and ends the phrase ("RSI above 70"), so it stays.
+_NEEDS_A_NOUN = re.compile(
+    r"\s+(?:\d+(?:\.\d+)?-[A-Za-z]+|[A-Za-z]+(?:'s|s'|’s|s’)"
+    r"|(?:the|a|an|its|their|last|past|prior|previous|next|every|each)\s+"
+    r"(?:\d[\d.,]*(?:st|nd|rd|th)?|first|second|third|fourth|fifth))$", re.I)
+_CUT_EDGE = " ,;:(-/"
+
+
+def _whole_phrase(cut: str, floor: int) -> str:
+    """`cut` without the last words that leave its phrase open, never shorter than `floor` and never empty."""
+    cut = cut.rstrip(_CUT_EDGE)
+    while True:
+        shorter = _NEEDS_A_NOUN.sub("", _DANGLING.sub("", cut)).rstrip(_CUT_EDGE)
+        if shorter == cut or not shorter or len(shorter) < floor:
+            return cut
+        cut = shorter
 
 
 def fit_choice(text: str, limit: "int | None" = None) -> str:
@@ -2137,18 +2224,18 @@ def fit_choice(text: str, limit: "int | None" = None) -> str:
     if len(text) <= limit:
         return text
     head = text[:limit + 1]
-    clause = max(head.rfind(mark) for mark in (", ", "; ", " (", " - ", ". "))
-    if clause >= limit // 2:
-        return head[:clause].rstrip(" ,;:(-")
+    floor = limit // 2
+    clause = max(head.rfind(mark) for mark in (", ", "; ", ": ", " (", " - ", ". "))
+    if clause >= floor:
+        return _whole_phrase(head[:clause], floor)
+    # (2026-12-19, dev asks M020, L010) no punctuation to stop at: stop before the word that opens the next clause
+    nxt = [m.start() for m in _NEXT_CLAUSE.finditer(head) if m.start() >= floor]
+    if nxt:
+        return _whole_phrase(head[:nxt[-1]], floor)
     word = head.rfind(" ")
-    cut = (head[:word] if word >= limit // 2 else text[:limit]).rstrip(" ,;:(-/")
     # (2026-12-19, dev ask M026: "... whether the close was above or below the") a cut never ends on a word that only
-    # leads to the next one
-    while True:
-        shorter = _DANGLING.sub("", cut).rstrip(" ,;:(-/")
-        if shorter == cut or len(shorter) < limit // 2:
-            return cut
-        cut = shorter
+    # leads to the next one; (M020, L010) nor on one that only describes the noun the cut took
+    return _whole_phrase(head[:word] if word >= floor else text[:limit], floor)
 
 
 def vague_new_build(answer: Any, message: Any, prior: Any = None, picture: Any = None) -> bool:
@@ -2376,6 +2463,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if note and note not in said:
                     said = f"{said} {note}".strip()
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
+            # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
+            # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
+            from api.services import reply_says_once
+            once = reply_says_once.once(said, message, turns)
+            if once != said:
+                trace["js"]["said_once"] = True
+                said = once
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
@@ -2523,6 +2617,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 messages = _with_repair(messages, tool_use_id, answer, YES_NO_REPAIR)
                 continue
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
+            if prior and isinstance(source, str) and colour_settings_kept_on():
+                held = kept_colour_settings(prior.get("source"), source, message)
+                if held != source:
+                    trace["js"]["colours_kept"] = True
+                    source = answer["source"] = held
             listed = with_listed_reads(source)
             if listed != source:
                 trace["js"]["listed_reads"] = True
@@ -2605,6 +2704,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # the check above had just passed
             if answered:
                 trace["js"]["answered"] = True
+                from api.services import reply_says_once
+                reply = reply_says_once.once(reply, message, turns)   # (2026-12-19, M030) the offer left behind
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             if declined:
@@ -2613,6 +2714,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
+                from api.services import reply_says_once
+                reply = reply_says_once.once(reply, message, turns)   # (2026-12-19, M030) the offer left behind
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits("js_repair")   # (2026-12-06 exam class A) a hint never runs a turn long

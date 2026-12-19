@@ -918,6 +918,10 @@ def check_raw_digits(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Lis
         if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
             continue
         vals = _finite(columns.get(key))
+        # ⭐⭐ (2026-12-19, dev asks M026, M017: "a note about axis number format is appended although that format is already
+        # set") an output that declares `format: 'volume'` already reads in K / M / B on the chart: nothing to offer
+        if str(spec.get("format") or "").lower() == "volume":
+            continue
         if len(vals) >= 10 and _size(vals) >= RAW_DIGITS_AT:
             return [Finding("raw-digits", key,
                             f"`{_label(key, spec)}` runs to about {_size(vals):.3g}; its axis can read in K / M / B "
@@ -1693,6 +1697,13 @@ def _where(facts: Mapping[str, Any]) -> str:
 _RAW_NAME = re.compile(r"[()_=<>]|\b(?:at or (?:above|below)|crosses (?:above|below))\b.*\b(?:at or|and)\b|\b(?:vs|of|and|the|at|than)$")
 #: an event on more than this share of the bars is a STATE ("Volatility regime"), and a state is not said to have "fired"
 STATE_SHARE = 0.2
+#: ⭐⭐ (2026-12-19, dev ask M008) a label that reads badly after "the newest": "the newest New 6-month low"
+LABEL_OPENS_NEWEST = re.compile(r"\s*(?:new|newest|latest|last|first)\b", re.I)
+#: ⭐⭐ (2026-12-19, dev ask L016: "tells the member to scroll back to an older date for a shade that recurs every session")
+#: on an intraday chart, a signal that fired in at least this share of the sessions read (and in `EACH_SESSION_MIN`
+#: sessions or more) comes back within the day: its newest one is never something to scroll back for
+EACH_SESSION_SHARE = 0.8
+EACH_SESSION_MIN = 5
 
 
 def _checked_on(facts: Mapping[str, Any]) -> str:
@@ -1747,6 +1758,11 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
                 newest = [(f"the newest `{e['label']}` is on {e['last']}" if e in named else f"the newest one is on {e['last']}")
                           if e["count"] else (f"`{e['label']}` has not fired" if e in named else "it has not fired")
                           for e in said]
+                # ⭐⭐ (2026-12-19, dev ask M008: "The newest New 6-month low is on 8 Apr 2025" reads awkwardly) a label
+                # that opens with New / Last / First is said as "the latest `<label>` signal" (`dockText.js` says the same)
+                newest = [f"the latest `{e['label']}` signal is on {e['last']}"
+                          if e["count"] and e in named and LABEL_OPENS_NEWEST.match(str(e["label"])) else s
+                          for e, s in zip(said, newest)]
                 if newest:
                     out.append(_checked_on(facts) + "; ".join(newest) + ".")
             else:
@@ -1756,6 +1772,8 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
             first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
             away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
+            # ⭐⭐ (2026-12-19, dev ask L016) ...unless every one of them recurs each session (`EACH_SESSION_SHARE`)
+            away = away and not all(e.get("each_session") for e in said if e["count"])
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
             out.append(_checked_on(facts) + "; ".join(parts) + see + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
@@ -2263,6 +2281,12 @@ def result_rows(drawings: Any) -> List[List[str]]:
     return []
 
 
+def each_session(fired: Sequence[int], bars: Sequence[Mapping[str, Any]]) -> bool:
+    """Did it fire in at least `EACH_SESSION_SHARE` of the New York days these intraday bars cover (`EACH_SESSION_MIN` or more)?"""
+    days = sessions_in(bars)
+    return days >= EACH_SESSION_MIN and sessions_in([bars[i] for i in fired if 0 <= i < len(bars)]) >= EACH_SESSION_SHARE * days
+
+
 def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any],
            columns: Mapping[str, Any], lookahead_checked: bool) -> Dict[str, Any]:
     outs = _outputs(meta)
@@ -2279,6 +2303,9 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             count = _stretches(fired) if spec.get("type") == "background" else len(fired)
             events.append({"key": key, "label": _label(key, spec), "count": count, "on": len(fired), "last": last,
                            **({"back": len(bars) - 1 - fired[-1]} if last else {})})
+            # ⭐⭐ (2026-12-19, dev ask L016) an intraday signal that fires in nearly every session read (`EACH_SESSION_SHARE`)
+            if last and str(tf).upper() not in ("D", "W", "M") and each_session(fired, bars):
+                events[-1]["each_session"] = True
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
     return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
             "to": str(bar_date(bars[-1].get("t")) or ""), "events": events, "lines": lines,

@@ -5943,7 +5943,7 @@ _OVERLAP_RECENT_SESSIONS = 2
 _ANCHOR_AGREE_BARS = 10
 
 
-def _desc_chain_valid(bars, anchor) -> bool:
+def _desc_chain_valid(bars, anchor, step_s=None) -> bool:
     """The chained per-bar check run NEWEST → OLDEST. Each bar's CLOSE is compared to the next-newer bar's OPEN
     (the bar is handed to `validate_bar` with o/c swapped, so the same rules apply mirrored). ≥
     `_PARTIAL_VALIDATION_THRESHOLD` valid passes — the threshold `_payload_passes_validation` uses.
@@ -5958,7 +5958,15 @@ def _desc_chain_valid(bars, anchor) -> bool:
     within the deviation limit (50%) of `anchor` (the stored close), so a payload on another price basis is still
     refused whole, and one phantom newest bar is not. The 5% low-volume rule is a NEIGHBOUR rule and is not asked of
     the anchor: the stored close can be days old, and a thin ticker 12% from it is an ordinary gap (production
-    2026-12-07: HOOC, MPWC, EHCC, CPU, CRUC refused all session for it)."""
+    2026-12-07: HOOC, MPWC, EHCC, CPU, CRUC refused all session for it).
+
+    ⭐ (2026-12-19) THE LOW-VOLUME RULE IS ASKED ONLY OF AN ADJACENT NEIGHBOUR. With `step_s` (the tf in seconds) a
+    bar whose next-newer bar is more than one bucket later is judged without the 5% low-volume rule: hours or days
+    without a print are not a neighbour, and a 100-share print 5% from the last one a day earlier is how a thin
+    warrant trades. Production 2026-12-18: every ARCLW 15m answer (a $0.07 warrant, 100-share prints days apart, all
+    real) was refused, the store held 3 rows of Massive's 80; RFAIR and GTERW 5m the same. The 50% deviation, the
+    wide-bar rule and the anchor check still apply to every bar, and adjacent buckets keep the low-volume rule.
+    `step_s=None` keeps the old rule on every bar."""
     rows = [b for b in bars if isinstance(b, dict)]
     if not rows:
         return False
@@ -5975,8 +5983,13 @@ def _desc_chain_valid(bars, anchor) -> bool:
             return False
     pc = anchor
     valid = 0
+    newer_t = None                         # the next-newer bar's time (None: the anchor is the reference)
     for bar in reversed(rows):
-        ok, _ = _bar_validation.validate_bar(dict(bar, o=bar.get("c"), c=bar.get("o")), prior_close=pc)
+        t = bar.get("t") if isinstance(bar.get("t"), (int, float)) else None
+        adjacent = step_s is None or (newer_t is not None and t is not None and newer_t - t <= step_s)
+        ok, _ = _bar_validation.validate_bar(dict(bar, o=bar.get("c"), c=bar.get("o")), prior_close=pc,
+                                             low_volume_threshold=None if adjacent else 0)
+        newer_t = t
         if ok:
             valid += 1
         nxt = bar.get("o")
@@ -6095,7 +6108,7 @@ def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) ->
     anchor = _payload_anchor(ticker, src_tf, anchor_tfs, bars)
     # (2026-12-07) a payload that HAD bars and is refused says which rule refused it: "all sources failed validation"
     # alone could not tell a refusal from an empty answer (TCBI, KOYN: stale beside a current daily, cause not known)
-    if not _desc_chain_valid(bars, anchor):
+    if not _desc_chain_valid(bars, anchor, step_s=int(src_tf) * 60 if str(src_tf).isdigit() else None):
         _note_refused(ticker, src_tf, "chain", bars, anchor)
         return False
     if _overlap_disagrees(ticker, src_tf, bars):

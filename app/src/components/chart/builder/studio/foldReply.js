@@ -27,6 +27,11 @@ const WORTH = 120
 /** UCT's own lines, and the question: always in view. (2026-12-16: and the line that says a results table was drawn and what
  *  it holds; twice in two gradings "the visible reply never says there is a results table".) */
 const ALWAYS = /\?\s*$|^(?:On the (?:last|newest)|UCT['’]s (?:check|data)|Check a few|I couldn['’]t test|Estimates, not read|Not (?:included|drawn|built)|A choice for you|Checked on|On the chart: the table (?:gives|reads))/
+/** ⭐⭐ (2026-12-19, dev asks M001, M036, K006, K018, J011, L020, L026: eight grader notes) WHERE TO LOOK IS NEVER ONE PRESS AWAY.
+ *  "The newest signal is from April 2025" stood under "More about this", so the chart in view looked empty and nothing in
+ *  view said why. A sentence that says the newest one's date, that nothing is in view, or to scroll back is shown like
+ *  UCT's own lines. */
+const WHERE = /\b(?:newest|latest|most recent|last)\b[^.]{0,90}\b(?:is|are|was|were|came|fired|falls?|sits?) (?:on|in|from|at|back in) (?:\d{1,2} |(?:early |late |mid-?)?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|(?:19|20)\d\d)|\bscroll(?:ing)? (?:back|left)\b|\b(?:nothing|none|no \w+(?: \w+)?) (?:(?:is|are|shows?|appears?|falls?) )?(?:in|on) (?:view|screen|the (?:current|visible|default) (?:view|window|range))\b|\boff[- ]screen\b|\b(?:out of|outside|off|beyond|below|above) the (?:visible|current) (?:view|price (?:range|scale)|range|scale)\b/i
 /** What the member must know: what was chosen for them, what stands in for what, and where it does not work. */
 const MUST_KNOW = /\bI (?:read|used|assumed|chose|took|set|counted|kept|left|can['’]t|could)\b|\byou (?:didn['’]t|did not|gave)\b|\b(?:does not|doesn['’]t) (?:show|hold|include|work)\b|\bmay (?:not match|differ)\b|\bstands? in for\b|\bestimated?\b|\bworks? (?:only )?on\b|\bonly (?:on|the newest|works|while|when)\b|\bnot (?:a live|drawn|available|the)\b|\bin the settings\b|\bcan change until\b/i
 
@@ -73,7 +78,16 @@ const LEANS_BACK = /^\s*(?:Those|These|That|This|They|Their|Both)\b|\b(?:that|th
 
 /** A line of a bulleted or numbered list. */
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/
-const sentencesOf = (text) => (text.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [text]).filter((s) => s.trim())
+/** ⭐⭐ (2026-12-19, dev ask M017: "leaving 'A choice for you: Est.' dangling in the visible text") the full stop of a short
+ *  form in a name ("Est. buying volume", "Avg. volume") ends no sentence; "Min." and "Max." only before a small letter or a digit. */
+const SHORT_FORM = /(?:^|[^A-Za-z])(Est|Approx|Avg|Min|Max)\.\s+$/
+const joinShortForms = (cut) => cut.reduce((out, s) => {
+  const m = out.length && s.trim() ? SHORT_FORM.exec(out[out.length - 1]) : null
+  if (m && (!/^M/.test(m[1]) || /^[a-z0-9]/.test(s))) out[out.length - 1] += s
+  else out.push(s)
+  return out
+}, [])
+const sentencesOf = (text) => joinShortForms(text.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [text]).filter((s) => s.trim())
 
 /** ⭐⭐ (2026-12-13, canary2 strategy-010: the fold kept two bullets of five in view and put three under "More") the reply's
  *  sentences, with each bulleted list, and the sentence that introduces it (ending in a colon), ONE part: a list is shown
@@ -140,7 +154,7 @@ export function foldReply(reply, above = 0, ask = '') {
   // (`inParagraphs`), and counted against the room they pushed the writer's own sentences under the fold: with a table line
   // and the check's line in view (some 400 characters), the sentence saying what the arrows and boxes mean was folded
   // (dev ask K031), and "only in the folded text" is the largest complaint about replies.
-  parts.forEach((s, i) => { if (ALWAYS.test(s.trim())) keep.add(i) })
+  parts.forEach((s, i) => { if (ALWAYS.test(s.trim()) || WHERE.test(s)) keep.add(i) })
   const fixed = new Set(keep)
   // ⭐⭐ (2026-12-16) WHAT WAS ASKED FOR COMES FIRST: while a named thing is in no shown sentence, the sentence that names the most of
   // them is shown (the first, between equals), up to `ASKED_ROOM`
