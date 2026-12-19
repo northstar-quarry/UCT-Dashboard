@@ -18028,13 +18028,19 @@ _A_SECOND_PART = re.compile(
     r"bands?|rows?|columns?|colou?rs?|dots?|box(?:es)?|outputs?|settings?|inputs?|alerts?|shades?|zones?|triangles?)\b", re.I)
 
 
+#: "let me change the step and the maximum" (dev ask K025, read as new in every run): the member asks for SETTINGS of what
+#: is on screen; nothing new is named for them to be settings of
+_LET_ME_CHANGE = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+)*(?:let|allow)\s+me\s+(?:to\s+)?"
+                            r"(?:change|set|adjust|pick|choose|edit|tweak|control|tune|configure|turn|toggle|hide|switch)\b", re.I)
+
+
 def _points_at_its_parts(words: str, its_words: Any) -> bool:
     """Do the words point at parts the working script already has (`_ITS_PARTS`, or a pointing word before one of the
     script's own words)? False for words that ask for an indicator by that word. Never raises (False)."""
     try:
         if _AN_INDICATOR.search(words or ""):
             return False
-        if _ITS_PARTS.search(words) or _MAKES_MEAN.match(words):
+        if _ITS_PARTS.search(words) or _MAKES_MEAN.match(words) or _LET_ME_CHANGE.match(words):
             return True
         own = set(its_words or ())
         return any(_vocab_words(m.group(1)) & own for m in _ITS_OWN_AFTER.finditer(words))

@@ -100,3 +100,11 @@ def test_make_x_mean_y_is_an_edit_whatever_the_script_calls_x():
                   "make oversold be defined as RSI under 25"):
         assert dc.carried_intent(words, prior, CHART, frozenset()) == dc.CARRIED_EDIT, words
     assert dc.carried_intent("make an indicator where rising means higher than 3 days ago", prior, CHART, frozenset()) == dc.CARRIED_NEW
+
+
+def test_let_me_change_asks_for_settings_of_what_is_on_screen():
+    # (2026-12-19, sweep of every saved dev follow-up: K025, read as new in every run)
+    prior = _prior("Parabolic SAR with flip arrows", "inputs: { start: { type: 'float', default: 0.02, label: 'Start' } }, outputs: { sar: { type: 'line', label: 'SAR' } }, compute(bar) {}")
+    for words in ("let me change the step and the maximum", "let me pick the colours", "allow me to hide the arrows"):
+        assert dc.carried_intent(words, prior, CHART, frozenset()) == dc.CARRIED_EDIT, words
+    assert dc.carried_intent("let me see a new indicator for volume", prior, CHART, frozenset()) == dc.CARRIED_NEW
