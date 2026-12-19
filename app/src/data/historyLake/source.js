@@ -20,6 +20,7 @@ import { adjustColumns, cleanSplitTable } from './adjust'
 export { HIST_BASE, lakeSymbol } from './lakeIndex'
 import { HIST_BASE, lakeSymbol, lakeIndexUrl, takeBootLakeIndex } from './lakeIndex'
 import { stalledFetch } from '../../utils/stalledFetch'
+import { urgentReplyWaiting } from '../../lib/urgentReplyWait'
 export const HEADER_NAME = 'X-Ubh-Header'
 /** Pieces in flight at once for one load (the connection is shared: HTTP/2 or 3 to the edge).
  *  ⭐ 24, not 8 (2026-11-18): measured live, a cold 1h ticker with 9 yearly pieces fetched its NEWEST one
@@ -101,11 +102,14 @@ export class HistoryError extends Error {
 }
 
 /** Resolves in a later task (never in the one that asked): `scheduler.yield()` where the browser has it, else a
- *  MessageChannel message (not clamped like a nested setTimeout), else a setTimeout. */
+ *  MessageChannel message (not clamped like a nested setTimeout), else a setTimeout.
+ *  ⭐ (2026-12-19) NEVER AHEAD OF A MEMBER'S OWN DEVICE REPLY: a `scheduler.yield()` continuation runs before every ordinary
+ *  task, the worker's reply to an urgent read included, so while one is awaited (lib/urgentReplyWait) the later task is an
+ *  ordinary one (the MessageChannel below), queued behind that reply. */
 export function nextTask() {
   try {
     const s = globalThis.scheduler
-    if (s && typeof s.yield === 'function') return s.yield()
+    if (s && typeof s.yield === 'function' && !urgentReplyWaiting()) return s.yield()
   } catch { /* fall through */ }
   if (typeof MessageChannel === 'function') {
     return new Promise((resolve) => {

@@ -137,6 +137,7 @@ import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
+import { urgentReplySent } from '../../lib/urgentReplyWait'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -567,7 +568,10 @@ export function createDeviceClient({
     const id = nextId++
     return new Promise((resolve) => {
       let timer = null
-      const done = (v) => { sentOf.delete(id); if (timer != null) { clearTimer(timer); timer = null } resolve(v) }
+      // ⭐ (2026-12-19) a member's own read: its reply is awaited, and the page's yielded work queues behind it until it
+      // lands, times out or is let go (lib/urgentReplyWait)
+      const release = msg?.urgent === true ? urgentReplySent() : null
+      const done = (v) => { release?.(); sentOf.delete(id); if (timer != null) { clearTimer(timer); timer = null } resolve(v) }
       pending.set(id, done)
       let s = null
       try { s = stamp() } catch { s = null }
@@ -579,6 +583,7 @@ export function createDeviceClient({
           pending.delete(id)
           sentOf.delete(id)
           readTimeouts++
+          release?.()
           resolve(null)
         }, timeoutMs)
       }
