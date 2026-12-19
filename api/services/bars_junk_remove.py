@@ -1,65 +1,71 @@
 """THE FALLBACK VENDOR'S ODD-LOT BARS, REMOVED (2026-12-19): stored intraday bars Massive never printed.
 
-WHY. Until #4511 (merged 2026-12-10 05:19Z) a fallback vendor (Yahoo / FMP) answered when Massive did not, and for thin
-names it made bars of ODD-LOT prints (Massive trade condition 37, which sets no price, so Massive holds no bar there) or
-at prices that never traded, volume 0 or 1. Both stores still hold them, from ~June through 2026-12-09, and the device
-packs are built from the worker's: LLDR 60m 146 of its 187 pack rows are bars Massive does not hold (124 of zero volume),
-EMDV 60m 139 of 181, BRAZ 5m 74 of 291 (BRAZ 09-16 09:45 c 32.3851: never traded that day; 12-09 09:45 c 25.8738 while the
-day traded 26.10-26.49). `bars_vendor_check` only COUNTS them (`odd_lots`: it adds and removes nothing), and
+WHY. Until #4511 (merged 2026-12-10 05:19Z; live on bars-api from its 05:54Z deploy, on the worker from its 12:58Z one)
+a fallback vendor (Yahoo / FMP) answered when Massive did not, and for thin names it made bars of ODD-LOT prints
+(Massive trade condition 37, which sets no price, so Massive holds no bar there) or at prices that never traded, volume
+0 or 1. Both stores still hold them, from ~June through 2026-12-09, and the device packs are built from the worker's:
+LLDR 60m 146 of its 187 pack rows are bars Massive does not hold (124 of zero volume), EMDV 60m 139 of 181, BRAZ 5m 74 of
+291 (BRAZ 09-16 09:45 c 32.3851: never traded that day). `bars_vendor_check` only COUNTS them (`odd_lots`), and
 `bars_night_fill` only inserts.
 
 THE RULE. An intraday row (1m / 5m / 15m / 30m / 60m; never D / W / M) is REMOVED only when ALL of these hold:
-  1. it is keyed before CUTOFF (BARS_JUNK_REMOVE_BEFORE, default 2026-12-10T05:19Z: #4511) and inside the extended
-     session (04:00-20:00 ET), within the last DAYS (BARS_JUNK_REMOVE_DAYS, 240) before CUTOFF;
+  1. it is keyed before the tier's CUTOFF (BARS_JUNK_REMOVE_BEFORE; default: bars-api 2026-12-10T06:30Z, worker
+     2026-12-10T13:30Z: #4511's first deploy on each, read from Railway's deployment list, plus a margin), inside the
+     extended session (04:00-20:00 ET), within the last DAYS (BARS_JUNK_REMOVE_DAYS, 240) before it;
   2. Massive was ASKED for that span and ANSWERED, proven complete (`bars_night_fill.read_proven`: every page status OK,
-     every page read; a non-empty answer for the ticker), and holds NO BAR in that bucket: its own 1m for the 1m, its own
-     5m for the 5m, and the 15m / 30m / 60m made from that 5m as the store makes them (`bars_vendor_check._made`). A bar
-     Massive holds is never touched here (the vendor check and the precision passes own it);
-  3. and one of:
+     every page read; a non-empty answer), and holds NO BAR in that bucket: its own 1m for the 1m, its own 5m for the
+     5m, and the 15m / 30m / 60m made from that 5m as the store makes them (`bars_vendor_check._made`). A bar Massive
+     holds is never touched here (the vendor check and the precision passes own it);
+  3. MASSIVE COVERS THE BUCKET (review of #5449): Massive holds a bar starting within COVER (BARS_JUNK_REMOVE_COVER_MIN,
+     120) minutes BEFORE the bucket and one within COVER minutes AFTER its end, the same ET day: a bucket inside a gap of
+     Massive's own (an outage, where the fallback's bars may be the only real ones) is never judged by Massive's silence;
+  4. THE DAY IS ON MASSIVE'S BASIS: the stored rows Massive also holds that ET day (any timeframe) agree with it
+     (`bars_night_fill.agrees`: 9 in 10 closes within 0.5%), at least one of them; the series agreeing overall is not
+     enough (a renamed or reused symbol's older slice can be another issuer's);
+  5. and one of:
        * `vol`        its volume is 0 or 1 (no exchange bar is: an odd lot sets no price);
-       * `unprinted`  the day's trade tape (Massive `/v3/trades`, 04:00-20:00 ET of its day, every page status OK and
-                      read) shows the ticker traded that day, and NOT ONE print inside the bucket sets a price
+       * `unprinted`  the day's trade tape (Massive `/v3/trades`, 04:00-20:00 ET, every page status OK and read) has
+                      prints within COVER minutes on BOTH sides of the bucket, and NOT ONE print inside it sets a price
                       (`trade_conditions.classify3`: odd lots, condition 37, set neither the last nor the high / low);
-       * `off_range`  the tape shows the ticker traded that day and one of its o / h / l / c lies outside every print of
-                      that day (any condition, odd lots included): a price that never traded.
-  The tape is read only for a row the volume test did not settle. A day with an EMPTY tape settles nothing (unclear:
-  kept). LEFT ALONE, counted: a row with no price; a key the spike repair wrote, or on a day it repaired before it
-  recorded keys; a key an un-reverted split / basis repair wrote (`bars_regrain._held_keys`); a half day's 13:01-16:00
-  (rebuilt from trades Massive's bars do not hold); every row of a ticker with a split since the span began, with a
-  pending split check, with a published correction in the span, or whose stored bars do not agree with Massive's
-  (another price basis, `bars_night_fill.agrees`); every row of a ticker none of whose 60m rows (or, with no 60m, 5m
-  rows) in the span is under THIN (100) shares: the class lives on thin names only.
-  A failed or unclear vendor read (an error, a page not OK, a page cap, tonight's calls spent) changes NOTHING of that
-  ticker: every read it needs is made before any of it is removed.
+       * `off_range`  the tape has prints on both sides as above, and one of its o / h / l / c lies outside every print
+                      of that day (any condition): a price that never traded.
+  The tape is read only for a row the volume test did not settle. LEFT ALONE, counted: a row with no price; a key the
+  spike repair wrote, or on a day it repaired before it recorded keys; a key an un-reverted split / basis repair wrote;
+  a half day's 13:01-16:00; every row of a ticker with a split since the span began, a pending split check, a published
+  correction in the span, stored rows older than the symbol's newest TICKER CHANGE (Massive `/vX/reference/tickers/
+  {t}/events`: the day the symbol became this issuer's name, by a rename or a new listing; rows before it are another
+  issuer's or another name's; a 404 is "none", any other failure leaves the ticker whole), stored bars on another basis overall, or none of whose 60m
+  rows (or, with no 60m, 5m rows) in the span is under THIN (100) shares: the class lives on thin names only.
+  A failed or unclear read changes NOTHING it would have judged: the ticker's events and Massive bars are read before
+  anything of it is removed, and a row is judged only once its day's tape has been read whole.
 
 THE WRITE. Compare-and-delete (`bars_sqlite.delete_rows_if_unchanged`: only a row still exactly as it was read),
 BATCH (200) rows a transaction under the store's write lock, a PAUSE between, each row logged in `junk_remove_undo`
-(bars.db) IN THE SAME TRANSACTION; the series' rev and history_rev move as a delete moves them (`deleted_from` = the
-oldest key removed), and the ticker's served /api/bars caches are dropped (`intraday_split_heal._invalidate_served_caches`:
-memory `bars_<T>_` / `histfull_<T>_` and the disk cache). The next pack build reads the store, so it carries the clean
-series (a device's delta then REPLACES the symbol: a merge cannot drop a row, `ffseed_delta`).
+(bars.db) IN THE SAME TRANSACTION, with the series' rev and history_rev moved as a delete moves them (`deleted_from`:
+the oldest key removed), the write held for the contract stamp (`_stamp_txn`) and tracked (`_track`): every process and
+the edge see the series move, not only this one. This process's served caches are dropped as well
+(`intraday_split_heal._invalidate_served_caches`); other processes' intraday copies live 5-10 s (`_CACHE_TTL`). The next
+pack build reads the store, so it carries the clean series (a device's delta then REPLACES the symbol, `ffseed_delta`).
 UNDO, on the tier that removed them: `python -m api.services.bars_junk_remove undo <night YYYYMMDD | ALL> [TICKER ...]`
-puts every logged row back where its key is still free (a bar written there since is kept).
+puts every logged row back where its key is still free; a row whose key holds a bar written since is KEPT, reported
+(`skipped`), and left in the log (a later undo tries it again).
 
 WHEN. bars-api: the leader's settle loop, after the vendor check (only while the night fill and the vendor check are
-not due), 20:00-04:00 ET (`bars_vendor_check._must_stop`), never while a settle runs. Worker: its nightly seed build,
-BEFORE the packs are built (`ffseed._nightly`, after the precision heal). One code path, each tier its own store.
-RESUMABLE (DATA_DIR/bars_junk_remove.json: the cursor in ticker order, per mode and cutoff); a pass that reached the end
-is done (a new mode or cutoff, or deleting the state file, starts another). A failed ticker is asked again after the
-order is through, at most MAX_ATTEMPTS times. BOUNDED a night: BARS_JUNK_REMOVE_MAX_CALLS vendor pages (6,000; paced by
-the settle's token bucket, `bars_live_store._settle_take`), BARS_JUNK_REMOVE_MAX_ROWS rows removed (50,000), BUDGET
-seconds (bars-api BARS_JUNK_REMOVE_BUDGET_S 2,400; worker BARS_JUNK_REMOVE_WORKER_BUDGET_S 600); BREAKER failed tickers
-in a row stop it; after each ticker it rests `bars_vendor_check.REST` times the processor time it took.
+not due), 20:00-04:00 ET (`bars_vendor_check._must_stop`), never while a settle runs, in SLICES of at most
+BARS_JUNK_REMOVE_SLICE_S (300) seconds a loop, so the loop's other passes keep their schedule; the slices of a night add
+up to at most BARS_JUNK_REMOVE_BUDGET_S (2,400). Worker: its nightly seed build, BEFORE the packs are built
+(`ffseed._nightly`, after the precision heal), one slice of BARS_JUNK_REMOVE_WORKER_BUDGET_S (600). One code path, each
+tier its own store. RESUMABLE (DATA_DIR/bars_junk_remove.json: the cursor in ticker order, per mode and cutoff, and a
+ticker cut mid-way resumes at the first day it did not finish); a pass that reached the end is done. A failed ticker is
+asked again after the order is through, at most MAX_ATTEMPTS times. BOUNDED: BARS_JUNK_REMOVE_MAX_CALLS vendor pages a
+night (6,000; paced by the settle's token bucket, `bars_live_store._settle_take`), BARS_JUNK_REMOVE_TICKER_CALLS a
+ticker a night (400: past it the ticker resumes next night at the day it reached), BARS_JUNK_REMOVE_MAX_ROWS rows
+(50,000), the deadline checked before EVERY vendor page; BREAKER failed tickers in a row stop it; after each ticker it
+rests `bars_vendor_check.REST` times the processor time it took.
 
-SIZE (the read-only estimate of 2026-12-19 on the published packs, the worker's store, build 20261219T1041Z): of 50
-random symbols 19 are thin, 18 of them hold such rows, none of the 31 others; ~46 rows a symbol over its 60m and 5m
-(2,297), ~25 vendor pages a thin ticker. Over the ~9,150 packed symbols: ~3,500 thin tickers, ~420,000 rows (60m + 5m),
-~90,000 vendor pages: at these bounds a full pass takes about two weeks of nights on bars-api, longer on the worker
-(raise BARS_JUNK_REMOVE_WORKER_BUDGET_S to go faster). Of the 3,271 removable rows of both samples (the 69 thin series
-of 2026-12-19 and the 50 random symbols) 2,456 were `vol`, 814 `unprinted`, 1 `off_range`.
-
-ONE SWITCH, per tier, read per night: BARS_JUNK_REMOVE = "dry" (the default: the same reads; per series counts and
-samples on `[junk-remove] (dry)`; writes nothing) | "1" | "0" (off: no vendor call).
+TWO SWITCHES, read per night: bars-api BARS_JUNK_REMOVE = "dry" (the default: the same reads; per series counts and
+samples on `[junk-remove] (dry)`; writes nothing) | "1" | "0" (off: no vendor call). Worker BARS_JUNK_REMOVE_WORKER =
+"0" (the default, until bars-api's dry nights have been read) | "dry" | "1".
 """
 from __future__ import annotations
 
@@ -67,21 +73,26 @@ import json
 import logging
 import os
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 ENV = "BARS_JUNK_REMOVE"
+WORKER_ENV = f"{ENV}_WORKER"
 TFS = ("1", "5", "15", "30", "60")
 FROM_FIVE = ("5", "15", "30", "60")
-CUTOFF_DEFAULT = "2026-12-10T05:19:00Z"       # #4511: Massive the only vendor from here on
+#: #4511's first deploy (Railway deployment list, createdAt): bars-api 2026-12-10T05:54:34Z, worker 12:58:40Z; + margin
+CUTOFF_DEFAULT = {"bars-api": "2026-12-10T06:30:00Z", "worker": "2026-12-10T13:30:00Z"}
 DAYS_DEFAULT = 240
 THIN = 100                                    # shares: a ticker with no 60m (5m) row under it is not read
+COVER_MIN_DEFAULT = 120
 MAX_CALLS_DEFAULT = 6000
+TICKER_CALLS_DEFAULT = 400
 MAX_ROWS_DEFAULT = 50000
 BUDGET_S_DEFAULT = 2400.0
+SLICE_S_DEFAULT = 300.0
 WORKER_BUDGET_S_DEFAULT = 600.0
 BATCH = 200                                   # rows per delete transaction (the write lock is held for one)
 PAUSE_S = 0.05
@@ -90,30 +101,42 @@ MAX_ATTEMPTS = 3
 TAPE_PAGE_CAP = 20
 LOG_ROWS = 5                                  # rows named per series in the log
 LOG_SERIES = 200                              # series named per night
+SKIPPED_SHOWN = 50
 _EPS = 1e-4                                   # the store's grain (4 decimals)
 WHY = ("vol", "unprinted", "off_range")
 _COUNTS = ("tickers", "not_thin", "series", "rows", "removed", "raced", *WHY, "vendor_holds", "printed", "tape_empty",
-           "unpriced", "held", "split", "split_pending", "correction", "basis", "no_answer", "failed", "calls")
+           "uncovered", "tape_uncovered", "day_basis", "unpriced", "held", "split", "split_pending", "renamed",
+           "correction", "basis", "no_answer", "partial", "failed", "calls")
 STATE_FILE = "bars_junk_remove.json"
 _UNDO_DDL = ("CREATE TABLE IF NOT EXISTS junk_remove_undo (night INTEGER NOT NULL, ticker TEXT NOT NULL, "
              "tf TEXT NOT NULL, ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v REAL, why TEXT, at REAL NOT NULL, "
              "undone REAL, PRIMARY KEY (night, ticker, tf, ts)) WITHOUT ROWID")
 _state: dict = {"running": False, "ended": None}
+_mono = time.monotonic                        # (a test moves the clock)
 
 
 class _Spent(Exception):
-    """Tonight's vendor calls are spent: the ticker being read is left whole (read again next night)."""
+    """Tonight's vendor calls or seconds are spent (`why`): what is not read whole is left (read again next night)."""
+
+    def __init__(self, why: str):
+        super().__init__(why)
+        self.why = why
+
+
+class _TickerSpent(Exception):
+    """This ticker's calls for tonight are spent: it resumes next night at the day it reached."""
 
 
 class Unclear(Exception):
-    """A vendor answer that proves nothing (not OK, a page cap): the ticker is left whole."""
+    """A vendor answer that proves nothing (not OK, a page cap): what it would have judged is left whole."""
 
 
 # ---- the switches ------------------------------------------------------------------------------------------------
 
-def mode() -> str:
-    """"dry" (the default) | "on" | "off"."""
-    v = os.environ.get(ENV, "dry").strip().lower()
+def mode(tier: str = "bars-api") -> str:
+    """"dry" | "on" | "off". bars-api: BARS_JUNK_REMOVE (default dry); worker: BARS_JUNK_REMOVE_WORKER (default off)."""
+    name, default = (WORKER_ENV, "0") if tier == "worker" else (ENV, "dry")
+    v = os.environ.get(name, default).strip().lower()
     if v in ("1", "on", "true", "yes"):
         return "on"
     return "off" if v in ("0", "off", "false", "no") else "dry"
@@ -126,31 +149,40 @@ def _num(name: str, default: float, lo: float) -> float:
         return default
 
 
-def cutoff() -> str:
-    v = os.environ.get(f"{ENV}_BEFORE", CUTOFF_DEFAULT).strip()
-    try:
-        _instant(v)
-        return v
-    except (ValueError, TypeError):
-        return CUTOFF_DEFAULT
-
-
 def _instant(s: str) -> int:
     d = datetime.fromisoformat(s.strip().replace("Z", "+00:00"))
     return int((d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp())
 
 
-def cutoff_ts() -> int:
+def cutoff(tier: str = "bars-api") -> str:
+    default = CUTOFF_DEFAULT["worker" if tier == "worker" else "bars-api"]
+    v = os.environ.get(f"{ENV}_BEFORE", default).strip()
+    try:
+        _instant(v)
+        return v
+    except (ValueError, TypeError):
+        return default
+
+
+def cutoff_ts(tier: str = "bars-api") -> int:
     """The first key NOT judged (unix seconds): rows from here on were written with Massive the only vendor."""
-    return _instant(cutoff())
+    return _instant(cutoff(tier))
 
 
 def days() -> int:
     return int(_num(f"{ENV}_DAYS", DAYS_DEFAULT, 1))
 
 
+def cover_s() -> int:
+    return int(_num(f"{ENV}_COVER_MIN", COVER_MIN_DEFAULT, 5)) * 60
+
+
 def max_calls() -> int:
     return int(_num(f"{ENV}_MAX_CALLS", MAX_CALLS_DEFAULT, 1))
+
+
+def ticker_calls() -> int:
+    return int(_num(f"{ENV}_TICKER_CALLS", TICKER_CALLS_DEFAULT, 3))
 
 
 def max_rows() -> int:
@@ -163,13 +195,31 @@ def budget_s(tier: str = "bars-api") -> float:
     return _num(f"{ENV}_BUDGET_S", BUDGET_S_DEFAULT, 1.0)
 
 
+def slice_s(tier: str = "bars-api") -> float:
+    """The most one call of `run` spends: bars-api a slice of its settle loop, the worker its whole night."""
+    return budget_s(tier) if tier == "worker" else min(budget_s(tier), _num(f"{ENV}_SLICE_S", SLICE_S_DEFAULT, 1.0))
+
+
 def _path(name: str) -> str:
     return os.path.join(os.environ.get("DATA_DIR", "/data"), name)
 
 
-def _span() -> Tuple[int, int]:
-    hi = cutoff_ts()
+def _span(tier: str = "bars-api") -> Tuple[int, int]:
+    hi = cutoff_ts(tier)
     return hi - days() * 86400, hi
+
+
+def _day(t: int) -> int:
+    """04:00 ET of the ET day of `t` (unix seconds): the key of a day here."""
+    d = datetime.fromtimestamp(int(t), _ET).date()
+    return int(datetime(d.year, d.month, d.day, 4, 0, tzinfo=_ET).timestamp())
+
+
+def _day_window(t: int) -> Tuple[int, int]:
+    """04:00-20:00 ET of the ET day of `t`, unix seconds (DST-safe: built from the ET date)."""
+    d = datetime.fromtimestamp(int(t), _ET).date()
+    return (int(datetime(d.year, d.month, d.day, 4, 0, tzinfo=_ET).timestamp()),
+            int(datetime(d.year, d.month, d.day, 20, 0, tzinfo=_ET).timestamp()))
 
 
 # ---- the store (read as stored) ----------------------------------------------------------------------------------
@@ -214,28 +264,52 @@ def vendor_keys(sym: str, lows: Dict[str, int], hi: int, read: Callable, take: C
     return out
 
 
-def read_tape(sym: str, lo: int, hi: int, take: Callable) -> List[tuple]:
+def _client_get(path: str) -> dict:
+    from api.services.massive import _get_client
+    return _get_client().get_rest_json(path, timeout=20.0)
+
+
+def ticker_events(sym: str, take: Callable, get: Optional[Callable] = None) -> List[str]:
+    """The ISO dates of Massive's `ticker_change` events of `sym` (`/vX/reference/tickers/{t}/events`); [] when Massive
+    holds none (HTTP 404, the usual answer). Any other failure, or a body not OK, RAISES `Unclear`."""
+    import urllib.parse
+
+    from api.services.massive import to_polygon_symbol
+    get = get or _client_get
+    take()
+    try:
+        data = get(f"/vX/reference/tickers/{urllib.parse.quote(to_polygon_symbol(sym))}/events")
+    except Exception as e:  # noqa: BLE001 - only a 404 says "none"
+        if getattr(getattr(e, "response", None), "status_code", None) == 404:
+            return []
+        raise Unclear(f"{sym}: ticker events {type(e).__name__}") from e
+    if not isinstance(data, dict) or data.get("status") != "OK":
+        raise Unclear(f"{sym}: ticker events status {data.get('status') if isinstance(data, dict) else None!r}")
+    return sorted(str(e.get("date")) for e in ((data.get("results") or {}).get("events") or [])
+                  if isinstance(e, dict) and e.get("type") == "ticker_change" and e.get("date"))
+
+
+def read_tape(sym: str, lo: int, hi: int, take: Callable, get: Optional[Callable] = None) -> List[tuple]:
     """Massive's trades of `sym` in [lo, hi) unix seconds as [(ts seconds, price, sets_price)], PROVEN complete: every
     page status OK and every page read (raises `Unclear` otherwise; the transport's error propagates)."""
     import urllib.parse
 
-    from api.services.massive import _REST_BASE, _get_client, to_polygon_symbol
+    from api.services.massive import to_polygon_symbol
     from api.services.trade_conditions import classify3
-    client = _get_client()
+    get = get or _client_get
     q = urllib.parse.urlencode({"timestamp.gte": int(lo) * 1_000_000_000, "timestamp.lt": int(hi) * 1_000_000_000,
-                                "order": "asc", "sort": "timestamp", "limit": 50000, "apiKey": client._api_key})
-    url = f"{_REST_BASE}/v3/trades/{urllib.parse.quote(to_polygon_symbol(sym))}?{q}"
+                                "order": "asc", "sort": "timestamp", "limit": 50000})
+    url = f"/v3/trades/{urllib.parse.quote(to_polygon_symbol(sym))}?{q}"
     out: List[tuple] = []
     for _ in range(TAPE_PAGE_CAP):
         take()
-        data = client._get(url)
+        data = get(url)
         if not isinstance(data, dict) or data.get("status") != "OK":
             raise Unclear(f"{sym}: trades status {data.get('status') if isinstance(data, dict) else None!r}")
         out += tape_rows(data.get("results") or [], classify3)
-        nxt = data.get("next_url")
-        if not nxt:
+        url = data.get("next_url")
+        if not url:
             return out
-        url = f"{nxt}{'&' if '?' in nxt else '?'}apiKey={client._api_key}"
     raise Unclear(f"{sym}: more than {TAPE_PAGE_CAP} trade pages")
 
 
@@ -250,13 +324,6 @@ def tape_rows(trades, classify3) -> List[tuple]:
         hl_ok, last_ok, _v = classify3(t.get("conditions"), ts_ms=ns // 1_000_000)
         out.append((ns // 1_000_000_000, px, bool(hl_ok or last_ok)))
     return out
-
-
-def _day_window(t: int) -> Tuple[int, int]:
-    """04:00-20:00 ET of the ET day of `t`, unix seconds."""
-    d = datetime.fromtimestamp(int(t), _ET).date()
-    return (int(datetime(d.year, d.month, d.day, 4, 0, tzinfo=_ET).timestamp()),
-            int(datetime(d.year, d.month, d.day, 20, 0, tzinfo=_ET).timestamp()))
 
 
 # ---- the rule (pure) ---------------------------------------------------------------------------------------------
@@ -279,6 +346,15 @@ def judge(tf: str, t: int, row: tuple, tape: Optional[List[tuple]], priced: bool
     return None
 
 
+def covered(t: int, end: int, starts, cover: int) -> bool:
+    """Is there a start in `starts` within `cover` seconds BEFORE `t` and one within `cover` seconds from `end` on, both
+    on `t`'s ET day? (Massive's bars, or the tape's prints: either side empty = a gap of its own.) PURE."""
+    d0, d1 = _day_window(t)
+    before = any(max(d0, t - cover) <= s < t for s in starts)
+    after = any(end <= s < min(d1, end + cover) for s in starts)
+    return before and after
+
+
 def _shares(rows: Dict[int, tuple], vendor: Dict[int, dict]) -> bool:
     return any(t in vendor and r[3] is not None for t, r in rows.items())
 
@@ -289,6 +365,22 @@ def agree(rows: Dict[int, tuple], vendor: Dict[int, dict], agrees: Callable) -> 
     if not _shares(rows, vendor):
         return True
     return agrees({t: (t, *r) for t, r in rows.items()}, vendor)
+
+
+def days_on_basis(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]], agrees: Callable) -> set:
+    """The ET days (`_day` keys) on which the stored rows Massive also holds (any tf) agree with it: at least one shared
+    priced bar, and `agrees` over that day's shared bars. PURE."""
+    by: Dict[int, list] = {}
+    for tf, rows in stored.items():
+        held = vendor.get(tf) or {}
+        for t, r in rows.items():
+            if t in held and r[3] is not None:
+                by.setdefault(_day(t), []).append((t, r, held[t]))
+    ok = set()
+    for d, xs in by.items():
+        if agrees({i: (0, *r) for i, (_t, r, _b) in enumerate(xs)}, {i: b for i, (_t, _r, b) in enumerate(xs)}):
+            ok.add(d)
+    return ok
 
 
 def candidates(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]], skip: Dict[str, set],
@@ -307,6 +399,38 @@ def candidates(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, 
             else:
                 out.setdefault(tf, {})[t] = r
     return out
+
+
+def decide(cand: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]], basis_days: set,
+           tapes: Dict[int, Optional[List[tuple]]], priced: bool, cover: int, counts: dict) -> Dict[str, List[tuple]]:
+    """{tf: [(ts, row, why)]} to remove among `cand`, given the days' tapes ({day: prints}; a day not in it is not judged
+    at all). PURE: the whole rule after the reads."""
+    five = sorted((vendor.get("5") or {}))
+    plan: Dict[str, List[tuple]] = {}
+    for tf, rows in cand.items():
+        starts = sorted(vendor.get("1") or {}) if tf == "1" and vendor.get("1") else five
+        for t, r in sorted(rows.items()):
+            d = _day(t)
+            if d not in tapes:
+                continue
+            end = t + int(tf) * 60
+            if d not in basis_days:
+                counts["day_basis"] += 1
+                continue
+            if not covered(t, end, starts, cover):
+                counts["uncovered"] += 1
+                continue
+            day = tapes[d]
+            why = judge(tf, t, r, day, priced)
+            if why in ("unprinted", "off_range") and not covered(t, end, [s for s, _p, _x in day], cover):
+                counts["tape_uncovered"] += 1
+                continue
+            if why is None:
+                counts["tape_empty" if day == [] else "printed"] += 1
+                continue
+            counts[why] += 1
+            plan.setdefault(tf, []).append((t, r, why))
+    return plan
 
 
 # ---- one ticker --------------------------------------------------------------------------------------------------
@@ -328,68 +452,76 @@ def _skip_keys(sym: str, stored: Dict[str, Dict[int, tuple]], lo: int, hi: int) 
     return out
 
 
-def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pending: set, splits: set
-                ) -> Tuple[dict, Dict[str, List[tuple]]]:
-    """(counts, {tf: [(ts, row (o, h, l, c, v), why)]}) of one ticker. READ-ONLY. Every vendor read is made before
-    this returns; raises when one is not proven (or `_Spent`), so nothing of the ticker is concluded from half of it."""
+def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pending: set, splits: set,
+                tier: str = "bars-api", from_day: int = 0, events: Optional[Callable] = None
+                ) -> Tuple[dict, Dict[str, List[tuple]], Optional[int], Optional[str]]:
+    """(counts, {tf: [(ts, row, why)]}, the first day NOT judged (None: all of them), why it stopped) of one ticker,
+    its rows from `from_day` on. READ-ONLY. The events and Massive's bars are read before anything is judged (raises when
+    one is not proven, or `_Spent` / `_TickerSpent`: nothing of the ticker is judged); then the days' tapes in order: a
+    spent budget stops there, and only the days read whole are judged (the rest: next night)."""
     from api.services import bars_corrections, bars_fetch, bars_night_fill as fill, split_auto
     got = {k: 0 for k in _COUNTS}
     got["tickers"] = 1
-    lo, hi = _span()
+    span_lo, hi = _span(tier)
+    lo = max(span_lo, int(from_day))
     if not thin(sym, lo, hi):
         got["not_thin"] = 1
-        return got, {}
+        return got, {}, None, None
     if split_auto._norm(sym) in pending:
         got["split_pending"] = 1
-        return got, {}
+        return got, {}, None, None
     if sym in splits or bars_fetch.to_polygon_symbol(sym).upper() in splits:
         got["split"] = 1
-        return got, {}
+        return got, {}, None, None
     stored = {tf: r for tf in TFS if (r := stored_rows(sym, tf, lo, hi))}
     if not stored:
-        return got, {}
+        return got, {}, None, None
     first = datetime.fromtimestamp(min(min(r) for r in stored.values()), _ET).date().isoformat()
     idx = bars_corrections._index(sym) or {}
     if any(str(d)[:10] >= first for by_day in idx.values() for d in by_day):
         got["correction"] = 1
-        return got, {}
+        return got, {}, None, None
+    named = max((d[:10] for d in (events or ticker_events)(sym, take)), default="")
+    if named > first:                          # rows stored before the symbol became this issuer's name: another's
+        got["renamed"] = 1
+        return got, {}, None, None
     lows = {tf: bars_fetch._derived_bucket_start("60", min(r)) if tf in ("15", "30", "60") else min(r)
             for tf, r in stored.items()}
     vendor = vendor_keys(sym, lows, hi, read, take)
     if not any(vendor.get(tf) for tf in stored):
         got["no_answer"] = 1                   # an empty answer proves no bucket empty: nothing is concluded
-        return got, {}
+        return got, {}, None, None
     for tf, rows in stored.items():
         if not agree(rows, vendor.get(tf) or {}, fill.agrees):
             got["basis"] = 1
-            return got, {}
+            return got, {}, None, None
     priced = any(_shares(rows, vendor.get(tf) or {}) for tf, rows in stored.items())
     cand = candidates(stored, vendor, _skip_keys(sym, stored, lo, hi), got)
-    need = sorted({_day_window(t) for tf, rows in cand.items() for t, r in rows.items()
-                   if judge(tf, t, r, None) is None})
-    tapes: Dict[int, List[tuple]] = {}
-    for a, b in need:                          # every read first: a failure leaves the ticker whole
-        tapes[a] = tape(sym, a, b, take)
-    plan: Dict[str, List[tuple]] = {}
-    for tf, rows in cand.items():
-        for t, r in sorted(rows.items()):
-            day = tapes.get(_day_window(t)[0])
-            why = judge(tf, t, r, day, priced)
-            if why is None:
-                got["tape_empty" if day == [] else "printed"] += 1
-                continue
-            got[why] += 1
-            plan.setdefault(tf, []).append((t, r, why))
+    days = sorted({_day(t) for rows in cand.values() for t in rows})
+    need = {_day(t) for tf, rows in cand.items() for t, r in rows.items() if judge(tf, t, r, None) is None}
+    tapes: Dict[int, Optional[List[tuple]]] = {}
+    stop, why = None, None
+    for d in days:                             # in day order: a stop leaves this day and every later one whole
+        try:
+            tapes[d] = tape(sym, *_day_window(d), take) if d in need else None
+        except _Spent as e:
+            stop, why = d, e.why
+            break
+        except _TickerSpent:
+            stop, why = d, "ticker"
+            break
+    plan = decide(cand, vendor, days_on_basis(stored, vendor, fill.agrees), tapes, priced, cover_s(), got)
     got["series"] = len(plan)
     got["rows"] = sum(len(v) for v in plan.values())
-    return got, plan
+    got["partial"] = 1 if stop is not None else 0
+    return got, plan, stop, why
 
 
 # ---- the write, and taking it back -------------------------------------------------------------------------------
 
 def remove_series(sym: str, tf: str, night: int, rows: List[tuple]) -> Tuple[int, int]:
     """Delete `rows` ([(ts, row, why)]) where each is still exactly as read: BATCH a transaction, each row logged in
-    `junk_remove_undo` inside it. (removed, raced)."""
+    `junk_remove_undo` inside it, the write stamped and tracked for every process. (removed, raced)."""
     from api.services import bars_sqlite as bs
     sym, tf = sym.upper(), str(tf)
     removed = raced = 0
@@ -403,7 +535,10 @@ def remove_series(sym: str, tf: str, night: int, rows: List[tuple]) -> Tuple[int
             now = time.time()
             c.executemany("INSERT OR REPLACE INTO junk_remove_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)",
                           [(int(night), sym, tf, k, *snap[k][1:6], why[k], now) for k in keys])
+            bs._stamp_txn(c, [(sym, tf)])
         gone = bs.delete_rows_if_unchanged(sym, tf, snap, before_commit=log)
+        if gone:
+            bs._track(((sym, tf),))
         removed += len(gone)
         raced += len(part) - len(gone)
         time.sleep(PAUSE_S)
@@ -412,7 +547,8 @@ def remove_series(sym: str, tf: str, night: int, rows: List[tuple]) -> Tuple[int
 
 def undo(night: Optional[int] = None, syms: Tuple[str, ...] = ()) -> dict:
     """Put back every row a night removed (`night` None: every night), for `syms` (none: every ticker), each where its
-    key is still free (a bar written there since is kept). {restored, kept}."""
+    key is still free. A row whose key holds a bar written since is KEPT, reported in `skipped`, and stays in the log.
+    {restored, kept, skipped: [[ticker, tf, ts], ...] (the first SKIPPED_SHOWN)}."""
     import sqlite3
 
     from api.services import bars_sqlite as bs
@@ -420,15 +556,15 @@ def undo(night: Optional[int] = None, syms: Tuple[str, ...] = ()) -> dict:
     want = {s.upper() for s in syms}
     q = ("SELECT night, ticker, tf, ts, o, h, l, c, v FROM junk_remove_undo WHERE undone IS NULL"
          + (" AND night=?" if night is not None else "") + " ORDER BY ticker, tf, ts")
+    out: dict = {"restored": 0, "kept": 0, "skipped": []}
     try:
         logged = bs._conn().execute(q, (int(night),) if night is not None else ()).fetchall()
     except sqlite3.OperationalError:
-        return {"restored": 0, "kept": 0}
+        return out
     by: Dict[tuple, list] = {}
     for r in logged:
         if not want or r[1] in want:
             by.setdefault((r[1], r[2]), []).append(r)
-    out = {"restored": 0, "kept": 0}
     for (sym, tf), rs in sorted(by.items()):
         for i in range(0, len(rs), BATCH):
             part = rs[i:i + BATCH]
@@ -443,7 +579,7 @@ def undo(night: Optional[int] = None, syms: Tuple[str, ...] = ()) -> dict:
                         "INSERT OR IGNORE INTO ohlcv (ticker, tf, ts, o, h, l, c, v) VALUES (?,?,?,?,?,?,?,?)",
                         (sym, tf, int(r[3]), *r[4:9])).rowcount]
                     c.executemany("UPDATE junk_remove_undo SET undone=? WHERE night=? AND ticker=? AND tf=? AND ts=?",
-                                  [(time.time(), int(r[0]), sym, tf, int(r[3])) for r in part])
+                                  [(time.time(), int(r[0]), sym, tf, int(r[3])) for r in back])
                     if back:
                         bs.bump_series_revs(c, [(sym, tf)], history=True, changed_from=min(int(r[3]) for r in back))
                         bs._stamp_txn(c, [(sym, tf)])
@@ -456,41 +592,54 @@ def undo(night: Optional[int] = None, syms: Tuple[str, ...] = ()) -> dict:
             if back:
                 bs._track(((sym, tf),))
             out["restored"] += len(back)
-            out["kept"] += len(part) - len(back)
+            kept = [r for r in part if r not in back]
+            out["kept"] += len(kept)
+            out["skipped"] += [[sym, tf, int(r[3])] for r in kept][:max(0, SKIPPED_SHOWN - len(out["skipped"]))]
             time.sleep(PAUSE_S)
         ish._invalidate_served_caches(sym, [tf])
-    _log.warning("[junk-remove] undo %s %s: %s", "ALL" if night is None else night, sorted(want) or "every ticker", out)
+    _log.warning("[junk-remove] undo %s %s: restored %d, kept %d (a bar written there since), such as %s",
+                 "ALL" if night is None else night, sorted(want) or "every ticker", out["restored"], out["kept"],
+                 out["skipped"][:10])
     return out
 
 
 # ---- the night ---------------------------------------------------------------------------------------------------
 
-def _fresh_state(how: str) -> dict:
-    return {"mode": how, "cutoff": cutoff(), "cursor": "", "failed": {}, "done": False, "nights": 0,
-            "last_night": None, "counts": {k: 0 for k in _COUNTS}}
+def _state_path(tier: str) -> str:
+    return _path(STATE_FILE)
 
 
-def _load_state() -> dict:
+def _fresh_state(how: str, tier: str) -> dict:
+    return {"mode": how, "cutoff": cutoff(tier), "cursor": "", "failed": {}, "partial": {}, "done": False, "nights": 0,
+            "last_night": None, "night_s": 0.0, "night_calls": 0, "night_rows": 0, "night_over": None,
+            "counts": {k: 0 for k in _COUNTS}}
+
+
+def _load_state(tier: str = "bars-api") -> dict:
     try:
-        with open(_path(STATE_FILE), encoding="utf-8") as f:
+        with open(_state_path(tier), encoding="utf-8") as f:
             s = json.load(f)
         return s if isinstance(s, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def _save_state(s: dict) -> None:
-    p = _path(STATE_FILE)
+def _save_state(s: dict, tier: str = "bars-api") -> None:
+    p = _state_path(tier)
     tmp = f"{p}.tmp.{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(s, f, sort_keys=True)
     os.replace(tmp, p)
 
 
-def _owed(night: int) -> bool:
-    st = _load_state()
-    return not (st.get("mode") == mode() and st.get("cutoff") == cutoff()
-                and (st.get("done") or st.get("last_night") == int(night)))
+def _owed(night: int, tier: str = "bars-api") -> bool:
+    """This mode's pass is not done, and `night` has budget left (seconds, calls, rows; not stopped for the night)."""
+    st = _load_state(tier)
+    if st.get("mode") != mode(tier) or st.get("cutoff") != cutoff(tier):
+        return True
+    if st.get("done") or st.get("night_over") == int(night):
+        return False
+    return st.get("last_night") != int(night) or float(st.get("night_s") or 0.0) < budget_s(tier)
 
 
 def due(now: datetime) -> Optional[int]:
@@ -508,24 +657,29 @@ def due(now: datetime) -> Optional[int]:
 
 
 def before_build(asof: date, now: Optional[datetime] = None, clock: Optional[Callable[[], datetime]] = None,
-                 read: Optional[Callable] = None, tape: Optional[Callable] = None) -> Optional[dict]:
+                 read: Optional[Callable] = None, tape: Optional[Callable] = None,
+                 events: Optional[Callable] = None) -> Optional[dict]:
     """The worker: the night's share before its packs are built from the store (`ffseed._nightly`). Never raises."""
     try:
-        if mode() == "off":
+        if mode("worker") == "off":
             return None
         from api.services import bars_vendor_check as vc
         now = now or datetime.now(_ET)
         night = int(asof.strftime("%Y%m%d"))
-        if vc._must_stop(now) or not _owed(night):
+        if vc._must_stop(now) or not _owed(night, "worker"):
             return None
-        return run(night, tier="worker", clock=clock, read=read, tape=tape)
+        return run(night, tier="worker", clock=clock, read=read, tape=tape, events=events)
     except Exception as e:  # noqa: BLE001 - the packs are built whatever happened here
         _log.warning("[junk-remove] the worker's pass failed (the packs are built as the store is): %s", type(e).__name__)
         return None
 
 
 def _next(st: dict, tried: set, symbols: Optional[List[str]]) -> Tuple[Optional[str], str]:
-    """The next ticker after the cursor (one primary-key seek), then a failed one not tried tonight."""
+    """The next ticker: one cut mid-way (resumed at its day), then the next after the cursor (one primary-key seek),
+    then a failed one not tried tonight."""
+    for sym in sorted(st["partial"]):
+        if sym not in tried:
+            return sym, "partial"
     if not st.get("through"):
         if symbols is not None:
             nxt = next((s for s in sorted(symbols) if s > st["cursor"]), None)
@@ -556,44 +710,57 @@ def _say(sym: str, plan: Dict[str, List[tuple]], dry: bool, said: list) -> None:
                      {k: n for k, n in why.items() if n}, "; ".join(sample))
 
 
+_ENDED = {"night": "tonight's vendor calls are spent", "time": "out of time"}
+
+
 def run(night: int, *, tier: str = "bars-api", clock: Optional[Callable[[], datetime]] = None,
         read: Optional[Callable] = None, tape: Optional[Callable] = None, splits: Optional[set] = None,
-        symbols: Optional[List[str]] = None) -> dict:
-    """One night's share of the pass, from the saved cursor (module doc). `read(sym, lo, hi, minutes=, take=)`:
-    `bars_night_fill.read_proven`; `tape(sym, lo, hi, take)`: `read_tape`; `splits`: the split list since the span
-    began (`bars_night_fill.split_names`; unreadable: the night does not start)."""
+        symbols: Optional[List[str]] = None, events: Optional[Callable] = None) -> dict:
+    """One slice of the night's share of the pass, from the saved cursor (module doc). `read(sym, lo, hi, minutes=,
+    take=)`: `bars_night_fill.read_proven`; `tape(sym, lo, hi, take)`: `read_tape`; `events(sym, take)`:
+    `ticker_events`; `splits`: the split list since the span began (`bars_night_fill.split_names`; unreadable: the
+    slice does not start)."""
     from api.services import bars_api_roles, bars_live_store as bls, bars_regrain, bars_vendor_check as vc
     from api.services import intraday_split_heal as ish
-    how = mode()
+    how = mode(tier)
     if how == "off":
-        return {"refused": f"{ENV} is off"}
+        return {"refused": f"{WORKER_ENV if tier == 'worker' else ENV} is off"}
     bars_api_roles.leader_only("junk bar removal")
     clock = clock or (lambda: datetime.now(_ET))
     if read is None:
         from api.services import bars_night_fill
         read = bars_night_fill.read_proven
     tape = tape or read_tape
-    st = _load_state()
-    if st.get("mode") != how or st.get("cutoff") != cutoff():
-        st = _fresh_state(how)
-    st["nights"] = int(st.get("nights") or 0) + 1
-    st["last_night"] = int(night)
+    st = _load_state(tier)
+    if st.get("mode") != how or st.get("cutoff") != cutoff(tier):
+        st = _fresh_state(how, tier)
+    if st.get("last_night") != int(night):
+        st.update(last_night=int(night), night_s=0.0, night_calls=0, night_rows=0, night_over=None)
+        st["nights"] = int(st.get("nights") or 0) + 1
+    st.setdefault("partial", {})
     total = {k: int((st.get("counts") or {}).get(k, 0)) for k in _COUNTS}
     tonight = {k: 0 for k in _COUNTS}
-    t0, ended, budget, cap, row_cap = time.monotonic(), "done", budget_s(tier), max_calls(), max_rows()
-    spent, errors, tried, said = [0], 0, set(), [0]
+    t0, ended = _mono(), "done"
+    deadline = t0 + max(0.0, min(slice_s(tier), budget_s(tier) - float(st.get("night_s") or 0.0)))
+    cap, per, row_cap = max_calls(), ticker_calls(), max_rows()
+    spent, mine, errors, tried, said = [int(st.get("night_calls") or 0)], [0], 0, set(), [0]
 
     def take() -> None:
         if spent[0] >= cap:
-            raise _Spent()
+            raise _Spent("night")
+        if _mono() >= deadline:
+            raise _Spent("time")
+        if mine[0] >= per:
+            raise _TickerSpent()
         bls._settle_take()
         spent[0] += 1
+        mine[0] += 1
     _state.update(running=True, ended=None)
     try:
         pending = bars_regrain._split_pending()
         if splits is None:
             from api.services import bars_night_fill
-            splits = bars_night_fill.split_names(datetime.fromtimestamp(_span()[0], _ET).date())
+            splits = bars_night_fill.split_names(datetime.fromtimestamp(_span(tier)[0], _ET).date())
         if pending is None or splits is None:
             ended = "the split record or the split list is unreadable"
         else:
@@ -604,30 +771,32 @@ def run(night: int, *, tier: str = "bars-api", clock: Optional[Callable[[], date
                 if vc._must_stop(clock()) or (tier == "bars-api" and bls._settle.get("running")):
                     ended = "out of time"
                     break
-                if time.monotonic() - t0 >= budget:
-                    ended = "tonight's seconds are spent"
+                if _mono() >= deadline:
+                    ended = "out of time"
                     break
                 if spent[0] >= cap:
-                    ended = "tonight's vendor calls are spent"
+                    ended = _ENDED["night"]
                     break
-                if tonight["removed" if how == "on" else "rows"] >= row_cap:
+                if int(st.get("night_rows") or 0) >= row_cap:
                     ended = "tonight's rows are spent"
                     break
                 if errors >= BREAKER:
                     ended = "breaker"
                     break
                 tried.add(sym)
-                busy, before = time.thread_time(), spent[0]
+                busy, before, mine[0] = time.thread_time(), spent[0], 0
+                stop = cut = None
                 try:
-                    got, plan = plan_ticker(sym, read, take, tape, pending, splits)
+                    got, plan, stop, cut = plan_ticker(sym, read, take, tape, pending, splits, tier,
+                                                       int(st["partial"].get(sym) or 0), events)
                     errors = 0
                     st["failed"].pop(sym, None)
-                except _Spent:
+                except _Spent as e:                  # before anything was judged: the ticker is left whole
                     tonight["calls"] += spent[0] - before
                     total["calls"] += spent[0] - before
-                    ended = "tonight's vendor calls are spent"
+                    ended = _ENDED[e.why]
                     break
-                except Exception as e:  # noqa: BLE001 - not proven: nothing of it changed
+                except Exception as e:  # noqa: BLE001 - not proven (or the ticker's own cap): nothing of it judged
                     from api.services.log_redaction import redact
                     _log.info("[junk-remove] %s: %s", sym, redact(f"{type(e).__name__}: {e}"))
                     got, plan = {"tickers": 1, "failed": 1}, {}
@@ -641,6 +810,10 @@ def run(night: int, *, tier: str = "bars-api", clock: Optional[Callable[[], date
                         got["removed"] = got.get("removed", 0) + r
                         got["raced"] = got.get("raced", 0) + x
                     ish._invalidate_served_caches(sym, sorted(plan))
+                if stop is not None:
+                    st["partial"][sym] = int(stop)       # resumes at the first day it did not finish
+                else:
+                    st["partial"].pop(sym, None)
                 if src == "order":
                     st["cursor"] = sym
                 else:
@@ -649,27 +822,37 @@ def run(night: int, *, tier: str = "bars-api", clock: Optional[Callable[[], date
                 for k, v in got.items():
                     tonight[k] = tonight.get(k, 0) + v
                     total[k] = total.get(k, 0) + v
-                st["counts"] = total
-                _save_state(st)
+                st["night_rows"] = int(st.get("night_rows") or 0) + int(got.get("removed" if how == "on" else "rows", 0))
+                st.update(counts=total, night_calls=spent[0])
+                _save_state(st, tier)
                 time.sleep(vc.REST * (time.thread_time() - busy))
-        if ended == "done" and any(int(n) < MAX_ATTEMPTS for n in st["failed"].values()):
-            ended = "failed tickers are asked again next night"
+                if cut in _ENDED:
+                    ended = _ENDED[cut]
+                    break
+        if ended == "done" and (st["partial"] or any(int(n) < MAX_ATTEMPTS for n in st["failed"].values())):
+            ended = "unfinished tickers are asked again next night"
         if ended == "done":
             st["done"] = True
-        st["counts"] = total
-        _save_state(st)
+        if ended in (_ENDED["night"], "tonight's rows are spent", "breaker", "the split record or the split list is "
+                     "unreadable", "unfinished tickers are asked again next night"):
+            st["night_over"] = int(night)
+        st["night_s"] = float(st.get("night_s") or 0.0) + (_mono() - t0)
+        st.update(counts=total, night_calls=spent[0])
+        _save_state(st, tier)
     finally:
         _state.update(running=False, ended=ended)
     res = {"mode": how, "tier": tier, "night": int(night), "ended": ended, "done": bool(st.get("done")),
-           "cursor": st.get("cursor"), "retry": len(st.get("failed") or {}), "tonight": tonight, "total": total,
-           "cutoff": cutoff(), "seconds": round(time.monotonic() - t0, 1)}
+           "cursor": st.get("cursor"), "partial": dict(st["partial"]), "retry": len(st.get("failed") or {}),
+           "tonight": tonight, "total": total, "cutoff": cutoff(tier), "seconds": round(_mono() - t0, 1)}
     _log.warning("[junk-remove]%s %s", "" if how == "on" else " (dry)", json.dumps(res, sort_keys=True))
     return res
 
 
 def status() -> dict:
-    return {"mode": mode(), "cutoff": cutoff(), "days": days(), "max_calls": max_calls(), "max_rows": max_rows(),
-            "budget_s": budget_s(), "worker_budget_s": budget_s("worker"), **_state, "pass": _load_state()}
+    return {"mode": mode(), "worker_mode": mode("worker"), "cutoff": cutoff(), "worker_cutoff": cutoff("worker"),
+            "days": days(), "cover_min": cover_s() // 60, "max_calls": max_calls(), "ticker_calls": ticker_calls(),
+            "max_rows": max_rows(), "budget_s": budget_s(), "slice_s": slice_s(), "worker_budget_s": budget_s("worker"),
+            **_state, "pass": _load_state()}
 
 
 def _cli(argv: List[str]) -> int:
