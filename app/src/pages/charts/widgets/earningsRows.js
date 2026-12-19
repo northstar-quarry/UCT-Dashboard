@@ -711,6 +711,15 @@ export function expansionModel(q, ccy = null) {
   if (q.revenue_note === 'feed_unit_slip') {
     notes.push('The data feed gave sales a hundred times the quarters on either side, a unit error, so no sales figure is shown.')
   }
+  if (q.revenue_note === 'negative_sales') {
+    notes.push('The data feed gave sales below zero (a fund\'s or a lender\'s income net of its investment losses), which is not a sales figure, so none is shown.')
+  }
+  if (q.eps_estimate_note === 'feed_unit_slip') {
+    notes.push('The EPS estimate was the result moved by a power of ten, to the last digit, a unit or share-count error in the data feed, so no estimate or surprise is shown.')
+  }
+  if (q.revenue_estimate_note === 'feed_unit_slip') {
+    notes.push('The sales estimate was the result moved by a power of ten, to the last digit, a unit error in the data feed, so no estimate or surprise is shown.')
+  }
   if (q.eps_yoy_note === 'loss_narrowing' || q.eps_yoy_note === 'loss_widening') {
     notes.push('EPS was negative in both this quarter and the year-ago quarter, so the change compares the size of the losses.')
   }
