@@ -22,6 +22,39 @@ export const PRELUDE = String.raw`
 var __def = null;
 var __hostRead = typeof __uctHostRead === "function" ? __uctHostRead : null;
 try { delete globalThis.__uctHostRead; } catch (e) { /* a host that defined it unconfigurable keeps it; it counts its calls */ }
+// ⭐ (2026-12-18) NUMBERS AS THE LANGUAGE FORMATS THEM. This engine has no Intl: 'toLocaleString' ignored its options, so
+// '(418559.8445).toLocaleString("en-US", { maximumFractionDigits: 2 })' read "418559.8445419643" in a table cell, and
+// 'new Intl.NumberFormat(...)' stopped the script. Both write en-US here, as a browser does for these options: grouping,
+// minimum / maximum fraction digits, and the percent and currency styles. Nothing else of Intl is offered.
+(function () {
+  function group(s) { return s.replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  function num(o, k) { return o && typeof o[k] === "number" && o[k] >= 0 ? Math.min(20, Math.floor(o[k])) : null; }
+  function format(v, o) {
+    v = +v;
+    if (v !== v) return "NaN";
+    if (v === Infinity || v === -Infinity) return (v < 0 ? "-" : "") + "\u221e";
+    var style = o && o.style, pct = style === "percent", money = style === "currency";
+    if (pct) v = v * 100;
+    var mn = num(o, "minimumFractionDigits"), mx = num(o, "maximumFractionDigits");
+    if (mn === null) mn = money ? 2 : 0;
+    if (mx === null) mx = Math.max(mn, money ? 2 : (pct ? 0 : 3));
+    if (mx < mn) mx = mn;
+    var s = Math.abs(v).toFixed(mx), d = mx;
+    while (d > mn && s.charAt(s.length - 1) === "0") { s = s.slice(0, -1); d--; }
+    if (s.charAt(s.length - 1) === ".") s = s.slice(0, -1);
+    var dot = s.indexOf("."), whole = dot < 0 ? s : s.slice(0, dot), rest = dot < 0 ? "" : s.slice(dot);
+    if (!o || o.useGrouping !== false) whole = group(whole);
+    var out = whole + rest;
+    if (money) out = (!o.currency || o.currency === "USD" ? "$" : String(o.currency) + " ") + out;
+    if (pct) out += "%";
+    return (v < 0 && +s !== 0 ? "-" : "") + out;
+  }
+  Object.defineProperty(Number.prototype, "toLocaleString", { value: function (locales, options) { return format(this, options); }, writable: true, configurable: true });
+  if (typeof globalThis.Intl === "undefined") {
+    var NumberFormat = function (locales, options) { if (!(this instanceof NumberFormat)) return new NumberFormat(locales, options); var held = options || null; this.format = function (v) { return format(v, held); }; };
+    globalThis.Intl = { NumberFormat: NumberFormat };
+  }
+})();
 // ⭐⭐ (2026-11-30, gap #2) A REFUSAL BY NAME: latched before it is thrown, so a script that catches the error still stops
 // ('__run' throws the latched one again at its end). The host reads 'UCT-REFUSED[<guard>] <sentence>' off the message.
 var __refused = null;

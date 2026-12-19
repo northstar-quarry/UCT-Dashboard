@@ -59,6 +59,8 @@
 # JS lane's barcolor and plotchar outputs, run in the sandbox).
 # 2026-12-09 (visual step 14): + jsLanePlotarrow.test.js, which reads tests/fixtures/js_drawings_parity.json (the
 # JS lane's plotarrow, run in the sandbox).
+# 2026-12-18: + jsLaneNumberFormat.test.js, which reads tests/fixtures/js_drawings_parity.json (a script's
+# toLocaleString / Intl.NumberFormat, run in the sandbox).
 # 2026-12-05 (capability matrix, Set E spread stand-in): + ast/spreadEstimate.test.js, which reads
 # api/data/spread_estimate.json (the bid-ask spread estimate every lane is handed).
 # 2026-12-12 (#4933): + jsLaneLevelSetting.test.js, which reads tests/fixtures/js_drawings_parity.json (the bars it runs
@@ -159,6 +161,7 @@ src/components/chart/engine/jsLaneLineStyle.test.js
 src/components/chart/engine/jsLaneLinefillPolyline.test.js
 src/components/chart/engine/jsLaneLinefillWedge.test.js
 src/components/chart/engine/jsLaneMarkerShape.test.js
+src/components/chart/engine/jsLaneNumberFormat.test.js
 src/components/chart/engine/jsLaneOffsetMarkerAt.test.js
 src/components/chart/engine/jsLaneOutputShown.test.js
 src/components/chart/engine/jsLaneParts.test.js
