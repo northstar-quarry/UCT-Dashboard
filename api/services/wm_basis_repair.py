@@ -86,7 +86,8 @@ _state: dict = {"basis": {"running": False, "ended": None}, "held": {"running": 
 
 def mode(job: str = "basis") -> str:
     """"dry" (the default) | "on" | "undo" | "off"."""
-    v = os.environ.get(ENVS[job], "dry").strip().lower()
+    v = (os.environ.get("BARS_WM_BASIS_REPAIR", "dry") if job == "basis"
+         else os.environ.get("BARS_REGRAIN_HELD", "dry")).strip().lower()
     return {"1": "on", "on": "on", "true": "on", "dry": "dry", "": "dry", "undo": "undo", "0": "off", "off": "off",
             "false": "off"}.get(v, "dry")
 
