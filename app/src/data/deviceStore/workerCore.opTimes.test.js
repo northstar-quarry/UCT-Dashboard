@@ -3,6 +3,7 @@
 // on the worker's clock (opClock: performance.timeOrigin + now, the page's clock too), so the page can split a read's time
 // (client.opTimes).
 //   WT1 a read: r (taken) <= s (serve began) <= o (opens done) <= e (read done) <= p (posted), each stamped once
+//   WT1b the same for a read asked with `piece: true` that a held file answers (production asks so)
 //   WT2 any other op: r and p only
 //   WT3 the answer itself is unchanged by the stamps
 import { describe, it, expect, vi } from 'vitest'
@@ -62,6 +63,17 @@ describe('the worker stamps each op', () => {
     expect(r).toBe(before + 1)
     expect([s, o, e, p]).toEqual([r + 1, r + 2, r + 3, r + 4])
     expect(k - before, 'five stamps for one read').toBe(5)
+    A.core.close()
+  })
+
+  it('WT1b a read asked with `piece: true` that a held file answers: its read end is stamped too', async () => {
+    let k = 0
+    const A = tab(() => ++k)
+    await A.ingest()
+    const m = await A.send({ op: 'read', sym: 'AAA', tf: '5', urgent: true, piece: true })
+    expect(m.res?.t?.length, 'NON-VACUITY: the held pack answers').toBeGreaterThan(0)
+    expect(Number.isFinite(m.tm.e)).toBe(true)
+    expect(m.tm.o < m.tm.e && m.tm.e < m.tm.p).toBe(true)
     A.core.close()
   })
 

@@ -690,6 +690,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // of the key finds it held. A readMany, a held file's symbol and a symbol a held ext pack lacks never fetch.
     if (req.op === 'read' && req.piece === true && pieces) {
       const first = rd(req.sym)
+      if (tm) tm.e = stamp()   // (diagnostics) the held files' read is done (the piece path below stamps again)
       if (first != null) return first
       if (req.urgent !== true) {
         try { pieces.want(req.sym, req.tf, { ext, background: true }).catch(() => false) } catch { /* a warm only */ }
