@@ -138,6 +138,6 @@ export function deviceDayProven({ tailISO, through, seedAsof = null, noDayRow = 
   if (typeof through !== 'number' || !Number.isFinite(through)) return false
   const frontier = expectedDailyTailForPaintET(nowMs)
   if (tailISO.slice(0, 10) >= frontier) return false
-  if (seedAsof === frontier && through >= dayUnix(frontier) + 86400) return true
+  if (seedAsof && through >= dayUnix(frontier) + 86400) return true
   return noDayRow === frontier && noDayRowFresh(through, nowMs)
 }
