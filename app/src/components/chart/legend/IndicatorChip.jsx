@@ -138,7 +138,8 @@ function anchorOf(e) {
 }
 
 /** The most characters of an output's own name printed before its value on a shared legend row. */
-const VALUE_NAME_MAX = 16
+// (2026-12-19, dev asks M029, L027: 'Previous day hi…' cut a 17-letter name that fits) 16 -> 24
+const VALUE_NAME_MAX = 24
 
 export default function IndicatorChip({
   chip, className, onMenu, onBodyTap, repaint,
