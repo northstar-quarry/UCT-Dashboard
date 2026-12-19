@@ -156,6 +156,20 @@ function AppLookBreadth({ rows, columns }) {
     // surface (#17181b, the colour of the owner's own Monitor screenshot).
     <div className={s.page} style={{ minHeight: '100vh', '--bg-surface': '#17181b', background: '#17181b', padding: 0 }}>
       <div id="panel-export" style={{ display: 'inline-block', width: 'fit-content', background: '#17181b' }}>
+        {/* Owner 2026-12-18: "give the breadth screenshot a little header like this" - the SAME
+            40px strip the UCTA5 / UCTA40 charts carry under it (ChartRender's #chart-export head):
+            gold name left, grey qualifier, white latest session, logo + UCT INTELLIGENCE centred.
+            Mixed case on purpose: the scan refuses a capture reading "BREADTH MONITOR" (the old
+            default page), so this header must never spell it in capitals. */}
+        <div data-testid="applook-head" style={{ height: 40, background: '#161616', display: 'flex', alignItems: 'center', padding: '0 16px', color: '#888', fontSize: 14, position: 'relative', fontFamily: "'Instrument Sans',-apple-system,Segoe UI,sans-serif" }}>
+          <span style={{ color: '#c9a84c', fontWeight: 700, fontSize: 18 }}>Breadth Monitor</span>
+          <span style={{ marginLeft: 12 }}>{rows.length} sessions</span>
+          {rows[0]?.date && <span style={{ marginLeft: 12, color: '#ddd', fontWeight: 600 }}>thru {rows[0].date}</span>}
+          <span style={{ position: 'absolute', left: 0, right: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, pointerEvents: 'none' }}>
+            <img src={uctLogo} alt="" style={{ height: 18, opacity: 0.95 }} />
+            <span style={{ color: '#c9a84c', fontWeight: 700, fontSize: 13, letterSpacing: '0.6px' }}>UCT INTELLIGENCE</span>
+          </span>
+        </div>
         <table className={s.table} style={{ minWidth: 0, width: 'auto' }}>
           <thead>
             <tr>
