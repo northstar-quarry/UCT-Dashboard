@@ -4544,6 +4544,50 @@
       "owner_decision": "2026-12-08: owner approved the 500-member readiness work; built on by default (a duration, not a gate).",
       "note": "Seconds the rows for one (text, limit, chip, entitled, economic switch) are kept in the serving process. Measured before: 50-190 ms of server time per type-ahead request as a member. Entitlement is decided per request and is part of the key. In-process callers never use it. tests/conftest.py pins 0 for the suite; tests/test_ticker_search_cache.py sets it."
     },
+    "APPLE_TEAM_ID": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::ios_app_id, read per request to /.well-known/apple-app-site-association",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/apple-app-site-association answers 404 (no universal links, no password autofill association)",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: owner approved the iOS app (UCT iOS app plan v2). Set on web once the Apple Developer organization enrollment gives the 10-character team id.",
+      "note": "Apple team id. With it set the file lists TEAMID.IOS_BUNDLE_ID under applinks (every path except /api, purchase pages, marketing pages, assets, /live-trading-room and /.well-known) and webcredentials. A malformed id (not 10 letters/digits) keeps the 404. Cloudflare must not challenge /.well-known/* (Apple's fetcher is app-site-association.cdn-apple.com). Rollback = unset. Rails: tests/test_well_known.py."
+    },
+    "IOS_BUNDLE_ID": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::ios_app_id, read per request to /.well-known/apple-app-site-association",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = com.uctintelligence.app (the permanent bundle id, plan v2 section 2)",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: bundle id com.uctintelligence.app chosen by the owner; the knob exists only for a second (beta) bundle.",
+      "note": "Bundle id paired with APPLE_TEAM_ID in the association file. Inert while APPLE_TEAM_ID is unset. Rails: tests/test_well_known.py."
+    },
+    "ANDROID_PACKAGE_NAME": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::android_asset_links, read per request to /.well-known/assetlinks.json",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/assetlinks.json answers 404",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: Android starts after iOS approval (plan v2 section 10). Set together with ANDROID_CERT_SHA256.",
+      "note": "Android application id for Digital Asset Links (handle_all_urls + get_login_creds). Needs ANDROID_CERT_SHA256 too, or the file stays 404. Rails: tests/test_well_known.py."
+    },
+    "ANDROID_CERT_SHA256": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::android_asset_links, read per request to /.well-known/assetlinks.json",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/assetlinks.json answers 404",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: Android starts after iOS approval (plan v2 section 10).",
+      "note": "Comma list of signing-certificate SHA-256 fingerprints (AA:BB:... 32 pairs); include the Play App Signing key. Malformed entries are dropped; none valid = 404. Public values, not secrets. Rails: tests/test_well_known.py."
+    },
     "STRIPE_TRIAL_DAYS": {
       "repo": "uct-dashboard",
       "read_at": "api/services/stripe_service.py::trial_period_days, read per POST /api/auth/checkout",

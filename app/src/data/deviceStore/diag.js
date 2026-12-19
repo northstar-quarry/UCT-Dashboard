@@ -39,6 +39,8 @@
 //              out; `ms` from the race's start. null: no intraday prepare raced
 //     ops      (2026-12-09) what the worker still owed the page (client.pendingOps): {sent: [{op, sym, tf, ms, pos}], sentN,
 //              waiting, mine}; `pos` 0 is the oldest message sent, `mine` the position of this switch's own read (null: none)
+//     rt       (2026-12-19) where this chart's own device reads of the last 5 s spent their time (client.opTimes): a list,
+//              oldest first, of {op, sym, tf, u, n, bg, at, q, sv, open, read, out, dl, cont, tot, pc}; null: none
 //     join     (2026-12-10) what became of the device copies just offered to this chart's key (persist.deviceTrailOf): a list,
 //              oldest first, of {ago, why, vouched, through, last, tail, dev}; null: none in the last 5 s
 //     bars     (2026-12-10) the bars the page's store held at the commit: {held (a chart or a pin on them: no budget may drop

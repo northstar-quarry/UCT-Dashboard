@@ -190,6 +190,7 @@ from api.routers import inbound_alerts as inbound_alerts_router
 from api.routers import trade_exchange_news as trade_exchange_news_router
 from api.routers import alerts as alerts_router
 from api.routers import flow_alert_receipt as flow_alert_receipt_router
+from api.routers import well_known as well_known_router
 from api.routers import journal_two as journal_two_router
 # Wave 6 (controller wiring). notebook_insights MUST be mounted BEFORE
 # journal_two: it serves /api/j2/notes/tasks and /api/j2/notes/{id}/unlinked-mentions,
@@ -13100,6 +13101,10 @@ app.include_router(alerts_router.router)
 # does its own paid check in-handler. Recorded in
 # api/auth_surface_read_baseline.json as kind=inline.
 app.include_router(flow_alert_receipt_router.router)
+# /.well-known/apple-app-site-association + /.well-known/assetlinks.json (iOS/Android
+# app links + password autofill). 404 until APPLE_TEAM_ID / ANDROID_* are set. Must be
+# included far above `spa_fallback`, which would answer both with index.html.
+app.include_router(well_known_router.router)
 # Wave 6 (controller wiring) -- ORDER IS LOAD-BEARING: notebook_insights before
 # journal_two, or /api/j2/notes/tasks is answered as a note called "tasks"
 # (lane F's report; rail tests/test_main_router_order.py).
@@ -15790,6 +15795,16 @@ if os.path.exists(DIST):
     # Root-level public/ files are NOT covered by the /assets mount, so each
     # needs an explicit route or the SPA catch-all serves index.html instead —
     # the OG card silently never renders and crawlers get HTML for robots/sitemap.
+    # iOS home-screen icon (Safari "Add to Home Screen", and the iOS app's link previews).
+    # 180x180 PNG; without this route the SPA catch-all hands iOS index.html.
+    @app.get("/apple-touch-icon.png", include_in_schema=False)
+    def _serve_apple_touch_icon():
+        return FileResponse(
+            os.path.join(DIST, "apple-touch-icon.png"),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/og-image.png", include_in_schema=False)
     def _serve_og_image():
         return FileResponse(

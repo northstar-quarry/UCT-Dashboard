@@ -14,6 +14,37 @@
  "routes": [
   {
    "method": "GET",
+   "path": "/.well-known/apple-app-site-association",
+   "kind": "public",
+   "reason": "Apple Universal Links / Password AutoFill file. Apple's CDN fetches it anonymously, so it must answer without a session; it holds only the public app id (team id + bundle id) and path rules, and answers 404 until APPLE_TEAM_ID is set (api/routers/well_known.py, iOS app program PR-4)."
+  },
+  {
+   "method": "HEAD",
+   "path": "/.well-known/apple-app-site-association",
+   "kind": "public",
+   "reason": "Apple Universal Links / Password AutoFill file. Apple's CDN fetches it anonymously, so it must answer without a session; it holds only the public app id (team id + bundle id) and path rules, and answers 404 until APPLE_TEAM_ID is set (api/routers/well_known.py, iOS app program PR-4)."
+  },
+  {
+   "method": "GET",
+   "path": "/.well-known/assetlinks.json",
+   "kind": "public",
+   "reason": "Android App Links file. Google's verifier fetches it anonymously; it holds only the public package name and the signing certificate's public SHA-256, and answers 404 until ANDROID_PACKAGE_NAME and ANDROID_CERT_SHA256 are set (api/routers/well_known.py)."
+  },
+  {
+   "method": "HEAD",
+   "path": "/.well-known/assetlinks.json",
+   "kind": "public",
+   "reason": "Android App Links file. Google's verifier fetches it anonymously; it holds only the public package name and the signing certificate's public SHA-256, and answers 404 until ANDROID_PACKAGE_NAME and ANDROID_CERT_SHA256 are set (api/routers/well_known.py)."
+  },
+  {
+   "method": "GET",
+   "path": "/apple-touch-icon.png",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "iOS home-screen icon (180x180 PNG from app/public); Safari fetches it without a session."
+  },
+  {
+   "method": "GET",
    "path": "/api/admin/audit-bars/{ticker}",
    "kind": "inline",
    "marker": "_check_admin_auth",
