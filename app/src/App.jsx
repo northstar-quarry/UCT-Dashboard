@@ -92,6 +92,8 @@ const Signup = lazy(() => import('./pages/Signup'))
 const Subscribe = lazy(() => import('./pages/Subscribe'))
 const Dashboard = lazyPage('/dashboard', () => import('./pages/Dashboard'))
 const MorningWire = lazyPage('/morning-wire', () => import('./pages/MorningWire'))
+// iOS app program (2026-12-19): the phone and tablet home, the member's own dashboard (lib/memberHome.js).
+const Today = lazyPage('/today', () => import('./pages/today/Today'))
 const ResearchPage = lazyPage('/research', () => import('./pages/research/ResearchPage'))
 // Plain lazy(), not lazyPage() -- lazyPage's `path` is a Map KEY used to
 // prefetch the CURRENT boot route's chunk; reusing '/research' here would
@@ -649,6 +651,7 @@ export default function App() {
                 {/* ⚰️ Dashboard HIDDEN (owner 2026-11-11): Charts is the home now. The page is
                     kept (the `Dashboard` lazy import above) — restore by rendering it here again. */}
                 <Route path="/dashboard" element={<Navigate to="/charts" replace />} />
+                <Route path="/today" element={<Today />} />
                 <Route path="/morning-wire" element={<MorningWire />} />
                 <Route path="/uct-20" element={<UCT20 />} />
                 <Route path="/breadth" element={<Breadth />} />

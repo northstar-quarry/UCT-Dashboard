@@ -3453,6 +3453,7 @@ _PREFERENCE_KEYS = {
     # by derivation, which was not run before that push. Run it.
     "watchlist_perf_cols": _PREF_OPAQUE,
     "theme_tracker_settings": _PREF_OPAQUE,
+    "today_layout": _PREF_OPAQUE,  # iOS app program 2026-12-19: Today's widget order + hidden set (pages/today/todayLayout.js)
     "tracings_doc": _PREF_OPAQUE,
     "volume_scan_lists": _PREF_OPAQUE,
     # TERM-021 read-new: the Charts board's Watchlist column layout, folded into the versioned
