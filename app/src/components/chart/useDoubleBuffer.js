@@ -218,6 +218,13 @@ export const PRESS_TARGET_MS = 1500
 // window ends when the layer's chart reports the row (the reporter zeroes it), so a longer bound costs nothing after
 // the first pass; it is a bound only for a row that never draws (no data): its few updates stay in input-quiet tasks.
 export const RETARGET_PROMPT_MS = 8000
+/** ⭐ (2026-12-18, the slow-PC switch breakdown: 123 of 137 arrow presses that did not flip refused 'stale': the row ahead was
+ *  drawn and reported, then the store's rows of its key moved (the server's answer re-stating the copy it drew, a deep join)
+ *  and its catch-up waited out the hot layer's gap (boardVisibility HIDDEN_FEED_HOT_GAP_MS) and a transition the slow main
+ *  thread starved, past the next arrow) A HOT LAYER (`hot`: the row a press most likely takes) STAYS PROMPT THIS LONG AFTER
+ *  ITS ROW'S REPORT: its store changes re-render in an input-quiet task of their own (boardVisibility `promptUntil`), never
+ *  in front of a press, so the next arrow finds it current. Every other layer ends the window at its report, as before. */
+export const HOT_REPORT_PROMPT_MS = 2000
 const _now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 // ⭐⭐ (2026-12-13, the low-end rig: 172 of 197 symbol presses refused 'shadow-other-row' with 1.8-5 s between presses, a
 // normal PC flipping ~90%) A HIDDEN RE-TARGET THAT CANNOT COMMIT AS A TRANSITION COMMITS AS A PLAIN UPDATE. The lane's
@@ -748,7 +755,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // window on it sent the new row's first pass to idle time, the very wait the window exists to remove.
     // ...at the widget's date
     if (reportNamesRow(r, bufRef.current, i, anchorRef.current)) {
-      handles[i].promptUntil = 0
+      // (HOT_REPORT_PROMPT_MS) ...a hidden HOT layer stays prompt a while longer: the copy it drew is often re-stated next
+      handles[i].promptUntil = i !== bufRef.current.front && handles[i].hot === true ? _now() + HOT_REPORT_PROMPT_MS : 0
       const st = stageRef.current[i]
       if (st && i !== bufRef.current.front && String(r.sym || '').toUpperCase() === String(st.rec.sym).toUpperCase()) { st.rec.toReport = Math.round(_now() - st.at); stageRef.current[i] = null }
     }

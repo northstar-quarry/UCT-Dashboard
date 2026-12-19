@@ -5,7 +5,8 @@
 //      for (afterPaint), no transition a keystroke render abandons
 //   Y2 a newer candidate replaces a stale one; Enter on the newest (its chart reported) flips
 //   Y3 CONTROL: a list's rows still wait for the frame after the paint (afterPaint), as before
-//   Y5 the retargeted layer's first pass is rendered in its own task (promptUntil) until its chart reports
+//   Y5 the retargeted layer's first pass is rendered in its own task (promptUntil) until its chart reports; (2026-12-18) a
+//      HOT layer stays prompt HOT_REPORT_PROMPT_MS after that report (Y5e: any other layer ends it at the report)
 //   Y6 the same candidate published again holds: no restart, Enter flips
 //   Y4 the typed name cleared (a prefix that is no ticker): the hidden pane goes back to the list's row ahead
 //   Y10 publishTypedNext names one symbol, never the centre
@@ -22,7 +23,7 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { frames.push(fn)
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: () => {} }))
 vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: () => 0, deepPending: () => true, lakePending: () => true }))
 
-const { useDoubleBuffer, RETARGET_PROMPT_MS, reportNamesRow, reportOfLeftRow, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
+const { useDoubleBuffer, RETARGET_PROMPT_MS, HOT_REPORT_PROMPT_MS, reportNamesRow, reportOfLeftRow, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -96,12 +97,26 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     // (review of #3727) a pass of the OLD row that reports after the re-target committed does not end the window
     report(h, 1, 'BBB')
     expect(hid.promptUntil, 'an old-row report leaves the layer prompt').toBeGreaterThan(performance.now())
+    expect(hid.hot, 'the typed row is the first target').toBe(true)
+    const t0 = performance.now()
     report(h, 1, 'NVDA')
-    expect(hid.promptUntil, 'its own row ends it').toBe(0)
+    // (2026-12-18) its own row ends the FIRST-PASS window: a hot layer stays prompt HOT_REPORT_PROMPT_MS from its report
+    expect(hid.promptUntil - t0, 'its own row ends the long window').toBeLessThanOrEqual(HOT_REPORT_PROMPT_MS + 50)
+    expect(hid.promptUntil - performance.now(), 'a hot layer stays prompt after its report').toBeGreaterThan(HOT_REPORT_PROMPT_MS - 500)
+    expect(HOT_REPORT_PROMPT_MS).toBeLessThan(RETARGET_PROMPT_MS)
     expect(reportNamesRow({ sym: 'nvda', tf: 'D', ext: false }, { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, null] }, 1)).toBe(true)
     expect(reportNamesRow({ sym: 'NVDA', tf: '5', ext: false }, { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'], exts: [null, null] }, 1), 'another timeframe').toBe(false)
     expect(reportNamesRow({ sym: 'NVDA', tf: 'D', ext: false, anchor: '2006-01-03|120' }, { syms: ['AAA', 'NVDA'], tfs: ['D', 'D'] }, 1), 'another date than the widget').toBe(false)
     expect(reportNamesRow({ sym: 'NVDA', tf: 'D', ext: false }, { syms: ['AAA', null], tfs: ['D', 'D'], exts: [null, null] }, 1), 'an empty layer').toBe(false)
+  })
+
+  it('Y5e (HOT_REPORT_PROMPT_MS) a hidden layer that is NOT hot ends the prompt window at its report, as before', async () => {
+    const h = await ready()
+    act(() => { nf.publishTypedNext('AAA', 'NVDA') })
+    const hid = h.result.current.handles[1]
+    hid.hot = false
+    report(h, 1, 'NVDA')
+    expect(hid.promptUntil).toBe(0)
   })
 
   it('Y5b a pass of the row the layer LEFT, reporting after the re-target committed, never replaces the report of the row it is set to', async () => {
