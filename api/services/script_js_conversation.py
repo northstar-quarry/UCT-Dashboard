@@ -1913,7 +1913,8 @@ AFTER_PINE_NOTE = (
 #: run's facts ride beside the request. DOOR_QUESTION_RUN_FACTS=off turns it off.
 RUN_FACTS_ENV = "DOOR_QUESTION_RUN_FACTS"
 RUN_FACTS_NOTE = ("These are the working build's real numbers on the member's chart data as UCT holds it. When the member "
-                  "asks what it reads now, or when something last happened, answer from them.")
+                  "asks what it reads now, or when something last happened, answer from them, and say the date of the bar "
+                  "the number is from: the member's live chart can hold a newer bar, where the number will have moved.")
 _QUESTION_LEAD = re.compile(r"^(?:what|why|when|where|how|which|is|are|does|do|did|can|could|should|will|would|explain|"
                             r"tell\s+me)\b", re.I)
 _EDIT_LEAD = re.compile(r"^(?:make|change|add|remove|set|use|switch|turn|put|move|rename|delete|drop|replace|increase|"
