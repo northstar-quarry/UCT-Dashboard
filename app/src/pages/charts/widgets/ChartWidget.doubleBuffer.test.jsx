@@ -41,11 +41,18 @@
 //      mounts or unmounts none of their controls; a leverage pick from the front's menu switches the front pane
 //   W22b a holdings panel open on the front closes in the commit of the flip that hides it; the Agent's door is the
 //      front layer's control, before and after
+//   W23 (2026-12-19, THE IMPERATIVE SWAP: useDoubleBuffer setFlipSwap, handoffGroups decideGroupShow `swap`, groupSymsStore
+//      createAheadWrites) a board press whose every chart proved a flip SWAPS the layers in the press: no write, no render
+//      before the frame; the write after it; React's catch-up never shows the old layer again, even for one DOM write
+//      (a render in between included); a second press before the catch-up works from the layers as shown (latest wins, a
+//      press back included); a press with no prepared layer writes at once; a widget showing its symbol outside its layers
+//      is never swapped; the focus moves; live changes reach the layer shown at once; aria and inert as after a flip
 //   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
 //      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
 import { Profiler, useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
+import { flushSync } from 'react-dom'
 import { vi, beforeEach, afterEach, test, expect } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
 
@@ -206,10 +213,10 @@ import ChartWidget from './ChartWidget'
 import { BoardChartsContext } from '../boardCharts'
 import { WidgetChromeContext } from '../widgetChromeContext'
 import { beginGroupSwitch, chartGroupKey } from '../../../hooks/handoffGroups'
-import { createGroupSymsStore } from '../groupSymsStore'
+import { createAheadWrites, createGroupSymsStore } from '../groupSymsStore'
 import * as nf from '../../../components/chart/neighborFrames'
 import * as dbm from '../../../components/chart/doubleBuffer'
-import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests } from '../../../components/chart/useDoubleBuffer'
+import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests, __setDoubleBufferRevForTests } from '../../../components/chart/useDoubleBuffer'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
 import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
 import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, __resetLayerRestForTests } from '../../../components/chart/boardLayer'
@@ -221,10 +228,13 @@ let setGroup = null
 const DOORS = Object.freeze({ stepReplayTo: () => {}, setReplayPlayId: () => {}, setReplaySpeed: () => {}, exitReplay: () => {}, startReplayAt: () => {},
   replayPlayId: null, replaySpeed: 1 })
 let wrapStore = null
+let wrapAhead = null
 const CHROME = Object.freeze({ left: <span>dot</span>, right: <span>controls</span>, dragHandleClass: 'charts-widget-drag-handle' })
 function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false, doors = false, tf = 'D', many = 0, counted = true, count = null, chrome = false }) {
   const [store] = useState(() => createGroupSymsStore({ A: initial, B: null, C: null, D: null }))
   wrapStore = store
+  const [ahead] = useState(() => createAheadWrites(store))
+  wrapAhead = ahead
   const [groupSyms, setGroupSyms] = useState({ A: initial, B: null, C: null, D: null })
   setGroup = scoped ? (s) => store.set((p) => ({ ...p, A: s })) : (s) => setGroupSyms((p) => ({ ...p, A: s }))
   const value = useMemo(() => ({
@@ -296,6 +306,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals()
   dbm.__setDoubleBufferForTests(null); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferStoreForTests(null)
+  __setDoubleBufferRevForTests(null)
 })
 
 const latestProps = (sym) => (renders.props[sym] || []).at(-1) || null
@@ -929,4 +940,198 @@ test('W22b a holdings panel open on the front closes in the flip that hides it; 
   expect(dbm.doubleBufferStats().flips).toBe(1)
   expect(document.querySelector('[data-testid="holdings-AAA"]').getAttribute('data-open'), 'the panel stayed open on the layer the flip hid').toBe('0')
   expect(document.querySelector('[data-testid="holdings-BBB"]').getAttribute('data-open')).toBe('0')
+})
+
+// ── W23 the imperative swap ─────────────────────────────────────────────────────────────────────────────────────────────
+// the board's setGroupSym (ChartsWorkspace), as it presses: the group decides with `swap`, the write follows (createAheadWrites)
+const pressBoard = (sym) => {
+  wrapAhead.settleBefore('A', sym, flushSync)
+  const decided = wrapAhead.showing('A') !== sym ? beginGroupSwitch(wrapStore, chartGroupKey('A'), sym, { swap: true }) : false
+  wrapAhead.commit('A', sym, decided, () => setGroup(sym))
+  return decided
+}
+// the page's frames, held until the test runs them
+const frameQ = new Map()
+let frameId = 0
+// the bar store's revision (a swap carries the press's proof only on a store that names one: useDoubleBuffer `_storeRev`)
+let storeRev = 1
+const holdFrames = () => {
+  __setDoubleBufferRevForTests(() => storeRev)
+  frameQ.clear()
+  vi.stubGlobal('requestAnimationFrame', (cb) => { frameId += 1; frameQ.set(frameId, cb); return frameId })
+  vi.stubGlobal('cancelAnimationFrame', (id) => { frameQ.delete(id) })
+}
+const runFrame = async () => {
+  act(() => { const fs = [...frameQ.values()]; frameQ.clear(); for (const cb of fs) cb(performance.now()) })
+  await settle(0)
+}
+const hiddenClassOf = () => [...document.querySelector(HIDDEN_LAYER_SELECTOR).classList].find((c) => !layer('front').classList.contains(c))
+const shownState = (el, hid) => (el.classList.contains(hid) ? 'hidden' : 'shown')
+
+test('W23 THE SWAP: the press shows the layer that held the row, before any write or render; the write follows the frame', async () => {
+  render(<Wrap />)
+  await settle()
+  holdFrames()
+  const frontEl = layer('front'), shadowEl = layer('shadow')
+  expect(symIn(shadowEl), 'NON-VACUITY: the shadow holds the row ahead').toBe('BBB')
+  const hid = hiddenClassOf()
+  const chartRenders = { ...renders.bySym }
+  let decided = null
+  act(() => { decided = pressBoard('BBB') })
+  expect(decided, 'the group did not swap').toBe('applied')
+  // the frame after the press: the layers swapped, nothing written, no chart rendered
+  expect(shownState(shadowEl, hid)).toBe('shown')
+  expect(shownState(frontEl, hid)).toBe('hidden')
+  expect(shadowEl.getAttribute('data-db-layer')).toBe('front')
+  expect(shadowEl.hasAttribute('aria-hidden')).toBe(false)
+  expect(frontEl.getAttribute('aria-hidden')).toBe('true')
+  expect(wrapStore.get().A, 'the write went out in the press').toBe('AAA')
+  expect(wrapStore.shown().A, 'the board does not say what it shows').toBe('BBB')
+  expect(renders.bySym, 'a chart rendered in the press').toEqual(chartRenders)
+  expect(dbm.doubleBufferStats().flips).toBe(1)
+  await runFrame()
+  await settle(0)
+  expect(wrapStore.get().A, 'the write did not follow the frame').toBe('BBB')
+  expect(wrapStore.shown().A).toBe('BBB')
+  // the write's own render catches the widget up (its handoff adopts the group's decision: no round, no second render)
+  expect(screen.getByTestId('dock-sym').textContent, 'the catch-up waited for the round').toBe('BBB')
+  await settle(200)
+  expect(layer('front')).toBe(shadowEl)
+  expect(symIn(layer('front'))).toBe('BBB')
+  expect(screen.getByTestId('dock-sym').textContent).toBe('BBB')
+  expect(dbm.doubleBufferStats().flips, 'the catch-up flipped again').toBe(1)
+  // a11y as after a flip: the front not hidden, the shadow aria-hidden, neither inert
+  expect(layer('front').hasAttribute('aria-hidden')).toBe(false)
+  expect(layer('shadow')).toBe(frontEl)
+  expect(frontEl.getAttribute('aria-hidden')).toBe('true')
+  expect(frontEl.hasAttribute('inert') || shadowEl.hasAttribute('inert')).toBe(false)
+})
+
+test('W23b no DOM write of the catch-up shows the old layer again, a render before it included', async () => {
+  const { rerender } = render(<Wrap />)
+  await settle()
+  holdFrames()
+  const frontEl = layer('front'), shadowEl = layer('shadow')
+  const hid = hiddenClassOf()
+  act(() => { pressBoard('BBB') })
+  expect(shownState(shadowEl, hid), 'NON-VACUITY: swapped').toBe('shown')
+  const seen = []
+  const mo = new MutationObserver((recs) => { for (const r of recs) seen.push({ el: r.target, attr: r.attributeName, old: r.oldValue }) })
+  for (const el of [frontEl, shadowEl]) mo.observe(el, { attributes: true, attributeOldValue: true, attributeFilter: ['class', 'aria-hidden', 'data-db-layer'] })
+  const renders0 = renders.bySym.AAA
+  rerender(<Wrap />)                                 // a render of the widget before the board's write (a live update)
+  await settle(0)
+  expect(renders.bySym.AAA, 'NON-VACUITY: the widget rendered before the write').toBeGreaterThanOrEqual(renders0)
+  await runFrame()
+  await settle(200)
+  mo.disconnect()
+  // every state each layer passed through after the swap: the old values of its records, then its value now
+  const states = (el, attr) => [...seen.filter((r) => r.el === el && r.attr === attr).map((r) => r.old).slice(1), el.getAttribute(attr)]
+  for (const c of states(shadowEl, 'class')) expect(String(c).split(/\s+/).includes(hid), 'the shown layer was hidden again').toBe(false)
+  for (const c of states(frontEl, 'class')) expect(String(c).split(/\s+/).includes(hid), 'the old layer was shown again').toBe(true)
+  for (const v of states(frontEl, 'data-db-layer')) expect(v).toBe('shadow')
+  expect(layer('front')).toBe(shadowEl)
+  expect(wrapStore.get().A).toBe('BBB')
+  expect(dbm.doubleBufferStats().flips).toBe(1)
+})
+
+test('W23c a press during the catch-up works from the layers as shown: the latest wins, its own write at once', async () => {
+  render(<Wrap />)
+  await settle()
+  holdFrames()
+  const frontEl = layer('front'), shadowEl = layer('shadow')
+  const hid = hiddenClassOf()
+  act(() => { expect(pressBoard('BBB')).toBe('applied') })
+  let second = null
+  act(() => { second = pressBoard('CCC') })        // no layer holds CCC: the normal switch, of the layer SHOWN
+  expect(second).not.toBe('applied')
+  expect(wrapStore.get().A, 'the second press did not write at once').toBe('CCC')
+  await settle(200)
+  expect(layer('front'), 'the switch went to the layer React last committed, not the one shown').toBe(shadowEl)
+  expect(symIn(shadowEl)).toBe('CCC')
+  expect(shownState(frontEl, hid)).toBe('hidden')
+  await runFrame()
+  await settle(300)
+  expect(wrapStore.get().A, "the first press's write landed after the second").toBe('CCC')
+  expect(symIn(layer('front'))).toBe('CCC')
+})
+
+test('W23d a press back before the catch-up: the swap is caught up first, then the press switches back to the old row', async () => {
+  render(<Wrap />)
+  await settle()
+  holdFrames()
+  const frontEl = layer('front'), shadowEl = layer('shadow')
+  const hid = hiddenClassOf()
+  act(() => { expect(pressBoard('BBB')).toBe('applied') })
+  const bbbRenders = renders.bySym.BBB
+  act(() => { pressBoard('AAA') })
+  // the swap's write went out first: the store and the screen moved through BBB, never left the screen naming BBB under AAA
+  expect(wrapStore.shown().A).toBe('AAA')
+  await runFrame()
+  await settle(400)
+  expect(wrapStore.get().A).toBe('AAA')
+  expect(symIn(layer('front')), 'the screen kept the swapped row under a store that names the old one').toBe('AAA')
+  expect(shownState(layer('front'), hid)).toBe('shown')
+  expect(renders.bySym.BBB, 'the press back redrew the BBB layer').toBe(bbbRenders)
+  expect([frontEl, shadowEl]).toContain(layer('front'))
+})
+
+test('W23e a press with no layer prepared for it writes at once (the React path), as before', async () => {
+  render(<Wrap />)
+  await settle()
+  holdFrames()
+  expect(symIn(layer('shadow')), 'NON-VACUITY: the shadow holds another row').toBe('BBB')
+  let decided = null
+  act(() => { decided = pressBoard('CCC') })
+  expect(decided).not.toBe('applied')
+  expect(wrapStore.get().A, 'the write waited for a frame no swap showed').toBe('CCC')
+})
+
+test('W23f a widget showing its symbol outside its layers (an open holdings panel) is never swapped', async () => {
+  acts.funds = new Set(['AAA', 'BBB', 'CCC'])
+  render(<Wrap chrome />)
+  await settle()
+  holdFrames()
+  expect(symIn(layer('shadow'))).toBe('BBB')
+  act(() => { acts.doors.AAA.set(true) })
+  let decided = null
+  act(() => { decided = pressBoard('BBB') })
+  expect(decided, 'swapped with the holdings panel open').not.toBe('applied')
+  expect(wrapStore.get().A).toBe('BBB')
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips).toBe(1)        // (the React flip, which closes the panel in its commit)
+  expect(document.querySelector('[data-testid="holdings-AAA"]').getAttribute('data-open')).toBe('0')
+})
+
+test('W23g the focus moves to the layer the swap shows; a live change reaches that layer at once', async () => {
+  render(<Wrap />)
+  await settle()
+  holdFrames()
+  const frontEl = layer('front'), shadowEl = layer('shadow')
+  const input = frontEl.querySelector('input[placeholder="M/D/YYYY"]')
+  act(() => { input.focus() })
+  expect(frontEl.contains(document.activeElement), 'NON-VACUITY: the focus is in the front').toBe(true)
+  act(() => { pressBoard('BBB') })
+  await act(async () => { await Promise.resolve() })
+  expect(shadowEl.contains(document.activeElement), `focus is on ${document.activeElement?.tagName}`).toBe(true)
+  const before = renders.bySym.BBB
+  renders.storeBars.BBB = Object.freeze(['BBB', 2]); storeRev += 1
+  act(() => { for (const cb of [...renders.feed]) cb() })
+  expect(renders.bySym.BBB, 'the layer shown did not take the change at once').toBeGreaterThan(before)
+  expect([...renders.reports].reverse().find((r) => r.sym === 'BBB')?.bars).toBe(renders.storeBars.BBB)
+  await runFrame()
+  await settle(200)
+  expect(shadowEl.contains(document.activeElement)).toBe(true)
+})
+
+test('W23h a store that names no revision is never swapped (the press proof cannot be carried): the React path', async () => {
+  render(<Wrap />)
+  await settle()
+  holdFrames()
+  __setDoubleBufferRevForTests(() => null)
+  expect(symIn(layer('shadow'))).toBe('BBB')
+  let decided = null
+  act(() => { decided = pressBoard('BBB') })
+  expect(decided).not.toBe('applied')
+  expect(wrapStore.get().A).toBe('BBB')
 })

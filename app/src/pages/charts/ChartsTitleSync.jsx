@@ -23,7 +23,8 @@ function Sync({ store, active, routePath }) {
     if (!active || !store || typeof store.subscribe !== 'function') return undefined
     const write = () => {
       let next
-      if (onChartsPath()) next = chartsTitle(store.get()?.A)
+      // (2026-12-19) what the board SHOWS: a group swapped in the press shows its symbol before its write (groupSymsStore `shown`)
+      if (onChartsPath()) next = chartsTitle((typeof store.shown === 'function' ? store.shown() : store.get())?.A)
       // Off /charts a symbol title must never stay up (a write that raced the page change): the page's own title.
       else if (isChartsSymbolTitle(document.title)) next = titleForPath(window.location.pathname, window.location.search) || APP_BRAND
       else return
@@ -32,11 +33,13 @@ function Sync({ store, active, routePath }) {
     write()
     const raf = requestAnimationFrame(write)
     const off = store.subscribe(write)
+    const offShown = typeof store.subscribeShown === 'function' ? store.subscribeShown(write) : null
     const watch = typeof MutationObserver === 'function' && document.head ? new MutationObserver(write) : null
     watch?.observe(document.head, { subtree: true, childList: true, characterData: true })
     return () => {
       cancelAnimationFrame(raf)
       off()
+      offShown?.()
       watch?.disconnect()
       // Leaving (board hidden, another page): hand the title back if it still names a symbol.
       if (!onChartsPath() && isChartsSymbolTitle(document.title)) document.title = titleForPath(window.location.pathname, window.location.search) || APP_BRAND
