@@ -1625,15 +1625,17 @@ _SPAN_SAID = re.compile(
     r"|\ball\s+(?:of\s+)?(?:the\s+)?(?:loaded|available|chart(?:'s)?|price)\s+(?:history|data|bars)\b"
     r"|\ball\s+(?:of\s+)?(?:the\s+)?(?:history|bars)\s+(?:loaded|on\s+(?:the|this|your)\s+chart|the\s+chart\s+(?:has|holds))"
     r"|\b(?:full|whole|entire|complete)\s+(?:(?:loaded|available|chart|price)\s+)?history\b"
-    r"|\b(?:since|from)\s+the\s+(?:very\s+)?first\s+(?:loaded\s+)?bar\b"
-    r"|\b(?:every|each)\s+bar\s+(?:on|of|in)\s+(?:the|this|your)\s+chart\b", re.I)
+    r"|\b(?:since|from)\s+the\s+(?:very\s+)?first\s+(?:loaded\s+)?bar\b", re.I)
+#: a program that reads other timeframes, symbols or UCT data: what it measures may reach past the chart's own bars
+#: (dev asks J015, J016: a seasonality table over 46 years of monthly reads), so nothing is said of its span
+_SPAN_READS = re.compile(r"\b(?:timeframes|symbols|data)\s*:\s*\[\s*[^\]\s]")
 #: the reply (or a line of UCT's own) already says how many bars it ran on
 _SPAN_ALREADY = re.compile(rf"\b(?:{JS_MAX_BARS:,}|{JS_MAX_BARS})\b|\bnewest\s+[\d,.]+\s+bars\b", re.I)
 #: what UCT adds; ``said`` is the member-facing word the reply used for the span
 SPAN_LINE = 'It is calculated on up to the newest {n:,} bars of this chart, so "{said}" here means within those bars.'
 
 
-def span_claims(reply: Any, lane: Optional[str]) -> List[Dict[str, Any]]:
+def span_claims(reply: Any, lane: Optional[str], built: Any = None) -> List[Dict[str, Any]]:
     """Each sentence of a JAVASCRIPT build's reply that names all of history as what it measures over ("all-time",
     "all loaded history", "the full history", "since the first bar", "every bar on the chart"), as ``{"sentence",
     "start", "kind": "all-span", "said", "why"}``. A question, an offer, a denial and UCT's own lines are never
@@ -1642,6 +1644,8 @@ def span_claims(reply: Any, lane: Optional[str]) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try:
         if lane != "js" or not isinstance(reply, str) or not reply.strip() or _SPAN_ALREADY.search(reply):
+            return out
+        if not isinstance(built, str) or _SPAN_READS.search(built):
             return out
         from api.services import reply_voice              # noqa: PLC0415
         for sentence in reply_voice.sentences(reply):

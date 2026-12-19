@@ -135,7 +135,7 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
                     said = f"{said} {reply_claims.LATEST_REPORT_LINE}".strip()
             # ⭐⭐ (2026-12-19, dev ask M003, J015, J016) a JavaScript reply that says all-time, or all loaded history,
             # keeps its words and UCT says the bars it was calculated on
-            spans = reply_claims.span_claims(said, lane)
+            spans = reply_claims.span_claims(said, lane, built)
             if spans:
                 notes["span_claims"] = len(spans)
                 said = f"{said} {reply_claims.span_line(spans)}".strip()
