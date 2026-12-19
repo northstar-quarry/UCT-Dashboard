@@ -30,6 +30,11 @@ describe('A the pack is as of the frontier', () => {
     expect(deviceDayProven({ tailISO: '2026-12-10', through: dayEnd('2026-12-11') - 1, seedAsof: '2026-12-11' }, SAT)).toBe(false)
     expect(deviceDayProven({ tailISO: '2026-12-10', through: null, seedAsof: '2026-12-11' }, SAT)).toBe(false)
   })
+  it('A5 the evening, a copy stamped past the day\'s end by today\'s minutes but its pack as of yesterday: not (only the frontier\'s pack)', () => {
+    const eve = et('2026-12-09', 19, 30)
+    expect(deviceDayProven({ tailISO: '2026-12-08', through: eve / 1000 - 20, seedAsof: '2026-12-08' }, eve)).toBe(false)
+    expect(deviceDayProven({ tailISO: '2026-12-08', through: eve / 1000 - 20, seedAsof: '2026-12-08', noDayRow: '2026-12-09' }, eve), 'CONTROL: with the word').toBe(true)
+  })
   it('A4 in the session the pack of the previous session proves nothing (the frontier is today)', () => {
     expect(deviceDayProven({ tailISO: '2026-12-08', through: dayEnd('2026-12-08'), seedAsof: '2026-12-08' }, WED_RTH)).toBe(false)
     expect(deviceDayProven({ tailISO: '2026-12-08', through: WED_RTH / 1000 - 30, seedAsof: '2026-12-08' }, WED_RTH)).toBe(false)
