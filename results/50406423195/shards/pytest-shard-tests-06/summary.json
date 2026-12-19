@@ -1,0 +1,20 @@
+{
+  "suite": "pytest",
+  "collected": 7067,
+  "passed": 7017,
+  "failed": 17,
+  "errored": 0,
+  "skipped": 33,
+  "wall_s": 912.24,
+  "failed_files": [
+    "tests/test_calendar_week_contract.py",
+    "tests/test_calendar_week_signature.py",
+    "tests/test_catalogue_response_cache.py",
+    "tests/test_chart_edge_worker_interop.py",
+    "tests/test_chart_iq_router.py",
+    "tests/test_ci_agent_docs_paths.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "17 failed, 7017 passed, 33 skipped, 1 xfailed, 251 warnings in 912.24s (0:15:12)",
+  "ok": true
+}

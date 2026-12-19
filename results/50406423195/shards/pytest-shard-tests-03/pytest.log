@@ -1,0 +1,293 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+...ssss................................................................. [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+.........ss.............ss...s.......................................... [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+................FFF.F................................................... [ 78%]
+........................................................................ [ 80%]
+..............................ssss...................................... [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+.............................................                            [100%]
+=================================== FAILURES ===================================
+_______________ test_NO_variable_points_at_the_shared_data_root ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_NO_variable_points_at_the0')
+
+    def test_NO_variable_points_at_the_shared_data_root(tmp_path):
+        """The one property this tool exists for."""
+>       env = _env(tmp_path)
+
+tests/test_audit_sandbox_env.py:41: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_audit_sandbox_env.py:31: in _env
+    return ASE.sandbox_env(tmp_path / "sandbox")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-runner/pytest-0/test_NO_variable_points_at_the0/sandbox')
+
+    def sandbox_env(root: pathlib.Path) -> dict[str, str]:
+        """Every shared-root pin redirected under ``root``, plus the quiet flags.
+    
+        Raises if the census reports a literal it cannot redirect — an audit that
+        starts with an unpinnable path is exactly the thing this file prevents.
+        """
+        import conftest  # noqa: E402  (repo root is on sys.path above)
+    
+        literals, pins, unpinnable = conftest.shared_data_root_census()
+        if unpinnable:
+>           raise SystemExit(
+                "REFUSING to build a sandbox environment: the census reports "
+                f"{len(unpinnable)} shared literal(s) with no env override, so a local "
+                "backend would still reach the live data root.\n  "
+                + "\n  ".join(sorted(unpinnable))
+                + "\n\nGive each an override whose default is the literal already there "
+                  "(that is how the other pins work), then re-run."
+            )
+E           SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+E             /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+E             /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+E           
+E           Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+
+tools/audit_sandbox_env.py:73: SystemExit
+__________________ test_the_BARE_ROOT_pins_are_redirected_too __________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_BARE_ROOT_pins_are_re0')
+
+    def test_the_BARE_ROOT_pins_are_redirected_too(tmp_path):
+        """⛔ The specific bug this file was written for.
+    
+        A pin whose literal is `/data` itself must land on the sandbox ROOT, not be
+        passed through. Asserted by NAME rather than by count, so the case survives a
+        future pin joining or leaving the group."""
+>       env = _env(tmp_path)
+
+tests/test_audit_sandbox_env.py:55: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_audit_sandbox_env.py:31: in _env
+    return ASE.sandbox_env(tmp_path / "sandbox")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_BARE_ROOT_pins_are_re0/sandbox')
+
+    def sandbox_env(root: pathlib.Path) -> dict[str, str]:
+        """Every shared-root pin redirected under ``root``, plus the quiet flags.
+    
+        Raises if the census reports a literal it cannot redirect — an audit that
+        starts with an unpinnable path is exactly the thing this file prevents.
+        """
+        import conftest  # noqa: E402  (repo root is on sys.path above)
+    
+        literals, pins, unpinnable = conftest.shared_data_root_census()
+        if unpinnable:
+>           raise SystemExit(
+                "REFUSING to build a sandbox environment: the census reports "
+                f"{len(unpinnable)} shared literal(s) with no env override, so a local "
+                "backend would still reach the live data root.\n  "
+                + "\n  ".join(sorted(unpinnable))
+                + "\n\nGive each an override whose default is the literal already there "
+                  "(that is how the other pins work), then re-run."
+            )
+E           SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+E             /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+E             /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+E           
+E           Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+
+tools/audit_sandbox_env.py:73: SystemExit
+________________ test_it_REDIRECTS_EVERY_pin_the_census_derives ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_it_REDIRECTS_EVERY_pin_th0')
+
+    def test_it_REDIRECTS_EVERY_pin_the_census_derives(tmp_path):
+        """⛔ The non-vacuity guard. A sandbox that redirected three variables would
+        pass the check above trivially. The set it covers must be the census's own
+        set — not a subset, and not a hand-typed list that drifts from it."""
+>       env = _env(tmp_path)
+
+tests/test_audit_sandbox_env.py:68: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_audit_sandbox_env.py:31: in _env
+    return ASE.sandbox_env(tmp_path / "sandbox")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-runner/pytest-0/test_it_REDIRECTS_EVERY_pin_th0/sandbox')
+
+    def sandbox_env(root: pathlib.Path) -> dict[str, str]:
+        """Every shared-root pin redirected under ``root``, plus the quiet flags.
+    
+        Raises if the census reports a literal it cannot redirect — an audit that
+        starts with an unpinnable path is exactly the thing this file prevents.
+        """
+        import conftest  # noqa: E402  (repo root is on sys.path above)
+    
+        literals, pins, unpinnable = conftest.shared_data_root_census()
+        if unpinnable:
+>           raise SystemExit(
+                "REFUSING to build a sandbox environment: the census reports "
+                f"{len(unpinnable)} shared literal(s) with no env override, so a local "
+                "backend would still reach the live data root.\n  "
+                + "\n  ".join(sorted(unpinnable))
+                + "\n\nGive each an override whose default is the literal already there "
+                  "(that is how the other pins work), then re-run."
+            )
+E           SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+E             /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+E             /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+E           
+E           Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+
+tools/audit_sandbox_env.py:73: SystemExit
+_________ test_the_quiet_flags_blank_a_webhook_rather_than_removing_it _________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_quiet_flags_blank_a_w0')
+
+    def test_the_quiet_flags_blank_a_webhook_rather_than_removing_it(tmp_path):
+        """⚠️ A blank webhook posts nothing; an ABSENT one lets a default re-appear.
+        This repo has paged production from a test suite once, and that is the
+        distinction that prevents it."""
+>       env = _env(tmp_path)
+
+tests/test_audit_sandbox_env.py:95: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_audit_sandbox_env.py:31: in _env
+    return ASE.sandbox_env(tmp_path / "sandbox")
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+root = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_quiet_flags_blank_a_w0/sandbox')
+
+    def sandbox_env(root: pathlib.Path) -> dict[str, str]:
+        """Every shared-root pin redirected under ``root``, plus the quiet flags.
+    
+        Raises if the census reports a literal it cannot redirect — an audit that
+        starts with an unpinnable path is exactly the thing this file prevents.
+        """
+        import conftest  # noqa: E402  (repo root is on sys.path above)
+    
+        literals, pins, unpinnable = conftest.shared_data_root_census()
+        if unpinnable:
+>           raise SystemExit(
+                "REFUSING to build a sandbox environment: the census reports "
+                f"{len(unpinnable)} shared literal(s) with no env override, so a local "
+                "backend would still reach the live data root.\n  "
+                + "\n  ".join(sorted(unpinnable))
+                + "\n\nGive each an override whose default is the literal already there "
+                  "(that is how the other pins work), then re-run."
+            )
+E           SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+E             /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+E             /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+E           
+E           Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+
+tools/audit_sandbox_env.py:73: SystemExit
+=============================== warnings summary ===============================
+tests/test_alert_taxonomy_price_level_projection.py:968
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_alert_taxonomy_price_level_projection.py:968: SyntaxWarning: invalid escape sequence '\d'
+    incident reached `C:\data\auth.db` while reporting a clean start. A tool
+
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_alert_taxonomy_event_proximity_schema.py: 1 warning
+tests/test_alert_taxonomy_indicator_condition_schema.py: 2 warnings
+tests/test_alert_taxonomy_position_risk_compare.py: 1 warning
+tests/test_alert_taxonomy_position_risk_schema.py: 1 warning
+tests/test_alert_taxonomy_price_level_schema.py: 1 warning
+tests/test_alert_taxonomy_regime_change_compare.py: 1 warning
+tests/test_alert_taxonomy_regime_change_schema.py: 1 warning
+tests/test_alert_taxonomy_scan_membership_change_compare.py: 1 warning
+tests/test_alert_taxonomy_scan_membership_change_schema.py: 1 warning
+tests/test_async_routes_do_not_block.py: 3 warnings
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_alpha_gold_eod.py::test_render_card_returns_png
+tests/test_alpha_gold_eod.py::test_render_card_empty_day_ok
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/alpha_gold_eod.py:478: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in _logo.getdata()])
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [4] tests/test_ast_bar_index_shift_parity.py:50: JS-only: the listing pass
+SKIPPED [1] tests/test_ast_conformance.py:663: Task 4 has landed; this rail is superseded by --check
+SKIPPED [1] tests/test_ast_conformance.py:670: Task 5 has landed; this rail is superseded by --check
+SKIPPED [1] tests/test_ast_conformance.py:785: both lanes exist; Task 5 owns --record from here
+SKIPPED [1] tests/test_ast_conformance.py:791: the conformance log exists; --check is the real gate now
+SKIPPED [1] tests/test_ast_conformance.py:898: a guarded interpreter exists; Task 6 owns this exit code
+SKIPPED [1] tests/test_auto_draw.py:88: AUTO_DRAW_LAB_DIR unset
+SKIPPED [3] tests/test_auto_draw.py:36: AUTO_DRAW_LAB_DIR unset
+FAILED tests/test_audit_sandbox_env.py::test_NO_variable_points_at_the_shared_data_root - SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+  /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+  /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+
+Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+FAILED tests/test_audit_sandbox_env.py::test_the_BARE_ROOT_pins_are_redirected_too - SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+  /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+  /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+
+Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+FAILED tests/test_audit_sandbox_env.py::test_it_REDIRECTS_EVERY_pin_the_census_derives - SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+  /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+  /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+
+Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+FAILED tests/test_audit_sandbox_env.py::test_the_quiet_flags_blank_a_webhook_rather_than_removing_it - SystemExit: REFUSING to build a sandbox environment: the census reports 2 shared literal(s) with no env override, so a local backend would still reach the live data root.
+  /data/_audit/exch_v1/venue_ledger_72eef1c2.json
+  /data/breadth_v2_producer/vintages/*/inputs_*/dividend_basis_table.json
+
+Give each an override whose default is the literal already there (that is how the other pins work), then re-run.
+4 failed, 3844 passed, 13 skipped, 18 warnings in 610.04s (0:10:10)

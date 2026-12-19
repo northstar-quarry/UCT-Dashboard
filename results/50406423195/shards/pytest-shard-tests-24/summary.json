@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1102,
+  "passed": 1098,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 3,
+  "wall_s": 369.61,
+  "failed_files": [
+    "tests/test_shared_data_root_guard.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1098 passed, 3 skipped, 27 warnings in 369.61s (0:06:09)",
+  "ok": true
+}

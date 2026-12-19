@@ -1,0 +1,21 @@
+{
+  "suite": "pytest",
+  "collected": 3290,
+  "passed": 3260,
+  "failed": 13,
+  "errored": 0,
+  "skipped": 17,
+  "wall_s": 743.76,
+  "failed_files": [
+    "tests/test_boot_pace.py",
+    "tests/test_both_declined_says_the_script_reason.py",
+    "tests/test_breadth_path_live.py",
+    "tests/test_breadth_pipeline_current.py",
+    "tests/test_breadth_preserialised.py",
+    "tests/test_breadth_us_import.py",
+    "tests/test_broker_pins_resolve.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "13 failed, 3260 passed, 17 skipped, 7373 warnings in 743.76s (0:12:23)",
+  "ok": true
+}

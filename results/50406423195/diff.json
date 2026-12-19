@@ -1,0 +1,173 @@
+{
+  "verdict": "NEW_FAILURES",
+  "counts": {
+    "new": 3,
+    "fixed": 10,
+    "unchanged": 99,
+    "missing": 0,
+    "baseline": 109,
+    "current": 102,
+    "current_ran": 287844,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 0,
+    "new_ours": 0,
+    "new_others": 0,
+    "new_unattributed": 3
+  },
+  "arithmetic": "baseline 109 = unchanged 99 + fixed 10 + missing 0  |  current 102 = unchanged 99 + new 3 + new-but-flaky 0",
+  "invalid_because": [],
+  "baseline_run_id": "50178465674",
+  "current_run_id": "50406423195",
+  "baseline_sha": "ac5199500eacb43d67cb4d56f7246b57127c2862",
+  "current_sha": "ba033bfe403507eb955ff18fc9ec9ec85a82b7ff",
+  "commit_range": "ac5199500eacb43d67cb4d56f7246b57127c2862..ba033bfe403507eb955ff18fc9ec9ec85a82b7ff",
+  "first_run": false,
+  "new": [
+    "pytest|tests.test_breadth_us_import|test_b_it_imports_exactly_the_artifact_and_uct_does_not_move",
+    "pytest|tests.test_trade_exchange_news_explain|test_concurrent_requests_for_one_headline_join_a_single_generation",
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound"
+  ],
+  "missing": [],
+  "fixed": [
+    "pytest|api.services.bars_sqlite_test|test_bump_db_epoch_propagates_across_threads",
+    "pytest|tests.test_annual_field_merge|test_blank_cell_gate_consults_yfinance_even_when_fmp_covers",
+    "pytest|tests.test_annual_field_merge|test_blank_sales_backfilled_when_fmp_is_thin",
+    "pytest|tests.test_annual_field_merge|test_fmp_value_not_overwritten_by_yfinance",
+    "pytest|tests.test_dashboard_warm|test_dashboard_warm_fires_enrichment_batch_for_the_current_week",
+    "vitest|src/hooks/perSymbolKeys.test.js|the keys > a symbol key is for a real symbol: none for an empty one or a synthetic index",
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|TERM-065 \u2014 a new sortable grid uses the DataGrid seed > no hand-rolled grid outside the baseline \u2014 each one named",
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|the detector (controls) > NOT_A_GRID excuses its one expression, never the module: a real toggle beside it still fails",
+    "vitest|src/pages/journal-2-0/components/notebook/library/SlotPicker.test.jsx|the member's own values > lists a folder by name and answers its id; Any is offered where allowed",
+    "vitest|src/pages/journal-2-0/components/notebook/routines/TrackerEditorSheet.test.jsx|editing a tracker > tracker_kind_fixed_after_create"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [],
+  "missing_buckets": {},
+  "attribution": {
+    "pytest|tests.test_breadth_us_import|test_b_it_imports_exactly_the_artifact_and_uct_does_not_move": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched tests/test_breadth_us_import.py or anything it imports"
+    },
+    "pytest|tests.test_trade_exchange_news_explain|test_concurrent_requests_for_one_headline_join_a_single_generation": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched tests/test_trade_exchange_news_explain.py or anything it imports"
+    },
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched tests/test_workspace_prune_background.py or anything it imports"
+    },
+    "pytest|api.services.bars_sqlite_test|test_bump_db_epoch_propagates_across_threads": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched api/services/bars_sqlite_test.py or anything it imports"
+    },
+    "pytest|tests.test_annual_field_merge|test_blank_cell_gate_consults_yfinance_even_when_fmp_covers": {
+      "class": "test-file-change",
+      "commits": [
+        "b5a0f3e15"
+      ],
+      "workstreams": [
+        {
+          "commit": "b5a0f3e15",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_annual_field_merge|test_blank_sales_backfilled_when_fmp_is_thin": {
+      "class": "test-file-change",
+      "commits": [
+        "b5a0f3e15"
+      ],
+      "workstreams": [
+        {
+          "commit": "b5a0f3e15",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_annual_field_merge|test_fmp_value_not_overwritten_by_yfinance": {
+      "class": "test-file-change",
+      "commits": [
+        "b5a0f3e15"
+      ],
+      "workstreams": [
+        {
+          "commit": "b5a0f3e15",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_dashboard_warm|test_dashboard_warm_fires_enrichment_batch_for_the_current_week": {
+      "class": "imported-file-change",
+      "commits": [
+        "181456479",
+        "8583acb3d"
+      ],
+      "workstreams": [
+        {
+          "commit": "181456479",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "8583acb3d",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "vitest|src/hooks/perSymbolKeys.test.js|the keys > a symbol key is for a real symbol: none for an empty one or a synthetic index": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched src/hooks/perSymbolKeys.test.js or anything it imports"
+    },
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|TERM-065 \u2014 a new sortable grid uses the DataGrid seed > no hand-rolled grid outside the baseline \u2014 each one named": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched src/lib/presentation/dataGrid/dataGridSeed.rail.test.js or anything it imports"
+    },
+    "vitest|src/lib/presentation/dataGrid/dataGridSeed.rail.test.js|the detector (controls) > NOT_A_GRID excuses its one expression, never the module: a real toggle beside it still fails": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched src/lib/presentation/dataGrid/dataGridSeed.rail.test.js or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/library/SlotPicker.test.jsx|the member's own values > lists a folder by name and answers its id; Any is offered where allowed": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched src/pages/journal-2-0/components/notebook/library/SlotPicker.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/components/notebook/routines/TrackerEditorSheet.test.jsx|editing a tracker > tracker_kind_fixed_after_create": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ac5199500..ba033bfe4 touched src/pages/journal-2-0/components/notebook/routines/TrackerEditorSheet.test.jsx or anything it imports"
+    }
+  },
+  "run_attempt": "1",
+  "rerun_flaky": []
+}
