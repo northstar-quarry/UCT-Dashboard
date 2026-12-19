@@ -49,6 +49,9 @@ RECORDED_WRONG = {"ref-obj-getter"}             # recorded WRONG: an engine defe
 ENGINE_FIXED = {"ref-obj-getter"}               # ... which the engine has since fixed (e96 #2610): graded RIGHT now
 WRONG = RECORDED_WRONG - ENGINE_FIXED            # wrong today: none
 REFUSED = {"ref-conditional-ta"}                # refused by the engine BY NAME, rightly: a specimen
+#: (2026-12-18, case meth-01) capabilities a DOOR ANSWER now uses. They left `capabilities_without_a_case`; the scripts
+#: written by hand for them stay (their edges and controls are still graded), so a script's capabilities may name these.
+SINCE_ANSWERED_BY_THE_DOOR = {"generics", "method-call", "udt", "while"}
 RIGHT = [r for r in REFS if r["id"] not in WRONG | REFUSED]
 #: a window under 5 bars, by the case whose rule holds the script (see `SHORT_WINDOWS` in the script tests)
 SHORT = {"cap-03": 3, "cap-04": 3}
@@ -91,7 +94,7 @@ def test_the_section_is_whole():
         assert ref["words"] == held_by["words"], rid                    # it answers THAT request, word for word
         assert ref["written"] == {"on": "2026-11-23", "by": "hand"} and "recorded" not in ref, rid   # never a door answer
         assert ref["answer"]["turn"] == "script" and pine(ref).startswith("//@version=5"), rid
-        assert ref["capabilities"] and set(ref["capabilities"]) <= set(WITHOUT), rid
+        assert ref["capabilities"] and set(ref["capabilities"]) <= set(WITHOUT) | SINCE_ANSWERED_BY_THE_DOOR, rid
         # the same edge as the case it answers, or none; a formula case's ties in the script lane's own form (2026-11-25)
         assert ref.get("edge") == E.script_form(held_by.get("edge")), rid
         assert ("defect" in ref) == (ref.get("recorded_verdict") == "wrong") and len(ref.get("defect") or "x" * 99) > 80, rid
@@ -119,10 +122,11 @@ def test_the_two_lines_say_two_different_things():
     """`capabilities_without_a_case`: what no DOOR ANSWER uses. A reference script never takes a capability off it."""
     written_for = {c for ref in RIGHT for c in ref["capabilities"]}
     assert HELD == [c for c in WITHOUT if c in written_for]
-    assert HELD == ["for-in", "generics", "max_bars_back", "method-call", "obj:getter", "realtime-state", "switch", "udt",
-                    "while"]                                            # (e96: `obj:getter` is held, #2610)
+    # (e96: `obj:getter` is held, #2610; 2026-12-18: generics, method-call, udt and while left with case meth-01)
+    assert HELD == ["for-in", "max_bars_back", "obj:getter", "realtime-state", "switch"]
+    assert not SINCE_ANSWERED_BY_THE_DOOR & set(WITHOUT)             # CONTROL: the named set is only what really left
     assert set(WITHOUT) - set(HELD) == {"conditional-ta"}                    # held by nothing right: a named refusal
-    assert len(WITHOUT) == 10
+    assert len(WITHOUT) == 6                                              # (10 until case meth-01, 2026-12-18)
     # only the capability a script was WRITTEN FOR counts. The detector also finds `conditional-ta` in the `switch`
     # script (a ta call in a switch arm): that is not the capability as it is worded ("inside an `if` block").
     assert "conditional-ta" in pine_capabilities.capabilities_of(pine(BY_ID["ref-switch"])) and "conditional-ta" not in HELD

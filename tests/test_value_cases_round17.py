@@ -169,7 +169,11 @@ def test_a_pending_case_is_in_no_lane_count_and_no_threshold():
     assert counted & set(IDS) == set(RECORDED) and not counted & set(PENDING)
     # the capability list is untouched by words alone: it shrinks only when a RECORDED answer uses the capability
     without = DATA["capabilities_without_a_case"]
-    assert "while" in without and "switch" in without                 # asked for, and no recorded script uses them yet
+    assert "switch" in without                                        # asked for, and no recorded script uses it yet
+    # (2026-12-18) `while` left the list when a RECORDED answer used it (case meth-01): the detector reads it there
+    meth = next(c for c in DATA["cases"] if c["id"] == "meth-01")
+    from api.services import pine_capabilities as _pc
+    assert "while" not in without and "while" in _pc.capabilities_of(meth["answer"]["script"]["pine"])
     for cap in ("collections:array", "typed-array", "obj:collection", "obj:delete"):
         assert cap not in without, cap                                # held since cap-08 was recorded
     from api.services import pine_capabilities

@@ -4,25 +4,17 @@
  "capabilities_without_a_case": [
   "conditional-ta",
   "for-in",
-  "generics",
   "max_bars_back",
-  "method-call",
   "obj:getter",
   "realtime-state",
-  "switch",
-  "udt",
-  "while"
+  "switch"
  ],
  "capabilities_held_by_a_reference_script": [
   "for-in",
-  "generics",
   "max_bars_back",
-  "method-call",
   "obj:getter",
   "realtime-state",
-  "switch",
-  "udt",
-  "while"
+  "switch"
  ],
  "capabilities_used_without_words": [
   "request-other"
@@ -15884,6 +15876,35 @@
     "disposition": "unsupported",
     "reply": "I can't connect to your brokerage account, so live positions and account P&L aren't available here — an indicator only reads chart price and volume. The closest thing I can build is a P&L tracker you fill in yourself: you'd set your share size and average entry price in the indicator's settings, and it would draw your entry line on the chart and show the open profit or loss (per share, total dollars, or percent) in a corner table that updates with each new bar. Just say the word and tell me which figures you'd like shown."
    }
+  },
+  {
+   "id": "meth-01",
+   "lane": "script",
+   "chart": "daily",
+   "words": "In Pine, in a pane under the chart, plot the median of the last 15 closes. Keep the closes in a type of your own that holds the list, and give that type a method that adds a close and a method that returns the median",
+   "rule": {
+    "digest": "4570c9370bdea9f7",
+    "history": [
+     {
+      "digest": "4570c9370bdea9f7",
+      "reason": "written from the request's words before the answer was read"
+     }
+    ]
+   },
+   "needs": "a type of the script's own with methods declared on it (`method`)",
+   "distinguishes": "a value on 1,986 of 2,000 bars (nothing before fifteen closes exist); the median, not the average: a 15 bar average of the close is a different number on nearly every bar",
+   "recorded": {
+    "on": "2026-12-18",
+    "front": "3a1aaebb1f",
+    "model": "claude-opus-5-5"
+   },
+   "answer": {
+    "turn": "script",
+    "script": {
+     "pine": "//@version=5\nindicator(\"Median of last 15 closes\", overlay=false)\nn = input.int(15, \"Closes\", minval=1)\ntype Closes\n    array<float> xs\nmethod add(Closes self, float x, int len) =>\n    array.push(self.xs, x)\n    while array.size(self.xs) > len\n        array.shift(self.xs)\n    array.size(self.xs)\nmethod med(Closes self, int len) =>\n    array.size(self.xs) >= len ? array.median(self.xs) : na\nvar Closes c = Closes.new(array.new_float(0))\nc.add(close, n)\nplot(c.med(n), \"Median of closes\", color=color.orange, linewidth=2)\n"
+    }
+   },
+   "provenance": "Recorded 2026-12-18 on the LOCAL door at master 3a1aaebb1f (the commit production served that day), driven by the development rig (`round300/round.py drive VC-cap10-b`, the subscription lane), NOT on production as a member: one sample, RIGHT by this case's own rule, 0 of 1,986 bars differing, and the detector reads `method-def` in the script. The words name Pine: the same words without it were answered in the JS lane (arm VC-cap10-a), which is a right answer that holds no method. Owner's ruling in session (2026-12-18): record it this way; a production sample as a member may replace it."
   }
  ],
  "thresholds": {

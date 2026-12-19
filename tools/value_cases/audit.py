@@ -79,7 +79,12 @@ def script_single_flips(source: str) -> Iterable[str]:
         offset = 0
         for i, part in enumerate(parts):
             if i % 2 == 0:
+                # (2026-12-18) a TYPE ARGUMENT's brackets are not comparisons (`array<float> xs`, `array.new<float>(0)`, `map<string, int>`):
+                # flipping one gives `array<=float>`, which no case could ever "see"
+                generic = [(g.start(), g.end()) for g in re.finditer(r"\b(?:array|matrix|map)(?:\.new)?\s*<[\w\s.,]*>", part)]
                 for m in re.finditer(r"(?<![<>=!])(>=|<=|>|<)(?!=)", part):
+                    if any(a <= m.start() < b for a, b in generic):
+                        continue
                     found.append((li, offset + m.start(), m.group(1)))
             offset += len(part)
     for li, col, op in found:
