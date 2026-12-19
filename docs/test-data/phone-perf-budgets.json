@@ -1,0 +1,88 @@
+{
+ "_": "Phone performance budgets, enforced by tools/phone_perf_budgets.py in the WebKit lane (.github/workflows/mobile-webkit-audit.yml). EDITED BY HAND, only when a line is moved ON PURPOSE (raising one is the owner's call; say why in the commit). Bytes are GZIP JavaScript from the Vite manifest: entry = index.html's static closure, a route = its roots' static closure minus the entry. max_gz = floor(baseline_gz * 1.05). switch = the in-app route switch on WebKit at iPhone size, median of 3 rounds on a shared CI runner: a smoke with a wide line, never a speed proof.",
+ "entry": {
+  "baseline_gz": 419675,
+  "max_gz": 440658,
+  "baseline_from": "master 87ae1217a7 (2026-12-19), Vite build, gzip level 9 per chunk; max = floor(baseline x 1.05)"
+ },
+ "routes": {
+  "/dashboard": {
+   "roots": [
+    "src/pages/Dashboard.jsx"
+   ],
+   "baseline_gz": 133133,
+   "max_gz": 139789
+  },
+  "/morning-wire": {
+   "roots": [
+    "src/pages/MorningWire.jsx"
+   ],
+   "baseline_gz": 117751,
+   "max_gz": 123638
+  },
+  "/charts": {
+   "roots": [
+    "src/pages/charts/ChartsWorkspace.jsx"
+   ],
+   "baseline_gz": 2827972,
+   "max_gz": 2969370
+  },
+  "/screener": {
+   "roots": [
+    "src/pages/Screener.jsx"
+   ],
+   "baseline_gz": 26414,
+   "max_gz": 27734
+  },
+  "/breadth": {
+   "roots": [
+    "src/pages/Breadth.jsx"
+   ],
+   "baseline_gz": 1477422,
+   "max_gz": 1551293
+  },
+  "/journal": {
+   "roots": [
+    "src/pages/journal-2-0/JournalTwoRoot.jsx"
+   ],
+   "baseline_gz": 972547,
+   "max_gz": 1021174
+  },
+  "/community": {
+   "roots": [
+    "src/pages/community/CommunityRedesign.jsx"
+   ],
+   "baseline_gz": 20022,
+   "max_gz": 21023
+  },
+  "/options-flow": {
+   "roots": [
+    "src/pages/OptionsFlow.jsx"
+   ],
+   "baseline_gz": 159078,
+   "max_gz": 167031
+  },
+  "/settings": {
+   "roots": [
+    "src/pages/Settings.jsx"
+   ],
+   "baseline_gz": 848636,
+   "max_gz": 891067
+  }
+ },
+ "switch": {
+  "routes": [
+   "/charts",
+   "/morning-wire",
+   "/screener",
+   "/breadth",
+   "/journal",
+   "/community",
+   "/options-flow",
+   "/settings"
+  ],
+  "max_ms": 2500,
+  "override": {},
+  "note": "Starts on /charts (/dashboard and / redirect to /charts for a signed-in phone member, so they are not switch targets). First CI run 2026-12-19 medians 15-379 ms; 2500 ms is a smoke line for a shared runner, not a speed proof."
+ }
+}
