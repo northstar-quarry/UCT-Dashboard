@@ -39,8 +39,8 @@ def _row(route="/journal", vp="phone390", **counts):
 
 def test_a_count_that_grows_is_a_regression_and_one_that_shrinks_is_not():
     baseline = {"/journal|phone390": {"tapLt44": 3, "textLt11": 2}}
-    regs, unmeasured, improved = ma.ratchet([_row(tapLt44=4, textLt11=1)], baseline)
-    assert regs == ["/journal|phone390: tapLt44 3 -> 4 (" + ma.GATE_METRICS["tapLt44"] + ")"]
+    regs, unmeasured, improved = ma.ratchet([_row(tapLt44=6, textLt11=1)], baseline)
+    assert regs == ["/journal|phone390: tapLt44 3 -> 6 (" + ma.GATE_METRICS["tapLt44"] + ")"]
     assert improved == ["/journal|phone390: textLt11 2 -> 1"]
     assert not unmeasured
 
@@ -209,3 +209,34 @@ def test_the_lane_never_reads_a_secret_on_a_pull_request():
     steps = wf["jobs"]["webkit"]["steps"]
     reader = [s for s in steps if "secrets." in json.dumps(s)]
     assert len(reader) == 1 and reader[0]["if"] == "env.TARGET == 'production'"
+
+
+def test_run_to_run_noise_is_allowed_and_no_more():
+    # slack = max(NOISE_ABS, ceil(base * NOISE_REL)): 3 -> 5 is noise, 3 -> 6 is not; 24 -> 30 is noise, 31 is not
+    base = {"/journal|phone390": {"tapLt44": 3, "tapLt32": 24}}
+    assert ma.ratchet([_row(tapLt44=5, tapLt32=30)], base)[0] == []
+    regs = ma.ratchet([_row(tapLt44=6, tapLt32=31)], base)[0]
+    assert len(regs) == 2
+    # a hard-fail metric gets no slack
+    assert ma.ratchet([_row(pageErrors=1)], {"/journal|phone390": {"pageErrors": 0}})[0]
+
+
+def test_only_a_cancelled_same_origin_load_is_navigation_noise():
+    base = "http://127.0.0.1:8077"
+    noise = "TypeError: Load failed: Fetch API cannot load http://127.0.0.1:8077/api/calendar due to access control checks."
+    assert ma.is_aborted_same_origin_load(noise, base)
+    assert not ma.is_aborted_same_origin_load(noise.replace("127.0.0.1:8077", "evil.example"), base)
+    assert not ma.is_aborted_same_origin_load("TypeError: undefined is not an object", base)
+
+
+def test_a_masked_region_in_either_image_is_excluded_from_the_diff(tmp_path):
+    from PIL import Image, ImageDraw
+    a = Image.new("RGB", (100, 100), (10, 10, 10))
+    b = a.copy()
+    ImageDraw.Draw(b).rectangle([0, 0, 49, 99], fill=vr.MASK_COLOR)       # new mask over half the page
+    ImageDraw.Draw(a).rectangle([0, 0, 9, 9], fill=(200, 200, 200))     # a change UNDER the mask
+    a.save(tmp_path / "a.png"); b.save(tmp_path / "b.png")
+    assert vr.diff_ratio(tmp_path / "a.png", tmp_path / "b.png", 32)[0] == 0
+    ImageDraw.Draw(a).rectangle([60, 60, 69, 69], fill=(200, 200, 200))  # a change OUTSIDE it still counts
+    a.save(tmp_path / "a.png")
+    assert vr.diff_ratio(tmp_path / "a.png", tmp_path / "b.png", 32)[0] == 0.01

@@ -74,6 +74,18 @@ def load_config(path: Path = CONFIG) -> dict:
 
 # ── Comparing (pure: needs Pillow, no browser) ───────────────────────────────────────────────
 
+MASK_COLOR = (255, 0, 255)
+
+
+def _mask_of(img):
+    """L-mode mask: 255 where the pixel is exactly MASK_COLOR."""
+    from PIL import ImageChops
+    r, g, b = img.split()
+    on = lambda v, want: 255 if v == want else 0  # noqa: E731
+    return ImageChops.multiply(ImageChops.multiply(r.point(lambda v: on(v, 255)), g.point(lambda v: on(v, 0))),
+                               b.point(lambda v: on(v, 255)))
+
+
 def diff_ratio(a_path: Path, b_path: Path, pixel_threshold: int, diff_out: Path | None = None):
     """(ratio of pixels that differ, reason). A size difference is a ratio of 1.0."""
     from PIL import Image, ImageChops
@@ -82,6 +94,12 @@ def diff_ratio(a_path: Path, b_path: Path, pixel_threshold: int, diff_out: Path 
     b = Image.open(b_path).convert("RGB")
     if a.size != b.size:
         return 1.0, f"size {a.size} -> {b.size}"
+    # A masked region (painted MASK_COLOR at capture) in EITHER image is excluded from BOTH, so adding
+    # a mask selector to the config does not turn every old baseline into a diff.
+    masked = ImageChops.lighter(_mask_of(a), _mask_of(b))
+    if masked.getbbox():
+        a = Image.composite(Image.new("RGB", a.size, MASK_COLOR), a, masked)
+        b = Image.composite(Image.new("RGB", b.size, MASK_COLOR), b, masked)
     diff = ImageChops.difference(a, b)
     # a pixel differs when ANY channel moved more than the threshold
     channels = diff.split()

@@ -90,6 +90,48 @@ GATE_METRICS = {
 # Counts that fail the run whatever the baseline says (a broken page, not a debt).
 HARD_FAIL = ("pageErrors",)
 
+#: Run-to-run noise allowed on a COUNT before it is a regression (the first two CI runs of one commit
+#: differed by up to 2 on tap counts while a page's data was still arriving). A count is a regression
+#: when it exceeds the baseline by more than max(NOISE_ABS, ceil(baseline * NOISE_REL)). Hard-fail
+#: metrics get no slack.
+NOISE_ABS = 2
+NOISE_REL = 0.25
+
+#: The gate measures after the page stops changing: DOM mutations quiet for QUIET_MS (at most
+#: QUIET_MAX_MS), so a route whose data lands late is not counted half-rendered.
+QUIET_MS = 800
+QUIET_MAX_MS = 10000
+QUIET_JS = r"""
+async ([quiet, maxWait]) => {
+  const t0 = performance.now();
+  let last = t0;
+  const mo = new MutationObserver(() => { last = performance.now(); });
+  mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  await new Promise((resolve) => {
+    const tick = () => {
+      const now = performance.now();
+      if (now - last >= quiet || now - t0 > maxWait) return resolve();
+      setTimeout(tick, 100);
+    };
+    setTimeout(tick, 100);
+  });
+  mo.disconnect();
+  return Math.round(performance.now() - t0);
+}
+"""
+
+
+def is_aborted_same_origin_load(message: str, base: str) -> bool:
+    """WebKit reports a same-origin fetch the browser CANCELLED (the page navigated away while it was in
+    flight) as "... <url> due to access control checks." A same-origin request cannot fail an access
+    control check for real, so that exact shape is navigation noise, not a page error. Anything else,
+    and the same text for another origin, still counts."""
+    from urllib.parse import urlsplit
+    if "due to access control checks" not in (message or ""):
+        return False
+    host = urlsplit(base).netloc
+    return bool(host) and host in message
+
 # Vertical budget in "screens" per (route, viewport). A pair absent from
 # this map is not budgeted. Phone and tablet legitimately scroll — the
 # phone dashboard is ~2,768px — so budgeting them would be permanently
@@ -375,7 +417,7 @@ def ratchet(results, baseline):
                 continue
             if base is None or m not in base:
                 continue
-            if have > base[m]:
+            if have > base[m] + (0 if m in HARD_FAIL else max(NOISE_ABS, -(-base[m] * NOISE_REL // 1))):
                 regressions.append(f"{key}: {m} {base[m]} -> {have} ({GATE_METRICS[m]})")
             elif have < base[m]:
                 improved.append(f"{key}: {m} {base[m]} -> {have}")
@@ -710,10 +752,16 @@ def main():
                     if reach_err and not entry.get("measurementInvalid"):
                         entry["measurementInvalid"] = reach_err
                     if args.gate and not entry.get("measurementInvalid"):
+                        try:
+                            entry["quietMs"] = page.evaluate(QUIET_JS, [QUIET_MS, QUIET_MAX_MS])
+                        except Exception:  # noqa: BLE001
+                            pass
                         entry.update(page.evaluate(GATE_JS, {"top": SAFE_AREA_TOP_PX,
                                                              "bottom": SAFE_AREA_BOTTOM_PX}))
-                        entry["pageErrors"] = len(errors)
-                        entry["pageErrorsList"] = list(errors[:5])
+                        real = [e for e in errors if not is_aborted_same_origin_load(e, base)]
+                        entry["pageErrors"] = len(real)
+                        entry["pageErrorsList"] = list(real[:5])
+                        entry["pageErrorsIgnored"] = len(errors) - len(real)
                         if axe_src:
                             if not page.evaluate("() => !!window.axe"):
                                 page.add_script_tag(content=axe_src)
