@@ -125,6 +125,7 @@
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
 import { afterFirstChartPaint } from '../../lib/firstChartPaint'
+import { arrowWalkActive, ensureArrowWalk } from '../../lib/arrowWalk'
 import { getDesktopDiskSpace, hasDesktopFeature } from '../../lib/desktopBridge'
 import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
@@ -192,6 +193,17 @@ export const VISIBLE_HEARTBEAT_MS = 60_000
 export const RECHECK_MS = 30 * 60_000
 /** Background reads in the worker at a time (the urgent lane is never counted and never waits). */
 export const BACKGROUND_READS_MAX = 2
+/** ⭐ (2026-12-18, the slow-PC switch breakdown: the device worker's answers waited 156-237 ms (p50) on the page before their
+ *  task ran, queued behind other work) THE MEMBER'S OWN READ IS ANSWERED FIRST ON THE PAGE TOO, DURING AN ARROW WALK
+ *  (lib/arrowWalk: ArrowUp / ArrowDown, until ARROW_WALK_QUIET_MS after the last, at most ARROW_WALK_MAX_MS). Lever B's
+ *  concurrent pairs (#5398): on every switch it moved arrow presses (p50 88 -> 66 ms, flip 58% -> 68%) and cost the click
+ *  tail, so it is never on for a click or a typed switch (a pointer press or any other key ends the walk). While an URGENT read (a chart on screen, or a hidden layer the member is
+ *  about to flip to: barStore subscribers read urgently) is unanswered, a BACKGROUND read's answer that arrives is PARKED:
+ *  its promise is settled later, in a task of its own, once no urgent read is left unanswered (right after the last urgent
+ *  answer's task), or after this long at most. So the warms' answers (the store's rows of each, their merge) do not run in
+ *  front of the answer the member waits for, and the background lane sends nothing new meanwhile (its places are freed by
+ *  the settle). Nothing is dropped and nothing changes in what is answered: only WHEN a warm's answer is handed over. */
+export const REPLY_PARK_MAX_MS = 250
 /** How long a read waits for the worker's answer before it gives up (answers null) and frees its place. A real
  *  read answers in 1 to 20 ms, a cold open of a timeframe in a few hundred; this is for a worker that hangs (its
  *  storage open never settling, a leader tab frozen in the background), which otherwise held every asker of the
@@ -262,6 +274,8 @@ export function createDeviceClient({
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (h) => clearTimeout(h),
   readTimeoutMs = READ_TIMEOUT_MS,
+  replyParkMs = REPLY_PARK_MAX_MS,
+  parkWhen = arrowWalkActive,
   recheckMs = RECHECK_MS,
   killed = deviceStoreKilledNow,
   noteFiles = noteDeviceFiles,
@@ -340,6 +354,28 @@ export function createDeviceClient({
   let seedOn = null              // the first-seed override, read once at the first ingest ask (null: not asked yet)
   const pending = new Map()      // id → resolve
   const sentOf = new Map()       // id → {op, sym, tf, at}: what each unanswered message asked, in the order sent (diagnostics: pendingOps)
+  // (REPLY_PARK_MAX_MS) urgent reads unanswered now; background answers parked behind them ([resolve, value]), and the
+  // task that hands them over
+  let urgentOut = 0
+  if (parkWhen === arrowWalkActive) ensureArrowWalk()   // (a walk's first arrow, before the first answer, counts)
+  const _parkNow = () => { try { return parkWhen() === true } catch { return false } }
+  const parked = []
+  let parkTimer = null
+  let parkedN = 0               // (diagnostics) answers parked on this page
+  // ...and the keys asked URGENTLY while their background read was already in the worker (getBars joins it): that answer
+  // is the member's too, so it is never parked
+  const hurried = new Set()
+  function _unpark() {
+    if (parkTimer != null) { clearTimer(parkTimer); parkTimer = null }
+    const xs = parked.splice(0)
+    for (const [r, v] of xs) r(v)
+  }
+  /** Hand the parked answers over in a task of their own: at once (`ms` 0: no urgent read is owed now), or at the bound. */
+  function _unparkIn(ms) {
+    if (!parked.length) return
+    if (parkTimer != null) { if (ms > 0) return; clearTimer(parkTimer) }
+    parkTimer = setTimer(() => { parkTimer = null; _unpark() }, ms)
+  }
   let readTimeouts = 0           // reads the worker did not answer in time (diagnostics)
   let diskAskErrors = 0          // desktop free-disk asks the bridge failed (diagnostics, TERM-033)
   const cache = new Map()        // `${tf}|${SYM}` → {cols, at, bytes} (LRU: Map order)
@@ -503,7 +539,12 @@ export function createDeviceClient({
       if (!m) return
       if (m.id != null) {
         const r = pending.get(m.id)
-        if (r) { pending.delete(m.id); r(m.ok ? (m.res ?? null) : null) }
+        if (r) {
+          pending.delete(m.id)
+          const v = m.ok ? (m.res ?? null) : null
+          // (REPLY_PARK_MAX_MS) a background read's answer waits while an urgent one is still owed, in an arrow walk
+          if (r.parks === true && urgentOut > 0 && !(r.key != null && hurried.has(r.key)) && _parkNow()) { parked.push([r, v]); parkedN++; _unparkIn(replyParkMs) } else r(v)
+        }
       } else if (m.type === 'event') {
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
         if (m.event?.type === 'gen' && m.event.build && isEthSlot(m.event.tf)) ethHeld()
@@ -523,6 +564,7 @@ export function createDeviceClient({
       for (const r of pending.values()) r(null)
       pending.clear()
       sentOf.clear()
+      _unpark()
       try { worker.terminate() } catch { /* gone */ }
       worker = null
     }
@@ -531,13 +573,28 @@ export function createDeviceClient({
 
   /** One message to the worker and its answer. `timeoutMs` > 0: unanswered after that long, it resolves null and is
    *  forgotten (an answer that arrives later finds no entry and is ignored). The timer never outlives its answer. */
-  function _call(msg, timeoutMs = 0) {
+  function _call(msg, timeoutMs = 0, key = null) {
     const w = _worker()
     if (!w) return Promise.resolve(null)
     const id = nextId++
     return new Promise((resolve) => {
       let timer = null
-      const done = (v) => { sentOf.delete(id); if (timer != null) { clearTimer(timer); timer = null } resolve(v) }
+      // (REPLY_PARK_MAX_MS) an urgent read is counted until it settles (answered, timed out, failed); a background read's
+      // answer may be parked behind it
+      const op = msg?.op
+      const urgent = msg?.urgent === true && op === 'read'
+      let owed = urgent
+      if (urgent) urgentOut++
+      const settleUrgent = () => {
+        if (!owed) return
+        owed = false
+        urgentOut--
+        // (the urgent answer's own continuation runs in this task's microtasks; the parked answers in a task after it)
+        if (urgentOut === 0) _unparkIn(0)
+      }
+      const done = (v) => { sentOf.delete(id); if (timer != null) { clearTimer(timer); timer = null } settleUrgent(); resolve(v) }
+      done.parks = !urgent && (op === 'read' || op === 'readMany')
+      done.key = key
       pending.set(id, done)
       sentOf.set(id, { op: msg?.op ?? null, sym: msg?.sym ?? null, tf: msg?.tf ?? null, at: now() })
       if (timeoutMs > 0) {
@@ -547,6 +604,7 @@ export function createDeviceClient({
           pending.delete(id)
           sentOf.delete(id)
           readTimeouts++
+          settleUrgent()
           resolve(null)
         }, timeoutMs)
       }
@@ -615,7 +673,7 @@ export function createDeviceClient({
       if (background) backgroundOut++
       // (the urgent lane says so: the member's own read pauses the leader's pack download; the leader's feed replay
       // yields to it every slice and never waits on its I/O, workerCore)
-      _call({ op: 'read', sym, tf, ...NO_EXT, ...PIECE, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
+      _call({ op: 'read', sym, tf, ...NO_EXT, ...PIECE, ...(background ? {} : { urgent: true }) }, readTimeoutMs, k).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()
@@ -787,13 +845,15 @@ export function createDeviceClient({
         // ...or, asked for again by a warm, it joins this task's ask: the newest, served first
         const w = _take(k)
         if (w) { if (urgent === true) w.send(false); else _wait(k, w) }
+        // (REPLY_PARK_MAX_MS) already in the worker as a background read: its answer is the member's now, never parked
+        else if (urgent === true) hurried.add(k)
         return running
       }
       const st = { dropped: false, p: null }
       const p = _read(k, String(sym).toUpperCase(), tf, urgent === true, st).then((res) => {
         if (res && res.t?.length) { const cols = Object.freeze(res); _put(k, cols); return cols }
         return null
-      }).finally(() => { if (reads.get(k) === p) reads.delete(k) })
+      }).finally(() => { if (reads.get(k) === p) { reads.delete(k); hurried.delete(k) } })
       st.p = p
       if (!st.dropped) reads.set(k, p)
       return p
@@ -875,7 +935,7 @@ export function createDeviceClient({
         if (sent.length < max) sent.push({ op: o.op, sym: o.sym, tf: o.tf, ms: Math.max(0, Math.round(t - o.at)), pos })
         pos++
       }
-      return { sent, sentN: sentOf.size, waiting: askOf.size }
+      return { sent, sentN: sentOf.size, waiting: askOf.size, parked: parked.length, parkedN }
     },
     /** Diagnostics: the asks held (each with a read still waiting, plus the one this task is filling). */
     asksHeld() { return asks.length },
@@ -913,6 +973,7 @@ export function createDeviceClient({
       for (const r of pending.values()) r(null)
       pending.clear()
       sentOf.clear()
+      _unpark()
       cache.clear()
       cacheBytes = 0
       absent = new Map()
