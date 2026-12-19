@@ -156,3 +156,9 @@ def test_THE_FINDING_four_timeframes_are_asked_in_runs_the_patch_contract_admits
     sizes = [len(r["envelope"]["ops"][0]["outputs"]) for r in intraday[:2]]
     assert sizes == [15, 5] and max(len(r["envelope"]["ops"][0]["outputs"]) for r in intraday) <= 16
 
+
+def test_CONTROL_minutes_beside_a_day_or_week_are_skipped_as_before(intraday):
+    mixed = HOURLY.replace("timeframes: ['60']", "timeframes: ['60', 'D', 'W']")
+    v = dsv.verify_js(mixed, "x", {"sym": "AAPL", "tf": "5"})
+    assert not v.ran and v.skipped == "declares-reads" and intraday == []
+

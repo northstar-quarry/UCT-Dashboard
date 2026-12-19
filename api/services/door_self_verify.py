@@ -2449,9 +2449,10 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
     # ⭐⭐ (2026-12-19) a higher intraday timeframe on an intraday chart: the chart's own engine resamples its bars
     minute = [t for t in tfs if str(t).isdigit()] if str(tf).isdigit() and not syms and market_reads_on() else []
-    if minute:
-        rest = [t for t in tfs if t not in minute]
-        upper = js_supply(_without_timeframes(source, minute), sym, tf) if (rest or data_ids) else (lambda rows: {})
+    # (paired drive MK4, multi_timeframe-D001: `['60', '120', '240', 'D', 'W']`, a setting's choices) with a day or
+    # longer beside them the server's own lane must answer those on an intraday chart, which it does not: not run, as before
+    if minute and len(minute) == len(tfs):
+        upper = js_supply(_without_timeframes(source, minute), sym, tf) if data_ids else (lambda rows: {})
         return None if upper is None else _with_minute_reads(upper, sym, tf, syms, tfs, minute)
     # ⭐⭐ (2026-12-13) `bar.intrabars('D')` on a chart of a day or longer: the days inside each bar, from the store
     intrabar = "D" in tfs and tf in BAR_CAP
