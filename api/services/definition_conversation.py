@@ -18012,6 +18012,25 @@ def _it_is_the_script(words: str, chart: Any = None, can_add: Any = frozenset())
         return False
 
 
+#: "make <word> ..." (also let / have / keep / set): the word the verb acts on
+_MAKES_WORD = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+                         r"(?:make|let|have|keep|set)\s+(?:(?:the|its|my|that|this|each|every)\s+)?([A-Za-z][\w'-]*)", re.I)
+
+
+def _makes_its_own_word(words: str, its_words: Any) -> bool:
+    """⭐⭐ (2026-12-19, dev ask M033, failed in every run: "make rising mean higher than 3 days ago" on a script that
+    colours candles above a RISING average) A VERB THAT ACTS ON THE SCRIPT'S OWN WORD CHANGES THE SCRIPT. "make" opens a
+    build ("make a ...") and a change ("make rising mean ..."); the words also held a term of the formula vocabulary, so
+    the follow-up was read as a NEW indicator: the working script was dropped, the writer rebuilt it from the
+    conversation, and the member's colours, settings and outputs came back different. When the word right after the
+    verb is one the script itself uses, the ask redefines a part of it. Never raises (False)."""
+    try:
+        m = _MAKES_WORD.match(words or "")
+        return bool(m) and bool(_vocab_words(m.group(1)) & set(its_words or ()))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
@@ -18048,6 +18067,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             # (re-review R3-2) a word the script uses, and nothing else pointing at it: asked to BUILD another indicator by
             # name ("show bollinger bands" beside an "Upper band") the words ask for that one; otherwise they change this one
             # ("change to 15 years" beside a setting in years)
+            if _makes_its_own_word(words, its_words):
+                return CARRIED_EDIT                # (2026-12-19, M033) "make rising mean ...": the script's own word, redefined
             if _BUILD_VERB.match(words) and _names_another_indicator(words, chart, can_add):
                 return CARRIED_NEW
             refers = True
