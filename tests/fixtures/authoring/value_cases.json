@@ -15884,6 +15884,22 @@
     "disposition": "unsupported",
     "reply": "I can't connect to your brokerage account, so live positions and account P&L aren't available here — an indicator only reads chart price and volume. The closest thing I can build is a P&L tracker you fill in yourself: you'd set your share size and average entry price in the indicator's settings, and it would draw your entry line on the chart and show the open profit or loss (per share, total dollars, or percent) in a corner table that updates with each new bar. Just say the word and tell me which figures you'd like shown."
    }
+  },
+  {
+   "id": "cap-10",
+   "lane": "script",
+   "chart": "daily",
+   "words": "In a pane under the chart, plot the median of the last 15 closes. Keep the closes in a type of your own that holds the list, and give that type a method that adds a close and a method that returns the median",
+   "rule": {
+    "digest": "4570c9370bdea9f7",
+    "history": [
+     {
+      "digest": "4570c9370bdea9f7",
+      "reason": "written from the request's words before the answer was read"
+     }
+    ]
+   },
+   "needs": "a type of the script's own with methods declared on it (`method`)"
   }
  ],
  "thresholds": {
