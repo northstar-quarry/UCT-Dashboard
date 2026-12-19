@@ -54,8 +54,8 @@ async function make({ device: withDevice = true } = {}) {
   }
   return { store, device, cur, key, pf, request }
 }
-// the lake's depth: older sessions only (it never holds the newest rows)
-const lake = (b, bars = rth('2026-11-13', 6, 12)) => b.store.registry.dispatch(b.key, { type: ACTION.LAKE_HIT, key: b.key, payload: { sym: 'QUIET', bars } })
+// the lake's depth: older sessions and the sealed rows the device holds too (a lake load reads the same stored series)
+const lake = (b, bars = [...rth('2026-11-13', 6, 12), ...thin()]) => b.store.registry.dispatch(b.key, { type: ACTION.LAKE_HIT, key: b.key, payload: { sym: 'QUIET', bars } })
 const saved = (b) => b.store.registry.dispatch(b.key, { type: ACTION.IDB_HIT, key: b.key, payload: {
   sym: 'QUIET', bars: [...rth('2026-11-13', 6, 12), ...thin()], cache_key: 'b1:QUIET:5:rth', history_rev: 3, series_rev: 9000, saved_at: et(9, 0) * 1000 } })
 
@@ -86,7 +86,7 @@ describe('a quiet name\'s device rows under another copy\'s name are judged by t
 
   it('F4 CONTROL: the same rows from the lake alone (no device rows) are behind the clock, as before', async () => {
     const b = await make({ device: false })
-    lake(b, [...rth('2026-11-13', 6, 12), ...thin()])
+    lake(b)
     expect(b.store.peek(b.key).deviceRows).not.toBe(true)
     expect(b.store.peek(b.key).bars.length, 'NON-VACUITY: rows held').toBeGreaterThan(0)
     expect(b.pf.peekDisplayable('QUIET', '5', { showExtended: false })).toBe(false)
