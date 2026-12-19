@@ -4459,11 +4459,17 @@ vw-other-symbol-rddt-1d-2026-09-30           NYSE:RDDT 1D     8      DIVERGE    
     objects                                  MATCH         object counts and texts agree; colours agree on 2 paired slots; coordinates are NOT compared by v1
 vw-p2-bar-time-span-rddt-1d-2026-12-18       NYSE:RDDT 1D     0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-rddt-1m-2026-12-18       NYSE:RDDT 1M     0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
 vw-p2-bar-time-span-rddt-1w-2026-12-18       NYSE:RDDT 1W     0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
 vw-p2-bar-time-span-rddt-60-2026-12-18       NYSE:RDDT 60     0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
 vw-p2-bar-time-span-spy-1d-2026-12-18        AMEX:SPY 1D      0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-spy-1m-2026-12-18        AMEX:SPY 1M      0      MATCH             all 1 items agree
+    objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
+vw-p2-bar-time-span-spy-1w-2026-12-18        AMEX:SPY 1W      0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 22 paired slots; coordinates are NOT compared by v1
 vw-plotshape-abovebar-spy-1d-2026-11-26      AMEX:SPY 1D      61     MATCH             all 62 items agree
     triangleup tiny k0                       MATCH             cmp 8515 ok 8515 warm 0/0 steady 0/8515 maxRel 0.00e+0
@@ -6049,10 +6055,10 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 DIVERGE 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 DIVERGE 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 DIVERGE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 DIVERGE 192 rounding-equal bars (sub-tick 3)
-TOTAL 1188 captures — MATCH 254 · DIVERGE 143 · INCONCLUSIVE 791
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 186 captures) — MATCH 254 · DIVERGE 143 · INCONCLUSIVE 791
+TOTAL 1191 captures — MATCH 257 · DIVERGE 143 · INCONCLUSIVE 791
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 189 captures) — MATCH 257 · DIVERGE 143 · INCONCLUSIVE 791
 CHANGED BY OBJECT COLOUR (0): none
-WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 264 · DIVERGE 143 · INCONCLUSIVE 781
+WITHOUT PAINTS (the verdict before B1; paints graded on 47 captures) — MATCH 267 · DIVERGE 143 · INCONCLUSIVE 781
 CHANGED BY PAINTS (10): supertrend-strategy-alab-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-deep-aapl-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-deep-spy-1d-2026-11-19 MATCH → INCONCLUSIVE; supertrend-strategy-is-rddt-1d-2026-11-18 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; vw-bgcolor-state-rddt-1d-2026-12-11 MATCH → INCONCLUSIVE; vw-bgcolor-state-spy-1d-2026-12-11 MATCH → INCONCLUSIVE
 ```
 

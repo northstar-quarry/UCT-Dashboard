@@ -1,10 +1,10 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1189,
-   "admitted": 952,
+   "scripts": 1192,
+   "admitted": 955,
    "runtimeLane": 296,
-   "hostLane": 385,
+   "hostLane": 388,
    "refused": 271,
    "coreOnly": 67
   },
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1189,
+  "capture": 1192,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -11972,6 +11972,18 @@
    ]
   },
   {
+   "capture": "vw-p2-bar-time-span-rddt-1m-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
    "capture": "vw-p2-bar-time-span-rddt-1w-2026-12-18",
    "lane": "host",
    "runtimeOn": "MATCH",
@@ -11997,6 +12009,30 @@
   },
   {
    "capture": "vw-p2-bar-time-span-spy-1d-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-p2-bar-time-span-spy-1m-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-p2-bar-time-span-spy-1w-2026-12-18",
    "lane": "host",
    "runtimeOn": "MATCH",
    "production": "MATCH",

@@ -270,7 +270,35 @@ export function makeBarClock(bars, tf) {
   const FUTURE_SESSIONS = 40
   /** The first FUTURE session that opens at or after `sec`, in the series' own shape, or undefined when this series'
    *  future slots are not sessions the clock can name (an intraday series, a weekly or monthly one). */
+  /** ⭐⭐ (2026-12-18, captures vw-p2-bar-time-span on RDDT and SPY 1W and 1M) ...AND A WEEKLY OR MONTHLY SERIES: the last
+   *  bar's `time_close` (B4) and an instant three days and two hours on (B5) are both on the slot ONE past the newest bar.
+   *  The chart's own future slots there are keyed as its bars are (`StockChart.jsx::buildFutureWhitespace`): the next
+   *  Fridays (the last key plus 7 days each), and the 1st of each following month. The same keys are answered here, each
+   *  opening where `barOpenInstant` says its period opens, so the painter finds the slot.
+   *  ⚰️ Such a drawing was dropped and counted (a projection "written in the opening date's shape would miss the chart's
+   *  own future slot": the key is now the chart's, not the opening date). */
+  const FUTURE_PERIODS = Object.freeze({ W: 20, M: 14 })
+  /** The chart's `j`-th future week / month key past the newest bar, in the series' own shape (and its ISO date). */
+  const futurePeriodKey = (j) => {
+    const last = new Date(epoch[n - 1] * 1000)
+    if (Number.isNaN(last.getTime())) return null
+    const at = tf === 'W'
+      ? Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), last.getUTCDate() + 7 * j)
+      : Date.UTC(last.getUTCFullYear(), last.getUTCMonth() + j, 1)
+    const iso = new Date(at).toISOString().slice(0, 10)
+    return { iso, key: stringly ? iso : at / 1000 }
+  }
+  const futurePeriodAtOrAfter = (sec) => {
+    for (let j = 1; j <= FUTURE_PERIODS[tf]; j += 1) {
+      const k = futurePeriodKey(j)
+      if (!k) return undefined
+      const o = barOpenInstant(k.iso, tf)
+      if (Number.isFinite(o) && o >= sec) return k.key
+    }
+    return undefined
+  }
   const futureAtOrAfter = (sec) => {
+    if ((stringly || dated) && (tf === 'W' || tf === 'M')) return futurePeriodAtOrAfter(sec)
     if (!(stringly || dated) || !sessionWise || tf === 'W' || tf === 'M') return undefined
     for (let j = 1; j <= FUTURE_SESSIONS; j += 1) {
       const key = shaped(advanceSessions(epoch[n - 1], j))
@@ -305,6 +333,17 @@ export function makeBarClock(bars, tf) {
           : epoch[n - 1] + (k - (n - 1)) * step)
       }
       return shaped(sessionWise ? advanceSessions(epoch[0], k) : epoch[0] + k * step)
+    },
+    /** How many slots past the newest bar a FUTURE time is (one `timeAtInstant` answered), or null: the keys this clock
+     *  itself gives the chart's future slots (a week's Friday, a month's 1st, the next sessions, the next steps). */
+    slotsPast(t) {
+      if (n === 0 || t === null || t === undefined) return null
+      const periods = (stringly || dated) && (tf === 'W' || tf === 'M')
+      for (let j = 1; j <= (periods ? FUTURE_PERIODS[tf] : FUTURE_SESSIONS); j += 1) {
+        const k = periods ? (futurePeriodKey(j) || {}).key : this.timeAt(n - 1 + j)
+        if (String(k) === String(t)) return j
+      }
+      return null
     },
     /** an INSTANT (unix seconds) → a time IN THE SERIES' OWN SHAPE, or null */
     timeAtInstant(sec) {
