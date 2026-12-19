@@ -122,3 +122,64 @@ def test_CONTROL_a_condition_a_mark_on_most_bars_a_state_or_no_run_is_never_judg
     assert rc.every_bar_claims(K004, state) == []
     assert rc.every_bar_claims(K004, None) == [] and rc.every_bar_claims(K004, {}) == []
 
+
+# ── (2026-12-19, dev ask M003, J015, J016) a JavaScript reply that says all-time says the bars it was calculated on ──
+M003_JS = ("indicator({ name: 'All-time high', outputs: { ath: { type: 'line' } }, "
+           "compute(bar) { return { ath: ta.highest(bar.high, 100000) } } })")
+M003 = ("A gold line tracks the all-time high, and a small dot marks each bar that sets a new record. Records are "
+        "measured against all loaded history. Want an alert on a new high?")
+M003_B = "The line is the highest high so far: all-time is measured over the full loaded history."
+SPAN_ALL_TIME = 'It is calculated on up to the newest 5,000 bars of this chart, so "all-time" here means within those bars.'
+
+
+def _js(reply, turn="js", source=M003_JS):
+    key = "pine" if turn == "pine" else "source"
+    return rvt.truthful({"ok": True, "turn": turn, "reply": reply, "script": {key: source}}, "x")["reply"]
+
+
+def test_THE_FINDING_all_time_said_over_a_javascript_build_keeps_its_words_and_gains_the_bars():
+    assert [(c["kind"], c["said"]) for c in rc.span_claims(M003, "js", M003_JS)] == [("all-span", "all-time"),
+                                                                             ("all-span", "all history")]
+    assert rc.span_line(rc.span_claims(M003, "js", M003_JS)) == SPAN_ALL_TIME
+    assert rc.SPAN_LINE.format(n=rc.JS_MAX_BARS, said="all-time") == SPAN_ALL_TIME    # the number is the lane's own
+    for reply in (M003, M003_B):
+        out = _js(reply)
+        assert out.count(SPAN_ALL_TIME) == 1, out
+        assert "all-time" in out.replace(SPAN_ALL_TIME, "") and "loaded history" in out, out   # nothing was cut
+    assert _js(_js(M003)).count(SPAN_ALL_TIME) == 1                                 # said once, however often it is read
+    for said in ("The count runs over the whole history.", "It sums volume since the first bar.",
+                 "It ranks today against all of the loaded bars."):
+        assert [c["said"] for c in rc.span_claims(said, "js", M003_JS)] == ["all history"], said
+        assert 'so "all history" here means within those bars.' in _js(said), said
+
+
+def test_CONTROL_a_reply_that_says_the_bars_another_lane_or_no_span_gains_nothing():
+    for knows in (M003 + " It runs on the newest 5,000 bars of the chart.",
+                  M003 + " Only the newest 5000 bars are used.",
+                  M003 + " It is worked out on the newest 2,000 bars."):
+        assert rc.span_claims(knows, "js", M003_JS) == [], knows
+        assert "It is calculated on" not in _js(knows), knows
+    for lane in ("pine", "formula", None):
+        assert rc.span_claims(M003, lane, M003_JS) == [], lane
+    assert "It is calculated on" not in _js(M003, turn="pine", source="//@version=5\nindicator('x')\nplot(high)")
+    for plain in ("A gold line tracks the highest high of the last 252 bars.",
+                  "Want it measured over all loaded history instead?",
+                  "It does not use the full history.",
+                  "I can add an all-time high line too.",
+                  "A dot sits on every bar where the close is a new high.",
+                  "Each time the range resets, the count starts again."):
+        assert rc.span_claims(plain, "js", M003_JS) == [], plain
+        assert "It is calculated on" not in _js(plain), plain
+    assert rc.span_claims(None, "js") == [] and rc.span_claims("", "js") == [] and rc.span_line(None) == ""
+    assert rc.span_line([{"kind": "every-bar"}]) == ""
+    # a program that reads another timeframe may measure past the chart's own bars (J015, J016): nothing is said
+    reads = M003_JS.replace("compute(bar)", "timeframes: ['M'], compute(bar)")
+    assert rc.span_claims(M003, "js", reads) == [] and rc.span_claims(M003, "js", None) == []
+    assert "It is calculated on" not in _js(M003, source=reads)
+    assert rc.span_claims("The average is taken over every bar on the chart.", "js", M003_JS) == []
+
+
+def test_the_span_line_is_one_of_uct_s_own_lines():
+    assert rc.DOOR_LINE.search(SPAN_ALL_TIME)
+    assert rc.DOOR_LINE.search(rc.SPAN_LINE.format(n=rc.JS_MAX_BARS, said="all history"))
+    assert rc.span_claims(SPAN_ALL_TIME, "js", M003_JS) == [] and rc.drawn_claims(SPAN_ALL_TIME, frozenset()) == []
