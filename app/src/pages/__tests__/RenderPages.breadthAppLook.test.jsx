@@ -49,6 +49,18 @@ describe('look=app render', () => {
     expect(first[0].textContent).toBe('2026-12-18')
     expect(first[3].textContent).toBe(monitorCellText({ key: 'vix', fmt: (v) => v.toFixed(2) }, ROWS[0]))
   })
+  it('carries the charts\' 40px header: name, sessions, latest date, centred brand', async () => {
+    const { container } = at('days=20&look=app&cols=vix')
+    await ready(container)
+    const head = container.querySelector('[data-testid="applook-head"]')
+    expect(head).not.toBeNull()
+    expect(container.querySelector('#panel-export').firstElementChild).toBe(head)
+    expect(head.textContent).toContain('Breadth Monitor')
+    expect(head.textContent).toContain(`${ROWS.length} sessions`)
+    expect(head.textContent).toContain('thru 2026-12-18')
+    expect(head.textContent).toContain('UCT INTELLIGENCE')
+    expect(head.style.height).toBe('40px')
+  })
   it('CONTROL: without look=app the page keeps its own title bar', async () => {
     const { container } = at('days=10')
     await ready(container)
