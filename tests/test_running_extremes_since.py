@@ -78,3 +78,32 @@ def test_the_kernel_holds_over_a_hole_and_an_unknown_condition_is_no_restart():
 def test_the_door_takes_it_and_it_is_inside_the_budget():
     ast_budget.check_budget(DRAWDOWN, None)
     dcv._check_tree("probe", DRAWDOWN)
+
+
+# ── (2026-12-19, dev ask M009) a windowed line BESIDE the anchored value never read it ─────────────────────────────
+HIGH = call("cummaxSince", S("close"), NEW_YEAR)
+SMA14 = call("sma", S("close"), {"type": "num", "value": 14})
+FIRST = RESET.index(True)
+
+
+def test_THE_FINDING_an_anchored_value_less_a_windowed_one_is_drawn_from_the_anchor_s_first_bar():
+    got = run(op("-", HIGH, op("*", {"type": "num", "value": 3}, SMA14)))
+    high = by_hand([b["c"] for b in BARS], max)
+    assert FIRST > 14 and math.isfinite(got[FIRST])          # (before: withheld for the 14 bars after the anchor)
+    for i in range(len(BARS)):
+        want = NAN if i < 13 or math.isnan(high[i]) else high[i] - 3 * sum(b["c"] for b in BARS[i - 13:i + 1]) / 14
+        assert (math.isnan(got[i]) and math.isnan(want)) or abs(got[i] - want) < 1e-9, i
+
+
+def test_CONTROL_a_window_over_the_anchored_value_still_waits_for_its_own_bars():
+    got = run(op("-", call("sma", HIGH, {"type": "num", "value": 5}), SMA14))
+    assert all(math.isnan(got[i]) for i in range(FIRST + 4)) and math.isfinite(got[FIRST + 30])
+
+
+def test_the_reach_through_an_operator_is_the_site_s_own_path():
+    atr = call("sma", S("close"), {"type": "num", "value": 50})
+    assert ast_interpret._reach_over(op("-", HIGH, atr), HIGH) == ast_interpret.max_lookback(HIGH)
+    over = call("sma", op("-", HIGH, atr), {"type": "num", "value": 3})          # any other node counts whole
+    assert ast_interpret._reach_over(over, HIGH) == ast_interpret.max_lookback(over)
+    assert ast_interpret._reach_over(atr, HIGH) == ast_interpret.max_lookback(atr)   # a site not in the tree
+
