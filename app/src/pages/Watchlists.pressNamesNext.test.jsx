@@ -53,8 +53,9 @@ vi.mock('react-dom', async (orig) => { const m = await orig(); return { ...m, fl
 
 vi.mock('../components/chart/neighborFrames', async (orig) => ({
   ...(await orig()),
-  publishTypedNext: (c, t) => {
+  publishTypedNext: (c, t, o) => {
     hoisted.named.push([c, t])
+    ;(hoisted.opts ||= []).push(o ?? null)   // (2026-12-18) the publish's options: a row's name says `row`
     if (hoisted.drawMs > 0) { const t0 = performance.now(); while (performance.now() - t0 < hoisted.drawMs) { /* the draw */ } }
     const k = String(c || '').toUpperCase()
     if (t) hoisted.typed.set(k, String(t).toUpperCase()); else hoisted.typed.delete(k)
@@ -220,6 +221,7 @@ describe('a press on a watchlist row', () => {
     expect(hoisted.named, 'not before the press has painted').toEqual([])
     await act(async () => { await sleep(60) })
     expect(hoisted.named).toEqual([['D0', 'D3']])
+    expect(hoisted.opts.at(-1), 'a row names it (useDoubleBuffer rowAimUntil: its pass is not split)').toEqual({ row: true })
   })
 
   it('P7 (review of #3842) the press names its row inside flushSync: rendered in its own task, not left at default priority', async () => {
@@ -278,6 +280,7 @@ describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
     expect(hoisted.named, 'not before the rest').toEqual([])
     await act(async () => { await sleep(80) })
     expect(hoisted.named).toEqual([['D0', 'D3']])
+    expect(hoisted.opts.at(-1), 'a row names it').toEqual({ row: true })
   })
 
   it('V2 leaving before the rest, a touch pointer, and a key within the quiet window name nothing', async () => {

@@ -1,0 +1,694 @@
+{
+ "schema": "uct.vendor-capture/v1",
+ "id": "vw-p2-bar-time-span-rddt-1m-2026-12-18",
+ "capturedAtUTC": "2026-12-18T22:46:51.943Z",
+ "tool": {
+  "snippet": "tools/vendor_harness/tv_capture.js",
+  "version": 2
+ },
+ "page": {
+  "url": "https://www.tradingview.com/chart/B8PyGuX3/",
+  "visibilityState": "visible",
+  "hasFocus": true
+ },
+ "symbol": {
+  "name": "RDDT",
+  "full_name": "NYSE:RDDT",
+  "pro_name": "NYSE:RDDT",
+  "exchange": "NYSE",
+  "listed_exchange": "NYSE",
+  "type": "stock",
+  "session": "0930-1600",
+  "timezone": "America/New_York",
+  "pricescale": 100,
+  "minmov": 1,
+  "currency": "USD"
+ },
+ "timeframe": "1M",
+ "newestBarIsForming": true,
+ "newestBar": {
+  "time": 1796135400,
+  "source": "derived",
+  "derived": true,
+  "periodEndUTC": "2026-12-31T21:00:00.000Z",
+  "rule": "the session close of the last trading day of the bar's month (session_holidays read)",
+  "asserted": false
+ },
+ "history": {
+  "startsAtBar0": true,
+  "why": "NYSE:RDDT listed 2024-03-21; the chart's first bar (2024-03-01) is the listing month after requestMoreData stopped growing (34 bars, batch_capture.py)"
+ },
+ "source": {
+  "text": "//@version=6\nindicator(\"UCTPROBE_VW_P2_BAR_TIME_SPAN\", overlay = true)\n\n// ─── 2026-10-30 — PINE COVERAGE PHASE 2b: WHERE AN `xloc.bar_time` INSTANT THAT IS NOT\n// A BAR'S OPEN IS DRAWN. Ours places an instant inside a loaded bar's span\n// [its open, the next bar's open) on that bar (`objectRenderState.js::makeBarClock`).\n// Each row pairs a bar_time label with a bar_index ANCHOR label on the bar we expect;\n// the capture's x is a dense rank, so a pair that shares a rank shares a bar.\n//   A0/B0  anchor bar_index - 5        vs  time[5]            (the open: the control)\n//   A1/B1  anchor bar_index - 5        vs  time[5] + 3h       (mid-session)\n//   A2/B2  anchor bar_index - 5        vs  time_close[5]      (16:00 on a daily chart)\n//   A3/B3  anchor bar_index - 6        vs  time[5] - 1h       (before the open: the bar before)\n//   A4/B4  anchor bar_index            vs  time_close         (the last bar's close)\n//   B5     time + 3 days + 2h          (past the last bar, not a session open: drawn at all?)\nif barstate.islast\n    label.new(bar_index - 5, high, \"A0\", style = label.style_label_down)\n    label.new(time[5], low, \"B0\", xloc = xloc.bar_time, style = label.style_label_up)\n    label.new(bar_index - 5, high * 1.01, \"A1\", style = label.style_label_down)\n    label.new(time[5] + 3 * 3600000, low * 0.99, \"B1\", xloc = xloc.bar_time, style = label.style_label_up)\n    label.new(bar_index - 5, high * 1.02, \"A2\", style = label.style_label_down)\n    label.new(time_close[5], low * 0.98, \"B2\", xloc = xloc.bar_time, style = label.style_label_up)\n    label.new(bar_index - 6, high * 1.03, \"A3\", style = label.style_label_down)\n    label.new(time[5] - 3600000, low * 0.97, \"B3\", xloc = xloc.bar_time, style = label.style_label_up)\n    label.new(bar_index, high * 1.04, \"A4\", style = label.style_label_down)\n    label.new(time_close, low * 0.96, \"B4\", xloc = xloc.bar_time, style = label.style_label_up)\n    label.new(time + 3 * 86400000 + 7200000, close, \"B5\", xloc = xloc.bar_time)\n",
+  "sha256": "693cbc3344414eb2bdc784e128e474c58bc4d3cf4ce131c021967cfbbde5ce01",
+  "chars": 1999,
+  "declaredTitle": "UCTPROBE_VW_P2_BAR_TIME_SPAN"
+ },
+ "census": {
+  "studies": 3,
+  "events": [
+   "Splits",
+   "Earnings"
+  ],
+  "indicators": 1,
+  "controlProbeSawSomething": true,
+  "controlFilterRemovedExactlyTheEvents": true
+ },
+ "study": {
+  "id": "Script$USER;6a17cb6595e6407f8b76c162ed6bb027@tv-scripting",
+  "fullId": "Script$USER;6a17cb6595e6407f8b76c162ed6bb027@tv-scripting-101",
+  "title": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+  "description": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+  "shortDescription": "UCTPROBE_VW_P2_BAR_TIME_SPAN",
+  "status": {
+   "type": 2
+  },
+  "plots": [],
+  "styles": {},
+  "styleState": {},
+  "palettes": {
+   "palette_common": {
+    "valToIndex": {
+     "0": 0,
+     "1": 1
+    },
+    "colors": {
+     "0": {
+      "color": "rgba(41,98,255,1)"
+     },
+     "1": {
+      "color": "rgba(255,255,255,1)"
+     }
+    }
+   }
+  },
+  "paletteState": {
+   "palette_common": {
+    "colors": {
+     "0": {
+      "color": "rgba(41,98,255,1)"
+     },
+     "1": {
+      "color": "rgba(255,255,255,1)"
+     }
+    }
+   }
+  },
+  "bands": null,
+  "bandDefaults": null,
+  "bandState": null,
+  "filledAreas": null,
+  "filledAreaDefaults": null,
+  "filledAreaState": {},
+  "ohlcPlots": null,
+  "ohlcPlotDefaults": null,
+  "ohlcPlotState": {},
+  "inputs": [
+   {
+    "id": "text",
+    "name": "ILScript",
+    "type": "text",
+    "defval": "",
+    "isHidden": true,
+    "value": "[redacted: TradingView compiled script]"
+   },
+   {
+    "id": "pineId",
+    "name": "pineId",
+    "type": "text",
+    "defval": "",
+    "isHidden": true,
+    "value": ""
+   },
+   {
+    "id": "pineVersion",
+    "name": "pineVersion",
+    "type": "text",
+    "defval": "",
+    "isHidden": true,
+    "value": ""
+   },
+   {
+    "id": "pineFeatures",
+    "name": "pineFeatures",
+    "type": "text",
+    "defval": "{\"indicator\":1,\"label\":1}",
+    "isHidden": true,
+    "value": "{\"indicator\":1,\"label\":1}"
+   },
+   {
+    "id": "__fast_calc",
+    "name": "Fast calculation",
+    "type": "bool",
+    "defval": false,
+    "isHidden": true,
+    "value": false
+   },
+   {
+    "id": "__profile",
+    "name": "",
+    "type": "bool",
+    "defval": false,
+    "isHidden": true,
+    "value": false
+   }
+  ]
+ },
+ "window": {
+  "chartBarsLoaded": 34,
+  "studyBarsLoaded": 0,
+  "firstBarTime": 1709303400,
+  "lastBarTime": 1796135400
+ },
+ "bars": {
+  "fields": [
+   "time",
+   "open",
+   "high",
+   "low",
+   "close",
+   "volume"
+  ],
+  "timeUnit": "unix-s",
+  "count": 34,
+  "rows": [
+   [
+    1709303400,
+    47,
+    74.9,
+    45.05,
+    49.32,
+    155871278
+   ],
+   [
+    1711978200,
+    48.95,
+    51.35,
+    37.35,
+    44.44,
+    76015937
+   ],
+   [
+    1714570200,
+    44.87,
+    66.15,
+    44.6,
+    54.24,
+    100486814
+   ],
+   [
+    1717421400,
+    57.55,
+    69.59,
+    53.955,
+    63.89,
+    53516980
+   ],
+   [
+    1719840600,
+    64.2,
+    78.08,
+    57.36,
+    60.85,
+    62431657
+   ],
+   [
+    1722519000,
+    64.4,
+    64.64,
+    49.13,
+    60.03,
+    103970851
+   ],
+   [
+    1725370200,
+    59.245,
+    69.11,
+    55.2511,
+    65.92,
+    79720013
+   ],
+   [
+    1727789400,
+    65.93,
+    123.6,
+    64.515,
+    119.3,
+    153472617
+   ],
+   [
+    1730467800,
+    114,
+    158.49,
+    108.6847,
+    140.69,
+    143425827
+   ],
+   [
+    1733149800,
+    144,
+    182.2,
+    138.75,
+    163.44,
+    128669497
+   ],
+   [
+    1735828200,
+    164.43,
+    208.62,
+    156.0357,
+    199.55,
+    95239081
+   ],
+   [
+    1738593000,
+    189.12,
+    230.41,
+    154.2,
+    161.78,
+    144914660
+   ],
+   [
+    1741012200,
+    165.455,
+    174.22,
+    97.61,
+    104.9,
+    201346850
+   ],
+   [
+    1743514200,
+    105.795,
+    123.29,
+    79.7499,
+    116.57,
+    150786340
+   ],
+   [
+    1746106200,
+    125.635,
+    130.11,
+    94.89,
+    112.35,
+    222071172
+   ],
+   [
+    1748871000,
+    109.16,
+    155,
+    109.16,
+    150.57,
+    170046554
+   ],
+   [
+    1751376600,
+    151.82,
+    164.55,
+    138.11,
+    160.59,
+    136630821
+   ],
+   [
+    1754055000,
+    182,
+    253.14,
+    177.77,
+    225.08,
+    168062792
+   ],
+   [
+    1756819800,
+    219.98,
+    282.95,
+    213.15,
+    229.99,
+    118821400
+   ],
+   [
+    1759325400,
+    213,
+    230.97,
+    189.02,
+    208.95,
+    145063915
+   ],
+   [
+    1762180200,
+    211.06,
+    220.7642,
+    173.56,
+    216.47,
+    92335151
+   ],
+   [
+    1764599400,
+    211.72,
+    246.15,
+    211.5,
+    229.87,
+    86647553
+   ],
+   [
+    1767364200,
+    232.18,
+    263.4999,
+    180,
+    180.27,
+    87474893
+   ],
+   [
+    1770042600,
+    180,
+    184.35,
+    127.705,
+    145.81,
+    143330381
+   ],
+   [
+    1772461800,
+    142.25,
+    153.78,
+    119.27,
+    134.65,
+    110529531
+   ],
+   [
+    1775050200,
+    136.375,
+    168.7,
+    128.63,
+    147.23,
+    84154524
+   ],
+   [
+    1777642200,
+    165.51,
+    177.13,
+    139.55,
+    176,
+    121828511
+   ],
+   [
+    1780320600,
+    179.9,
+    187.34,
+    152.65,
+    173.58,
+    92122865
+   ],
+   [
+    1782912600,
+    175.01,
+    208.05,
+    135.2223,
+    140.67,
+    125928797
+   ],
+   [
+    1785763800,
+    141.9,
+    184.284,
+    140.0501,
+    147.81,
+    150882860
+   ],
+   [
+    1788269400,
+    144.79,
+    166.18,
+    141.3217,
+    142.44,
+    102634874
+   ],
+   [
+    1790861400,
+    144.14,
+    164.94,
+    89.28,
+    91.73,
+    136265540
+   ],
+   [
+    1793629800,
+    92.21,
+    106.38,
+    84.595,
+    95.6,
+    112959259
+   ],
+   [
+    1796135400,
+    95,
+    109.1,
+    88.45,
+    107.84,
+    61299470
+   ]
+  ]
+ },
+ "plotValues": {
+  "fields": [
+   "time"
+  ],
+  "rows": []
+ },
+ "objects": {
+  "counts": {
+   "lines": 0,
+   "labels": 11,
+   "boxes": 0,
+   "tables": 0,
+   "tableCells": 0,
+   "linefills": 0,
+   "polylines": 0
+  },
+  "records": {
+   "lines": [],
+   "labels": [
+    {
+     "id": 1,
+     "x": 2,
+     "y": 109.1,
+     "yl": "pr",
+     "t": "A0",
+     "st": "ldn",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 2,
+     "x": 2,
+     "y": 88.45,
+     "yl": "pr",
+     "t": "B0",
+     "st": "lup",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 3,
+     "x": 2,
+     "y": 110.19099999999999,
+     "yl": "pr",
+     "t": "A1",
+     "st": "ldn",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 4,
+     "x": 3,
+     "y": 87.5655,
+     "yl": "pr",
+     "t": "B1",
+     "st": "lup",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 5,
+     "x": 2,
+     "y": 111.282,
+     "yl": "pr",
+     "t": "A2",
+     "st": "ldn",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 6,
+     "x": 4,
+     "y": 86.681,
+     "yl": "pr",
+     "t": "B2",
+     "st": "lup",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 7,
+     "x": 0,
+     "y": 112.37299999999999,
+     "yl": "pr",
+     "t": "A3",
+     "st": "ldn",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 8,
+     "x": 1,
+     "y": 85.7965,
+     "yl": "pr",
+     "t": "B3",
+     "st": "lup",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 9,
+     "x": 5,
+     "y": 113.464,
+     "yl": "pr",
+     "t": "A4",
+     "st": "ldn",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 10,
+     "x": 7,
+     "y": 84.912,
+     "yl": "pr",
+     "t": "B4",
+     "st": "lup",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    },
+    {
+     "id": 11,
+     "x": 6,
+     "y": 107.84,
+     "yl": "pr",
+     "t": "B5",
+     "st": "ldn",
+     "ci": 0,
+     "tci": 1,
+     "sz": "normal",
+     "ta": "center",
+     "tt": ""
+    }
+   ],
+   "boxes": [],
+   "tables": [],
+   "tableCells": [],
+   "linefills": [],
+   "polylines": []
+  },
+  "texts": {
+   "labels": [
+    "A0",
+    "B0",
+    "A1",
+    "B1",
+    "A2",
+    "B2",
+    "A3",
+    "B3",
+    "A4",
+    "B4",
+    "B5"
+   ],
+   "tableCells": []
+  },
+  "unreadable": [],
+  "xIndex": {
+   "schema": "uct.object-x-index/v1",
+   "unit": "an object x is a position in `indexes`; each entry is a model bar index (mainSeries().bars()); `times` is that bar's time (unix-s), null off the loaded bars",
+   "modelBars": {
+    "first": 0,
+    "last": 33,
+    "count": 34,
+    "contiguous": true
+   },
+   "found": true,
+   "path": "graphics()._indexes",
+   "alsoAt": [],
+   "indexes": [
+    27,
+    28,
+    28,
+    29,
+    29,
+    33,
+    34,
+    34
+   ],
+   "times": [
+    1780320600,
+    1782912600,
+    1782912600,
+    1785763800,
+    1785763800,
+    1796135400,
+    null,
+    null
+   ]
+  }
+ },
+ "warnings": [
+  "objects-only study: it declares no plots, so plotValues is empty and its drawings are the whole answer",
+  "newestBarIsForming: the caller asserted false, but the newest bar's period (the session close of the last trading day of the bar's month (session_holidays read)) ends 2026-12-31T21:00:00.000Z and the capture is at 2026-12-18T22:46:51.943Z — recorded true, the chart's own answer"
+ ],
+ "redactions": [
+  {
+   "field": "study.inputs[name=ILScript].value",
+   "index": 0,
+   "replacedWith": "[redacted: TradingView compiled script]",
+   "originalChars": 2007,
+   "originalReceipt": {
+    "algo": "fnv1a32-utf16",
+    "chars": 11022,
+    "fnv1a": 1082739077
+   },
+   "by": "tools/vendor_harness/redact_capture.mjs",
+   "at": "2026-12-18T22:52:27Z"
+  }
+ ],
+ "receipt": {
+  "algo": "fnv1a32-utf16",
+  "over": "JSON.stringify(capture without its receipt key)",
+  "chars": 9354,
+  "fnv1a": 1600905501
+ }
+}

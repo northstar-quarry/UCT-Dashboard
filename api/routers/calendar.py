@@ -38,6 +38,7 @@ from api.services import calendar_personalization as _cp
 from api.services.earnings_session_resolver import resolve_tbd_sessions as _resolve_tbd_sessions
 from api.services.earnings_time import attach as _attach_release_times
 from api.services.earnings_gone import prune_calendar as _prune_stopped
+from api.services.calendar_date_integrity import prune_superseded as _prune_superseded
 from api.services.earnings_session_resolver import quality as _earnings_quality
 from api.services.research.entity_resolution import resolve_entity
 
@@ -1884,6 +1885,7 @@ def _build_range_week(monday: date) -> dict:
     # The usual release time (from the company's own 8-K record), once the
     # session is settled: a time only lands on a row whose session it agrees with.
     _prune_stopped(days, _today_et().isoformat())
+    _prune_superseded(days, _today_et().isoformat())
     _attach_release_times(days)
 
     # Called for EVERY week. `_curate_econ_events` owns the source decision: FMP
@@ -2460,6 +2462,9 @@ def _build_current_week() -> dict:
     # BEFORE sticky actuals so a restored name still gets its printed numbers.
     _restore_sticky_reporters(days, today.isoformat())
     _merge_sticky_actuals(days, today.isoformat())
+    # AFTER the sticky restore, which re-adds a past day's remembered reporters: PAYX and DRVN came back
+    # on 12-15..12-17 over a prune that ran before it (12-18), and after its actuals, so a row that did report keeps them.
+    _prune_superseded(days, _today_et().isoformat())
 
     # ── 5. Econ events: FMP first, ForexFactory as backup (real data, never AI) ─
     #    Overlays econ/fed on whichever earnings path ran above.

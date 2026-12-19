@@ -311,3 +311,48 @@ def status() -> dict:
             "SELECT COUNT(*) c FROM calendar_date_history WHERE prev_date IS NOT NULL"
         ).fetchone()["c"]
     return {"tracked": total, "with_moves": moved, "db": _DB_PATH}
+
+
+#: How far a later date may be from a past row and still be that same report moved (the next
+#: quarter's date is months away, never this close).
+SUPERSEDED_WITHIN_DAYS = 21
+
+
+def prune_superseded(days: dict, today: str) -> int:
+    """Drop, in place, a past day's row that shows no result for a company whose date has since
+    moved to a later day close by: that row was never its report. PAYX sat on Wednesday 12-17
+    with no result while its confirmed date was the next Tuesday (12-22), and DRVN on 12-17
+    beside its moved 12-21 row, so the week showed two reports that never happened. A row with
+    a result, a future row, and a move months away (the next quarter) are left alone.
+    Returns how many rows went. Never raises."""
+    from datetime import date as _date
+    try:
+        past = sorted({(e.get("sym") or "").upper() for ds, day in days.items() if ds < today
+                       for b in ("bmo", "amc", "tbd") for e in (day.get(b) or []) if e.get("sym")})
+        if not past:
+            return 0
+        moves = get_moves(past)
+    except Exception:  # noqa: BLE001 -- the calendar is served as built
+        return 0
+    gone = 0
+    for ds, day in days.items():
+        if ds >= today:
+            continue
+        for b in ("bmo", "amc", "tbd"):
+            rows = day.get(b)
+            if not rows:
+                continue
+            keep = []
+            for e in rows:
+                mv = moves.get((e.get("sym") or "").upper())
+                to = (mv or {}).get("to") or ""
+                try:
+                    near = 0 < (_date.fromisoformat(to[:10]) - _date.fromisoformat(ds)).days <= SUPERSEDED_WITHIN_DAYS
+                except ValueError:
+                    near = False
+                if near and e.get("eps_act") is None and e.get("rev_act") is None:
+                    gone += 1
+                    continue
+                keep.append(e)
+            day[b] = keep
+    return gone

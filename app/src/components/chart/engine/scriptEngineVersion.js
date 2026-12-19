@@ -599,7 +599,25 @@
  *  body was. Capture vw-fn-global-window-v5 V01 (RDDT, SPY 1D): TradingView draws the global as it stood at the previous
  *  CALL (1, 3, 5), the host lane drew the bar before (2, 4, 6).
  *  Rails: __tests__/vendorHarness/vendorHarness.forInCallResult.test.js, vendorHarness.fnGlobalHistory.test.js. */
-export const SCRIPT_ENGINE_VERSION = 116
+/** 117 = (feat/pine-else-arm-draw) RUNTIME LANE: A LINE OR A BOX MADE IN THE ELSE ARM OF `?:` (`t = c ? na : line.new(…)`),
+ *  AND SUCH A DECLARATION INSIDE A FUNCTION BODY, are made only on the bars that arm is taken (a jump), as a label in the
+ *  ELSE arm and a label / line / box in the THEN arm of a ROOT declaration already were. Capture vw-else-arm-draw on RDDT
+ *  and SPY 1D (2026-12-18): 329 of RDDT's 690 bars are up bars, and TradingView holds 329 boxes (root, E02) and 329 labels
+ *  (inside `f3()`, E03); two lines on every up bar (root E01 and `f4()` E04); the root declaration reads `na` on a down bar
+ *  (E05). vw-else-arm-draw-objects (the same drawings, graded record by record): MATCH on both symbols.
+ *  ⛔ Still refused by name: an arm whose arguments keep history or have an effect, a table or a linefill in an arm.
+ *  Rail: __tests__/vendorHarness/vendorHarness.elseArmDraw.test.js. */
+/** 118 = (feat/pine-trend-lines) RUNTIME LANE, THE LAST WALLS OF trend-lines-supports-and-resistances, WHOSE DRAWINGS NOW
+ *  MATCH TRADINGVIEW FIELD BY FIELD (captures of 2026-12-18 on RDDT and SPY 1D, with the x table: objects v2 MATCH on 64
+ *  and 69 graded fields, x 16 of 16 and 15 of 15 on the exact bar):
+ *  (1) a drawing made in an arm of `?:` may take arguments that READ a record's field (`p.index` of a `chart.point`
+ *  parameter) or a read-only collection call (`array.get(str.split(mode, ""), 0)`): neither keeps history nor has an effect;
+ *  (2) a drawing member called in its method form on a FIELD PATH (`id.mainLine.get_x1()`) is the run's to read: it was
+ *  handed to the columnar resolver, which does not hold the name (`pine:builtin`);
+ *  (3) `extend` given as Pine's own string value ("r", "l", "b", "n": what `extend.right` IS) is recorded as TradingView
+ *  records it (`right`): the script builds it from a setting's first letter.
+ *  Rails: __tests__/vendorHarness/vendorHarness.trendLines.test.js. */
+export const SCRIPT_ENGINE_VERSION = 118
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

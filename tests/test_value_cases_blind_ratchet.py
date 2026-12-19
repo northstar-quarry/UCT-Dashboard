@@ -275,3 +275,10 @@ def test_the_edge_chart_is_restored_after_grading():
     with E.on([{"extreme": {"field": "c", "back": 10}}]) as bars:
         assert G.CHARTS["daily"]["bars"] is bars and R.BARS is bars and bars is not before
     assert G.CHARTS["daily"]["bars"] is before and R.BARS is before and before[-3:] == tail
+
+
+def test_a_type_arguments_brackets_are_not_flipped_and_a_comparison_beside_them_still_is():
+    """(2026-12-18, case meth-01) `array<float> xs` holds no comparison. CONTROL: the `>` after it is still flipped."""
+    src = "type T\n    array<float> xs\nx = array.new<float>(0)\nok = array.size(x) > 3\n"
+    flips = list(A.script_single_flips(src))
+    assert len(flips) == 1 and "array.size(x) >= 3" in flips[0] and "array<float> xs" in flips[0]

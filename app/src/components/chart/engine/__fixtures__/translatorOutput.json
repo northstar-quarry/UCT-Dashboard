@@ -10,7 +10,9 @@
   "113": "2f71324cb6060e4f",
   "114": "d7f3d917ef4d0623",
   "115": "fd9f5ffb01091e6b",
-  "116": "5cf8b9f003ec4452"
+  "116": "5cf8b9f003ec4452",
+  "117": "ee3428f45bf54bbb",
+  "118": "3dbd8b56b6b19550"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -951,7 +953,7 @@
   ],
   "committed/trend-lines-supports-and-resistances__413ee2ee3b.pine": [
    "8eaafc988f7423c1",
-   "refused:runtime:object-op"
+   "5ace4545837e8376"
   ],
   "committed/trend-targets-algoalpha__92ff5628d7.pine": [
    "refused:pine:state",
@@ -1308,6 +1310,10 @@
   "probe/block-name-in-a-loop": [
    "refused:pine:reassign",
    "refused:runtime:conditional-history"
+  ],
+  "probe/else-arm-draw": [
+   "refused:pine:drawing",
+   "73bcac7ed112f18d"
   ],
   "probe/block-local-history": [
    "refused:pine:state",

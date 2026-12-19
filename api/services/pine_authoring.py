@@ -84,6 +84,7 @@ CAPABILITY_WORDS: Dict[str, str] = {
     "typed-array": "typed array declarations (`float[] xs`, `array<float>`)",
     "collections:array": "arrays (`array.*`)",
     "method-call": "method-call syntax on built-in types (`xs.push(v)`)",
+    "method-def": "your own methods (`method add(Stack self, float x) => ...`, called as `s.add(x)`)",
     "udt": "your own types (`type Point` with fields, `Point.new(...)`)",
     "generics": "generic type arguments (`array<line>`)",
     "max_bars_back": "`max_bars_back`",
@@ -137,11 +138,6 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
                           "`request.financial` by its own staged rule, never as a capability"),
     "request-events": ("admitted as UCT data (earnings, dividends, splits) for closed-bar history only; the assistant is "
                        "handed the event reads by their own staged rule, never as a capability"),
-    # (2026-12-18, admit:method-def) a wording ships with a value case (tests/test_value_cases_capabilities.py), and a
-    # value case is an answer recorded on production, which cannot exist before the admission is live
-    "method-def": ("admitted for a script that declares its own methods (a member's pasted script, or one the assistant "
-                   "writes when the member asks for a method); not offered as LANGUAGE YOU MAY USE until a value case "
-                   "holds one of the assistant's own answers that uses it"),
 }
 
 #: ⭐ AND ONE OPEN FAMILY, named once, never one entry per id: `library:Author/Library/N` (U15, the libraries

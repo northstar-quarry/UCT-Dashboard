@@ -4417,6 +4417,35 @@ def _one_writer_yield(c, tf: str, rows: list) -> list:
         return rows
 
 
+#: rows a `_without_same_many` statement looks up at once (one JSON argument, one PK seek a row)
+SAME_MANY_CHUNK = 2000
+_SAME_MANY_SQL = ("SELECT b.ticker, b.ts, b.o, b.h, b.l, b.c, b.v FROM json_each(?) AS j CROSS JOIN ohlcv AS b "
+                  "ON b.ticker = json_extract(j.value, '$[0]') AND b.tf = ? AND b.ts = json_extract(j.value, '$[1]')")
+
+
+def _without_same_many(c, tf: str, rows: list) -> list:
+    """`rows` (a `put_bars_many` batch, (ticker, tf, ts, o, h, l, c, v)) without those that are the stored row itself
+    (`_same_row`; `_without_restatements` says why), read on `c` inside the write's transaction, ONE statement per
+    SAME_MANY_CHUNK rows. A (ticker, key) named twice in the batch is always written. Never raises: what cannot be read
+    leaves the batch as it is."""
+    if not rows:
+        return rows
+    try:
+        held: dict = {}
+        for i in range(0, len(rows), SAME_MANY_CHUNK):
+            arg = json.dumps([[r[0], int(r[2])] for r in rows[i:i + SAME_MANY_CHUNK]])
+            for t, ts, *v in c.execute(_SAME_MANY_SQL, (arg, tf)):
+                held[(t, int(ts))] = v
+        if not held:
+            return rows
+        twice = _repeated_keys((r[0], int(r[2])) for r in rows)
+        out = [r for r in rows if not ((r[0], int(r[2])) in held and (r[0], int(r[2])) not in twice
+                                       and _same_row(held[(r[0], int(r[2]))], r[3:8]))]
+        return rows if len(out) == len(rows) else out
+    except Exception:  # noqa: BLE001 - the batch goes ahead as asked
+        return rows
+
+
 def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: set | None = None) -> int:
     """Upsert many tickers' bars of ONE timeframe in a single transaction.
 
@@ -4425,7 +4454,9 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
     write lock. Same validity gate and the same INSERT OR REPLACE as `put_bars`.
     `t` is the stored integer key (unix seconds intraday, YYYYMMDD for D).
     `rejected_out` (review of #2738): the tickers the validity gate refused a bar of are
-    added to it, so the live store's per-ticker proof skips only those."""
+    added to it, so the live store's per-ticker proof skips only those.
+    A row that is the stored row itself is not written, moves no revision and is handed to no derive hook
+    (`_without_same_many`, 2026-12-19); it is counted as accepted, as `put_bars` counts it."""
     rows = []
     snapped_rows = []
     for ticker, bars in (bars_by_ticker or {}).items():
@@ -4464,6 +4495,16 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
                         _rolled_back(c)
                     _ph.done()
                     return 0
+                _n = len(rows)
+                rows = _without_same_many(c, tf, rows)
+                _same = _n - len(rows)                   # the stored rows themselves: accepted, never rewritten
+                _ph.mark("same")
+                if not rows and not snapped_rows:
+                    if began:
+                        c.rollback()                     # every row is already stored: release the write lock
+                        _rolled_back(c)
+                    _ph.done()
+                    return _same
                 _kinds: dict = {}
                 _hist = _min_merge(_history_keys(c, tf, rows, kinds=_kinds),
                                    _history_keys(c, tf, snapped_rows, replace=False, kinds=_kinds))
@@ -4488,7 +4529,7 @@ def put_bars_many(tf: str, bars_by_ticker: dict[str, list[dict]], rejected_out: 
             _track({(r[0], tf) for r in rows} | {(r[0], tf) for r in snapped_rows})
             if tf in _DERIVE_BASE_TFS:
                 _rederive_above_many(tf, rows + snapped_rows)   # put_bars' own hook, for the whole batch at once
-            return len(rows) + len(snapped_rows)
+            return len(rows) + len(snapped_rows) + _same
         except sqlite3.OperationalError as e:
             if began:
                 _rollback_quietly(c)
@@ -4698,7 +4739,7 @@ def _rescaled(o, c, o0, c0) -> bool:
 def _restates(old, new) -> bool:
     """Is `new` (o, h, l, c, v) the stored row `old` again, told apart only BELOW the store's grain: every price the same
     price (`bars_fetch.same_price`, half a PRICE_DP tick) and the volume the same whole shares? An identical row is not
-    a restatement (it is written as before), nor is a row with a missing value."""
+    a restatement (`_same_row` says it: it is not written either), nor is a row with a missing value."""
     if len(old) < 5 or len(new) < 5 or None in old[:5] or None in new[:5]:
         return False
     from api.services.bars_fetch import same_price
@@ -4712,8 +4753,29 @@ def _restates(old, new) -> bool:
         return False
 
 
+def _same_row(old, new) -> bool:
+    """Is `new` (o, h, l, c, v) the stored row `old` itself: every field the same number (a missing value the same only
+    as a missing value)? Writing it changes nothing (`_without_restatements`, `_without_same_many`)."""
+    if len(old) < 5 or len(new) < 5:
+        return False
+    try:
+        return all((a is None) == (b is None) and (a is None or float(a) == float(b)) for a, b in zip(old[:5], new[:5]))
+    except (TypeError, ValueError):
+        return False
+
+
+def _repeated_keys(keys) -> set:
+    """The keys named more than once in one write: the LAST of them is what the store keeps, so none of them is judged
+    against the stored row alone (an earlier one may differ, a later one may put the stored row back)."""
+    seen, rep = set(), set()
+    for k in keys:
+        (rep if k in seen else seen).add(k)
+    return rep
+
+
 def _without_restatements(c, ticker: str, tf: str, rows: list) -> list:
-    """`rows` (a replacing write of one series) without those that only RESTATE the stored row (`_restates`).
+    """`rows` (a replacing write of one series) without those that only RESTATE the stored row (`_restates`) and those
+    that are the stored row itself (`_same_row`).
 
     ⛔ WHY (2026-12-13, the extended-hours sweep): rows stored before the grain held everywhere (the live feed's
     0.270001 before 2026-12-10, a fractional volume 925.276412) were served as they are; the first view of such a
@@ -4722,6 +4784,15 @@ def _without_restatements(c, ticker: str, tf: str, rows: list) -> list:
     candles 150-600 ms after their first paint, by 0.0001 or less. A row that is the same bar at the grain is not a
     change: the stored row (and its digits) stays, no revision moves. A real change (a tick or more, any whole share)
     is written as before, and so is an upgrade of a row stored coarser than the grain (0.94 -> 0.9427).
+
+    ⛔ WHY THE STORED ROW ITSELF TOO (2026-12-19, the worker's derive hook): the deep re-reads (`_put_bars_bounded_now`
+    outside market hours, `_heal_intraday_tail`, `ffseed_onemin._store`) re-put whole windows the store already holds
+    row for row. Each identical row was rewritten (INSERT OR REPLACE counts it), moved `rev` and went to the derived-bar
+    hook (`_rederive_above`): 100k-470k 15m buckets queued every 5 minutes, the plan throttle busy ~270 s of every 300 s,
+    the 200k pending cap full and up to 1.25M buckets dropped a window, every one of them planned over a base that had
+    not moved. Writing the stored row again changes no byte a reader sees, so it is not written (as
+    `bars_fetch._put_bars_bounded_now` already never wrote a twin in market hours): counted as accepted, no revision
+    moves, nothing is planned above it. A key named twice in one write is always written (`_repeated_keys`).
     Never raises: what cannot be read leaves the write as it is."""
     if not rows:
         return rows
@@ -4731,7 +4802,9 @@ def _without_restatements(c, ticker: str, tf: str, rows: list) -> list:
             (ticker, tf, min(int(r[2]) for r in rows), max(int(r[2]) for r in rows)))}
         if not held:
             return rows
-        out = [r for r in rows if not (int(r[2]) in held and _restates(held[int(r[2])], r[3:8]))]
+        twice = _repeated_keys(int(r[2]) for r in rows)
+        out = [r for r in rows if not (int(r[2]) in held and int(r[2]) not in twice
+                                       and (_same_row(held[int(r[2])], r[3:8]) or _restates(held[int(r[2])], r[3:8])))]
         return rows if len(out) == len(rows) else out
     except Exception:  # noqa: BLE001 - the write goes ahead as asked
         return rows
@@ -4965,7 +5038,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                 if on_conflict != "ignore" and rows:
                     _n = len(rows)
                     rows = _without_restatements(c, ticker, tf, rows)
-                    _kept += _n - len(rows)              # held at the grain already: accepted, as a kept wick is
+                    _kept += _n - len(rows)              # held already (or at the grain): accepted, as a kept wick is
                 if not rows and not snapped_rows:
                     if began and _recorded:
                         c.commit()                       # every bar stays; the kept wicks' record is kept

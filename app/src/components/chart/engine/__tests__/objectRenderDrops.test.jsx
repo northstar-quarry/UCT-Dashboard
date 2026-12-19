@@ -84,19 +84,30 @@ describe('⭐ 1. an instant is drawn on the first bar that opens at or after it'
     expect(c.timeAtInstant(open(n - 1) + 86400 * 150 + 7200)).toBe(null)
   })
 
-  it('weekly and monthly (date-keyed): after a period\'s open ⇒ the next loaded period; a future period still nothing', () => {
+  // (2026-12-18, captures vw-p2-bar-time-span on RDDT and SPY 1W and 1M: B4 and B5 are one slot past the newest bar)
+  it('weekly and monthly (date-keyed): after a period\'s open ⇒ the next period, loaded or the chart\'s own future slot', () => {
     const W = ['2026-08-07', '2026-08-14', '2026-08-21'].map((t) => ({ t }))
     const cw = makeBarClock(W, 'W')
     const wopen = barOpenInstant('2026-08-14', 'W')
     expect(cw.timeAtInstant(wopen)).toBe('2026-08-14')
     expect(cw.timeAtInstant(wopen + 3 * 86400)).toBe('2026-08-21')
-    expect(cw.timeAtInstant(barOpenInstant('2026-08-21', 'W') + 86400)).toBe(null)          // past the last week: no key is guessed
-    expect(cw.timeAtInstant(barOpenInstant('2026-08-28', 'W') + 8 * 86400)).toBe(null)
+    // past the last week: the chart's own next slots, keyed as its bars are (the following Fridays)
+    expect(cw.timeAtInstant(barOpenInstant('2026-08-21', 'W') + 86400)).toBe('2026-08-28')
+    expect(cw.timeAtInstant(barOpenInstant('2026-08-28', 'W'))).toBe('2026-08-28')
+    expect(cw.timeAtInstant(barOpenInstant('2026-08-28', 'W') + 8 * 86400)).toBe('2026-09-11')
+    expect(cw.slotsPast('2026-08-28')).toBe(1)
+    expect(cw.slotsPast('2026-09-11')).toBe(3)
+    // ⛔ further on than the chart keeps weekly slots (20): nothing, never a guess
+    expect(cw.timeAtInstant(barOpenInstant('2026-08-21', 'W') + 200 * 86400)).toBe(null)
     const M = ['2026-05-01', '2026-06-01', '2026-07-01', '2026-08-03'].map((t) => ({ t }))
     const cm = makeBarClock(M, 'M')
     const mopen = barOpenInstant('2026-06-01', 'M')
     expect(cm.timeAtInstant(mopen)).toBe('2026-06-01')
     expect(cm.timeAtInstant(mopen + 10 * 86400)).toBe('2026-07-01')
+    // past the last month: the 1st of the next one (the chart's own future key), whatever day the last bar is keyed by
+    expect(cm.timeAtInstant(barOpenInstant('2026-08-03', 'M') + 10 * 86400)).toBe('2026-09-01')
+    expect(cm.slotsPast('2026-09-01')).toBe(1)
+    expect(cm.slotsPast('2026-11-01')).toBe(3)
   })
 })
 

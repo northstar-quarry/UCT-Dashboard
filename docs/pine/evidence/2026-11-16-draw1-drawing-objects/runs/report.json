@@ -1,18 +1,18 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1183,
-   "admitted": 944,
-   "runtimeLane": 294,
-   "hostLane": 381,
-   "refused": 269,
+   "scripts": 1192,
+   "admitted": 955,
+   "runtimeLane": 296,
+   "hostLane": 388,
+   "refused": 271,
    "coreOnly": 67
   },
   "committed": {
    "scripts": 266,
-   "admitted": 204,
+   "admitted": 205,
    "runtimeLane": 55,
-   "hostLane": 67,
+   "hostLane": 68,
    "refused": 82,
    "coreOnly": 4
   },
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1183,
+  "capture": 1192,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -8296,6 +8296,138 @@
    ]
   },
   {
+   "capture": "trend-lines-supports-and-resistances-rddt-1d-2026-09-28",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "max_bars_back",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "udt",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "trend-lines-supports-and-resistances-rddt-1d-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "max_bars_back",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "udt",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "trend-lines-supports-and-resistances-spy-1d-2026-10-03",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "max_bars_back",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "udt",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "trend-lines-supports-and-resistances-spy-1d-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "DIVERGE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "max_bars_back",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "udt",
+    "var",
+    "while"
+   ]
+  },
+  {
    "capture": "trend-targets-algoalpha-rddt-1d-2026-10-02",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -10421,6 +10553,70 @@
    ]
   },
   {
+   "capture": "vw-else-arm-draw-objects-rddt-1d-2026-12-18",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "obj:box",
+    "obj:label",
+    "obj:line",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "vw-else-arm-draw-objects-spy-1d-2026-12-18",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "obj:box",
+    "obj:label",
+    "obj:line",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "vw-else-arm-draw-rddt-1d-2026-12-18",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "obj:box",
+    "obj:collection",
+    "obj:label",
+    "obj:line",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "vw-else-arm-draw-spy-1d-2026-12-18",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "obj:box",
+    "obj:collection",
+    "obj:label",
+    "obj:line",
+    "ternary"
+   ]
+  },
+  {
    "capture": "vw-fcmp-arrays-rddt-1d-2026-11-18",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -11776,6 +11972,18 @@
    ]
   },
   {
+   "capture": "vw-p2-bar-time-span-rddt-1m-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
    "capture": "vw-p2-bar-time-span-rddt-1w-2026-12-18",
    "lane": "host",
    "runtimeOn": "MATCH",
@@ -11801,6 +12009,30 @@
   },
   {
    "capture": "vw-p2-bar-time-span-spy-1d-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-p2-bar-time-span-spy-1m-2026-12-18",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core",
+    "if-block",
+    "obj:label",
+    "realtime-state"
+   ]
+  },
+  {
+   "capture": "vw-p2-bar-time-span-spy-1w-2026-12-18",
    "lane": "host",
    "runtimeOn": "MATCH",
    "production": "MATCH",
@@ -23532,6 +23764,37 @@
     "ternary",
     "tuple-destructure",
     "var"
+   ]
+  },
+  {
+   "key": "committed:trend-lines-supports-and-resistances__413ee2ee3b",
+   "lane": "host",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "for-in",
+    "generics",
+    "if-block",
+    "max_bars_back",
+    "method-call",
+    "method-def",
+    "obj:box",
+    "obj:collection",
+    "obj:delete",
+    "obj:getter",
+    "obj:label",
+    "obj:line",
+    "realtime-state",
+    "reassign",
+    "switch",
+    "ternary",
+    "udt",
+    "var",
+    "while"
    ]
   },
   {

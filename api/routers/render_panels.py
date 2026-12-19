@@ -728,8 +728,10 @@ def render_calendar_week(token: str = "", kind: str = "earnings", monday: str = 
         raise HTTPException(status_code=422, detail="kind must be earnings|econ")
     # `skin` is ADDITIVE: '' / 'default' is the card the Discord poster posts,
     # untouched; 'signature' is the UCT Signature re-dress of the same payload.
-    if skin not in ("", "default", "signature"):
-        raise HTTPException(status_code=422, detail="skin must be default|signature")
+    # 'newsletter' (2026-12-18) is the Sunday Scans card: Substack's 728px column,
+    # every economic event, wrapped names (calendar_week_png_newsletter).
+    if skin not in ("", "default", "signature", "newsletter"):
+        raise HTTPException(status_code=422, detail="skin must be default|signature|newsletter")
 
     if monday:
         try:
@@ -768,8 +770,10 @@ def render_calendar_week(token: str = "", kind: str = "earnings", monday: str = 
     try:
         earn_days, econ_days = build_payloads(m)
         label = week_label(m)
-        if skin == "signature":
+        if skin in ("signature", "newsletter"):
             from api.services import calendar_week_png_signature as _sig
+            if skin == "newsletter":
+                from api.services import calendar_week_png_newsletter as _sig
             # Today's column gets the one gold touch, only when today is in the week.
             _t = date.today()
             today_label = (f"{_t.strftime('%a').upper()} {_t.day}"

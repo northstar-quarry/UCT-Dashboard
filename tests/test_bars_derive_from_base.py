@@ -179,6 +179,10 @@ def test_a_15m_with_no_5m_under_it_stays_and_the_30m_60m_follow_it(sq, monkeypat
         sq.put_bars("DEEP", tf, [{**b, "h": round(b["h"] + 2, 4)} for b in bars_fetch._resample_derived(tf, deep)])
     lone = ts(17, 0, old)
     sq.put_bars("DEEP", "30", [{"t": lone, "o": 80.0, "h": 80.5, "l": 79.5, "c": 80.0, "v": 10}])  # nothing under it
+    # every stored 15m one share off under the store, so the read below changes each row (a row that is the stored row
+    # itself goes to no hook: tests/test_bars_derive_unchanged_rows.py)
+    bs._conn().execute("UPDATE ohlcv SET v = v - 1 WHERE ticker='DEEP' AND tf='15'")
+    bs._conn().commit()
     monkeypatch.setenv(ENV, "1")
     sq.put_bars("DEEP", "15", deep)                                       # a read of that 15m (as it was)
     assert stored(sq, "DEEP", "15") == {b["t"]: as_row(b) for b in deep}, "no 5m: the 15m stays the vendor's"

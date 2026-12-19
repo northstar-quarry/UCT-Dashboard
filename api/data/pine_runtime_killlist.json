@@ -664,21 +664,6 @@
       },
       "liftWhen": "an engine fix reads a global's history inside a conditionally run function as TradingView does, then a re-grade to MATCH on vw-fn-global-window-v5-rddt-1d-2026-12-11 and vw-fn-global-window-v5-spy-1d-2026-12-11 on both lanes",
       "addedBy": "engine 115 snapshot regen (2026-12-18, admit:method-def): REACH stop (drawn by the runtime lane and graded DIVERGE)"
-    },
-    {
-      "slug": "trend-lines-supports-and-resistances",
-      "sha256": "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844",
-      "source": "corpus/committed/trend-lines-supports-and-resistances__413ee2ee3b.pine",
-      "reason": "its trend lines, boxes and labels are not drawn where TradingView holds 14 of them at the last bar: the drawing program carries none of its 6 drawing steps and is withheld by name (pine:object-ops-refused)",
-      "evidence": {
-        "capture": "trend-lines-supports-and-resistances-rddt-1d-2026-09-28",
-        "verdict": "DIVERGE",
-        "production": "DIVERGE",
-        "lanes": "runtime-on and production DIVERGE on trend-lines-supports-and-resistances-rddt-1d-2026-09-28 and trend-lines-supports-and-resistances-spy-1d-2026-10-03 (1 of 3 compared items: the objects)",
-        "session": "vendor harness snapshots regenerated at engine 115 (2026-12-18, regenerate_snapshots.py, exact production store)"
-      },
-      "liftWhen": "the drawing program carries the script's line, box and label steps, then a re-grade to MATCH on trend-lines-supports-and-resistances-rddt-1d-2026-09-28 and trend-lines-supports-and-resistances-spy-1d-2026-10-03 on both lanes",
-      "addedBy": "admit:method-def (2026-12-18): newly admitted by method-def and a committed capture grades DIVERGE (the DRAW-1 rule, test_DRAW1_every_newly_admitted_object_script_with_a_DIVERGE_capture_is_killed)"
     }
   ]
 }

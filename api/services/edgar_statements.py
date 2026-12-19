@@ -13,11 +13,13 @@ Financials tab grids) and `annual_financials` (the annual actuals widget).
 
 WHAT IS READ. One document per company, `data.sec.gov/api/xbrl/companyfacts`, through
 `fundamentals_pit.sec_client` (the repo's one fair-access EDGAR client: declared
-User-Agent, one process-wide rate limiter). Only `us-gaap` facts in the units below
-(USD, USD per share, shares), from periodic forms (10-K, 10-Q, and a foreign filer's 20-F / 40-F
-and 6-K, with their amendments). A company that reports every six months gets halves (`_halves`).
-A filer that reports in IFRS (most 20-F filers) or in another currency has nothing
-here, and this module says `none` for it rather than guessing.
+User-Agent, one process-wide rate limiter). `us-gaap` facts, or `ifrs-full` facts for a filer
+that reports under IFRS (`_IFRS`), from periodic forms (10-K, 10-Q, and a foreign filer's 20-F /
+40-F and 6-K, with their amendments). A company that reports every six months gets halves
+(`_halves`). ONE taxonomy and ONE currency per company (`_reading`): the ones its newest results
+are filed in, and among currencies filed for the same newest period the one with the longer
+history (MEGL files Hong Kong dollars every year and a dollar translation of the latest only). The
+answer names its currency; nothing is converted.
 
 HOW A PERIOD IS BUILT (every value is a number the company filed; nothing is estimated):
   * a line item is a list of candidate tags, highest priority first; per period the
@@ -76,9 +78,16 @@ _PERIODIC_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT
                              "20-F", "20-F/A", "40-F", "40-F/A", "6-K", "6-K/A"})
 HALF_DAYS = (170, 200)
 STALE_QUARTERS_DAYS = 400
+# A foreign filer (a 20-F / 40-F year) whose quarters or halves stop more than a quarter before its
+# newest year has moved on from them (BTCT: quarters to 2024, a 2025 year and half; TSM: halves to
+# 2021, years to 2024); so has one whose last year holds fewer quarters than a year has (NBP: 2025's
+# third and fourth only).
+_FOREIGN_YEAR_FORMS = frozenset({"20-F", "20-F/A", "40-F", "40-F/A"})
+FOREIGN_LAG_DAYS = 95
 
 FLOW, PER_SHARE, INSTANT = "flow", "per_share", "instant"
 _USD, _PER_SH, _SHARES = "USD", "USD/shares", "shares"
+US_GAAP, IFRS = "us-gaap", "ifrs-full"
 
 # (payload key, kind, unit, candidate us-gaap concepts in priority order, sign)
 INCOME = [
@@ -129,7 +138,85 @@ CASHFLOW = [
     ("financing_cf", FLOW, _USD, ("NetCashProvidedByUsedInFinancingActivities",), 1),
 ]
 STATEMENTS = {"income": INCOME, "balance": BALANCE, "cashflow": CASHFLOW}
-ALL_TAGS = frozenset(f"us-gaap:{c}" for spec in STATEMENTS.values() for _k, _kd, _u, cands, _s in spec for c in cands)
+
+# The same lines under IFRS (`ifrs-full`), priority first. A line with none reads as not reported.
+_IFRS = {
+    "revenue": ("Revenue", "RevenueFromContractsWithCustomers"),
+    "cost_of_revenue": ("CostOfSales",),
+    "gross_profit": ("GrossProfit",),
+    "rnd": ("ResearchAndDevelopmentExpense",),
+    "sga": ("SellingGeneralAndAdministrativeExpense",),
+    "operating_income": ("ProfitLossFromOperatingActivities",),
+    "interest_expense": ("FinanceCosts",),
+    "pretax_income": ("ProfitLossBeforeTax",),
+    "tax": ("IncomeTaxExpenseContinuingOperations",),
+    "net_income": ("ProfitLossAttributableToOwnersOfParent", "ProfitLoss"),
+    "eps_basic": ("BasicEarningsLossPerShare",),
+    "eps_diluted": ("DilutedEarningsLossPerShare",),
+    "shares_basic": ("WeightedAverageShares",),
+    "shares_diluted": ("AdjustedWeightedAverageShares",),
+    "cash": ("CashAndCashEquivalents",),
+    "receivables": ("TradeAndOtherCurrentReceivables",),
+    "inventory": ("Inventories",),
+    "current_assets": ("CurrentAssets",),
+    "goodwill": ("Goodwill",),
+    "total_assets": ("Assets",),
+    "payables": ("TradeAndOtherCurrentPayables",),
+    "current_liabilities": ("CurrentLiabilities",),
+    "long_term_debt": ("NoncurrentPortionOfNoncurrentBorrowings", "LongtermBorrowings"),
+    "total_liabilities": ("Liabilities",),
+    "retained_earnings": ("RetainedEarnings",),
+    "equity": ("EquityAttributableToOwnersOfParent", "Equity"),
+    "d_and_a": ("DepreciationAndAmortisationExpense",),
+    "sbc": ("AdjustmentsForSharebasedPayments",),
+    "operating_cf": ("CashFlowsFromUsedInOperatingActivities",),
+    "capex": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
+    "investing_cf": ("CashFlowsFromUsedInInvestingActivities",),
+    "buybacks": ("PaymentsToAcquireOrRedeemEntitysShares",),
+    "dividends_paid": ("DividendsPaidClassifiedAsFinancingActivities",),
+    "financing_cf": ("CashFlowsFromUsedInFinancingActivities",),
+}
+
+
+def _concepts(tax: str, key: str, cands: tuple) -> tuple:
+    return cands if tax == US_GAAP else _IFRS.get(key, ())
+
+
+def _unit(unit: str, ccy: str) -> str:
+    """A spec's unit in the company's currency: USD -> CNY, USD/shares -> CNY/shares; shares stay."""
+    return {_USD: ccy, _PER_SH: f"{ccy}/shares"}.get(unit, unit)
+
+
+ALL_TAGS = frozenset(
+    [f"{US_GAAP}:{c}" for spec in STATEMENTS.values() for _k, _kd, _u, cands, _s in spec for c in cands]
+    + [f"{IFRS}:{c}" for cands in _IFRS.values() for c in cands])
+# what says which taxonomy and currency a company's results are in
+_HEADLINE = ("revenue", "net_income")
+
+
+def _reading(facts) -> tuple[str, str]:
+    """(taxonomy, currency) the company's results are in: the pair whose newest revenue or net
+    income period is latest, and among pairs as new the one with more periods (a dollar
+    translation of the latest year beside a filer's own currency, JEM, MEGL). A unit is a currency
+    when it is three capital letters. ("us-gaap", "USD") when nothing says."""
+    want = {}
+    for tax in (US_GAAP, IFRS):
+        for key, _kd, _u, cands, _s in INCOME:
+            if key in _HEADLINE:
+                for c in _concepts(tax, key, cands):
+                    want[f"{tax}:{c}"] = tax
+    seen: dict = {}
+    for f in facts:
+        tax = want.get(f.tag)
+        if tax is None or f.start is None or f.form not in _PERIODIC_FORMS or f.end > f.filed:
+            continue
+        if not (len(f.unit) == 3 and f.unit.isalpha() and f.unit.isupper()):
+            continue
+        seen.setdefault((tax, f.unit), set()).add((f.start, f.end))
+    if not seen:
+        return US_GAAP, _USD
+    best = max(seen, key=lambda k: (max(e for _s, e in seen[k]), len(seen[k]), k == (US_GAAP, _USD)))
+    return best
 
 
 # ── pure: company facts -> statements ────────────────────────────────────────
@@ -162,8 +249,9 @@ def _days(s: date, e: date) -> int:
     return (e - s).days + 1
 
 
-def build_statements(facts) -> dict:
-    """{"annual": {stmt: {end: {key: val}}}, "quarterly": {...}} from parsed facts. Pure."""
+def build_statements(facts, tax: str = US_GAAP, ccy: str = _USD) -> dict:
+    """{"annual": {stmt: {end: {key: val}}}, "quarterly": {...}} from parsed facts, in one taxonomy
+    and one currency (`_reading`). Pure."""
     from api.services.fundamentals_pit.quarters import QUARTER_DAYS, YEAR_DAYS, standalone_quarters
 
     def within(n, rng):
@@ -175,8 +263,8 @@ def build_statements(facts) -> dict:
         if stmt == "balance":
             continue
         for key, kind, unit, cands, sign in spec:
-            for concept in cands:
-                dur, _inst = _latest_by_period(facts, f"us-gaap:{concept}", unit)
+            for concept in _concepts(tax, key, cands):
+                dur, _inst = _latest_by_period(facts, f"{tax}:{concept}", _unit(unit, ccy))
                 if not dur:
                     continue
                 for (s, e), v in dur.items():
@@ -193,11 +281,16 @@ def build_statements(facts) -> dict:
     # Quarters that stopped years before the newest year (HCM: 6-K quarters to 2019, 20-F years to
     # 2025) are not the company's rhythm now: its halves are.
     q_new, y_new = max(quarterly["income"], default=None), max(annual["income"], default=None)
+    foreign = any(f.form in _FOREIGN_YEAR_FORMS for f in facts)
     if q_new and y_new and (y_new - q_new).days > STALE_QUARTERS_DAYS:
+        quarterly = {s: {} for s in STATEMENTS}
+    elif foreign and quarterly["income"] and not _keeps_rhythm(quarterly["income"], y_new, 3):
         quarterly = {s: {} for s in STATEMENTS}
     months = 3
     if not quarterly["income"]:
-        _halves(facts, quarterly, within, YEAR_DAYS)
+        _halves(facts, quarterly, within, YEAR_DAYS, tax, ccy)
+        if foreign and quarterly["income"] and not _keeps_rhythm(quarterly["income"], y_new, 1):
+            quarterly = {s: {} for s in STATEMENTS}
         months = 6 if quarterly["income"] else 3
     if not quarterly["income"] and annual["income"]:
         # A company that reports once a year (a 20-F and no tagged interim: 13 of the 67 foreign filers
@@ -209,15 +302,28 @@ def build_statements(facts) -> dict:
     for basis, out in (("annual", annual), ("quarterly", quarterly)):
         ends = set(out["income"]) | set(out["cashflow"])
         for key, _kind, unit, cands, sign in BALANCE:
-            for concept in cands:
-                _dur, inst = _latest_by_period(facts, f"us-gaap:{concept}", unit)
+            for concept in _concepts(tax, key, cands):
+                _dur, inst = _latest_by_period(facts, f"{tax}:{concept}", _unit(unit, ccy))
                 for e in ends:
                     if e in inst:
                         out["balance"].setdefault(e, {}).setdefault(key, sign * inst[e])
     return {"annual": annual, "quarterly": quarterly, "period_months": months}
 
 
-def _halves(facts, quarterly: dict, within, year_days) -> None:
+def _keeps_rhythm(ends, y_new, need: int) -> bool:
+    """Whether a foreign filer's periods (quarter or half ends) are still how it reports: none stops
+    more than a quarter before its newest year, and a last year they reach holds `need` of them."""
+    newest = max(ends)
+    if y_new is None:
+        return True
+    if (y_new - newest).days > FOREIGN_LAG_DAYS:
+        return False
+    if newest <= y_new and sum(1 for e in ends if 0 <= (newest - e).days < 360) < need:
+        return False
+    return True
+
+
+def _halves(facts, quarterly: dict, within, year_days, tax: str = US_GAAP, ccy: str = _USD) -> None:
     """A company that reports every six months (most foreign filers: a 20-F year and a 6-K half),
     in place, as its periods: the first half as filed, and the second as the year less the first
     (flows only; a per-share figure is not additive, so the second half has one only when the
@@ -227,8 +333,8 @@ def _halves(facts, quarterly: dict, within, year_days) -> None:
         if stmt == "balance":
             continue
         for key, kind, unit, cands, sign in spec:
-            for concept in cands:
-                dur, _inst = _latest_by_period(facts, f"us-gaap:{concept}", unit)
+            for concept in _concepts(tax, key, cands):
+                dur, _inst = _latest_by_period(facts, f"{tax}:{concept}", _unit(unit, ccy))
                 halves = {k: v for k, v in dur.items() if within(_days(*k), HALF_DAYS)}
                 if not halves:
                     continue
@@ -236,12 +342,47 @@ def _halves(facts, quarterly: dict, within, year_days) -> None:
                 for (s, e), v in halves.items():
                     quarterly[stmt].setdefault(e, {}).setdefault(key, sign * v)
                 if kind == FLOW:
+                    tag, u = f"{tax}:{concept}", _unit(unit, ccy)
+                    filed = _filed_of(facts, tag, u)
                     for (s, e), fy in years.items():
-                        first = next((v for (hs, he), v in halves.items() if hs == s and he < e), None)
-                        if first is not None:
-                            quarterly[stmt].setdefault(e, {}).setdefault(key, sign * (fy - first))
+                        h1 = next(((hs, he) for (hs, he) in halves if hs == s and he < e), None)
+                        if h1 is None:
+                            continue
+                        tags = [f"{tax}:{c}" for c in _concepts(tax, key, cands)]
+                        if _restated(facts, tags, u, e, filed[h1], filed[(s, e)], within, year_days):
+                            continue
+                        quarterly[stmt].setdefault(e, {}).setdefault(key, sign * (fy - halves[h1]))
                 # every tag is read: a period takes the first tag that reports it (HCM moved its sales from
                 # Revenues to RevenueFromContractWithCustomer...), and a second half is never across tags
+
+
+def _filed_of(facts, tag: str, unit: str) -> dict:
+    """{(start, end): the date of the filing `_latest_by_period` takes that period's value from}."""
+    out: dict = {}
+    for f in facts:
+        if f.tag == tag and f.unit == unit and f.form in _PERIODIC_FORMS and f.start is not None \
+                and f.end <= f.filed:
+            k = (f.start, f.end)
+            out[k] = max(out.get(k, f.filed), f.filed)
+    return out
+
+
+def _restated(facts, tags, unit: str, year_end: date, h1_filed: date, fy_filed: date, within,
+              year_days) -> bool:
+    """Whether the filing of a year restates the year before it, against what was on file when its
+    first half was: then the half and the year are on two bases, and the year less the half is no
+    second half (NAAS: its 2024 20-F cut 2023's sales from 320M to 233M yuan, and 2024's year less
+    its first half read 13M against a first half of 188M). Across every tag of the line."""
+    old = new = None
+    for f in sorted(facts, key=lambda f: f.filed):
+        if f.tag not in tags or f.unit != unit or f.start is None or f.form not in _PERIODIC_FORMS \
+                or not within(_days(f.start, f.end), year_days) or abs((year_end - f.end).days - 365) > 15:
+            continue
+        if f.filed <= h1_filed:
+            old = f.val
+        elif f.filed == fy_filed:
+            new = f.val
+    return old is not None and new is not None and abs(new - old) > 0.02 * max(abs(old), 1.0)
 
 
 def rows_of(built: dict, basis: str, stmt: str) -> list[dict]:
@@ -285,13 +426,15 @@ def year_end_month(doc: dict) -> Optional[int]:
 def _answer_from_doc(doc: dict, cik: int) -> dict:
     from api.services.fundamentals_pit.facts import parse_companyfacts
     facts = parse_companyfacts(doc or {}, tags=set(ALL_TAGS))
-    built = build_statements(facts)
+    tax, ccy = _reading(facts)
+    built = build_statements(facts, tax, ccy)
     stmts = {basis: {stmt: rows_of(built, basis, stmt) for stmt in STATEMENTS}
              for basis in ("annual", "quarterly")}
     if not any(stmts[b][s] for b in stmts for s in STATEMENTS):
-        return {"state": NONE, "cik": cik, "reason": "no us-gaap statements in USD"}
+        return {"state": NONE, "cik": cik, "reason": "no US-GAAP or IFRS statements"}
     return {"state": OK, "cik": cik, "source": SOURCE, "source_kind": SOURCE_KIND,
-            "currency": "USD", "fetched_at": time.time(), "year_end_month": year_end_month(doc),
+            # the company's own currency, as filed (`_reading`): never converted
+            "currency": ccy, "taxonomy": tax, "fetched_at": time.time(), "year_end_month": year_end_month(doc),
             # its periods are halves (`_halves`) or years: the record names them so, whatever gaps they have
             "period_months": built.get("period_months") or 3, **stmts}
 

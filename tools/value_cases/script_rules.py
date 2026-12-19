@@ -396,6 +396,20 @@ def rule_cap03():
     return [('the average of the last 5 swing highs known on each bar', col)]
 
 
+def rule_meth01():
+    """The MEDIAN of the last 15 closes, this bar's and the 14 before it, kept by a type of the script's own and read
+    through a method on it. Before fifteen closes exist the words ask for nothing in particular, so those bars are not
+    compared. (The rule is the number; that the script declares a `method` is the capability detector's to say.)"""
+    col = []
+    for i in range(N):
+        if i < 14:
+            col.append(None)
+            continue
+        w = sorted(C[i - 14:i + 1])
+        col.append(w[7])
+    return [('the median of the last 15 closes (this bar and the 14 before it)', col)]
+
+
 def rule_cap07():
     """The 10 bar average ONLY while the close is above the 50 bar average; nothing on every other bar (the bars
     before the 50 bar average exists included)."""
@@ -859,7 +873,7 @@ RULES = {'h03': rule_h03, 'h05': rule_h05, 'i01': rule_i01, 'i02': rule_i02, 'i0
          'j01': rule_j01, 'j02': rule_j02, 'j03': rule_j03, 'j06': rule_j06,
          'k02': rule_k02, 'k03': rule_k03, 'k04': rule_k04, 'k05': rule_k05, 'k06': rule_k06,
          'weekly-plot-01': rule_j02,
-         'cap-01': rule_cap01, 'cap-02': rule_cap02, 'cap-03': rule_cap03, 'cap-07': rule_cap07, 'cap-09': rule_cap09,
+         'cap-01': rule_cap01, 'cap-02': rule_cap02, 'cap-03': rule_cap03, 'cap-07': rule_cap07, 'cap-09': rule_cap09, 'meth-01': rule_meth01,
          'fund-01': rule_fund01, 'fund-02': rule_fund02, 'fund-03': rule_fund03, 'fund-04': rule_fund04}                     # a script that PLOTS the 10 week average of the weekly close: the same readings
 #: what each request ASKED to see; anything else the script draws is listed as not asked for
 ASKED = {'h03': {'plot'}, 'h05': {'plotshape'}, 'i01': {'plot', 'table'}, 'i02': {'plot', 'table'}, 'i03': {'plot', 'table'},
@@ -870,7 +884,7 @@ ASKED = {'h03': {'plot'}, 'h05': {'plotshape'}, 'i01': {'plot', 'table'}, 'i02':
          'count-on-bars-01': {'label', 'plotchar', 'plotshape'}, 'intraday-04': {'table'},
          'k01': {'table'}, 'k02': {'plot'}, 'k03': {'plot', 'background'}, 'k04': {'plot', 'table'}, 'k05': {'plot'}, 'k06': {'plot'}}
 #: ids whose column rules are DIFFERENT columns that must all be there, not readings of one
-ASKED.update({'cap-01': {'plot'}, 'cap-02': {'plot'}, 'cap-03': {'plot'}, 'cap-04': {'line'}, 'cap-05': {'line', 'label'},
+ASKED.update({'cap-01': {'plot'}, 'cap-02': {'plot'}, 'cap-03': {'plot'}, 'meth-01': {'plot'}, 'cap-04': {'line'}, 'cap-05': {'line', 'label'},
               'cap-06': {'label'}, 'cap-07': {'plot'}, 'cap-08': {'box'}, 'cap-09': {'plot'}})
 ASKED.update({'fund-01': {'plot'}, 'fund-02': {'plot'}, 'fund-03': {'plot'}, 'fund-04': {'plot'}})
 NEED_ALL = {'i05'}
