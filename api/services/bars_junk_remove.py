@@ -16,25 +16,39 @@ THE RULE. An intraday row (1m / 5m / 15m / 30m / 60m; never D / W / M) is REMOVE
      every page read; a non-empty answer), and holds NO BAR in that bucket: its own 1m for the 1m, its own 5m for the
      5m, and the 15m / 30m / 60m made from that 5m as the store makes them (`bars_vendor_check._made`). A bar Massive
      holds is never touched here (the vendor check and the precision passes own it);
-  3. MASSIVE COVERS THE BUCKET (review of #5449): Massive holds a bar starting within COVER (BARS_JUNK_REMOVE_COVER_MIN,
-     120) minutes BEFORE the bucket and one within COVER minutes AFTER its end, the same ET day: a bucket inside a gap of
-     Massive's own (an outage, where the fallback's bars may be the only real ones) is never judged by Massive's silence;
-  4. THE DAY IS ON MASSIVE'S BASIS: the stored rows Massive also holds that ET day (any timeframe) agree with it
-     (`bars_night_fill.agrees`: 9 in 10 closes within 0.5%), at least one of them; the series agreeing overall is not
-     enough (a renamed or reused symbol's older slice can be another issuer's);
+  3. MASSIVE IS PROVEN TO COVER THE BUCKET (review of #5449), one of two independent ways:
+       a. BRACKET: Massive holds a bar starting within COVER (BARS_JUNK_REMOVE_COVER_MIN, 120) minutes BEFORE the
+          bucket and one within COVER minutes AFTER its end, the same ET day, and the day is on Massive's basis (4);
+       b. COMPLETE DAY: the day's tape (Massive `/v3/trades` over the whole ET date, every page OK and read) is the
+          whole day's trading: its volume-eligible prints (`classify3`, decimal sizes) add up to the volume of
+          Massive's DAILY bar (`/v2/aggs/.../range/1/day`, a separate product, read once per ticker; the daily counts
+          every eligible print of the date, the overnight and after-20:00 ones too, so the tape is read over exactly
+          that scope) within COMPLETE_TOL_SHARES / COMPLETE_TOL_SHARE. Measured 2026-12-19 on 12 thin and liquid
+          days: equal to the share, every one. (Massive's INTRADAY bars do NOT add up to the daily: they leave odd
+          lots out, AAPL 10-05 by 28%; so the tape, not the bars, is what is summed.) On a complete day the tape
+          settles the bucket even inside hours of Massive's silence, and a `vol` row also needs a bucket in which no
+          print sets a price.
+     Neither proven (a gap of Massive's own with no complete day: an outage, where the fallback's bars may be the
+     only real ones; a daily bar absent; a tape that does not add up): KEPT. A daily read that fails or is unclear
+     leaves the ticker whole (retried);
+  4. THE DAY IS NOT OFF MASSIVE'S BASIS: a day whose stored rows Massive also holds (any timeframe) DISAGREE with it
+     (`bars_night_fill.agrees`: 9 in 10 closes within 0.5%) is kept whole; the series agreeing overall is not enough
+     (a renamed or reused symbol's older slice can be another issuer's). A day sharing no bar is judged only by (3b);
   5. and one of:
        * `vol`        its volume is 0 or 1 (no exchange bar is: an odd lot sets no price);
-       * `unprinted`  the day's trade tape (Massive `/v3/trades`, 04:00-20:00 ET, every page status OK and read) has
-                      prints within COVER minutes on BOTH sides of the bucket, and NOT ONE print inside it sets a price
-                      (`trade_conditions.classify3`: odd lots, condition 37, set neither the last nor the high / low);
-       * `off_range`  the tape has prints on both sides as above, and one of its o / h / l / c lies outside every print
-                      of that day (any condition): a price that never traded.
-  The tape is read only for a row the volume test did not settle. LEFT ALONE, counted: a row with no price; a key the
+       * `unprinted`  the day's tape has prints within COVER minutes on BOTH sides of the bucket (or the day is
+                      complete), and NOT ONE print inside it sets a price (`trade_conditions.classify3`: odd lots,
+                      condition 37, set neither the last nor the high / low);
+       * `off_range`  as above, and one of its o / h / l / c lies outside every print of that day (any condition): a
+                      price that never traded.
+  The tape is read only for a row the volume test did not settle, or one the bracket does not prove.
+  LEFT ALONE, counted: a row with no price; a key the
   spike repair wrote, or on a day it repaired before it recorded keys; a key an un-reverted split / basis repair wrote;
   a half day's 13:01-16:00; every row of a ticker with a split since the span began, a pending split check, a published
   correction in the span, stored rows older than the symbol's newest TICKER CHANGE (Massive `/vX/reference/tickers/
   {t}/events`: the day the symbol became this issuer's name, by a rename or a new listing; rows before it are another
-  issuer's or another name's; a 404 is "none", any other failure leaves the ticker whole), stored bars on another basis overall, or none of whose 60m
+  issuer's or another name's; a 404 is "none", any other failure leaves the ticker whole),
+  stored bars on another basis overall, or none of whose 60m
   rows (or, with no 60m, 5m rows) in the span is under THIN (100) shares: the class lives on thin names only.
   A failed or unclear read changes NOTHING it would have judged: the ticker's events and Massive bars are read before
   anything of it is removed, and a row is judged only once its day's tape has been read whole.
@@ -88,6 +102,8 @@ CUTOFF_DEFAULT = {"bars-api": "2026-12-10T06:30:00Z", "worker": "2026-12-10T13:3
 DAYS_DEFAULT = 240
 THIN = 100                                    # shares: a ticker with no 60m (5m) row under it is not read
 COVER_MIN_DEFAULT = 120
+COMPLETE_TOL_SHARES = 1.0                      # the day's tape vs Massive's daily volume (measured: equal, 12 of 12)
+COMPLETE_TOL_SHARE = 1e-4                      # ... or this share of the daily volume, whichever is larger
 MAX_CALLS_DEFAULT = 6000
 TICKER_CALLS_DEFAULT = 400
 MAX_ROWS_DEFAULT = 50000
@@ -105,7 +121,8 @@ SKIPPED_SHOWN = 50
 _EPS = 1e-4                                   # the store's grain (4 decimals)
 WHY = ("vol", "unprinted", "off_range")
 _COUNTS = ("tickers", "not_thin", "series", "rows", "removed", "raced", *WHY, "vendor_holds", "printed", "tape_empty",
-           "uncovered", "tape_uncovered", "day_basis", "unpriced", "held", "split", "split_pending", "renamed",
+           "uncovered", "tape_uncovered", "day_basis", "complete", "incomplete", "unpriced", "held", "split",
+           "split_pending", "renamed",
            "correction", "basis", "no_answer", "partial", "failed", "calls")
 STATE_FILE = "bars_junk_remove.json"
 _UNDO_DDL = ("CREATE TABLE IF NOT EXISTS junk_remove_undo (night INTEGER NOT NULL, ticker TEXT NOT NULL, "
@@ -224,6 +241,14 @@ def _day_window(t: int) -> Tuple[int, int]:
             int(datetime(d.year, d.month, d.day, 20, 0, tzinfo=_ET).timestamp()))
 
 
+def _cal_day(t: int) -> Tuple[int, int]:
+    """00:00-24:00 ET of the ET day of `t`: the scope of Massive's DAILY bar (its volume counts every volume-eligible
+    print of the date, the overnight and after-20:00 ones included), so the tape is read over exactly that."""
+    d = datetime.fromtimestamp(int(t), _ET).date()
+    a = datetime(d.year, d.month, d.day, tzinfo=_ET)
+    return int(a.timestamp()), int(datetime.fromordinal(d.toordinal() + 1).replace(tzinfo=_ET).timestamp())
+
+
 # ---- the store (read as stored) ----------------------------------------------------------------------------------
 
 def stored_rows(sym: str, tf: str, lo: int, hi: int) -> Dict[int, tuple]:
@@ -291,8 +316,32 @@ def ticker_events(sym: str, take: Callable, get: Optional[Callable] = None) -> L
                   if isinstance(e, dict) and e.get("type") == "ticker_change" and e.get("date"))
 
 
+def read_daily(sym: str, lo: int, hi: int, take: Callable, get: Optional[Callable] = None) -> Dict[int, float]:
+    """{day key: volume} of Massive's DAILY bars of `sym` over [lo, hi) (unadjusted; one page), PROVEN: a body not OK, or
+    one that pages, RAISES `Unclear` (the transport's error propagates). A day absent is a day it holds no bar of."""
+    import urllib.parse
+
+    from api.services.massive import to_polygon_symbol
+    get = get or _client_get
+    d0 = datetime.fromtimestamp(int(lo), _ET).date().isoformat()
+    d1 = datetime.fromtimestamp(int(hi) - 1, _ET).date().isoformat()
+    take()
+    data = get(f"/v2/aggs/ticker/{urllib.parse.quote(to_polygon_symbol(sym))}/range/1/day/{d0}/{d1}"
+               "?adjusted=false&sort=asc&limit=50000")
+    if not isinstance(data, dict) or data.get("status") != "OK" or data.get("next_url"):
+        raise Unclear(f"{sym}: daily bars status {data.get('status') if isinstance(data, dict) else None!r}")
+    out: Dict[int, float] = {}
+    for b in data.get("results") or []:
+        try:
+            out[_day(int(b["t"]) // 1000)] = float(b["v"])
+        except (TypeError, ValueError, KeyError) as e:
+            raise Unclear(f"{sym}: a daily bar that cannot be read") from e
+    return out
+
+
 def read_tape(sym: str, lo: int, hi: int, take: Callable, get: Optional[Callable] = None) -> List[tuple]:
-    """Massive's trades of `sym` in [lo, hi) unix seconds as [(ts seconds, price, sets_price)], PROVEN complete: every
+    """Massive's trades of `sym` in [lo, hi) unix seconds as [(ts seconds, price, sets_price, size, counts_volume)],
+    PROVEN complete: every
     page status OK and every page read (raises `Unclear` otherwise; the transport's error propagates)."""
     import urllib.parse
 
@@ -323,8 +372,13 @@ def tape_rows(trades, classify3) -> List[tuple]:
             px = float(t["price"])
         except (TypeError, ValueError, KeyError):
             continue
-        hl_ok, last_ok, _v = classify3(t.get("conditions"), ts_ms=ns // 1_000_000)
-        out.append((ns // 1_000_000_000, px, bool(hl_ok or last_ok)))
+        hl_ok, last_ok, vol_ok = classify3(t.get("conditions"), ts_ms=ns // 1_000_000)
+        size = t.get("decimal_size") if t.get("decimal_size") is not None else t.get("size")
+        try:
+            size = float(size or 0)
+        except (TypeError, ValueError):
+            size = float("nan")                # cannot be summed: the day cannot be proven complete
+        out.append((ns // 1_000_000_000, px, bool(hl_ok or last_ok), size, bool(vol_ok)))
     return out
 
 
@@ -332,7 +386,7 @@ def tape_rows(trades, classify3) -> List[tuple]:
 
 def judge(tf: str, t: int, row: tuple, tape: Optional[List[tuple]], priced: bool = True) -> Optional[str]:
     """Why a row Massive holds no bar of is removed ("vol" / "unprinted" / "off_range"), or None: kept. PURE.
-    `tape`: the day's prints [(ts, price, sets_price)] (None: not read; [] read and empty: unclear, kept). `priced`:
+    `tape`: the day's prints [(ts, price, sets_price, ...)] (None: not read; [] read and empty: unclear, kept). `priced`:
     the ticker's stored prices are PROVEN on Massive's basis (else no price is compared: `off_range` never fires)."""
     o, h, l, c, v = row
     if v is not None and float(v) <= 1:
@@ -340,9 +394,9 @@ def judge(tf: str, t: int, row: tuple, tape: Optional[List[tuple]], priced: bool
     if not tape:
         return None
     end = int(t) + int(tf) * 60
-    if not any(p for s, _px, p in tape if int(t) <= s < end):
+    if not any(x[2] for x in tape if int(t) <= x[0] < end):
         return "unprinted"
-    lo, hi = min(px for _s, px, _p in tape), max(px for _s, px, _p in tape)
+    lo, hi = min(x[1] for x in tape), max(x[1] for x in tape)
     if priced and any(float(x) < lo - _EPS or float(x) > hi + _EPS for x in (o, h, l, c)):
         return "off_range"
     return None
@@ -357,6 +411,16 @@ def covered(t: int, end: int, starts, cover: int) -> bool:
     return before and after
 
 
+def complete(tape: Optional[List[tuple]], daily_v: Optional[float]) -> bool:
+    """Is the day's tape the WHOLE day's trading? Its volume-eligible prints (`classify3`, decimal sizes) add up to
+    Massive's DAILY bar's volume (a separate product), within COMPLETE_TOL_SHARES / COMPLETE_TOL_SHARE. The tape must be
+    read over the daily's scope (`_cal_day`: the whole ET date). No daily bar, an empty tape: not proven. PURE."""
+    if not tape or daily_v is None or not daily_v > 0:
+        return False
+    got = sum(x[3] for x in tape if x[4])
+    return abs(got - float(daily_v)) <= max(COMPLETE_TOL_SHARES, COMPLETE_TOL_SHARE * float(daily_v))
+
+
 def _shares(rows: Dict[int, tuple], vendor: Dict[int, dict]) -> bool:
     return any(t in vendor and r[3] is not None for t, r in rows.items())
 
@@ -369,9 +433,10 @@ def agree(rows: Dict[int, tuple], vendor: Dict[int, dict], agrees: Callable) -> 
     return agrees({t: (t, *r) for t, r in rows.items()}, vendor)
 
 
-def days_on_basis(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]], agrees: Callable) -> set:
+def days_on_basis(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]], agrees: Callable,
+                  off: Optional[set] = None) -> set:
     """The ET days (`_day` keys) on which the stored rows Massive also holds (any tf) agree with it: at least one shared
-    priced bar, and `agrees` over that day's shared bars. PURE."""
+    priced bar, and `agrees` over that day's shared bars. The days whose shared bars DISAGREE go into `off`. PURE."""
     by: Dict[int, list] = {}
     for tf, rows in stored.items():
         held = vendor.get(tf) or {}
@@ -382,6 +447,8 @@ def days_on_basis(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[in
     for d, xs in by.items():
         if agrees({i: (0, *r) for i, (_t, r, _b) in enumerate(xs)}, {i: b for i, (_t, _r, b) in enumerate(xs)}):
             ok.add(d)
+        elif off is not None:
+            off.add(d)
     return ok
 
 
@@ -403,10 +470,23 @@ def candidates(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, 
     return out
 
 
+def bracketed(tf: str, t: int, d: int, starts: list, basis_days: set, cover: int) -> bool:
+    """Proof 1 that Massive covers a bucket: its day is on Massive's basis and Massive holds bars within `cover` on both
+    sides of it (`covered`). PURE."""
+    return d in basis_days and covered(t, t + int(tf) * 60, starts, cover)
+
+
 def decide(cand: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]], basis_days: set,
-           tapes: Dict[int, Optional[List[tuple]]], priced: bool, cover: int, counts: dict) -> Dict[str, List[tuple]]:
+           tapes: Dict[int, Optional[List[tuple]]], priced: bool, cover: int, counts: dict,
+           off_days: frozenset = frozenset(), daily: Optional[Dict[int, float]] = None) -> Dict[str, List[tuple]]:
     """{tf: [(ts, row, why)]} to remove among `cand`, given the days' tapes ({day: prints}; a day not in it is not judged
-    at all). PURE: the whole rule after the reads."""
+    at all) and Massive's daily volumes (`daily`, {day: v}; None: not read). PURE: the whole rule after the reads.
+    A row is judged only when Massive is PROVEN to cover it, one of two ways:
+      1. BRACKET: its day is on Massive's basis and Massive holds bars within `cover` on both sides (a tape reason also
+         needs prints on both sides, or a complete day);
+      2. COMPLETE DAY: the day's tape is the whole day's trading (`complete`: its volume equals Massive's daily bar's),
+         so the tape alone settles the bucket: removed only when no print in it sets a price (`unprinted`; a `vol` row
+         too), or a price never traded that day (`off_range`). A day whose shared bars disagree with Massive is kept."""
     five = sorted((vendor.get("5") or {}))
     plan: Dict[str, List[tuple]] = {}
     for tf, rows in cand.items():
@@ -415,17 +495,26 @@ def decide(cand: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]]
             d = _day(t)
             if d not in tapes:
                 continue
-            end = t + int(tf) * 60
-            if d not in basis_days:
+            if d in off_days:
                 counts["day_basis"] += 1
                 continue
-            if not covered(t, end, starts, cover):
-                counts["uncovered"] += 1
-                continue
+            end = t + int(tf) * 60
             day = tapes[d]
-            why = judge(tf, t, r, day, priced)
-            if why in ("unprinted", "off_range") and not covered(t, end, [s for s, _p, _x in day], cover):
-                counts["tape_uncovered"] += 1
+            whole = daily is not None and complete(day, daily.get(d))
+            if bracketed(tf, t, d, starts, basis_days, cover):
+                why = judge(tf, t, r, day, priced)
+                if (why in ("unprinted", "off_range") and not whole
+                        and not covered(t, end, [x[0] for x in day], cover)):
+                    counts["tape_uncovered"] += 1
+                    continue
+            elif whole:
+                why = judge(tf, t, r, day, priced)
+                if why == "vol" and any(x[2] for x in day if t <= x[0] < end):
+                    why = None                 # a print in the bucket sets a price: Massive's missing bar is ITS gap
+                if why is not None:
+                    counts["complete"] += 1
+            else:
+                counts["incomplete" if day is not None else "uncovered"] += 1
                 continue
             if why is None:
                 counts["tape_empty" if day == [] else "printed"] += 1
@@ -455,7 +544,8 @@ def _skip_keys(sym: str, stored: Dict[str, Dict[int, tuple]], lo: int, hi: int) 
 
 
 def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pending: set, splits: set,
-                tier: str = "bars-api", from_day: int = 0, events: Optional[Callable] = None
+                tier: str = "bars-api", from_day: int = 0, events: Optional[Callable] = None,
+                daily_reader: Optional[Callable] = None
                 ) -> Tuple[dict, Dict[str, List[tuple]], Optional[int], Optional[str]]:
     """(counts, {tf: [(ts, row, why)]}, the first day NOT judged (None: all of them), why it stopped) of one ticker,
     its rows from `from_day` on. READ-ONLY. The events and Massive's bars are read before anything is judged (raises when
@@ -499,20 +589,30 @@ def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pendin
             return got, {}, None, None
     priced = any(_shares(rows, vendor.get(tf) or {}) for tf, rows in stored.items())
     cand = candidates(stored, vendor, _skip_keys(sym, stored, lo, hi), got)
-    days = sorted({_day(t) for rows in cand.values() for t in rows})
-    need = {_day(t) for tf, rows in cand.items() for t, r in rows.items() if judge(tf, t, r, None) is None}
+    off: set = set()
+    basis_days = days_on_basis(stored, vendor, fill.agrees, off)
+    five, cover = sorted(vendor.get("5") or {}), cover_s()
+    days = sorted({_day(t) for rows in cand.values() for t in rows} - off)
+    proven = {(tf, t) for tf, rows in cand.items() for t in rows
+              if bracketed(tf, t, _day(t), sorted(vendor.get("1") or {}) if tf == "1" and vendor.get("1") else five,
+                           basis_days, cover)}
+    need = {_day(t) for tf, rows in cand.items() for t, r in rows.items()
+            if (tf, t) not in proven or judge(tf, t, r, None) is None}
+    daily = None
+    if any((tf, t) not in proven for tf, rows in cand.items() for t in rows if _day(t) not in off):
+        daily = (daily_reader or read_daily)(sym, lo, hi, take)     # proof 2: Massive's daily bars (raises if unclear)
     tapes: Dict[int, Optional[List[tuple]]] = {}
     stop, why = None, None
     for d in days:                             # in day order: a stop leaves this day and every later one whole
         try:
-            tapes[d] = tape(sym, *_day_window(d), take) if d in need else None
+            tapes[d] = tape(sym, *_cal_day(d), take) if d in need else None
         except _Spent as e:
             stop, why = d, e.why
             break
         except _TickerSpent:
             stop, why = d, "ticker"
             break
-    plan = decide(cand, vendor, days_on_basis(stored, vendor, fill.agrees), tapes, priced, cover_s(), got)
+    plan = decide(cand, vendor, basis_days, tapes, priced, cover, got, frozenset(off), daily)
     got["series"] = len(plan)
     got["rows"] = sum(len(v) for v in plan.values())
     got["partial"] = 1 if stop is not None else 0

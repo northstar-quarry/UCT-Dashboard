@@ -46,9 +46,14 @@ class Scene:
         self.h15_junk = (ts(10, 15, day), (40.3, 40.3, 40.3, 40.3, 0))
         self.h60_held = (ts(9, 30, day), (40.0, 40.6, 39.9, 40.5, 800))
         self.h60_junk = (ts(11, 30, day), (40.45, 40.45, 40.45, 40.45, 1))
-        self.tape = [(ts(9, 30, day, 1), 39.9, True), (ts(9, 36, day), 40.6, True), (ts(10, 36, day), 40.2, False),
-                     (ts(10, 41, day), 40.3, True), (ts(10, 46, day), 40.1, True), (ts(11, 1, day), 40.3, True)]
+        self.tape = [p(ts(9, 30, day, 1), 39.9), p(ts(9, 36, day), 40.6), p(ts(10, 36, day), 40.2, False),
+                     p(ts(10, 41, day), 40.3), p(ts(10, 46, day), 40.1), p(ts(11, 1, day), 40.3)]
         self.junk_5 = [self.vol, self.odd, self.off]
+
+
+def p(t, px, sets=True, size=100.0, counts=True):
+    """A print as `read_tape` gives it: (ts, price, sets_price, size, counts_volume)."""
+    return (t, px, sets, size, counts)
 
 
 def raw(sym, tf, rows):
@@ -79,7 +84,8 @@ def junk(env, monkeypatch, request):
         monkeypatch.setenv(k, val)
     monkeypatch.setattr(vc, "REST", 0.0)
     monkeypatch.setattr(jr, "PAUSE_S", 0.0)
-    v = {"5": {}, "1": {}, "calls": [], "fail": set(), "tape": {}, "tapes": [], "events": {}, "S": S}
+    v = {"5": {}, "1": {}, "calls": [], "fail": set(), "tape": {}, "tapes": [], "events": {}, "daily": {},
+         "dailies": [], "S": S}
 
     def read(sym, lo, hi, minutes=5, take=None):
         if take is not None:
@@ -103,6 +109,14 @@ def junk(env, monkeypatch, request):
         if isinstance(got, Exception):
             raise got
         return got
+    def daily(sym, lo, hi, take):
+        take()
+        v["dailies"].append(sym)
+        got = v["daily"].get(sym, {})
+        if isinstance(got, Exception):
+            raise got
+        return got
+    monkeypatch.setattr(jr, "read_daily", daily)
     monkeypatch.setattr(nf, "read_proven", read)
     monkeypatch.setattr(jr, "read_tape", tape)
     monkeypatch.setattr(jr, "ticker_events", events)
@@ -140,12 +154,13 @@ def test_a_bucket_inside_a_gap_of_massives_own_is_never_judged(junk):
     before = everything(bs)
     out = run(junk)
     assert everything(bs) == before, "every junk row here lies inside Massive's own gap: none is judged"
-    assert out["tonight"]["uncovered"] >= 6 and out["tonight"]["removed"] == 0
+    assert out["tonight"]["incomplete"] == 6 and out["tonight"]["removed"] == 0, "and no daily bar proves the day"
+    assert junk["dailies"] == ["THN"]
 
 
 def test_a_tape_with_no_prints_after_the_bucket_settles_nothing(junk):
     S = junk["S"]
-    junk["tape"]["THN"] = [x for x in S.tape if x[0] < ts(10, 36, S.day)] + [(ts(10, 41, S.day), 40.3, True)]
+    junk["tape"]["THN"] = [x for x in S.tape if x[0] < ts(10, 36, S.day)] + [p(ts(10, 41, S.day), 40.3)]
     out = run(junk)
     five = held("THN", "5")
     assert S.off[0] in five and S.kept[0] in five, "a tape reason needs prints on both sides within COVER"
@@ -225,6 +240,91 @@ def test_dry_reads_and_counts_and_writes_nothing(junk, monkeypatch):
     assert everything(bs) == before and junk["calls"]
     assert out["tonight"]["rows"] == 5 and out["tonight"]["removed"] == 0
     assert jr.undo(None)["restored"] == 0, "nothing logged"
+
+
+# ── 1b. the complete day: Massive's daily volume proves the tape is the whole day ─────────────────────────────────
+
+def quiet(junk, daily_v=None, late=True):
+    """QUI on the scene's day: Massive holds 09:30 and 15:00 only (stored too); two junk rows in the 3-hour quiet
+    between, outside any bracket: 12:00 volume 0, 12:30 an odd lot's price. The tape: 100 at 09:30, the odd lot at
+    12:31, 100 at 15:00, and (late) 50 at 20:30 ET, outside 04:00-20:00 but inside the daily bar's date."""
+    S = junk["S"]
+    d = S.day
+    held = {ts(9, 30, d): (20.0, 20.1, 19.9, 20.0, 100), ts(15, 0, d): (20.1, 20.1, 20.0, 20.0, 100)}
+    zero, odd = (ts(12, 0, d), (20.05, 20.05, 20.05, 20.05, 0)), (ts(12, 30, d), (20.2, 20.2, 20.2, 20.2, 3))
+    raw("QUI", "5", {**held, **dict([zero, odd])})
+    junk["5"]["QUI"] = [vbar(t, r) for t, r in held.items()]
+    tape = [p(ts(9, 30, d, 5), 20.0), p(ts(12, 31, d), 20.2, False, 3.0), p(ts(15, 0, d, 5), 20.0)]
+    if late:
+        tape.append(p(ts(20, 30, d), 20.0, True, 50.0))
+    junk["tape"]["QUI"] = tape
+    junk["daily"]["QUI"] = {jr._day(ts(12, 0, d)): 253.0 if daily_v is None else daily_v}
+    return zero, odd
+
+
+def test_a_complete_day_removes_junk_inside_hours_of_massives_silence(junk):
+    zero, odd = quiet(junk)
+    out = run(junk, symbols=["QUI"])
+    assert zero[0] not in held("QUI", "5") and odd[0] not in held("QUI", "5")
+    t = out["tonight"]
+    assert (t["complete"], t["vol"], t["unprinted"], t["removed"]) == (2, 1, 1, 2)
+    assert len(held("QUI", "5")) == 2, "Massive's own bars stay"
+
+
+def test_a_day_whose_tape_does_not_add_up_to_the_daily_keeps_the_row(junk):
+    zero, odd = quiet(junk, daily_v=400.0)
+    before = everything(bs)
+    out = run(junk, symbols=["QUI"])
+    assert everything(bs) == before and out["tonight"]["incomplete"] == 2
+
+
+def test_a_day_with_no_daily_bar_keeps_the_row(junk):
+    quiet(junk)
+    junk["daily"]["QUI"] = {}
+    before = everything(bs)
+    assert run(junk, symbols=["QUI"])["tonight"]["incomplete"] == 2 and everything(bs) == before
+
+
+def test_a_daily_read_that_fails_keeps_the_row_and_the_ticker_is_asked_again(junk):
+    quiet(junk)
+    junk["daily"]["QUI"] = jr.Unclear("QUI: daily bars status 'ERROR'")
+    before = everything(bs)
+    out = run(junk, symbols=["QUI"])
+    assert everything(bs) == before and out["tonight"]["failed"] == 1
+
+
+def test_the_tape_is_read_over_the_daily_bars_whole_date(junk):
+    """The daily counts the 20:30 print: a tape of 04:00-20:00 would come up 50 short and prove nothing."""
+    zero, _odd = quiet(junk)
+    run(junk, symbols=["QUI"])
+    assert zero[0] not in held("QUI", "5")
+    lo = [x for x in junk["tapes"] if x[0] == "QUI"][0][1]
+    assert lo == int(datetime(*junk["S"].day, tzinfo=ET).timestamp()), "from 00:00 ET"
+
+
+def test_on_a_complete_day_a_print_that_sets_a_price_in_the_bucket_keeps_a_zero_volume_row(junk):
+    zero, odd = quiet(junk, daily_v=353.0)
+    junk["tape"]["QUI"].append(p(zero[0] + 60, 20.05))
+    out = run(junk, symbols=["QUI"])
+    assert zero[0] in held("QUI", "5") and odd[0] not in held("QUI", "5") and out["tonight"]["printed"] == 1
+
+
+def test_complete_sums_the_volume_eligible_prints_against_the_daily():
+    tape = [p(1, 1.0, True, 100.0), p(2, 1.0, False, 0.952), p(3, 1.0, False, 400.0, False)]
+    assert jr.complete(tape, 100.952) and jr.complete(tape, 101.9)
+    assert not jr.complete(tape, 102.0) and not jr.complete(tape, 500.952), "an ineligible print does not count"
+    assert not jr.complete([], 0.0) and not jr.complete(tape, None) and not jr.complete(None, 100.952)
+    big = [p(1, 1.0, True, 1_000_000.0)]
+    assert jr.complete(big, 1_000_090.0) and not jr.complete(big, 1_000_200.0)
+
+
+def test_read_daily_keys_each_day_and_refuses_a_body_not_ok_or_paged():
+    t = int(datetime(*EDT, tzinfo=ET).timestamp()) * 1000
+    ok = {"status": "OK", "results": [{"t": t, "v": 759.952}]}
+    assert jr.read_daily("THN", 0, 86400 * 30, lambda: None, get=_Client([ok])) == {jr._day(t // 1000): 759.952}
+    for bad in ({"status": "ERROR"}, dict(ok, next_url="/n"), {"status": "OK", "results": [{"t": t}]}):
+        with pytest.raises(jr.Unclear):
+            jr.read_daily("THN", 0, 86400 * 30, lambda: None, get=_Client([bad]))
 
 
 # ── 2. nothing is concluded from a read that proves nothing ─────────────────────────────────────────────────────────
@@ -309,9 +409,10 @@ def test_ticker_events_reads_a_404_as_none_and_any_other_failure_as_unclear():
 def test_the_tape_classifies_an_odd_lot_as_setting_no_price():
     from api.services.trade_conditions import classify3
     got = jr.tape_rows([{"sip_timestamp": ts(10, 36, EDT) * 10**9, "price": 40.2, "conditions": [37]},
-                        {"sip_timestamp": ts(10, 41, EDT) * 10**9, "price": 40.3},
+                        {"sip_timestamp": ts(10, 41, EDT) * 10**9, "price": 40.3, "size": 0, "decimal_size": 0.25},
                         {"sip_timestamp": ts(10, 42, EDT) * 10**9, "price": 40.3, "conditions": [14, 41]}], classify3)
-    assert [p for _t, _px, p in got] == [False, True, True]
+    assert [x[2] for x in got] == [False, True, True]
+    assert [x[3] for x in got] == [0.0, 0.25, 0.0], "a fractional print counts by its decimal size"
 
 
 def test_a_split_ticker_and_a_ticker_that_is_not_thin_are_never_read(junk):
