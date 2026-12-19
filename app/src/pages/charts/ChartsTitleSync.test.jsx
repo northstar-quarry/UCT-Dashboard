@@ -2,6 +2,7 @@
 //   C1 the title follows group A, and a switch rewrites it without any render
 //   C2 hidden board or another page: nothing is written
 //   C3 anything that is not a plain ticker falls back to the plain Charts title
+//   C4 (2026-12-19, the imperative swap) a group swapped in the press is titled at once, before its write
 import { describe, it, expect, afterEach } from 'vitest'
 import { useEffect } from 'react'
 import { render, cleanup, act } from '@testing-library/react'
@@ -13,6 +14,19 @@ const frame = () => act(() => new Promise((r) => requestAnimationFrame(() => r()
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); document.title = '' })
 
 describe('ChartsTitleSync', () => {
+  it('C4 a swapped group names its symbol at once, before the write; a shell rewrite does not take it back', async () => {
+    window.history.replaceState(null, '', '/charts')
+    const store = createGroupSymsStore({ A: 'QQQ', B: 'SPY' })
+    render(<ChartsTitleSync store={store} active />)
+    await frame()
+    act(() => store.showAhead('A', 'NVDA'))
+    expect(document.title).toBe('Charts · NVDA — UCT Intelligence')
+    document.title = 'Charts — UCT Intelligence'
+    await frame()
+    expect(document.title).toBe('Charts · NVDA — UCT Intelligence')
+    act(() => { store.showAhead('A', null, { quiet: true }); store.set((s) => ({ ...s, A: 'NVDA' })) })
+    expect(document.title).toBe('Charts · NVDA — UCT Intelligence')
+  })
   it('C1 follows group A', async () => {
     window.history.replaceState(null, '', '/charts')
     const store = createGroupSymsStore({ A: 'QQQ', B: 'SPY' })
