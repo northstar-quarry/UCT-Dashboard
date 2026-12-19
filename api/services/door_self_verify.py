@@ -2298,6 +2298,151 @@ def js_daily_supply(sym: str, tf: str) -> Any:
     return kwargs
 
 
+#: ⭐⭐ (2026-12-19) the patch contract a one-read formula document is sent to the chart's engine under (`market_columns`)
+_READ_CONTRACT = "uct.authoring.patch/1"
+
+
+#: the families of `/api/bars` this server computes from its own stores (`routers.bars.held_series` reads them held)
+MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index")
+
+
+#: the most outputs one patch may create (the patch contract's own bound is 16)
+_READS_PER_RUN = 15
+
+
+def engine_columns(trees: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]], sym: str, tf: str,
+                   other: Optional[Mapping[str, Any]] = None) -> Optional[List[list]]:
+    """One column per formula tree, as the chart's own engine computes it on ``rows`` (`door_verify_engine`), at most
+    `_READS_PER_RUN` trees a run; a value that is not a finite number is None. None when any run does not answer."""
+    from api.services import door_verify_engine as dve
+    out: List[list] = []
+    bars = dve.chart_bars(list(rows))
+    for at in range(0, len(trees), _READS_PER_RUN):
+        part = trees[at:at + _READS_PER_RUN]
+        outputs = [{"key": f"v{i}", "label": f"read {i}", "tree": dict(tree)} for i, tree in enumerate(part)]
+        envelope = {"contract": _READ_CONTRACT, "baseRevision": 0, "disposition": "change",
+                    "ops": [{"op": "create", "name": "reads", "placement": "pane", "primary": "v0", "outputs": outputs}]}
+        answer = dve.run({"lane": "formula", "envelope": envelope, "bars": bars, "sym": sym, "tf": tf, "cut": 0,
+                          **({"otherBars": dict(other)} if other else {})})
+        cols = (answer or {}).get("columns") if (answer or {}).get("ok") else None
+        for i in range(len(part)):
+            col = cols.get(f"v{i}") if isinstance(cols, Mapping) else None
+            if not isinstance(col, list) or len(col) != len(rows):
+                return None
+            out.append([v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+                        for v in col])
+    return out
+
+
+def market_reads_on() -> bool:
+    """`DOOR_VERIFY_CHART_READS=0` turns off the reads only the chart's engine answers (a market's series, a higher
+    intraday timeframe): those builds are then skipped, as before."""
+    return os.environ.get("DOOR_VERIFY_CHART_READS", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def market_read(did: Any) -> bool:
+    """Is this declared data read one the CHART computes from a series of its own (`US:A200`, `NYSE:NETHL`: a market's
+    breadth), which the alert lane does not answer (`ast_data_supply.NOT_ON_SERVER`)?"""
+    from api.services import ast_data_supply as ads
+    try:
+        got = ads.lane_refusal(str(did or "").strip().upper())
+    except Exception:                                  # noqa: BLE001 -- not decided: the alert lane's own answer stands
+        return False
+    if not got or got[0] != ads.NOT_ON_SERVER:
+        return False
+    try:
+        from api.routers import bars as bars_route
+        return bars_route.serve_family(str(did).strip().upper())[0] in MARKET_FAMILIES
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
+    """⭐⭐ (2026-12-19; 7 of the 26 checks skipped in the master readings of 2026-12-18: every JavaScript build reading a
+    market's breadth) A MARKET-WIDE SERIES A SCRIPT DECLARES IS READ AS THE CHART READS IT. On the chart each declared
+    read is the formula `sym(<id>, close)` (`scriptColumns.js::dataColumns`) over the series the chart is served; the
+    alert lane holds none, so the build was never run before it was shown. Here the same formula is run by the chart's
+    own engine (`door_verify_engine`) over the series this server HOLDS (`read_other`: held data only, within the
+    lookup's limit). ``rows -> {id: one value or None per bar}``; ``door_chart_reads.NotSupplied`` when a series is not
+    held or the engine does not answer (the check is then skipped by name, as before)."""
+    from api.services import door_chart_reads as der
+    from api.services import door_verify_engine as dve
+    held: Dict[str, Any] = {}
+    done: Dict[tuple, Dict[str, list]] = {}
+
+    def columns(rows: Sequence[Mapping[str, Any]]) -> Dict[str, list]:
+        if not rows:
+            return {did: [] for did in ids}
+        key = (len(rows), rows[0].get("t"), rows[-1].get("t"))
+        if key in done:
+            return done[key]
+        if not dve.available():
+            raise der.NotSupplied("no engine for a market series")
+        if not held:
+            lookup = Lookup()
+            for did in ids:
+                got = lookup.ask([], read_other, did, tf, confirm_cap(tf) + SUPPLY_LEAD)
+                if len(got) < 30:
+                    raise der.NotSupplied(f"{did} is not held")
+                held[did] = got
+        got = engine_columns([{"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]} for did in ids],
+                             rows, sym, tf, {did: dve.chart_bars(series) for did, series in held.items()})
+        if got is None:
+            raise der.NotSupplied(f"{','.join(ids)[:80]}: the engine did not answer")
+        out = dict(zip(ids, got))
+        done[key] = out
+        return out
+    return columns
+
+
+def _without_timeframes(source: str, codes: Sequence[str]) -> str:
+    """The source with each of ``codes`` taken out of its `timeframes` list (what the rest of its supply is decided on)."""
+    for code in codes:
+        source = re.sub(r"(\btimeframes\s*:\s*\[[^\]]*?)['\"]" + re.escape(str(code)) + r"['\"]\s*,?\s*", r"\1",
+                        source, count=1)
+    return source
+
+
+def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List[str], minute: List[str]) -> Any:
+    """⭐⭐ (2026-12-19; 5 of the 26 checks skipped in the master readings of 2026-12-18: `timeframes: ['60']` on an
+    intraday chart) A HIGHER INTRADAY TIMEFRAME IS READ AS THE CHART READS IT. The server's own lane does not resample
+    intraday bars (`ast_interpret`, E101), so these builds were never run before they were shown. Each such read is the
+    formula `tf(<field>, "60")` (`script_server_lane.read_tree`), which the chart's own engine computes from the bars it
+    is handed: every declared field in ONE engine run per set of bars, a read further back or a helper in its own.
+    ``door_chart_reads.NotSupplied`` when the engine does not answer (skipped by name, as before)."""
+    from api.services import door_chart_reads as der
+    from api.services import door_verify_engine as dve
+    from api.services import script_server_lane as ssl
+    plan = [(key, t, field) for key, _s, t, field in ssl.read_plan([], list(minute))]
+
+    def engine(rows: Sequence[Mapping[str, Any]], trees: Sequence[Mapping[str, Any]]) -> Optional[List[list]]:
+        return engine_columns(trees, rows, sym, tf)
+
+    def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
+        out = dict(upper(rows) or {})
+        inner = (out.get("reads") or {}).get("read")
+        if not dve.available():
+            raise der.NotSupplied("no engine for a higher intraday timeframe")
+        first = engine(rows, [ssl.read_tree("", t, field) for _k, t, field in plan]) if rows else [[] for _ in plan]
+        if first is None:
+            raise der.NotSupplied(f"{','.join(minute)} minutes on a {tf} chart")
+        held = {key: col for (key, _t, _f), col in zip(plan, first)}
+
+        def read(key: str) -> Dict[str, Any]:
+            k = ssl.parse_read_key(key)
+            if k and not k["sym"] and k["tf"] in minute and not k.get("intrabars"):
+                if key not in held:
+                    got = engine(rows, [ssl.read_tree("", k["tf"], k["field"], k["back"])])
+                    held[key] = got[0] if got else None
+                if held[key] is None:
+                    return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not answered here"}
+                return {"v": held[key]}
+            return inner(key) if callable(inner) else {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+        out["reads"] = {"symbols": list(syms), "timeframes": list(tfs), "read": read}
+        return out
+    return kwargs
+
+
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-11, data-fed self-verify, the JavaScript half) THE READS A SCRIPT DECLARES, SUPPLIED AS THE ALERT LANE
     SUPPLIES THEM: other symbols and timeframes (`symbols`, `timeframes`) and UCT data reads (`data`), each the formula
@@ -2312,6 +2457,13 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         return lambda rows: {}
     if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
+    # ⭐⭐ (2026-12-19) a higher intraday timeframe on an intraday chart: the chart's own engine resamples its bars
+    minute = [t for t in tfs if str(t).isdigit()] if str(tf).isdigit() and not syms and market_reads_on() else []
+    # (paired drive MK4, multi_timeframe-D001: `['60', '120', '240', 'D', 'W']`, a setting's choices) with a day or
+    # longer beside them the server's own lane must answer those on an intraday chart, which it does not: not run, as before
+    if minute and len(minute) == len(tfs):
+        upper = js_supply(_without_timeframes(source, minute), sym, tf) if data_ids else (lambda rows: {})
+        return None if upper is None else _with_minute_reads(upper, sym, tf, syms, tfs, minute)
     # ⭐⭐ (2026-12-13) `bar.intrabars('D')` on a chart of a day or longer: the days inside each bar, from the store
     intrabar = "D" in tfs and tf in BAR_CAP
     if intrabar:
@@ -2325,6 +2477,10 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     # is sent, for this check only (the alert lane does not read them); daily bars, placed by the chart's own rules
     charted = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
     data_ids = [d for d in data_ids if d not in charted]
+    # ⭐⭐ (2026-12-19) a market's breadth series: the chart's own read of it, over the series this server holds
+    market = [d for d in data_ids if market_read(d)] if tf == "D" and market_reads_on() else []
+    data_ids = [d for d in data_ids if d not in market]
+    market_cols = market_columns(market, sym, tf) if market else None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -2343,6 +2499,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             out["data_columns"] = aus._script_data_supply(data_fns, list(rows), tf, sym)
         if charted:
             out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym)}
+        if market_cols is not None:
+            out["data_columns"] = {**(out.get("data_columns") or {}), **market_cols(list(rows))}
         return out
     return kwargs
 
