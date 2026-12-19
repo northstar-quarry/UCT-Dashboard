@@ -365,7 +365,8 @@ FAMILIES: dict[str, Family] = {
         "report (/api/perf/beacon, one sendBeacon per page load plus the chart-switch counts when a "
         "page is hidden or left, at most one per 5 minutes; no session read, except that an edge-window shadow report "
         "(kind ew) that has validated is asked whether a member sent it, through the 60 s member cache) and "
-        "the desktop shell's event door (/api/desktop/event, session optional: launch "
+        "the app shells' event doors (/api/app/event for desktop, iOS and Android, and its desktop "
+        "alias /api/desktop/event, session optional: launch "
         "and crash come before sign-in) -- each keep their OWN hourly quota per "
         "key (the speed report's starts again with the process: its keys live in memory only, so nothing "
         "derived from an IP outlives the hour) plus a global hourly cap, counted from stored rows (perf_beacon.RATE_LIMIT / SWITCH_RATE_LIMIT "
@@ -375,7 +376,7 @@ FAMILIES: dict[str, Family] = {
         "that an over-quota flood still costs.",
         ("/api/waitlist", "/api/landing-analytics", "/api/client-errors", "/api/ltr",
          "/api/q1-probe-result", "/api/q1-probe-results",
-         "/api/perf/beacon", "/api/desktop/event"),
+         "/api/perf/beacon", "/api/desktop/event", "/api/app/event"),
     ),
     "inbound-alerts": Family(
         TIER_BULK,
