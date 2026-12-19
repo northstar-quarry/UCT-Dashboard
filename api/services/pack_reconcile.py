@@ -206,6 +206,11 @@ _STARTS_FILE = "pack_reconcile_starts.json"
 #: all night; the 3,091,160 of 12-18 did not survive a reload. Past it the comparison stops (an ERROR, `cut` "flags"),
 #: no flag past the cap is ever held in memory (a pack's missing / absent bars are counted, not kept), and the next
 #: run starts its packs where this one stopped (`_ROTATE_FILE`), so the rest is compared on later runs.
+#: ⛔ (2026-12-19, A FAIR SHARE) the cap is SHARED: each pack may hold `fair_share` of what is left (the rest over the
+#: packs still to compare, so a pack's unused share rolls forward to the ones after it). Before, the first packs took
+#: it all: run 1|20261219T0241Z hit the cap at eth-ext:30 with 13 packs left, mostly 'missing' flags of thin names, and
+#: eth-ext 30 / 60 / 1 were never compared. Every pack is compared every run; one that fills its share stops there (an
+#: ERROR, `cut` "flags", its `share` in its stats), and the run never holds more than the cap.
 MAX_FLAGS_DEFAULT = 750_000
 _ROTATE_FILE = "pack_reconcile_rotate.json"
 FAST_DEATH_S = 300.0
@@ -1282,6 +1287,13 @@ def max_flags() -> int:
         return MAX_FLAGS_DEFAULT
 
 
+def fair_share(left: int, packs: int) -> int:
+    """(FLAG CAP, A FAIR SHARE) the flags the next pack may hold: what is `left` of the cap over the `packs` still to
+    compare (this one included), rounded up. Never more than `left`, so the run never holds more than the cap."""
+    left = max(0, int(left))
+    return left if packs <= 1 else -(-left // int(packs))
+
+
 def _rotated(entries: List[Tuple[str, str, dict]], start: Optional[str]) -> List[Tuple[str, str, dict]]:
     """(FLAG CAP) the packs in their order, from `start` ("label:tf", where the last run's cap stopped) round."""
     keys = [f"{label}:{tf}" for label, tf, _e in entries]
@@ -1408,19 +1420,31 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             acc = {"flags": [], "probes": [], "counted": {}}
             packs = []
             cap = max_flags()
-            for label, tf, entry in _rotated(pack_entries(main, eth), _read_json(_ROTATE_FILE).get("start")):
+            order = _rotated(pack_entries(main, eth), _read_json(_ROTATE_FILE).get("start"))
+            sharing = sum(1 for _l, tf, _e in order if tf not in count_tfs())    # the packs the cap is shared by
+            for label, tf, entry in order:
+                shares = tf not in count_tfs()                                    # 1m: counted only, no share
                 why = stop() or ("flags" if len(acc["flags"]) >= cap else None)
                 if why:
                     packs.append({"pack": label, "tf": tf, "cut": why, "compared": False})
+                    sharing -= shares
                     continue
                 data = _pack_bytes(get, entry)
                 if data is None:
                     packs.append({"pack": label, "tf": tf, "error": "unreadable"})
+                    sharing -= shares                   # its share rolls forward
                     continue
                 flags0 = len(acc["flags"])
-                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop,
-                                  room=None if tf in count_tfs() else cap - len(acc["flags"]))   # 1m: counted only
+                room = fair_share(cap - len(acc["flags"]), sharing) if shares else None
+                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop, room=room)
                 del data
+                if shares:
+                    sharing -= 1
+                    st["share"] = room
+                    if st.get("cut") == "flags":        # (A FAIR SHARE) this pack filled its share: it stops there
+                        log.error("[pack-reconcile] FLAG CAP %s: %s:%s held its share, %d flags (cap %d, %d flags held "
+                                  "in all), stopped there; %d packs still to compare", marker, label, tf,
+                                  len(acc["flags"]) - flags0, cap, len(acc["flags"]), sharing)
                 if tf in count_tfs():                       # counted only: never published
                     acc["counted"][f"{label}:{tf}"] = acc["counted"].get(f"{label}:{tf}", 0) + st["flagged"]
                     del acc["flags"][flags0:]
@@ -1428,9 +1452,10 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             first = next((p for p in packs if p.get("cut") == "flags"), None)
             if first is not None:                       # (FLAG CAP) the next run starts where this one stopped
                 _write_json(_ROTATE_FILE, {"start": f"{first['pack']}:{first['tf']}", "marker": marker})
-                log.error("[pack-reconcile] FLAG CAP %s: %d flags held (cap %d), stopped at %s:%s; %d packs left to "
-                          "the next run", marker, len(acc["flags"]), cap, first["pack"], first["tf"],
-                          sum(1 for p in packs if p.get("cut") == "flags"))
+                log.error("[pack-reconcile] FLAG CAP %s: %d flags held (cap %d), first stopped at %s:%s; %d packs cut "
+                          "at their share, %d not compared", marker, len(acc["flags"]), cap, first["pack"],
+                          first["tf"], sum(1 for p in packs if p.get("cut") == "flags" and p.get("compared") is not False),
+                          sum(1 for p in packs if p.get("cut") == "flags" and p.get("compared") is False))
             else:
                 _drop(_ROTATE_FILE)
             _log_breakdown(marker, acc["flags"])

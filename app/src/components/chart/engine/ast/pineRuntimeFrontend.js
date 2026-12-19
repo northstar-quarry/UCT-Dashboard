@@ -5955,7 +5955,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // `runtime:object-op` by name: no capture shows it.
   const DRAW_ARM_WITNESSED = Object.freeze({
     yes: Object.freeze(new Set(['label', 'line', 'box'])),
-    no: Object.freeze(new Set(['label'])),
+    // (2026-12-18, capture vw-else-arm-draw on RDDT and SPY 1D) ...and a LINE and a BOX in the ELSE arm: E01 / E02,
+    // one on every up bar (329 of RDDT's 690) and none on a down bar, where the declaration reads `na` (E05)
+    no: Object.freeze(new Set(['label', 'line', 'box'])),
   })
   /** The sentence a drawing made in one arm of `?:` is refused with (`lowerObjectCall`, and A6's frame form). */
   const DRAW_IN_ARM_WHY = 'a drawing call inside one arm of `?:` — Pine makes it only when that arm is taken, this lane evaluates both '
@@ -6017,7 +6019,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   const drawArmRoots = new WeakMap()
   const markDrawArmRoot = (value, scope) => {
-    if (atObjectDoor || owner !== null || loopDepth > 0 || condDepth > 0 || inRequestValue || armDepth > 0) return
+    // (2026-12-18, the same capture, E03 / E04) ...or the whole value of a declaration in a FUNCTION BODY: a label and a
+    // line made in the ELSE arm inside `f3()` / `f4()`, called on every bar, appear on the up bars only
+    if (atObjectDoor || loopDepth > 0 || condDepth > 0 || inRequestValue || armDepth > 0) return
     const shape = drawArmFamily(value, scope)
     if (!shape) return
     if (lexArmHistory(value[shape.arm])) return     // history in the arm: `armHistoryGuard` names it
@@ -6025,12 +6029,18 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   const DRAW_ARM_PURE_KINDS = new Set([EXPR.NUM, EXPR.STR, EXPR.CONCAT, EXPR.COLOUR, EXPR.TEXT,
     EXPR.SERIES, EXPR.CLOCK, EXPR.COLUMN, EXPR.READ, EXPR.HIST, EXPR.HIST_DYN, EXPR.HIST_SLOT_DYN,
-    EXPR.BINARY, EXPR.UNARY, EXPR.TERNARY, EXPR.BUILTIN])
+    EXPR.BINARY, EXPR.UNARY, EXPR.TERNARY, EXPR.BUILTIN,
+    // (engine 118) a FIELD of a record the arm is handed (`p.index`, `p.price` of a `chart.point` parameter): a read
+    EXPR.FIELD])
+  const DRAW_ARM_PURE_ARRAY_FNS = new Set(['array.get', 'array.size', 'array.first', 'array.last', 'str.split'])
   /** Does a lowered argument tree only READ (no state that steps, no effect)? */
   const drawArmArgsPure = (ir, d = 0) => {
     if (d > 96) return false
     if (Array.isArray(ir)) return ir.every((x) => drawArmArgsPure(x, d + 1))
     if (!ir || typeof ir !== 'object') return true
+    // (engine 118) a collection call that only READS, on a list that is itself a read (`array.get(str.split(s, ""), 0)`, the
+    // first letter of a setting): no state steps and nothing is changed. Any other collection call is an effect.
+    if (ir.kind === 'array' && DRAW_ARM_PURE_ARRAY_FNS.has(ir.fn)) return drawArmArgsPure(ir.args, d + 1)
     if (typeof ir.kind === 'string' && !DRAW_ARM_PURE_KINDS.has(ir.kind)) return false
     return Object.keys(ir).every((k) => k === 'kind' || drawArmArgsPure(ir[k], d + 1))
   }
@@ -6215,15 +6225,36 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** Does this value hold a drawing call or a family's live list? Such a
    *  binding is ALWAYS a slot: an `env` macro is substituted at each use, so
    *  `b = box.new(…)` would make a fresh box at every mention of `b`. */
-  const holdsRunObject = (node, depth = 0) => {
+  /** Does this value hold a drawing member called in its method form on a FIELD PATH (`rec.field.get_x1()`)? */
+  const holdsPathDrawCall = (node, scope, depth = 0) => {
+    if (!objectsInRun || !scope || !node || typeof node !== 'object' || depth > 24) return false
+    if (node.type === 'call' && /\..+\./.test(String(node.name || ''))) {
+      const t = objectCallTarget(node, scope)
+      if (t && t.recv) return true
+    }
+    for (const k of ['left', 'right', 'test', 'yes', 'no', 'arg', 'value', 'cond', 'recv']) {
+      if (holdsPathDrawCall(node[k], scope, depth + 1)) return true
+    }
+    for (const a of node.args || []) if (holdsPathDrawCall(a && a.value !== undefined ? a.value : a, scope, depth + 1)) return true
+    return false
+  }
+  const holdsRunObject = (node, depth = 0, scope = null) => {
     if (!objectsInRun || !node || typeof node !== 'object' || depth > 24) return false
     if (holdsObjectCall(node)) return true
     if (objectAllName(node)) return true
     if (node.type === 'method' && objectMethodTarget(node)) return true
-    for (const k of ['left', 'right', 'test', 'yes', 'no', 'arg', 'value', 'cond', 'recv']) {
-      if (holdsRunObject(node[k], depth + 1)) return true
+    // (engine 118) a drawing member called in its method form on a FIELD PATH (`id.mainLine.get_x1()`, a line held in a
+    // record's field): the run owns it too. Without this the binding was kept as a macro and handed to the host
+    // resolver, which does not hold the name (`pine:builtin`). Asked only where the caller has the scope to read the
+    // receiver with; a receiver that is a plain NAME was already found by `objectStmtOf` / the handle readers.
+    if (scope && node.type === 'call' && /\..+\./.test(String(node.name || ''))) {
+      const t = objectCallTarget(node, scope)
+      if (t && t.recv) return true
     }
-    for (const a of node.args || []) if (holdsRunObject(a && a.value !== undefined ? a.value : a, depth + 1)) return true
+    for (const k of ['left', 'right', 'test', 'yes', 'no', 'arg', 'value', 'cond', 'recv']) {
+      if (holdsRunObject(node[k], depth + 1, scope)) return true
+    }
+    for (const a of node.args || []) if (holdsRunObject(a && a.value !== undefined ? a.value : a, depth + 1, scope)) return true
     return false
   }
   /** ⭐⭐ P3 WS-F (review M1) — does a type hold a drawing HANDLE: a drawing family itself, a
@@ -7240,7 +7271,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const h = lastStatementAt(lines)
     for (let k = 0; k < h; k += 1) {
       const t = lines[k].header || []
-      if (blockKeywordOf(lines[k]) === 'else' || !isBindingHeader(t) || isPunct(t[0], '[')) continue
+      const kw = blockKeywordOf(lines[k])
+      // (engine 116) a `for i = a to b` line is a loop, not a binding of `i`: read as one, its "right-hand side" (`a to b`)
+      // did not parse, and the whole function's result was untyped (a helper that fills a list in a loop and hands it back)
+      if (kw === 'else' || kw === 'for' || kw === 'while' || !isBindingHeader(t) || isPunct(t[0], '[')) continue
       if (findTop(t, (x) => isPunct(x, ':=')) > 0 || findTop(t, isCompoundTok) > 0) continue
       const eq = findTop(t, (x) => isPunct(x, '='))
       const nt = boundName(t, eq)
@@ -10565,6 +10599,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // bar; an enum is a fixed string the drawing layer reads.
     if (!inRequestValue && !readsSlot(node, scope) && !dependsOnTextInput(node, scope)
         && !readsPlotRef(node) && !holdsColour(node, scope) && !holdsObjectCall(node)
+        // (engine 118) ...nor a drawing member called on a FIELD PATH (`id.mainLine.get_x1()`): the run reads it
+        && !(objectsInRun && holdsPathDrawCall(node, scope))
         // ⭐ DRAW-1 — nor a drawing cast (`box(na)`): the call arm below reads it as `na`
         && !holdsDrawingCast(node, scope)
         // ⭐ U-BUILTIN B4 — nor a colour cast (`color(na)`), read the same way
@@ -15573,16 +15609,29 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       refuse('a loop header this lane does not read')
     }
     const srcToks = toks.slice(inAt + 1)
-    if (srcToks.length !== 1 || srcToks[0].kind !== 'ident') refuse('the walked collection is not a name or `<family>.all`')
-    const src = String(srcToks[0].value)
+    // ⭐⭐ ENGINE 116 (2026-12-18) — THE WALKED COLLECTION MAY BE A CALL'S RESULT: `for [i, v] in f(xs.slice(0, n))`
+    // (trend-lines-supports-and-resistances walks the pairs a function hands back). The call is read ONCE into the
+    // loop's own list slot, as a named list is, and walked live. It has no name, so the rules below that ask "does
+    // the body change THIS list by name" have nothing to find; the rule that refuses a change to any list of the
+    // walked list's TYPE (it may be the same array under another name) still stands, and is what guards a function
+    // that hands back a list the body also changes.
+    const exprSrc = !(srcToks.length === 1 && srcToks[0].kind === 'ident')
+    let exprNode = null
+    if (exprSrc) {
+      try { exprNode = srcToks.length ? parseWholeExpression(srcToks) : null } catch { exprNode = null }
+      if (!exprNode || exprNode.type !== 'call') refuse('the walked collection is not a name, `<family>.all` or a call')
+    }
+    const src = exprSrc ? 'the list the call hands back' : String(srcToks[0].value)
     const elem = String(elemTok.value)
     const idx = idxTok ? String(idxTok.value) : null
     if (elem.includes('.') || (idx !== null && idx.includes('.'))) refuse('a loop variable is not a plain name')
     if (src === 'polyline.all') refuse('`polyline.all` is not yet captured (W6-F1)')
-    const family = scope.lookup(src) === null && Object.prototype.hasOwnProperty.call(FOR_IN_SNAPSHOT_SOURCES, src)
+    const family = !exprSrc && scope.lookup(src) === null && Object.prototype.hasOwnProperty.call(FOR_IN_SNAPSHOT_SOURCES, src)
       ? FOR_IN_SNAPSHOT_SOURCES[src] : null
-    const srcNode = { type: 'name', name: src, tok: srcToks[0] }
-    const srcTy = family ? makeTy('array', { elem: makeTy('drawing', { name: family }) }) : exprType(srcNode, scope)
+    const srcNode = exprSrc ? exprNode : { type: 'name', name: src, tok: srcToks[0] }
+    const srcTy = family ? makeTy('array', { elem: makeTy('drawing', { name: family }) })
+      // a call's result is typed as a declaration from that call is (`receiverInitTy`: a script's own function by its body)
+      : (exprType(srcNode, scope) || (exprSrc ? receiverInitTy(srcNode, scope) : null))
     if (!srcTy) {
       // ⭐⭐ ENGINE 84 (U-LOOP) — AN UNTYPED PARAMETER TAKES ITS ARGUMENT'S TYPE, PER CALL.
       // The Pine v6 User Manual, *User-defined functions* > *Declaring parameter types*: "If a function
@@ -17081,7 +17130,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           pastTwinSlots = true
           try { return !readsSlot(value, scope) } finally { pastTwinSlots = false }
         }
-        if (!mutable && !isCollection && !holdsRunObject(value) && !topLevelHistory(value)
+        if (!mutable && !isCollection && !holdsRunObject(value, 0, scope) && !topLevelHistory(value)
           && ((!readsSlot(value, scope) && !holdsPineTwin(value)) || drawnByHost())) {
           // ⭐ W6-E1 — `E m = na` binds a macro of `na`: the WRITTEN enum type rides on it, so `m == E.a`, a `switch`
           // on `m` and `str.tostring(m)` read `m` as a value of `E` (vw-w6-enum N01-N04)

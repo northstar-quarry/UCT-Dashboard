@@ -47,46 +47,67 @@ afterEach(() => { cleanup(); registry.uninstallUserDefinition(HARNESS_DEF_ID); r
 
 // ─── 1. the bar clock ────────────────────────────────────────────────────────
 
-describe('⭐ 1. an instant inside a loaded bar\'s span is that bar', () => {
-  it('intraday (seconds-keyed): mid-bar ⇒ the bar; past the last bar\'s span ⇒ passed through', () => {
+// (2026-12-18, capture vw-p2-bar-time-span on RDDT 1D / 1W / 60 and SPY 1D) the bar is the FIRST ONE THAT OPENS AT OR
+// AFTER the instant: it was the bar whose span held it, one bar to the left of TradingView's
+describe('⭐ 1. an instant is drawn on the first bar that opens at or after it', () => {
+  it('intraday (seconds-keyed): mid-bar ⇒ the next bar; past the last bar\'s open ⇒ passed through', () => {
     const T0 = 1785249000 // 2026-07-28 09:30 New York
     const M5 = Array.from({ length: 12 }, (_, i) => ({ t: T0 + i * 300 }))
     const c = makeBarClock(M5, '5')
     expect(c.timeAtInstant(M5[4].t)).toBe(M5[4].t)
-    expect(c.timeAtInstant(M5[4].t + 299)).toBe(M5[4].t)
+    expect(c.timeAtInstant(M5[4].t + 1)).toBe(M5[5].t)
+    expect(c.timeAtInstant(M5[4].t + 299)).toBe(M5[5].t)
     expect(c.timeAtInstant(M5[4].t + 300)).toBe(M5[5].t)
-    expect(c.timeAtInstant(M5[11].t + 150)).toBe(M5[11].t)        // inside the last bar's step
+    expect(c.timeAtInstant(M5[11].t + 150)).toBe(M5[11].t + 150)  // past the newest open: the chart's own slots decide
     expect(c.timeAtInstant(M5[11].t + 600)).toBe(M5[11].t + 600)  // ⛔ CONTROL: a projection is untouched
     expect(c.timeAtInstant(T0 - 60)).toBe(T0 - 60)                // ⛔ before the first bar: untouched
   })
 
-  it('daily (date-keyed): 16:00 and a weekend instant land on their session; outside, the old rules', () => {
+  it('daily (date-keyed): 16:00 and a weekend instant land on the next session, loaded or future', () => {
     const bars = toProductBars(RDDT)
     const n = bars.length
     const c = makeBarClock(bars, 'D')
     const open = (i) => barOpenInstant(bars[i].t, 'D')
-    expect(c.timeAtInstant(open(n - 1) + 6.5 * 3600)).toBe(bars[n - 1].t)   // the last close
-    expect(c.timeAtInstant(open(100) + 3 * 3600)).toBe(bars[100].t)
-    // a Friday bar's span runs to Monday's open
+    expect(c.timeAtInstant(open(n - 1))).toBe(bars[n - 1].t)                 // its own open: itself
+    expect(c.timeAtInstant(open(n - 1) + 6.5 * 3600)).toBe(c.timeAt(n))     // the last close: the first future session
+    expect(c.timeAtInstant(open(100) + 3 * 3600)).toBe(bars[101].t)
+    // after a Friday's open, the next bar is Monday's
     const fri = bars.findIndex((b, i) => i > 0 && i < n - 1 && new Date(`${b.t}T12:00:00Z`).getUTCDay() === 5)
     expect(fri).toBeGreaterThan(0)
-    expect(c.timeAtInstant(open(fri) + 36 * 3600)).toBe(bars[fri].t)       // Saturday 21:30
-    // ⛔ outside the loaded bars: a future session open still places, a future noon does not
-    expect(c.timeAtInstant(open(n - 1) + 86400 * 3 + 7200)).toBe(null)
+    expect(c.timeAtInstant(open(fri) + 36 * 3600)).toBe(bars[fri + 1].t)   // Saturday 21:30
+    // past the newest bar: three days and two hours on is the first future session that opens after it (label B5)
+    const ahead = c.timeAtInstant(open(n - 1) + 86400 * 3 + 7200)
+    expect([c.timeAt(n + 1), c.timeAt(n + 2), c.timeAt(n + 3)]).toContain(ahead)
+    expect(barOpenInstant(ahead, 'D')).toBeGreaterThanOrEqual(open(n - 1) + 86400 * 3 + 7200)
+    // ⛔ before the first loaded bar (history this chart does not hold), and further on than the clock looks: nothing
     expect(c.timeAtInstant(open(0) - 3600)).toBe(null)
+    expect(c.timeAtInstant(open(n - 1) + 86400 * 150 + 7200)).toBe(null)
   })
 
-  it('weekly and monthly (date-keyed): inside a loaded period ⇒ that bar; a future period still nothing', () => {
+  // (2026-12-18, captures vw-p2-bar-time-span on RDDT and SPY 1W and 1M: B4 and B5 are one slot past the newest bar)
+  it('weekly and monthly (date-keyed): after a period\'s open ⇒ the next period, loaded or the chart\'s own future slot', () => {
     const W = ['2026-08-07', '2026-08-14', '2026-08-21'].map((t) => ({ t }))
     const cw = makeBarClock(W, 'W')
     const wopen = barOpenInstant('2026-08-14', 'W')
-    expect(cw.timeAtInstant(wopen + 3 * 86400)).toBe('2026-08-14')
-    expect(cw.timeAtInstant(barOpenInstant('2026-08-21', 'W') + 86400)).toBe('2026-08-21') // the last week's step
-    expect(cw.timeAtInstant(barOpenInstant('2026-08-28', 'W') + 8 * 86400)).toBe(null)
+    expect(cw.timeAtInstant(wopen)).toBe('2026-08-14')
+    expect(cw.timeAtInstant(wopen + 3 * 86400)).toBe('2026-08-21')
+    // past the last week: the chart's own next slots, keyed as its bars are (the following Fridays)
+    expect(cw.timeAtInstant(barOpenInstant('2026-08-21', 'W') + 86400)).toBe('2026-08-28')
+    expect(cw.timeAtInstant(barOpenInstant('2026-08-28', 'W'))).toBe('2026-08-28')
+    expect(cw.timeAtInstant(barOpenInstant('2026-08-28', 'W') + 8 * 86400)).toBe('2026-09-11')
+    expect(cw.slotsPast('2026-08-28')).toBe(1)
+    expect(cw.slotsPast('2026-09-11')).toBe(3)
+    // ⛔ further on than the chart keeps weekly slots (20): nothing, never a guess
+    expect(cw.timeAtInstant(barOpenInstant('2026-08-21', 'W') + 200 * 86400)).toBe(null)
     const M = ['2026-05-01', '2026-06-01', '2026-07-01', '2026-08-03'].map((t) => ({ t }))
     const cm = makeBarClock(M, 'M')
     const mopen = barOpenInstant('2026-06-01', 'M')
-    expect(cm.timeAtInstant(mopen + 10 * 86400)).toBe('2026-06-01')
+    expect(cm.timeAtInstant(mopen)).toBe('2026-06-01')
+    expect(cm.timeAtInstant(mopen + 10 * 86400)).toBe('2026-07-01')
+    // past the last month: the 1st of the next one (the chart's own future key), whatever day the last bar is keyed by
+    expect(cm.timeAtInstant(barOpenInstant('2026-08-03', 'M') + 10 * 86400)).toBe('2026-09-01')
+    expect(cm.slotsPast('2026-09-01')).toBe(1)
+    expect(cm.slotsPast('2026-11-01')).toBe(3)
   })
 })
 
@@ -95,7 +116,7 @@ describe('⭐ 1. an instant inside a loaded bar\'s span is that bar', () => {
 describe('⭐⭐ 2. every render-stage drop counts into the member\'s drawing note', () => {
   it('the render state counts what it drops, and what it was handed', () => {
     const bars = toProductBars(RDDT)
-    const future = (barOpenInstant(bars[bars.length - 1].t, 'D') + 86400 * 3 + 7200) * 1000
+    const future = (barOpenInstant(bars[bars.length - 1].t, 'D') + 86400 * 150 + 7200) * 1000   // further on than the clock looks
     const rs = toRenderState([label(future, 1), label(barOpenInstant(bars[5].t, 'D') * 1000, 2)], { bars, tf: 'D' })
     expect(renderDroppedCount(rs)).toBe(1)
     expect(renderHeldCount(rs)).toBe(2)
@@ -168,8 +189,8 @@ describe('⭐⭐ 2b. the binder publishes them, and the member reads them', () =
     return { binder, cs, instances, sync, id: instances[0].instanceId }
   }
 
-  it('a label at a future noon (no bar can hold it) is counted and said; the placed one is not', () => {
-    const m = mount(SRC('time + 3 * 86400000 + 9000000'))
+  it('a label far past the chart\'s future sessions (no slot can hold it) is counted and said; the placed one is not', () => {
+    const m = mount(SRC('time + 150 * 86400000 + 9000000'))
     m.sync()
     expect(m.binder && objectRenderDropsFor(m.id)).toEqual({ dropped: 1, held: 2 })
     render(<AttachedPineDisclosures settings={m.cs} registry={registry} />)

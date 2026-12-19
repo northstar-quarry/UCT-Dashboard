@@ -1,0 +1,65 @@
+//@version=6
+indicator("UCTPROBE_VW_FORIN_CALL_RESULT", overlay = false)
+
+// PROVENANCE: written 2026-12-18 for engine 116 (`for … in` over a CALL'S RESULT). NEVER COMPILED ON TRADINGVIEW before
+// its capture. No licence-held text.
+//
+// --- WHAT A `for [i, v] in f(...)` WALKS ---
+// trend-lines-supports-and-resistances walks the pairs a function hands back
+// (`for [i, v] in f_getAllPairCombinations(lowPivots.slice(0, n).reversed())`). The runtime lane read only a NAME or
+// `<family>.all` after `in`. Engine 116 reads the call once into the loop's own list and walks it. Rows:
+//   A00  bar_index                                                     control
+//   F01  the sum of a*b over the pairs f(xs) hands back                a call's result, walked
+//   F02  the count of pairs walked                                     the index of `for [i, v]`
+//   F03  the same sum through a NAME (`ps = f(xs)`, `for v in ps`)     the control for F01: equal on every bar
+//   (F04, a method chain over `array.slice` as the call's argument, is its own probe: vw-forin-call-slice-arg)
+//   F05  the size of a second list the body pushes to                 the body changes ANOTHER list while it walks
+// CAPTURE: NYSE:RDDT 1D and AMEX:SPY 1D, each from the listing, inputs at defaults (none), after the close. Read every
+// plot on every bar as full float64 text. If a row does not compile, record the error text and the line, remove only
+// that row, and capture the rest.
+type pp
+    float a
+    float b
+
+f(array<float> src) =>
+    int n = array.size(src)
+    array<pp> out = array.new<pp>()
+    if n > 1
+        for i = 0 to n - 2
+            out.push(pp.new(a = src.get(i), b = src.get(i + 1)))
+    out
+
+method rev(array<float> id) =>
+    array<float> r = array.new<float>()
+    for [i, v] in id
+        r.unshift(v)
+    r
+
+var array<float> xs = array.new<float>()
+xs.unshift(close)
+if xs.size() > 6
+    xs.pop()
+
+plot(bar_index, "A00_bar_index_CONTROL")
+
+float s1 = 0.0
+int c1 = 0
+for [i, v] in f(xs)
+    s1 += v.a * v.b
+    c1 := i + 1
+plot(s1, "F01_sum_over_call_result")
+plot(c1, "F02_pairs_walked")
+
+float s3 = 0.0
+ps = f(xs)
+for v in ps
+    s3 += v.a * v.b
+plot(s3, "F03_sum_over_named_list")
+
+var array<int> seen = array.new<int>()
+for [i, v] in f(xs)
+    if v.a > v.b
+        seen.push(i)
+if seen.size() > 50
+    seen.clear()
+plot(seen.size(), "F05_other_list_changed_in_the_walk")

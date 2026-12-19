@@ -183,8 +183,9 @@ def test_15m_from_5m_undo_restores_the_native_15m_after_a_rebuild_from_rounded_5
     assert _held("FFM", "15") == before
 
 
-def test_derive_backfill_undo_restores_the_native_15m_after_a_rebuild_from_rounded_5m(store):
+def test_derive_backfill_undo_restores_the_native_15m_after_a_rebuild_from_rounded_5m(store, monkeypatch):
     from api.services import bars_derive_backfill as dbf
+    monkeypatch.setenv("BARS_DERIVE_RTH_THIN_VOL", "0")      # ~1,000 shares a 5m: the undo's case, not the thin guard's
     t0 = _t(10, 0)
     bs.put_bars("DBF", "5", [_fine(t0 - 900 + 300 * i, base=40.0 + 0.01 * i) for i in range(9)])
     rows15 = _resampled15("DBF", [t0 - 900 + 300 * i for i in range(9)])

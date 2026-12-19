@@ -139,3 +139,57 @@ def test_a_fault_writes_the_providers_answer(sq, monkeypatch):
     r0 = rev()
     assert provider_put([vendor]) == 1
     assert rev() > r0, "written"
+
+
+# ---- (2026-12-18) the rule's rows of a provider's write are undo-logged like every other write of the rule -------------
+
+def stale_and_bad_print():
+    """The stored 15m stale (as in the rebuild case above), the vendor's answer with a bad print: the rule's bar m is
+    what the provider's write stores. (stale stored row, the vendor's bar, m)."""
+    m = made15()
+    raw_set("AZO", "15", X, h=round(m["h"] - 0.1, 4), v=m["v"] - 2000)
+    return stored(bs, "AZO", "15")[X], DISAGREE["a bad print, another close"](m), m
+
+
+def hook_lines():
+    import json
+    import os
+    p = bars_fetch.derive_hook_log_path()
+    if not os.path.exists(p):
+        return []
+    with open(p, encoding="utf-8") as f:
+        return [json.loads(x) for x in f if x.strip()]
+
+
+def test_a_rule_row_of_a_providers_write_is_logged_with_old_and_new(sq, monkeypatch):
+    monkeypatch.setenv(ENV, "1")
+    old, vendor, m = stale_and_bad_print()
+    provider_put([vendor])
+    assert stored(sq, "AZO", "15")[X] == as_row(m)
+    assert [x for x in hook_lines() if x[1] == "15" and x[2] == X] == [["AZO", "15", X, list(old), list(as_row(m))]]
+
+
+def test_undo_puts_back_a_rule_row_of_a_providers_write(sq, monkeypatch):
+    from api.services import bars_derive_backfill as bf
+    monkeypatch.setenv(ENV, "1")
+    old, vendor, m = stale_and_bad_print()
+    was = {tf: stored(sq, "AZO", tf) for tf in ("5", "15", "30", "60")}
+    provider_put([vendor])
+    assert stored(sq, "AZO", "15")[X] == as_row(m)
+    monkeypatch.setenv(ENV, "0")                       # the undo's own writes are no provider answer to rule on
+    assert bf.undo(bars_fetch.derive_hook_log_path()) >= 1
+    assert {tf: stored(sq, "AZO", tf) for tf in ("5", "15", "30", "60")} == was
+    assert stored(sq, "AZO", "15")[X] == old
+
+
+def test_a_full_log_writes_no_rule_row_the_providers_answer_lands(sq, monkeypatch):
+    monkeypatch.setenv(ENV, "1")
+    monkeypatch.setenv("BARS_DERIVE_HOOK_LOG_MAX_MB", "0")
+    _old, vendor, m = stale_and_bad_print()
+    bars_fetch._derive_tally.clear()
+    provider_put([vendor])
+    assert stored(sq, "AZO", "15")[X] == as_row(vendor), "the provider's own row, as with the switch off"
+    assert stored(sq, "AZO", "15")[X] != as_row(m)
+    assert hook_lines() == []
+    t = bars_fetch.derive_tally()
+    assert t["provider"]["ruled"] == 0 and t["log_full"] >= 1, t

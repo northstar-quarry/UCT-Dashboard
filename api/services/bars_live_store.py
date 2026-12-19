@@ -650,10 +650,25 @@ def _ingest(payload: dict) -> dict:
     finally:
         with _lock:
             _applying.discard(key)
+            _push_done_mono[0] = _now_mono()
 
 
 #: (epoch, seq) pushes being applied right now (a resend of one of them is answered `in_progress`).
 _applying: set = set()
+
+
+#: When the last push finished being applied (monotonic). Seeded with the module's load: a fresh process counts its
+#: push-idle time from its start, never "idle forever" before the forwarder's first push arrives.
+_push_done_mono: list = [time.monotonic()]
+
+
+def push_idle_s() -> float:
+    """Seconds since a push was last being applied (0.0 while one is). The WAL checkpointer TRUNCATEs only after a long
+    push-idle window (`bars_wal_checkpointer.TRUNCATE_IDLE_S`). Lock-free, like `push_in_flight`; never raises."""
+    if _applying:
+        return 0.0
+    ts = [t for t in (_push_done_mono[0], _state.get("last_push_mono"), _s1.get("m1_last_push_mono")) if t is not None]
+    return max(0.0, _now_mono() - max(ts)) if ts else 0.0
 
 
 def push_in_flight() -> bool:
@@ -2085,6 +2100,17 @@ _SEED_CHUNK = 400
 # 12.8 s on a cold cache), with the live pushes, tail repairs and the coverage checkpoint queued behind it (save_checkpoint
 # lock=10,809 ms). Each slice is its own transaction (one row per ticker, so no ticker is split), with a short rest so
 # the waiting writers get in. Every row still lands in the same poll; the per-ticker proof follows each slice.
+#
+# ⭐ (2026-12-18) IN MARKET HOURS THE SLICE IS SIZED BY ITS OWN HOLD. bars-api 14:30-14:35Z, the open, 13 minutes after a
+# deploy (cold page cache): one 1,000-row slice held SQLite's write lock 8.6-28 s (`put_bars_many tf=D rows=1000 ...
+# insert=12375ms ... commit=7710ms`). This writer is the CHILD process, so the leader's write lock and its live-push-first
+# gate (`rth_write_budget.PUSH_FIRST`) never see it: a leader writer that reached BEGIN IMMEDIATE meanwhile slept in
+# SQLite's busy handler HOLDING the leader's write lock, and the live push queued behind it: `slow push: 32106ms
+# (write-lock wait 18003ms)` and `(write-lock wait 14300ms)`, each released within 60 ms of a daily slice's commit. So
+# in market hours (`rth_write_budget.in_market_hours`) the slices follow the one rule the leader's background writers
+# already use: the first is SLICE_FIRST_ROWS, each next one sized from the last one's measured time toward
+# SLICE_TARGET_S (`next_slice_rows`), never above DAILY_WRITE_CHUNK, with the rest between them. Outside market hours:
+# DAILY_WRITE_CHUNK slices, as before. The same rows land in the same poll either way.
 DAILY_WRITE_CHUNK = 1000
 DAILY_WRITE_REST_S = 0.05
 
@@ -2143,10 +2169,19 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
         _seed_last_from_store(last, cand, today)
     rows = [r for r in cand if last.get(r[0]) != r]
     n = 0
-    for i in range(0, len(rows), DAILY_WRITE_CHUNK):
+    from api.services import rth_write_budget as _rth
+    paced = bool(rows) and _rth.in_market_hours()    # the slice sized by its own hold (block above DAILY_WRITE_CHUNK)
+    size = min(DAILY_WRITE_CHUNK, _rth.SLICE_FIRST_ROWS) if paced else DAILY_WRITE_CHUNK
+    i = 0
+    while i < len(rows):
         if i:
             time.sleep(DAILY_WRITE_REST_S)              # let the writers that queued behind this slice in
-        n += _write_rows("D", rows[i:i + DAILY_WRITE_CHUNK])
+        part = rows[i:i + size]
+        t0 = time.monotonic()
+        n += _write_rows("D", part)
+        i += len(part)
+        if paced:
+            size = min(DAILY_WRITE_CHUNK, _rth.next_slice_rows(len(part), time.monotonic() - t0))
     for r in rows:
         last[r[0]] = r
     from api.services.vendor_symbols import app_symbol
@@ -3645,6 +3680,12 @@ def _settle_loop() -> None:
             _ymd_due = _dprec.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _dprec.run(_ymd_due)
+            # (2026-12-18) LAST, while no pass above is due: the intraday rows still at 2 decimals, re-read and put back at
+            # 4 (BARS_PRECISION_HEAL_INTRADAY: off; dry first)
+            from api.services import intraday_precision_heal as _iprec
+            _ymd_due = _iprec.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _iprec.run(_ymd_due)
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] settle loop error: %s", e)
 
@@ -3981,6 +4022,16 @@ def _reheal_loop() -> None:
             _log.warning("[bars-live] reheal loop error: %s", e)
 
 
+def _start_push_warm() -> None:
+    """(2026-12-18) A fresh process reads back the pages its live writes will touch, for the universe the checkpoint
+    named (`bars_push_warm`: background, rate-limited, once per process). Never raises."""
+    try:
+        from api.services import bars_push_warm
+        bars_push_warm.start(_restored)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] push warm did not start (non-fatal): %s", e)
+
+
 def start() -> None:
     global _threads_started
     if _threads_started:
@@ -3991,6 +4042,7 @@ def start() -> None:
             load_checkpoint()
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] checkpoint read failed: %s", e)
+        _start_push_warm()
     if RETAIN1_ENABLED:
         threading.Thread(target=_cpu_pin.bg(_retain1_loop), daemon=True, name="bars-live-retain1").start()
     threading.Thread(target=_cpu_pin.bg(_backfill_loop), daemon=True, name="bars-live-backfill").start()
@@ -4003,6 +4055,13 @@ def start() -> None:
     except Exception as e:  # noqa: BLE001
         _log.warning("[bars-live] settle marker read failed: %s", e)
     threading.Thread(target=_cpu_pin.bg(_settle_loop), daemon=True, name="bars-live-settle").start()
+    try:
+        # (2026-12-18) this service's BARS_DERIVE_FROM_BASE stamped for the worker, and the worker's read: the mode in
+        # force is the lower of the two (`bars_fetch.derive_mode`). Its own thread: the settle loop blocks for hours.
+        from api.services import bars_fetch as _bf
+        _bf.derive_peer_start("bars-api")
+    except Exception as e:  # noqa: BLE001
+        _log.warning("[bars-live] derive peer start failed: %s", e)
     try:
         from api.services import pack_reconcile as _reconcile
         _reconcile.start_loop()                      # (2026-12-17) its own loop, never behind the settle loop's passes

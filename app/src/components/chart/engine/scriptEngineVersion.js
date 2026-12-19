@@ -588,7 +588,36 @@
  *  It was withheld by name. volatility-trend-score-backquant's RDDT capture, INCONCLUSIVE for those four parts until now, grades
  *  MATCH on all nine items (666 bars). An unread `force_overlay` is still withheld by name.
  *  Rails: builder/memberPane/w4T13CandlePane.test.js, __tests__/vendorHarness/vendorHarness.candleNotDrawn.test.js. */
-export const SCRIPT_ENGINE_VERSION = 115
+/** 116 = (feat/pine-engine-116) THREE THINGS, EACH FROM A CAPTURE.
+ *  (1) RUNTIME LANE: `for x in f(...)` / `for [i, x] in f(...)`, a walk over a CALL'S RESULT, is read once into the loop's
+ *  own list and walked (it read only a name or `<family>.all`). Capture vw-forin-call-result on RDDT and SPY 1D
+ *  (2026-12-18): every row MATCH, 690 and 8,531 bars.
+ *  (2) RUNTIME LANE: a function whose body holds a `for i = a to b` loop is TYPED by its last line; the loop line was read
+ *  as a binding of `i` and the function's result had no type (a helper that fills a list in a loop and hands it back).
+ *  (3) HOST LANE: a function that reads a moving global at an offset (`g[1]`, `g` a `var` or reassigned at the root) keeps
+ *  the CALL's history, so a call that does not run on every bar is refused by name (`pine:block`), as a `ta.*` in the
+ *  body was. Capture vw-fn-global-window-v5 V01 (RDDT, SPY 1D): TradingView draws the global as it stood at the previous
+ *  CALL (1, 3, 5), the host lane drew the bar before (2, 4, 6).
+ *  Rails: __tests__/vendorHarness/vendorHarness.forInCallResult.test.js, vendorHarness.fnGlobalHistory.test.js. */
+/** 117 = (feat/pine-else-arm-draw) RUNTIME LANE: A LINE OR A BOX MADE IN THE ELSE ARM OF `?:` (`t = c ? na : line.new(…)`),
+ *  AND SUCH A DECLARATION INSIDE A FUNCTION BODY, are made only on the bars that arm is taken (a jump), as a label in the
+ *  ELSE arm and a label / line / box in the THEN arm of a ROOT declaration already were. Capture vw-else-arm-draw on RDDT
+ *  and SPY 1D (2026-12-18): 329 of RDDT's 690 bars are up bars, and TradingView holds 329 boxes (root, E02) and 329 labels
+ *  (inside `f3()`, E03); two lines on every up bar (root E01 and `f4()` E04); the root declaration reads `na` on a down bar
+ *  (E05). vw-else-arm-draw-objects (the same drawings, graded record by record): MATCH on both symbols.
+ *  ⛔ Still refused by name: an arm whose arguments keep history or have an effect, a table or a linefill in an arm.
+ *  Rail: __tests__/vendorHarness/vendorHarness.elseArmDraw.test.js. */
+/** 118 = (feat/pine-trend-lines) RUNTIME LANE, THE LAST WALLS OF trend-lines-supports-and-resistances, WHOSE DRAWINGS NOW
+ *  MATCH TRADINGVIEW FIELD BY FIELD (captures of 2026-12-18 on RDDT and SPY 1D, with the x table: objects v2 MATCH on 64
+ *  and 69 graded fields, x 16 of 16 and 15 of 15 on the exact bar):
+ *  (1) a drawing made in an arm of `?:` may take arguments that READ a record's field (`p.index` of a `chart.point`
+ *  parameter) or a read-only collection call (`array.get(str.split(mode, ""), 0)`): neither keeps history nor has an effect;
+ *  (2) a drawing member called in its method form on a FIELD PATH (`id.mainLine.get_x1()`) is the run's to read: it was
+ *  handed to the columnar resolver, which does not hold the name (`pine:builtin`);
+ *  (3) `extend` given as Pine's own string value ("r", "l", "b", "n": what `extend.right` IS) is recorded as TradingView
+ *  records it (`right`): the script builds it from a setting's first letter.
+ *  Rails: __tests__/vendorHarness/vendorHarness.trendLines.test.js. */
+export const SCRIPT_ENGINE_VERSION = 118
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

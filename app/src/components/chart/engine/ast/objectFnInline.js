@@ -1838,6 +1838,41 @@ export function callOwnedSeriesFor(stmts, h) {
   return new Set([...CALL_OWNED_SERIES].filter((n) => !bound.has(n)))
 }
 
+const ROOT_REASSIGN_OPS = new Set([':=', '+=', '-=', '*=', '/=', '%='])
+/** ⭐⭐ (2026-12-18, capture vw-fn-global-window-v5 V01, RDDT and SPY 1D) THE SCRIPT'S GLOBALS WHOSE VALUE MOVES: declared
+ *  `var` / `varip` at the root, or written with `:=` / a compound operator outside a function body (the runtime lane's
+ *  `mutableRootGlobals`, the same reading). A function body that reads one at an offset (`g[1]`) reads the global as it
+ *  stood at the function's PREVIOUS CALL, not on the previous bar: on a function called on even bars only, TradingView
+ *  draws 1, 3, 5 where the bar before would be 2, 4, 6. So such a read is the call's own history, and a call that does
+ *  not run on every bar is refused by name (`pine:block`) as a `ta.*` in the body already is.
+ *  ⛔ Not a chart series (`volume[1]` in a function is the bar before: vw-call-site-history H06), and not a global bound
+ *  once (rows W13 / W14, not captured). */
+export function mutableRootGlobalsFor(stmts, h) {
+  const out = new Set()
+  if (!stmts || !h) return out
+  const walk = (list) => {
+    for (const st of list || []) {
+      const t = st.header || []
+      if (t.length > 1 && t[0].kind === 'ident' && t[0].value === 'method') continue
+      if (t.length > 1 && h.isPunct(t[1], '(') && h.findTop(t, (x) => h.isPunct(x, '=>')) > 0) continue   // a function: its body is not the root
+      const eq = h.findTop(t, (x) => h.isPunct(x, '='))
+      if (eq > 0 && t.slice(0, eq).some((x) => x.kind === 'ident' && (x.value === 'var' || x.value === 'varip'))) {
+        const n = t[eq - 1]
+        if (n && n.kind === 'ident' && !String(n.value).includes('.')) out.add(String(n.value))
+      }
+      for (let i = 0; i + 1 < t.length; i += 1) {
+        const tk = t[i]
+        const nx = t[i + 1]
+        if (tk.kind === 'ident' && !tk.member && !String(tk.value).includes('.')
+          && nx.kind === 'punct' && ROOT_REASSIGN_OPS.has(nx.value)) out.add(String(tk.value))
+      }
+      walk(st.sub)
+    }
+  }
+  walk(stmts)
+  return out
+}
+
 /** Names a body DECLARES or ASSIGNS (all become per-call-site locals), and the
  *  subset that is MUTABLE — `var`/`varip`, `:=` targets, destructured parts.
  *  ⭐ C21 — and the subset CARRIED: a `var`/`varip` declared inside a `for` or

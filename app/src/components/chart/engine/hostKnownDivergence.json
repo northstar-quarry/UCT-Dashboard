@@ -88,31 +88,25 @@
    "sha256": "2e89665acd634797854c1c27c48d5365f5b8f522aeb975aa0ecde3e75ed4c5b0",
    "title": "ADR Pivots",
    "source": "corpus/committed/average-day-range-adr-pivots__38b8c996e9.pine",
-   "reason": "on a captured NYSE:RDDT 1D chart (capture average-day-range-adr-pivots-rddt-1d-2026-11-15) it draws something that differs from TradingView: lines x2 of line #3340: TradingView 666, ours 665",
+   "reason": "on a captured AMEX:SPY 1D chart (capture average-day-range-adr-pivots-spy-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView \"Price near 'D' Support\\n\", ours \"\"",
    "evidence": {
     "diverge": [
-     {
-      "capture": "average-day-range-adr-pivots-rddt-1d-2026-11-15",
-      "symbol": "NYSE:RDDT",
-      "timeframe": "1D",
-      "kind": "drawn",
-      "firstDiverging": "lines x2 of line #3340: TradingView 666, ours 665"
-     },
      {
       "capture": "average-day-range-adr-pivots-spy-1d-2026-11-15",
       "symbol": "AMEX:SPY",
       "timeframe": "1D",
       "kind": "drawn",
-      "firstDiverging": "lines x2 of line #42700: TradingView 8507, ours 8506"
+      "firstDiverging": "tableCells text of cell (0,1) of table #1: TradingView \"Price near 'D' Support\\n\", ours \"\""
      }
     ],
     "match": [
      "average-day-range-adr-pivots-rddt-1d-2026-09-28",
+     "average-day-range-adr-pivots-rddt-1d-2026-11-15",
      "average-day-range-adr-pivots-spy-1d-2026-10-03"
     ],
     "inconclusive": []
    },
-   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of average-day-range-adr-pivots-rddt-1d-2026-11-15, average-day-range-adr-pivots-spy-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of average-day-range-adr-pivots-spy-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "ema-ribbon-trend-filter-strixedge",
@@ -306,6 +300,328 @@
     "inconclusive": []
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of rs-seed-rsrating-pm-alab-1d-2026-11-16, rs-seed-rsrating-pm-rddt-1d-2026-11-16 DIVERGE (MATCH, or INCONCLUSIVE by name)"
+  },
+  {
+   "slug": "rs-syminfo-industry",
+   "sha256": "76539c135b16008f845873c52d2155ceeea3070c9eede4195621ff5d71895aae",
+   "title": "UCTPROBE_RS_SYMINFO_INDUSTRY",
+   "source": "tools/visual_conformance/probes/rs-syminfo-industry.pine",
+   "reason": "on a captured NASDAQ:AAPL 1D chart (capture rs-syminfo-industry-aapl-1d-2026-11-15) it draws something that differs from TradingView: labels text of label #1: TradingView \"IND=Telecommunications Equipment|SEC=Electronic Technology|TYPE=stock\", ours null",
+   "evidence": {
+    "diverge": [
+     {
+      "capture": "rs-syminfo-industry-aapl-1d-2026-11-15",
+      "symbol": "NASDAQ:AAPL",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Telecommunications Equipment|SEC=Electronic Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-alab-1d-2026-11-15",
+      "symbol": "NASDAQ:ALAB",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Semiconductors|SEC=Electronic Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-alab-1d-2026-11-16",
+      "symbol": "NASDAQ:ALAB",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Semiconductors|SEC=Electronic Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-amd-1d-2026-11-15",
+      "symbol": "NASDAQ:AMD",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Semiconductors|SEC=Electronic Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-arkk-1d-2026-11-15",
+      "symbol": "CBOE:ARKK",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Trusts/Mutual Funds|SEC=Miscellaneous|TYPE=fund\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-coin-1d-2026-11-15",
+      "symbol": "NASDAQ:COIN",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Banks/Brokers|SEC=Finance|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-crwv-1d-2026-11-15",
+      "symbol": "NASDAQ:CRWV",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Packaged Software|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-crwv-1d-2026-11-16",
+      "symbol": "NASDAQ:CRWV",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Packaged Software|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-gld-1d-2026-11-15",
+      "symbol": "AMEX:GLD",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Trusts/Mutual Funds|SEC=Miscellaneous|TYPE=fund\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-iwm-1d-2026-11-15",
+      "symbol": "AMEX:IWM",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Trusts/Mutual Funds|SEC=Miscellaneous|TYPE=fund\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-jpm-1d-2026-11-15",
+      "symbol": "NYSE:JPM",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Major Banks|SEC=Finance|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-ko-1d-2026-11-15",
+      "symbol": "NYSE:KO",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Beverages: Non-Alcoholic|SEC=Consumer Non-Durables|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-listing-aapl-1d-2026-11-20",
+      "symbol": "NASDAQ:AAPL",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Telecommunications Equipment|SEC=Electronic Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-listing-amzn-1d-2026-11-20",
+      "symbol": "NASDAQ:AMZN",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Internet Retail|SEC=Retail Trade|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-listing-goog-1d-2026-11-20",
+      "symbol": "NASDAQ:GOOG",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Internet Software/Services|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-listing-nflx-1d-2026-11-20",
+      "symbol": "NASDAQ:NFLX",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Internet Software/Services|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-listing-tsla-1d-2026-11-20",
+      "symbol": "NASDAQ:TSLA",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Motor Vehicles|SEC=Consumer Durables|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-msft-1d-2026-11-15",
+      "symbol": "NASDAQ:MSFT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Packaged Software|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-a-1d-2026-11-19",
+      "symbol": "NYSE:A",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Medical Specialties|SEC=Health Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-adt-1d-2026-11-19",
+      "symbol": "NYSE:ADT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Miscellaneous Commercial Services|SEC=Commercial Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-aer-1d-2026-11-19",
+      "symbol": "NYSE:AER",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Finance/Rental/Leasing|SEC=Finance|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-appn-1d-2026-11-19",
+      "symbol": "NASDAQ:APPN",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Packaged Software|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-avpt-1d-2026-11-19",
+      "symbol": "NASDAQ:AVPT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Packaged Software|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-azta-1d-2026-11-19",
+      "symbol": "NASDAQ:AZTA",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Medical/Nursing Services|SEC=Health Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-bgin-1d-2026-11-19",
+      "symbol": "NASDAQ:BGIN",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Data Processing Services|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-box-1d-2026-11-19",
+      "symbol": "NYSE:BOX",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Information Technology Services|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-brkr-1d-2026-11-19",
+      "symbol": "NASDAQ:BRKR",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Medical Specialties|SEC=Health Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-cyrx-1d-2026-11-19",
+      "symbol": "NASDAQ:CYRX",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Air Freight/Couriers|SEC=Transportation|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-frog-1d-2026-11-19",
+      "symbol": "NASDAQ:FROG",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Packaged Software|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nhdot-gct-1d-2026-11-19",
+      "symbol": "NASDAQ:GCT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Wholesale Distributors|SEC=Distribution Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-nvda-1d-2026-11-15",
+      "symbol": "NASDAQ:NVDA",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Semiconductors|SEC=Electronic Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-pltr-1d-2026-11-15",
+      "symbol": "NASDAQ:PLTR",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Packaged Software|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-pm-alab-1d-2026-11-16",
+      "symbol": "NASDAQ:ALAB",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Semiconductors|SEC=Electronic Technology|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-pm-rddt-1d-2026-11-16",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Internet Software/Services|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-qqq-1d-2026-11-15",
+      "symbol": "NASDAQ:QQQ",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Trusts/Mutual Funds|SEC=Miscellaneous|TYPE=fund\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-rddt-1d-2026-11-15",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Internet Software/Services|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-rddt-1d-2026-11-16",
+      "symbol": "NYSE:RDDT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Internet Software/Services|SEC=Technology Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-smh-1d-2026-11-15",
+      "symbol": "NASDAQ:SMH",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Trusts/Mutual Funds|SEC=Miscellaneous|TYPE=fund\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-spy-1d-2026-11-15",
+      "symbol": "AMEX:SPY",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Trusts/Mutual Funds|SEC=Miscellaneous|TYPE=fund\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-tlt-1d-2026-11-15",
+      "symbol": "NASDAQ:TLT",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Trusts/Mutual Funds|SEC=Miscellaneous|TYPE=fund\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-tsla-1d-2026-11-15",
+      "symbol": "NASDAQ:TSLA",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Motor Vehicles|SEC=Consumer Durables|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-unh-1d-2026-11-15",
+      "symbol": "NYSE:UNH",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Managed Health Care|SEC=Health Services|TYPE=stock\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-xlk-1d-2026-11-15",
+      "symbol": "AMEX:XLK",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Investment Trusts/Mutual Funds|SEC=Miscellaneous|TYPE=fund\", ours null"
+     },
+     {
+      "capture": "rs-syminfo-industry-xom-1d-2026-11-15",
+      "symbol": "NYSE:XOM",
+      "timeframe": "1D",
+      "kind": "drawn",
+      "firstDiverging": "labels text of label #1: TradingView \"IND=Integrated Oil|SEC=Energy Minerals|TYPE=stock\", ours null"
+     }
+    ],
+    "match": [],
+    "inconclusive": []
+   },
+   "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of rs-syminfo-industry-aapl-1d-2026-11-15, rs-syminfo-industry-alab-1d-2026-11-15, rs-syminfo-industry-alab-1d-2026-11-16, rs-syminfo-industry-amd-1d-2026-11-15, rs-syminfo-industry-arkk-1d-2026-11-15, rs-syminfo-industry-coin-1d-2026-11-15, rs-syminfo-industry-crwv-1d-2026-11-15, rs-syminfo-industry-crwv-1d-2026-11-16, rs-syminfo-industry-gld-1d-2026-11-15, rs-syminfo-industry-iwm-1d-2026-11-15, rs-syminfo-industry-jpm-1d-2026-11-15, rs-syminfo-industry-ko-1d-2026-11-15, rs-syminfo-industry-listing-aapl-1d-2026-11-20, rs-syminfo-industry-listing-amzn-1d-2026-11-20, rs-syminfo-industry-listing-goog-1d-2026-11-20, rs-syminfo-industry-listing-nflx-1d-2026-11-20, rs-syminfo-industry-listing-tsla-1d-2026-11-20, rs-syminfo-industry-msft-1d-2026-11-15, rs-syminfo-industry-nhdot-a-1d-2026-11-19, rs-syminfo-industry-nhdot-adt-1d-2026-11-19, rs-syminfo-industry-nhdot-aer-1d-2026-11-19, rs-syminfo-industry-nhdot-appn-1d-2026-11-19, rs-syminfo-industry-nhdot-avpt-1d-2026-11-19, rs-syminfo-industry-nhdot-azta-1d-2026-11-19, rs-syminfo-industry-nhdot-bgin-1d-2026-11-19, rs-syminfo-industry-nhdot-box-1d-2026-11-19, rs-syminfo-industry-nhdot-brkr-1d-2026-11-19, rs-syminfo-industry-nhdot-cyrx-1d-2026-11-19, rs-syminfo-industry-nhdot-frog-1d-2026-11-19, rs-syminfo-industry-nhdot-gct-1d-2026-11-19, rs-syminfo-industry-nvda-1d-2026-11-15, rs-syminfo-industry-pltr-1d-2026-11-15, rs-syminfo-industry-pm-alab-1d-2026-11-16, rs-syminfo-industry-pm-rddt-1d-2026-11-16, rs-syminfo-industry-qqq-1d-2026-11-15, rs-syminfo-industry-rddt-1d-2026-11-15, rs-syminfo-industry-rddt-1d-2026-11-16, rs-syminfo-industry-smh-1d-2026-11-15, rs-syminfo-industry-spy-1d-2026-11-15, rs-syminfo-industry-tlt-1d-2026-11-15, rs-syminfo-industry-tsla-1d-2026-11-15, rs-syminfo-industry-unh-1d-2026-11-15, rs-syminfo-industry-xlk-1d-2026-11-15, rs-syminfo-industry-xom-1d-2026-11-15 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },
   {
    "slug": "vold-market-breadth",
@@ -964,7 +1280,7 @@
   {
    "slug": "vw-w4-arm-runs",
    "sha256": "dda4032a55f5c35c2b05c460eae1a336e67a66a50ecbd7aaa0684634e45455e8",
-   "title": "UCTPROBE_VW_W4_ARM_RUNS",
+   "title": null,
    "source": "tools/visual_conformance/probes/vw-w4-arm-runs.pine",
    "reason": "on a captured NYSE:RDDT 1D chart (capture vw-w4-arm-runs-rddt-1d-2026-11-16) it draws something that differs from TradingView: plot `W03_fixnan_in_true_arm`: 93 steady-state bars disagree; first at bar 7 (value: vendor 59.8 vs ours 45.97); scattered, last at bar 663",
    "evidence": {
@@ -985,7 +1301,10 @@
      }
     ],
     "match": [],
-    "inconclusive": []
+    "inconclusive": [
+     "vw-w4-arm-runs-rddt-1d-2026-11-16",
+     "vw-w4-arm-runs-spy-1d-2026-11-16"
+    ]
    },
    "liftWhen": "an engine fix to the first diverging item, then a production re-grade that leaves none of vw-w4-arm-runs-rddt-1d-2026-11-16, vw-w4-arm-runs-spy-1d-2026-11-16 DIVERGE (MATCH, or INCONCLUSIVE by name)"
   },

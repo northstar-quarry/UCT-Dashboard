@@ -192,6 +192,7 @@ describe('⭐⭐ 6. user function results, inferred PER CALL SITE', () => {
     'body(x) =>\n    y = x.get(0)\n    z = y.x\n    z',
     'naPass(x) => close > open ? x : "a"',
     'loopy(x) =>\n    s = 0.0\n    for i = 0 to 2\n        s += i\n    s',
+    'loopEnd(x) =>\n    s = 0.0\n    for i = 0 to 2\n        s += i',
   ].join('\n')
   it('one definition, two answers: `firstOf(array<Foo>)` and `firstOf(array<float>)`', () => {
     const t = typer(fns)
@@ -216,7 +217,10 @@ describe('⭐⭐ 6. user function results, inferred PER CALL SITE', () => {
     expect(t('firstOf(u)')).toBe(null)
     expect(t('nonrec(3)')).toEqual(foo)
     expect(t('rec(3)')).toBe(null)
-    expect(t('loopy(obs)')).toBe(null)
+    // (engine 116) a body that HOLDS a loop is typed by its last line: `for i = 0 to 2` was read as a binding of `i`, its
+    // right-hand side did not parse, and the function's result had no type. A body that ENDS in a loop still has none.
+    expect(t('loopy(obs)')).toEqual({ kind: 'num' })
+    expect(t('loopEnd(obs)')).toBe(null)
     // review B1(b): `na` handed to an UNTYPED parameter gives it no type, so it cannot join the typed arm
     expect(t('naPass("b")')).toEqual(text)
     expect(t('naPass(na)')).toBe(null)

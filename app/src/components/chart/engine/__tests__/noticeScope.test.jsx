@@ -142,7 +142,7 @@ describe('⭐ chart clock, through the binder and the strip', () => {
 describe('⭐ render drops, through the binder and the strip', () => {
   const SRC = ['//@version=6', 'indicator("scope drops", overlay=true)', 'if barstate.islast',
     '    label.new(bar_index, high, "placed")',
-    '    label.new(time + 3 * 86400000 + 9000000, low, "where", xloc = xloc.bar_time)'].join('\n')
+    '    label.new(time + 150 * 86400000 + 9000000, low, "where", xloc = xloc.bar_time)'].join('\n')
 
   it('A counts a drop, B (indicator off) has none: only A\'s strip says so; B\'s teardown leaves A\'s count', () => {
     const m = pair(SRC)

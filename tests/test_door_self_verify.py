@@ -399,6 +399,24 @@ def test_CONTROL_a_build_of_the_charts_own_prices_says_nothing_of_it(monkeypatch
     assert dsv.data_start_line("// UCT's own VWAP\nplot(ta.vwap)") is None
 
 
+def test_a_build_that_also_reads_a_longer_series_says_which_choice_is_short(monkeypatch):
+    """(2026-12-18, dev set L030 / L031) a build whose default is the whole market (`US:A200`, years of history) and
+    that only OFFERS UCT's own universe as a setting was told "UCT's data for this starts on 20 Mar 2026, so it draws
+    nothing before then": false for what the member sees first. The short start is said OF THE SERIES THAT HAS IT."""
+    import datetime as dt
+    monkeypatch.setattr(dsv, "published_from", lambda metric: "2026-03-20")
+    src = ("indicator({ data: ['US:A200', 'NYSE:A200', 'NASDAQ:A200', 'UCTA200'], compute(bar) {\n"
+           "  const ids = { US: 'US:A200', 'UCT universe': 'UCTA200' }; return { x: bar.data(ids[bar.input.uni] ?? 'US:A200') } } })")
+    line = dsv.data_start_line(src, dt.date(2026, 12, 18))
+    assert line == ("UCT's data for this starts on 20 Mar 2026 for UCTA200 only: that choice draws nothing before then, "
+                    "and the others go back further.")
+    from api.services import reply_claims
+    assert reply_claims.DOOR_LINE.search(line)                      # still one of the door's own lines
+    # CONTROL: the same build without the longer series keeps the plain sentence
+    plain = dsv.data_start_line("indicator({ data: ['UCTA200'], compute(bar) { return { x: bar.data('UCTA200') } } })", dt.date(2026, 12, 18))
+    assert plain == "UCT's data for this starts on 20 Mar 2026, so it draws nothing before then."
+
+
 def test_every_line_uct_adds_is_known_as_ucts_own(monkeypatch):
     """A line the reply code does not know as UCT's is judged, moved and trimmed as the assistant's."""
     from api.services import pine_authoring, reply_claims

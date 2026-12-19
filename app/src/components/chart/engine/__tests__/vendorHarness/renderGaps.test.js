@@ -10,9 +10,11 @@ import { unplacedByClass, renderGapRow, withTextsPlaced, UNPLACED_FAMILIES } fro
 const DAYS = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13']
 const bars = DAYS.map((t) => ({ t, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }))
 const frame = { bars, tf: 'D' }
-// an `xloc.bar_time` x (Pine milliseconds) 15.3 days past the last bar's open: a finite time off the session
-// grid, which no bar of this chart places (reverse-stochastic's label, RDDT 1D)
-const OFF_GRID = Date.parse('2026-11-13T14:30:00Z') + 15.3 * 86_400_000
+// an `xloc.bar_time` x (Pine milliseconds) 150.3 days past the last bar's open: a finite time further on than the
+// future sessions the clock looks through, which no slot of this chart places.
+// (2026-12-18: it was 15.3 days, reverse-stochastic's label on RDDT 1D. That one is placed now, on the first session
+// that opens at or after it, as TradingView draws it: capture vw-p2-bar-time-span, label B5.)
+const OFF_GRID = Date.parse('2026-11-13T14:30:00Z') + 150.3 * 86_400_000
 
 const label = (id, x, xloc, text) => ({ family: 'label', id, props: { x, y: 1, xloc, yloc: 'price', text } })
 const live = [

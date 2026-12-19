@@ -15,7 +15,9 @@
 
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { COLS } from './Breadth'
+import { COLS, monitorCellClass, monitorCellText } from './Breadth'
+import { DEFAULT_COLUMNS } from './breadth/defaultColumns'
+import monitorStyles from './Breadth.module.css'
 import uctLogo from '../components/intro/assets/compass-mark.webp'
 import './RenderSignature.css'
 
@@ -134,6 +136,63 @@ function isBlank(col, row) {
   return v == null || v === '' || (typeof v === 'number' && !Number.isFinite(v))
 }
 
+// ?look=app (owner 2026-12-18): the Breadth Monitor exactly as the app sheet draws it -
+// the member's own column order via ?cols=key,key,... (unknown keys dropped, so a
+// renamed metric can never print a blank column), the app's shading (shadeFor via
+// monitorCellClass) and formatting, the app stylesheet, no title or footer bars.
+// The owner's Sunday Scans used a screenshot of this sheet; this renders the same thing.
+const SIMPLE = (c) => c && !c.type && !c.custom
+export function appLookColumns(colsParam) {
+  const asked = String(colsParam || '').split(',').map((k) => k.trim()).filter(Boolean)
+  const keys = asked.length ? asked : DEFAULT_COLUMNS
+  const out = keys.map((k) => BY_KEY[k]).filter(SIMPLE)
+  return out.length ? out : DEFAULT_COLUMNS.map((k) => BY_KEY[k]).filter(SIMPLE)
+}
+
+function AppLookBreadth({ rows, columns }) {
+  const s = monitorStyles
+  return (
+    // /r/* pages load no app theme, so --bg-surface fell to #0a0a0a; pin the app's dark
+    // surface (#17181b, the colour of the owner's own Monitor screenshot).
+    <div className={s.page} style={{ minHeight: '100vh', '--bg-surface': '#17181b', background: '#17181b', padding: 0 }}>
+      <div id="panel-export" style={{ display: 'inline-block', width: 'fit-content', background: '#17181b' }}>
+        {/* Owner 2026-12-18: "give the breadth screenshot a little header like this" - the SAME
+            40px strip the UCTA5 / UCTA40 charts carry under it (ChartRender's #chart-export head):
+            gold name left, grey qualifier, white latest session, logo + UCT INTELLIGENCE centred.
+            Mixed case on purpose: the scan refuses a capture reading "BREADTH MONITOR" (the old
+            default page), so this header must never spell it in capitals. */}
+        <div data-testid="applook-head" style={{ height: 40, background: '#161616', display: 'flex', alignItems: 'center', padding: '0 16px', color: '#888', fontSize: 14, position: 'relative', fontFamily: "'Instrument Sans',-apple-system,Segoe UI,sans-serif" }}>
+          <span style={{ color: '#c9a84c', fontWeight: 700, fontSize: 18 }}>Breadth Monitor</span>
+          <span style={{ marginLeft: 12 }}>{rows.length} sessions</span>
+          {rows[0]?.date && <span style={{ marginLeft: 12, color: '#ddd', fontWeight: 600 }}>thru {rows[0].date}</span>}
+          <span style={{ position: 'absolute', left: 0, right: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, pointerEvents: 'none' }}>
+            <img src={uctLogo} alt="" style={{ height: 18, opacity: 0.95 }} />
+            <span style={{ color: '#c9a84c', fontWeight: 700, fontSize: 13, letterSpacing: '0.6px' }}>UCT INTELLIGENCE</span>
+          </span>
+        </div>
+        <table className={s.table} style={{ minWidth: 0, width: 'auto' }}>
+          <thead>
+            <tr>
+              <th className={`${s.th} ${s.dateCol}`}>Date</th>
+              {columns.map((c) => <th key={c.key} className={s.th}><span className={s.colLabel}>{c.label}</span></th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, ri) => (
+              <tr key={ri}>
+                <td className={`${s.td} ${s.dateCell}`} style={{ fontWeight: 700 }}>{row.date}</td>
+                {columns.map((c) => (
+                  <td key={c.key} className={`${s.td} ${monitorCellClass(c, row) || ''}`}>{monitorCellText(c, row)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 function SignatureBreadth({ rows, columns, groups, part, days }) {
   const title = SIG_PART_TITLE[part] || 'Breadth monitor'
   return (
@@ -216,6 +275,7 @@ export default function BreadthRender() {
   if (err) return <div style={{ color: '#e74c3c', padding: 20 }}>{err}</div>
   if (rows == null) return <div style={{ color: '#888', padding: 20 }}>Loading…</div>
 
+  if (sp.get('look') === 'app') return <AppLookBreadth rows={rows} columns={appLookColumns(sp.get('cols'))} />
   if (signature) return <SignatureBreadth rows={rows} columns={COLUMNS} groups={GROUPS} part={part} days={days} />
 
   // bigger type when split (fewer columns → room to breathe → readable when scaled)

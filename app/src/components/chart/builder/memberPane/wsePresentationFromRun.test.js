@@ -232,9 +232,10 @@ describe('WS-E 2 — the run draws what the host object program lost', () => {
   // `DRAW_ARM_WITNESSED`), so it went red on this branch by design and stays green on master
   // (which has no L4c). The guard it exists for is unchanged: a getter in an arm licenses no
   // drawing an arm may NOT make, so it asks an UNWITNESSED pair (a line in the ELSE arm).
+  // ⭐ engine 117: a line in the ELSE arm is witnessed too (vw-else-arm-draw); the unwitnessed pair asked is a TABLE.
   it('⛔ CONTROL — a getter in an arm is not a licence to MAKE a drawing there', () => {
     flags()
-    const d = door(`${H}${ACC}${HOST_LABELS}x = acc > 20000 ? na : line.new(bar_index - 1, close, bar_index, close)\n`)
+    const d = door(`${H}${ACC}${HOST_LABELS}x = acc > 20000 ? table.new(position.top_right, 1, 1) : na\n`)
     expect(d.ok).toBe(false)
     expect(d.runtimeDeclined.why).toMatch(/one arm of `\?:`/)
   })
@@ -324,7 +325,7 @@ describe('WS-E 4 — a run-owned drawing the chart cannot place reaches the draw
   }
 
   it('⭐ a label at a future noon (no bar holds it) is counted into the note; the placed one is drawn', () => {
-    const m = mount(SRC('time + 3 * 86400000 + 9000000'))
+    const m = mount(SRC('time + 150 * 86400000 + 9000000'))
     const drawn = m.layers.filter(Boolean).pop()
     expect(drawn && drawn.labels.map((l) => l.text)).toEqual([String(Math.round(rddtAcc()))])
     expect(objectRenderDropsFor(m.id)).toEqual({ dropped: 1, held: 2, servedByRun: true })   // a run's serve is recorded (servedByRun, 2026-11-17)

@@ -24,6 +24,7 @@ import json as _json
 import os as _os
 import threading as _threading
 import time as _time
+from time import monotonic as _monotonic  # (the derive peer stamp's age: never a pinned `_time`)
 from datetime import datetime, timedelta, timezone
 from operator import itemgetter as _itemgetter, sub as _op_sub
 from zoneinfo import ZoneInfo as _ZI
@@ -1383,16 +1384,217 @@ DERIVE_TOP = 20
 #: the planned keys a dry tally keeps (each counted once however many writes plan it); past it, counted only
 DERIVE_TALLY_KEYS = 50_000
 _DERIVE_COUNTS = ("checked", "same", "changes", "written", "basis", "spike", "head", "forming", "outside", "invalid",
-                  "spike_base", "thin_widen", "thin_narrow", "base_short", "vol_floor")
+                  "spike_base", "thin_widen", "thin_narrow", "base_short", "vol_floor", "thin_rth", "halfday")
 _DERIVE_TFS = ("15", "30", "60")
 _DERIVE_HOOK_TFS = ("5", "15")
 _PX_FIELDS = (("o", 1), ("h", 2), ("l", 3), ("c", 4))
 
 
-def derive_mode() -> str:
-    """"off" (the default) | "dry" | "on": BARS_DERIVE_FROM_BASE, read per call on every service."""
+def derive_own_mode() -> str:
+    """"off" (the default) | "dry" | "on": THIS service's BARS_DERIVE_FROM_BASE, read per call. ⛔ Only the clamp
+    (`derive_mode`) and the stamp (`derive_peer_step`) use it: every other reader goes through `derive_mode`
+    (tests/test_bars_derive_peer.py rails the env read to this function and the backfill's "undo")."""
     v = _os.environ.get("BARS_DERIVE_FROM_BASE", "0").strip().lower()
     return {"1": "on", "on": "on", "true": "on", "dry": "dry"}.get(v, "off")
+
+
+# ── THE TWO SERVICES SWITCH TOGETHER (2026-12-18) ───────────────────────────────────────────────────────────────────
+# WHY. The rule runs on two stores: bars-api's (it answers /api/bars) and the worker's (it builds the device packs:
+# `ffseed_intraday.tf_roles`, the seed's `_store` through the hook). Each read BARS_DERIVE_FROM_BASE from its OWN env,
+# so one could be "1" while the other was "dry" (a var set on one service, a deploy that restarted one first), and the
+# server's 15m / 30m / 60m and the packs' were then built by different rules: the very disagreement the rule exists
+# to end. NOW each service stamps its own switch in R2 (`bars-derive/mode-<role>.json` = {mode, at}: `derive_peer_step`,
+# every BARS_DERIVE_PEER_STEP_S (60) on its own thread, `derive_peer_start`) and reads the other's, and `derive_mode`
+# is the LOWER of the two (off < dry < on). ⛔ FAIL CLOSED: a peer stamp that is absent, unreadable, or older than
+# BARS_DERIVE_PEER_TTL_S (900) is not on: an "on" service then runs "dry" (counted: `peer_not_on`). "off" is off
+# whatever the peer says. `derive_mode` reads only this dict and the clock: no network call on the hot path.
+# THE AGE is judged ONCE, on the wall clock, when the stamp is read (`_derive_peer_take`: now minus the stamp's `at`);
+# what is left of its TTL then runs down on THIS process's monotonic clock (`until`), which no wall-clock jump (and no
+# test's pinned `_time`) can stretch or shrink.
+DERIVE_PEER_ROLES = ("bars-api", "worker")
+DERIVE_PEER_KEY = "bars-derive/mode-{role}.json"
+_DERIVE_ORDER = ("off", "dry", "on")
+#: the OTHER service's last stamp as read (mode None = unread / unreadable), and this service's own bookkeeping
+_DERIVE_PEER: dict = {"role": None, "mode": None, "at": 0.0, "until": 0.0, "read_at": 0.0, "stamped_at": 0.0,
+                      "peer_not_on": 0, "steps": 0, "errors": 0, "last": None}
+_derive_peer_lock = _threading.Lock()
+
+
+def derive_peer_ttl_s() -> float:
+    try:
+        return max(1.0, float(_os.environ.get("BARS_DERIVE_PEER_TTL_S") or 900))
+    except ValueError:
+        return 900.0
+
+
+def derive_peer_step_s() -> float:
+    try:
+        return max(1.0, float(_os.environ.get("BARS_DERIVE_PEER_STEP_S") or 60))
+    except ValueError:
+        return 60.0
+
+
+def _derive_peer_take(mode, at: float, now: float) -> None:
+    """Keep the peer's stamp as read at wall time `now`: trusted for what is left of its TTL (a stamp older than the
+    TTL, or further than it in the future, for none), counted from here on the monotonic clock."""
+    left = derive_peer_ttl_s() - abs(now - at) if mode in _DERIVE_ORDER else -1.0
+    _DERIVE_PEER.update(mode=mode, at=at, until=_monotonic() + left if left > 0 else 0.0)
+
+
+def _derive_peer_fresh() -> bool:
+    return _DERIVE_PEER["mode"] in _DERIVE_ORDER and _monotonic() <= _DERIVE_PEER["until"]
+
+
+def _derive_peer_mode() -> str:
+    """The peer's switch as this service may trust it: its stamp's mode while fresh, else "dry" (not on)."""
+    return _DERIVE_PEER["mode"] if _derive_peer_fresh() else "dry"
+
+
+def derive_mode() -> str:
+    """"off" (the default) | "dry" | "on": the LOWER of this service's BARS_DERIVE_FROM_BASE (`derive_own_mode`) and the
+    other service's fresh stamp (`derive_peer_step`), so bars-api and the worker switch together. Read per call on
+    every service; never the network. Inside `derive_mode_pinned` (a worker build): the mode read at its start."""
+    pinned = _DERIVE_PIN["mode"]
+    if pinned is not None:
+        return pinned
+    return _derive_mode_live()
+
+
+# ── ONE MODE PER BUILD (2026-12-18) ───────────────────────────────────────────────────────────────────────────────
+# WHY. The worker reads the mode many times in one build: `ffseed_intraday.tf_roles` (the pass, the gated retry's
+# proof count, the build), the backfill before it, the put_bars hook on every write of the pass. With the peer clamp
+# the mode can now change WHILE a build runs (bars-api's stamp goes stale during a long restart: "on" drops to "dry"),
+# and one build would then fetch its 15m natively for some symbols and derive it from the 5m for others. So the
+# builder pins the mode it read at the START of each build (`ffseed.nightly`, each unit of `ffseed._loop`) for the
+# whole of it, process-wide (the build fans out to pools): every reader in the worker sees that one mode until the
+# build ends; the next build reads it afresh. Reentrant: an inner pin keeps the outer build's mode.
+_DERIVE_PIN: dict = {"mode": None, "depth": 0}
+_derive_pin_lock = _threading.Lock()
+
+
+class derive_mode_pinned:
+    """`with derive_mode_pinned() as mode:` `derive_mode()` answers `mode` (read once, here) in every thread of this
+    process until the outermost pin exits."""
+
+    def __enter__(self) -> str:
+        with _derive_pin_lock:
+            if _DERIVE_PIN["depth"] == 0:
+                _DERIVE_PIN["mode"] = _derive_mode_live()
+            _DERIVE_PIN["depth"] += 1
+            return _DERIVE_PIN["mode"]
+
+    def __exit__(self, *exc) -> bool:
+        with _derive_pin_lock:
+            _DERIVE_PIN["depth"] = max(0, _DERIVE_PIN["depth"] - 1)
+            if _DERIVE_PIN["depth"] == 0:
+                _DERIVE_PIN["mode"] = None
+        return False
+
+
+def _derive_mode_live() -> str:
+    """`derive_mode` as of now, whatever is pinned."""
+    own = derive_own_mode()
+    if own == "off":
+        return "off"
+    peer = _derive_peer_mode()
+    out = own if _DERIVE_ORDER.index(own) <= _DERIVE_ORDER.index(peer) else peer
+    if own == "on" and out != "on":
+        _DERIVE_PEER["peer_not_on"] += 1
+    return out
+
+
+def derive_peer_state() -> dict:
+    """For status lines and probes: this service's switch, the peer's stamp as read, and the mode in force."""
+    p = dict(_DERIVE_PEER)
+    return {"role": p["role"], "own": derive_own_mode(), "peer": p["mode"], "peer_at": p["at"],
+            "peer_fresh": _derive_peer_fresh(),
+            "mode": derive_mode(), "pinned": _DERIVE_PIN["mode"] is not None, "read_at": p["read_at"], "stamped_at": p["stamped_at"],
+            "peer_not_on": p["peer_not_on"], "steps": p["steps"], "errors": p["errors"], "ttl_s": derive_peer_ttl_s()}
+
+
+def _derive_peer_parse(blob) -> tuple:
+    """(mode, at) of a stamp's bytes, or (None, 0.0) for anything that is not a well-formed stamp."""
+    try:
+        d = _json.loads(blob)
+        mode, at = d.get("mode"), float(d.get("at"))
+        if mode in _DERIVE_ORDER and at == at and at > 0:          # (at == at: not NaN)
+            return mode, at
+    except Exception:  # noqa: BLE001 — None, bytes that are not JSON, a JSON that is not a stamp
+        pass
+    return None, 0.0
+
+
+def derive_peer_step(role: str, get=None, put=None, now=None) -> dict:
+    """One step for `role` ("bars-api" | "worker"): write this service's switch (`derive_own_mode`) as its stamp, then
+    read the other role's stamp into `_DERIVE_PEER`. `get(key) -> bytes | None` and `put(key, bytes, content_type) ->
+    bool` default to R2 (`data_sync`). Without R2 credentials nothing is read or written and the peer stays as last
+    read (it goes stale by its age: not on). An unreadable peer is not on at once. Never raises."""
+    try:
+        if role not in DERIVE_PEER_ROLES:
+            raise ValueError(f"unknown role {role!r}")
+        if get is None or put is None:
+            from api.services import data_sync
+            if not data_sync.credentials_ok():
+                return derive_peer_state()
+            get = get or data_sync.get_bytes
+            put = put or data_sync.put_bytes
+        at = _time.time() if now is None else float(now)
+        own = derive_own_mode()
+        try:
+            stamped = bool(put(DERIVE_PEER_KEY.format(role=role),
+                               _json.dumps({"mode": own, "at": at}, sort_keys=True).encode(), "application/json"))
+        except Exception:  # noqa: BLE001 — the peer sees this stamp age: not on there
+            stamped = False
+        other = next(r for r in DERIVE_PEER_ROLES if r != role)
+        try:
+            mode, peer_at = _derive_peer_parse(get(DERIVE_PEER_KEY.format(role=other)))
+        except Exception:  # noqa: BLE001 — an unreadable peer is not on
+            mode, peer_at = None, 0.0
+        with _derive_peer_lock:
+            _derive_peer_take(mode, peer_at, at)
+            _DERIVE_PEER.update(role=role, read_at=at, steps=_DERIVE_PEER["steps"] + 1)
+            if stamped:
+                _DERIVE_PEER["stamped_at"] = at
+            else:
+                _DERIVE_PEER["errors"] += 1
+        state = derive_peer_state()
+        seen = (own, mode, state["peer_fresh"], state["mode"], stamped)
+        if seen != _DERIVE_PEER["last"]:          # one line when anything in it changes, never one a minute
+            _DERIVE_PEER["last"] = seen
+            import logging as _lg
+            _lg.getLogger(__name__).warning(
+                "[derive-peer] %s: own %s, %s %s%s, in force %s%s", role, own, other, mode or "unread",
+                "" if mode is None else f" ({round(at - peer_at)} s old)", state["mode"],
+                "" if stamped else " (own stamp NOT written)")
+        return state
+    except Exception as e:  # noqa: BLE001 — fail closed: the peer is not on
+        with _derive_peer_lock:
+            _DERIVE_PEER.update(mode=None, at=0.0, until=0.0, errors=_DERIVE_PEER["errors"] + 1)
+        import logging as _lg
+        _lg.getLogger(__name__).warning("[derive-peer] step failed (peer treated as not on): %s", type(e).__name__)
+        return {"mode": derive_mode(), "error": type(e).__name__}
+
+
+_derive_peer_thread: dict = {"role": None}
+
+
+def derive_peer_start(role: str) -> bool:
+    """Start `role`'s stamp thread, once per process: bars-api beside its settle loop (`bars_live_store.start`), the
+    worker beside its seed loop (`ffseed.start_ffseed_builder`). Its own thread, because those loops block for hours
+    (a settle pass, a build) and the seed loop sleeps 30 min between turns: the stamp's cadence
+    (BARS_DERIVE_PEER_STEP_S, 60) must stay well under the TTL (900). The first step runs at once. True when started."""
+    with _derive_peer_lock:
+        if _derive_peer_thread["role"] is not None or role not in DERIVE_PEER_ROLES:
+            return False
+        _derive_peer_thread["role"] = role
+    tick = _threading.Event()                 # an Event's wait, never time.sleep: a test that stubs sleep stays apart
+
+    def run():
+        while True:
+            derive_peer_step(role)
+            tick.wait(derive_peer_step_s())
+    _threading.Thread(target=_cpu_pin.bg(run), daemon=True, name="derive-peer").start()
+    return True
 
 
 def derive_log_every_s() -> float:
@@ -1799,9 +2001,24 @@ def _derive_volume(tf: str, made: dict, r) -> tuple:
 # last sessions) runs (a) and (b)'s no-widening too; its narrowing (the AZO late close print) stays its own.
 # (2026-12-17) `_derive_volume` runs before this guard: a rebuilt bar SHORT of the stored bar's shares is never written,
 # and one inside the rounding carries the stored bar's shares (never fewer).
+# ── (c) A THIN REGULAR-HOURS BUCKET KEEPS ITS STORED BAR (2026-12-18) ──────────────────────────────────────────────────
+# WHY. BARS_DERIVE_FROM_BASE=1 ran 2026-12-17 22:51Z to 12-18 06:02Z; graded against Massive, about 3% of its writes got
+# worse (`bars_derive_regrade`'s module doc). The regular-hours ones were stray prints in THIN buckets the guard above
+# never judged (it returned at once for every regular-hours bucket): SLGL 2026-09-14 / 09-15, ABLG 2026-06-22 09:30. In
+# a bucket of a few thousand shares one odd print of the base sets the range, and a 5m missing under it (a name that
+# does not trade every five minutes) leaves the rebuild a part of the bucket only.
+# THE GUARD, regular hours: a bucket is THIN when min(the stored bar's shares, the rebuilt bar's) is under
+# BARS_DERIVE_RTH_THIN_VOL (default DERIVE_RTH_THIN_VOL), or the base holds fewer rows inside [start, end) than the
+# bucket has base slots (a 15m: three 5m; a 30m: two 15m; a 60m: four, the 15:30 bar two). A thin bucket is NOT
+# written (`thin_rth`, counted beside the guards above): the stored row stays whole, and one the store lacks is not
+# inserted from it. THE DEFAULT (100,000 shares, twice the extended hours' DERIVE_THIN_VOL) is chosen to err toward
+# keeping: a kept bucket is the vendor's bar, exactly what the store holds with the switch off, so a number too high
+# costs only fixes not made (the vendor check still mends those against Massive), never a worse bar; a number too low
+# writes the SLGL / ABLG kind. "0": no regular-hours bucket is thin (the guard is off).
 DERIVE_NEAR_S = 3600
 DERIVE_THIN_VOL = 50_000
-DERIVE_GUARD_COUNTS = ("spike_base", "thin_widen", "thin_narrow")
+DERIVE_RTH_THIN_VOL = 100_000
+DERIVE_GUARD_COUNTS = ("spike_base", "thin_widen", "thin_narrow", "thin_rth")
 _DERIVE_ET = _ZI("America/New_York")
 
 
@@ -1813,6 +2030,32 @@ def derive_thin_vol() -> int:
         return DERIVE_THIN_VOL
 
 
+def derive_rth_thin_vol() -> int:
+    """BARS_DERIVE_RTH_THIN_VOL (shares, default DERIVE_RTH_THIN_VOL): a regular-hours bucket under it is thin; 0: the
+    regular-hours guard is off (block above)."""
+    try:
+        return max(0, int(float(_os.environ.get("BARS_DERIVE_RTH_THIN_VOL") or DERIVE_RTH_THIN_VOL)))
+    except ValueError:
+        return DERIVE_RTH_THIN_VOL
+
+
+def _derive_rth_thin(tf: str, b0: int, end: int, made: dict, r, near: list) -> bool:
+    """The regular-hours bucket [b0, end) is thin (block above): its stored or rebuilt shares under
+    BARS_DERIVE_RTH_THIN_VOL, or fewer base rows of `near` inside it than it has base slots."""
+    floor = derive_rth_thin_vol()
+    if floor <= 0:
+        return False
+    try:
+        vols = [float(made.get("v") or 0)] + ([float(r[5] or 0)] if r is not None else [])
+    except (TypeError, ValueError):
+        return True                              # a volume that cannot be read: the stored row stays
+    if min(vols) < floor:
+        return True
+    step = 300 if str(tf) == _DERIVED_BASE_TF else 900
+    slots = max(1, (int(end) - int(b0)) // step)
+    return sum(1 for b in near if int(b0) <= int(b["t"]) < int(end)) < slots
+
+
 def _derive_eth(b0: int) -> bool:
     """The bucket starting at `b0` is of the extended hours (before the regular open, from its close, or a day that
     does not trade)."""
@@ -1821,6 +2064,24 @@ def _derive_eth(b0: int) -> bool:
     m = d.hour * 60 + d.minute
     return not cal.is_trading_day(d.date()) or m < cal.RTH_OPEN_MIN or m >= cal.rth_close_min(
         int(d.strftime("%Y%m%d")))
+
+
+# ── (d) A HALF DAY'S AFTERNOON IS NEVER REBUILT (2026-12-18) ────────────────────────────────────────────────────────────
+# On a half day (`rth_calendar.rth_close_min` = RTH_EARLY_CLOSE_MIN, 13:00 ET) Massive's bars from 13:00 to 16:00 ET are
+# rebuilt from trades its own bars do not hold (`bars_vendor_check._gaps`, `halfday_gap`), so a base there cannot say
+# what the bar above it is. `_plan_from` plans no bucket that meets [13:00, 16:00) ET of a half day (`halfday`,
+# counted); the 12:45 15m and the 12:30 60m (which ends at the 13:00 close) are planned as before.
+def _derive_halfday(b0: int, end: int) -> bool:
+    """[b0, end) meets 13:00-16:00 ET of a half day (block above)."""
+    from api.services import rth_calendar as cal
+    d = datetime.fromtimestamp(int(b0), _DERIVE_ET)
+    if cal.rth_close_min(int(d.strftime("%Y%m%d"))) != cal.RTH_EARLY_CLOSE_MIN:
+        return False
+    lo = int(datetime(d.year, d.month, d.day, cal.RTH_EARLY_CLOSE_MIN // 60, cal.RTH_EARLY_CLOSE_MIN % 60,
+                      tzinfo=_DERIVE_ET).timestamp())
+    hi = int(datetime(d.year, d.month, d.day, cal.RTH_CLOSE_MIN // 60, cal.RTH_CLOSE_MIN % 60,
+                      tzinfo=_DERIVE_ET).timestamp())
+    return int(b0) < hi and int(end) > lo
 
 
 def _derive_near(keys: list, rows: dict, b0: int, end: int) -> list:
@@ -1852,19 +2113,23 @@ def _derive_isolated(x, side: str, rows: list, stored, o, c, *, suspect: bool) -
 
 
 def _derive_guard(tf: str, b0: int, made: dict, r, near: list, counts: dict, refused: list | None = None, *,
-                  narrow: bool = True) -> dict | None:
+                  narrow: bool = True, end: int | None = None) -> dict | None:
     """The rebuilt bucket `made` as it may be written over the stored row `r` (or None: not written), by the guard
     above; `near`: the base rows within DERIVE_NEAR_S of the bucket (`_derive_near`). Counts why into `counts`,
     and each refused row into `refused` as (tf, start, the stored (o, h, l, c, v) or None, the rebuilt bar, why).
-    `narrow=False`: (b) never keeps a stored extreme the base narrows (`bars_15m_from_5m`'s own)."""
-    if not _derive_eth(b0):
-        return made
+    `narrow=False`: (b) never keeps a stored extreme the base narrows (`bars_15m_from_5m`'s own). `end`: the bucket's
+    end (`_bucket_end`; the regular-hours guard counts its base rows in [b0, end))."""
     old = tuple(r[1:6]) if r is not None else None
 
     def note(why: str) -> None:
         counts[why] = counts.get(why, 0) + 1
         if refused is not None:
             refused.append((str(tf), int(b0), old, dict(made), why))
+    if not _derive_eth(b0):
+        end = int(end) if end is not None else _bucket_end(str(tf), int(b0), int(tf) * 60)
+        if _derive_rth_thin(tf, b0, end, made, r, near):
+            return note("thin_rth")              # (c): the stored row stays whole (block above DERIVE_NEAR_S)
+        return made
     if r is None:
         o, c = made["o"], made["c"]
         if (_derive_isolated(made["h"], "h", near, None, o, c, suspect=True)
@@ -1986,6 +2251,9 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
         if first5 is not None and first5 > b0:
             k15["head"] += 1                     # the 5m series starts inside this bucket
             continue
+        if _derive_halfday(b0, b0 + 900):
+            k15["halfday"] += 1                  # (d) a half day's 13:00-16:00 ET (block above `_derive_halfday`)
+            continue
         r = held15.get(b0)
         made, short = _derive_volume("15", made15[b0], r)   # never under the stored shares (block above it)
         if made is not made15[b0]:
@@ -1999,7 +2267,7 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
             k15["base_short"] += 1               # the stored 15m holds prints its 5m lacks (`_derive_volume`)
             continue
         new = _derive_guard("15", b0, _keep_digits(made, r), r, _derive_near(keys5, near5, b0, b0 + 900), k15,
-                            refused_out)
+                            refused_out, end=b0 + 900)
         if new is None:
             continue                             # the base is not trustworthy for this bucket (block above)
         new15[b0] = new
@@ -2032,6 +2300,9 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
             if span15 is not None and span15[0] > b0:
                 k["head"] += 1
                 continue
+            if _derive_halfday(b0, end):
+                k["halfday"] += 1
+                continue
             made = [b for b in _resample_derived(tf, groups[b0]) if int(b["t"]) == b0]
             if len(made) != 1:
                 k["invalid"] += 1
@@ -2046,12 +2317,65 @@ def _plan_from(sym: str, got: dict, sp: tuple, *, insert: bool, whole_hi: int | 
                 k["base_short"] += 1
                 continue
             new = _derive_guard(tf, b0, _keep_digits(bar, r), r, _derive_near(keys15, after15, b0, end), k,
-                                refused_out)
+                                refused_out, end=end)
             if new is None:
                 continue
             changes[tf].append((b0, tuple(r[1:6]) if r is not None else None, new))
             k["changes"] += 1
     return changes, counts
+
+
+# ── (e) EVERY WRITE OF THE RULE IS UNDO-LOGGED (2026-12-18) ────────────────────────────────────────────────────────────
+# WHY. The hook's writes of 2026-12-17 22:51Z..12-18 06:02Z logged nothing: only the backfill's did
+# (bars_derive_backfill_log.jsonl), so the regrade could not judge them and the vendor check guessed their tickers from
+# the series' revs. NOW: `_apply_rederive` (the hook, `rederive_span`, every write of the rule but the backfill's own
+# `_swap`) appends one line per planned row, [TICKER, tf, start, old (o, h, l, c, v) or None for an insert, new as
+# stored (`bars_sqlite.stored_image`)], the backfill log's shape, to <DATA_DIR>/DERIVE_HOOK_LOG BEFORE any write.
+# FAIL CLOSED: a log past BARS_DERIVE_HOOK_LOG_MAX_MB (default DERIVE_HOOK_LOG_MAX_MB; "0": every write refused) raises
+# DeriveLogFull, `_rederive` writes nothing (counted `log_full` in the line). Read by `bars_derive_backfill.undo(path)`,
+# `bars_derive_regrade` (its second source) and the vendor check's targeted pass. Off / dry never write it.
+DERIVE_HOOK_LOG = "bars_derive_hook_log.jsonl"
+DERIVE_HOOK_LOG_MAX_MB = 256
+_derive_log_lock = _threading.Lock()
+
+
+class DeriveLogFull(Exception):
+    """The rule's undo log is at its cap: nothing is written (block above)."""
+
+
+def derive_hook_log_path() -> str:
+    return _os.path.join(_os.environ.get("DATA_DIR", "/data"), DERIVE_HOOK_LOG)
+
+
+def derive_hook_log_max_bytes() -> int:
+    try:
+        mb = float(_os.environ.get("BARS_DERIVE_HOOK_LOG_MAX_MB") or DERIVE_HOOK_LOG_MAX_MB)
+    except ValueError:
+        mb = float(DERIVE_HOOK_LOG_MAX_MB)
+    return max(0, int(mb * 1024 * 1024))
+
+
+def _derive_log(sym: str, changes: dict) -> int:
+    """Append every planned row of `changes` to the rule's undo log (block above); raises DeriveLogFull past its cap.
+    The lines appended."""
+    lines = [_json.dumps([sym.upper(), tf, int(t), list(old) if old is not None else None,
+                          list(_sqlite.stored_image(n))])
+             for tf in _DERIVE_TFS for t, old, n in changes.get(tf) or ()]
+    if not lines:
+        return 0
+    data = ("\n".join(lines) + "\n").encode("utf-8")
+    path = derive_hook_log_path()
+    with _derive_log_lock:
+        try:
+            size = _os.path.getsize(path)
+        except OSError:
+            size = 0
+        cap = derive_hook_log_max_bytes()
+        if size + len(data) > cap:
+            raise DeriveLogFull(f"{DERIVE_HOOK_LOG} {size} + {len(data)} bytes > {cap}")
+        with open(path, "ab") as f:
+            f.write(data)
+    return len(lines)
 
 
 def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
@@ -2060,6 +2384,8 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
     """Write a plan, the 15m first, DERIVE_WRITE_ROWS rows a transaction (each a short hold of the store write lock;
     the timeframe's history bumped ONCE, `bump_history_once`); `log_reason`: each row undo-logged first
     (reseal_backfill's log, as the settle's re-heal does). {tf: rows written} (into `written` as it goes).
+    (2026-12-18) Every planned row is first appended to the rule's undo log (`_derive_log`); a full log raises
+    `DeriveLogFull` before anything is written.
     `expect` ({"5": rev, "15": rev}, the plan's `revs_out`): each write is a compare-and-set on the base series the
     plan read (`bars_sqlite.put_bars(expect_revs=)`; each 15m slice moves the 15m rev the next ones expect);
     `RevConflict`: a base moved since the plan, nothing more is written (what was written is re-planned).
@@ -2069,6 +2395,7 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
     folds its history step into the pass's ONE accumulator and nothing is bumped here; the pass bumps each series once
     at its end (`_derive_flush`), each series marked as owing it before its first write of the pass."""
     written = {} if written is None else written
+    _derive_log(sym, changes)                    # (e) every row logged BEFORE any write; full: raises, nothing written
     exp = {str(k): v for k, v in expect.items()} if expect else None
     drain = getattr(_derive_ctx, "drain", None) if paced else None
     if drain is not None:
@@ -2199,11 +2526,11 @@ _derive_tally: dict = {}
 def _derive_tally_reset(now: float) -> None:
     _derive_tally.clear()
     _derive_tally.update({"since": now, "calls": 0, "ms": 0.0, "max_ms": 0.0, "keys": {}, "beyond": 0,
-                          "plan_ms": 0.0, "plan_max_ms": 0.0, "conflicts": 0,
+                          "plan_ms": 0.0, "plan_max_ms": 0.0, "conflicts": 0, "log_full": 0,
                           "by": {k: {"calls": 0, "ms": 0.0, "max_ms": 0.0} for k in ("hook", "span")},
                           "written": dict.fromkeys(_DERIVE_TFS, 0),
                           "skipped": {tf: dict.fromkeys(("basis", "spike", "head", "outside", "invalid", "base_short",
-                                                         *DERIVE_GUARD_COUNTS), 0)
+                                                         "halfday", *DERIVE_GUARD_COUNTS), 0)
                                       for tf in _DERIVE_TFS},
                           "vol_floor": dict.fromkeys(_DERIVE_TFS, 0),
                           "provider": dict.fromkeys(_PROVIDER_COUNTS, 0), "provider_ms": 0.0,
@@ -2248,7 +2575,7 @@ def derive_tally(log: bool = False) -> dict:
         planned[tf] += 1
     out = {"mode": derive_mode(), "since": t["since"], "calls": t["calls"], "ms": round(t["ms"], 1),
            "max_ms": round(t["max_ms"], 1), "plan_ms": round(t["plan_ms"], 1),
-           "plan_max_ms": round(t["plan_max_ms"], 1), "conflicts": t["conflicts"],
+           "plan_max_ms": round(t["plan_max_ms"], 1), "conflicts": t["conflicts"], "log_full": t.get("log_full", 0),
            "by": {k: {"calls": v["calls"], "ms": round(v["ms"], 1), "max_ms": round(v["max_ms"], 1)}
                   for k, v in t["by"].items()},
            "planned": planned, "planned_beyond": t["beyond"],
@@ -2298,6 +2625,14 @@ def _note_derive(sym: str, changes: dict, counts: dict, written: dict, ms: float
         derive_tally(log=True)
 
 
+def _note_log_full() -> None:
+    """A call of the rule refused whole: its undo log is full (`DeriveLogFull`, block above `DERIVE_HOOK_LOG`)."""
+    with _derive_tally_lock:
+        if not _derive_tally:
+            _derive_tally_reset(_time.time())
+        _derive_tally["log_full"] = int(_derive_tally.get("log_full") or 0) + 1
+
+
 #: plans a call makes at most when the base moves under its writes (compare-and-set); past them the write that moved
 #: it owns the buckets (its own hook, or the `rederive_span` its caller runs after it)
 DERIVE_CAS_TRIES = 3
@@ -2334,6 +2669,11 @@ def _rederive(ticker: str, how: str, **kw) -> dict | None:
                     break
                 except _sqlite.RevConflict:
                     conflicts += 1                 # planned from a base that moved: plan again from the store as it is
+    except DeriveLogFull as e:             # (e) fail closed: the undo log is full, nothing of this call was written
+        import logging as _lg
+        _note_log_full()
+        _lg.getLogger(__name__).warning("[derive-from-base] %s: nothing written, %s", sym, e)
+        return None
     except Exception as e:                 # noqa: BLE001 — the write that called it stands as written
         import logging as _lg
         _lg.getLogger(__name__).warning("[derive-from-base] %s: %s", sym, type(e).__name__)
@@ -2649,7 +2989,13 @@ def _derive_queue_reset() -> None:
 # prints the 5m lacks, another basis, a spike repair, a bucket still forming, the base guard) the vendor's row is
 # written as before. One value per row, whichever writer comes first; the hook after the write finds those rows `same`.
 # Counted in the `[derive-from-base]` line as `provider`: the writes judged, the rows planned, the rows written as the
-# rule's (`ruled`), the rows left as stored (`kept`). Only "on" (off and dry: every write as before); only a provider's
+# rule's (`ruled`), the rows left as stored (`kept`).
+# (2026-12-18) THE RULE'S ROWS ARE UNDO-LOGGED HERE TOO: every row written as the rule's bar gets its line in
+# DERIVE_HOOK_LOG ([TICKER, "15", start, the stored row or None, the rule's bar as stored]) before `put_bars` writes it,
+# the same line and the same cap as `_apply_rederive`'s. A FULL log (`DeriveLogFull`, counted `log_full`): those rows are
+# written as the PROVIDER answered them, exactly as with the switch off: the provider's answer is the fetch's own
+# write (a tail repair, a cold or deep fill: a row it inserts must land), never the rule's to withhold, and it needs no
+# line of the rule's. Rows the rule would put back as stored (`kept`) are still left out: not writing is no write. Only "on" (off and dry: every write as before); only a provider's
 # replacing 15m write (`bars_sqlite.put_bars` decides that); at most DERIVE_PROVIDER_MAX rows planned a write (the
 # newest; older ones are written as before and the hook converges them, as it did).
 DERIVE_PROVIDER_MAX = 4_000
@@ -2689,7 +3035,7 @@ def provider_rows_under_rule(ticker: str, bars: list, now: float | None = None) 
             changes, _counts = _plan_from(sym, got, sp, insert=True, whole_hi=None,
                                           now=int(now if now is not None else _time.time()), refused_out=None)
             ruled = {int(b0): new for b0, _old, new in changes[_DERIVED_BASE_TF] if int(b0) in keyed}
-        out, kept, own = [], 0, set()
+        out, kept, own, vendor = [], 0, set(), {}
         for b in bars:
             t = int(b["t"])
             new = ruled.get(t)
@@ -2700,6 +3046,17 @@ def provider_rows_under_rule(ticker: str, bars: list, now: float | None = None) 
             else:
                 out.append({**b, **{k: new[k] for k in ("o", "h", "l", "c", "v")}})
                 own.add(t)
+                vendor[t] = b
+        if own:
+            try:                                 # the rule's rows logged BEFORE the write (block above)
+                _derive_log(sym, {_DERIVED_BASE_TF: [(int(r["t"]), tuple(held[int(r["t"])][1:6])
+                                                      if int(r["t"]) in held else None, r)
+                                                     for r in out if int(r["t"]) in own]})
+            except DeriveLogFull as e:           # no line, no rule row: those keys are the provider's, as before
+                import logging as _lg
+                _note_log_full()
+                _lg.getLogger(__name__).warning("[derive-from-base] %s: the provider's 15m as answered, %s", sym, e)
+                out, own = [vendor.get(int(r["t"]), r) for r in out], set()
     except Exception as e:                 # noqa: BLE001 — the write goes ahead as the provider answered
         import logging as _lg
         _lg.getLogger(__name__).warning("[derive-from-base] %s: a provider's 15m not judged: %s", sym, type(e).__name__)

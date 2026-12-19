@@ -126,9 +126,13 @@ describe('⭐⭐ a daily series keyed by DATES', () => {
   // span edges are queued for capture in `vw-p2-bar-time-span.pine`).
   it('⭐ P2b — an instant INSIDE a loaded bar\'s span lands on that bar; no timeframe still drops and counts', () => {
     const open = barOpenInstant(DAILY[5].t, 'D')
-    expect(toRenderState([label((open + 3600) * 1000)], { bars: DAILY, tf: 'D' }).labels[0].x).toBe(DAILY[5].t)
-    expect(toRenderState([label((open + 6.5 * 3600) * 1000)], { bars: DAILY, tf: 'D' }).labels[0].x).toBe(DAILY[5].t)
-    expect(toRenderState([label((open - 3600) * 1000)], { bars: DAILY, tf: 'D' }).labels[0].x).toBe(DAILY[4].t)
+    // ⭐⭐ (2026-12-18, capture vw-p2-bar-time-span on RDDT and SPY 1D, RDDT 1W and 60) ...and WHICH bar is the first one
+    // that opens AT OR AFTER the instant, not the one whose span holds it: 10:30 and the 16:00 close of bar 5 are on
+    // bar 6 (labels B1, B2), and 08:30, before bar 5 opens, is on bar 5 (B3)
+    expect(toRenderState([label(open * 1000)], { bars: DAILY, tf: 'D' }).labels[0].x).toBe(DAILY[5].t)
+    expect(toRenderState([label((open + 3600) * 1000)], { bars: DAILY, tf: 'D' }).labels[0].x).toBe(DAILY[6].t)
+    expect(toRenderState([label((open + 6.5 * 3600) * 1000)], { bars: DAILY, tf: 'D' }).labels[0].x).toBe(DAILY[6].t)
+    expect(toRenderState([label((open - 3600) * 1000)], { bars: DAILY, tf: 'D' }).labels[0].x).toBe(DAILY[5].t)
     const rs = toRenderState([label(open * 1000)], { bars: DAILY, tf: undefined })
     expect(rs.labels).toHaveLength(0)
     expect(rs.dropped.label).toBe(1)
@@ -142,12 +146,17 @@ describe('⭐⭐ a daily series keyed by DATES', () => {
     expect(etClockAt(wopen).dow).toBe(2)
     const rs = toRenderState([label(wopen * 1000)], { bars: WEEKLY, tf: 'W' })
     expect(rs.labels[0].x).toBe('2026-08-14')
-    // ⭐ P2b — inside that week's span (Tuesday) ⇒ that week bar (was: dropped)
-    expect(toRenderState([label((wopen + 86400) * 1000)], { bars: WEEKLY, tf: 'W' }).labels[0].x).toBe('2026-08-14')
-    // a projection past the last loaded week is dropped rather than keyed by a
-    // guess at the product's future-week key
+    // ⭐ (2026-12-18, capture vw-p2-bar-time-span-rddt-1w) an instant after that week's open (Tuesday) is on the NEXT week
+    expect(toRenderState([label((wopen + 86400) * 1000)], { bars: WEEKLY, tf: 'W' }).labels[0].x).toBe('2026-08-21')
+    // ⭐ (2026-12-18, captures vw-p2-bar-time-span 1W / 1M) a projection past the last loaded week is on the chart's own
+    // next weekly slot, keyed as its bars are (the following Friday). It was dropped "rather than keyed by a guess":
+    // the key is the chart's (`StockChart.jsx::buildFutureWhitespace`), and TradingView draws it one slot on.
     const next = barOpenInstant('2026-08-28', 'W')
-    expect(toRenderState([label(next * 1000)], { bars: WEEKLY, tf: 'W' }).dropped.label).toBe(1)
+    const placed = toRenderState([label(next * 1000)], { bars: WEEKLY, tf: 'W' })
+    expect(placed.dropped.label).toBe(0)
+    expect(placed.labels[0].x).toBe('2026-08-28')
+    // ⛔ CONTROL: half a year on, past the weekly slots the chart keeps, is still dropped and counted
+    expect(toRenderState([label((next + 200 * 86400) * 1000)], { bars: WEEKLY, tf: 'W' }).dropped.label).toBe(1)
   })
 
   it('lines and boxes take the same road', () => {

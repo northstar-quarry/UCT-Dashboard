@@ -23,7 +23,8 @@ A bucket the spike repair changed (it, or a shorter bar inside it) is left as it
 5m missing is left (`incomplete`: the longer bar may be the missing 5m's). (2026-12-15) The same 5m -> 15m rule as
 BARS_DERIVE_FROM_BASE, so the same base guard (`bars_fetch._derive_guard`): an extended-hours bucket never takes an
 isolated stray print of its base (`spike_base`: AAON 15m 2026-05-07 07:15 ET, high 120 -> 143 from one 5m), and a thin
-one is never WIDENED by it (`thin_widen`); a narrowing stays this pass's own (the AZO 19:00 late close print). Nothing is inserted, nothing deleted.
+one is never WIDENED by it (`thin_widen`); a narrowing stays this pass's own (the AZO 19:00 late close print). (2026-12-18)
+A thin regular-hours bucket keeps its stored bar (`thin_rth`, the same guard). Nothing is inserted, nothing deleted.
 THE WRITE: compare-and-set (`bars_vendor_check._swap`: only where the row is still exactly what was read; history_rev
 moves, so a browser holding the bar replaces it), each row logged (old and new) to `<DATA_DIR>/bars_15m_from_5m_log.jsonl`
 BEFORE it is written. `undo` puts back, once, every logged row still exactly as written. At most MAX_ROWS a night.
@@ -53,7 +54,7 @@ LOG_BARS = 80
 DERIVED = ("30", "60")
 _FILE, _LOG_FILE = "bars_15m_from_5m.json", "bars_15m_from_5m_log.jsonl"
 _COUNTS = ("tickers", "changed_tickers", "bars", "rows_15", "rows_derived", "written", "incomplete", "basis",
-           "spike_repaired", "spike_base", "thin_widen", "failed")
+           "spike_repaired", "spike_base", "thin_widen", "thin_rth", "failed")
 _state: dict = {"night": None, "ended": None, **{k: 0 for k in _COUNTS}}
 
 
@@ -124,7 +125,7 @@ def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
     """({tf: [(start, the stored (o, h, l, c, v), the rebuilt (o, h, l, c, v))]}, counts) of one session [lo, hi).
     READ ONLY (SQL of its own, never the store's read door: what it writes is what it compared)."""
     from api.services import bars_fetch, bars_live_store as bls, settle_share, spike_share
-    counts = {"incomplete": 0, "basis": 0, "spike_repaired": 0, "spike_base": 0, "thin_widen": 0}
+    counts = {"incomplete": 0, "basis": 0, "spike_repaired": 0, "spike_base": 0, "thin_widen": 0, "thin_rth": 0}
     five = bls._stored_rows(sym, "5", lo, hi)
     held15 = bls._stored_rows(sym, "15", lo, hi)
     out: Dict[str, List[tuple]] = {}
@@ -151,7 +152,7 @@ def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
             counts["spike_repaired"] += 1        # the spike repair's own high / low stay
             continue
         b = bars_fetch._derive_guard("15", t, b, r, bars_fetch._derive_near(keys5, near5, t, t + 900), counts,
-                                     narrow=False)   # never a stray print of the base (the rule's guard)
+                                     narrow=False, end=t + 900)   # never a stray print of the base (the rule's guard)
         if b is None or not _differs(b, r):
             continue
         new15[t] = b
@@ -174,9 +175,10 @@ def plan(sym: str, lo: int, hi: int) -> Tuple[Dict[str, List[tuple]], dict]:
             if settle_share._spike_repaired(sym, tf, b0):
                 counts["spike_repaired"] += 1
                 continue
+            end = bars_fetch._bucket_end(tf, b0, int(tf) * 60)
             g = bars_fetch._derive_guard(tf, b0, _keep_precise(made[0], r), r,
-                                         bars_fetch._derive_near(keys15, after15, b0, bars_fetch._bucket_end(
-                                             tf, b0, int(tf) * 60)), counts, narrow=False)
+                                         bars_fetch._derive_near(keys15, after15, b0, end), counts, narrow=False,
+                                         end=end)
             if g is None or not _differs(g, r):
                 continue
             out.setdefault(tf, []).append((b0, tuple(r[1:6]), _five(g)))

@@ -214,6 +214,54 @@
          "inputs": {"rsNewHigh": "Historical RS New Highs", "plotNewLow": true, "blueDotCol": "rgba(255,152,0,0.5)", "redDotCol": "rgba(156,39,176,0.6)"},
          "graded": "see-through colours branch feat/pine-see-through-colours cdf43cae7f (settings parity, see-through colour defaults read as #RRGGBBAA), the corpus harness runtime-on, 2026-11-16, the capture graded at its own moved settings (captureInputs.js carries a moved colour's opacity): capture MATCH_SUBSTITUTED (the 4 value plots agree on every bar), objects v2 MATCH_SUBSTITUTED (RDDT 116 / ALAB 179 graded fields agree; x 16 / 25 graded, 0 differing, exact bar; the dots' see-through colours agree on 18 / 27 paired slots); inputs set one per call (run rssete2, packet b39b37c7fce5); supply: the owner's FMP ^GSPC record 2026-11-16T23:13:34Z and the seed replay 2026-11-16T22:57:15Z"}
       ]
+    },
+    {
+     "slug": "trend-lines-supports-and-resistances",
+     "sha256": "e2ff7d788c694424facc01cd373b852b4f13c7301c2d4a96a81a72e0707b4844",
+     "source": "corpus/committed/trend-lines-supports-and-resistances__413ee2ee3b.pine",
+     "evidence": "MATCH on two captures taken 2026-12-18 with the capture tool that records the object x table (NYSE:RDDT and AMEX:SPY 1D): its plots agree on every bar, and its lines, boxes and labels agree with TradingView's field by field on objects v2 (64 and 69 graded fields; x 16 of 16 and 15 of 15 on the exact bar). Its drawings are the RUN's: the host object program carries none of its drawing steps (they sit in loops it cannot read), so this record is what admits the run half (run-half:no-comparable-objects). The 2026-09-28 / 2026-10-03 captures (no x table) stay as history and admit nothing",
+     "capabilities": [
+      "collections:array",
+      "compound-assign",
+      "fn-multi",
+      "fn-single",
+      "for",
+      "for-in",
+      "generics",
+      "if-block",
+      "max_bars_back",
+      "method-call",
+      "method-def",
+      "obj:box",
+      "obj:collection",
+      "obj:delete",
+      "obj:getter",
+      "obj:label",
+      "obj:line",
+      "realtime-state",
+      "reassign",
+      "switch",
+      "ternary",
+      "udt",
+      "var",
+      "while"
+     ],
+     "captures": [
+      {
+       "id": "trend-lines-supports-and-resistances-rddt-1d-2026-12-18",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 118, the corpus harness runtime-on with the run half admitted for the grade (2026-12-18): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (exact bar), drawn by the run half"
+      },
+      {
+       "id": "trend-lines-supports-and-resistances-spy-1d-2026-12-18",
+       "verdict": "MATCH",
+       "runtimePane": "on",
+       "objectsV2": "MATCH",
+       "graded": "engine 118, the corpus harness runtime-on with the run half admitted for the grade (2026-12-18): capture MATCH (plots and objects), objects v2 MATCH with x graded on every position (exact bar), drawn by the run half"
+      }
+     ]
     }
   ],
   "capabilities": {
@@ -597,6 +645,17 @@
         {"capture": "trendline-pivots-quantvue-rddt-1d-2026-11-14", "script": "Trendline Pivots [QuantVue]", "community": true, "verdict": "MATCH", "runtimePane": "on"}
       ],
       "note": "type declarations, their fields and methods (U3b, 2026-11-15; S20 supplied the second community script). Evidence: the runtime-on harness over tests/fixtures/vendor at master 7a74a90f45 (2026-11-15, x graded since U13 #1335; VENDOR_HARNESS_RUNTIME_ON=1; docs/pine/vendor-harness/runtime-on/verdicts.json is that run), each capture drawn by the runtime lane (capabilityAdmission.measure.test.js CAPADMIT_MODE=lanes); docs/pine/evidence/2026-11-15-u3b-admission."
+    },
+    "method-def": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 115, "rowSha256": "d56ffddbf4e0ac4646ad5d4d980472707a77b6c72e0c440d3ecb7b7f01ce13f1"},
+      "evidence": [
+        {"capture": "volatility-trend-score-backquant-rddt-1d-2026-11-14", "script": "Volatility Trend Score [BackQuant]", "community": true, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "vw-method-def-runtime-rddt-1d-2026-12-17", "script": "UCTPROBE_VW_METHOD_DEF_RUNTIME", "community": false, "verdict": "MATCH", "runtimePane": "on"},
+        {"capture": "vw-method-def-runtime-spy-1d-2026-12-17", "script": "UCTPROBE_VW_METHOD_DEF_RUNTIME", "community": false, "verdict": "MATCH", "runtimePane": "on"}
+      ],
+      "note": "a script's own `method` declarations (admit:method-def, 2026-12-18, owner go-ahead in session). Two distinct scripts, one community, each drawn by the runtime lane and graded MATCH runtime-on at engine 115: the probe vw-method-def-runtime (two methods on a `var` user type whose state carries across bars: a running total, its mean and a count, which a run that ignored the methods could not draw; 689 bars on RDDT, 8,530 on SPY) and volatility-trend-score-backquant (all 9 items on 666 bars, INCONCLUSIVE until engine 115 drew its forced-overlay candle). Capture queue rows Q-MD-2a / Q-MD-2b; docs/pine/evidence/2026-12-18-admit-method-def."
     },
     "generics": {
       "status": "conformant",

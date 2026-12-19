@@ -133,7 +133,7 @@ import {
   INLINE_SUFFIX, definitionHeader, barInvariantNames, barInvariantParams, guardIsBarInvariant,
   guardIsLastBarOnly, oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, isHistoryCallName,
   isTaCallName, setLegacyTaCall,
-  readFunctionDefs, objectCollections, drawingFunctions, callOwnedSeriesFor, chartSeriesFor,
+  readFunctionDefs, objectCollections, drawingFunctions, callOwnedSeriesFor, mutableRootGlobalsFor, chartSeriesFor,
 } from './objectFnInline.js'
 import { legacyTaCallFor } from './legacyTaNames.js'
 import { barConstantTree } from './barConstant.js'
@@ -31235,7 +31235,8 @@ function translatePineResult(source, opts = {}) {
         const H = { isPunct, findTop, boundName }
         const defs = readFunctionDefs(stmts, H)
         const drawing = drawingFunctions(defs, objectCollections(stmts, H))
-        historyFnsMemo = new Set([...callHistoryFunctions(defs, H, callOwnedSeriesFor(stmts, H))]
+        // (2026-12-18) a mutable root global read at an offset is the call's history too (`mutableRootGlobalsFor`)
+        historyFnsMemo = new Set([...callHistoryFunctions(defs, H, new Set([...callOwnedSeriesFor(stmts, H), ...mutableRootGlobalsFor(stmts, H)]))]
           .filter((n) => !drawing.has(n)))
       } catch { historyFnsMemo = new Set() }
     }
