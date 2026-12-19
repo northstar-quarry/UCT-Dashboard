@@ -411,7 +411,7 @@
 
 /* ── Phone pass for the app (iOS app program, 2026-12-19; Ravi OK'd the phone redesign, owner relayed) ──────────
  * Options Flow is one of the five main tabs now, so its first screen has to read like an app, not a shrunk desktop.
- * Still additive only: three new className hooks (`of-modes-wrap`, `of-modes`, `of-daycount`) on elements whose
+ * Still additive only: four new className hooks (`of-modes-wrap`, `of-modes`, `of-periods`, `of-daycount`) on elements whose
  * inline style is untouched, and everything below sits behind the phone query.
  *   1. The data-mode row (Stocks · Indexes / ETF's · Live Flow · Dark Pool · GEX) was `justify-content:center` inside
  *      a too-narrow box, so its START was clipped off-screen and unreachable ("cks"). It becomes a left-aligned
@@ -441,20 +441,20 @@
     font-size: 14px !important;
   }
 
-  .of-mroot .of-chiprow-wrap:has(> .of-daycount) {
+  .of-mroot .of-periods {
     flex-wrap: wrap !important;
     justify-content: space-between !important;
     width: 100%;
     box-sizing: border-box;
     gap: 2px !important;
   }
-  .of-mroot .of-chiprow-wrap:has(> .of-daycount) > button {
+  .of-mroot .of-periods > button {
     flex: 1 1 0;
     min-width: 0;
     padding: 0 6px !important;
     font-size: 13px !important;
   }
-  .of-mroot .of-chiprow-wrap:has(> .of-daycount) > span:not(.of-daycount) { display: none; }
+  .of-mroot .of-periods > span:not(.of-daycount) { display: none; }
   .of-mroot .of-daycount {
     flex-basis: 100%;
     order: 99;
@@ -478,4 +478,9 @@
   .of-mroot [style*="font-size: 9.5px"],
   .of-mroot [style*="font-size: 10.5px"],
   .of-mroot table { font-size: 12px !important; }
+}
+
+/* Touch is 1024 px and below (tablet too): the mode chips keep the finger floor there, at their own layout. */
+@media (max-width: 1024px) {
+  .of-mroot .of-modes > button { min-height: var(--tap-min, 44px); }
 }
