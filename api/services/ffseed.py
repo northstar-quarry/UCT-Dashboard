@@ -573,21 +573,25 @@ def daily_full_window(sym: str, n: int, asof_ymd: int,
     return sel, raw < n
 
 
-def clip_pre_epoch(bars: List[dict], tf: str) -> Tuple[List[dict], bool]:
-    """(`bars` without the rows dated before 1970-01-01, were any dropped?). The pack format holds no negative bar
-    time, so a series whose stored history starts before 1970 was refused WHOLE ("a bar time is negative"): build
-    20261205T0145Z left AA, BA, CAT, DIS, DTE, GE, HPQ, IBM, IP, JNJ, MCD, MMM, MO, MRK, MSI, PG, RTX and more out of
-    the daily pack, so every daily chart of those names waited on the network. Now the symbol is packed from 1970 on
-    and named PARTIAL (the caller clears `whole`): its device copy joins its older history exactly as a symbol that
-    filled the depth does. Only D / W / M can reach that far back; anything else is returned as it came."""
+#: The oldest date a pack holds (ffseed_format.T_BASE).
+PACK_FLOOR_ISO = fmt.iso_of_day_seconds(fmt.T_BASE)
+
+
+def clip_before_floor(bars: List[dict], tf: str) -> Tuple[List[dict], bool]:
+    """(`bars` without the rows dated before the format's floor (1800-01-01, ffseed_format.T_BASE), were any dropped?).
+    A dropped row makes the symbol PARTIAL (the caller clears `whole`): its device copy joins its older history.
+    (2026-12-05 .. 12-19 this clipped at 1970-01-01, when the format held no time before it: BA, CAT, DIS, IBM, JNJ, PG ...
+    were packed from 1970 on as partial, so their device D stopped at 1970 and they had no device W / M at all. Since
+    format version 2 (a per-symbol `t_base`) a series from before 1970 is packed WHOLE.) Only D / W / M can reach that
+    far back; anything else is returned as it came."""
     if tf not in fmt.DATE_TFS or not bars:
         return bars, False
 
     def old(b: dict) -> bool:
         t = b.get("t")
         if isinstance(t, str):
-            return t[:10] < "1970-01-01"
-        return isinstance(t, (int, float)) and not isinstance(t, bool) and t < 0
+            return t[:10] < PACK_FLOOR_ISO
+        return isinstance(t, (int, float)) and not isinstance(t, bool) and t < fmt.T_BASE
 
     if not old(bars[0]):
         return bars, False
@@ -1114,8 +1118,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             t_read += time.perf_counter() - _r0
             if tal is not None and sym in tally:
                 tal["read_s"] += time.perf_counter() - _r0
-        # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
-        bars, clipped = clip_pre_epoch(bars, tf)
+        # rows before 1800 are not on the device (see clip_before_floor): the symbol is packed from then on, as PARTIAL
+        bars, clipped = clip_before_floor(bars, tf)
         if clipped:
             whole = False
             stats["clipped"] = stats.get("clipped", 0) + 1

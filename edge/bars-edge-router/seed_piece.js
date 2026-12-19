@@ -68,7 +68,11 @@ export function parsePiecePath(rest) {
 export function readTrailerBytes(bytes, tf) {
   let tr;
   try { tr = JSON.parse(new TextDecoder().decode(bytes)); } catch (_e) { return null; }
-  if (!tr || tr.v !== 1 || tr.kind !== "ffseed" || String(tr.tf) !== tf || tr.tunit !== TUNIT[tf]) return null;
+  // version 2 (2026-12-19) = version 1 + `t_base` (a D symbol from before 1970, stored at a time base): its other symbols serve
+  // as before, and a symbol it names is never served (entryOf), since a piece carries no base and a client would read its
+  // stored times as true ones
+  if (!tr || (tr.v !== 1 && tr.v !== 2) || tr.kind !== "ffseed" || String(tr.tf) !== tf || tr.tunit !== TUNIT[tf]) return null;
+  if ((tr.v === 2) !== Object.prototype.hasOwnProperty.call(tr, "t_base")) return null;
   if (!Array.isArray(tr.fields) || tr.fields.join(",") !== FIELDS.join(",")) return null;
   if (!tr.symbols || typeof tr.symbols !== "object") return null;
   if (tr.comp !== "gzip" && tr.comp !== "raw") return null;
@@ -141,6 +145,7 @@ export function symbolFactsOf(tr, sym) {
 
 /** A symbol's trailer entry as an object, or null. */
 export function entryOf(tr, sym) {
+  if (tr && tr.t_base && Object.prototype.hasOwnProperty.call(tr.t_base, sym)) return null;   // stored at a time base: not a piece
   const row = tr && tr.symbols ? tr.symbols[sym] : null;
   if (!Array.isArray(row) || row.length !== FIELDS.length || !row.every((x) => Number.isSafeInteger(x) && x >= 0)) return null;
   const e = Object.fromEntries(FIELDS.map((k, i) => [k, row[i]]));

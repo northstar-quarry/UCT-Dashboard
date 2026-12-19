@@ -44,8 +44,12 @@ from api.services import ffseed_format as fmt
 
 MAGIC = b"UFFSDLT2"                 # what the builder writes: gzip trailer
 MAGIC_V1 = b"UFFSDLT1"              # read only: plain JSON trailer
+#: (2026-12-19) version 3: version 2 plus the NEW pack's `t_base` (ffseed_format.T_BASE: a D / W / M symbol whose series
+#: starts before 1970). Written only when the new pack has one, so a reader that knows only versions 1-2 refuses the delta
+#: (and then the version-2 full pack) instead of rebuilding a pack without the base. Every other delta stays version 2.
+MAGIC_V3 = b"UFFSDLT3"
 FORMAT_VERSION = 2
-_MAGIC_VERSION = {MAGIC: 2, MAGIC_V1: 1}
+_MAGIC_VERSION = {MAGIC: 2, MAGIC_V1: 1, MAGIC_V3: 3}
 #: a trailer inflating past this is not one this builder wrote (~2 KB a symbol would be 30k symbols)
 _MAX_TRAILER = 64 << 20
 KIND = "ffseed-delta"
@@ -112,8 +116,9 @@ def merge_window(base: dict, rows: Optional[dict], first: int, last: int, pscale
 
 
 def _decode(data: bytes, tr: dict, sym: str) -> dict:
+    """A record's columns in its STORED times: a delta is of records (a symbol's time base is in the trailer)."""
     try:
-        return fmt.decode_symbol_fast(data, tr, sym)
+        return fmt.decode_symbol_fast(data, tr, sym, stored=True)
     except fmt.SeedError as exc:
         raise DeltaError(f"{sym}: {exc}") from exc
 
@@ -144,7 +149,9 @@ def build_delta(base_bytes: bytes, new_bytes: bytes, *, splits_symbols: Iterable
         new = _decode(new_bytes, ntr, sym)
         head = [ne["bars"], ne["first"], ne["last"], ne["asof"], ne["crc"]]
         op, blob, rows, body_len = None, b"", 0, 0
-        if sym in btr["symbols"] and sym not in rebase:
+        # a symbol whose time base changed (its series now reaches before 1970, or no longer does) is replaced whole: a
+        # base record's stored times are not the new record's
+        if sym in btr["symbols"] and sym not in rebase and fmt.t_base_of(btr, sym) == fmt.t_base_of(ntr, sym):
             base = _decode(base_bytes, btr, sym)
             bsub = _rescale(_subset(base, (base["t"] >= ne["first"]) & (base["t"] <= ne["last"])),
                             ne["pscale"], ne["vscale"])
@@ -194,9 +201,13 @@ def build_delta(base_bytes: bytes, new_bytes: bytes, *, splits_symbols: Iterable
     if ntr.get("series_from"):
         # the NEW build's `series_from` (ffseed_format PackBuilder), carried the same way and for the same reason
         dtr["series_from"] = dict(ntr["series_from"])
+    magic = MAGIC
+    if ntr.get("t_base"):
+        # the NEW build's `t_base`: version 3 (see MAGIC_V3)
+        dtr["t_base"], dtr["v"], magic = dict(ntr["t_base"]), 3, MAGIC_V3
     trailer = json.dumps(dtr, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     trailer = gzip.compress(trailer, 9, mtime=0)       # deterministic: same inputs, same bytes
-    data = b"".join(blobs) + trailer + _TAIL.pack(len(trailer)) + MAGIC
+    data = b"".join(blobs) + trailer + _TAIL.pack(len(trailer)) + magic
     verify_delta(base_bytes, data, new_bytes)
     stats.update({"symbols": len(entries), "bytes": len(data), "base": btr["build"], "build": ntr["build"]})
     return data, stats
@@ -214,18 +225,25 @@ def read_delta_trailer(data: bytes) -> dict:
     n = len(data)
     version = _MAGIC_VERSION.get(bytes(data[n - len(MAGIC):])) if n >= len(MAGIC) + _TAIL.size else None
     if version is None:
-        raise DeltaError("not a seed delta (no UFFSDLT2 / UFFSDLT1 end marker)")
+        raise DeltaError("not a seed delta (no UFFSDLT3 / UFFSDLT2 / UFFSDLT1 end marker)")
     (tlen,) = _TAIL.unpack(bytes(data[n - 16:n - 8]))
     start = n - 16 - tlen
     if tlen <= 0 or start < 0:
         raise DeltaError("trailer length does not fit the file")
     raw = bytes(data[start:start + tlen])
     try:
-        tr = json.loads((_inflate_trailer(raw) if version == 2 else raw).decode("ascii"))
+        tr = json.loads((_inflate_trailer(raw) if version >= 2 else raw).decode("ascii"))
     except (UnicodeDecodeError, ValueError, zlib.error) as exc:
-        raise DeltaError(f"trailer is not {'gzip ' if version == 2 else ''}ASCII JSON: {exc}") from exc
+        raise DeltaError(f"trailer is not {'gzip ' if version >= 2 else ''}ASCII JSON: {exc}") from exc
     if tr.get("v") != version or tr.get("kind") != KIND or tr.get("fields") != list(ENTRY_FIELDS):
         raise DeltaError("unsupported delta version, kind or entry layout")
+    # version 3 IS a `t_base` key (the new pack's: ffseed_format.read_trailer's rule for it)
+    tb = tr.get("t_base")
+    if (version == 3) != ("t_base" in tr) or ("t_base" in tr and (
+            tr.get("tf") not in fmt.DATE_TFS or not isinstance(tb, dict) or not tb
+            or not all(isinstance(k, str) and k in tr["symbols"] and v == fmt.T_BASE and not isinstance(v, bool)
+                       for k, v in tb.items()))):
+        raise DeltaError("delta version and t_base disagree, or t_base is malformed")
     for sym, e in tr["symbols"].items():
         if not (isinstance(e, list) and len(e) == len(ENTRY_FIELDS) and all(fmt._is_count(x) for x in e)):
             raise DeltaError(f"bad entry for {sym!r}")
@@ -246,6 +264,8 @@ def verify_delta(base_bytes: bytes, delta_bytes: bytes, new_bytes: bytes) -> Non
         raise DeltaError("the delta does not carry the new pack's rth_whole")
     if (dtr.get("series_from") or {}) != (ntr.get("series_from") or {}):
         raise DeltaError("the delta does not carry the new pack's series_from")
+    if (dtr.get("t_base") or {}) != (ntr.get("t_base") or {}):
+        raise DeltaError("the delta does not carry the new pack's t_base")
     seen = set()
     for sym, got in apply_delta_iter(base_bytes, delta_bytes):
         want = _decode(new_bytes, ntr, sym) if sym in ntr["symbols"] else None
@@ -281,7 +301,9 @@ def apply_delta_iter(base_bytes: bytes, delta_bytes: bytes):
             continue
         if sym not in btr["symbols"]:
             raise DeltaError(f"{sym}: {OP_NAMES[op]} needs the symbol in the base")
-        base = fmt.decode_symbol_fast(base_bytes, btr, sym)
+        if fmt.t_base_of(btr, sym) != fmt.t_base_of(dtr, sym):
+            raise DeltaError(f"{sym}: {OP_NAMES[op]} across a time base change")
+        base = fmt.decode_symbol_fast(base_bytes, btr, sym, stored=True)
         blob_rows = None
         if op == OPS["merge"]:
             body = fmt.decompress(bytes(view[off:off + ln]), dtr["comp"])

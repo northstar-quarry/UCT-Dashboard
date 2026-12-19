@@ -1590,11 +1590,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       // 2. the trailer (format section 3; `via`/`base` are extra keys, which readers ignore)
       const tr = {
         asof: dt.asof, base: dt.base, basis: dt.basis, build: dt.build, comp: dt.comp, depth: dt.depth,
-        fields: [...SEED_FIELDS], grid: dt.grid, kind: 'ffseed', symbols, tf: dt.tf, tunit: dt.tunit, v: 1, via: 'delta',
+        fields: [...SEED_FIELDS], grid: dt.grid, kind: 'ffseed', symbols, tf: dt.tf, tunit: dt.tunit, v: dt.tBase?.size ? 2 : 1, via: 'delta',
         // the new build's whole / partial, exactly as its full pack says them (delta.parseDelta: the delta carries them)
         ...(dt.whole ? { whole: true, partial: [...dt.partial].sort() } : {}),
         ...(dt.rthWhole.size ? { rth_whole: [...dt.rthWhole].sort() } : {}),
         ...(dt.seriesFrom?.size ? { series_from: Object.fromEntries([...dt.seriesFrom].sort((a, b) => (a[0] < b[0] ? -1 : 1))) } : {}),
+        // ...and its `t_base` (a version-3 delta, codec.tBaseOf): the pack is then version 2
+        ...(dt.tBase?.size ? { t_base: Object.fromEntries([...dt.tBase].sort((a, b) => (a[0] < b[0] ? -1 : 1))) } : {}),
       }
       const tb = _enc.encode(JSON.stringify(tr))
       const tail = new Uint8Array(PACK_TAIL_BYTES)
@@ -1620,6 +1622,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const sfWant = dt.seriesFrom ?? new Map()
       if (index.seriesFrom.size !== sfWant.size || [...sfWant].some(([k, v]) => index.seriesFrom.get(k) !== v)) {
         throw new IngestError('delta: the new file reads back another series_from')
+      }
+      const tbWant = dt.tBase ?? new Map()
+      if (index.tBase.size !== tbWant.size || [...tbWant].some(([k, v]) => index.tBase.get(k) !== v)) {
+        throw new IngestError('delta: the new file reads back another t_base')
       }
       let buf = new Uint8Array(4096)
       for (const [sym, e] of Object.entries(symbols)) {

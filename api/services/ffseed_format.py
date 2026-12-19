@@ -33,13 +33,22 @@ import gzip
 import json
 import struct
 import zlib
-from datetime import date, datetime, timezone
+from datetime import date, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
 MAGIC = b"UFFSEED1"
 FORMAT_VERSION = 1
+#: (2026-12-19) A pack with a `t_base` key (a D / W / M symbol whose series starts before 1970) says version 2. Every other
+#: pack stays version 1, byte for byte. A reader that knows only version 1 refuses a version-2 pack WHOLE, so it never
+#: reads a stored (shifted) time as a true one.
+FORMAT_VERSION_T_BASE = 2
+FORMAT_VERSIONS = (FORMAT_VERSION, FORMAT_VERSION_T_BASE)
+#: THE time base of a symbol whose series starts before 1970-01-01 (1800-01-01 UTC, a whole number of days): its record holds
+#: every time as `t - T_BASE` (body, entry first / last, column CRC: the record rules are unchanged), and the trailer's
+#: `t_base` names the symbol with this value; a reader adds it back after the record is proven. Older than 1800: refused.
+T_BASE = -5364662400
 KIND = "ffseed"
 BASIS = "served"
 GRID = "rth"
@@ -101,8 +110,20 @@ def _day_seconds(iso: str) -> int:
 
 
 def iso_of_day_seconds(t: int) -> str:
-    """The `YYYY-MM-DD` a daily bar's `t` (UTC midnight, epoch seconds) stands for."""
-    return datetime.fromtimestamp(int(t), tz=timezone.utc).strftime("%Y-%m-%d")
+    """The `YYYY-MM-DD` a daily bar's `t` (UTC midnight, epoch seconds) stands for (before 1970 too)."""
+    return (date(1970, 1, 1) + timedelta(seconds=int(t))).isoformat()
+
+
+def time_base_for(t, tf: str) -> int:
+    """The time base a series with times `t` is stored at: 0, or T_BASE for a D / W / M series that starts before 1970."""
+    t = np.asarray(t, dtype=np.int64)
+    if t.size == 0 or int(t.min()) >= 0:
+        return 0
+    if tf not in DATE_TFS:
+        raise SeedError("a bar time is negative")
+    if int(t.min()) < T_BASE:
+        raise SeedError("a bar time is before 1800-01-01")
+    return T_BASE
 
 
 def _float_column(name: str, bars: List[dict]) -> np.ndarray:
@@ -180,7 +201,8 @@ def newest_exact(bars: List[dict], tf: str, floor: int) -> List[dict]:
     Fewer bars are never harder to hold (a scale exact for all is exact for some), so its length is found by halving."""
     def holds(k: int) -> bool:
         try:
-            encode_body(served_to_ints(bars[-k:], tf), tf)
+            cols = served_to_ints(bars[-k:], tf)
+            encode_body(cols, tf, base=time_base_for(cols["t"], tf))
             return True
         except InexactError:
             return False
@@ -244,11 +266,14 @@ def columns_crc(cols: dict) -> int:
     return crc & 0xFFFFFFFF
 
 
-def encode_body(cols: dict, tf: str) -> Tuple[bytes, dict]:
+def encode_body(cols: dict, tf: str, base: int = 0) -> Tuple[bytes, dict]:
     """The decompressed body of one symbol and its trailer facts (bars, first, last, crc, body,
-    pscale, vscale). Validates everything the decoder will check."""
+    pscale, vscale). Validates everything the decoder will check. `base` (0 or T_BASE, `time_base_for`): the
+    record holds `t - base`, and its first / last / crc are of those stored times."""
     tunit = T_UNIT[tf]
-    t = np.asarray(cols["t"], dtype=np.int64)
+    if base not in (0, T_BASE) or (base and tf not in DATE_TFS):
+        raise SeedError(f"time base {base!r} is not one this format holds for timeframe {tf!r}")
+    t = np.asarray(cols["t"], dtype=np.int64) - np.int64(base)
     n = int(t.size)
     if n == 0:
         raise SeedError("a series needs at least one bar")
@@ -363,6 +388,9 @@ class PackBuilder:
         # of its date) of a series whose stored daily ENDED before the pack's as-of session. One optional trailer key,
         # written only when a symbol is named.
         self.ended: Dict[str, int] = {}
+        # T_BASE (2026-12-19): symbol -> its time base, for a D / W / M series that starts before 1970 (`time_base_for`).
+        # Named at all: the pack is version 2.
+        self.t_base: Dict[str, int] = {}
 
     def mark_series_from(self, symbol: str, t: int) -> None:
         """The server's stated oldest row of `symbol`'s stored series (unix s)."""
@@ -397,8 +425,11 @@ class PackBuilder:
             raise SeedError(f"{symbol} twice in one pack")
         if int(cols.get("pscale") or 1) > max_price_scale():
             raise OffGrainError(f"{symbol}: a price past the store's grain (scale {int(cols['pscale'])})")
-        body, facts = encode_body(cols, self.tf)
+        base = time_base_for(cols["t"], self.tf)
+        body, facts = encode_body(cols, self.tf, base=base)
         self._items[symbol] = (compress(body, self.comp), facts)
+        if base:
+            self.t_base[symbol] = base
         return facts
 
     def __len__(self) -> int:
@@ -435,6 +466,7 @@ class PackBuilder:
         ended = {s: self.ended[s] for s in sorted(self.ended) if s in entries}
         if ended:
             tr["ended"] = ended
+        _set_t_base(tr, {s: self.t_base[s] for s in sorted(self.t_base) if s in entries})
         trailer = _json(tr)
         parts.append(trailer)
         parts.append(_TAIL.pack(len(trailer)))
@@ -442,11 +474,24 @@ class PackBuilder:
         return b"".join(parts)
 
 
+def _set_t_base(tr: dict, t_base: Dict[str, int]) -> None:
+    """Write `t_base` into trailer `tr` and the version it implies (2 with it, 1 without)."""
+    tr.pop("t_base", None)
+    tr["v"] = FORMAT_VERSION_T_BASE if t_base else FORMAT_VERSION
+    if t_base:
+        tr["t_base"] = dict(sorted(t_base.items()))
+
+
+def t_base_of(tr: dict, symbol: str) -> int:
+    """The time base of `symbol`'s record in a pack (0 for every symbol of a version-1 pack)."""
+    return int((tr.get("t_base") or {}).get(symbol, 0))
+
+
 def splice(pack: bytes, donor: bytes, symbols: Iterable[str]) -> bytes:
     """`pack` with each of `symbols` exactly as `donor` holds it (its blob, entry and marks; absent there = absent
     here), every other symbol untouched: byte for byte what one `PackBuilder` given those series writes."""
     a, b = read_trailer(pack), read_trailer(donor)
-    per_symbol = ("symbols", "partial", "rth_whole", "series_from", "ended", "blob_bytes")
+    per_symbol = ("symbols", "partial", "rth_whole", "series_from", "ended", "t_base", "blob_bytes", "v")
     head = {k: v for k, v in a.items() if k not in per_symbol}
     if head != {k: v for k, v in b.items() if k not in per_symbol}:
         raise SeedError("the packs are not of one build and timeframe")
@@ -470,6 +515,7 @@ def splice(pack: bytes, donor: bytes, symbols: Iterable[str]) -> bytes:
         got = {s: tr[mark][s] for s, (_d, tr) in src.items() if s in (tr.get(mark) or {})}
         if got:
             head[mark] = got
+    _set_t_base(head, {s: tr["t_base"][s] for s, (_d, tr) in src.items() if s in (tr.get("t_base") or {})})
     trailer = _json(head)
     return b"".join(parts + [trailer, _TAIL.pack(len(trailer)), MAGIC])
 
@@ -505,7 +551,7 @@ def read_trailer(data: bytes) -> dict:
         raise SeedError(f"trailer is not ASCII JSON: {exc}") from exc
     if not isinstance(tr, dict) or any(k not in tr for k in _TRAILER_KEYS):
         raise SeedError("trailer is missing required keys")
-    if tr["v"] != FORMAT_VERSION or tr["kind"] != KIND:
+    if tr["v"] not in FORMAT_VERSIONS or isinstance(tr["v"], bool) or tr["kind"] != KIND:
         raise SeedError(f"unsupported seed pack version/kind {tr.get('v')!r}/{tr.get('kind')!r}")
     if tr["tf"] not in T_UNIT or tr["tunit"] != T_UNIT[tr["tf"]]:
         raise SeedError("trailer tf/tunit are inconsistent")
@@ -534,6 +580,13 @@ def read_trailer(data: bytes) -> dict:
                           or not all(isinstance(k, str) and k in tr["symbols"] and _is_count(v) and v % 86400 == 0
                                      and v < _day_seconds(tr["asof"]) for k, v in tr["ended"].items())):
         raise SeedError("trailer ended is malformed")
+    # version 2 IS a `t_base` key, and only a well-formed one: every value THE base, of a symbol the file holds, D / W / M
+    if (tr["v"] == FORMAT_VERSION_T_BASE) != ("t_base" in tr):
+        raise SeedError("trailer version and t_base disagree")
+    if "t_base" in tr and (tr["tf"] not in DATE_TFS or not isinstance(tr["t_base"], dict) or not tr["t_base"]
+                           or not all(isinstance(k, str) and k in tr["symbols"] and v == T_BASE and not isinstance(v, bool)
+                                      for k, v in tr["t_base"].items())):
+        raise SeedError("trailer t_base is malformed")
     tr["blob_bytes"] = blob_end
     return tr
 
@@ -611,15 +664,24 @@ def decode_body(body: bytes, *, bars: int, first: int, last: int, crc: int, body
     return cols
 
 
-def decode_symbol(data: bytes, trailer: dict, symbol: str) -> Optional[dict]:
-    """One symbol's exact integer columns (+ pscale, vscale), or None when it is not in the pack."""
+def _true_times(cols: dict, base: int) -> dict:
+    """A proven record's columns with its time base added back (the record's own rules are all of stored times)."""
+    if base:
+        cols["t"] = cols["t"] + np.int64(base)
+    return cols
+
+
+def decode_symbol(data: bytes, trailer: dict, symbol: str, *, stored: bool = False) -> Optional[dict]:
+    """One symbol's exact integer columns (+ pscale, vscale), or None when it is not in the pack. Times are TRUE times
+    (the symbol's `t_base` added); `stored=True`: the record's own times (the delta works on records)."""
     e = trailer["symbols"].get(symbol)
     if e is None:
         return None
     off, ln, bars, first, last, _asof, crc, body_len, pscale, vscale = e
     body = decompress(bytes(memoryview(data)[off:off + ln]), trailer["comp"])
-    return decode_body(body, bars=bars, first=first, last=last, crc=crc, body_len=body_len,
+    cols = decode_body(body, bars=bars, first=first, last=last, crc=crc, body_len=body_len,
                        tunit=trailer["tunit"], pscale=pscale, vscale=vscale)
+    return cols if stored else _true_times(cols, t_base_of(trailer, symbol))
 
 
 def read_served(data: bytes, symbol: str, trailer: Optional[dict] = None) -> Optional[List[dict]]:
@@ -693,15 +755,16 @@ def decode_body_fast(body: bytes, *, bars: int, first: int, last: int, crc: int,
     return cols
 
 
-def decode_symbol_fast(data: bytes, trailer: dict, symbol: str) -> Optional[dict]:
+def decode_symbol_fast(data: bytes, trailer: dict, symbol: str, *, stored: bool = False) -> Optional[dict]:
     """`decode_symbol` through the vectorized decoder."""
     e = trailer["symbols"].get(symbol)
     if e is None:
         return None
     off, ln, bars, first, last, _asof, crc, body_len, pscale, vscale = e
     body = decompress(bytes(memoryview(data)[off:off + ln]), trailer["comp"])
-    return decode_body_fast(body, bars=bars, first=first, last=last, crc=crc, body_len=body_len,
+    cols = decode_body_fast(body, bars=bars, first=first, last=last, crc=crc, body_len=body_len,
                             tunit=trailer["tunit"], pscale=pscale, vscale=vscale)
+    return cols if stored else _true_times(cols, t_base_of(trailer, symbol))
 
 
 def iter_symbols(trailer: dict) -> Iterable[str]:

@@ -321,7 +321,7 @@ describe('engine: the delta path', () => {
     expect(bad((tr) => { tr.symbols.SAME[2] = 5 })).toThrow(/blob/)
     expect(bad((tr) => { tr.symbols.APP[10] = 3 })).toThrow(/window/)
     const pack = caseOf('5').next
-    expect(() => parseDelta(pack, { tf: '5' })).toThrow(/not a UFFSDLT2 or UFFSDLT1 file/)
+    expect(() => parseDelta(pack, { tf: '5' })).toThrow(/not a UFFSDLT3, UFFSDLT2 or UFFSDLT1 file/)
   })
 
   it('a corrupted delta never lands: a flipped byte in transit (sha256), or a server-side wrong value (the column CRC)', async () => {
@@ -355,17 +355,17 @@ describe('engine: the delta path', () => {
       expect(filesOn(disk)).toEqual(['D.2.ok', 'D.2.pack'])
       expect(eng.info().tfs.D.via).toBe('full')
     }
-    // (c) a delta this reader does not know (a future "UFFSDLT3"), its sha256 matching: a decode error
+    // (c) a delta this reader does not know (a future "UFFSDLT4"), its sha256 matching: a decode error
     {
       const k = caseOf('5')
       const wrong = k.delta.slice()
-      wrong[wrong.length - 1] = 0x33
+      wrong[wrong.length - 1] = 0x34
       const files = { ...k.files, [k.newEntry.delta.url]: wrong }
       const entry = { ...k.newEntry, delta: { ...k.newEntry.delta, bytes: wrong.length, sha256: sha(wrong) } }
       const { eng } = await holdingBase('5', { files })
       const r = await eng.ingest(entry)
       expect(r).toMatchObject({ via: 'full' })
-      expect(r.delta).toMatch(/not a UFFSDLT2 or UFFSDLT1 file/)
+      expect(r.delta).toMatch(/not a UFFSDLT3, UFFSDLT2 or UFFSDLT1 file/)
     }
   })
 

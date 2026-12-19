@@ -5,7 +5,7 @@
 
 import { gzipSync } from 'fflate'
 import { crc32 } from '../../historyLake/piece'
-import { SEED_FIELDS, SEED_TUNIT, SEED_MAGIC } from '../codec'
+import { SEED_FIELDS, SEED_TUNIT, SEED_MAGIC, SEED_T_BASE } from '../codec'
 
 const zz = (x) => (x >= 0 ? 2 * x : -2 * x - 1)
 const POW = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9]
@@ -48,10 +48,11 @@ export function minimalScale(values) {
 const unixOf = (t) => (typeof t === 'string' ? Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10)) / 1000 : t)
 
 /** One symbol's body (format section 4) from served rows [{t,o,h,l,c,v}] (D `t` may be 'YYYY-MM-DD'). */
-export function encodeSeedBody(rows, { tunit }) {
+export function encodeSeedBody(rows, { tunit, base = 0 }) {
   const n = rows.length
   if (!n) throw new Error('no bars')
-  const t = rows.map((r) => unixOf(r.t))
+  // `base` (format version 2, codec.tBaseOf): the record holds t - base
+  const t = rows.map((r) => unixOf(r.t) - base)
   const prices = rows.flatMap((r) => [r.o, r.h, r.l, r.c])
   const pscale = minimalScale(prices)
   const vscale = minimalScale(rows.map((r) => r.v))
@@ -83,8 +84,12 @@ export function seedPackOf(bySym, { tf = 'D', build = '20261119T0131Z', asof = '
   const blobs = []
   const symbols = {}
   let at = 0, depth = 0
+  const tBase = {}
   for (const sym of Object.keys(bySym).sort()) {
-    const b = encodeSeedBody(bySym[sym], { tunit })
+    // a D / W / M series from before 1970 is stored at the format's time base (api/services/ffseed_format.time_base_for)
+    const base = bySym[sym].some((r) => unixOf(r.t) < 0) ? SEED_T_BASE : 0
+    if (base) tBase[sym] = base
+    const b = encodeSeedBody(bySym[sym], { tunit, base })
     const blob = comp === 'gzip' ? gzipSync(b.body) : b.body
     symbols[sym] = [at, blob.length, b.bars, b.first, b.last, asofN, b.crc, b.body.length, b.pscale, b.vscale]
     blobs.push(blob)
@@ -100,6 +105,7 @@ export function seedPackOf(bySym, { tf = 'D', build = '20261119T0131Z', asof = '
   if (seriesFrom) tr.series_from = { ...seriesFrom }
   // `ended`: {sym: unix s of its last session} writes a W / M pack's `ended` key (codec.endedOf); null writes none
   if (ended) tr.ended = { ...ended }
+  if (Object.keys(tBase).length) { tr.v = 2; tr.t_base = tBase }
   const trailer = new TextEncoder().encode(JSON.stringify(tr))
   const out = new Uint8Array(at + trailer.length + 16)
   let p = 0

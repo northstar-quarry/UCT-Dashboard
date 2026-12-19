@@ -28,11 +28,12 @@
 // encoder (testing/fixtures.js) builds packs from served rows; this one encodes exact integer columns.
 
 import { gunzipSync, gzipSync } from 'fflate'
-import { DeviceFormatError, PACK_TAIL_BYTES, SEED_TUNIT, hasComp, inflateBlob, wholeOf, rthWholeOf, seriesFromOf } from './codec'
+import { DeviceFormatError, PACK_TAIL_BYTES, SEED_TUNIT, hasComp, inflateBlob, wholeOf, rthWholeOf, seriesFromOf, tBaseOf } from './codec'
 
 export const DELTA_MAGIC = 'UFFSDLT2'
-/** The magics this reader takes → their version (2: gzip trailer; 1: plain JSON trailer). */
-export const DELTA_VERSIONS = new Map([[DELTA_MAGIC, 2], ['UFFSDLT1', 1]])
+/** The magics this reader takes → their version (3: version 2 + the new pack's `t_base`, codec.tBaseOf, 2026-12-19;
+ *  2: gzip trailer; 1: plain JSON trailer). */
+export const DELTA_VERSIONS = new Map([['UFFSDLT3', 3], [DELTA_MAGIC, 2], ['UFFSDLT1', 1]])
 /** A delta entry's 12 numbers, in order (the same in versions 1 and 2). */
 export const DELTA_FIELDS = Object.freeze(['op', 'off', 'len', 'rows', 'bars', 'first', 'last', 'asof', 'crc', 'body', 'pscale', 'vscale'])
 export const OP = Object.freeze({ keep: 0, merge: 1, replace: 2, remove: 3 })
@@ -62,7 +63,7 @@ export function parseDelta(bytes, { tf = null } = {}) {
   if (!(bytes instanceof Uint8Array) || bytes.length < PACK_TAIL_BYTES + 2) fail('delta: too small')
   const n = bytes.length
   const version = DELTA_VERSIONS.get(String.fromCharCode(...bytes.subarray(n - 8)))
-  if (!version) fail('delta: not a UFFSDLT2 or UFFSDLT1 file')
+  if (!version) fail('delta: not a UFFSDLT3, UFFSDLT2 or UFFSDLT1 file')
   const dv = new DataView(bytes.buffer, bytes.byteOffset + n - PACK_TAIL_BYTES, 8)
   const tlen = dv.getUint32(0, true) + dv.getUint32(4, true) * 4294967296
   const dataEnd = n - PACK_TAIL_BYTES - tlen
@@ -70,8 +71,8 @@ export function parseDelta(bytes, { tf = null } = {}) {
   let tr
   try {
     const raw = bytes.subarray(dataEnd, dataEnd + tlen)
-    tr = JSON.parse(_utf8.decode(version === 2 ? gunzipSync(raw) : raw))
-  } catch { fail(`delta: trailer is not ${version === 2 ? 'gzip ' : ''}JSON`) }
+    tr = JSON.parse(_utf8.decode(version >= 2 ? gunzipSync(raw) : raw))
+  } catch { fail(`delta: trailer is not ${version >= 2 ? 'gzip ' : ''}JSON`) }
   if (!tr || typeof tr !== 'object' || tr.v !== version || tr.kind !== 'ffseed-delta') fail(`delta: not an ffseed-delta v${version} trailer`)
   if (!Array.isArray(tr.fields) || tr.fields.length !== DELTA_FIELDS.length || tr.fields.some((f, i) => f !== DELTA_FIELDS[i])) {
     fail('delta: unknown entry fields')
@@ -103,6 +104,8 @@ export function parseDelta(bytes, { tf = null } = {}) {
     ...rthWholeOf(tr, 'delta'),
     // ...and its `series_from` (codec.seriesFromOf), carried the same way
     ...seriesFromOf(tr, 'delta'),
+    // ...and its `t_base` (codec.tBaseOf): there exactly in version 3
+    ...tBaseOf(tr, 'delta', symbols, version === 3),
   }
 }
 
@@ -284,6 +287,8 @@ export function* applyDelta(base, delta, bytes) {
     } else {
       const i = bi.row.get(sym)
       if (i == null) fail(`${sym}: ${op === OP.keep ? 'keep' : 'merge'} needs the symbol in the base`)
+      // a record's times are STORED times (codec.tBaseOf): a base record at another time base is not the new one's
+      if ((bi.tBase?.get(sym) ?? 0) !== (delta.tBase?.get(sym) ?? 0)) fail(`${sym}: ${op === OP.keep ? 'keep' : 'merge'} across a time base change`)
       const baseBlob = base.read(i)
       const unchanged = op === OP.keep && bi.bars[i] === bars && bi.first[i] === first && bi.last[i] === last
         && bi.crc[i] === crc && bi.pscale[i] === pscale && bi.vscale[i] === vscale

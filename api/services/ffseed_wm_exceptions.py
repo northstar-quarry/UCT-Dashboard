@@ -123,8 +123,10 @@ def exceptions(sym: str, tf: str, daily: dict, tail: dict, bound: int, *, older=
     if ffseed._seam_refuses(seam, {"c": served[first][3]}):
         return None, "seam"
     for b in back:
-        if b["t"] < "1970":
-            return None, "before-1970"
+        # (2026-12-19) a row before 1970 ships (format version 2, ffseed_format.T_BASE); only one older than the format's
+        # floor cannot (was "before-1970": AEP, BP, CVX, KO, XOM ... had no device W / M at all)
+        if b["t"] < ffseed.PACK_FLOOR_ISO:
+            return None, "before-floor"
         served[fmt._day_seconds(b["t"])] = (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"] or 0))
     served = {t: r for t, r in served.items() if t < bound}
     if not served:
