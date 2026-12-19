@@ -9,7 +9,7 @@
 //   F1 (red first) the lake joined a fresh device copy whose newest bar is Tuesday's: displayable now
 //   F2 (red first) the same under a saved copy that joined it
 //   F3 a STALE device copy under the lake is still refused, and the typed tail still asks the server for it
-//   F4 CONTROL: the same rows from the lake alone (no device rows): behind the clock, as before
+//   F4 CONTROL: the same rows from the lake alone (no device rows): behind the clock, as before (and the typed tail asks)
 //   F5 CONTROL: the extended view of the same key (the device copy holds the regular session only): behind, as before
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -90,6 +90,11 @@ describe('a quiet name\'s device rows under another copy\'s name are judged by t
     expect(b.store.peek(b.key).deviceRows).not.toBe(true)
     expect(b.store.peek(b.key).bars.length, 'NON-VACUITY: rows held').toBeGreaterThan(0)
     expect(b.pf.peekDisplayable('QUIET', '5', { showExtended: false })).toBe(false)
+    // ...and judged behind by the clock itself (not only by its status): the typed tail asks the server for it
+    b.request.mockClear()
+    b.pf.tailAhead('QUIET', '5', { showExtended: false })
+    await vi.advanceTimersByTimeAsync(5)
+    expect(b.request, 'judged by the clock: behind, asked').toHaveBeenCalled()
     b.store.dispose()
   })
 
