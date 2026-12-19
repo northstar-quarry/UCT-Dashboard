@@ -1823,11 +1823,13 @@
      the last 54px of chart permanently buried — so the height here must
      subtract EXACTLY what Layout.module.css reserves, via the SAME token,
      never retyped (a second authority over one value is exactly how that bar
-     got forgotten). Today that is the top bar + the two safe areas. */
+     got forgotten). Today that is the top bar + the top safe area + the touch
+     tab bar (back 2026-12-19, owner decision; its token already includes the
+     home indicator, and is 0 where no bar shows, leaving the bare inset). */
   height: calc(100vh - var(--mobile-topbar-h)
-               - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+               - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px)));
   height: calc(100dvh - var(--mobile-topbar-h)
-               - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+               - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px)));
   min-height: 0;
 }
 /* Portrait full-height charting (Phase 9): the phone chart shell hides the top

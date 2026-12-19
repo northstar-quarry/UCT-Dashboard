@@ -399,3 +399,27 @@
 @media (max-width: 1024px) {
   .coachmark { z-index: var(--z-fab); }
 }
+
+/* iOS app program (2026-12-19): the touch tab bar owns the bottom edge, so the orb and its card clear it
+   (--m-float-base = the bar, or the home indicator where no bar shows). The chart-shell and terminal step-ups above
+   are more specific and still win where they apply. */
+@media (max-width: 1024px) {
+  .orbCluster { bottom: calc(12px + var(--m-float-base)); }
+  .coachmark { bottom: calc(84px + var(--m-float-base)); }
+}
+@media (max-width: 640px) {
+  .coachmark { bottom: calc(84px + var(--m-float-base)); }
+}
+
+/* ⭐ ONE floating control per screen (owner decision 2026-12-19; mobile UX audit problem 1). On touch the cluster is
+   the orb alone: Train Me, the screenshot paperclip and the specialist menu were three more floating buttons over the
+   content. They live in the Compass sheet now (press and hold the orb, CompassActionsSheet), so every function stays
+   one gesture away. A live session's badges stay. Desktop keeps the full cluster. */
+@media (max-width: 1024px) {
+  .orbCluster > :not(.orb):not(.trainBadge):not(.agentBadge) { display: none !important; }
+  .orb { -webkit-touch-callout: none; user-select: none; }
+}
+.coachTouchOnly { display: none; }
+@media (max-width: 1024px) {
+  .coachTouchOnly { display: inline; }
+}
