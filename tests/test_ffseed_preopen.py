@@ -112,6 +112,8 @@ def world(store, monkeypatch):
     monkeypatch.setenv("FFSEED_ETH_REREAD", "0")
     monkeypatch.setenv("FFSEED_1M_ETH_PER_MIN", "0")         # no pacing sleeps in a test
     monkeypatch.setenv("FFSEED_ETH_DEPTH", "600")
+    # the as-of session's reads alone: the daily bars BEHIND it are pinned in tests/test_ffseed_preopen_daily_back.py
+    monkeypatch.setenv("FFSEED_PREOPEN_D_BACK", "0")
     late, calls = {"on": False, "block": False, "d": True}, []
     fetch, fetch1, grouped, daily = _vendor(late, calls)
     monkeypatch.setattr(intraday, "_fetch", fetch)
