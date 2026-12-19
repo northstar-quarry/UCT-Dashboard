@@ -47,3 +47,34 @@ def test_CONTROL_a_see_through_paint_or_another_output_type_is_not_judged():
 
 def test_the_code_is_advice_never_a_member_fact():
     assert "candle-colours" in sv.MEMBER_FACTS and sv.MEMBER_FACTS["candle-colours"] is None
+
+
+# ── (2026-12-19, dev ask M033) an edit never recolours what the member already has ───────────────────────────────
+def _verdict():
+    return sv.Verdict(ran=True, findings=[sv.Finding("candle-colours", "walk", "paints candles in the chart's own red"),
+                                          sv.Finding("never-fires", "sig", "`Signal` never fired")])
+
+
+PRIOR = "indicator({ inputs: { dnCol: { type: 'color', default: '#EF5350' } }, outputs: { dn: { type: 'barcolor' } } })"
+
+
+def test_THE_FINDING_an_edit_of_a_script_that_already_paints_the_candle_colour_keeps_it():
+    v = sv.edit_keeps_colours(_verdict(), PRIOR)
+    assert [f.code for f in v.findings] == ["never-fires"]            # every other finding stands
+
+
+def test_CONTROL_a_first_build_or_an_edit_that_brings_the_colour_in_is_still_found():
+    assert [f.code for f in sv.edit_keeps_colours(_verdict(), None).findings] == ["candle-colours", "never-fires"]
+    blue = PRIOR.replace("#EF5350", "#2962ff")
+    assert [f.code for f in sv.edit_keeps_colours(_verdict(), blue).findings] == ["candle-colours", "never-fires"]
+    clean = sv.Verdict(ran=True, findings=[sv.Finding("never-fires", "sig", "x")])
+    assert sv.edit_keeps_colours(clean, PRIOR) is clean and len(clean.findings) == 1
+
+
+def test_both_script_lanes_apply_it_on_an_edit():
+    import inspect
+    from api.services import script_conversation as sc, script_js_conversation as sjs
+    for mod in (sc, sjs):
+        code = "\n".join(line.split("#")[0] for line in inspect.getsource(mod).splitlines())
+        assert "edit_keeps_colours(" in code, mod.__name__
+
