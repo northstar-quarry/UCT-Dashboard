@@ -187,7 +187,11 @@ PAGE = ("<table><tr><td>(in thousands)</td></tr><tr><td></td><td>September 26, 2
 def test_the_release_s_proven_figures_ride_with_the_mark(store):
     def fetch(url):
         return PAGE if url == RELEASE else store["fetch"](url)
-    fd.tick(fetch=fetch, tickers=lambda: {"0000006207": ["SKY"]}, record=lambda s: RECORD)
+    # The feed's filing is stamped a minute ago, so the report the record expects is dated today: a fixed
+    # 2026-12-11 aged past the week `figures` allows on 2026-12-19 and this went red with no code change.
+    today = datetime.fromtimestamp(store["at"], fd._ET).date().isoformat()
+    rec = {**RECORD, "estimates": [{**RECORD["estimates"][0], "report_date": today}]}
+    fd.tick(fetch=fetch, tickers=lambda: {"0000006207": ["SKY"]}, record=lambda s: rec)
     got = fd.current()["SKY"]
     assert got["revenue_actual"] == 727_032_000 and got["eps_gaap"] == 0.97
     assert got["quarter"] == {"fiscal_year": 2027, "fiscal_quarter": 2, "label": "FY2027 Q2"}
