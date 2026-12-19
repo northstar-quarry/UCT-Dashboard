@@ -4152,6 +4152,24 @@
     "APP_REVIEW_CHECK_BASE": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_review_check.py::run_check, read per run", "kind": "config", "status": "armed", "where": ["web"], "default": "unset = https://uctintelligence.com", "owner": "iOS app lane E", "note": "The site the demo-account check signs in to. Left unset in production: the point is to go through Cloudflare like the reviewer does."},
     "SENTRY_DSN_WEB": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/sentry_forward.py::enabled / _send, read per report", "kind": "config", "status": "pending", "where": [], "default": "unset = nothing is sent", "owner": "iOS app lane E", "note": "The Sentry project DSN for the website's client errors (owner creates the project). Malformed = off. Only read with SENTRY_FORWARD_ENABLED=1."},
     "SENTRY_ENVIRONMENT": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/sentry_forward.py::build_event", "kind": "config", "status": "armed", "where": ["web"], "default": "unset = production", "owner": "iOS app lane E", "note": "The environment tag on forwarded events."},
+    "APP_BILLING_MODE_IOS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/billing_mode.py (app_mode('ios'), read per call: the auth payload's billing.app_modes and the /api/auth/checkout + /portal refusal)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (none: the iOS app shows no price, trial, subscribe button, billing portal or Whop link, and checkout/portal answer 403 to a UCTApp/ios user agent)",
+      "where": [],
+      "note": "iOS app program PR-2 (2026-12-19). web | none | iap | linkout; anything else reads as none (fail closed). Browsers and the desktop app are ALWAYS web, whatever this says. Client gate: app/src/lib/billingMode.js (PurchaseSurface, NoSaleInApp, NoAccessInApp); rail tests/test_billing_mode_surfaces.py. iap (v1.1, RevenueCat) and linkout (v1.2, US link) are reserved: setting them today only hides the web checkout (only web opens Stripe from inside the app). Leave unset for the v1.0 App Store review."
+    },
+    "APP_BILLING_MODE_ANDROID": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/billing_mode.py (app_mode('android'), read per call)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (none: the Android app sells nothing; checkout/portal answer 403 to a UCTApp/android user agent)",
+      "where": [],
+      "note": "Android twin of APP_BILLING_MODE_IOS (2026-12-19). Same values and the same fail-closed rule. No Android app exists yet."
+    },
     "COINGECKO_PLAN": {
       "repo": "uct-dashboard",
       "read_at": "api/services/coingecko.py (plan_name(), read once at process start: PLAN picks the row of PLAN_BUDGETS that sets DAILY_CALL_CAP, STREAM_DAILY_CREDIT_CAP and PLAN_MONTHLY_CREDITS)",
