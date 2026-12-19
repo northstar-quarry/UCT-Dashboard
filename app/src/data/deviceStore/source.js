@@ -261,6 +261,12 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const c = current()
       try { return typeof c?.pendingOps === 'function' ? c.pendingOps(max) : null } catch { return null }
     },
+    /** Diagnostics (2026-12-19): where the answered worker ops' time went (client.opTimes), [] before the client loaded or
+     *  from a client without the read. */
+    opTimes(o) {
+      const c = current()
+      try { return typeof c?.opTimes === 'function' ? c.opTimes(o) : [] } catch { return [] }
+    },
     /** Diagnostics: which file the page's cached device copy of (sym, tf) came from (client.packOf): 'main' | 'ext' | null. */
     packOf(sym, tf) {
       const c = current()
