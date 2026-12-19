@@ -1572,9 +1572,12 @@ function splitTask(fn) {
   return () => { live = false; clearTimeout(t) }
 }
 
-/** (2026-12-17) Is this layer the one a DECIDED typed name aims now (useDoubleBuffer `typedAimUntil`, performance.now)? */
+/** (2026-12-17) Is this layer the one a DECIDED typed name aims now (useDoubleBuffer `typedAimUntil`, performance.now)?
+ *  (2026-12-18) ...or one a list ROW named (a resting mouse, a press: `rowAimUntil`): the press that follows is the click on it. */
 function typedAimNow(vis) {
-  const until = vis ? vis.typedAimUntil : null
+  return _aimNow(vis ? vis.typedAimUntil : null) || _aimNow(vis ? vis.rowAimUntil : null)
+}
+function _aimNow(until) {
   if (!Number.isFinite(until)) return false
   try { return (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < until } catch { return false }
 }

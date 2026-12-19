@@ -3640,7 +3640,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // the row ONE CHART PER TASK (each chart queues its re-target), never all of them in the publishing task
   const nameRowNext = useCallback((center, sym, { staged = false } = {}) => {
     stageRowPrep(center, staged ? sym : null)
-    publishTypedNext(center, sym)
+    publishTypedNext(center, sym, { row: true })
     rowNamedRef.current = { center, sym }
   }, [])
   // (S3) run by a child that follows the hub (<SelectionEffect store={hub} run={dropRowName}>, end of this list)
