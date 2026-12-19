@@ -177,6 +177,7 @@ FAMILIES: dict[str, Family] = {
         "Bars, quotes and ticker reference data the SPA fetches on its own "
         "schedule (chart warm-up, 15 s price polls, 30 s bar deltas).",
         ("/api/bars", "/api/bars-history", "/api/bars-today-pack", "/api/barspack",
+         "/api/overnight-bars",
          "/api/intradaypack", "/api/intraday-update", "/api/live-prices",
          "/api/snapshot", "/api/movers", "/api/extended-movers", "/api/chart",
          "/api/chart-markers", "/api/ticker-search", "/api/ticker-universe", "/api/ticker-meta",
@@ -483,6 +484,14 @@ EXEMPT: dict[str, str] = {
     "/favicon.svg": "Static SPA shell file from app/dist; same reason as /assets.",
     "/vite.svg": "Static SPA shell file from app/dist; same reason as /assets.",
     "/og-image.png": "Static social-card image fetched by link unfurlers.",
+    "/apple-touch-icon.png": "Static iOS home-screen icon from app/dist; Safari fetches it.",
+    # iOS app program PR-4: Apple's and Google's verifiers fetch these anonymously when an app
+    # installs or updates. Config-built JSON (no DB, no vendor, no session); a 429 there would
+    # silently break Universal Links / App Links for every install.
+    "/.well-known/apple-app-site-association": "Apple app-site-association JSON built from "
+                                               "config; Apple's CDN fetches it anonymously.",
+    "/.well-known/assetlinks.json": "Android asset links JSON built from config; Google's "
+                                    "verifier fetches it anonymously.",
     "/og-coming-soon.png": "Static social-card image fetched by link unfurlers.",
     "/robots.txt": "Static crawler file from app/dist.",
     "/sitemap.xml": "Static crawler file from app/dist.",
@@ -517,7 +526,7 @@ EXEMPT: dict[str, str] = {
 #: `requires_dist`, mirrored. The rail derives this set from main.py's AST.
 DIST_ONLY = frozenset({
     "/assets", "/fonts", "/manifest.json", "/sw.js", "/push-sw.js", "/favicon.svg", "/vite.svg",
-    "/og-image.png", "/og-coming-soon.png", "/api/q1-probe-result",
+    "/og-image.png", "/og-coming-soon.png", "/apple-touch-icon.png", "/api/q1-probe-result",
     "/api/q1-probe-results", "/q1-probe.html", "/robots.txt", "/sitemap.xml",
     "/pip-embed", "/live-trading-room", "/live-trading-room/terms",
     "/live-trading-room/privacy", SPA_CATCH_ALL,
