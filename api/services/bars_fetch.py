@@ -7477,10 +7477,29 @@ def _proven_key(ticker_up: str, tf: str) -> str:
 
 
 def proven_spans(ticker: str, tf: str) -> list:
-    """[(lo, hi), ...] unix-second stretches the provider has answered for (merged, sorted)."""
+    """[(lo, hi), ...] unix-second stretches the provider has answered for (merged, sorted).
+    ⭐ (2026-12-19) THIS PROCESS'S PROOFS AND THE STORE'S (`proven_span_store`): bars-api's 13 follower processes never
+    ask the provider, so a proof held only in the leader's memory left them cutting every thin chart the leader served
+    whole (APAC 60m: 8 rows or 274, by process). A seed build reads only the state it began with (`_frozen_state`)."""
     key, held = _proven_key(str(ticker).upper(), tf), _frozen_state()
-    got = _proven_cache.get(key) if held is None else held["proofs"].get(key)
-    return list(got) if got else []
+    if held is not None:
+        got = held["proofs"].get(key)
+        return list(got) if got else []
+    got = list(_proven_cache.get(key) or ())
+    try:
+        from api.services import proven_span_store as _pss
+        stored = _pss.spans(ticker, tf)
+    except Exception:                      # noqa: BLE001 - no stored proof
+        stored = []
+    if not stored:
+        return got
+    merged: list = []
+    for a, b in sorted(got + stored):
+        if merged and a <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
 
 
 def note_provider_span(ticker: str, tf: str, lo: int, hi: int) -> None:
@@ -7499,6 +7518,12 @@ def note_provider_span(ticker: str, tf: str, lo: int, hi: int) -> None:
         _proven_cache.set(_proven_key(str(ticker).upper(), tf), merged[-_PROVEN_SPAN_MAX:],
                           ttl=_PROVEN_SPAN_TTL)
     except Exception:                      # noqa: BLE001 — a missing proof only costs a re-fetch
+        return
+    try:
+        # (2026-12-19) and in bars.db: every process of this store, and the next boot, read it (`proven_span_store`)
+        from api.services import proven_span_store as _pss
+        _pss.record(ticker, tf, lo, hi)
+    except Exception:                      # noqa: BLE001
         pass
 
 
