@@ -2288,6 +2288,85 @@ def js_daily_supply(sym: str, tf: str) -> Any:
     return kwargs
 
 
+#: ⭐⭐ (2026-12-19) the patch contract a one-read formula document is sent to the chart's engine under (`market_columns`)
+_READ_CONTRACT = "uct.authoring.patch/1"
+
+
+#: the families of `/api/bars` this server computes from its own stores (`routers.bars.held_series` reads them held)
+MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index")
+
+
+def market_reads_on() -> bool:
+    """`DOOR_VERIFY_MARKET_READS=0` turns the market-series supply off (those builds are then skipped, as before)."""
+    return os.environ.get("DOOR_VERIFY_MARKET_READS", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def market_read(did: Any) -> bool:
+    """Is this declared data read one the CHART computes from a series of its own (`US:A200`, `NYSE:NETHL`: a market's
+    breadth), which the alert lane does not answer (`ast_data_supply.NOT_ON_SERVER`)?"""
+    from api.services import ast_data_supply as ads
+    try:
+        got = ads.lane_refusal(str(did or "").strip().upper())
+    except Exception:                                  # noqa: BLE001 -- not decided: the alert lane's own answer stands
+        return False
+    if not got or got[0] != ads.NOT_ON_SERVER:
+        return False
+    try:
+        from api.routers import bars as bars_route
+        return bars_route.serve_family(str(did).strip().upper())[0] in MARKET_FAMILIES
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
+    """⭐⭐ (2026-12-19; 7 of the 26 checks skipped in the master readings of 2026-12-18: every JavaScript build reading a
+    market's breadth) A MARKET-WIDE SERIES A SCRIPT DECLARES IS READ AS THE CHART READS IT. On the chart each declared
+    read is the formula `sym(<id>, close)` (`scriptColumns.js::dataColumns`) over the series the chart is served; the
+    alert lane holds none, so the build was never run before it was shown. Here the same formula is run by the chart's
+    own engine (`door_verify_engine`) over the series this server HOLDS (`read_other`: held data only, within the
+    lookup's limit). ``rows -> {id: one value or None per bar}``; ``door_chart_reads.NotSupplied`` when a series is not
+    held or the engine does not answer (the check is then skipped by name, as before)."""
+    from api.services import door_chart_reads as der
+    from api.services import door_verify_engine as dve
+    held: Dict[str, Any] = {}
+    done: Dict[tuple, Dict[str, list]] = {}
+
+    def columns(rows: Sequence[Mapping[str, Any]]) -> Dict[str, list]:
+        if not rows:
+            return {did: [] for did in ids}
+        key = (len(rows), rows[0].get("t"), rows[-1].get("t"))
+        if key in done:
+            return done[key]
+        if not dve.available():
+            raise der.NotSupplied("no engine for a market series")
+        if not held:
+            lookup = Lookup()
+            for did in ids:
+                got = lookup.ask([], read_other, did, tf, confirm_cap(tf) + SUPPLY_LEAD)
+                if len(got) < 30:
+                    raise der.NotSupplied(f"{did} is not held")
+                held[did] = got
+        outputs = [{"key": f"v{i}", "label": did,
+                    "tree": {"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]}}
+                   for i, did in enumerate(ids)]
+        envelope = {"contract": _READ_CONTRACT, "baseRevision": 0, "disposition": "change",
+                    "ops": [{"op": "create", "name": "reads", "placement": "pane", "primary": "v0", "outputs": outputs}]}
+        other = {did: dve.chart_bars(got) for did, got in held.items()}
+        answer = dve.run({"lane": "formula", "envelope": envelope, "bars": dve.chart_bars(list(rows)), "sym": sym,
+                          "tf": tf, "cut": 0, "otherBars": other})
+        cols = (answer or {}).get("columns") if (answer or {}).get("ok") else None
+        out: Dict[str, list] = {}
+        for i, did in enumerate(ids):
+            col = cols.get(f"v{i}") if isinstance(cols, Mapping) else None
+            if not isinstance(col, list) or len(col) != len(rows):
+                raise der.NotSupplied(f"{did}: {str((answer or {}).get('skip') or 'no answer')[:60]}")
+            out[did] = [v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+                        for v in col]
+        done[key] = out
+        return out
+    return columns
+
+
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-11, data-fed self-verify, the JavaScript half) THE READS A SCRIPT DECLARES, SUPPLIED AS THE ALERT LANE
     SUPPLIES THEM: other symbols and timeframes (`symbols`, `timeframes`) and UCT data reads (`data`), each the formula
@@ -2315,6 +2394,10 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     # is sent, for this check only (the alert lane does not read them); daily bars, placed by the chart's own rules
     charted = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
     data_ids = [d for d in data_ids if d not in charted]
+    # ⭐⭐ (2026-12-19) a market's breadth series: the chart's own read of it, over the series this server holds
+    market = [d for d in data_ids if market_read(d)] if tf == "D" and market_reads_on() else []
+    data_ids = [d for d in data_ids if d not in market]
+    market_cols = market_columns(market, sym, tf) if market else None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
@@ -2333,6 +2416,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             out["data_columns"] = aus._script_data_supply(data_fns, list(rows), tf, sym)
         if charted:
             out["data_columns"] = {**(out.get("data_columns") or {}), **der.supply(charted, list(rows), sym)}
+        if market_cols is not None:
+            out["data_columns"] = {**(out.get("data_columns") or {}), **market_cols(list(rows))}
         return out
     return kwargs
 
