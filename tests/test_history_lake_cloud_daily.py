@@ -113,7 +113,8 @@ def _raw(tmp_path):
 def _vendor(raw, days):
     objs = {}
     for d in days:
-        objs[f"{CD.VENDOR_PREFIX}{d[:4]}/{d[5:7]}/{d}.csv.gz"]  # the vendor's month folder (2026-12) = (raw / d[:4] / f"{d}.csv.gz").read_bytes()
+        # the vendor's month folder (seen 2026-12-19): a hand-built path without it is a 403
+        objs[f"{CD.VENDOR_PREFIX}{d[:4]}/{d[5:7]}/{d}.csv.gz"] = (raw / d[:4] / f"{d}.csv.gz").read_bytes()
     return FakeS3(objs)
 
 
