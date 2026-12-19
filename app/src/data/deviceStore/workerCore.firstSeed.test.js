@@ -163,13 +163,14 @@ describe('the first seed of a timeframe on screen skips the jitter', () => {
     }
     const delta = (m, tf) => { m.tfs[tf].delta = { base: B1, url: `nope-${tf}.delta`, bytes: 10, sha256: '00' } }
 
-    it('on screen: its new build downloads at once (no delta offered), the files off screen wait', async () => {
+    it('on screen: its new build downloads at once (no delta offered), then the expired D LAST; 5 off screen waits', async () => {
       const { edge, B, B2 } = await returning(['D', '5', '15'])
       await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'] })
       await settle()
-      expect(edge.packs()).toEqual(['15'])
+      // (D: the fourth exception, workerCore EXPIRED_LAST_SLOTS, 2026-12-19)
+      expect(edge.packs()).toEqual(['15', 'D'])
       expect((await B.ask({ op: 'info' })).tfs['15'].build).toBe(B2)
-      expect(B.waits).toHaveLength(1)                                  // D and 5: no delta, not on screen
+      expect(B.waits).toHaveLength(1)                                  // 5: no delta, not on screen
       B.waits[0].resolve()
       await B.core.ingesting()
       expect(edge.packs()).toEqual(['15', 'D', '5'])
@@ -183,12 +184,12 @@ describe('the first seed of a timeframe on screen skips the jitter', () => {
       expect(B.waits).toHaveLength(1)                                  // 15: no delta, not on screen
     })
 
-    it('a delta from ANOTHER build is no delta: D waits the jitter, as ruled', async () => {
+    it('a delta from ANOTHER build is no delta: D is taken whole, LAST (the fourth exception, 2026-12-19)', async () => {
       const { edge, B } = await returning(['D', '5'], (m) => { delta(m, 'D'); m.tfs.D.delta.base = '20261101T0131Z' })
       await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['D', '5'] })
       await settle()
-      expect(edge.packs()).toEqual(['5'])
-      expect(B.waits).toHaveLength(1)
+      expect(edge.packs()).toEqual(['5', 'D'])
+      expect(B.waits).toHaveLength(0)                                  // nothing left to wait for
     })
   })
 
