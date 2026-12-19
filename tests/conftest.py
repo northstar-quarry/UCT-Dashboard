@@ -19,6 +19,7 @@ os.environ.setdefault("TICKER_SEARCH_CACHE_S", "0")
 # vendor at night: inside a test that runs `ffseed.nightly` it would turn on the hour of the day. OFF in tests; its own
 # tests set it (tests/test_bars_junk_remove.py).
 os.environ.setdefault("BARS_JUNK_REMOVE", "0")
+os.environ.setdefault("BARS_JUNK_REMOVE_WORKER", "0")
 
 import pytest
 

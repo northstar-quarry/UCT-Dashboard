@@ -80,7 +80,7 @@ from zoneinfo import ZoneInfo
 _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 ENV = "BARS_JUNK_REMOVE"
-WORKER_ENV = f"{ENV}_WORKER"
+WORKER_ENV = "BARS_JUNK_REMOVE_WORKER"
 TFS = ("1", "5", "15", "30", "60")
 FROM_FIVE = ("5", "15", "30", "60")
 #: #4511's first deploy (Railway deployment list, createdAt): bars-api 2026-12-10T05:54:34Z, worker 12:58:40Z; + margin
@@ -135,8 +135,10 @@ class Unclear(Exception):
 
 def mode(tier: str = "bars-api") -> str:
     """"dry" | "on" | "off". bars-api: BARS_JUNK_REMOVE (default dry); worker: BARS_JUNK_REMOVE_WORKER (default off)."""
-    name, default = (WORKER_ENV, "0") if tier == "worker" else (ENV, "dry")
-    v = os.environ.get(name, default).strip().lower()
+    if tier == "worker":
+        v = os.environ.get(WORKER_ENV, "0").strip().lower()
+    else:
+        v = os.environ.get(ENV, "dry").strip().lower()
     if v in ("1", "on", "true", "yes"):
         return "on"
     return "off" if v in ("0", "off", "false", "no") else "dry"
