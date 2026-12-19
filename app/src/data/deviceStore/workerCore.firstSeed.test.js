@@ -163,14 +163,13 @@ describe('the first seed of a timeframe on screen skips the jitter', () => {
     }
     const delta = (m, tf) => { m.tfs[tf].delta = { base: B1, url: `nope-${tf}.delta`, bytes: 10, sha256: '00' } }
 
-    it('on screen: its new build downloads at once (no delta offered), then the expired D LAST; 5 off screen waits', async () => {
+    it('on screen: its new build downloads at once (no delta offered), the files off screen wait', async () => {
       const { edge, B, B2 } = await returning(['D', '5', '15'])
       await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'] })
       await settle()
-      // (D: the fourth exception, workerCore EXPIRED_LAST_SLOTS, 2026-12-19)
-      expect(edge.packs()).toEqual(['15', 'D'])
+      expect(edge.packs()).toEqual(['15'])
       expect((await B.ask({ op: 'info' })).tfs['15'].build).toBe(B2)
-      expect(B.waits).toHaveLength(1)                                  // 5: no delta, not on screen
+      expect(B.waits).toHaveLength(1)                                  // D and 5: no delta, not on screen (D off screen: no fourth exception)
       B.waits[0].resolve()
       await B.core.ingesting()
       expect(edge.packs()).toEqual(['15', 'D', '5'])
@@ -184,12 +183,17 @@ describe('the first seed of a timeframe on screen skips the jitter', () => {
       expect(B.waits).toHaveLength(1)                                  // 15: no delta, not on screen
     })
 
-    it('a delta from ANOTHER build is no delta: D is taken whole, LAST (the fourth exception, 2026-12-19)', async () => {
-      const { edge, B } = await returning(['D', '5'], (m) => { delta(m, 'D'); m.tfs.D.delta.base = '20261101T0131Z' })
+    it('a delta from ANOTHER build is no delta: D on screen is taken WHOLE, last, after its short jitter (the fourth exception)', async () => {
+      const { edge, B, B2 } = await returning(['D', '5'], (m) => { delta(m, 'D'); m.tfs.D.delta.base = '20261101T0131Z' })
       await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['D', '5'] })
       await settle()
-      expect(edge.packs()).toEqual(['5', 'D'])
-      expect(B.waits).toHaveLength(0)                                  // nothing left to wait for
+      expect(edge.packs()).toEqual(['5'])
+      expect(B.waits.map((w) => w.ms)).toEqual([30_000])               // the short jitter (EXPIRED_D_JITTER_MS x 0.5)
+      B.waits[0].resolve()
+      await settle()
+      const asked = edge.mock.calls.map((c) => String(c[0])).filter((u) => u !== MANIFEST)
+      expect(asked).toEqual([`${BASE}${B2}/5.ffs`, `${BASE}${B2}/D.ffs`])   // the full pack; never the other build's delta
+      expect(B.waits).toHaveLength(1)                                  // (the short one only: nothing left due, no jitter)
     })
   })
 

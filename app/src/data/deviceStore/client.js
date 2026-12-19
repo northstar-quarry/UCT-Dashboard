@@ -147,6 +147,9 @@ export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 /** '0' here: this browser's pages never name D on screen, for a D chart or a W / M one (see the header): D then waits its
  *  jitter, as before 2026-12-13. Anything else, or no key: named. */
 export const FIRST_SEED_D_KEY = 'uct.deviceStore.firstSeedD'
+/** '0' here: an EXPIRED held D on screen waits the full jitter, as before 2026-12-19 (workerCore THE FOURTH exception).
+ *  Anything else, or no key: it is taken after its own short jitter, last. */
+export const EXPIRED_D_NOW_KEY = 'uct.deviceStore.expiredDNow'
 /** '0' here: this browser's pages neither read nor ask for the EXT packs (see the header). */
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
 /** '0' here: this page does not ask for the minute feed at open, only after paint and idle (see the header). */
@@ -220,6 +223,7 @@ function _onVisibilityChange(cb) {
 
 const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_KEY) !== '0' } catch { return true } }
 const _firstSeedD = () => { try { return localStorage.getItem(FIRST_SEED_D_KEY) !== '0' } catch { return true } }
+const _expiredDNow = () => { try { return localStorage.getItem(EXPIRED_D_NOW_KEY) !== '0' } catch { return true } }
 
 const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '0' } catch { return true } }
 
@@ -270,6 +274,7 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   firstSeedD = _firstSeedD,
+  expiredDNow = _expiredDNow,
   extPacks = _extPacks,
   ethPacks = ethPacksWanted, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
@@ -311,6 +316,12 @@ export function createDeviceClient({
   let ethOpen = false            // this page may ask for the extended-hours packs (the header: the first download's turn)
   let ethTimer = null            // ...or waits for it
   /** `_eth` on an ingest ask: nothing until this browser's first download of them may start. */
+  let edOn = null               // EXPIRED_D_NOW_KEY, read once
+  /** The ingest ask's part for EXPIRED_D_NOW_KEY: nothing when on (the worker's default), `expiredD: false` when off. */
+  const _expiredDAsk = () => {
+    if (edOn == null) { try { edOn = expiredDNow() !== false } catch { edOn = true } }
+    return edOn ? {} : { expiredD: false }
+  }
   const _ethAsk = () => {
     const e = _eth()
     if (!e || ethOpen) return e
@@ -652,7 +663,7 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk() }
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk() }
     let ask = null
     try { ask = diskSpace() } catch { ask = null }
     if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
@@ -678,7 +689,7 @@ export function createDeviceClient({
     if (FIRST_SEED_NEEDS_D.includes(tf) && _dNamed()) _noteInView(FIRST_SEED_D)
     if (inView.has(tf) || !(FIRST_SEED_TFS.includes(tf) || (tf === FIRST_SEED_D && _dNamed()))) return
     inView.add(tf)
-    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk() })
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk() })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */

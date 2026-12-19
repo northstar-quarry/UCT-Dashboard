@@ -120,17 +120,20 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * While it downloads, an ask naming a smaller first seed that is due ABORTS it (`dSeed`): what arrived stays on disk
  * (engine .prog), the small one goes, and D resumes from those bytes. So an intraday first seed never waits on D. A HELD
  * D (any build, expired or not) waits the jitter as ruled, unless a delta from it is offered (the exception above).
- * ⭐ THE FOURTH, AN EXPIRED D / xD / W / M WITH NO DELTA FROM IT (2026-12-19, DT1; coordinator ruling for the owner). A device
- * back after days away (measured on the desktop app: held build 12-07, manifest 12-19, no delta from it) holds copies that
- * serve NOTHING (engine `expired`), so every D / W / M chart read the network while the re-download waited out the jitter,
- * and an app open for less than the jitter never refreshed them at all. Such a held file is now treated like one not held:
- * taken without the jitter, but LAST (after every smaller first seed and every on-screen file), one at a time in the order
- * D, xD, W, M (W / M answer only beside their build's D), and ABORTED by any smaller download that becomes due, exactly as
- * D's first seed (`dSeed`), resuming from its bytes on disk. A held copy that still serves waits the jitter as ruled.
+ * ⭐ THE FOURTH, AN EXPIRED D ON SCREEN WITH NO DELTA FROM IT (2026-12-19, DT1; coordinator ruling for the owner, narrowed
+ * after review). A device back after days away (measured on the desktop app: held build 12-07, manifest 12-19, no delta
+ * from it) holds a D that serves NOTHING (engine `expired`), so every daily chart read the network while the re-download
+ * waited out the jitter, and a session shorter than the jitter never refreshed it. When the page names D ON SCREEN (so
+ * FIRST_SEED_NOW_KEY / FIRST_SEED_D_KEY switch it off with the rest) such a D is taken after a SHORT jitter of its own
+ * (EXPIRED_D_JITTER_MS), LAST (after every smaller first seed), and ABORTED by any smaller download that becomes due,
+ * resuming from its bytes on disk, exactly as D's first seed (`dSeed`). NOT for D off screen: an expired held D is the
+ * normal morning state, and a night whose D delta failed would otherwise send every member's full D at the bell, the herd
+ * the 11-28 ruling prevents (the off-screen D waits DOWNLOAD_JITTER_MS as ruled). Not xD; not W / M (their packs never
+ * have a delta, so they would skip the jitter every morning). The page's EXPIRED_D_NOW_KEY = '0' turns it off.
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
-/** The fourth exception's slots, in the order they are taken (see above). */
-export const EXPIRED_LAST_SLOTS = Object.freeze(['D', 'xD', 'W', 'M'])
+/** The fourth exception's own short jitter (see above): its start is spread over this, not DOWNLOAD_JITTER_MS. */
+export const EXPIRED_D_JITTER_MS = 60_000
 
 /**
  * ⭐ (2026-12-08, owner: "users have all of it ideally, but make sure they have the space and can handle it on their PCs")
@@ -218,6 +221,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let lastJitterMs = null    // the last wait drawn (diagnostics: `info`)
   let firstWant = new Set()  // the ingest in flight: the timeframes its asks named as on screen (the first seed)
   let wake = null            // ...and what ends its jitter wait early, for one named meanwhile
+  let smallWake = null      // the expired D's short jitter, woken by a smaller first seed named (_yieldD)
+  let expiredDOn = true      // this ingest's EXPIRED_D_NOW switch (the asking page's)
   let dSeed = null           // ...and D's first seed downloading now (tfs.FIRST_SEED_D): {ctl, smallDue}
   let lastIngest = null     // the last ingest's per-timeframe outcome (diagnostics: `info`)
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
@@ -457,22 +462,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return cols
   }
 
-  /** D's first seed downloading gives way to a smaller first seed now due (DOWNLOAD_JITTER_MS, D's rule): aborted, its
-   *  bytes kept for the resume. Never for a timeframe held or already tried (nothing smaller due: D runs on). */
-  /** The fourth exception's next slot: an expired held D / xD / W / M the manifest names anew and offers no delta from
-   *  (one with a delta is taken at once by smallFirst), not tried in this ingest; null when none. */
-  function _expiredLast(manifest, useExt, tried) {
-    if (!engine) return null
-    const due = engine.due(manifest, { ext: useExt })
-    for (const slot of EXPIRED_LAST_SLOTS) {
-      if (tried.has(slot) || !due.includes(slot) || (isExtSlot(slot) && !useExt)) continue
-      if (!engine.expired(slot)) continue
-      return slot
-    }
-    return null
+  /** The fourth exception: is the expired held D to be taken now? D named on screen, the page's switch on, D due (the
+   *  manifest names a build not held, and smallFirst took no delta from it), its held copy expired, not tried yet. */
+  function _expiredDDue(manifest, useExt, tried) {
+    const D = FIRST_SEED_D
+    if (!engine || !expiredDOn || !firstWant.has(D) || tried.has(D)) return false
+    return engine.due(manifest, { ext: useExt }).includes(D) && engine.expired(D)
   }
 
+  /** D's first seed downloading gives way to a smaller first seed now due (DOWNLOAD_JITTER_MS, D's rule): aborted, its
+   *  bytes kept for the resume. Never for a timeframe held or already tried (nothing smaller due: D runs on). Also wakes
+   *  the expired D's short jitter (`smallWake`), so a smaller seed named meanwhile goes first. */
   function _yieldD() {
+    try { smallWake?.() } catch { /* none */ }
     try { if (dSeed && !dSeed.ctl.signal.aborted && dSeed.smallDue()) dSeed.ctl.abort() } catch { /* D runs on */ }
   }
 
@@ -487,7 +489,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return !!d && !!w && d === manifest.build && w !== d
   }
 
-  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false) {
+  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false, expiredD = true) {
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? IN_VIEW_TFS.filter((tf) => inView.includes(tf)) : []
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait,
@@ -509,6 +511,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
     firstWant = new Set(named)
+    expiredDOn = expiredD !== false
     // this ingest may ask for EXT packs: the asking page's switch, and ⭐ DATA SAVER (SAVE_DATA above)
     let saveData = false
     try { saveData = connection()?.saveData === true } catch { saveData = false }
@@ -526,6 +529,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       // each tried once per ingest; the feed starts on the first one that serves, as after any ingest
       const first = []
       const tried = new Set()
+      let expiredDAt = null       // the expired D's start (EXPIRED_D_JITTER_MS), drawn once per ingest
       /** The slots to first-seed now, D's own rule aside (`held`: engine.info()). */
       const smallFirst = (held) => {
         const only = []
@@ -563,8 +567,25 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
           // ⭐ ...else an EXPIRED held D / xD / W / M with no delta from it (the fourth exception), the same way
           const D = FIRST_SEED_D
           const firstD = firstWant.has(D) && !tried.has(D) && !held.tfs[D] && !!manifest.tfs[D]
-          const slot = firstD ? D : _expiredLast(manifest, useExt, tried)
-          if (!slot) return
+          if (!firstD && !_expiredDDue(manifest, useExt, tried)) return
+          if (!firstD) {
+            // ...the expired one after its own short jitter, once per ingest; a smaller seed named meanwhile goes first
+            if (expiredDAt == null) {
+              let r = 0
+              try { r = Number(random()) } catch { r = 0 }
+              expiredDAt = now() + Math.floor(Math.min(1, Math.max(0, Number.isFinite(r) ? r : 0)) * EXPIRED_D_JITTER_MS)
+            }
+            const left = expiredDAt - now()
+            if (left > 0) {
+              let over = false
+              const woken = new Promise((resolve) => { smallWake = resolve })
+              await Promise.race([Promise.resolve(wait(left)).then(() => { over = true }), woken])
+              smallWake = null
+              if (!over) continue
+              expiredDAt = now()
+            }
+          }
+          const slot = D
           tried.add(slot)
           const ctl = typeof AbortController === 'function' ? new AbortController() : null
           // (an ask naming a smaller first seed that is due aborts it: _yieldD)
@@ -651,7 +672,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     switch (req.op) {
       case 'info': return { ...engine.info(), ...(pieces && pieces.stats().asked ? { pieces: pieces.stats() } : {}), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
       // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
-      case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true)
+      case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false)
       case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })
       case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
@@ -750,7 +771,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (id == null) return
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
             ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
