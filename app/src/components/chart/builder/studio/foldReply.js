@@ -73,7 +73,16 @@ const LEANS_BACK = /^\s*(?:Those|These|That|This|They|Their|Both)\b|\b(?:that|th
 
 /** A line of a bulleted or numbered list. */
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/
-const sentencesOf = (text) => (text.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [text]).filter((s) => s.trim())
+/** ⭐⭐ (2026-12-19, dev ask M017: "leaving 'A choice for you: Est.' dangling in the visible text") the full stop of a short
+ *  form in a name ("Est. buying volume", "Avg. volume") ends no sentence; "Min." and "Max." only before a small letter or a digit. */
+const SHORT_FORM = /(?:^|[^A-Za-z])(Est|Approx|Avg|Min|Max)\.\s+$/
+const joinShortForms = (cut) => cut.reduce((out, s) => {
+  const m = out.length && s.trim() ? SHORT_FORM.exec(out[out.length - 1]) : null
+  if (m && (!/^M/.test(m[1]) || /^[a-z0-9]/.test(s))) out[out.length - 1] += s
+  else out.push(s)
+  return out
+}, [])
+const sentencesOf = (text) => joinShortForms(text.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [text]).filter((s) => s.trim())
 
 /** ⭐⭐ (2026-12-13, canary2 strategy-010: the fold kept two bullets of five in view and put three under "More") the reply's
  *  sentences, with each bulleted list, and the sentence that introduces it (ending in a colon), ONE part: a list is shown
