@@ -19004,7 +19004,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                     return _bench_rewrite_answer(written)
             on_bench_result = (without_lane_limit(on_bench_result) if ok_with_lane_limit(on_bench_result)
-                               else without_lookback_limit(on_bench_result))
+                               else without_lookback_limit(on_bench_result, trace))
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open, picture=picture)
@@ -19394,7 +19394,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         named = capability_registry.trace_entry(capability_registry.lane_limits(result.get("reply"), "formula"))
         if named:
             trace["capability_claims"] = named
-        result = (without_lookback_limit(result) if lookback_limit
+        result = (without_lookback_limit(result, trace) if lookback_limit
                   else result if stand_in else without_lane_limit(result))
         if result.get("ok") and result.get("disposition") == "change":
             kept_build.hold_again(result, "formula")      # (2026-12-12) the stand-in as it is now told, never as it was
@@ -20496,6 +20496,21 @@ SERIES_LIMIT_NOOP_REPLY = ("This needs a script: it reads more separate series t
                            "script could be built for it this turn, so nothing changed. Ask again to have it written as a script.")
 
 
+def series_cap_refused(trace: Optional[Mapping[str, Any]]) -> bool:
+    """⭐⭐ (2026-12-19, dev ask M009, wrong refusal twice: "make the stop a multiple of ATR" on a formula on the bench was
+    declined with "a formula here can read at most 8 different values") Did the chart refuse an attempt of this turn for
+    the formula's series cap, UNDER ANOTHER GATE'S NAME? The self-check runs the formula and reports the engine's own
+    refusal as its finding (`envelope:self-verify`, detail "exceeds the series-reference budget"), so the gate set
+    never held `SERIES_GUARD` and the script lane, which has no such cap, was never asked. Never raises."""
+    try:
+        from api.services import ast_budget
+        said = ast_budget.REFUSALS[SERIES_GUARD]
+        return any(isinstance(r, Mapping) and said in str(r.get("detail") or "")
+                   for r in ((trace or {}).get("refusals") or ()))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[str, Any]] = None,
                            words: Any = None) -> bool:
     """Is this a formula-lane answer that built nothing BECAUSE of the formula engine's lookback budget (the gate
@@ -20510,6 +20525,8 @@ def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[st
         gates = {r.get("gate") for r in ((trace or {}).get("refusals") or ()) if isinstance(r, Mapping)}
         if gates & SCRIPT_HANDOFF_GATES:
             return True
+        if series_cap_refused(trace):
+            return True
         ask = str(words or "")
         if result.get("disposition") == "answer" and ask.rstrip().endswith("?"):
             return False                           # a question answered about the opening range is an answer
@@ -20518,11 +20535,13 @@ def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[st
         return False
 
 
-def without_lookback_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
+def without_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The formula answer when no script lane built the ask: the formula limit is said as a formula limit and the
     way on is named (`LOOKBACK_LIMIT_NOOP_REPLY`). A NEW result."""
     out = dict(result)
     out["reply"] = SERIES_LIMIT_NOOP_REPLY if result.get("gate") == SERIES_GUARD else LOOKBACK_LIMIT_NOOP_REPLY
+    if series_cap_refused(trace):
+        out["reply"] = SERIES_LIMIT_NOOP_REPLY
     if isinstance(out.get("envelope"), Mapping):
         out["envelope"] = {**out["envelope"], "reply": out["reply"]}
     return out
