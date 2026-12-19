@@ -162,6 +162,8 @@ export default function Layout({ children }) {
   const hubActive = useHubActive()
   // Mount decisions only (never layout): whether the help menu must be mounted to answer More's "Help & feedback".
   const isTouch = useIsTouch()
+  // Desktop keeps the "?" off Charts and Breadth (their own corners); touch mounts it everywhere (see the mount).
+  const feedbackOffHere = !isTouch && (onCharts || onBreadth)
 
   // F4 / A2R-01 (WCAG 2.4.1): "Skip to main content" moves focus to <main>, which takes focus
   // only programmatically (tabIndex -1). ⛔ Focused here, never by the anchor's own jump: a bare
@@ -301,7 +303,7 @@ export default function Layout({ children }) {
             {/* 2026-12-19 (one floating control per screen, owner decision): on touch the "?" is not drawn at all
                 (FeedbackWidget.module.css); its menu opens from More → "Help & feedback" (MoreSheet), so it is
                 mounted on every touch page, the chart and Breadth included, to answer that door. */}
-            {!hubActive && (isTouch || (!onCharts && !onBreadth)) && <FeedbackWidget />}
+            {!hubActive && !feedbackOffHere && <FeedbackWidget />}
             {/* §3.7 — the Notebook's controller mounts HERE rather than inside its page,
                 the only section that does. Rule 12 forbids editing NotebookTab.jsx, and
                 R-18's `data-note-card-id` makes the note list readable from the DOM, so the
