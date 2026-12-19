@@ -66,6 +66,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/app/config",
+   "kind": "public",
+   "reason": "Recorded 2026-12-19 (iOS app lane E): the phone app's launch read, called by the native shell BEFORE any sign-in so a build too old to sign in is still told to update. Carries only the minimum app version per platform and the store links (api/services/app_config.py::public_config); no member data. 60 s public cache."
+  },
+  {
+   "method": "GET",
    "path": "/internal/leader-latency",
    "kind": "inline",
    "marker": "_require_push_secret",

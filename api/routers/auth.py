@@ -22,6 +22,7 @@ from api import chart_edge_token
 from api.limiter import limiter
 from api.routers.waitlist import coming_soon_mode
 from api.services import totp_service
+from api.services import app_config
 # Wave 8 seam S8-1: the ONE parse for every Notebook capability flag. The truthy /
 # falsy sets live there now; `_breadth_dc_flags` below reads the same two sets.
 from api.services.notebook_flags import FALSY as _FALSY, TRUTHY as _TRUTHY, flag_on
@@ -1343,6 +1344,9 @@ def me(response: Response, user: dict = Depends(get_current_user)):
             "current_period_end": sub["current_period_end"] if sub else None,
         } if sub else None,
         **_access_payload(user, plan),
+        # the phone app's minimum supported version + store links (api/services/app_config.py;
+        # lib/appUpdate.js compares it with the shell's version, `app-update` capability)
+        "app": app_config.public_config(),
     }
 
 

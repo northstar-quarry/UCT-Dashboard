@@ -519,6 +519,21 @@ def normalise_report(raw: Any) -> dict[str, Any] | None:
     return _scrubbed(b) if b else None
 
 
+def client_of_user_agent(ua: str | None) -> str:
+    """Which client sent a report, from its user agent (iOS app lane E, 2026-12): `UCTApp/ios` and
+    `UCTApp/android` are the phone shells (Capacitor `appendUserAgent`, `UCTApp/<platform>/<semver>`),
+    `UCTApp/desktop` or `Electron/` the desktop app,
+    anything else a browser. Read from the STORED user agent, so old rows classify too."""
+    u = ua or ""
+    if "UCTApp/ios" in u:
+        return "ios"
+    if "UCTApp/android" in u:
+        return "android"
+    if "UCTApp/desktop" in u or "Electron/" in u:
+        return "desktop"
+    return "browser"
+
+
 def rate_key_for(user_id: str | None, ip: str | None) -> str:
     """A stable, non-reversible key: a member by id, anyone else by address.
 
@@ -650,6 +665,11 @@ def record_reports(
             {"kind": kind, "route": route, "template": template, "count": count},
             ensure_ascii=True,
         ))
+    # Sentry, when armed (dark: SENTRY_FORWARD_ENABLED + SENTRY_DSN_WEB): only the scrubbed rows
+    # just stored, queued off this thread. Never blocks or raises (api/services/sentry_forward.py).
+    if keep:
+        from api.services import sentry_forward
+        sentry_forward.forward(keep, client=client_of_user_agent(ua))
     return {"stored": len(keep), "dropped": len(bounded) - len(keep) - faults + over_cap,
             "invalid": invalid + faults}
 

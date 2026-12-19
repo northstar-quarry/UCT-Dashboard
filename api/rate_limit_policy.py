@@ -352,8 +352,10 @@ FAMILIES: dict[str, Family] = {
     "auth": Family(
         TIER_STANDARD,
         "Session, account and preferences routes. Login/signup/reset keep their "
-        "own tight per-route decorators; preferences writes are debounced.",
-        ("/api/auth",),
+        "own tight per-route decorators; preferences writes are debounced. Plus the "
+        "phone app's launch read /api/app/config (anonymous, one per app launch, "
+        "60 s edge cache; the same block /api/auth/me carries).",
+        ("/api/auth", "/api/app"),
     ),
     "public-intake": Family(
         TIER_INTAKE,
