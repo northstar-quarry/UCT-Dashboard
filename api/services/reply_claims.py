@@ -936,6 +936,7 @@ DOOR_LINE = re.compile(
     # (2026-12-12) `door_self_verify.verified_line` / `data_start_line`, `pine_authoring.UNCHECKED_LINE`
     r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
     r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b|"
+    r"It\s+is\s+calculated\s+on\s+up\s+to\s+the\s+newest\b|"            # (2026-12-19) `SPAN_LINE`, below
     r"It\s+draws\s+from\s+the\s+latest\s+earnings\s+report\s+only\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
 
 
@@ -1611,6 +1612,61 @@ def every_bar_claims(reply: Any, record: Any) -> List[Dict[str, Any]]:
     except Exception:                                   # noqa: BLE001
         return []
     return out
+
+
+# ── ⭐⭐ (2026-12-19, dev ask M003, J015, J016: five grader notes) A REPLY THAT SAYS ALL-TIME SAYS THE BARS IT RAN ON ──
+# "Records are measured against all loaded history" and "all-time is measured over the full loaded history" over a
+# JavaScript build, which the chart calculates on its newest `JS_MAX_BARS` bars only (the chart's own note: "calculated
+# from <date>: the newest 5,000 bars on this chart. Nothing is drawn before that, and a running total or count starts
+# there"). The member's sentence is never cut: an all-time high is what they asked for. UCT adds the span, once.
+
+_SPAN_SAID = re.compile(
+    r"\ball[\s-]time\b"
+    r"|\ball\s+(?:of\s+)?(?:the\s+)?(?:loaded|available|chart(?:'s)?|price)\s+(?:history|data|bars)\b"
+    r"|\ball\s+(?:of\s+)?(?:the\s+)?(?:history|bars)\s+(?:loaded|on\s+(?:the|this|your)\s+chart|the\s+chart\s+(?:has|holds))"
+    r"|\b(?:full|whole|entire|complete)\s+(?:(?:loaded|available|chart|price)\s+)?history\b"
+    r"|\b(?:since|from)\s+the\s+(?:very\s+)?first\s+(?:loaded\s+)?bar\b"
+    r"|\b(?:every|each)\s+bar\s+(?:on|of|in)\s+(?:the|this|your)\s+chart\b", re.I)
+#: the reply (or a line of UCT's own) already says how many bars it ran on
+_SPAN_ALREADY = re.compile(rf"\b(?:{JS_MAX_BARS:,}|{JS_MAX_BARS})\b|\bnewest\s+[\d,.]+\s+bars\b", re.I)
+#: what UCT adds; ``said`` is the member-facing word the reply used for the span
+SPAN_LINE = 'It is calculated on up to the newest {n:,} bars of this chart, so "{said}" here means within those bars.'
+
+
+def span_claims(reply: Any, lane: Optional[str]) -> List[Dict[str, Any]]:
+    """Each sentence of a JAVASCRIPT build's reply that names all of history as what it measures over ("all-time",
+    "all loaded history", "the full history", "since the first bar", "every bar on the chart"), as ``{"sentence",
+    "start", "kind": "all-span", "said", "why"}``. A question, an offer, a denial and UCT's own lines are never
+    judged, and a reply that already says the bars it ran on has nothing to add. These are NOT for `cut_claims`: the
+    sentence stays and `span_line` is appended. Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        if lane != "js" or not isinstance(reply, str) or not reply.strip() or _SPAN_ALREADY.search(reply):
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                continue
+            m = _SPAN_SAID.search(s)
+            if m and _claim_said(s, m.start()):
+                said = "all-time" if re.match(r"all[\s-]time", m.group(0), re.I) else "all history"
+                out.append({"sentence": s, "start": m.start(), "kind": "all-span", "said": said,
+                            "why": f"is calculated on the newest {JS_MAX_BARS:,} bars only"})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out
+
+
+def span_line(claims: Any) -> str:
+    """UCT's one line for `span_claims` ("" for none): "all-time" when any sentence said it. Never raises."""
+    try:
+        words = [c.get("said") for c in claims or [] if isinstance(c, Mapping) and c.get("kind") == "all-span"]
+        if not words:
+            return ""
+        return SPAN_LINE.format(n=JS_MAX_BARS, said="all-time" if "all-time" in words else "all history")
+    except Exception:                                   # noqa: BLE001
+        return ""
 
 
 # ── ⭐⭐ (2026-12-11, gallery grade) A COLOUR THE REPLY NAMES IS THE COLOUR THE BUILD DRAWS, by eye ────────────────────
