@@ -146,3 +146,13 @@ def test_CONTROL_an_engine_refusal_of_the_timeframe_is_a_skip(intraday, monkeypa
     v = dsv.verify_js(HOURLY, "x", {"sym": "AAPL", "tf": "5"})
     assert not v.ran and v.skipped == "supply-missing"
 
+
+def test_THE_FINDING_four_timeframes_are_asked_in_runs_the_patch_contract_admits(intraday):
+    """(2026-12-19, paired drive MK3, multi_timeframe-D001: `timeframes: ['30', '60', '120', '240']` is 20 reads, and a
+    patch creates at most 16 outputs: the one run was refused and the check skipped)"""
+    four = HOURLY.replace("timeframes: ['60']", "timeframes: ['30', '60', '120', '240']")
+    v = dsv.verify_js(four, "plot the hourly close as steps and mark bars above it", {"sym": "AAPL", "tf": "5"})
+    assert v.ran and not v.skipped
+    sizes = [len(r["envelope"]["ops"][0]["outputs"]) for r in intraday[:2]]
+    assert sizes == [15, 5] and max(len(r["envelope"]["ops"][0]["outputs"]) for r in intraday) <= 16
+

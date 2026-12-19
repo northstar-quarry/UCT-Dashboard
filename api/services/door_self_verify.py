@@ -2296,6 +2296,34 @@ _READ_CONTRACT = "uct.authoring.patch/1"
 MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index")
 
 
+#: the most outputs one patch may create (the patch contract's own bound is 16)
+_READS_PER_RUN = 15
+
+
+def engine_columns(trees: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]], sym: str, tf: str,
+                   other: Optional[Mapping[str, Any]] = None) -> Optional[List[list]]:
+    """One column per formula tree, as the chart's own engine computes it on ``rows`` (`door_verify_engine`), at most
+    `_READS_PER_RUN` trees a run; a value that is not a finite number is None. None when any run does not answer."""
+    from api.services import door_verify_engine as dve
+    out: List[list] = []
+    bars = dve.chart_bars(list(rows))
+    for at in range(0, len(trees), _READS_PER_RUN):
+        part = trees[at:at + _READS_PER_RUN]
+        outputs = [{"key": f"v{i}", "label": f"read {i}", "tree": dict(tree)} for i, tree in enumerate(part)]
+        envelope = {"contract": _READ_CONTRACT, "baseRevision": 0, "disposition": "change",
+                    "ops": [{"op": "create", "name": "reads", "placement": "pane", "primary": "v0", "outputs": outputs}]}
+        answer = dve.run({"lane": "formula", "envelope": envelope, "bars": bars, "sym": sym, "tf": tf, "cut": 0,
+                          **({"otherBars": dict(other)} if other else {})})
+        cols = (answer or {}).get("columns") if (answer or {}).get("ok") else None
+        for i in range(len(part)):
+            col = cols.get(f"v{i}") if isinstance(cols, Mapping) else None
+            if not isinstance(col, list) or len(col) != len(rows):
+                return None
+            out.append([v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+                        for v in col])
+    return out
+
+
 def market_reads_on() -> bool:
     """`DOOR_VERIFY_CHART_READS=0` turns off the reads only the chart's engine answers (a market's series, a higher
     intraday timeframe): those builds are then skipped, as before."""
@@ -2347,22 +2375,11 @@ def market_columns(ids: Sequence[str], sym: str, tf: str) -> Any:
                 if len(got) < 30:
                     raise der.NotSupplied(f"{did} is not held")
                 held[did] = got
-        outputs = [{"key": f"v{i}", "label": did,
-                    "tree": {"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]}}
-                   for i, did in enumerate(ids)]
-        envelope = {"contract": _READ_CONTRACT, "baseRevision": 0, "disposition": "change",
-                    "ops": [{"op": "create", "name": "reads", "placement": "pane", "primary": "v0", "outputs": outputs}]}
-        other = {did: dve.chart_bars(got) for did, got in held.items()}
-        answer = dve.run({"lane": "formula", "envelope": envelope, "bars": dve.chart_bars(list(rows)), "sym": sym,
-                          "tf": tf, "cut": 0, "otherBars": other})
-        cols = (answer or {}).get("columns") if (answer or {}).get("ok") else None
-        out: Dict[str, list] = {}
-        for i, did in enumerate(ids):
-            col = cols.get(f"v{i}") if isinstance(cols, Mapping) else None
-            if not isinstance(col, list) or len(col) != len(rows):
-                raise der.NotSupplied(f"{did}: {str((answer or {}).get('skip') or 'no answer')[:60]}")
-            out[did] = [v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
-                        for v in col]
+        got = engine_columns([{"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]} for did in ids],
+                             rows, sym, tf, {did: dve.chart_bars(series) for did, series in held.items()})
+        if got is None:
+            raise der.NotSupplied(f"{','.join(ids)[:80]}: the engine did not answer")
+        out = dict(zip(ids, got))
         done[key] = out
         return out
     return columns
@@ -2389,17 +2406,7 @@ def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List
     plan = [(key, t, field) for key, _s, t, field in ssl.read_plan([], list(minute))]
 
     def engine(rows: Sequence[Mapping[str, Any]], trees: Sequence[Mapping[str, Any]]) -> Optional[List[list]]:
-        outputs = [{"key": f"v{i}", "label": f"read {i}", "tree": dict(tree)} for i, tree in enumerate(trees)]
-        envelope = {"contract": _READ_CONTRACT, "baseRevision": 0, "disposition": "change",
-                    "ops": [{"op": "create", "name": "reads", "placement": "pane", "primary": "v0", "outputs": outputs}]}
-        answer = dve.run({"lane": "formula", "envelope": envelope, "bars": dve.chart_bars(list(rows)), "sym": sym,
-                          "tf": tf, "cut": 0})
-        cols = (answer or {}).get("columns") if (answer or {}).get("ok") else None
-        got = [cols.get(f"v{i}") if isinstance(cols, Mapping) else None for i in range(len(trees))]
-        if any(not isinstance(c, list) or len(c) != len(rows) for c in got):
-            return None
-        return [[v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None for v in c]
-                for c in got]
+        return engine_columns(trees, rows, sym, tf)
 
     def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
         out = dict(upper(rows) or {})
