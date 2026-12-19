@@ -20,6 +20,7 @@ import { adjustColumns, cleanSplitTable } from './adjust'
 export { HIST_BASE, lakeSymbol } from './lakeIndex'
 import { HIST_BASE, lakeSymbol, lakeIndexUrl, takeBootLakeIndex } from './lakeIndex'
 import { stalledFetch } from '../../utils/stalledFetch'
+import { createMirrorFetch, lakeMirrorOn } from './desktopMirror'
 export const HEADER_NAME = 'X-Ubh-Header'
 /** Pieces in flight at once for one load (the connection is shared: HTTP/2 or 3 to the edge).
  *  ⭐ 24, not 8 (2026-11-18): measured live, a cold 1h ticker with 9 yearly pieces fetched its NEWEST one
@@ -138,7 +139,9 @@ async function mapLimit(items, limit, fn) {
  *   Promise. Default: the page's shared one (its worker).
  */
 export function createHistorySource(o = {}) {
-  const doFetch = o.fetch ?? ((...a) => fetch(...a))
+  // (DT1) in the desktop app with the lake mirror switched on, a piece is asked of the app's own copy first
+  // (desktopMirror.js); everywhere else, and off, the plain fetch as always
+  const doFetch = o.fetch ?? (lakeMirrorOn() ? createMirrorFetch() : ((...a) => fetch(...a)))
   const yieldTask = o.yieldTask ?? nextTask
   const base = o.base ?? HIST_BASE
   const maxParallel = o.maxParallel ?? MAX_PARALLEL

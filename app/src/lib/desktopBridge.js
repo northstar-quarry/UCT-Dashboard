@@ -12,6 +12,7 @@ const FEATURE_METHODS = {
   'site-events': ['reportEvent'],
   'app-update': ['getAppUpdate', 'onAppUpdate', 'restartToUpdate'],
   'disk-space': ['getDiskSpace'],
+  'lake-mirror': ['getLakePiece'],
 }
 
 const noop = () => {}
@@ -110,6 +111,23 @@ export async function getDesktopDiskSpace() {
   if (!hasDesktopFeature('disk-space')) return null
   try {
     return asDisk(await getBridge().getDiskSpace())
+  } catch {
+    return null
+  }
+}
+
+/**
+ * ONE deep-history piece from the desktop app's own copy of the lake (DT1: uct-desktop src/main/lake-mirror.ts), asked by
+ * its place in the CURRENT index: `{ series, enc, period, c, o, n }` (historyLake/desktopMirror.js pieceAskOf). The shell
+ * answers `{ header, body }` (the piece's header JSON and its inflated columns: the shape the edge's `br` answer gives the
+ * page) only when the bytes it holds at (o, n) are exactly that piece with that CRC; anything else, a shell without
+ * 'lake-mirror', or any failure: null, and the page reads the edge as before.
+ */
+export async function getDesktopLakePiece(ask) {
+  if (!hasDesktopFeature('lake-mirror')) return null
+  try {
+    const got = await getBridge().getLakePiece(ask)
+    return got && typeof got.header === 'string' && got.body instanceof ArrayBuffer ? { header: got.header, body: got.body } : null
   } catch {
     return null
   }
