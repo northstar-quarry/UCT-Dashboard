@@ -130,6 +130,21 @@ describe('member names survive; automatic names follow the maths', () => {
     expect(removed.definition.meta.name).toBe('Calculator · Account size, Risk % +2')
   })
 
+  it('a SIGNAL that takes a threshold from a setting is never a calculator (dev ask J020, 2026-12-19)', () => {
+    // the measured turn's shape: built with 1.5 written in, then "make the volume multiple a setting"
+    const built = applyPatch(null, env(0, [
+      { op: 'create', name: 'Close above prior high on volume', placement: 'price', primary: 'sig',
+        outputs: [{ key: 'sig', label: 'Close above prior high', tree: P('close > high[1] && volume > 1.5 * sma(volume, 20)') }] }]), { gateCtx: GATE })
+    expect(built.ok, JSON.stringify(built.errors)).toBe(true)
+    const tree = parseFormula('close > high[1] && volume > volMult * sma(volume, 20)', { inputs: ['volMult'] }).ast
+    const r = applyPatch(built.definition, env(1, [
+      { op: 'set_input', input: { key: 'volMult', label: 'Volume multiple', default: 1.5, min: 0, step: 0.1 } },
+      { op: 'set_output_tree', output: 'sig', tree }]), { gateCtx: GATE, revision: 1 })
+    expect(r.ok, JSON.stringify(r.errors)).toBe(true)
+    expect(r.definition.meta.name).not.toMatch(/Calculator/)
+    expect(plotLabel(r.definition, 'sig')).not.toMatch(/Calculator/)
+  })
+
   it('an EMA that also shows a small table keeps its maths name (table naming is for calculators / table-only)', () => {
     const r = applyPatch(null, env(0, [
       { op: 'create', name: 'x', placement: 'price', outputs: [{ key: 'ema20', tree: P('ema(close, 20)') }] },
