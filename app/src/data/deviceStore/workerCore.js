@@ -120,8 +120,17 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * While it downloads, an ask naming a smaller first seed that is due ABORTS it (`dSeed`): what arrived stays on disk
  * (engine .prog), the small one goes, and D resumes from those bytes. So an intraday first seed never waits on D. A HELD
  * D (any build, expired or not) waits the jitter as ruled, unless a delta from it is offered (the exception above).
+ * ⭐ THE FOURTH, AN EXPIRED D / xD / W / M WITH NO DELTA FROM IT (2026-12-19, DT1; coordinator ruling for the owner). A device
+ * back after days away (measured on the desktop app: held build 12-07, manifest 12-19, no delta from it) holds copies that
+ * serve NOTHING (engine `expired`), so every D / W / M chart read the network while the re-download waited out the jitter,
+ * and an app open for less than the jitter never refreshed them at all. Such a held file is now treated like one not held:
+ * taken without the jitter, but LAST (after every smaller first seed and every on-screen file), one at a time in the order
+ * D, xD, W, M (W / M answer only beside their build's D), and ABORTED by any smaller download that becomes due, exactly as
+ * D's first seed (`dSeed`), resuming from its bytes on disk. A held copy that still serves waits the jitter as ruled.
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
+/** The fourth exception's slots, in the order they are taken (see above). */
+export const EXPIRED_LAST_SLOTS = Object.freeze(['D', 'xD', 'W', 'M'])
 
 /**
  * ⭐ (2026-12-08, owner: "users have all of it ideally, but make sure they have the space and can handle it on their PCs")
@@ -450,6 +459,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   /** D's first seed downloading gives way to a smaller first seed now due (DOWNLOAD_JITTER_MS, D's rule): aborted, its
    *  bytes kept for the resume. Never for a timeframe held or already tried (nothing smaller due: D runs on). */
+  /** The fourth exception's next slot: an expired held D / xD / W / M the manifest names anew and offers no delta from
+   *  (one with a delta is taken at once by smallFirst), not tried in this ingest; null when none. */
+  function _expiredLast(manifest, useExt, tried) {
+    if (!engine) return null
+    const due = engine.due(manifest, { ext: useExt })
+    for (const slot of EXPIRED_LAST_SLOTS) {
+      if (tried.has(slot) || !due.includes(slot) || (isExtSlot(slot) && !useExt)) continue
+      if (!engine.expired(slot)) continue
+      return slot
+    }
+    return null
+  }
+
   function _yieldD() {
     try { if (dSeed && !dSeed.ctl.signal.aborted && dSeed.smallDue()) dSeed.ctl.abort() } catch { /* D runs on */ }
   }
@@ -538,16 +560,20 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
             continue
           }
           // ⭐ D, LAST (tfs.FIRST_SEED_D): named on screen, NO generation of it held, nothing smaller due. Main pack only.
+          // ⭐ ...else an EXPIRED held D / xD / W / M with no delta from it (the fourth exception), the same way
           const D = FIRST_SEED_D
-          if (!firstWant.has(D) || tried.has(D) || held.tfs[D] || !manifest.tfs[D]) return
-          tried.add(D)
+          const firstD = firstWant.has(D) && !tried.has(D) && !held.tfs[D] && !!manifest.tfs[D]
+          const slot = firstD ? D : _expiredLast(manifest, useExt, tried)
+          if (!slot) return
+          tried.add(slot)
           const ctl = typeof AbortController === 'function' ? new AbortController() : null
           // (an ask naming a smaller first seed that is due aborts it: _yieldD)
           dSeed = ctl ? { ctl, smallDue: () => { const h = engine ? engine.info() : null; return !!h && smallFirst(h).length > 0 } } : null
           let out
-          try { out = await engine.ingestAll(manifest, { base: manifestUrl, only: [D], ext: useExt, ...(ctl ? { signal: ctl.signal } : {}) }) } finally { dSeed = null }
-          // yielded: its bytes stay on disk (engine .prog); the smaller ones go, then D again, resuming from them
-          if (ctl?.signal.aborted && !out.some((r) => r?.tf === D && r.status === 'ingested')) { tried.delete(D); continue }
+          try { out = await engine.ingestAll(manifest, { base: manifestUrl, only: [slot], ext: useExt, ...(ctl ? { signal: ctl.signal } : {}) }) } finally { dSeed = null }
+          // yielded: its bytes stay on disk (engine .prog); the smaller ones go, then this one again, resuming from them
+          const isIt = (r) => r?.tf === tfOfSlot(slot) && (r.ext === true) === isExtSlot(slot) && r.status === 'ingested'
+          if (ctl?.signal.aborted && !out.some(isIt)) { tried.delete(slot); continue }
           first.push(...out)
           _startFeedWhenQuiet()
         }

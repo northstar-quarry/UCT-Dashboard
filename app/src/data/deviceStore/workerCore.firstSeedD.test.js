@@ -7,7 +7,9 @@
 // (its ~300 rows never cover a view, and the switch holds a saved copy for the deep history: useSymbolHandoff 'deep-device').
 //   D1 a device that holds NO generation of D, with D named on screen: D downloads before the jitter wait, AFTER every
 //      smaller first seed named with it, and without its ext pack (xD waits the jitter)
-//   D2 a held D (an older build, expired, no delta) still waits the jitter, on screen or not: the herd the ruling was for
+//   D2 a held D that EXPIRED (an older build, no delta from it) is the fourth exception (2026-12-19, DT1; workerCore
+//      EXPIRED_LAST_SLOTS): taken without the jitter, on screen or not, but AFTER every smaller seed due. A held D that
+//      still serves waits the jitter as ruled 11-28 (the herd at the bell). An expired one yields to a smaller seed too.
 //   D3 a smaller first seed named while D's downloads: D yields (aborted, its bytes kept), the small one goes, and D
 //      RESUMES from the bytes on disk (one Range ask, never a second download from zero)
 //   D4 naming a timeframe already held never interrupts D
@@ -170,27 +172,54 @@ describe('D1 a device holding no D: D on screen downloads before the jitter, aft
   })
 })
 
-describe('D2 a HELD D waits the jitter as ruled (the returning browsers at the bell)', () => {
-  it('an older build held, expired, no delta offered: D on screen still waits; 5 on screen does not', async () => {
-    const clock = CLOCK()
-    const disk = new Map()
-    const site = siteOf(B1, '2026-11-26', ['D', '5'])
-    site.manifest.splits = { session: '2026-11-27', symbols: {} }
-    const A = tab(disk, edgeOf(site), { clock })
-    await A.ask({ op: 'ingest', manifestUrl: MANIFEST })
-    await settle()
-    A.waits[0].resolve()
-    await A.core.ingesting()
-    A.core.close()
-    Object.assign(site, siteOf('20261130T0131Z', '2026-11-27', ['D', '5']))
-    site.manifest.splits = { session: '2026-11-30', symbols: {} }
-    const edge = edgeOf(site)
-    const B = tab(disk, edge, { clock })
-    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['D', '5'] })
-    await settle()
-    expect(edge.packs()).toEqual(['5'])
+/** A device that took build B1 (asof, held sp session), then a newer build with no delta from it. */
+async function returning({ asof, session, inView, hold = null }) {
+  const clock = CLOCK()
+  const disk = new Map()
+  const site = siteOf(B1, asof, ['D', '5'])
+  site.manifest.splits = { session, symbols: {} }
+  const A = tab(disk, edgeOf(site), { clock })
+  await A.ask({ op: 'ingest', manifestUrl: MANIFEST })
+  await settle()
+  A.waits[0].resolve()
+  await A.core.ingesting()
+  A.core.close()
+  Object.assign(site, siteOf('20261130T0131Z', '2026-11-27', ['D', '5']))
+  site.manifest.splits = { session: '2026-11-30', symbols: {} }
+  const edge = edgeOf(site, { hold })
+  const B = tab(disk, edge, { clock })
+  await B.ask({ op: 'ingest', manifestUrl: MANIFEST, ...(inView ? { inView } : {}) })
+  await settle()
+  return { B, edge }
+}
+
+describe('D2 an EXPIRED held D is taken last without the jitter; one that still serves waits as ruled', () => {
+  it('expired, no delta, D and 5 on screen: 5 first, then D, before the jitter; 15-free site so nothing else waits', async () => {
+    const { B, edge } = await returning({ asof: '2026-11-26', session: '2026-11-27', inView: ['D', '5'] })
+    expect(edge.packs()).toEqual(['5', 'D'])
+    expect((await B.ask({ op: 'info' })).tfs.D.build).toBe('20261130T0131Z')
+  })
+  it('expired and NOT on screen: still taken before the jitter (a short session refreshes it)', async () => {
+    const { B, edge } = await returning({ asof: '2026-11-26', session: '2026-11-27', inView: null })
+    expect(edge.packs()).toEqual(['D'])
+    expect(B.waits).toHaveLength(1)                                  // 5 (held, expired, off screen) waits as before
+    expect((await B.ask({ op: 'info' })).tfs.D.build).toBe('20261130T0131Z')
+  })
+  it('a held D that still serves (its split list reaches today) waits the jitter, on screen or not', async () => {
+    const { B, edge } = await returning({ asof: '2026-11-27', session: '2026-11-30', inView: ['D'] })
+    expect(edge.packs()).toEqual([])
     expect(B.waits).toHaveLength(1)
     expect((await B.ask({ op: 'info' })).tfs.D.build).toBe(B1)
+  })
+  it('the expired D yields to a smaller seed named meanwhile, then resumes from its bytes', async () => {
+    const { B, edge } = await returning({ asof: '2026-11-26', session: '2026-11-27', inView: null, hold: 'D' })
+    expect(edge.packs()).toEqual(['D'])
+    expect(await B.ask({ op: 'ingest', manifestUrl: MANIFEST, recheck: true, inView: ['5'] })).toEqual({ status: 'running' })
+    await settle()
+    edge.release()
+    await settle()
+    expect(edge.packs()).toEqual(['D', '5', `D@${CHUNK}`])
+    expect((await B.ask({ op: 'info' })).tfs.D.build).toBe('20261130T0131Z')
   })
 })
 
