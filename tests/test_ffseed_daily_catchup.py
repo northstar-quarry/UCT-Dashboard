@@ -79,7 +79,7 @@ def test_the_bounds_leave_the_rest_counted():
         return t["now"]
     asked.clear()
     st = dc.run(ASOF, list(rows), last_ts=lambda s, tf: rows.get(s), warm=asked.append, reach_days=REACH,
-                max_asks=100, deadline_s=25, clock=clock)
+                max_asks=100, deadline_s=15, clock=clock)
     assert asked == ["S0"] and st["not_reached"] == 4
 
 
