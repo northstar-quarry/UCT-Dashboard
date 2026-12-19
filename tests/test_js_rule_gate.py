@@ -302,3 +302,22 @@ def test_a_backtest_is_told_to_draw_what_it_trades_on_and_no_unasked_equity_curv
     said = js.gated_tools_text("backtest buying the 10 EMA cross above the 30 EMA")[0]
     assert "Draw what the entries and exits are read from" in said
     assert "equity curve only when the member asks for one" in said
+
+
+def test_THE_FINDING_a_guard_that_replaces_the_newest_point_is_not_a_cap_of_two():
+    """(2026-12-19, capability K022 on master 1137c895c6) `if (P.length >= 2) bar.remove('zl' + last[0]); P.pop()` drops
+    the NEWEST label when a swing extends; the reply was told "It keeps only the newest 2 drawings" under 49 labels."""
+    src = ("indicator({ inputs: { keep: { type: 'int', default: 50 } }, outputs: {}, compute(bar) { const I = bar.input, P = bar.state.pts\n"
+           "  if (last && last[2] === z.isHigh) { if (P.length >= 2) bar.remove('zl' + last[0]); P.pop() }\n"
+           "  P.push([z.index, z.price, z.isHigh])\n"
+           "  if (P.length > I.keep) { P.shift(); bar.remove('zl' + P[0][0]) }\n  return {} } })")
+    assert js.drawing_cap_of(src) is None
+    assert js.with_drawing_cap_note("Built.", src) == "Built."
+
+
+def test_CONTROL_a_literal_cap_in_a_block_or_a_statement_is_still_read():
+    block = "indicator({ outputs: {}, compute(bar) { const s = bar.state; while (s.ids.length > 40) { const old = s.ids.shift(); bar.remove(old) } return {} } })"
+    assert js.drawing_cap_of(block) == (40, "drawings")
+    spliced = "indicator({ outputs: {}, compute(bar) { const s = bar.state; if (s.boxes.length >= 12) bar.remove(s.boxes.splice(0, 1)[0]); return {} } })"
+    assert js.drawing_cap_of(spliced) == (12, "boxes")
+
