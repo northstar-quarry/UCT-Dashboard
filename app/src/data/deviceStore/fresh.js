@@ -17,7 +17,7 @@
 
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 import { earlyCloseOn } from '../../lib/marketClock/nyseCalendar'
-import { DAILY_CLOSE_SETTLE_MS, DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix } from '../../utils/marketSession'
+import { DAILY_CLOSE_SETTLE_MS, DAILY_TODAY_MAX_AGE_MS, sessionRunningAt, closedSessionCloseUnix, expectedDailyTailForPaintET } from '../../utils/marketSession'
 import { prevSessionISO, sessionISO } from './sessions'
 
 export const DEVICE_FRESH_MS = 120_000
@@ -101,4 +101,43 @@ export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
     ? dayUnix(last) + 86400                                       // the whole day (the seed's own stamp)
     : fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60)     // the regular close of that session
   return through >= need
+}
+
+/** How old (s, against the page's server clock) a D copy's `through` may be when its `noDayRow` word is what proves it: a
+ *  minute's frame lands ~7-10 s after the minute, the snapshot poll runs every 30 s. Older, the word may be stale (the symbol
+ *  may have printed since): refused, the server answers. ONE bound for W / M (resample.periodKnown) and D (deviceDayProven). */
+export const NO_DAY_ROW_FRESH_S = 180
+
+/** Is a `noDayRow` word said as of `through` (unix s) still recent at `nowMs` (the SERVER'S time)? No clock, no stamp: no. */
+export function noDayRowFresh(through, nowMs) {
+  if (typeof through !== 'number' || !Number.isFinite(through)) return false
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
+  return Math.floor(nowMs / 1000) - through <= NO_DAY_ROW_FRESH_S
+}
+
+/**
+ * ⭐ (2026-12-19, the `daily-hold` route: a D device copy behind the paint frontier was refused by every daily rule and the
+ * switch waited ~2 s for the server to send the SAME bars) IS A DEVICE D COPY WHOSE NEWEST ROW IS BEFORE THE PAINT FRONTIER
+ * (marketSession.expectedDailyTailForPaintET) PROVABLY THE SERVER'S WHOLE DAILY SERIES NOW? Only one of two words proves it:
+ *   (a) `seedAsof` === the frontier: the copy is its pack's rows, and the pack was built after that session's close from the
+ *       server's daily (engine.js: complete through the end of its as-of day, `through` at least that day's end). A name with
+ *       no row that day did not trade it; the server's /api/bars adds no row outside the regular session either
+ *       (massive.todays_daily_bar: None until the open, and never on a day that is not a session).
+ *   (b) `noDayRow` === the frontier (today, from the open): the server's own daily set has no row for the symbol today and the
+ *       device's minutes agree (live.js); the copy is the pack of the previous session (live.js joins only across one night),
+ *       and the server's answer appends nothing (massive.todays_daily_bar: None while `day.o` is 0). Only while the word is
+ *       recent (noDayRowFresh): the symbol may print in the next minute.
+ * A copy at or past the frontier is not asked here (the rules that already paint it decide: a today-dated row is never
+ * vouched for by these words). Anything else: false, the server is waited for, as before.
+ * @param {{tailISO:string, through:number|null, seedAsof?:string|null, noDayRow?:string|null}} copy
+ * @param {number} nowMs  the SERVER'S time (lib/serverClock.serverNow)
+ */
+export function deviceDayProven({ tailISO, through, seedAsof = null, noDayRow = null } = {}, nowMs) {
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
+  if (typeof tailISO !== 'string' || tailISO.length < 10) return false
+  if (typeof through !== 'number' || !Number.isFinite(through)) return false
+  const frontier = expectedDailyTailForPaintET(nowMs)
+  if (tailISO.slice(0, 10) >= frontier) return false
+  if (seedAsof === frontier && through >= dayUnix(frontier) + 86400) return true
+  return noDayRow === frontier && noDayRowFresh(through, nowMs)
 }

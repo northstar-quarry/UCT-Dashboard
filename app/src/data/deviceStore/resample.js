@@ -19,6 +19,7 @@
 import { resampleDailyToWeekly, resampleDailyToMonthly } from '../../utils/resampleBars'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 import { sessionISO, prevSessionISO } from './sessions'
+import { NO_DAY_ROW_FRESH_S, noDayRowFresh } from './fresh'
 
 /** The D label ('YYYY-MM-DD') of a D bar time: 00:00 UTC of the label date (the store's rule), or
  *  any time during the ET session day (read as its ET date). */
@@ -140,10 +141,9 @@ export function deriveFromDaily(cols, tf, { through = null, forming = false, who
  *  device held, bar for bar. From the open the copy must hold today's row (the server's own, live.js), as before. */
 export const SESSION_BEGUN_MIN = 570
 
-/** How old (s, against the page's server clock) the D copy's `through` may be when its `noDayRow` is what makes the period
- *  known: a minute's frame lands ~7-10 s after the minute, the snapshot poll runs every 30 s. Older, the word may be stale
- *  (the symbol may have printed since): refused, the server answers. */
-export const NO_DAY_ROW_FRESH_S = 180
+/** How old the D copy's `through` may be when its `noDayRow` is what makes the period known: the ONE bound, the D paint's
+ *  too (fresh.js NO_DAY_ROW_FRESH_S, noDayRowFresh). Re-exported here for its readers. */
+export { NO_DAY_ROW_FRESH_S }
 
 /**
  * Is the period in progress KNOWN from D columns `cols` at `nowMs`? Their last row is today's (forming, or the server's
@@ -172,7 +172,7 @@ export function periodKnown(cols, nowMs, quietThrough = null) {
   if (last === today) return true
   const begun = sessionISO(today) && etMinuteOfDay(nowSec) >= SESSION_BEGUN_MIN
   if (last !== prevSessionISO(today)) return false
-  return !begun || (cols.noDayRow === today && Number.isFinite(cols.through) && nowSec - cols.through <= NO_DAY_ROW_FRESH_S)
+  return !begun || (cols.noDayRow === today && noDayRowFresh(cols.through, nowMs))
 }
 
 /** The label time (unix s, 00:00 UTC) of the W / M period holding the day `iso` ('YYYY-MM-DD'): its ISO week's Friday,

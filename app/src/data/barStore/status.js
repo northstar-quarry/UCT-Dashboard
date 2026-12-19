@@ -20,7 +20,26 @@ import {
   intradayBarCurrentness, CURRENTNESS, expectedDailyTailForPaintET,
 } from '../../utils/marketSession'
 import { STATUS, isDateTf, unixToDateLabel } from './types'
-import { deviceCopyFresh } from '../deviceStore/fresh'
+import { deviceCopyFresh, deviceDayProven } from '../deviceStore/fresh'
+
+/**
+ * ⭐ (2026-12-19, the `daily-hold` route) THE DAILY PAINT'S ONE EXEMPTION: does the entry hold a device D copy, and no server
+ * answer, whose newest row is before the paint frontier and that is PROVABLY the server's whole daily now
+ * (deviceStore/fresh.deviceDayProven: the pack's as-of session is the frontier, or the server's own "no row today" said in
+ * the last NO_DAY_ROW_FRESH_S)? Read off the entry as it is: its rows, its stamp (`deviceThrough`, null after a kill) and the
+ * words of the device copy it holds (reducer `deviceSeedAsof` / `deviceNoDayRow`, gone when another copy lands). Every
+ * daily-paint rule asks THIS, never its own copy of it: deriveStatus below, prefetch.dailyCopyRefused and deviceRefusalOf,
+ * the chart's local daily verdict (useBarSnapshotBars), the typed warm. `nowMs`: the SERVER'S time. False on any doubt.
+ */
+export function deviceDayProvenOf(s, nowMs) {
+  if (!s || s.restSeen || s.deviceRows !== true || String(s.tf) !== 'D' || s.developing) return false
+  const n = s.bars?.length || 0
+  if (!n) return false
+  try {
+    return deviceDayProven({ tailISO: unixToDateLabel(s.bars[n - 1].t), through: s.deviceThrough ?? null,
+      seedAsof: s.deviceSeedAsof ?? null, noDayRow: s.deviceNoDayRow ?? null }, nowMs)
+  } catch { return false }
+}
 
 /**
  * ⭐ (2026-12-05) THE DEVICE'S STAMP IS A PROOF OF ABSENCE. A device copy says what it is COMPLETE up to (`deviceThrough`:
@@ -58,7 +77,8 @@ export function deriveStatus(s, ctx = {}) {
 
   if (isDateTf(s.tf)) {
     let behind = false
-    if (s.tf === 'D') behind = unixToDateLabel(tailT) < expectedDailyTailForPaintET(nowMs)
+    // (2026-12-19) ...unless the device's copy is provably the server's whole daily now (deviceDayProvenOf): nothing is behind
+    if (s.tf === 'D') behind = unixToDateLabel(tailT) < expectedDailyTailForPaintET(nowMs) && !deviceDayProvenOf(s, nowMs)
     if (!s.restSeen) return behind || !s.bars.length ? STATUS.PROVISIONAL : STATUS.CONTEXT   // (no bar but the forming one: below)
     return behind ? STATUS.UPDATING : STATUS.CURRENT
   }
