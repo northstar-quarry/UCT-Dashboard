@@ -872,6 +872,15 @@ export function createPrefetch(o = {}) {
     if (!rows?.length) return 0
     // a DEVICE copy is judged by its own complete-through stamp (devicePaints / deviceStore/fresh.js)
     if (_deviceHeld(s)) return 0
+    // ⭐ (2026-12-19, the 12-18 market-hours sweep: 22 slow switches `pre=held:lake` / `held:idb` on quiet names whose device
+    // copy was current, `devWhy=ext:ok`) ...AND SO IS AN ENTRY STILL HOLDING A DEVICE COPY'S ROWS THAT ANOTHER COPY JOINED SINCE
+    // (the lake's depth, a saved copy: `source` is theirs, the device's rows stay, reducer `deviceRows`). A thin name's newest
+    // bar can be days old (JACS 60m: 8 days), and the bare clock called the joined entry that far behind; only the switch's
+    // own server answer cleared it (_ownGrace). The device's stamp says nothing newer exists, exactly as for its copy alone,
+    // but ONLY while THE ONE device refusal passes it (deviceRefusalOf: fresh through the view's current bucket, the view's
+    // session, no kill). Refused (stale, an extended view of a regular-session copy): the clock judges it, as before. An entry
+    // with no device rows: the clock, as before. The row-count rule (useSymbolHandoff paintsWholeNow) is not touched.
+    if (_deviceRows(s) && !_deviceRefusal(s, showExtended)) return 0
     const p = parseKey(key)
     if (!p || p.window || !isIntradayTf(p.tf)) return 0
     const ext = session(showExtended) === 'eth'
