@@ -53,6 +53,17 @@ export function wholeAsDrawn({ storeComplete = false, storeFirstMs = null, chart
   return !!storeComplete && Number.isFinite(storeFirstMs) && Number.isFinite(chartFirstMs) && storeFirstMs === chartFirstMs
 }
 
+/**
+ * ⭐ (2026-12-19, the sweep's Origin rows 12-10..12-18: 13 weekly and 2 daily presses moved nothing in 5 s, the view already
+ * holding every bar) IS THE STORE'S HISTORY WHOLE, by any of its own proofs? `complete`: barStore historyComplete (a sealed
+ * deep join, or a lake load that took every older piece). `wholeSeries`: holdsWholeSeries (the server's stated series start,
+ * `wholeFrom`, reached by the rows held). `deviceWhole`: persist.deviceWhole (the device copy IS the whole served series: the
+ * network skips the deep join for it, so `complete` never comes). Each is read against the entry as it is now; any one is
+ * proof. None (unknown) is not.
+ */
+export const wholeProof = ({ complete = false, wholeSeries = false, deviceWhole = false } = {}) =>
+  complete === true || wholeSeries === true || deviceWhole === true
+
 /** (2026-12-10) The older windows one Origin press on an intraday chart asks for (a lake window is 6,000 rows, a view's left
  *  half and its lookback seldom over 4,000). */
 export const ORIGIN_OLDER_READS = 3
