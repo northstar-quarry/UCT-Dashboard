@@ -493,10 +493,10 @@ def decide(cand: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]]
         starts = sorted(vendor.get("1") or {}) if tf == "1" and vendor.get("1") else five
         for t, r in sorted(rows.items()):
             d = _day(t)
-            if d not in tapes:
-                continue
             if d in off_days:
                 counts["day_basis"] += 1
+                continue
+            if d not in tapes:
                 continue
             end = t + int(tf) * 60
             day = tapes[d]
