@@ -93,7 +93,8 @@ describe('the calendar popover names the day rested on', () => {
     let typed = ''
     for (const d of '03142006') { typed += d; fireEvent.change(field, { target: { value: typed } }) }
     expect(onWarm.mock.calls.at(-1)).toEqual(['03/14/2006', Date.UTC(2006, 2, 14)])
-    expect(onWarm.mock.calls.map((c) => c[1]).filter((x) => x != null)).toEqual([Date.UTC(2020, 2, 14), Date.UTC(2006, 2, 14)])
+    // (2026-12-19) 03/14/20 is no date yet: the year is still being typed
+    expect(onWarm.mock.calls.map((c) => c[1]).filter((x) => x != null)).toEqual([Date.UTC(2006, 2, 14)])
   })
 
   it('R5: a click goes at once and names nothing late', () => {

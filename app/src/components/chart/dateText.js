@@ -8,8 +8,11 @@
  * M/D/YYYY (the masked form; `-` or `.` also separate; a 2-digit year is 20YY). Returns UTC-midnight ms, or null.
  * A day past its month's end rolls into the next (2/30/2006 is 3/2/2006), as the date box always has.
  * @param {string} txt
- * @param {{whole?: boolean}} [o] `whole`: a DRAFT still being typed: a 3-digit year is not a date yet ("3/14/200" may
- *   become 2006), so only a 2- or 4-digit year parses
+ * @param {{whole?: boolean}} [o] `whole`: a DRAFT still being typed: only a 4-digit year is a date yet. A 3-digit year
+ *   ("3/14/200" may become 2006) is not, and ⛔ (2026-12-19, the date sweeps 12-10..12-18: 372 of 1,406 window reads were
+ *   for the wrong date and aborted) neither is a 2-digit one: "03/14/20" is what the box shows two keystrokes before
+ *   "03/14/2024", and reading it as 2020 warmed (and read ahead) a window nobody went to, on the lanes Go then waited on.
+ *   Enter still takes a 2-digit year as 20YY (`whole` false): only the draft's warm waits for the year to be whole.
  * @returns {number|null}
  */
 export function parseDate(txt, { whole = false } = {}) {
@@ -17,7 +20,7 @@ export function parseDate(txt, { whole = false } = {}) {
   const s = String(txt).trim()
   const mm = s.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/)
   if (!mm) return null
-  if (whole && mm[3].length === 3) return null
+  if (whole && mm[3].length !== 4) return null
   let m = +mm[1], d = +mm[2], y = +mm[3]
   if (!y || !m || !d) return null
   if (y < 100) y += 2000

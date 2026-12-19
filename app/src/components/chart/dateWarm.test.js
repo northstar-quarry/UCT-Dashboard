@@ -37,7 +37,7 @@ describe('the front chart own window is read into the store ahead of Go (2026-12
     expect(ensured.map((e) => e.key)).toEqual([keyOf('AAA', '5'), keyOf('BBB', '5'), keyOf('CCC', '5')])
     expect(ensured.map((e) => e.key), 'never a row past the warmed ones, never another timeframe').not.toContain(keyOf('DDD', '5'))
     for (const e of ensured) {
-      expect(e.o).toMatchObject({ priority: 'background', warm: true })
+      expect(e.o).toMatchObject({ priority: 'background', warm: true, race: true })
       expect(e.o.signal.aborted).toBe(false)
     }
     expect(store.primeLake).toHaveBeenCalledTimes(6)                      // the primes are unchanged
@@ -45,16 +45,22 @@ describe('the front chart own window is read into the store ahead of Go (2026-12
     expect(ensured.slice(0, 3).every((e) => e.o.signal.aborted), 'a newer date gives every older read up').toBe(true)
     expect(ensured.slice(3).map((e) => e.key)).toEqual([keyOf('AAA', '5', '2006-03-15'), keyOf('BBB', '5', '2006-03-15'), keyOf('CCC', '5', '2006-03-15')])
   })
-  it('no read: no pane timeframe told (CONTROL of the rail above), a D pane, a window the lake does not answer, a store without ensure', async () => {
+  it('no read: no pane timeframe told (CONTROL of the rail above), a D pane, a store without ensure', async () => {
     const a = rig2(); a.dw.draft(ms('2006-03-14'), ctx)
     expect(a.ensured).toEqual([])
     const b = rig2(); b.dw.draft(ms('2006-03-14'), { ...ctx, tf: 'D' })
     expect(b.ensured).toEqual([])
-    const c = rig2({ carries: false }); c.dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })
-    expect(c.ensured).toEqual([])
     const { dw, calls } = rig()                                           // the older stub store: primeLake only
     expect(() => dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })).not.toThrow()
     expect(calls.length).toBe(6)
+  })
+  // ⚡ (2026-12-19, the date sweeps: a window the lake does not carry waited at Go on the server's `to=` read, p50 668 ms)
+  it('a window the lake does NOT carry is read ahead too (the server answers it), raced, under the draft signal', () => {
+    const { dw, ensured, store } = rig2({ carries: false })
+    dw.draft(ms('2006-03-14'), { ...ctx, tf: '5' })
+    expect(ensured.map((e) => e.key)).toEqual([keyOf('AAA', '5'), keyOf('BBB', '5'), keyOf('CCC', '5')])
+    for (const e of ensured) expect(e.o).toMatchObject({ priority: 'background', warm: true, race: true })
+    expect(store.lakeCarriesWindow).not.toHaveBeenCalled()
   })
   it('(2026-12-10) the read carries the rows the view draws at the date: a wide view is not painted short, then filled', () => {
     const { dw, ensured } = rig2()
@@ -115,10 +121,14 @@ describe('createDateWarm', () => {
 })
 
 describe('parseDate (the one parser: Enter and the warm agree)', () => {
-  it('a draft is a date once its year is 2 or 4 digits; it is the date Enter parses', () => {
+  // ⛔ (2026-12-19, the date sweeps: 372 of 1,406 window reads named the wrong date) "03/14/20" is the box two keystrokes
+  // before "03/14/2024": a draft is a date only once its year is 4 digits. Enter still reads a 2-digit year as 20YY.
+  it('a draft is a date once its year is 4 digits; it is the date Enter parses', () => {
     expect(parseDate('3/14/2006', { whole: true })).toBe(ms('2006-03-14'))
-    expect(parseDate('3/14/06', { whole: true }), 'Enter goes to 2006: the warm warms it').toBe(ms('2006-03-14'))
-    for (const t of ['', '3', '3/1', '3/14/', '3/14/2', '3/14/200', '13/1/2006']) expect(parseDate(t, { whole: true }), t).toBe(null)
-    for (const t of ['3/14/06', '3/14/2006', '12/1/2016', '2/30/2006']) expect(parseDate(t, { whole: true }), t).toBe(parseDate(t))
+    expect(parseDate('3/14/06', { whole: true }), 'a 2-digit year is no draft date yet (it may become 2006 or 0600...)').toBe(null)
+    expect(parseDate('03/14/20', { whole: true }), 'the 2020 the sweeps warmed while 2024 was typed').toBe(null)
+    expect(parseDate('3/14/06'), 'Enter still goes to 2006').toBe(ms('2006-03-14'))
+    for (const t of ['', '3', '3/1', '3/14/', '3/14/2', '3/14/20', '3/14/200', '13/1/2006']) expect(parseDate(t, { whole: true }), t).toBe(null)
+    for (const t of ['3/14/2006', '12/1/2016', '2/30/2006']) expect(parseDate(t, { whole: true }), t).toBe(parseDate(t))
   })
 })

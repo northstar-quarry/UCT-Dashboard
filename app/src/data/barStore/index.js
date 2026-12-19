@@ -285,7 +285,7 @@ export function createBarStore(o = {}) {
     // IDB and survives the registry's LRU.
     async ensure(key, {
       depth = 0, until = DEFAULT_UNTIL, signal = null, priority = 'urgent', session = 'rth',
-      hydrated = false, warm = false, front = false, full = false, cover = 0, beside = false,
+      hydrated = false, warm = false, front = false, full = false, cover = 0, beside = false, race = false,
     } = {}) {
       registry.acquire(key)
       try {
@@ -297,7 +297,8 @@ export function createBarStore(o = {}) {
         const rev0 = s.baseRev
         const startedAt = stamp()
         // `beside` (2026-12-14): a `since=` ask that may go out beside a full read in flight (network `_besideDelta`)
-        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover, beside })
+        // `race` (2026-12-19): a warm of a dated window races the lake against the server's `to=` read (network fetchOnce)
+        const req = network.fetchOnce(key, { priority, depth, session, signal, warm, front, full, cover, beside, ...(race ? { race: true } : {}) })
         req.then(() => {
           const cur = registry.peek(key)
           // (after the debounce and at idle, never in the task that handled the answer: persist.writeSoon)
