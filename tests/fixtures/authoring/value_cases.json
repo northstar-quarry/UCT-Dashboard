@@ -11,14 +11,10 @@
  ],
  "capabilities_held_by_a_reference_script": [
   "for-in",
-  "generics",
   "max_bars_back",
-  "method-call",
   "obj:getter",
   "realtime-state",
-  "switch",
-  "udt",
-  "while"
+  "switch"
  ],
  "capabilities_used_without_words": [
   "request-other"
@@ -15882,7 +15878,7 @@
    }
   },
   {
-   "id": "cap-10",
+   "id": "meth-01",
    "lane": "script",
    "chart": "daily",
    "words": "In Pine, in a pane under the chart, plot the median of the last 15 closes. Keep the closes in a type of your own that holds the list, and give that type a method that adds a close and a method that returns the median",
