@@ -20523,7 +20523,9 @@ def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[st
         if result.get("ok") is not True or result.get("turn") not in ("patch", "noop")                 or result.get("disposition") not in ("unsupported", "answer"):
             return False
         gates = {r.get("gate") for r in ((trace or {}).get("refusals") or ()) if isinstance(r, Mapping)}
-        if gates & SCRIPT_HANDOFF_GATES or series_cap_refused(trace):
+        if gates & SCRIPT_HANDOFF_GATES:
+            return True
+        if series_cap_refused(trace):
             return True
         ask = str(words or "")
         if result.get("disposition") == "answer" and ask.rstrip().endswith("?"):
@@ -20537,8 +20539,9 @@ def without_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[st
     """The formula answer when no script lane built the ask: the formula limit is said as a formula limit and the
     way on is named (`LOOKBACK_LIMIT_NOOP_REPLY`). A NEW result."""
     out = dict(result)
-    out["reply"] = (SERIES_LIMIT_NOOP_REPLY if result.get("gate") == SERIES_GUARD or series_cap_refused(trace)
-                    else LOOKBACK_LIMIT_NOOP_REPLY)
+    out["reply"] = SERIES_LIMIT_NOOP_REPLY if result.get("gate") == SERIES_GUARD else LOOKBACK_LIMIT_NOOP_REPLY
+    if series_cap_refused(trace):
+        out["reply"] = SERIES_LIMIT_NOOP_REPLY
     if isinstance(out.get("envelope"), Mapping):
         out["envelope"] = {**out["envelope"], "reply": out["reply"]}
     return out
