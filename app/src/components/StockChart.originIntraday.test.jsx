@@ -383,8 +383,8 @@ describe('Origin on an intraday chart (real StockChart)', () => {
     expect(pill()).toBe(false)
   }, 30_000)
   it('O8 history proved whole: framed in the click itself, not on the next animation frame', async () => {
+    T.seriesFrom = true   // (the server stated where the series starts: the history is proved whole)
     await mount()
-    await wait(1500)   // (the lake has settled: the history is proved whole, as O2)
     act(() => { fireEvent.click(screen.getByText('Origin')) })   // (synchronous: no frame, no timer runs before the read)
     expect(atOrigin(), 'the press waited for a frame').toBe(true)
     expect(pill()).toBe(false)

@@ -68,7 +68,9 @@ test('wiring: a press is planned by rangePressPlan, and a superseded pending pre
   expect(ar).toMatch(/if \(_plan\.action === 'repeat'\) return/)
   expect(ar).toMatch(/if \(_plan\.supersede\) \{ pendingNavRef\.current = null/)
   expect(ar).toMatch(/_plan && _plan\.action === 'load'\) \{\s*\n\s*startNavLoad\(\{ kind: 'range'/)
-  expect(ar).toMatch(/storeHistoryComplete\(sym, resolvedTf/)
+  // (2026-12-19) the store's proof is any of its proofs (rangeNav.wholeProof), read by _storeWholeNow
+  expect(ar).toMatch(/if \(_storeWholeNow\(\)\) \{/)
+  expect(body('_storeWholeNow')).toMatch(/wholeProof\(\{ complete: storeHistoryComplete\(sym, resolvedTf/)
   expect(ar).toMatch(/_complete = wholeAsDrawn\(\{ storeComplete: true, storeFirstMs: .*chartFirstMs: _first \}\)/)
 })
 
