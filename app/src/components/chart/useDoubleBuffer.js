@@ -173,6 +173,42 @@ export function __setDoubleBufferStoreForTests(v) { _storeOn = v === null || v =
 /** Tests: what a key's bars are NOW (null restores the bar store). */
 export function __setDoubleBufferBarsSourceForTests(fn) { _barsOf = typeof fn === 'function' ? fn : _storeBars }
 
+// ⚡⚡ (2026-12-18, the slow-PC rig's production flips: the flip's proof was asked THREE times in a press's task, ~11 ms of a
+// 62 ms flip: the key handler's question (handoffGroups decideGroupShow -> flipReady probe -> `decide`, 6.1 ms for two charts),
+// the press's render (`decide` again, 2.4) and the commit's re-proof of the shown layer's bars (2.3)) ONE PROOF A PRESS.
+// What the probe proved is taken by the render of the same press when NOTHING it read can have moved: the same task (no
+// input, timer or frame ran between), the same layers object, the same reports, the same settings, cutoff and anchor, and
+// the bar store's registry at the same revision (data/barStore/registry `rev`: any entry made, set or evicted moves it). The
+// commit takes the render's proof on the same terms (the shown layer's report and the revision). Anything else is decided
+// again exactly as before. Only a FLIP is carried: a refusal is decided again with its diagnostics (`why`).
+/** The bar store's revision as this module's bars read it; null = unknown (a test's own bars source): never carried. */
+let _revOf = () => { try { return getBarStore().registry.rev() } catch { return null } }
+const _defaultRevOf = _revOf
+let _revOverride = false
+const _storeRev = () => {
+  if (_revOverride) return _revOf()
+  if (_barsOf !== _storeBars || !_storeOn()) return null
+  const r = _revOf()
+  return Number.isFinite(r) ? r : null
+}
+/** Tests: the revision the carried proof is checked against (`fn() -> number|null`; null restores the store's). */
+export function __setDoubleBufferRevForTests(fn) { _revOverride = typeof fn === 'function'; _revOf = _revOverride ? fn : _defaultRevOf }
+// THE TASK a proof was made in: one token per task, dropped by the task's own zero timer (a press's handler, its render and
+// its commit run in one task; a proof is never carried into another)
+let _task = null
+function _taskNow() {
+  if (_task) return _task
+  const t = (_task = {})
+  setTimeout(() => { if (_task === t) _task = null }, 0)
+  return t
+}
+/** Tests: end the current task's token (as its zero timer would). */
+export function __endProofTaskForTests() { _task = null }
+const _proofStats = { probed: 0, carried: 0, commitCarried: 0 }
+/** (diagnostics, rails) flips the probe proved, how many a press's render took from it, and commits that took the render's. */
+export function flipProofStats() { return _proofStats }
+export function __resetFlipProofStatsForTests() { _proofStats.probed = 0; _proofStats.carried = 0; _proofStats.commitCarried = 0 }
+
 /** ⭐ (review of #2934, L3) Is NOTHING MORE COMING for the reported key: D/W/M with no deep history due, intraday with no
  *  lake depth due and the server's answer of this life held? The switch's exemption for a set shorter than the view
  *  (useSymbolHandoff paintsWholeNow / dailyHoldNeeded): such a set is the whole chart. Unknown reads as false. */
@@ -506,6 +542,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   eligibleRef.current = eligible
   const decideRef = useRef(decide)
   decideRef.current = decide   // the probe asks THIS render's decision (its `member` and refs; never a stale closure)
+  // (2026-12-18, ONE PROOF A PRESS: see `_storeRev`) the probe's last FLIP and everything it was decided on
+  const probedRef = useRef(null)
+  const carriedFor = (want_sym, b, okSlot, set, cut, anch) => {
+    const m = probedRef.current
+    if (!m || m.tok !== _task || m.sym !== want_sym || m.b !== b || m.ok !== okSlot || m.set !== set || m.cut !== cut || m.anch !== anch) return null
+    const r = reportsRef.current
+    if (m.r0 !== r[0] || m.r1 !== r[1] || m.fw !== frontWasRef.current || m.rev == null || m.rev !== _storeRev()) return null
+    return m.out
+  }
   // the handoff's early question (flipReady.js): would a press to `s` flip now? (read off the refs of the last render)
   useLayoutEffect(() => {
     if (!member) return undefined
@@ -519,7 +564,16 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (h != null && b.syms[h] === s && String(b.tfs[h]) === String(b.tfs[b.front]) && !reportsRef.current[h]) {
         try { if (panesNowRef.current?.()?.[h]?.finishSplit?.() === true) noteSplitFinished() } catch { /* a pane mid-unmount: the decision refuses as before */ }
       }
-      try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.flip === true } catch { return false }
+      try {
+        const ok = slotOkRef.current, set = settingsRef.current, cut = cutoffRef.current, anch = anchorRef.current
+        const rev = _storeRev()   // (read BEFORE the decision: one that moves the store itself is never carried)
+        const out = decideRef.current(s, b, ok, set, cut, anch)
+        if (out.d.flip !== true) return false
+        const r = reportsRef.current
+        probedRef.current = { tok: _taskNow(), sym: s, b, ok, set, cut, anch, r0: r[0], r1: r[1], fw: frontWasRef.current, rev, out }
+        _proofStats.probed += 1
+        return true
+      } catch { return false }
     }, (s) => {
       // ⚡ (2026-12-04, flipReady.js FLIP_WAIT_MS) the handoff's other question: is the hidden layer SET to `s` at the
       // front's timeframe, its chart yet to report, and is that the ONLY thing between a press to `s` and a flip? The
@@ -547,14 +601,21 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   if (symPress || tfPress) {
     const f = buf.front
     // a symbol AND a timeframe change in one render (a template, the agent): the normal switch of both
+    // (2026-12-18) a symbol press the key handler's probe already proved a flip, in this task, on what this render reads
+    const carried = symPress && !tfMoved ? carriedFor(sym, buf, slotOk, settings, cutoff, anchor) : null
+    if (carried) _proofStats.carried += 1
+    const rev = _storeRev()
     const { d, report, s, view: viewSeen } = symPress && tfMoved ? { d: { flip: false, why: 'sym-and-tf' }, report: null, s: hiddenOf(buf)[0], view: null }
-      : decide(sym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null, { why: true })
+      : carried || decide(sym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null, { why: true })
     const now = _now()
     const t = timesRef.current
     pendingRef.current = {
       d, sym, from: f, tf: report?.tf ?? (tfPress ? String(tf) : undefined), bars: report?.bars?.length || 1, press: tfPress ? 'tf' : 'sym',
       pend: s != null && hasPendingCurrent(handles[s]),
       view: d.flip ? null : viewSeen, ...clocks(t, s, now),
+      // the bars proof the commit may take as it is (see the commit): a flip of the bars proof alone (not the history-whole
+      // exemption of a short layer, `short`), the report it read, the store's revision and the task
+      proof: d.flip && !d.short && report && rev != null ? { rep: report, rev, tok: _taskNow() } : null,
     }
     t.press = now
     if (d.flip) {
@@ -591,7 +652,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // store's of now (the array, or by content: barsContentEqual's memo answers the press's own walk at once). Anything
     // else (the store moved between the press's decision and this commit): the catch-up runs now, as before.
     let proved = !!(p && p.d && p.d.flip)
-    if (proved) {
+    // (2026-12-18, ONE PROOF A PRESS) the render's proof stands when nothing it read can have moved: this task, the shown
+    // layer's report the one it proved, the store at the revision it read. The same answer the walk below gives then:
+    // `barsCurrentFor` held (a flip) or only `barsCurrentButTail` did (a tail flip, `tail`)
+    const q = proved ? p.proof : null
+    if (q && q.tok === _task && reportsRef.current[f] === q.rep && q.rev === _storeRev()) {
+      proved = p.d.tail ? 'tail' : true
+      _proofStats.commitCarried += 1
+    } else if (proved) {
       try {
         const r = reportsRef.current[f]
         const now = r && r.bars ? barsNowFor(r) : null
