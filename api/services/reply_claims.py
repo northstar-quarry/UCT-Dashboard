@@ -937,6 +937,7 @@ DOOR_LINE = re.compile(
     r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
     r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b|"
     r"It\s+is\s+calculated\s+on\s+up\s+to\s+the\s+newest\b|"            # (2026-12-19) `SPAN_LINE`, below
+    r"How\s+it\s+(?:fills|counts):|"                                    # (2026-12-19) `reply_backtest.backtest_line`
     r"It\s+draws\s+from\s+the\s+latest\s+earnings\s+report\s+only\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
 
 
