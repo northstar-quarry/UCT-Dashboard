@@ -195,7 +195,8 @@ export const RECHECK_MS = 30 * 60_000
 export const BACKGROUND_READS_MAX = 2
 /** ⭐ (2026-12-18, the slow-PC switch breakdown: the device worker's answers waited 156-237 ms (p50) on the page before their
  *  task ran, queued behind other work) THE MEMBER'S OWN READ IS ANSWERED FIRST ON THE PAGE TOO, DURING AN ARROW WALK
- *  (lib/arrowWalk: ArrowUp / ArrowDown, until ARROW_WALK_QUIET_MS after the last, at most ARROW_WALK_MAX_MS). Lever B's
+ *  (lib/arrowWalk: the last input an ArrowUp / ArrowDown, at most ARROW_WALK_IDLE_MS ago, none of a pointer press or Enter
+ *  within ARROW_WALK_HOLD_MS). Lever B's
  *  concurrent pairs (#5398): on every switch it moved arrow presses (p50 88 -> 66 ms, flip 58% -> 68%) and cost the click
  *  tail, so it is never on for a click or a typed switch (a pointer press or any other key ends the walk). While an URGENT read (a chart on screen, or a hidden layer the member is
  *  about to flip to: barStore subscribers read urgently) is unanswered, a BACKGROUND read's answer that arrives is PARKED:
