@@ -55,3 +55,15 @@ def test_both_calendar_builds_prune():
     from api.routers import calendar
     src = inspect.getsource(calendar)
     assert src.count("    _prune_superseded(days, _today_et().isoformat())\n") == 2
+
+
+def test_the_week_prunes_after_the_sticky_restore_puts_past_reporters_back():
+    # 12-18 live: the prune ran, then `_restore_sticky_reporters` re-added PAYX and DRVN to 12-15..12-17
+    import inspect
+    from api.routers import calendar
+    src = inspect.getsource(calendar)
+    sticky = src.index("    _merge_sticky_actuals(days, today.isoformat())\n")
+    restore = src.index("    _restore_sticky_reporters(days, today.isoformat())\n")
+    after = src.find("    _prune_superseded(days, _today_et().isoformat())\n", sticky)
+    assert restore < sticky < after
+    assert src.find("    _prune_superseded(days, _today_et().isoformat())\n", src.rfind("\ndef ", 0, restore), restore) == -1
