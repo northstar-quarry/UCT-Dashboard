@@ -294,6 +294,11 @@ export default function ChartRender() {
   // unless the member chose a style), and a blank volume pane (vol is 0 for a %).
   const breadthParam = sp.get('breadth') === '1'
   const breadthName = breadthParam ? (sp.get('bname') || '').slice(0, 80) : ''
+  // ?type=line (breadth only, owner 2026-12-18): the breadth series as the single white line
+  // the app draws when a member picks Line (ChartPane breadthChartType). The Sunday Scans
+  // breadth charts are published that way; StockChart's `breadthLine` ink is a no-op
+  // unless the chart type is 'line'. Absent = today's candles exactly.
+  const breadthLineType = breadthParam && sp.get('type') === 'line'
   // ?to=YYYY-MM-DD — the Discord chart's "Earlier" panning: hide every bar
   // after that day and frame the window ending there (StockChart replayCutoff;
   // the bars API serves a pre-cutoff window fast). Absent = live, unchanged.
@@ -522,7 +527,7 @@ export default function ChartRender() {
   const wmSoft = sp.get('wm') === 'soft'
 
   const csOverride = useMemo(() => {
-    if (fixedBars && !ownerSettings && !indicatorsParam && !instancesParam && !presetDelta && !compareOverride && !wmSoft) return null
+    if (fixedBars && !ownerSettings && !indicatorsParam && !instancesParam && !presetDelta && !compareOverride && !wmSoft && !breadthLineType) return null
     let out = ownerSettings
     // The exported-image look (Substack letter + Discord /chart), owner 2026-10-02:
     // hollow candles, volume in the candles' own green/red, and a slim volume pane
@@ -534,6 +539,7 @@ export default function ChartRender() {
     else if (presetDelta) out = mergeSettingsOverride(out || {}, presetDelta)
     if (compareOverride) out = mergeSettingsOverride(out || {}, compareOverride)
     if (indicatorsParam) out = mergeSettingsOverride(out || {}, indicatorsParam)
+    if (breadthLineType) out = mergeSettingsOverride(out || {}, { chartType: 'line' })
     if (instancesParam) {
       // ⚠️ `engineEnabled: true` stood beside this key until B5 Task 4. It was the
       // one write of the flag anywhere in shipped source; deleting it is what makes
@@ -549,7 +555,7 @@ export default function ChartRender() {
       })
     }
     return out
-  }, [ownerSettings, presetDelta, indicatorsParam, instancesParam, compareOverride, fixedBars, wmSoft])
+  }, [ownerSettings, presetDelta, indicatorsParam, instancesParam, compareOverride, fixedBars, wmSoft, breadthLineType])
 
   // The committed bar fixture. Dynamic import (not fetch) so it needs no static
   // route and costs the normal bundle nothing — Vite splits it into its own chunk
