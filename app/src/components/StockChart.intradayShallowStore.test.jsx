@@ -129,6 +129,10 @@ beforeEach(() => {
   cleanup(); memClear(); idbh.store.clear(); idbh.delay = 0
   draws.list.length = 0; reqs = []
   try { localStorage.setItem('barspack.version', '2026-09-21') } catch { /* */ }
+  // (2026-12-19) this rail's series are below the render window's old floors (1,000 rows left out), so it always ran with the library
+  // holding every row; RENDER_WINDOW_INTRADAY_* (windowedChart) now windows them. Kept as it was written: the window off (its own key),
+  // so what the library holds stays every row (windowedChart.intraday.test.js rails the window itself)
+  try { localStorage.setItem('uct.renderwindow.off', '1') } catch { /* */ }
 })
 
 describe('a short stored intraday series', { timeout: 30000 }, () => {

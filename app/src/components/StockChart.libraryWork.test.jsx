@@ -388,7 +388,9 @@ describe('what a list switch hands the chart library, and what each build of the
     const step = patched.find((p) => p.label === STEPS[5][0])
     const firstCandle = calls.slice(calls.findIndex((c) => c.m === 'mark' && c.label === STEPS[5][0]))
       .find((c) => c.m === 'setData' && c.from != null)
-    expect(firstCandle.rows.length).toBe(650)
+    // (2026-12-19, windowedChart RENDER_WINDOW_INTRADAY_*) an intraday load's window: its view and margin (300-row floor,
+    // step-aligned), 400 rows; it was 650 under the 600-row floor every load had
+    expect(firstCandle.rows.length).toBe(400)
     expect(firstCandle.from).not.toMatch(/settleOnMetaLanded|extendTo/)
     expect(step.set.filter((x) => /:2200 /.test(x))).toEqual([])
   })
