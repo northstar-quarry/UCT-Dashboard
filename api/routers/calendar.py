@@ -2456,13 +2456,15 @@ def _build_current_week() -> dict:
     # resolved one; after `_supplement_live_days`' caps, so nothing is cut.
     _resolve_tbd_sessions(days)
     _prune_stopped(days, _today_et().isoformat())
-    _prune_superseded(days, _today_et().isoformat())
     _attach_release_times(days)
     # Re-add reporters a degraded past-day rebuild dropped (yesterday loses its
     # roster when EW rolls it forward and the provider backfill lags a day) —
     # BEFORE sticky actuals so a restored name still gets its printed numbers.
     _restore_sticky_reporters(days, today.isoformat())
     _merge_sticky_actuals(days, today.isoformat())
+    # AFTER the sticky restore, which re-adds a past day's remembered reporters: PAYX and DRVN came back
+    # on 12-15..12-17 over a prune that ran before it (12-18), and after its actuals, so a row that did report keeps them.
+    _prune_superseded(days, _today_et().isoformat())
 
     # ── 5. Econ events: FMP first, ForexFactory as backup (real data, never AI) ─
     #    Overlays econ/fed on whichever earnings path ran above.
