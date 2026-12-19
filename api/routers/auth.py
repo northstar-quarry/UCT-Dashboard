@@ -3193,15 +3193,18 @@ class CheckoutRequest(BaseModel):
 def checkout(user: dict = Depends(get_current_user), body: Optional[CheckoutRequest] = None):
     """Redirect user to Stripe Checkout to subscribe. Optional body {plan}.
 
-    First-ever subscribers get the 7-day card-required free trial
-    (subscription_data.trial_period_days — the landing/Terms promise); anyone
-    who has held a subscription before pays from day one."""
+    No free trial (owner decision 2026-12-19: web and the iOS app match): a new
+    checkout is charged from day one. `stripe_service.trial_period_days()`
+    (knob STRIPE_TRIAL_DAYS, default 0) can bring a first-subscriber trial back
+    without a deploy; anyone who has held a subscription before never gets one.
+    Members already trialing in Stripe are not touched here."""
     # Pre-launch: nobody is billed while the public site says COMING SOON.
     if coming_soon_mode():
         raise HTTPException(status_code=403, detail="Subscriptions open at launch.")
-    from api.services.stripe_service import TRIAL_PERIOD_DAYS, is_trial_eligible
+    from api.services.stripe_service import is_trial_eligible, trial_period_days
     billing = body.plan if (body and body.plan in ("monthly", "annual")) else "monthly"
-    trial_days = TRIAL_PERIOD_DAYS if is_trial_eligible(user["id"]) else None
+    offered = trial_period_days()
+    trial_days = offered if (offered and is_trial_eligible(user["id"])) else None
     try:
         url = create_checkout_session(
             user_id=user["id"],

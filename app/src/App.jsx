@@ -545,8 +545,8 @@ export default function App() {
                 Static content only (no user data), so it is safe to serve
                 logged-out, outside AuthGuard. */}
             <Route path="/brokers" element={<PreLaunchGate><BrokersPage /></PreLaunchGate>} />
-            {/* Public pricing page — the ONE plan, 7-day
-                no-card trial, honest scope. Adapts CTA to auth state. */}
+            {/* Public pricing page — the ONE plan, no free
+                trial (2026-12-19), honest scope. Adapts CTA to auth state. */}
             <Route path="/pricing" element={<PreLaunchGate><Pricing /></PreLaunchGate>} />
 
             {/* 🔴 THE FAR END OF A SCREENER SHARE LINK.

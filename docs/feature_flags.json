@@ -4587,6 +4587,17 @@
       "owner": "iOS app program",
       "owner_decision": "2026-12-19: Android starts after iOS approval (plan v2 section 10).",
       "note": "Comma list of signing-certificate SHA-256 fingerprints (AA:BB:... 32 pairs); include the Play App Signing key. Malformed entries are dropped; none valid = 404. Public values, not secrets. Rails: tests/test_well_known.py."
+    },
+    "STRIPE_TRIAL_DAYS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/stripe_service.py::trial_period_days, read per POST /api/auth/checkout",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 0 (no free trial: a new Stripe checkout is charged from day one)",
+      "owner": "owner",
+      "owner_decision": "2026-12-19: no free trial anywhere; the web must match the iOS app (UCT iOS app plan v2, PR-0). The 7-day card-required trial (2026-07-12) is retired from every checkout created from now on.",
+      "note": "Days of free trial (subscription_data.trial_period_days) a NEW checkout asks Stripe for, only for a member who has never held a Stripe subscription; clamped 0..30, unparseable = 0. Members already trialing in Stripe are untouched (status trialing still maps to plan pro). Way back without a deploy: railway variables --service web --set STRIPE_TRIAL_DAYS=7 (the site copy says Subscribe either way; the trial would be an unadvertised bonus until the copy is reverted). Rails: tests/test_stripe_checkout_trial.py, app/src/pages/noFreeTrial.test.js."
     }
   }
 }
