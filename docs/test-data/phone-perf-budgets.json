@@ -72,9 +72,8 @@
  },
  "switch": {
   "routes": [
-   "/dashboard",
-   "/morning-wire",
    "/charts",
+   "/morning-wire",
    "/screener",
    "/breadth",
    "/journal",
@@ -82,7 +81,8 @@
    "/options-flow",
    "/settings"
   ],
-  "max_ms": 6000,
-  "override": {}
+  "max_ms": 2500,
+  "override": {},
+  "note": "Starts on /charts (/dashboard and / redirect to /charts for a signed-in phone member, so they are not switch targets). First CI run 2026-12-19 medians 15-379 ms; 2500 ms is a smoke line for a shared runner, not a speed proof."
  }
 }

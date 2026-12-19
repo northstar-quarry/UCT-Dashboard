@@ -177,7 +177,7 @@ jobs:
         continue-on-error: true
         run: |
           python tools/mobile_audit.py --base "$BASE" $SIGNIN --engine webkit --viewport phone390 tablet \
-            --routes / /login /morning-wire /charts /screener /breadth /calendar /journal /journal/notebook \
+            --routes /morning-wire /charts /screener /breadth /calendar /journal /journal/notebook \
                      /community /options-flow /settings /support \
             --gate --axe app/node_modules/axe-core/axe.min.js \
             --baseline docs/test-data/mobile-webkit/audit-baseline.json \
