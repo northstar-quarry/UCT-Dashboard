@@ -12,6 +12,7 @@ vi.mock('../components/StockChart', () => ({
       watermark: props.watermark ?? null, watermarkName: props.watermarkName ?? null })}
     data-override={JSON.stringify({ bars: props.barsOverride ?? null, pending: !!props.barsOverridePending })}
     data-bottom-margin={String(props.priceScaleBottomMargin ?? '')}
+    data-chart-type={String(props.settingsOverride?.chartType ?? '')}
     data-price-format={props.priceFormat ? String(props.priceFormat.formatter(810197.4)) : ''}
     width={8} height={8} />,
 }))
@@ -135,5 +136,24 @@ describe('ChartRender ?breadth=', () => {
     cleanup()
     mount('sym=NVDA&tf=D')
     expect(priceFormat()).toBe('')
+  })
+})
+
+
+// ?type=line (owner 2026-12-18): the Sunday Scans breadth charts are the white line the app
+// draws when a member picks Line. Breadth only; a stock and a bare breadth chart keep candles.
+describe('ChartRender ?type=line', () => {
+  const ctype = () => screen.getByTestId('stock-chart').getAttribute('data-chart-type')
+  it('draws a breadth series as a line when asked', () => {
+    mount('sym=UCTA5&tf=D&breadth=1&bname=x&type=line')
+    expect(ctype()).toBe('line')
+  })
+  it('CONTROL: breadth without type keeps the house candles', () => {
+    mount('sym=UCTA5&tf=D&breadth=1&bname=x')
+    expect(ctype()).not.toBe('line')
+  })
+  it('a stock ignores type=line', () => {
+    mount('sym=NVDA&tf=D&type=line')
+    expect(ctype()).not.toBe('line')
   })
 })

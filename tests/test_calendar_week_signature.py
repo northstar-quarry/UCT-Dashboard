@@ -105,9 +105,20 @@ def test_signature_empty_week_renders():
 
 
 def test_default_card_pixels_pinned():
-    """Default card on the fixture, pinned from master BEFORE the skin existed."""
-    assert _pixels(render_earnings_week_png(fx.LABEL, fx.earnings_days())) == "12159f3c54ccebabaebeb4ccd8f1eae09750b2823bf02e85c73e2b1a41900fc9"
-    assert _pixels(render_econ_week_png(fx.LABEL, fx.econ_days())) == "d14346b9ec3796826eff72acacd7ad41e2ac545f5dfecac73e815357705e4f0f"
+    """Default card on the fixture, pinned from master BEFORE the skin existed.
+
+    ⚠️ Re-pinned 2026-12-18 to the RUNNER's decoded pixels, with no change to either card. The first
+    pin (earnings 12159f3c..., econ d14346b9...) was taken on the Windows dev box, which rasterises
+    DejaVu differently from the Linux runners at the same Pillow 13.0.0 / FreeType 2.14.3, so this
+    was red in every runner lane (nightly full suite run 50406423195; remote run with the values,
+    2026-12-18). The Windows values still match there: the default card is what it was before the
+    skin. Like the pins in test_calendar_week_post.py (re-pinned 2026-11-24), the runner is the
+    authority; a Windows run of this test is expected to differ.
+    """
+    got = (_pixels(render_earnings_week_png(fx.LABEL, fx.earnings_days())),
+           _pixels(render_econ_week_png(fx.LABEL, fx.econ_days())))
+    assert got == ("f2d17dcbce54ba6fa872851be85fdcd0b5b1b560882bde48a26c988da05d428f",
+                   "dbdb6bf2de32f5a5fe45e9f9fef8dbc06367f5dae98d988b374eafa56c27c810"), f"rendered {got[0]} {got[1]}"
 
 
 # ── The Signature cards draw in the app's own sans (Instrument Sans) ─────────
