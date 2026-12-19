@@ -270,6 +270,9 @@ export function declaredCapsOf(stripped) {
   return caps
 }
 
+/** Pine's own values of `extend.right` / `left` / `both` / `none`, as a script may spell them itself. */
+const EXTEND_CODES = Object.freeze({ r: 'right', l: 'left', b: 'both', n: 'none' })
+
 export class ObjectRunError extends Error {
   constructor(message) { super(message); this.name = 'ObjectRunError' }
 }
@@ -394,6 +397,10 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
           return undefined
         }
         if (typeof raw !== 'string') throw new ObjectRunError(`\`${name}\`: \`${prop}\` takes a constant`)
+        // (engine 118) Pine's `extend.*` constants ARE the strings "r", "l", "b", "n", and a script may pass one it built
+        // (`extend = str.lower(str.substring(mode, 0, 1))`): TradingView records the line as `right` (capture
+        // trend-lines-supports-and-resistances 2026-12-18, line #2: vendor "right" where the script passed "r").
+        if (prop === 'extend' && Object.hasOwn(EXTEND_CODES, raw)) return EXTEND_CODES[raw]
         return raw.replace(/^(position|xloc|yloc|extend|size|text)\./, '')
       }
       case 'bool': return undefined
