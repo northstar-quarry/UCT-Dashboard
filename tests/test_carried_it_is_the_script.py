@@ -55,3 +55,39 @@ def test_CONTROL_a_build_that_names_another_indicator_is_still_new():
     chart = {"sym": "AAPL", "tf": "D"}
     for words in ("make an RSI with a rising 50 line", "show the MACD histogram", "build a new indicator for volume"):
         assert dc.carried_intent(words, _TREND, chart) == dc.CARRIED_NEW, words
+
+
+# ── (2026-12-19, audit of every saved dev follow-up: 6 of 65 read as NEW, each a change of the script on screen) ───
+def _prior(name, body):
+    return {"lane": "js", "name": name, "source": "indicator({ name: '%s', %s })" % (name, body)}
+
+
+_AUDIT = [
+    ("show at most 4 and make that a setting",
+     _prior("Order blocks", "inputs: { swing: { type: 'int', default: 5, label: 'Swing length' } }, outputs: { open: { type: 'value', label: 'Open blocks' } }, compute(bar) {}")),
+    ("also remember that day's low as a second line",
+     _prior("Gap-up high hold line", "inputs: { gapPct: { type: 'float', default: 4, label: 'Gap %' } }, outputs: { hi: { type: 'line', label: 'Gap-day high' } }, compute(bar) {}")),
+    ("make the 10 an EMA and the others simple",
+     _prior("Moving averages 10/21/50", "inputs: { maType: { type: 'choice', default: 'SMA', label: 'MA type' } }, outputs: { a: { type: 'line', label: 'MA 10' }, b: { type: 'line', label: 'MA 21' } }, compute(bar) {}")),
+    ("colour each one green when it is rising and red when it is falling",
+     _prior("Three moving averages", "inputs: {}, outputs: { a: { type: 'line', label: 'MA 10' }, b: { type: 'line', label: 'MA 21' } }, compute(bar) {}")),
+    ("put the signal as a small green triangle under the bar",
+     _prior("MACD buy above 200-day", "inputs: { maLen: { type: 'int', default: 200, label: 'Trend average length' } }, outputs: { buy: { type: 'marker', label: 'Buy' } }, compute(bar) {}")),
+    ("count how many bars each squeeze lasted in a label",
+     _prior("BB/KC squeeze breakout", "inputs: { len: { type: 'int', default: 20, label: 'Length' } }, outputs: { sq: { type: 'marker', label: 'Squeeze' } }, compute(bar) {}")),
+]
+
+
+def test_words_that_point_at_the_scripts_own_parts_are_an_edit():
+    for words, prior in _AUDIT:
+        assert dc.carried_intent(words, prior, CHART, frozenset()) == dc.CARRIED_EDIT, words
+
+
+def test_CONTROL_new_cues_and_other_indicators_stay_new():
+    prior = _AUDIT[2][1]
+    for words in ("build a second indicator that shows RSI", "a new indicator: MACD histogram", "start over with a volume profile",
+                  "make an RSI indicator with each one of the usual levels",
+                  "build a MACD histogram and colour bars when it turns positive"):
+        assert dc.carried_intent(words, prior, CHART, frozenset()) == dc.CARRIED_NEW, words
+    assert not dc._points_at_its_parts("plot the volume profile", {"volume"})          # "the" alone points at nothing
+    assert not dc._points_at_its_parts("", {"x"}) and not dc._points_at_its_parts("each bar", None)
