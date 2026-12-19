@@ -321,3 +321,16 @@ def test_CONTROL_a_literal_cap_in_a_block_or_a_statement_is_still_read():
     spliced = "indicator({ outputs: {}, compute(bar) { const s = bar.state; if (s.boxes.length >= 12) bar.remove(s.boxes.splice(0, 1)[0]); return {} } })"
     assert js.drawing_cap_of(spliced) == (12, "boxes")
 
+
+def test_THE_FINDING_a_cut_choice_never_ends_on_a_word_that_only_leads_on():
+    """(2026-12-19, dev ask M026: the button read "... whether the close was above or below the")"""
+    long = "Up/down volume: bars coloured by whether the close was above or below the previous session's close"
+    assert js.fit_choice(long) == "Up/down volume: bars coloured by whether the close was above or below"
+    assert js.fit_choice("Dollar volume, shown as 1.2B, with a 50-day average line drawn over the bars in the pane of its own") \
+        .split()[-1].lower() not in ("the", "of", "in", "a", "with")
+
+
+def test_CONTROL_a_choice_that_fits_keeps_its_last_word_and_a_cut_keeps_most_of_the_choice():
+    assert js.fit_choice("Mark where it closes above the") == "Mark where it closes above the"
+    assert len(js.fit_choice("word " * 40)) >= js.dconv.CHOICE_MAX_CHARS // 2
+
