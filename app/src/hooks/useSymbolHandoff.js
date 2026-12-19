@@ -48,7 +48,7 @@ import { serverNow } from '../lib/serverClock'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
-import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
+import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS, flipSwapCan, flipSwapApply } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS, HOLD_LOOK_MS } from './handoffBudget'
 import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
@@ -569,7 +569,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
   // same batch as the symbol and each chart ADOPTS it here, in the render the symbol arrives in: React re-runs this
   // component at once (a render-phase update of its own state, nothing is committed between), so the group's
   // charts take the symbol in ONE synchronous render and ONE commit. No passive effect, no poll, no round, no
-  // second render. A member whose own switch path painted it ('applied': the imperative switch) does not adopt.
+  // second render. ⚡ (2026-12-19) A member that SWAPPED imperatively ('applied': handoffGroups decideGroupShow `swap`) adopts it
+  // too, in the render the board's deferred write of the symbol arrives in: its double buffer already shows it (useDoubleBuffer
+  // `appliedRef`), and the adoption is what lets its React state catch up to the screen.
   // ⛔ Only a decision made for THIS request (its symbol, a fresh one: handoffGroups.DECISION_TTL_MS) and one this
   // chart was asked for. ⛔⛔ ALL OR NOTHING: no condition here may differ between the group's charts, or one of
   // them takes the symbol and its sibling does not, which is the mixed frame this exists to prevent. A timeframe
@@ -590,7 +592,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
   if (!boardHiddenNow(layerBoard)) heldDecisionRef.current = decision
   const memberId = memberIdRef.current
   if (decision && scoped && requestedSym && tf && requestedSym !== displayedSym && decision.sym === requestedSym
-      && memberId in decision.tfs && !decision.applied[memberId]) {
+      && memberId in decision.tfs) {
     setDisplayedSym(requestedSym)
   }
   // the member's view, for canShowNow: written each commit, read by the key handler (never during a render)
@@ -617,6 +619,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         gateRef.current = { sym, gate }
         return gate === null
       },
+      // ⚡⚡ (2026-12-19) the imperative swap (chart/flipReady setFlipSwap: this chart's double buffer, by its paint identity)
+      canSwap: (sym) => flipSwapCan(member, sym),
+      swap: (sym) => flipSwapApply(member, sym),
       showDecided: (sym) => {
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
         const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)

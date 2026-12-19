@@ -73,15 +73,18 @@ describe('the key handler decides the group switch', () => {
     expect(commits).toEqual(['BBB/BBB'])
   })
 
-  it("a member that painted it itself ('applied') does not take it in render", () => {
+  // (2026-12-19, the imperative swap) a member that SWAPPED in the press ('applied': its screen already shows the symbol) takes
+  // the decision in the render the board's write arrives in too: that one render is React's catch-up to the screen
+  it("a member that painted it itself ('applied') takes it in the render the symbol arrives in", () => {
     const { h, commits } = twoCharts()
     act(() => {
       expect(decideGroupShow(scope, G, 'BBB')).toBe(true)
       const d = decisionFor(scope, G)
-      for (const id of Object.keys(d.tfs)) d.applied[id] = true   // as an imperative controller would answer
+      for (const id of Object.keys(d.tfs)) d.applied[id] = true   // as the imperative swap answers
       h.rerender({ s: 'BBB', tf1: '30' })
     })
-    expect(commits[0]).toBe('AAA/AAA')                 // React's copy follows on its own path, not in render 1
+    expect(commits[0]).toBe('BBB/BBB')                 // one commit, the catch-up: never the old symbol after the swap
+    expect(commits).toEqual(['BBB/BBB'])
   })
 
   it('control, today\'s path (no scope: never decided): the first commit still shows the old symbol', () => {
