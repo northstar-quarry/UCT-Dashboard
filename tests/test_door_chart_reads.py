@@ -155,3 +155,36 @@ def test_A_DOCUMENT_STILL_ON_ITS_WAY_skips_the_check_by_name(monkeypatch):
     monkeypatch.setattr(ads, "financial_document", lambda sym: {"state": "pending"})
     v = dsv.verify_js(JS, "days since earnings", {"sym": "ACME", "tf": "D"}, BARS["whole"])
     assert (v.ran, v.skipped, ran) == (False, "supply-missing", [])
+
+
+# ── (2026-12-19) the chart symbol's figures are asked for when the turn starts ──────────────────────────────────────
+def test_THE_FINDING_a_turn_asks_for_the_chart_symbol_s_figures_once(monkeypatch):
+    asked = []
+    monkeypatch.delenv("DOOR_WARM_FIGURES", raising=False)
+    monkeypatch.setattr(ads, "financial_document", lambda sym: asked.append(sym) or {"state": "pending"})
+    assert der.warm({"sym": " aapl ", "tf": "D"}) is True
+    assert asked == ["AAPL"]
+
+
+def test_CONTROL_no_symbol_a_switch_off_or_a_failing_read_asks_nothing_and_never_raises(monkeypatch):
+    asked = []
+    monkeypatch.setattr(ads, "financial_document", lambda sym: asked.append(sym))
+    for chart in (None, {}, {"sym": ""}, {"sym": 7}, "AAPL"):
+        assert der.warm(chart) is False
+    monkeypatch.setenv("DOOR_WARM_FIGURES", "0")
+    assert der.warm({"sym": "AAPL"}) is False and asked == []
+    monkeypatch.delenv("DOOR_WARM_FIGURES")
+
+    def boom(sym):
+        raise RuntimeError("store down")
+    monkeypatch.setattr(ads, "financial_document", boom)
+    assert der.warm({"sym": "AAPL"}) is False
+
+
+def test_the_door_s_turn_warms_before_any_lane_runs():
+    import inspect
+    from api.services import definition_conversation as dconv
+    body = inspect.getsource(dconv.converse)
+    code = "\n".join(line.split("#")[0] for line in body.split('"""', 2)[2].splitlines())
+    assert code.index("door_chart_reads.warm(chart)") < code.index("_converse_kept(")
+
