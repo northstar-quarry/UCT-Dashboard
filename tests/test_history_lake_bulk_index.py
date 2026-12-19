@@ -64,6 +64,7 @@ def test_on_by_env_written_last_with_every_index_verbatim(monkeypatch):
         assert doc["indexes"][sym] == json.loads(per) == d
     assert stats["bulk_bytes"] == len(data)
     assert PUB.bulk_index_bytes(IDX) == data, "deterministic (no gzip mtime)"
+    assert data[4:8] == b"\x00\x00\x00\x00", "the gzip header carries no mtime: one publish, one etag"
 
 
 def test_other_env_values_are_off_and_the_argument_wins(monkeypatch):
