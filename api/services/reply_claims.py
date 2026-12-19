@@ -1569,6 +1569,50 @@ def build_fact_claims(reply: Any, lane: Optional[str], built: Any, script: Any =
     return out
 
 
+# ── ⭐⭐ (2026-12-19, dev ask K004 on master 1137c895c6) A MARK SAID TO SHOW ON EVERY BAR SHOWS ON MOST OF THEM ───────
+# "After the first trade, an x shows above every bar, teal if the latest trade won and red if it lost" over an exit
+# marker that fired on 30 of 1,499 bars. "Every bar WHERE / THAT / WHEN ..." names a condition and is never judged.
+
+_EVERY_BAR_SAID = re.compile(
+    r"\b(?:on|above|below|under|over|at|beneath)\s+(?:every|each)\s+(?:single\s+)?(?:bar|candle)\b"
+    r"(?!\s*(?:,\s*)?(?:where|that|when|whose|which|with|in\s+which|on\s+which|it\b|the\s+\w+\s+(?:is|are|closes?|opens?)))",
+    re.I)
+_MARK_WORD = re.compile(r"\b(?:x|cross(?:es)?|arrows?|dots?|markers?|marks?|triangles?|circles?|diamonds?|squares?|flags?|"
+                        r"labels?|shapes?)\b", re.I)
+#: the types of output that mark a bar (a state shown bar by bar, a background or a bar colour, is on every bar by design)
+_MARK_TYPES = ("marker", "arrow", "label")
+#: a mark on at least this share of its bars is fairly called "every bar"
+EVERY_BAR_FAIR = 0.5
+
+
+def every_bar_claims(reply: Any, record: Any) -> List[Dict[str, Any]]:
+    """Each sentence saying a mark shows on EVERY bar when the run drew marks and none of them fired on even half of its
+    bars, as ``{"sentence", "start", "kind": "every-bar", "why"}``. ``record`` is the check's own run
+    (`door_self_verify.run_record`); no run, or no mark in it, judges nothing. Never raises ([])."""
+    out: List[Dict[str, Any]] = []
+    try:
+        outs = (record or {}).get("outputs") if isinstance(record, Mapping) else None
+        if not isinstance(reply, str) or not isinstance(outs, Mapping):
+            return out
+        shares = [o["fired"] / o["finite"] for o in outs.values()
+                  if isinstance(o, Mapping) and o.get("type") in _MARK_TYPES and not o.get("hidden")
+                  and isinstance(o.get("fired"), int) and isinstance(o.get("finite"), int) and o["finite"] >= 100]
+        if not shares or max(shares) >= EVERY_BAR_FAIR:
+            return out
+        from api.services import reply_voice              # noqa: PLC0415
+        for sentence in reply_voice.sentences(reply):
+            s = sentence.strip()
+            if not s or s.endswith("?") or DOOR_LINE.search(s):
+                continue
+            m = _EVERY_BAR_SAID.search(s)
+            if m and _MARK_WORD.search(s) and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "every-bar",
+                            "why": "marks only the bars where its condition holds"})
+    except Exception:                                   # noqa: BLE001
+        return []
+    return out
+
+
 # ── ⭐⭐ (2026-12-11, gallery grade) A COLOUR THE REPLY NAMES IS THE COLOUR THE BUILD DRAWS, by eye ────────────────────
 # The FTD reply called a teal marker "lime". `unbacked_claims` asks only whether the colour WORD is written in the code,
 # and judges nothing once a colour is a hex. Here every colour the build writes (a hex, an rgb(), a Pine `color.x`, a

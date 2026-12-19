@@ -93,3 +93,32 @@ def test_CONTROL_an_every_report_read_or_an_offer_keeps_its_words():
     assert rc.build_fact_claims("The line moves at each report from here on.", "js", L018_JS) == []
     assert rc.build_fact_claims("Each quarter shows its own level.", "js", "indicator({ compute(bar) { return {} } })") == []
 
+
+# ── (2026-12-19, dev ask K004) a mark said to show on every bar that the run drew on a few ────────────────────────
+K004 = ("Blue up-arrows below the bar mark each long entry. After the first trade, an x shows above every bar, teal if "
+        "the latest trade won and red if it lost. The equity curve sits in its own pane.")
+RARE = {"outputs": {"buy": {"type": "marker", "finite": 1499, "fired": 30}, "out": {"type": "marker", "finite": 1499, "fired": 30},
+                    "eq": {"type": "line", "finite": 1499}}}
+
+
+def test_THE_FINDING_a_mark_said_on_every_bar_that_fired_on_thirty_is_cut():
+    claims = rc.every_bar_claims(K004, RARE)
+    assert [c["kind"] for c in claims] == ["every-bar"]
+    out = rc.cut_claims(K004, claims)
+    assert "every bar" not in out and "Blue up-arrows" in out and "equity curve" in out
+
+
+def test_CONTROL_a_condition_a_mark_on_most_bars_a_state_or_no_run_is_never_judged():
+    for fair in ("A cyan dot sits under the candle on every bar where the line closes above its high.",
+                 "A blue triangle sits under every candle whose volume is a spike.",
+                 "A dot sits on each bar that closes above the average.",
+                 "The background is shaded on every bar.",                       # no mark word
+                 "It does not put an arrow on every bar.",
+                 "Want an x above every bar instead?"):
+        assert rc.every_bar_claims(fair, RARE) == [], fair
+    often = {"outputs": {"d": {"type": "marker", "finite": 1499, "fired": 1400}}}
+    assert rc.every_bar_claims(K004, often) == []
+    state = {"outputs": {"bg": {"type": "background", "finite": 1499, "fired": 20}}}
+    assert rc.every_bar_claims(K004, state) == []
+    assert rc.every_bar_claims(K004, None) == [] and rc.every_bar_claims(K004, {}) == []
+
