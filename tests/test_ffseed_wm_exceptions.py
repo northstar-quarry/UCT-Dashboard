@@ -460,10 +460,11 @@ def test_E10b_a_bar_no_split_in_the_span_can_touch_is_an_exception(r2, monkeypat
     monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof, rows=None: frozenset(all_))
     packs = _run(r2, all_)
     assert names(packs) == ["OLDBAR", "OLDER"]
-    assert list(packs["M"][1]["symbols"]) == ["OLDBAR", "OLDER"], "M: June is wholly before the span's month"
+    # M: OLDER's daily starts in June, the month wholly before the span's (July): the bar that must agree cannot
+    assert list(packs["M"][1]["symbols"]) == ["OLDBAR"]
     for tf in TFS:
         now_in = bf._wm_key_of(tf, WED_YMD)
-        for sym in ("OLDBAR", "OLDER"):
+        for sym in (("OLDBAR", "OLDER") if tf == "W" else ("OLDBAR",)):
             done = lambda rows: {t: r for t, r in rows.items() if int(t.replace("-", "")) < now_in}   # noqa: E731
             want = done(_served(sym, tf))
             assert want != done(_rows(_resample(tf, fmt.read_served(_pack([sym]), sym)))), ("NON-VACUITY", sym, tf)
