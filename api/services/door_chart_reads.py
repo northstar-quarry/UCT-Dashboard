@@ -26,27 +26,6 @@ class NotSupplied(Exception):
     """A declared read this server cannot answer right now: the check is skipped, nothing is said."""
 
 
-def warm(chart: Any) -> bool:
-    """⭐⭐ (2026-12-19; 7 of the 26 checks skipped in the master readings of 2026-12-18 were "the figures are not in hand")
-    THE CHART SYMBOL'S FIGURES ARE ASKED FOR WHEN THE TURN STARTS. The check reads the held copy or nothing, and a member
-    whose chart has never drawn an earnings, news or short-interest read holds none: the first such build was shown
-    unchecked while the copy it needed was gathered behind it. One read here (`pine_financial.read`: a held copy as it
-    stands, or ONE refresh queued on its own pool, never a wait) has it in hand by the time the model has answered.
-    True when a read was made. `DOOR_WARM_FIGURES=0` turns it off. Never raises."""
-    import os
-    try:
-        if os.environ.get("DOOR_WARM_FIGURES", "1").strip().lower() in ("0", "false", "off", "no"):
-            return False
-        sym = chart.get("sym") if isinstance(chart, Mapping) else None
-        if not isinstance(sym, str) or not sym.strip():
-            return False
-        from api.services import ast_data_supply as ads
-        ads.financial_document(sym.strip().upper())
-        return True
-    except Exception:                                  # noqa: BLE001 -- a warm-up is never a failure
-        return False
-
-
 def read_of(ticker: Any) -> Optional[Dict[str, Any]]:
     """``{field, gaps, derive}`` of a document read on the chart's OWN symbol that the alert lane does not answer, else
     None (another symbol's, a report back, and every other family stay that lane's to answer or refuse)."""

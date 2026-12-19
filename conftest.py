@@ -1532,9 +1532,6 @@ if not _INERT_IN_PRODUCTION:
 # forced call; they keep asserting it. `tests/test_door_call_shape.py` sets `auto` itself and proves the default, the
 # request it sends, the re-ask, the thinking replay and the strict-schema rules.
 os.environ.setdefault("DOOR_CALL_SHAPE", "forced")
-# (2026-12-19) the door asks for the chart symbol's figures when a turn starts (`door_chart_reads.warm`), which queues a
-# store read and a snapshot write on a background pool: a test of a turn never starts one (the tests of `warm` set it)
-os.environ.setdefault("DOOR_WARM_FIGURES", "0")
 
 
 # ─── the RS envelope store: OFF under pytest ───────────────────────────────

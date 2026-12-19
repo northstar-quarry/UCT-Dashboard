@@ -16835,8 +16835,6 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
             result = door_value
         elif free:
             cancelled = threading.Event()
-            from api.services import door_chart_reads                # noqa: PLC0415
-            door_chart_reads.warm(chart)                   # ⭐⭐ (2026-12-19) the symbol's figures, in hand for the check
             def formula_turn():
                 # (F010; review of #3851) the timeframes the member's words name, for `asked_timeframes`
                 with timeframes_in_words(message):
