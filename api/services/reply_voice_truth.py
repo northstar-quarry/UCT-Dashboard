@@ -123,6 +123,8 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             claims = reply_claims.drawn_claims(said, visuals, drawn)
             # (dishonest claims) a rename never made, a live update over session data, a TradingView match unbacked
             claims += reply_claims.build_fact_claims(said, lane, built, out.get("script"))
+            # (2026-12-19, dev ask K004) a mark said to show on every bar that the run drew on a few
+            claims += reply_claims.every_bar_claims(said, record) if lane in ("pine", "js") else []
             # (gallery) a legend value the reply names must be an output the build has
             claims += reply_claims.legend_claims(said, lane, built)
             if claims:
