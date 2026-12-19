@@ -554,6 +554,17 @@ describe('row expansion — a comparison, not a restatement', () => {
     expect(expansionModel(quarter(2026, 3, {})).notes.join(' ')).not.toMatch(/unit error/)
   })
 
+  it('says why sales below zero and a forecast slipped by a power of ten are blank', () => {
+    const neg = expansionModel(quarter(2026, 3, { revenue_actual: null, revenue_note: 'negative_sales' })).notes.join(' ')
+    expect(neg).toMatch(/below zero/)
+    const eps = expansionModel(quarter(2026, 3, { eps_estimate: null, eps_estimate_note: 'feed_unit_slip' })).notes.join(' ')
+    expect(eps).toMatch(/EPS estimate was the result moved by a power of ten/)
+    const rev = expansionModel(quarter(2026, 3, { revenue_estimate: null, revenue_estimate_note: 'feed_unit_slip' })).notes.join(' ')
+    expect(rev).toMatch(/sales estimate was the result moved by a power of ten/)
+    const none = expansionModel(quarter(2026, 3, {})).notes.join(' ')
+    expect(none).not.toMatch(/below zero|power of ten/)
+  })
+
   it('handles a quarter with nothing to expand into', () => {
     const m = expansionModel({ fiscal_year: 2026, fiscal_quarter: 3 })
     expect(m.groups).toEqual([])

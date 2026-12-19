@@ -864,6 +864,8 @@ def _annual(sym: str) -> dict:
     except Exception as e:  # noqa: BLE001
         _log.debug("annual financials failed for %s: %s", sym, e)
         return blank
+    # Sales below zero are no sales figure: N/A, and no growth read across them (see `_unreliable_feed`).
+    rows = [{**r, "sales": None, "_negative_sales": True} if (r.get("sales") or 0) < 0 else r for r in rows]
     ordered = sorted((r for r in rows if r.get("year")), key=lambda r: r["year"])
     out = []
     for i, r in enumerate(ordered):
@@ -881,6 +883,7 @@ def _annual(sym: str) -> dict:
             "revenue": r.get("sales"),
             "eps_yoy_pct": eps_pct, "eps_yoy_note": eps_note,
             "rev_yoy_pct": rev_pct, "rev_yoy_note": rev_note,
+            **({"revenue_note": "negative_sales"} if r.get("_negative_sales") else {}),
             # An estimate compared against another estimate is a projection of a
             # projection. The UI must not present it as measured growth.
             "yoy_basis": ("vs_estimate" if est and prev and prev.get("estimate")
@@ -1145,6 +1148,48 @@ def _split_basis(quarters: list) -> None:
             break
 
 
+_TENS = (10, 100, 1000)
+
+
+def _round_figure(x: float, eps: bool) -> bool:
+    """Whole cents (EPS) or one significant digit (sales): a figure a forecaster rounds to."""
+    if eps:
+        return abs(x * 100 - round(x * 100)) < 1e-6
+    return float(f"{abs(x):.0e}") == abs(x)
+
+
+def _tenfold(actual, estimate, *, eps: bool) -> bool:
+    """The forecast is the result moved by a power of ten, to the last digit (POWB: -1.4046 reported,
+    -0.14046 expected; MSGS: 39.5 million in sales, 394.6 million expected): one side carries a unit or
+    share-count slip and nothing says which. Two round figures (0.50 against 0.05) can be a real miss."""
+    if not actual or not estimate or actual * estimate <= 0:
+        return False
+    if _round_figure(actual, eps) and _round_figure(estimate, eps):
+        return False
+    r = abs(actual / estimate)
+    return any(abs(r / t - 1) <= 0.001 for k in _TENS for t in (k, 1 / k))
+
+
+def _unreliable_feed(rows: list) -> None:
+    """Blank, in place, the figures the feed cannot be trusted on; a blank shows as N/A, never a guess.
+
+    Sales below zero are no sales figure (a fund's or a lender's net of its investment losses, POWB's
+    -24,443): the row keeps its EPS and its sales read N/A. A forecast tenfold off its result to the
+    last digit is a slip (see `_tenfold`): the result stays, the forecast and its range go, so no
+    surprise or beat is computed from it."""
+    for q in rows:
+        for k in ("revenue_actual", "revenue_estimate"):
+            if q.get(k) is not None and q[k] < 0:
+                q[k] = None
+                q["revenue_note"] = "negative_sales"
+        for side, eps in (("eps", True), ("revenue", False)):
+            if _tenfold(q.get(f"{side}_actual"), q.get(f"{side}_estimate"), eps=eps):
+                q[f"{side}_estimate"] = None
+                for f in (f"{side}_low", f"{side}_high"):
+                    q.pop(f, None)
+                q[f"{side}_estimate_note"] = "feed_unit_slip"
+
+
 def _build(sym: str) -> dict:
     held = _held(sym)
     # Read alongside the statements rather than after them: one cached FMP call
@@ -1270,6 +1315,7 @@ def _build(sym: str) -> dict:
                 del quarters[_QUARTERS_BACK:]
         except Exception as e:  # noqa: BLE001 -- a repair is an extra
             _log.debug("SEC fill failed for %s: %s", sym, e)
+    _unreliable_feed(ordered)     # after the repairs (they may settle a figure), before growth and surprises
     for q in quarters:
         q["label"] = fiscal_label(q.get("fiscal_year"), q.get("fiscal_quarter"))
 
