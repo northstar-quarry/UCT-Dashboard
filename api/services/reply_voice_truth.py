@@ -139,6 +139,14 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             if spans:
                 notes["span_claims"] = len(spans)
                 said = f"{said} {reply_claims.span_line(spans)}".strip()
+            # ⭐⭐ (2026-12-19, dev asks K002, K003, K005, K007, K031, J012) a JavaScript backtest's reply says how its
+            # trades fill and what its numbers count: read off the script's own calls, only what the reply left out
+            if lane == "js":
+                from api.services import reply_backtest
+                fills = reply_backtest.backtest_line(said, built)
+                if fills:
+                    notes["backtest_line"] = True
+                    said = f"{said} {fills}".strip()
             # (gallery ftd) another symbol's read is said at the timeframe it reads, every lane
             said = reply_claims.timeframe_corrected(said, built, lane)
             # (gallery FTD: a teal marker called "lime") a colour word is the colour the build draws, by eye
