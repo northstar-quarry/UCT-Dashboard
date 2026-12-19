@@ -45,7 +45,11 @@
 //              them), idle, keys, budget} (barStore/prefetch barsNow): `held` past `budget` drops every idle copy at once
 //     hold     (2026-12-10) of a 'hang' or 'chain' on the 'prepare' route: what kept its rows off the screen (useSymbolHandoff
 //              holdReason): 'unreported' (see `wait`) | 'short:<rows>/<need>' | 'behind:<rule>' (prefetch.newestBarWhy:
-//              no-proof | proof-short | open | gap | active | printing | reread | unanswered). null otherwise
+//              no-proof | proof-short | open | gap | active | printing | reread | unanswered). (2026-12-19) Any other
+//              'prepare' record: 'prep:<prep>' (below). null otherwise
+//     prep     (2026-12-19) of every 'prepare' route: why the switch went to the intraday prepare, read when its route was
+//              decided (useSymbolHandoff prepWhy): 'behind:<rule>' | 'empty' | 'short:<rows>/<need>:whole=<proof>' (the
+//              rows the view draws, and prefetch.wholeSeriesWhy: 'yes' | 'no(from=..,first=..,src=..,rth=0|1)')
 //     outcome  'hang': its own HANDOFF_HANG_MS passed; 'chain' (2026-12-09): forced earlier by the bound of a run of requests
 //              this chart left unshown (useSymbolHandoff, handoffBudget CHAIN_MIN_OWN_MS)
 //              'left' (2026-12-09): the switch was left (a newer symbol, unmount) before it committed: painted 'none', no
