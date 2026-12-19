@@ -1,0 +1,7 @@
+{
+  "platform": "ios",
+  "bridgeVersion": 1,
+  "properties": ["platform", "bridgeVersion", "appVersion", "capabilities"],
+  "methods": ["getInfo", "reportEvent", "getPushStatus", "requestPush", "onPushToken", "getBiometricStatus", "enableDeviceLogin", "disableDeviceLogin", "haptic", "share", "saveFile", "openExternal", "setStatusBarStyle"],
+  "capabilities": ["site-events", "native-push", "biometric", "haptics", "share", "file-save", "open-external", "status-bar"]
+}

@@ -1,0 +1,7 @@
+{
+  "platform": "android",
+  "bridgeVersion": 1,
+  "properties": ["platform", "bridgeVersion", "appVersion", "capabilities"],
+  "methods": [],
+  "capabilities": []
+}

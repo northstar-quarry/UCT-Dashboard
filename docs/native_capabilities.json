@@ -1,0 +1,18 @@
+{
+  "_doc": "Every native-shell capability the website may branch on, and what a BROWSER member gets instead. tests/test_native_contract.py fails by name when a capability declared in any tests/fixtures/<platform>_bridge.json has no row here, a row lists a platform whose fixture does not declare it, or web_fallback is empty. Branch on capabilities (app/src/lib/nativeBridge.js hasNativeCapability), never on a platform string.",
+  "capabilities": {
+    "window-state": {"platforms": ["desktop"], "web_fallback": "No window-state events; the page uses document visibility.", "added": "before 2026-12-19 (ledger start)"},
+    "before-quit": {"platforms": ["desktop"], "web_fallback": "The browser's own beforeunload prompt for unsaved text.", "added": "before 2026-12-19 (ledger start)"},
+    "desk-visibility": {"platforms": ["desktop"], "web_fallback": "Polls pause on document.visibilityState (lib/deskVisibility).", "added": "before 2026-12-19 (ledger start)"},
+    "site-events": {"platforms": ["desktop", "ios"], "web_fallback": "Nothing is sent: shell telemetry only exists inside an app.", "added": "before 2026-12-19 (ledger start)"},
+    "app-update": {"platforms": ["desktop"], "web_fallback": "A browser reload picks up the new deploy; no restart prompt.", "added": "before 2026-12-19 (ledger start)"},
+    "disk-space": {"platforms": ["desktop"], "web_fallback": "Free disk unknown: the device store keeps no free-disk floor, as in a browser.", "added": "before 2026-12-19 (ledger start)"},
+    "native-push": {"platforms": ["ios"], "web_fallback": "Web Push (utils/webPush.js) where the browser supports it; in-app and email alerts otherwise.", "added": "2026-12-19"},
+    "biometric": {"platforms": ["ios"], "web_fallback": "Normal password sign-in and the browser's own saved-password autofill.", "added": "2026-12-19"},
+    "haptics": {"platforms": ["ios"], "web_fallback": "No haptic feedback (iOS Safari has no navigator.vibrate).", "added": "2026-12-19"},
+    "share": {"platforms": ["ios"], "web_fallback": "navigator.share where available, else copy-link.", "added": "2026-12-19"},
+    "file-save": {"platforms": ["ios"], "web_fallback": "A normal <a download> blob download.", "added": "2026-12-19"},
+    "open-external": {"platforms": ["ios"], "web_fallback": "window.open in a new tab.", "added": "2026-12-19"},
+    "status-bar": {"platforms": ["ios"], "web_fallback": "theme-color meta tag colors the browser chrome.", "added": "2026-12-19"}
+  }
+}
