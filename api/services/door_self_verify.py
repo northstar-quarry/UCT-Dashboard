@@ -2311,7 +2311,7 @@ _READS_PER_RUN = 15
 
 
 def engine_columns(trees: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]], sym: str, tf: str,
-                   other: Optional[Mapping[str, Any]] = None) -> Optional[List[list]]:
+                   other: Optional[Mapping[str, Any]] = None, extra: Optional[Mapping[str, Any]] = None) -> Optional[List[list]]:
     """One column per formula tree, as the chart's own engine computes it on ``rows`` (`door_verify_engine`), at most
     `_READS_PER_RUN` trees a run; a value that is not a finite number is None. None when any run does not answer."""
     from api.services import door_verify_engine as dve
@@ -2323,7 +2323,7 @@ def engine_columns(trees: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[st
         envelope = {"contract": _READ_CONTRACT, "baseRevision": 0, "disposition": "change",
                     "ops": [{"op": "create", "name": "reads", "placement": "pane", "primary": "v0", "outputs": outputs}]}
         answer = dve.run({"lane": "formula", "envelope": envelope, "bars": bars, "sym": sym, "tf": tf, "cut": 0,
-                          **({"otherBars": dict(other)} if other else {})})
+                          **({"otherBars": dict(other)} if other else {}), **dict(extra or {})})
         cols = (answer or {}).get("columns") if (answer or {}).get("ok") else None
         for i in range(len(part)):
             col = cols.get(f"v{i}") if isinstance(cols, Mapping) else None
@@ -2415,8 +2415,16 @@ def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List
     from api.services import script_server_lane as ssl
     plan = [(key, t, field) for key, _s, t, field in ssl.read_plan([], list(minute))]
 
+    longer_than_a_day = any(not str(t).isdigit() for t in minute)
+
     def engine(rows: Sequence[Mapping[str, Any]], trees: Sequence[Mapping[str, Any]]) -> Optional[List[list]]:
-        return engine_columns(trees, rows, sym, tf)
+        # ⭐⭐ (2026-12-19, paired drive MK4, multi_timeframe-D001: `['60', '120', '240', 'D', 'W']`, a setting's choices)
+        # a day or longer beside the minutes: the engine reads the last FINISHED day (week, month) off the symbol's
+        # daily bars, as the chart fetches them beside its own (`daily_supply`)
+        sent = daily_supply(None, sym, [sym], rows) if longer_than_a_day else {}
+        if longer_than_a_day and not sent:
+            return None
+        return engine_columns(trees, rows, sym, tf, extra=sent)
 
     def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
         out = dict(upper(rows) or {})
@@ -2425,7 +2433,7 @@ def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List
             raise der.NotSupplied("no engine for a higher intraday timeframe")
         first = engine(rows, [ssl.read_tree("", t, field) for _k, t, field in plan]) if rows else [[] for _ in plan]
         if first is None:
-            raise der.NotSupplied(f"{','.join(minute)} minutes on a {tf} chart")
+            raise der.NotSupplied(f"{','.join(minute)} on a {tf} chart")
         held = {key: col for (key, _t, _f), col in zip(plan, first)}
 
         def read(key: str) -> Dict[str, Any]:
@@ -2458,9 +2466,9 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
     # ⭐⭐ (2026-12-19) a higher intraday timeframe on an intraday chart: the chart's own engine resamples its bars
-    minute = [t for t in tfs if str(t).isdigit()] if str(tf).isdigit() and not syms and market_reads_on() else []
-    # (paired drive MK4, multi_timeframe-D001: `['60', '120', '240', 'D', 'W']`, a setting's choices) with a day or
-    # longer beside them the server's own lane must answer those on an intraday chart, which it does not: not run, as before
+    # (a list that is `['D']` alone keeps its own supply, `js_daily_supply`, below)
+    minute = ([t for t in tfs if str(t).isdigit() or t in ("D", "W", "M")]
+              if str(tf).isdigit() and not syms and tfs != ["D"] and market_reads_on() else [])
     if minute and len(minute) == len(tfs):
         upper = js_supply(_without_timeframes(source, minute), sym, tf) if data_ids else (lambda rows: {})
         return None if upper is None else _with_minute_reads(upper, sym, tf, syms, tfs, minute)
