@@ -224,7 +224,15 @@ def _drive_fed_watch(payload, monkeypatch):
     return fw._calendar_payloads(MONDAY)
 
 
+def _drive_cross_check(payload, monkeypatch):
+    """The second-source cross-check (3a194d55cb, 2026-12-18): the week as /api/calendar serves it."""
+    from api.services import calendar_cross_check as xc
+    monkeypatch.setattr("api.routers.calendar._get_calendar_payload", lambda *a, **k: payload)
+    return xc._load_payload(MONDAY)
+
+
 DRIVERS = {
+    "api.services.calendar_cross_check._load_payload": _drive_cross_check,
     "api.services.earnings_season.read_week": _drive_earnings_season,
     "api.services.uct_agent.marketdata.earnings_reactions.cached_day": _drive_agent_earnings_reactions,
     "api.services.journal_two.earnings_followup._board_names": _drive_followup_board,

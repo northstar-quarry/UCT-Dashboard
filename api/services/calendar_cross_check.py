@@ -66,8 +66,15 @@ _locks_guard = threading.Lock()
 # ── provider seams (one function each, so a test replaces exactly one) ───────
 
 def _load_payload(monday: date) -> dict:
+    """The week as /api/calendar serves it, shape-checked through the one week contract
+    (`calendar_week_contract.week_days`): a malformed week raises by this reader's name, and
+    `build` reports the calendar unreachable instead of comparing nothing as a quiet week."""
     from api.routers.calendar import _get_calendar_payload
-    return _get_calendar_payload(monday.isoformat()) or {}
+    from api.services.calendar_week_contract import week_days
+    payload = _get_calendar_payload(monday.isoformat()) or {}
+    if payload:
+        week_days(payload, reader="api.services.calendar_cross_check._load_payload")
+    return payload
 
 
 def _current_monday() -> date:
