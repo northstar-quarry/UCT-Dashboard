@@ -44,6 +44,8 @@ SYNTHETIC_MEMBERS = (
     "smoke@uctintelligence.internal",            # the post-deploy client smoke
     "member-smoke@uctintelligence.internal",     # T-12's independent-member view
     "bench@uctintelligence.internal",            # D-9A3's head-to-head benchmark
+    "bench2@uctintelligence.internal",           # the timing rig's second concurrent slot
+    "bench3@uctintelligence.internal",           # the timing rig's third concurrent slot
 )
 
 INTERNAL_DOMAIN = "@uctintelligence.internal"

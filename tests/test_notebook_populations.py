@@ -57,6 +57,8 @@ FIXTURE = {
     "smoke@uctintelligence.internal": "synthetic",
     "member-smoke@uctintelligence.internal": "synthetic",
     "bench@uctintelligence.internal": "synthetic",
+    "bench2@uctintelligence.internal": "synthetic",
+    "bench3@uctintelligence.internal": "synthetic",
     "somebody-new@uctintelligence.internal": "unknown_internal",
     "trader.one@example.com": "organic",
 }
