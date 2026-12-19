@@ -2065,6 +2065,11 @@ VAGUE_REPAIR = ("[js:clarify] These few words name no rule, number, symbol or in
                 "say go, and say so in `reply`. Only if one standard reading exists, return the build again unchanged.")
 
 
+#: a last word that only leads to the next one
+_DANGLING = re.compile(r"\s+(?:the|a|an|of|to|in|on|at|by|for|with|from|and|or|its|their|whether|than|as|is|are|was|"
+                       r"when|where|that|which|if)$", re.I)
+
+
 def fit_choice(text: str, limit: "int | None" = None) -> str:
     """One choice of a question, inside the envelope's own limit and ending where a reader would stop.
 
@@ -2081,7 +2086,14 @@ def fit_choice(text: str, limit: "int | None" = None) -> str:
     if clause >= limit // 2:
         return head[:clause].rstrip(" ,;:(-")
     word = head.rfind(" ")
-    return (head[:word] if word >= limit // 2 else text[:limit]).rstrip(" ,;:(-/")
+    cut = (head[:word] if word >= limit // 2 else text[:limit]).rstrip(" ,;:(-/")
+    # (2026-12-19, dev ask M026: "... whether the close was above or below the") a cut never ends on a word that only
+    # leads to the next one
+    while True:
+        shorter = _DANGLING.sub("", cut).rstrip(" ,;:(-/")
+        if shorter == cut or len(shorter) < limit // 2:
+            return cut
+        cut = shorter
 
 
 def vague_new_build(answer: Any, message: Any, prior: Any = None, picture: Any = None) -> bool:
