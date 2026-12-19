@@ -540,6 +540,11 @@ function cellClass(col, val, row = null, universe = DEFAULT_UNIVERSE) {
   return s ? styles[`sh${s.tone === 'bull' ? 'Up' : 'Dn'}${s.level}`] : ''
 }
 
+// The headless /r/breadth?look=app export draws the Monitor with THESE two, so the
+// newsletter image cannot shade or format a cell differently from the app sheet.
+export function monitorCellClass(col, row) { return cellClass(col, row?.[col.key], row) }
+export function monitorCellText(col, row) { return fmtCell(col, row?.[col.key]) }
+
 // A column's name in plain words + what it measures (breadth/columnInfo.js): the
 // top of the header's click menu, and its screen-reader description.
 function ColumnInfoBlock({ colKey, universe = DEFAULT_UNIVERSE, custom = null }) {
