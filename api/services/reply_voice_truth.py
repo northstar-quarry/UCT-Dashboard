@@ -128,6 +128,9 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             if claims:
                 notes["drawn_claims"] = [c["kind"] for c in claims]
                 said = reply_claims.cut_claims(said, claims)
+                # (2026-12-19, dev set L018) a per-report claim over a latest-only build goes, and UCT says which it is
+                if any(c["kind"] == "each-report" for c in claims) and reply_claims.LATEST_REPORT_LINE not in said:
+                    said = f"{said} {reply_claims.LATEST_REPORT_LINE}".strip()
             # (gallery ftd) another symbol's read is said at the timeframe it reads, every lane
             said = reply_claims.timeframe_corrected(said, built, lane)
             # (gallery FTD: a teal marker called "lime") a colour word is the colour the build draws, by eye

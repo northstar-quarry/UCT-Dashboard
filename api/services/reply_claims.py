@@ -935,7 +935,8 @@ DOOR_LINE = re.compile(
     r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b|"
     # (2026-12-12) `door_self_verify.verified_line` / `data_start_line`, `pine_authoring.UNCHECKED_LINE`
     r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
-    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
+    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b|"
+    r"It\s+draws\s+from\s+the\s+latest\s+earnings\s+report\s+only\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
 
 
 def _claim_said(sentence: str, start: int) -> bool:
@@ -1507,6 +1508,18 @@ _TV_SAID = re.compile(r"\b(?:match(?:es|ing)?|same\s+as|identical\s+to|exactly\s
                       re.I)
 #: an internal data read's ticker: UCT's session data (breadth, positioning, events), never a live feed
 _DATA_TICKER = re.compile(r"^(?:EV-|SCR:|UCT|MI[_-]|VOL:)", re.I)
+#: ⭐⭐ (2026-12-19, dev set L018 "a line at the high of the last earnings day": one line from the latest report, right, under
+#: a reply saying "each quarter shows its own level" and "nothing is drawn before the first report") the read that holds
+#: the LATEST report only, and every other earnings-report read (each report in the chart's history)
+_LATEST_REPORT_READ = re.compile(r"\bEV-FRL-D0\b|\bUCT_LATEST_EARNINGS_DAYS_SINCE\b")
+_EVERY_REPORT_READ = re.compile(r"\bEV-FR[ADGS]-D[01]\b|\bUCT_EARNINGS_[A-Z_]+\b")
+_EVERY_REPORT_SAID = re.compile(
+    r"\b(?:each|every)\s+(?:(?:past|earlier|prior|previous)\s+)?(?:quarter(?:'s)?|report(?:'s)?|earnings(?:\s+(?:day|"
+    r"report|date|release)(?:'s)?)?)\b(?!\s+(?:from\s+(?:here|now)|after\s+this|to\s+come))|"
+    r"\b(?:before|until)\s+the\s+(?:first|earliest|oldest)\s+(?:earnings\s+)?report\b|"
+    r"\ball\s+(?:the\s+)?(?:past|earlier|prior|previous)\s+(?:quarters|reports|earnings)\b", re.I)
+#: what UCT says in its place
+LATEST_REPORT_LINE = "It draws from the latest earnings report only: earlier reports are not drawn."
 
 
 def build_fact_claims(reply: Any, lane: Optional[str], built: Any, script: Any = None) -> List[Dict[str, Any]]:
@@ -1527,6 +1540,8 @@ def build_fact_claims(reply: Any, lane: Optional[str], built: Any, script: Any =
         data_read = any(_DATA_TICKER.search(t) for t, _ in reads) or bool(
             isinstance(built, str) and re.search(r"['\"](?:EV-|SCR:|UCT[A-Z0-9]{2,})", built))
         backed = isinstance(script, Mapping) and bool(script.get("reference"))
+        text = built if isinstance(built, str) else json.dumps(built or {})
+        latest_only = bool(_LATEST_REPORT_READ.search(text)) and not _EVERY_REPORT_READ.search(text)
         for sentence in reply_voice.sentences(reply):
             s = sentence.strip()
             if not s or s.endswith("?") or DOOR_LINE.search(s):
@@ -1544,6 +1559,11 @@ def build_fact_claims(reply: Any, lane: Optional[str], built: Any, script: Any =
             if m and lane in ("pine", "js") and not backed and _claim_said(s, m.start()):
                 out.append({"sentence": s, "start": m.start(), "kind": "tv",
                             "why": "has no checked TradingView reference behind it"})
+                continue
+            m = _EVERY_REPORT_SAID.search(s)
+            if m and latest_only and _claim_said(s, m.start()):
+                out.append({"sentence": s, "start": m.start(), "kind": "each-report",
+                            "why": "reads the latest earnings report only"})
     except Exception:                                   # noqa: BLE001
         return []
     return out
