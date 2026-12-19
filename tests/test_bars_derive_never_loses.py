@@ -157,6 +157,10 @@ def test_a_price_fix_inside_the_rounding_keeps_the_stored_shares(sq, monkeypatch
         assert [as_row(n) for _t, _o, n in changes["15"]] == [(263.42, 263.715, 262.92, 263.16, 826_838)]
         assert counts["15"]["vol_floor"] == 1 and counts["15"]["base_short"] == 0, counts
         return
+    # the stored 5m one share off under the store, so the write below changes it (a row that is the stored row itself
+    # goes to no hook: tests/test_bars_derive_unchanged_rows.py)
+    bs._conn().execute("UPDATE ohlcv SET v = v - 1 WHERE ticker='GOOGL' AND tf='5' AND ts=?", (int(five[0]["t"]),))
+    bs._conn().commit()
     monkeypatch.setenv(ENV, "1")
     if how == "hook":
         bs.put_bars("GOOGL", "5", [five[0]])
