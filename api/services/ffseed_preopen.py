@@ -74,6 +74,28 @@ COST: 2 reads an ext symbol (plus the 1m where the 5m changed and the 1m falls s
 same window; weekday nights read the most traded ext symbols the window has room for (about 2,700 begun at 01:30 ET:
 the reserve grows by `ext_room_s`, ~16 min), weekends and holidays all of them; the rest wait for the next night's
 re-read, as before.
+
+THE DAILY BARS BEHIND THE SESSION (2026-12-19, `d_back`; off: `FFSEED_PREOPEN_D_BACK=0`). The device packs of build
+20261219T0241Z held daily volumes bars-api had served final for days: HYG D 11-25 53,403,693 where `/api/bars` served
+54,243,694 (bars-api's row last changed 11-26 01:53Z), XOM D 12-09 11.77M against 12.21M, AKAM D 12-09 6.49M against
+6.62M. A daily bar's volume keeps moving for hours after the close. bars-api's store follows it on its read path (the
+04:00-20:00 ET snapshot poll, `bars_live_store._daily_poll_once`, then every daily read's delta,
+`bars_fetch._delta_daily`, which asks the vendor again for the newest stored bar AND the ones after it). The worker's store reads a session's daily
+bar at the night's pass (~20:16 ET) and, from 2026-12-12, once more here, for the as-of session only; a session this
+pass did not reach, or one before it existed, kept its first read for good. Nothing else brings a past daily bar to the
+worker: the pack reconcile (`pack_reconcile`) never publishes D (D is compared, at most, and counted only). So the D
+part above also looks at the `d_back()` sessions BEFORE the as-of one (default 40: two months of daily bars): one
+whole-market daily read per session (the vendor's word, the same read as the as-of session's), then, for each main-pack
+symbol whose STORED daily bar of any of them differs from it (volume in whole shares, or close), most traded first, at
+most `d_back_max()` symbols a night: ONE daily read over the span of those sessions (`massive.get_agg_bars`, the read
+bars-api's own delta makes), written only where it differs, and only where it is the same bar on the same price basis
+(open and close within `spike_share.BASIS_TOL` of the stored row; else `d_back_basis`, left as it is: a split the
+store has not re-based is the split repair's). A session the store holds no daily bar of is never added here (the
+daily-hole repair's work), and a session whose whole-market read failed is not judged. The vendor decides: where its
+answer equals our row, nothing is read nor written, whatever bars-api holds. A changed bar publishes the main build
+again, as the as-of session's does. Before the intraday reads, bounded by `D_BACK_BUDGET_S` and the same stop. COST:
+one read per session (40) plus one per differing symbol (at most `d_back_max()`, 1,500: ~10 min at 150/min the first
+night; then only what moved since).
 """
 from __future__ import annotations
 
@@ -83,7 +105,7 @@ import os
 import threading
 import time
 from datetime import date, datetime, timedelta
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed, ffseed_eth
 from api.services import ffseed_intraday as intraday
@@ -108,6 +130,10 @@ CHUNK = 100
 SAMPLES = 8
 INTRADAY_TFS = ("1",) + tuple(ffseed.GATED_TFS)
 _runs: Dict[str, int] = {}
+#: (THE DAILY BARS BEHIND THE SESSION) sessions before the as-of one checked, symbols re-read a night, seconds a night
+D_BACK_DEFAULT = 40
+D_BACK_MAX_DEFAULT = 1500
+D_BACK_BUDGET_S = 20 * 60
 
 
 def main_enabled() -> bool:
@@ -269,6 +295,121 @@ def differing(sym: str, tf: str, rows: List[dict]) -> List[Tuple[dict, Optional[
     return out
 
 
+def d_back() -> int:
+    """THE DAILY BARS BEHIND THE SESSION: sessions before the as-of one whose daily bar is checked (0: none)."""
+    return max(0, ffseed._int_env("FFSEED_PREOPEN_D_BACK", D_BACK_DEFAULT))
+
+
+def d_back_max() -> int:
+    """...and the symbols read again at most, a night."""
+    return max(0, ffseed._int_env("FFSEED_PREOPEN_D_BACK_MAX", D_BACK_MAX_DEFAULT))
+
+
+def back_sessions(asof: date, n: int) -> List[date]:
+    """The `n` sessions before `asof`, the newest first."""
+    out, d = [], asof
+    for _ in range(max(0, n)):
+        d = onemin.prev_session(d)
+        out.append(d)
+    return out
+
+
+def _row_differs(r: tuple, close: float, volume: int) -> bool:
+    """Is a stored daily row (ts, o, h, l, c, v) other than the vendor's bar (its volume in whole shares, its close)?
+    `daily_differs`' own test."""
+    try:
+        if int(r[5] or 0) != int(volume):
+            return True
+        x, y = float(r[4]), float(close)
+        return abs(x - y) > 1e-6 * max(1.0, abs(x), abs(y))
+    except Exception:  # noqa: BLE001 - unreadable: a difference (the read and its guards decide)
+        return True
+
+
+def _read_daily_span(sym: str, lo: date, hi: date) -> List[dict]:
+    """The vendor's daily bars of `sym` from `lo` to `hi`, ONE read (the as-of session's read, over a span)."""
+    from api.services import bars_fetch, massive
+    return bars_fetch._massive_raw_to_iso(massive.get_agg_bars(sym, lo.isoformat(), hi.isoformat()), sym)
+
+
+def daily_back(asof: date, symbols: Iterable[str], *, take: Callable[[], None], stop_at: float,
+               note: Callable[[str, str, list], None]) -> dict:
+    """THE DAILY BARS BEHIND THE SESSION (module doc). `symbols`: the main-pack symbols, most traded first; `take()`
+    before every vendor read (the pass's pacer); nothing is begun at or after `stop_at`. `note(sym, "D", diff)` for each
+    write. Never raises for a symbol. Counts."""
+    from api.services import spike_share
+    st = {"d_back_sessions": 0, "d_back_grouped_failed": 0, "d_back_differ": 0, "d_back_asked": 0,
+          "d_back_written": 0, "d_back_basis": 0, "d_back_failed": 0, "d_back_capped": 0, "d_back_cut": 0}
+    n = d_back()
+    if n <= 0:
+        return st
+    end = min(float(stop_at), time.time() + D_BACK_BUDGET_S)
+    syms = [str(s).upper() for s in symbols]
+    held = set(syms)
+    vend: Dict[int, Dict[str, Tuple[float, int]]] = {}  # {session: {symbol: (close, volume)}}: main-pack symbols only
+    for d in back_sessions(asof, n):
+        if time.time() >= end:
+            st["d_back_cut"] = 1
+            break
+        take()
+        try:
+            g = _grouped(d)
+        except Exception:  # noqa: BLE001 - no answer for that session: it is not judged
+            g = {}
+        if not g:
+            st["d_back_grouped_failed"] += 1
+            continue
+        st["d_back_sessions"] += 1
+        day: Dict[str, Tuple[float, int]] = {}
+        for sym, b in g.items():
+            if sym in held:
+                try:
+                    day[sym] = (float(b["c"]), int(float(b.get("v") or 0)))
+                except Exception:  # noqa: BLE001 - an unreadable bar says nothing
+                    continue
+        vend[int(d.strftime("%Y%m%d"))] = day
+        del g
+    want: Dict[str, List[date]] = {}
+    if vend:
+        from api.services import bars_corrections, bars_sqlite
+        hi = max(vend)
+        for sym in syms:
+            try:
+                with bars_corrections.raw_reads():    # as stored: a published correction is not the vendor's answer
+                    rows = bars_sqlite.get_bars_before(sym, "D", len(vend) + 64, hi)
+            except Exception:  # noqa: BLE001 - an unreadable series is not judged
+                continue
+            for r in rows:
+                k = int(r[0])
+                v = vend.get(k, {}).get(sym)
+                if v is not None and _row_differs(r, *v):
+                    want.setdefault(sym, []).append(datetime.strptime(str(k), "%Y%m%d").date())
+    todo = [s for s in syms if s in want]
+    st["d_back_differ"] = len(todo)
+    st["d_back_capped"] = max(0, len(todo) - d_back_max())
+    for sym in todo[:d_back_max()]:
+        if time.time() >= end:
+            st["d_back_cut"] = 1
+            break
+        days = {int(d.strftime("%Y%m%d")) for d in want[sym]}
+        try:
+            take()
+            st["d_back_asked"] += 1
+            rows = [b for b in _read_daily_span(sym, min(want[sym]), max(want[sym]))
+                    if int(str(b["t"]).replace("-", "")) in days]
+            diff = differing(sym, "D", rows)
+            same = [(b, r) for b, r in diff
+                    if r is not None and spike_share._near(b["o"], r[1]) and spike_share._near(b["c"], r[4])]
+            st["d_back_basis"] += len(diff) - len(same)
+            if same and _store_daily(sym, [b for b, _r in same]):
+                st["d_back_written"] += len(same)
+                note(sym, "D", same)
+        except Exception as e:  # noqa: BLE001 - one symbol never stops the pass
+            log.info("[ffseed-preopen] %s D (behind) failed: %s", sym, type(e).__name__)
+            st["d_back_failed"] += 1
+    return st
+
+
 def minutes_short(sym: str, asof: date) -> bool:
     """Does the stored 1m of `asof`'s extended session hold less than the stored 5m in any 5m bucket (the extended 1m
     pack's own test, `ffseed_eth.minutes_whole`)?"""
@@ -390,6 +531,10 @@ def reread(asof: date, symbols: Optional[Iterable[str]] = None, *, main: Optiona
         if not grouped:
             log.warning("[ffseed-preopen] %s: the whole-market daily read answered nothing: no daily bar is read again",
                         asof)
+    # THE DAILY BARS BEHIND THE SESSION (module doc): the sessions before the as-of one, before the intraday reads
+    back = daily_back(asof, [s for s in syms if s in main_set], take=pace.take, stop_at=stop_at,
+                      note=note) if main_set else {}
+    n["requests"] += sum(int(back.get(k) or 0) for k in ("d_back_sessions", "d_back_grouped_failed", "d_back_asked"))
     proved: Dict[str, list] = {}
     day_lo = intraday.day_bounds(asof)[0]
     for i in range(0, len(syms), CHUNK):
@@ -452,8 +597,9 @@ def reread(asof: date, symbols: Optional[Iterable[str]] = None, *, main: Optiona
         onemin.save_complete(led)
     eth_changed = any(changed[tf] & eth_set for tf in INTRADAY_TFS)
     ext_changed = any(changed[tf] & ext_set for tf in INTRADAY_TFS)
-    return {"of": len(syms), **n, "changed": {"main": bool(regular & (main_set | ext_set)), "eth": bool(eth_changed),
-                                             "ext": bool(ext_changed)},
+    return {"of": len(syms), **n, **back,
+            "changed": {"main": bool(regular & (main_set | ext_set)), "eth": bool(eth_changed),
+                        "ext": bool(ext_changed)},
             "series_changed": {tf: len(v) for tf, v in changed.items() if v}, "rows_changed": rows_changed,
             "samples": samples, "secs": round(time.time() - t0, 1), "tfs": totals}
 
