@@ -1,4 +1,4 @@
-import { useMemo, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, lazy } from 'react'
+import { memo, useMemo, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, lazy } from 'react'
 import { AuthContext } from '../../../context/AuthContext'
 import Watchlists from '../../Watchlists'
 import WatchlistPicker from './WatchlistPicker'
@@ -80,6 +80,50 @@ export function watchKeyToListRef(watchKey, watchName) {
   return listRefCtx({ source: m[1] === 'tag' ? 'tag' : 'watchlist', value: m[2], label })
 }
 
+/**
+ * ⭐ (2026-12-18, lever 2 S4) THE LIST, BEHIND A MEMO OF ITS OWN PROPS. This widget renders for every switch of its colour
+ * (`useListLinkedSym`), and it handed Watchlists new props each time (the rail toggle and the count as new elements, the
+ * Agent's `listView` and the session switch as new objects), so the 5,000-line list body ran for a switch that, since S3,
+ * reaches the list through its store (`symStore`). Every prop here is a primitive or a stable callback, and the elements
+ * are built inside, so a switch renders nothing below this pane.
+ */
+const ListPane = memo(function ListPane({
+  watchKey, pickName, onExitPick, uctFrame, railShown, onToggleRail, listCount, activeRef, widgetKey, color,
+  settingsOverride, onSettingsPersist, defaultColCfg, ephemeralCols, sessionMode, onSessionMode,
+}) {
+  const railToggle = uctFrame ? (
+    <button
+      type="button"
+      className={`${railStyles.toggle}${railShown ? ' ' + railStyles.toggleOn : ''} charts-no-drag`}
+      onClick={onToggleRail}
+      aria-pressed={railShown}
+      aria-label={railShown ? 'Hide the library' : 'Show the library'}
+      title={railShown ? 'Hide the library' : 'Show the library — Prebuilt, Community and My Lists'}
+      data-guide="watchlist.libraryToggle"
+    ><UIcon name="columns" size={15} gold={false} /></button>
+  ) : null
+  const listView = useMemo(() => ({ type: 'watchlist', color, key: watchKey }), [color, watchKey])
+  return (
+      <Watchlists
+        embedded
+        pickList={watchKey}
+        pickName={pickName}
+        onExitPick={onExitPick}
+        pickTitleBefore={railToggle}
+        pickTitleAfter={uctFrame && listCount != null ? <span className={railStyles.count} data-list-count="">{listCount}</span> : null}
+        activeRef={activeRef}
+        widgetKey={widgetKey}
+        listView={listView}
+        settingsOverride={settingsOverride}
+        onSettingsPersist={onSettingsPersist}
+        defaultColCfg={defaultColCfg}
+        ephemeralCols={ephemeralCols}
+        sessionMode={sessionMode}
+        onSessionMode={onSessionMode}
+      />
+  )
+})
+
 export default function WatchlistWidget({ color, opts, onOptsChange }) {
   const { setGroupSym, groupTfs, groupTfSets, activeWatchlistRef } = useWorkspace()
   const listSubscribeEnabled = useListSubscribeEnabled()
@@ -114,6 +158,10 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
     return () => ro.disconnect()
   }, [splitEl])
   const lib = useWatchlistLibrary('', uctFrame)
+  // (S4) the list pane's callbacks, stable across a switch (ListPane): the rail toggle calls the latest render's toggle
+  const toggleRailRef = useRef(null)
+  const onToggleRail = useCallback(() => { toggleRailRef.current?.() }, [])
+  const onSessionModeChange = useCallback((m) => onOptsChange?.({ ...(opts || {}), wlSession: m === 'ext' ? 'ext' : undefined }), [opts, onOptsChange])
   // Stable id so this widget can claim "active" (owns arrow keys + its own scroll).
   const widgetId = useId()
   // Scoped context: routes the wrapped Watchlists' useChartsSym calls
@@ -330,35 +378,26 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
     const hit = all.find((wl) => wl.pickKey === watchKey || String(wl.id) === id)
     return hit ? countOf(hit) : null
   })()
-  const railToggle = uctFrame ? (
-    <button
-      type="button"
-      className={`${railStyles.toggle}${railShown ? ' ' + railStyles.toggleOn : ''} charts-no-drag`}
-      onClick={toggleRail}
-      aria-pressed={railShown}
-      aria-label={railShown ? 'Hide the library' : 'Show the library'}
-      title={railShown ? 'Hide the library' : 'Show the library — Prebuilt, Community and My Lists'}
-      data-guide="watchlist.libraryToggle"
-    ><UIcon name="columns" size={15} gold={false} /></button>
-  ) : null
+  toggleRailRef.current = toggleRail
   const listView = (
-      <Watchlists
-        embedded
-        pickList={watchKey}
+      <ListPane
+        watchKey={watchKey}
         // Flagged's title is the signed-in person's own label (owner 11-15), never a saved name
         pickName={watchKey === 'flagged' && uctFrame ? lib.flaggedLabel : (opts?.watchName || null)}
         onExitPick={exitPick}
-        pickTitleBefore={railToggle}
-        pickTitleAfter={uctFrame && listCount != null ? <span className={railStyles.count} data-list-count="">{listCount}</span> : null}
+        uctFrame={uctFrame}
+        railShown={railShown}
+        onToggleRail={onToggleRail}
+        listCount={listCount}
         activeRef={activeWatchlistRef}
         widgetKey={widgetId}
-        listView={{ type: 'watchlist', color, key: watchKey }}
+        color={color}
         settingsOverride={wlSettingsOverride}
         onSettingsPersist={persistWlSettings}
         defaultColCfg={_prebuiltCfg}
         ephemeralCols={_isPrebuilt}
         sessionMode={opts?.wlSession === 'ext' ? 'ext' : 'rth'}
-        onSessionMode={uctFrame ? (m) => onOptsChange?.({ ...(opts || {}), wlSession: m === 'ext' ? 'ext' : undefined }) : null}
+        onSessionMode={uctFrame ? onSessionModeChange : null}
       />
   )
   return (
