@@ -218,6 +218,20 @@ function compactValue(v) {
  *  `value.toFixed(decimals)` themselves (the strip's chip, the price stack, each
  *  pane's readout, the volume pane's), which is four places for a format to drift
  *  and four places a new `legend` field has to be remembered in. */
+/**
+ * ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number ('Stage 3') instead of its name") THE NAME
+ * OF A VALUE, where its plot declared one (`plots[].legend.names`, `{ '3': 'Distribution' }`): the name of the whole
+ * number the value IS (within 1e-9 of it), else null. 2.5 between two states has no name and prints as the number.
+ */
+export function valueNameOf(names, value) {
+  if (!names || typeof names !== 'object' || typeof value !== 'number' || !Number.isFinite(value)) return null
+  const whole = Math.round(value)
+  if (Math.abs(value - whole) > 1e-9) return null
+  const key = String(whole === 0 ? 0 : whole)   // (-0 reads as '0')
+  const name = Object.prototype.hasOwnProperty.call(names, key) ? names[key] : null
+  return typeof name === 'string' && name ? name : null
+}
+
 export function chipValueText(chip) {
   if (!chip) return ''
   // ⭐ UCT RS split, F3 (2026-11-10) — A PLOT THAT DECLARED `legend.showValue:
@@ -226,6 +240,13 @@ export function chipValueText(chip) {
   // declaration wins over a resolved `valueText` too, because the volume strip's
   // copy would otherwise print what the definition asked to withhold.
   if (chip.valueHidden === true) return ''
+  // ⭐⭐ (2026-12-19, dev asks M035, M037) A VALUE ITS PLOT NAMED READS BY THAT NAME (`valueNameOf`), on every surface: ahead
+  // of a resolved `valueText`, which is a NUMBER some pane re-formatted (the price stack's extra decimals, the volume
+  // strip's ladder) and would print "3.0000" for a stage. A chip with no `names` never enters this branch.
+  if (chip.names) {
+    const named = valueNameOf(chip.names, chip.value)
+    if (named !== null) return named
+  }
   // ⭐⭐ A TEXT THE PANE ALREADY RESOLVED WINS OVER RE-DERIVING ONE.
   //
   // ⚰️ MEASURED ON PRODUCTION, 2026-09-16: `SMA 50` over the volume pane read
@@ -643,6 +664,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // ⭐ THE DECLARATION TRAVELS WITH THE CHIP — see `chipValueText`.
     const compact = plot.legend.compact === true || e.millions === true
     const percent = plot.legend.percent === true
+    const names = plot.legend.names && typeof plot.legend.names === 'object' ? plot.legend.names : null
     // ⭐ F3 — and so does `showValue: false` (`valueHidden`): the chip keeps its
     // `value` (the line-end tag and the info-value reader still read the number),
     // and every surface that prints through `chipValueText` prints nothing.
@@ -674,6 +696,8 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       decimals,
       compact,
       ...(percent ? { percent: true } : {}),
+      // (2026-12-19, dev asks M035, M037) the names of its values travel with the chip, as its other declarations do
+      ...(names ? { names } : {}),
       ...(format ? { format } : {}),
       ...(observation ? { observation } : {}),
       ...(valueHidden ? { valueHidden: true } : {}),
@@ -682,7 +706,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
         ? { plotName: plot.label.trim() } : {}),
       value,
-      text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation })}`,
+      text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation, ...(names ? { names } : {}) })}`,
       ...(frameSuffix ? { frameSuffix } : {}),
     })
     inputsByChip.set(out.length - 1, inputs)

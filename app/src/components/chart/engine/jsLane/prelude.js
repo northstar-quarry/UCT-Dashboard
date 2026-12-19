@@ -2690,6 +2690,19 @@ function __run(IN) {
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;
     // (2026-12-17) a value the member READS in the legend and the chart does not draw: a rate, a count, a state's number
     if (t3 === "value" && od.legend === true) m3.legend = true;
+    // ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number instead of its name") the NAMES of its
+    // values (names: { 1: "Accumulation", 2: "Advance" }): the legend prints the name for that value, the column keeps the
+    // number. At most 12, whole-number keys, a name of 1 to 24 characters; one that is not all of that is ignored whole
+    // (never a refusal). Equal to "scriptDrawings.js::outputNames" (held equal by jsLaneValueNames.test.js).
+    if ((t3 === "line" || t3 === "step" || (t3 === "value" && od.legend === true)) && od.names !== null && typeof od.names === "object" && !Array.isArray(od.names)) {
+      var nk3 = Object.keys(od.names), nm3 = {}, nok3 = nk3.length >= 1 && nk3.length <= 12;
+      for (var n3 = 0; nok3 && n3 < nk3.length; n3++) {
+        var nv3 = od.names[nk3[n3]], nt3 = typeof nv3 === "string" ? nv3.trim() : "";
+        if (!/^-?\d{1,9}$/.test(nk3[n3]) || nt3.length < 1 || nt3.length > 24) nok3 = false;
+        else nm3[String(parseInt(nk3[n3], 10))] = nt3;
+      }
+      if (nok3) m3.names = nm3;
+    }
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (t3 === "arrow") {
