@@ -2343,6 +2343,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if note and note not in said:
                     said = f"{said} {note}".strip()
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
+            # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
+            # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
+            from api.services import reply_says_once
+            once = reply_says_once.once(said, message, turns)
+            if once != said:
+                trace["js"]["said_once"] = True
+                said = once
             trace["js"]["chars"] = len(source)
             facts = door_self_verify.public_facts(verdict)
             parts = picture_parts.parts_of(answer) if picture else []
@@ -2572,6 +2579,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # the check above had just passed
             if answered:
                 trace["js"]["answered"] = True
+                from api.services import reply_says_once
+                reply = reply_says_once.once(reply, message, turns)   # (2026-12-19, M030) the offer left behind
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             if declined:
@@ -2580,6 +2589,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
+                from api.services import reply_says_once
+                reply = reply_says_once.once(reply, message, turns)   # (2026-12-19, M030) the offer left behind
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
             hint_fits = dconv.soft_repair_fits("js_repair")   # (2026-12-06 exam class A) a hint never runs a turn long
