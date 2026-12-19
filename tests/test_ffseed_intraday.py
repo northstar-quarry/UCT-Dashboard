@@ -711,6 +711,10 @@ def test_a_rederived_series_sealed_after_its_bases_recorded_check_is_rewritten_a
     lo, _hi = intraday.day_bounds(FRI)
     end = float(et(FRI, 20, 0))
     bs.record_sealed(sym, "15", end, float(lo), t2)
+    # the stored 30m one share off under the store, so the rebuild below is a write (a row that is the stored row
+    # itself is not rewritten and moves no revision: tests/test_bars_derive_unchanged_rows.py)
+    bs._conn().execute("UPDATE ohlcv SET v = v - 1 WHERE ticker=? AND tf='30'", (sym,))
+    bs._conn().commit()
     bs.put_bars(sym, "30", bars_fetch._derive_from_stored_base(sym, "30", lo))
     bs.record_sealed(sym, "30", end, float(lo), t2)
     proven = intraday.known_complete(FRI)

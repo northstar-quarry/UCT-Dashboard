@@ -141,8 +141,15 @@ def test_a_batch_reads_in_one_statement_whatever_its_tickers(sq, monkeypatch, ho
     one, two = _writes()
     batch = {s: (two if i % 2 else one) + [five(D0)[(7 * i) % 78]] for i, s in enumerate(syms)}
     monkeypatch.setenv(ENV, how)
-    if how == "1":                                   # the same batch again: nothing to change, the read is all it costs
+    if how == "1":                                   # the batch's own tiers already derived: the read is all it costs
         sq.put_bars_many("5", batch)
+        # its 5m one share off under the store since (no hook), so the batch below rewrites every row of it (a row
+        # that is the stored row itself goes to no hook: tests/test_bars_derive_unchanged_rows.py) and the plan finds
+        # each tier already what the batch's 5m make
+        c = bs._conn()
+        c.executemany("UPDATE ohlcv SET v = v - 1 WHERE ticker=? AND tf='5' AND ts=?",
+                      [(s, b["t"]) for s, rows in batch.items() for b in rows])
+        c.commit()
     bars_fetch._derive_tally.clear()
     n, _ms = _selects_in_hook(sq, monkeypatch, lambda: sq.put_bars_many("5", batch))
     assert n == 1, f"one statement for a batch of {len(syms)} tickers, not {n}"
