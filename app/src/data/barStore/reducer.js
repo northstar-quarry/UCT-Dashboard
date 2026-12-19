@@ -165,8 +165,9 @@ export function answerFrame(state, p) {
 
 function _vol(v) { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0 }
 
-/** Wire / cache row → store bar (unfrozen), or null when malformed. */
-function toBar(r, tf, extra) {
+/** Wire / cache row → store bar (unfrozen), or null when malformed. `make` (`_barMaker(extra)`): builds the bar with
+ *  `extra`'s fields named; none builds it with `{ ...extra }`. */
+function toBar(r, tf, extra, make = null) {
   if (!r || typeof r !== 'object') return null
   const t = normT(r.t ?? r.time, tf)
   const o = Number(r.o ?? r.open), h = Number(r.h ?? r.high), l = Number(r.l ?? r.low), c = Number(r.c ?? r.close)
@@ -176,8 +177,39 @@ function toBar(r, tf, extra) {
   if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) return null
   const v = r.v ?? r.volume
   // (`vu`: the copy does not know this bar's volume, which is not the same as none: `_noTradeDay`)
+  if (make) { _ingestCount.named++; return v == null ? make(t, o, h, l, c, 0, true) : make(t, o, h, l, c, _vol(v), false) }
   return v == null ? { t, o, h, l, c, v: 0, vu: true, ...extra } : { t, o, h, l, c, v: _vol(v), ...extra }
 }
+
+// ⚡ (2026-12-19, switch-time breakdown lever 5: a normal switch's data path, CPU profiles of production) THE STAMPS ARE
+// NAMED FIELDS, NOT A SPREAD PER ROW. `{ ...extra }` in a row's object literal is a generic property copy made once per
+// row of every copy ingested (a 20-30k row device or saved copy on a press): about half of `toBar`'s own time. Every
+// ingest stamps `{rev, fin, src}` or `{rev, fin, src, ab}` (`_localIngest`, the answers' ingests), so a bar of either is
+// built with those fields named, in the order the spread gives them: the same own keys, in the same order, with the
+// same values. Any other `extra` (another key set, an accessor, a symbol key, a non-plain object) keeps the spread.
+// Rail: reducer.barMaker.test.js.
+const _STAMPS3 = ['rev', 'fin', 'src']
+const _STAMPS4 = ['rev', 'fin', 'src', 'ab']
+const _keysAre = (ks, want) => ks.length === want.length && ks.every((k, i) => k === want[i])
+function _barMaker(extra) {
+  if (!extra || typeof extra !== 'object' || Object.getPrototypeOf(extra) !== Object.prototype) return null
+  if (Object.getOwnPropertySymbols(extra).length) return null
+  const ks = Object.keys(extra)
+  for (const k of ks) { const d = Object.getOwnPropertyDescriptor(extra, k); if (!d || !('value' in d)) return null }
+  if (_keysAre(ks, _STAMPS3)) {
+    const { rev, fin, src } = extra
+    return (t, o, h, l, c, v, vu) => (vu ? { t, o, h, l, c, v, vu: true, rev, fin, src } : { t, o, h, l, c, v, rev, fin, src })
+  }
+  if (_keysAre(ks, _STAMPS4)) {
+    const { rev, fin, src, ab } = extra
+    return (t, o, h, l, c, v, vu) => (vu ? { t, o, h, l, c, v, vu: true, rev, fin, src, ab } : { t, o, h, l, c, v, rev, fin, src, ab })
+  }
+  return null
+}
+/** (rails) one row through `toBar`, with the named-field maker (`named`) or with the spread */
+export const __toBarForTests = (r, tf, extra, named = true) => toBar(r, tf, extra, named ? _barMaker(extra) : null)
+/** (rails) does `extra` get the named-field maker? */
+export const __barMakerFor = (extra) => _barMaker(extra) !== null
 
 // ⛔ ROWS ARE NEVER MUTATED (2026-12-12, the incremental W/M aggregation and every memo filed by a row's identity rely on it):
 // a changed bar is a NEW frozen object, in every build
@@ -559,7 +591,18 @@ function ingestRows(raw, state, extra) {
   return _finishRows(rows, state)
 }
 function _toBars(raw, from, to, tf, extra, rows) {
-  for (let i = from; i < to; i++) { const b = toBar(raw[i], tf, extra); if (b) rows.push(b) }
+  const make = _barMaker(extra)
+  for (let i = from; i < to; i++) { const b = toBar(raw[i], tf, extra, make); if (b) rows.push(b) }
+}
+/** Is every row's `t` a number greater than the one before it? */
+function _strictlyAscending(rows) {
+  let prev = -Infinity
+  for (let i = 0; i < rows.length; i++) {
+    const t = rows[i].t
+    if (!(typeof t === 'number' && t > prev)) return false
+    prev = t
+  }
+  return true
 }
 function _finishRows(rows, state) {
   const tf = state.tf
@@ -570,6 +613,11 @@ function _finishRows(rows, state) {
     // refused them) never enters the store: a delta answer would never delete it (`extendedSession.js`).
     rows = clampToExtendedSession(rows, p?.sym)
   }
+  // ⚡ (2026-12-19, lever 5) ROWS ALREADY IN STRICTLY ASCENDING TIME ARE THE SORT'S AND THE DEDUPE'S OWN OUTPUT (every
+  // device, saved and lake copy, and nearly every answer): returned as they are, with no comparator call per row and no
+  // copy of the array. Anything else (a time out of order, a repeated time) is sorted and deduped as before. The array is
+  // this ingest's own (built by `_toBars`, or by the fold / clamp from it): nothing else holds it.
+  if (_strictlyAscending(rows)) { _ingestCount.ascending += 1; return rows }
   rows.sort((a, b) => a.t - b.t)
   const out = []
   for (const r of rows) {
@@ -646,9 +694,11 @@ export function dropPreIngested(raw) { if (raw && typeof raw === 'object') _preI
  * local copy's, the number a press should keep at zero; `dispatchOther`: a server answer's), rows built AHEAD
  * (`ahead`) and used (`aheadUsed`), and built-ahead rows a dispatch could not use (`aheadMissed`: the entry changed series,
  * grid or stamp meanwhile). Cumulative for the page: a harness reads it before and after a press.
+ * (2026-12-19) `named`: bars built with their stamps named (`_barMaker`); `ascending`: builds whose rows were already in
+ * strictly ascending time, kept as they are (`_finishRows`).
  */
 let _ingestSource = null
-const _ingestCount = { dispatchLocal: 0, dispatchOther: 0, ahead: 0, aheadUsed: 0, aheadMissed: 0 }
+const _ingestCount = { dispatchLocal: 0, dispatchOther: 0, ahead: 0, aheadUsed: 0, aheadMissed: 0, named: 0, ascending: 0 }
 export function ingestCounts(resetMax = false) {
   const out = { ..._ingestCount }
   if (resetMax === true) for (const k of Object.keys(_ingestCount)) if (k.startsWith('localMax:')) _ingestCount[k] = 0
