@@ -896,7 +896,9 @@ def test_a_report_arriving_during_the_rebuild_is_dropped_at_once_never_parked_be
         go.set()
         worker.join(20)
     assert not worker.is_alive() and not pb.rebuild_pending()
-    assert pb.record(_report(), ip=_IP, country_header="US")["stored"] == 1                  # afterwards reports are stored again
+    # ⛔ `now` pinned near _T: on the wall clock the hourly prune deletes the five _T rows once _T is RETENTION_DAYS old
+    # (it went red on 2026-12-19, 30 days after _T, with no code change)
+    assert pb.record(_report(), ip=_IP, country_header="US", now=_T + 60)["stored"] == 1     # afterwards reports are stored again
     assert len(_rows(store)) == 6
 
 
