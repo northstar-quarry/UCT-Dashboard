@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isDesktopApp } from './desktopBridge'
 import {
   getNativeInfo, hasNativeCapability, haptic, isMobileApp, isNativeApp, nativeBridgeInfo, nativePlatform,
-  onPushToken, openExternal, reportAppEvent, share,
+  onPushToken, openExternal, reportAppEvent, share, shellBillingMode,
 } from './nativeBridge'
 
 const desktop = () => ({
@@ -11,18 +11,21 @@ const desktop = () => ({
   reportEvent: vi.fn(),
   getInfo: async () => ({ appVersion: '1.4.0', platform: 'win32' }),
 })
+// the shape of uct-ios bridge/uctNative.js (tests/fixtures/ios_bridge.json): namespaced methods
 const ios = (over = {}) => ({
   platform: 'ios',
   bridgeVersion: 1,
-  appVersion: '1.0.0',
-  capabilities: ['haptics', 'share', 'site-events', 'native-push', 'open-external'],
-  haptic: vi.fn(),
+  shellVersion: '0.1.0',
+  billingMode: 'none',
+  capabilities: ['haptics', 'share', 'native-push', 'openExternal', 'billing-mode'],
+  getAppInfo: vi.fn(async () => ({ version: '1.0.0', build: '7' })),
+  haptics: { impact: vi.fn(), notify: vi.fn(), select: vi.fn() },
   share: vi.fn(async () => {}),
-  reportEvent: vi.fn(),
-  getPushStatus: vi.fn(),
-  requestPush: vi.fn(),
-  onPushToken: vi.fn(() => () => {}),
   openExternal: vi.fn(async () => {}),
+  push: {
+    getPermission: vi.fn(), requestPermission: vi.fn(), register: vi.fn(), onToken: vi.fn(() => () => {}),
+    onRegistrationError: vi.fn(), onTap: vi.fn(), onForeground: vi.fn(), clearDelivered: vi.fn(),
+  },
   ...over,
 })
 
@@ -37,6 +40,7 @@ describe('nativeBridge in a browser', () => {
     expect(isNativeApp()).toBe(false)
     expect(isMobileApp()).toBe(false)
     expect(nativeBridgeInfo()).toBe(null)
+    expect(shellBillingMode()).toBe(null)
     expect(hasNativeCapability('haptics')).toBe(false)
     expect(() => haptic('light')).not.toThrow()
     expect(await share({ url: 'x' })).toBe(false)
@@ -46,7 +50,7 @@ describe('nativeBridge in a browser', () => {
   })
 
   it('treats a half-built phone bridge as absent', () => {
-    window.uctNative = { platform: 'ios', capabilities: ['haptics'], haptic: vi.fn() }  // no bridgeVersion
+    window.uctNative = { platform: 'ios', capabilities: ['haptics'] }  // no bridgeVersion
     expect(nativePlatform()).toBe(null)
     window.uctNative = { platform: 'windows-phone', bridgeVersion: 1, capabilities: [] }
     expect(isNativeApp()).toBe(false)
@@ -75,27 +79,39 @@ describe('nativeBridge in the iOS app', () => {
     expect(nativePlatform()).toBe('ios')
     expect(isNativeApp()).toBe(true)
     expect(isMobileApp()).toBe(true)
+    expect(shellBillingMode()).toBe('none')
   })
 
-  it('needs both the capability and every method behind it', () => {
-    window.uctNative = ios({ share: undefined })
-    expect(hasNativeCapability('haptics')).toBe(true)
-    expect(hasNativeCapability('share')).toBe(false)          // declared, method missing
+  it('needs both the capability and every (dotted) method behind it', () => {
+    window.uctNative = ios({ haptics: { impact: vi.fn(), notify: vi.fn() } })
+    expect(hasNativeCapability('haptics')).toBe(false)        // haptics.select missing
+    expect(hasNativeCapability('native-push')).toBe(true)
+    expect(hasNativeCapability('share')).toBe(true)
     expect(hasNativeCapability('biometric')).toBe(false)      // not declared
     expect(hasNativeCapability('teleport')).toBe(false)       // unknown
+    expect(hasNativeCapability('billing-mode')).toBe(true)    // a capability with no methods
   })
 
-  it('calls through, and a throwing shell never breaks the page', async () => {
+  it('calls through, maps haptic kinds, and a throwing shell never breaks the page', async () => {
     window.uctNative = ios()
     haptic('success')
-    expect(window.uctNative.haptic).toHaveBeenCalledWith('success')
-    expect(await share({ url: 'u' })).toBe(true)
+    haptic('heavy')
+    haptic('selection')
+    expect(window.uctNative.haptics.notify).toHaveBeenCalledWith('SUCCESS')
+    expect(window.uctNative.haptics.impact).toHaveBeenCalledWith('HEAVY')
+    expect(window.uctNative.haptics.select).toHaveBeenCalled()
+    expect(await share({ url: 'https://x.test' })).toBe(true)
     expect(await openExternal('https://x.test')).toBe(true)
-    reportAppEvent('signed_in')
-    expect(window.uctNative.reportEvent).toHaveBeenCalledWith('signed_in')
-    window.uctNative = ios({ share: vi.fn(async () => { throw new Error('cancelled') }), haptic: () => { throw new Error('x') } })
+    const cb = () => {}
+    onPushToken(cb)
+    expect(window.uctNative.push.onToken).toHaveBeenCalledWith(cb)
+    reportAppEvent('signed_in')                                // phones post their own telemetry: a no-op
+    expect(await getNativeInfo()).toEqual({ platform: 'ios', appVersion: '1.0.0', bridgeVersion: 1 })
+    window.uctNative = ios({
+      share: vi.fn(async () => { throw new Error('cancelled') }),
+      haptics: { impact: () => { throw new Error('x') }, notify: vi.fn(), select: vi.fn() },
+    })
     expect(await share({ url: 'u' })).toBe(false)
     expect(() => haptic()).not.toThrow()
-    expect(await getNativeInfo()).toEqual({ platform: 'ios', appVersion: '1.0.0', bridgeVersion: 1 })
   })
 })

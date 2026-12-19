@@ -49,6 +49,8 @@ _STRING = re.compile(r"""['"]([^'"]+)['"]""")
 # nativeBridge.js reads the phone global through a local named `n` or getMobileBridge(): both scanned.
 _MEMBER_ON_MOBILE = re.compile(r"(?:\bn|\bgetMobileBridge\(\))\.([A-Za-z_]\w*)")
 _COMPUTED_ON_MOBILE = re.compile(r"\bgetMobileBridge\(\)\s*\[")
+# ...and calls a contract method by its DOTTED path: method(n, 'push.onToken') or ask/done/fire/listen('cap', 'path'
+_PATH_CALL = re.compile(r"""\b(?:method\(\s*(?:n|getMobileBridge\(\))\s*,|(?:ask|done|fire|listen)\(\s*['"][^'"]+['"]\s*,)\s*['"]([^'"]+)['"]""")
 _PLATFORM_COMPARE = re.compile(
     r"""nativePlatform\(\)\s*[!=]==?\s*['"]|['"](?:ios|android|desktop)['"]\s*[!=]==?\s*nativePlatform\(\)"""
 )
@@ -89,8 +91,8 @@ def unknown_capability_calls(text: str, fixtures: dict[str, dict]) -> set[str]:
 
 
 def feature_table_errors(module_text: str, mobile: dict[str, dict]) -> set[str]:
-    """Each row's capability must be declared by a phone platform, and each method carried by every
-    phone platform that declares the capability."""
+    """Each row's capability must be declared by a phone platform, and its methods must be EXACTLY the
+    contract's `features` row on every phone platform that declares the capability."""
     table = _FEATURE_TABLE.search(module_text)
     if not table:
         return {"NATIVE_FEATURE_METHODS table not found"}
@@ -103,14 +105,20 @@ def feature_table_errors(module_text: str, mobile: dict[str, dict]) -> set[str]:
         if not owners:
             errors.add(f"{capability}: no phone platform declares it")
             continue
+        mine = set(_STRING.findall(methods))
         for f in owners:
-            errors |= {f"{capability}.{m}" for m in set(_STRING.findall(methods)) - set(f.get("methods", []))}
+            errors |= {f"{capability}: {m} not a contract method" for m in mine - set(f.get("methods", []))}
+            theirs = set(f.get("features", {}).get(capability, mine))
+            if mine != theirs:
+                errors.add(f"{capability}: table {sorted(mine)} != contract features {sorted(theirs)}")
     return errors
 
 
 def unknown_mobile_members(module_text: str, mobile: dict[str, dict]) -> set[str]:
-    allowed = {x for f in mobile.values() for x in [*f.get("methods", []), *f.get("properties", [])]}
-    unknown = set(_MEMBER_ON_MOBILE.findall(module_text)) - allowed
+    methods = {m for f in mobile.values() for m in f.get("methods", [])}
+    props = {p for f in mobile.values() for p in f.get("properties", [])}
+    unknown = set(_MEMBER_ON_MOBILE.findall(module_text)) - props - {m.split(".")[0] for m in methods}
+    unknown |= set(_PATH_CALL.findall(module_text)) - methods
     if _COMPUTED_ON_MOBILE.search(module_text):
         unknown.add("getMobileBridge()[...]: a computed member the scan cannot read")
     return unknown
@@ -188,6 +196,7 @@ def test_feature_table_matches_the_phone_contracts():
 def test_native_module_touches_only_contract_members():
     text = NATIVE_MODULE.read_text(encoding="utf-8")
     assert _MEMBER_ON_MOBILE.search(text), "the scan found no bridge access at all"
+    assert _PATH_CALL.search(text), "the scan found no dotted method call at all"
     assert unknown_mobile_members(text, _mobile()) == set()
 
 
@@ -203,7 +212,7 @@ def test_no_platform_string_branching_outside_the_doors():
 # --- each rail against a planted defect: each must be able to say no ---
 
 _IOS = {"platform": "ios", "bridgeVersion": 1, "properties": ["platform", "bridgeVersion", "capabilities"],
-        "methods": ["haptic"], "capabilities": ["haptics"]}
+        "methods": ["haptic", "push.onToken"], "capabilities": ["haptics"], "features": {"haptics": ["haptic"]}}
 
 
 def test_rail_refuses_a_removed_released_method(monkeypatch):
@@ -218,13 +227,20 @@ def test_rail_catches_an_unknown_capability_call():
 
 def test_rail_catches_a_feature_table_that_drifted():
     table = "const NATIVE_FEATURE_METHODS = {\n  'haptics': ['haptic', 'buzz'],\n  'teleport': ['warp'],\n}"
-    assert feature_table_errors(table, {"ios": _IOS}) == {"haptics.buzz", "teleport: no phone platform declares it"}
+    assert feature_table_errors(table, {"ios": _IOS}) == {
+        "haptics: buzz not a contract method", "haptics: table ['buzz', 'haptic'] != contract features ['haptic']",
+        "teleport: no phone platform declares it"}
+    ok = "const NATIVE_FEATURE_METHODS = {\n  'haptics': ['haptic'],\n}"
+    assert feature_table_errors(ok, {"ios": _IOS}) == set()
     assert feature_table_errors("nothing", {"ios": _IOS}) == {"NATIVE_FEATURE_METHODS table not found"}
 
 
 def test_rail_catches_an_unknown_member_on_the_phone_global():
     assert unknown_mobile_members("n.teleport()", {"ios": _IOS}) == {"teleport"}
     assert unknown_mobile_members("n.haptic('light')", {"ios": _IOS}) == set()
+    assert unknown_mobile_members("n.push", {"ios": _IOS}) == set()                     # a namespace of a dotted method
+    assert unknown_mobile_members("listen('native-push', 'push.onWarp', cb)", {"ios": _IOS}) == {"push.onWarp"}
+    assert unknown_mobile_members("method(n, 'push.onToken')", {"ios": _IOS}) == set()
     assert unknown_mobile_members("getMobileBridge()[k]()", {"ios": _IOS}) == {
         "getMobileBridge()[...]: a computed member the scan cannot read"
     }
@@ -232,8 +248,10 @@ def test_rail_catches_an_unknown_member_on_the_phone_global():
 
 def test_rail_catches_a_planted_member_in_a_copy_of_the_module(tmp_path):
     copy = tmp_path / "nativeBridge.js"
-    copy.write_text(NATIVE_MODULE.read_text(encoding="utf-8") + "\nn.warpDrive()\n", encoding="utf-8")
-    assert "warpDrive" in unknown_mobile_members(copy.read_text(encoding="utf-8"), _mobile())
+    copy.write_text(NATIVE_MODULE.read_text(encoding="utf-8") + "\nn.warpDrive()\nask('haptics', 'haptics.warp')\n",
+                    encoding="utf-8")
+    planted = unknown_mobile_members(copy.read_text(encoding="utf-8"), _mobile())
+    assert {"warpDrive", "haptics.warp"} <= planted
 
 
 def test_rail_catches_a_capability_without_a_web_fallback():
