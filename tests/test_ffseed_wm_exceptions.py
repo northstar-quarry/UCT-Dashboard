@@ -15,7 +15,8 @@ bars a device cannot build from its daily, published beside the seed build.
      hours, never with it off
   E9 the nightly path: no full W / M packs; the step is a pass's last work, after the build's marker, with the published
      build's D packs (ext's too), once a build, and tried again until it is done
-  E10 a ticker with a recent split: only where both stores agree; no split list, no packs
+  E10 a ticker with a recent split: only where both stores agree, from the newest bar before the split list's span on
+      (a lone older bar that disagrees is an exception like any other); no split list, no packs
   E11 a series that ENDED before the as-of session (halted, acquired, thin): its STORED W / M are what /api/bars answers
       (`_get_bars_inner` itself, field by field), and daily + exceptions is that answer for EVERY period through its last
       session, the ticker marked `ended`; its rows only when the serve path would correct none; never the delisted branch;
@@ -417,19 +418,56 @@ def test_E9_the_builders_loop_the_builds_then_w_and_m_then_the_extended_hours(mo
     assert order == ["tick", "wm", "eth"]
 
 
+def _scale(when, k=2.0, every=False):
+    """spoil: the first completed bar dated `when` or later (`every`: every bar before `when`) on another scale"""
+    seen = set()
+
+    def spoil(tf, i, p):
+        if (p["t"] < when) if every else (p["t"] >= when and tf not in seen):
+            seen.add(tf)
+            p.update({c: round(p[c] * k, 4) for c in "ohlc"})
+    return spoil
+
+
 def test_E10_a_recent_split_needs_both_stores(r2, monkeypatch):
     names = lambda packs: list(packs["W"][1]["symbols"]) if packs else None    # noqa: E731
+    # (WED 2026-11-18: the split list's span starts 2026-07-11; the daily, 2026-05-13)
     _seed("NEAR", spoil=_old)                                                  # (within 2% of its daily: they agree)
-    _seed("FAR", spoil=lambda tf, i, p: i == 4 and p.update({k: p[k] * 2 for k in "ohlc"}))      # one week on another scale
+    _seed("FAR", spoil=_scale("2026-10-01"))                                   # one bar on another scale, inside the span
+    _seed("BASIS", spoil=_scale("2026-09-01", 0.5, every=True))                # a split one store has not applied
     whole = _daily(160)
-    _seed("OLDER", daily=whole[50:], stored_from=whole)                        # a week no daily can confirm
-    all_ = ["FAR", "NEAR", "OLDER"]
+    _seed("OLDER", daily=whole[110:], stored_from=whole)                       # bars inside the span no daily confirms
+    all_ = ["BASIS", "FAR", "NEAR", "OLDER"]
     assert names(_run(r2, all_)) == all_, "CONTROL: no split listed"
     listed = [frozenset(all_)]
     monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof, rows=None: listed[0])
     assert names(_run(r2, all_)) == ["NEAR"]
     listed[0] = None
     assert _run(r2, all_) is None, "no list: no packs"
+
+
+def test_E10b_a_bar_no_split_in_the_span_can_touch_is_an_exception(r2, monkeypatch):
+    """(2026-12-19) Build 20261219T1041Z refused 239 W tickers as `split`, MNST / SOXX on one 2010 week, CAN / SITM on
+    their listing week: a split rescales every bar before it, so a bar older than the span that disagrees ALONE is a
+    vendor value the server serves. It ships, and daily + exceptions is still the server's answer; the bar before the
+    span is always compared, so a store on the other side of a split in it is still refused."""
+    names = lambda packs: list(packs["W"][1]["symbols"]) if packs else None    # noqa: E731
+    _seed("OLDBAR", spoil=lambda tf, i, p: i == 0 and p.update({c: p[c] * 2 for c in "ohlc"}))   # its first bar
+    _seed("EDGE", spoil=_scale("2026-06-29"))                                  # the newest bar wholly before the span
+    whole = _daily(160)
+    _seed("OLDER", daily=whole[50:], stored_from=whole)                        # bars older than the daily, before the span
+    all_ = ["EDGE", "OLDBAR", "OLDER"]
+    monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof, rows=None: frozenset(all_))
+    packs = _run(r2, all_)
+    assert names(packs) == ["OLDBAR", "OLDER"]
+    assert list(packs["M"][1]["symbols"]) == ["OLDBAR", "OLDER"], "M: June is wholly before the span's month"
+    for tf in TFS:
+        now_in = bf._wm_key_of(tf, WED_YMD)
+        for sym in ("OLDBAR", "OLDER"):
+            done = lambda rows: {t: r for t, r in rows.items() if int(t.replace("-", "")) < now_in}   # noqa: E731
+            want = done(_served(sym, tf))
+            assert want != done(_rows(_resample(tf, fmt.read_served(_pack([sym]), sym)))), ("NON-VACUITY", sym, tf)
+            assert done(_device(sym, tf, packs)) == want, (sym, tf)
 
 
 # ── E11 a series that ENDED ─────────────────────────────────────────────────────────────────────────────────────────
