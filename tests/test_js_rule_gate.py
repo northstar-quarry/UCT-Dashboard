@@ -334,3 +334,38 @@ def test_CONTROL_a_choice_that_fits_keeps_its_last_word_and_a_cut_keeps_most_of_
     assert js.fit_choice("Mark where it closes above the") == "Mark where it closes above the"
     assert len(js.fit_choice("word " * 40)) >= js.dconv.CHOICE_MAX_CHARS // 2
 
+
+@pytest.mark.parametrize("long, was, kept", [
+    # the cut took the noun ("high") and left the words that only describe it
+    ("RS new high: a dot under each bar where the stock's ratio to SPY is at a 50-day high",
+     "ratio to SPY is at a 50-day", "RS new high: a dot under each bar where the stock's ratio to SPY"),
+    # the cut ran two words into the next clause
+    ("Pullback buy: an arrow under the bar where price tags the 50-day while volume contracts below its 20-day average",
+     "price tags the 50-day while volume", "Pullback buy: an arrow under the bar where price tags"),
+])
+def test_THE_FINDING_a_cut_choice_never_ends_mid_phrase(long, was, kept):
+    """(2026-12-19, dev asks M020, L010: the buttons read "... ratio to SPY is at a 50-day" and "... price tags the
+    50-day while volume")"""
+    limit = js.dconv.CHOICE_MAX_CHARS
+    head = long[:limit + 1]
+    assert head[:head.rfind(" ")].endswith(was)            # the fixture IS the finding: a whole-word cut ends there
+    out = js.fit_choice(long)
+    assert out == kept and limit // 2 <= len(out) <= limit and long.startswith(out)
+
+
+def test_CONTROL_a_choice_that_fits_keeps_its_number_unit_and_its_next_clause():
+    for fits in ("Mark where the ratio to SPY is at a 50-day", "Price tags the 50-day while volume",
+                 "Colour by the previous session's", "RSI above 70 or below 30"):
+        assert js.fit_choice(fits) == fits
+
+
+def test_CONTROL_with_no_clause_to_stop_at_the_cut_is_a_whole_word_with_no_open_tail():
+    long = "Mark each bar where the close is higher than the highest high of the previous twenty sessions on rising volume"
+    assert js.fit_choice(long) == "Mark each bar where the close is higher than the highest high"
+    # a number after a comparison is a VALUE and two sides joined by "or" are one phrase: neither is cut away
+    assert js.fit_choice("Momentum oscillator showing readings with RSI above 70 or below 30 highlighted in a pane of its own") \
+        == "Momentum oscillator showing readings with RSI above 70 or below 30 highlighted"
+    # and the floor holds: nothing is stripped below half the limit, and a choice is never empty
+    assert js.fit_choice("the " * 40) and len(js.fit_choice("a 50-day " * 20)) >= js.dconv.CHOICE_MAX_CHARS // 2
+    assert js.fit_choice("50-day " * 3, limit=8) and js.fit_choice("x" * 9, limit=1) == "x"
+

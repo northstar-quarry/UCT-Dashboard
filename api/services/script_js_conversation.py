@@ -2067,7 +2067,33 @@ VAGUE_REPAIR = ("[js:clarify] These few words name no rule, number, symbol or in
 
 #: a last word that only leads to the next one
 _DANGLING = re.compile(r"\s+(?:the|a|an|of|to|in|on|at|by|for|with|from|and|or|its|their|whether|than|as|is|are|was|"
-                       r"when|where|that|which|if)$", re.I)
+                       r"when|where|that|which|if|while|but|so|previous|prior|last|next|each|every)$", re.I)
+#: ⭐⭐ (2026-12-19, dev asks M020, L010) A CUT ON A WHOLE WORD CAN STILL STOP MID-PHRASE. The buttons read "... ratio to
+#: SPY is at a 50-day" (the words went on "high") and "... price tags the 50-day while volume": every word whole, the last
+#: one no article or preposition, and the phrase still open. Two more places a reader stops, tried in this order after the
+#: punctuation: before the word that opens the NEXT clause (`_NEXT_CLAUSE`), and, on a word cut, before a last word that
+#: only describes the noun the cut took (`_NEEDS_A_NOUN`).
+#: "and" / "or" open a clause only when they do not join two sides or two numbers ("above or below", "10 and 20").
+_NEXT_CLAUSE = re.compile(r"\s+(?:(?:while|when|but|so|if|that|which)|(?:and|or)(?!\s+(?:above|below|over|under|higher|"
+                          r"lower|up|down|\d)))\s", re.I)
+#: a last word that describes a noun the cut took: a number with its unit ("50-day", "20-bar", "52-week"), a possessive
+#: ("session's"), and a count or an ordinal that follows a determiner ("the 50", "its 3rd"). A number after any other word
+#: is a VALUE and ends the phrase ("RSI above 70"), so it stays.
+_NEEDS_A_NOUN = re.compile(
+    r"\s+(?:\d+(?:\.\d+)?-[A-Za-z]+|[A-Za-z]+(?:'s|s'|’s|s’)"
+    r"|(?:the|a|an|its|their|last|past|prior|previous|next|every|each)\s+"
+    r"(?:\d[\d.,]*(?:st|nd|rd|th)?|first|second|third|fourth|fifth))$", re.I)
+_CUT_EDGE = " ,;:(-/"
+
+
+def _whole_phrase(cut: str, floor: int) -> str:
+    """`cut` without the last words that leave its phrase open, never shorter than `floor` and never empty."""
+    cut = cut.rstrip(_CUT_EDGE)
+    while True:
+        shorter = _NEEDS_A_NOUN.sub("", _DANGLING.sub("", cut)).rstrip(_CUT_EDGE)
+        if shorter == cut or not shorter or len(shorter) < floor:
+            return cut
+        cut = shorter
 
 
 def fit_choice(text: str, limit: "int | None" = None) -> str:
@@ -2082,18 +2108,18 @@ def fit_choice(text: str, limit: "int | None" = None) -> str:
     if len(text) <= limit:
         return text
     head = text[:limit + 1]
-    clause = max(head.rfind(mark) for mark in (", ", "; ", " (", " - ", ". "))
-    if clause >= limit // 2:
-        return head[:clause].rstrip(" ,;:(-")
+    floor = limit // 2
+    clause = max(head.rfind(mark) for mark in (", ", "; ", ": ", " (", " - ", ". "))
+    if clause >= floor:
+        return _whole_phrase(head[:clause], floor)
+    # (2026-12-19, dev asks M020, L010) no punctuation to stop at: stop before the word that opens the next clause
+    nxt = [m.start() for m in _NEXT_CLAUSE.finditer(head) if m.start() >= floor]
+    if nxt:
+        return _whole_phrase(head[:nxt[-1]], floor)
     word = head.rfind(" ")
-    cut = (head[:word] if word >= limit // 2 else text[:limit]).rstrip(" ,;:(-/")
     # (2026-12-19, dev ask M026: "... whether the close was above or below the") a cut never ends on a word that only
-    # leads to the next one
-    while True:
-        shorter = _DANGLING.sub("", cut).rstrip(" ,;:(-/")
-        if shorter == cut or len(shorter) < limit // 2:
-            return cut
-        cut = shorter
+    # leads to the next one; (M020, L010) nor on one that only describes the noun the cut took
+    return _whole_phrase(head[:word] if word >= floor else text[:limit], floor)
 
 
 def vague_new_build(answer: Any, message: Any, prior: Any = None, picture: Any = None) -> bool:
