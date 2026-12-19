@@ -91,3 +91,12 @@ def test_CONTROL_new_cues_and_other_indicators_stay_new():
         assert dc.carried_intent(words, prior, CHART, frozenset()) == dc.CARRIED_NEW, words
     assert not dc._points_at_its_parts("plot the volume profile", {"volume"})          # "the" alone points at nothing
     assert not dc._points_at_its_parts("", {"x"}) and not dc._points_at_its_parts("each bar", None)
+
+
+def test_make_x_mean_y_is_an_edit_whatever_the_script_calls_x():
+    # (2026-12-19, paired run MK8) this build says "uptrend", never "rising"
+    prior = _prior("Trend candles", "inputs: { slope: { type: 'int', default: 1, label: 'Slope lookback' } }, outputs: { up: { type: 'barcolor', label: 'Uptrend' } }, compute(bar) {}")
+    for words in ("make rising mean higher than 3 days ago", "let a breakout count as a close above the range high",
+                  "make oversold be defined as RSI under 25"):
+        assert dc.carried_intent(words, prior, CHART, frozenset()) == dc.CARRIED_EDIT, words
+    assert dc.carried_intent("make an indicator where rising means higher than 3 days ago", prior, CHART, frozenset()) == dc.CARRIED_NEW

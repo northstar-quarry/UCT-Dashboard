@@ -18034,7 +18034,7 @@ def _points_at_its_parts(words: str, its_words: Any) -> bool:
     try:
         if _AN_INDICATOR.search(words or ""):
             return False
-        if _ITS_PARTS.search(words):
+        if _ITS_PARTS.search(words) or _MAKES_MEAN.match(words):
             return True
         own = set(its_words or ())
         return any(_vocab_words(m.group(1)) & own for m in _ITS_OWN_AFTER.finditer(words))
@@ -18045,6 +18045,13 @@ def _points_at_its_parts(words: str, its_words: Any) -> bool:
 #: "make <word> ..." (also let / have / keep / set): the word the verb acts on
 _MAKES_WORD = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
                          r"(?:make|let|have|keep|set)\s+(?:(?:the|its|my|that|this|each|every)\s+)?([A-Za-z][\w'-]*)", re.I)
+
+
+#: ⭐⭐ (2026-12-19, the paired run of the rule below: one of three builds named its states "uptrend" and never said
+#: "rising", so the same follow-up was still read as new) "MAKE <words> MEAN / COUNT AS ..." REDEFINES SOMETHING THAT IS
+#: ALREADY THERE, whatever the script calls it: there is nothing for the words to mean in an indicator not yet built.
+_MAKES_MEAN = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+                         r"(?:make|let|have)\s+(?!an?\s)(?:[\w'%-]+\s+){1,4}?(?:mean|count\s+as|be\s+defined\s+as)\b", re.I)
 
 
 def _makes_its_own_word(words: str, its_words: Any) -> bool:
