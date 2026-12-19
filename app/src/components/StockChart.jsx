@@ -12721,7 +12721,7 @@ function StockChartBody({
     if (!(anchorWidth > 0) || !anchorDate) return
     noteDateFrame(() => {
       const c = anchorCfgRef.current
-      const b = __heavy.filteredBars
+      const b = __heavy.committed.filteredBars   // (after a commit: the committed copy)
       const n = Array.isArray(b) ? b.length : 0
       return { sym, tf: String(resolvedTf), anchor: `${anchorDate}|${anchorWidth}`, where, outcome, rows: n, first: n ? b[0].t : null, last: n ? b[n - 1].t : null,
         anchorIdx: c.anchorIdx, earliest: !!c.anchorEarliest, moved: !!userViewMovedRef.current, ...(extra || {}) }

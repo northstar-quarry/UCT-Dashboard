@@ -428,7 +428,7 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
       const at = idxOn(AAA, '2006-02-15')
       const f = frames().filter((r) => r.anchor === '2006-02-15|220' && r.outcome === 'framed')
       expect(f.length).toBeGreaterThan(0)
-      expect(f[0]).toMatchObject({ sym: 'AAA', tf: 'D', key: 'frame:AAA_D', anchorIdx: at, earliest: false, rows: AAA.length, first: AAA[0].t, last: AAA.at(-1).t })
+      expect(f[0]).toMatchObject({ sym: 'AAA', tf: 'D', key: 'frame', anchorIdx: at, earliest: false, rows: AAA.length, first: AAA[0].t, last: AAA.at(-1).t })
       expect(f[0].to).toBeCloseTo(at + 0.5, 6)
       expect(f.some((r) => r.where === 'anchor'), 'the anchor change itself framed').toBe(true)
       // the member zooms, then the date moves to the view (fromView): kept, and said so

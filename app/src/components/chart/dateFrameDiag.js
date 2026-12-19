@@ -34,8 +34,9 @@ export function noteDateFrame(make) {
       window.__uctDateWindow = box
     }
     const r = make() || {}
-    // (`key`: every reader of the log keys its records; a frame's never names a window key, `frame:SYM_TF`)
-    box.log.push({ at: Date.now(), kind: 'frame', key: `frame:${r.sym}_${r.tf}`, ...r })
+    // (`key`: every reader of the log keys its records; a frame's is the constant 'frame', never a window key: `sym` / `tf`
+    // name the chart)
+    box.log.push({ at: Date.now(), kind: 'frame', key: 'frame', ...r })
     if (box.log.length > LOG_MAX) box.log.splice(0, box.log.length - LOG_MAX)
   } catch { /* diagnostics only */ }
 }
