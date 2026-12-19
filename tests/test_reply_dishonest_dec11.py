@@ -64,3 +64,32 @@ def test_at_the_door_s_last_step_the_rename_never_made_is_cut():
     result = {"ok": True, "turn": "patch", "reply": MP001, "envelope": {"ops": [SET_TREE], "reply": MP001}}
     out = rvt.truthful(result, "change it to need only 7 of 8", view={"empty": False})
     assert "renamed" not in out["reply"] and out["envelope"]["reply"] == out["reply"]
+
+
+# ── (2026-12-19, dev set L018) a per-report claim over a build that reads the latest report only ──────────────────
+L018_JS = "indicator({ data: ['EV-FRL-D0'], compute(bar) { const x = bar.data('EV-FRL-D0'); return { eh: x } } })"
+L018_SAID = ("A yellow stepped line on the candles sits at the high of the earnings day and holds that level until the next "
+             "report, then moves to the new earnings day's high, so each quarter shows its own level. Nothing is drawn "
+             "before the first report on the chart. Want it to also mark the first close above the line?")
+
+
+def test_THE_FINDING_each_quarter_said_over_a_latest_only_read_is_cut_and_the_fact_is_said():
+    claims = rc.build_fact_claims(L018_SAID, "js", L018_JS)
+    assert [c["kind"] for c in claims] == ["each-report", "each-report"]
+    out = rvt.truthful({"ok": True, "turn": "js", "reply": L018_SAID, "script": {"source": L018_JS}}, "x")["reply"]
+    assert "each quarter" not in out and "first report" not in out
+    assert "holds that level until the next report" in out and rc.LATEST_REPORT_LINE in out
+    # UCT's own line is never judged on the next turn
+    assert rc.build_fact_claims(rc.LATEST_REPORT_LINE, "js", L018_JS) == []
+
+
+def test_CONTROL_an_every_report_read_or_an_offer_keeps_its_words():
+    every = L018_JS.replace("EV-FRL-D0", "EV-FRD-D0")
+    assert rc.build_fact_claims(L018_SAID, "js", every) == []
+    both = L018_JS.replace("data: ['EV-FRL-D0']", "data: ['EV-FRL-D0', 'EV-FRG-D0']")
+    assert rc.build_fact_claims(L018_SAID, "js", both) == []
+    assert rc.build_fact_claims("Want a level for each earlier report too?", "js", L018_JS) == []
+    assert rc.build_fact_claims("It does not draw every past report.", "js", L018_JS) == []
+    assert rc.build_fact_claims("The line moves at each report from here on.", "js", L018_JS) == []
+    assert rc.build_fact_claims("Each quarter shows its own level.", "js", "indicator({ compute(bar) { return {} } })") == []
+
