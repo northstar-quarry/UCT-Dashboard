@@ -1463,6 +1463,23 @@ def check_candle_colours(meta: Mapping[str, Any], columns: Mapping[str, Any], in
     return out
 
 
+def edit_keeps_colours(verdict: "Verdict", prior_source: Any) -> "Verdict":
+    """⭐⭐ (2026-12-19, dev ask M033: "red below a falling one" built red as asked, "use blue instead of green" kept the
+    red, then "make rising mean higher than 3 days ago" came back with the red turned orange: the edit's words named no
+    colour, so the candle-colour finding was raised and repaired) AN EDIT NEVER RECOLOURS WHAT THE MEMBER ALREADY HAS. A
+    bar colour the working script already painted in a candle's own colour is the member's (asked for, or seen and
+    kept): on an edit that finding is dropped. A script that paints such a colour for the first time is still found."""
+    try:
+        if not isinstance(prior_source, str) or not any(f.code == "candle-colours" for f in verdict.findings):
+            return verdict
+        had = {rgb for rgb in (_rgba(m.group(0)) for m in _HEX_RX.finditer(prior_source)) if rgb}
+        if any(all(abs(a - b) <= CANDLE_NEAR for a, b in zip(rgb[:3], c)) for rgb in had for c in CANDLE_COLOURS):
+            verdict.findings = [f for f in verdict.findings if f.code != "candle-colours"]
+    except Exception:                                  # noqa: BLE001 -- the verdict as it was
+        pass
+    return verdict
+
+
 #: ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: the panes an output may name (`outputs.<k>.pane`); an output that
 #: names none draws in the indicator's own (`meta.pane`). The chart draws each pane as its own part (`paneParts.js`).
 PANES = ("price", "own", "own2", "own3", "own4")

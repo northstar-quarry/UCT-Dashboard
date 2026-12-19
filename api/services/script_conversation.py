@@ -1113,6 +1113,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 # (2026-12-12) an edit never recolours the member's own script: how it already reads is not this turn's
                 verdicts[pine].advice = [f for f in verdicts[pine].advice
                                          if f.code != door_self_verify.TEXT_UNREADABLE]
+                door_self_verify.edit_keeps_colours(verdicts[pine], (prior or {}).get("source"))
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
             door_self_verify.trace_skip(trace["script"], verdicts[pine])
         # (2026-12-11) the newest checked script's findings, by code, for the door's lane choice (`withheld_to_js`)
