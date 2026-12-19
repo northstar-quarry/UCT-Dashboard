@@ -246,6 +246,10 @@ beforeEach(() => {
   caseSettings = null
   localStorage.clear()
   try { localStorage.setItem('barspack.version', '2026-11-10') } catch { /* */ }
+  // (2026-12-19) this rail's series are below the render window's old floors (1,000 rows left out), so it always ran with the library
+  // holding every row; RENDER_WINDOW_INTRADAY_* (windowedChart) now windows them. Kept as it was written: the window off (its own key),
+  // so what the library holds stays every row (windowedChart.intraday.test.js rails the window itself)
+  try { localStorage.setItem('uct.renderwindow.off', '1') } catch { /* */ }
   // the developing-slot reserve ON (it is a bucketed gate; R3 needs it, and every case is decided under one setting)
   try { localStorage.setItem('uct.intradayLoadAnchor.enabled', '1') } catch { /* */ }
 })

@@ -34,6 +34,18 @@ export const RENDER_WINDOW_OFF_KEY = 'uct.renderwindow.off'
 export const RENDER_WINDOW_MIN_BARS = 600
 /** ... or this many screens of the view the load opened at. */
 export const RENDER_WINDOW_SCREENS = 3
+/**
+ * ⚡ (2026-12-19, switch lever 6: an intraday key holds ~1,000 rows on a switch, so the floors above (600 rows, at least 1,000
+ * left out) kept the window OFF in 82-90% of the slow-PC rig's intraday switches and the library was handed every row for the
+ * 65-78 it shows: lightweight-charts 5.2 in Chromium at 3x CPU, candles + volume + four lines, 1,000 rows: setData 2.7 ms and
+ * 27.7 ms to the next frame, against 300 rows 1.2 / 25.9) AN INTRADAY LOAD OF THE CHART (StockChart: intraday timeframes only) HAS ITS OWN FLOORS: a
+ * window of at least this many bars (with the screens and the margin above as before) ...
+ */
+export const RENDER_WINDOW_INTRADAY_MIN_BARS = 300
+/** ... used once at least this many bars would be left out (one step). Every on-screen value is unchanged: the app's series
+ *  are computed on the full rows and the facade cuts only what the library holds; a view nearing the start extends it before
+ *  paint, as for any window. D / W / M (the date anchor) and every other caller keep the floors above. */
+export const RENDER_WINDOW_INTRADAY_MIN_SAVED = 250
 /** The window start is a multiple of this (appended live bars never move it). */
 export const RENDER_WINDOW_STEP = 250
 /** With fewer bars than this to leave out, the library gets every bar. */
@@ -75,18 +87,18 @@ export function renderWindowDisabled() {
 
 /** How many bars a load's window holds, from the view it opens at: `span` bars across, its left edge `left` bars
  *  back from the newest (unknown reads as 0). */
-export function renderWindowRows(span, left) {
+export function renderWindowRows(span, left, { minBars = RENDER_WINDOW_MIN_BARS } = {}) {
   const s = Number.isFinite(span) && span > 0 ? span : 0
   const l = Number.isFinite(left) && left > 0 ? left : 0
   const screens = wide(s) ? RENDER_WINDOW_WIDE_SCREENS : RENDER_WINDOW_SCREENS
-  return Math.max(RENDER_WINDOW_MIN_BARS, Math.ceil(s * screens), Math.ceil(l + marginFor(s)) + 1)
+  return Math.max(minBars, Math.ceil(s * screens), Math.ceil(l + marginFor(s)) + 1)
 }
 
 /** The first full index of a window of `rows` over `n` bars: step-aligned, 0 when the saving is small. */
-export function renderWindowStart(n, rows) {
+export function renderWindowStart(n, rows, minSaved = RENDER_WINDOW_MIN_SAVED) {
   if (!(n > 0) || !(rows > 0)) return 0
   const raw = Math.floor(n) - Math.floor(rows)
-  if (raw < RENDER_WINDOW_MIN_SAVED) return 0
+  if (raw < minSaved) return 0
   return Math.floor(raw / RENDER_WINDOW_STEP) * RENDER_WINDOW_STEP
 }
 
@@ -110,13 +122,15 @@ function monthStartOf(t) {
  * full-history indices and the window holds the view and its margin either way (windowAnchor.test.js). 0 when the
  * saving is small, as with the index step.
  */
-export function renderWindowStartFor(bars, rows) {
+export function renderWindowStartFor(bars, rows, minSaved = RENDER_WINDOW_MIN_SAVED) {
   const n = Array.isArray(bars) ? bars.length : 0
   if (!(n > 0) || !(rows > 0)) return 0
   const latest = Math.floor(n) - Math.floor(rows)
-  if (latest < RENDER_WINDOW_MIN_SAVED) return 0
+  if (latest < minSaved) return 0
   const anchor = monthStartOf(bars[latest]?.time)
-  if (anchor == null) return renderWindowStart(n, rows)
+  // (intraday: the index step, with the caller's floor; a dated load keeps the date anchor's own floor below)
+  if (anchor == null) return renderWindowStart(n, rows, minSaved)
+  if (latest < RENDER_WINDOW_MIN_SAVED) return 0
   const k = firstAtOrAfter(bars, anchor)
   if (k == null || k > latest) return renderWindowStart(n, rows)
   return k < RENDER_WINDOW_MIN_SAVED ? 0 : k
@@ -221,7 +235,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
   let primary = null
 
   const on = () => st.wanted != null && !disabled()
-  const anchorStart = anchor === 'index' ? (rows, wanted) => renderWindowStart(rows.length, wanted) : renderWindowStartFor
+  const anchorStart = anchor === 'index' ? (rows, wanted, minSaved) => renderWindowStart(rows.length, wanted, minSaved) : renderWindowStartFor
 
   /** A synchronous pass of setData calls: opened by the first, closed in a microtask (after the pass, before the frame
    *  paints). Closing it re-hands what the pass skipped if any series' set of times moved during it. */
@@ -333,7 +347,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       st.wsTime = full[st.ws].time
       return
     }
-    const ws = anchorStart(full, st.wanted)
+    const ws = anchorStart(full, st.wanted, st.minSaved ?? RENDER_WINDOW_MIN_SAVED)
     st.placePending = false
     st.ws = Math.max(0, Math.min(ws, full.length - 1))
     st.wsTime = st.ws > 0 ? full[st.ws].time : null
@@ -784,8 +798,10 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
 
   const control = {
     /** Turn the window on for a load: `rows` bars (renderWindowRows), or null for every bar. Re-cuts every series. */
-    setWindow(rows, { span, tail } = {}) {
+    setWindow(rows, { span, tail, minSaved } = {}) {
       if (Number.isFinite(span) && span > 0) st.span = span
+      // (RENDER_WINDOW_INTRADAY_MIN_SAVED) the load's own floor for what must be left out, else the default
+      st.minSaved = Number.isFinite(minSaved) && minSaved > 0 ? minSaved : null
       st.tailWanted = Number.isFinite(tail) && tail > 0 ? tail : 0
       if (!(Number.isFinite(rows) && rows > 0)) {
         // every bar: re-set what is windowed now (a compare / replay / pinned view turning on)

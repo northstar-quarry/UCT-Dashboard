@@ -32,13 +32,14 @@ import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 import { RENDER_UNAVAILABLE } from '../lib/captureSafety'
 import { touchTodayPack } from '../lib/todayPackClient'
 import useSWR from 'swr'
-import { createWindowedChart, createWindowedMarkers, renderWindowRows } from './chart/windowedChart'
+import { createWindowedChart, createWindowedMarkers, renderWindowRows, RENDER_WINDOW_INTRADAY_MIN_BARS, RENDER_WINDOW_INTRADAY_MIN_SAVED } from './chart/windowedChart'
+import { isIntradayTf } from '../data/barStore/types'
 import { MIN_BAR_SPACING } from './chart/zoomOutLimit'
 /** Apply a render-window decision (rows, or null for every bar) to a facade chart once. */
 function applyRenderWindow(chart, rw) {
   if (!rw || rw.applied || !chart?.window) return
   rw.applied = true
-  chart.window.setWindow(rw.rows, { span: rw.span, tail: rw.tail })
+  chart.window.setWindow(rw.rows, { span: rw.span, tail: rw.tail, ...(rw.minSaved ? { minSaved: rw.minSaved } : {}) })
 }
 import { createChart, createSeriesMarkers, CandlestickSeries, BarSeries, HistogramSeries, LineSeries, AreaSeries, BaselineSeries, ColorType, LineType, LineStyle } from 'lightweight-charts'
 import usePreferences from '../hooks/usePreferences'
@@ -13080,7 +13081,10 @@ function StockChartBody({
         const _left = _geom && Number.isFinite(_geom.width) && Number.isFinite(_geom.ro) ? _geom.width - _geom.ro : 0
         // (`tail`: bars right of the view's right edge, so a view scrolled back in history is cut on the right too)
         const _tail = _geom && Number.isFinite(_geom.ro) && _geom.ro < 0 ? -_geom.ro : 0
-        _pw.rw = { sig: _rwSig, rows: _rwWhole ? null : renderWindowRows(_span, _left), span: _span, tail: _tail, applied: false }
+        // ⚡ (2026-12-19, windowedChart RENDER_WINDOW_INTRADAY_*) an intraday load is handed its view and margin, not ~1,000 rows
+        const _rwIntraday = isIntradayTf(resolvedTf)
+        _pw.rw = { sig: _rwSig, rows: _rwWhole ? null : renderWindowRows(_span, _left, _rwIntraday ? { minBars: RENDER_WINDOW_INTRADAY_MIN_BARS } : undefined),
+          span: _span, tail: _tail, applied: false, ...(_rwIntraday ? { minSaved: RENDER_WINDOW_INTRADAY_MIN_SAVED } : {}) }
       }
       applyRenderWindow(chartRef.current, _pw.rw)
     }

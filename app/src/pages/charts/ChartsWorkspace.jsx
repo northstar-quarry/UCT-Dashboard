@@ -947,12 +947,36 @@ function SlotBoard({ el, hidden }) {
 // ⛔ mutate() is one FORCED, undeduped request (SWR drops the key's in-flight fetch first), so the show revalidates
 // each distinct POLLED key once, and only when its own interval ran out while hidden; a key with no refresh interval
 // (static data: profiles, statements, meta) is never re-read by a show.
-function slotSwrMiddleware(hooks, fetchedAt) {
+// ⚡ (2026-12-19, switch lever 6: a hidden layer prepared for a typed name or a rested row rendered the new symbol's reads in
+// the prepare's own task: SWR issues a key's fetch from its commit, and the fetchers' key URLs and fetch() calls were ~4.5 ms
+// of the ~71 ms the slow-PC rig's typed prepare held in front of Enter) A SLOT READ'S FETCHER RUNS IN THE NEXT TASK, not in
+// the commit that asked it: SWR gets its promise at once (dedupe, loading state as before), and the request leaves one task
+// later (a MessageChannel task: ahead of timers, after the commit and whatever was already queued). Its answer and its
+// error are the fetcher's own; `fetchedAt` is stamped when it actually leaves.
+export const slotNextTask = (() => {
+  let q = null
+  let ch = null
+  const drain = () => { const xs = q; q = null; for (const fn of xs || []) { try { fn() } catch { /* each read */ } } }
+  return (fn) => {
+    if (typeof MessageChannel !== 'function') { setTimeout(fn, 0); return }
+    if (!ch) { ch = new MessageChannel(); ch.port1.onmessage = drain }
+    if (!q) { q = []; ch.port2.postMessage(0) }
+    q.push(fn)
+  }
+})()
+export function slotSwrMiddleware(hooks, fetchedAt, nextTask = slotNextTask) {
   return (useSWRNext) => (key, fetcher, config) => {
     let sk = null
     try { sk = key == null ? null : unstable_serialize(key) } catch { sk = null }
     const timed = fetcher && sk
-      ? (...args) => { const p = fetcher(...args); fetchedAt.set(sk, Date.now()); return p }
+      ? (...args) => new Promise((resolve, reject) => {
+        nextTask(() => {
+          let p
+          try { p = fetcher(...args) } catch (e) { reject(e); return }
+          fetchedAt.set(sk, Date.now())
+          Promise.resolve(p).then(resolve, reject)
+        })
+      })
       : fetcher
     const swr = useSWRNext(key, timed, config)
     const mutateRef = useRef(swr.mutate)
