@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -1611,3 +1612,53 @@ def test_flag_cap_a_pack_keeps_no_missing_or_absent_bar_past_its_room(sq, r2, mo
         out = {"flags": [], "probes": [], "counted": {}}
         st = pr.compare_pack(data, "main", "5", out, room=room)
         assert len(out["flags"]) <= room and st["capped"] > 0 and st["cut"] == "flags"
+
+
+def _eq_heavy(sq, r2, monkeypatch):
+    """The tiny world, bars-api's EQ twelve RTH bars 5,000 shares over the packs' (every pack flags more than one bar,
+    eth-ext 60 holds ORCL only): (get, put, the pack keys in run order, the flags each holds uncapped)."""
+    monkeypatch.setenv("PACK_RECONCILE", "dry")
+    old, new = _worlds()
+    for i in range(12):
+        new["EQ"][MON] = _bump(new["EQ"][MON], _ts(MON, 10, 0) + i * 900, 5_000)
+    _load(sq, new)
+    _publish_packs(old, r2, eth_ext=("ORCL",))
+    get, put = _io(r2)
+    full = pr.run(get=get, put=put)
+    return get, put, [f"{p['pack']}:{p['tf']}" for p in full["packs"]], Counter(
+        f"{f['pack']}:{f['tf']}" for f in _file()["flags"])
+
+
+def test_flag_cap_a_fair_share_the_last_pack_is_compared_when_the_first_would_fill_the_cap(sq, r2, monkeypatch,
+                                                                                           caplog):
+    """(2026-12-19, A FAIR SHARE) run 1|20261219T0241Z: the first packs filled the cap and eth-ext 30 / 60 / 1 were
+    never compared. With a cap the first pack alone would fill, each pack holds its share and the LAST pack is still
+    compared (its flags held); the run holds no more than the cap; a pack that filled its share says so (ERROR)."""
+    get, put, keys, held = _eq_heavy(sq, r2, monkeypatch)
+    cap = len(keys)                                      # one flag a pack
+    assert held[keys[0]] > cap and held[keys[-1]] >= 1, (held, keys)   # the first pack alone would fill the cap
+    monkeypatch.setenv("PACK_RECONCILE_MAX_FLAGS", str(cap))
+    with caplog.at_level(logging.WARNING, logger="api.services.pack_reconcile"):
+        st = pr.run(get=get, put=put)
+    last = st["packs"][-1]
+    assert f"{last['pack']}:{last['tf']}" == keys[-1] and last.get("compared") is not False and last["share"] >= 1
+    held = Counter(f"{f['pack']}:{f['tf']}" for f in _file()["flags"])
+    assert held[keys[-1]] >= 1, held
+    assert st["flagged"] <= cap and held[keys[0]] < cap, held
+    assert st["packs"][0]["cut"] == "flags" and st["packs"][0]["share"] < cap
+    assert any(r.levelno == logging.ERROR and "FLAG CAP" in r.getMessage() and f"{keys[0]} held its share" in
+               r.getMessage() for r in caplog.records)
+
+
+def test_flag_cap_an_unreadable_packs_share_rolls_forward(sq, r2, monkeypatch):
+    """(A FAIR SHARE) a pack that cannot be read holds nothing: its share goes to the packs after it, so the run still
+    holds the whole cap (every pack here has more flags than its share)."""
+    get, put, keys, held = _eq_heavy(sq, r2, monkeypatch)
+    cap = len(keys)
+    assert all(held[k] >= 2 for k in keys[:-1]) and keys[1] == "main:15", (held, keys)
+    del r2[json.loads(r2[pr.MAIN_MANIFEST])["tfs"]["15"]["key"]]
+    monkeypatch.setenv("PACK_RECONCILE_MAX_FLAGS", str(cap))
+    st = pr.run(get=get, put=put)
+    assert st["packs"][1].get("error") == "unreadable"
+    assert [p.get("share") for p in st["packs"]] == [1, None, 2, 1, 1, 1], st["packs"]
+    assert st["flagged"] == cap
