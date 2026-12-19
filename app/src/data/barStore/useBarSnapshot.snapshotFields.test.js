@@ -75,7 +75,7 @@ describe('every snapshot field is compared or deliberately ignored', () => {
     expect(SNAPSHOT_FIELDS_COMPARED.includes('bars')).toBe(false)
     // the initial state carries every field but the device / no-data ones: a field only a later action adds is a
     // field these four snapshots may miss (add a snapshot that builds it, then list it here)
-    const ADDED_LATER = ['deviceRows', 'deviceThrough', 'noDataReason']
+    const ADDED_LATER = ['deviceRows', 'deviceThrough', 'noDataReason', 'deviceSeedAsof', 'deviceNoDayRow']   // (2026-12-19: a device copy's D words)
     for (const s of [dev, noData, rest]) expect(Object.keys(s).filter((k) => !(k in s0) && !ADDED_LATER.includes(k))).toEqual([])
     expect(ADDED_LATER.every((k) => fields.includes(k) && !(k in s0)), 'NON-VACUITY: each is added later').toBe(true)
   })
