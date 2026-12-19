@@ -23,6 +23,7 @@ not hold the same pack unless the two files are identical (build ranges split on
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
 import struct
@@ -279,6 +280,25 @@ def explode(packs: Dict[tuple, Path], indexes: Dict[str, dict], out: Path) -> in
     return n
 
 
+#: ⭐ THE BULK INDEX (DT1, 2026-12-19): every symbol's index in ONE gzip object, written after every per-symbol index of
+#: the same run is in the bucket. The desktop app's lake mirror (uct-desktop src/main/lake-mirror.ts) downloads it
+#: beside the packs so a date jump needs no network at all: it is the very documents the edge serves one by one, never a
+#: second derivation. OFF unless `LAKE_BULK_INDEX=1` (the edge serves it only with HIST_PACKS=1).
+BULK_INDEX_KEY = f"{VDIR}/indexes.json.gz"
+BULK_INDEX_ENV = "LAKE_BULK_INDEX"
+
+
+def bulk_on(env=None) -> bool:
+    return (os.environ if env is None else env).get(BULK_INDEX_ENV) == "1"
+
+
+def bulk_index_bytes(indexes: Dict[str, dict]) -> bytes:
+    """{"v":1,"as_of":<the newest splits_as_of>,"count":N,"indexes":{SYMBOL: index doc}} gzip'd (deterministic: no mtime)."""
+    as_of = max((d.get("splits_as_of") or "" for d in indexes.values()), default="") or None
+    doc = {"v": 1, "as_of": as_of, "count": len(indexes), "indexes": {s: indexes[s] for s in sorted(indexes)}}
+    return gzip.compress(_json_bytes(doc), compresslevel=6, mtime=0)
+
+
 #: Tries per index put (the first included) and the backoff base between them (0.5, 1, 2, 4 s).
 INDEX_RETRIES = 5
 INDEX_RETRY_BASE_S = 0.5
@@ -287,7 +307,8 @@ INDEX_RETRY_BASE_S = 0.5
 def upload(packs: Dict[tuple, Path], indexes: Dict[str, dict], put_file: Callable, put_bytes: Callable, *,
            prefix: str = "", jobs: int = 16, log=print, exists: Optional[Callable] = None,
            every: int = 10, sleep: Callable[[float], None] = time.sleep,
-           force: Optional[set] = None, before_indexes: Optional[Callable[[], None]] = None) -> dict:
+           force: Optional[set] = None, before_indexes: Optional[Callable[[], None]] = None,
+           bulk: Optional[bool] = None) -> dict:
     """Packs first, indexes last (an index never names a pack the bucket does not have yet).
     `put_file(key, path, content_type)` / `put_bytes(key, data, content_type)` do the network.
 
@@ -359,6 +380,23 @@ def upload(packs: Dict[tuple, Path], indexes: Dict[str, dict], put_file: Callabl
     if failed:
         raise BuildError(f"{len(failed)} of {len(indexes)} indexes failed after {INDEX_RETRIES} tries "
                          f"(re-run to send them again): {failed[:5]}")
+    # the bulk index LAST, and only once every per-symbol index is in (it never names more than they do)
+    if bulk_on() if bulk is None else bulk:
+        data = bulk_index_bytes(indexes)
+        err = None
+        for attempt in range(INDEX_RETRIES):
+            try:
+                put_bytes(f"{prefix}{BULK_INDEX_KEY}", data, "application/gzip")
+                err = None
+                break
+            except Exception as exc:          # noqa: BLE001 — retried, then reported
+                err = f"{type(exc).__name__}: {exc}"
+                if attempt + 1 < INDEX_RETRIES:
+                    sleep(INDEX_RETRY_BASE_S * (2 ** attempt))
+        if err:
+            raise BuildError(f"the bulk index failed after {INDEX_RETRIES} tries: {err}")
+        stats["bulk_bytes"] = len(data)
+        log(f"uploaded the bulk index ({len(data):,} bytes, {len(indexes):,} symbols)")
     return stats
 
 

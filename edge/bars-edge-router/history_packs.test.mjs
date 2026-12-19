@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import worker from "./worker.js";
-import { parsePacksPath, parseRange, parseHistoryPath, PACK_LIST_MAX } from "./history.js";
+import { parsePacksPath, parseRange, parseHistoryPath, PACK_LIST_MAX, BULK_INDEX_KEY } from "./history.js";
 
 const SECRET = "test-edge-secret";
 const b64u = (bytes) => Buffer.from(new Uint8Array(bytes)).toString("base64")
@@ -196,4 +196,19 @@ test("parseRange: one bytes range or nothing", () => {
   assert.deepEqual(parseRange("bytes=0-9"), { start: 0, end: 9 });
   assert.deepEqual(parseRange("bytes=10-"), { start: 10, end: null });
   for (const r of [null, "", "bytes=9-0", "bytes=-5", "bytes=0-1,5-6", "items=0-9", "bytes=a-b"]) assert.equal(parseRange(r), null, String(r));
+});
+
+test("the bulk index: served whole as bytes behind the same flag and entitlement, with its etag", async () => {
+  const gz = bytes(900, 9);
+  const b = bucket({ ...PACKS, "v1/indexes.json.gz": gz });
+  assert.equal(BULK_INDEX_KEY, "v1/indexes.json.gz");
+  assert.deepEqual(parsePacksPath("/api/hist/v1/packs/index.json.gz"), { kind: "pack", key: "v1/indexes.json.gz" });
+  const { res } = await ask("/api/hist/v1/packs/index.json.gz", { env: onEnv(b) });
+  assert.equal(res.status, 200);
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), gz);
+  assert.equal(res.headers.get("etag"), '"e-v1/indexes.json.gz-900"');
+  assert.equal(res.headers.get("content-encoding"), null, "the gzip is the payload, never inflated in transit");
+  const off = { CHART_EDGE_SECRET: SECRET, HISTORY: bucket({ "v1/indexes.json.gz": gz }) };
+  assert.equal((await ask("/api/hist/v1/packs/index.json.gz", { env: off })).res.status, 404);
+  assert.equal((await ask("/api/hist/v1/packs/index.json.gz", { env: onEnv(b), cookie: false })).res.status, 401);
 });
