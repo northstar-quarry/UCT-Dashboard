@@ -479,21 +479,6 @@ KNOWN_UNPURGED = {
     "wisdom_archive_calls": "NOT MEMBER: the public-trader archive",
     "wisdom_vocab_candidate_uses": "NOT MEMBER: the public-trader archive",
     # -- MEMBER DATA in a second database, NOT purged: needs an owner ruling per store --
-    "acks": "UNPURGED member data: community.db",
-    "call_record_optin": "UNPURGED member data: community.db",
-    "chat_read_state": "UNPURGED member data: community.db",
-    "floor_attachments": "UNPURGED member data: community.db (owner_id)",
-    "floor_bookmarks": "UNPURGED member data: community.db",
-    "floor_reactions": "UNPURGED member data: community.db",
-    "floor_votes": "UNPURGED member data: community.db",
-    "message_reactions": "UNPURGED member data: community.db",
-    "messages": "UNPURGED member data: community.db (author_id; shared content -- delete or anonymize?)",
-    "muted_users": "UNPURGED member data: community.db",
-    "poll_votes": "UNPURGED member data: community.db",
-    "posts": "UNPURGED member data: community.db (author_id; shared content -- delete or anonymize?)",
-    "reactions": "UNPURGED member data: community.db",
-    "read_state": "UNPURGED member data: community.db",
-    "threads": "UNPURGED member data: community.db (author_id; shared content -- delete or anonymize?)",
     # (uct_agent.db and study.db left this ledger on the owner's ruling of 2026-11-17: every member
     # table in both is deleted or anonymised by `member_store_erasure`.)
     "ais_threads": "UNPURGED member data: ai_search_member.db",
