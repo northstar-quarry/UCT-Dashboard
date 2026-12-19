@@ -4,7 +4,7 @@
 //   P1 a covering feed: the device copy fresh through the roll and equal to the rows held: proved (null); P1b CONTROL the
 //      server's short proof alone, no device copy: 'proof-short'; P1c no server proof at all: proved the same way
 //   P2 the feed has a regular-session hole (the overlay hands out the seed alone, stamped through its as-of day): refused
-//   P3 the feed lags: the copy 121 s old (a 60m view, where the roll alone would not refuse it): refused; 100 s old: proved
+//   P3 the feed lags: the copy 121 s old (a 5m view, past the roll, so the roll alone would not refuse it): refused; 100 s old: proved
 //   P4 the device's rows differ from the rows held: a volume, a close, a bar the answer lacks (the stream ahead of REST), a bar
 //      the device lacks: refused
 //   P5 a symbol the device does not hold (no copy): refused
@@ -78,7 +78,7 @@ describe("a quiet name's tail proved by the device minute feed", () => {
   it('P1 a covering feed, equal rows: proved; P1b CONTROL without it the server proof is short', async () => {
     const w = await answered()
     expect(w.held.restSeen, 'non-vacuity: answered').toBe(true)
-    expect(w.held.bars.length, 'non-vacuity: rows held').toBeGreaterThan(COVER_ROWS)
+    expect(w.held.bars.length, 'non-vacuity: rows held').toBeGreaterThan(100)
     expect(w.why(), 'P1b CONTROL: no device copy').toBe('proof-short')
     w.dev.copy = copyOf(w.held.bars, ROLL)
     expect(w.why()).toBe(null)
@@ -91,18 +91,21 @@ describe("a quiet name's tail proved by the device minute feed", () => {
     expect(w.why()).toBe(null)
   })
   it("P2 a regular-session hole in the feed: the device hands out the seed alone (yesterday's stamp): refused", async () => {
-    const w = await answered()
-    const seedEnd = et('2026-12-08', 0, 0) + 5 * 3600 - 86400 + 86400   // the seed's as-of day's end (Tue 00:00 UTC)
-    const yesterday = w.held.bars.filter((b) => b.t < et('2026-12-08', 9, 30))
-    w.dev.copy = copyOf(yesterday, seedEnd)
+    // (a name with no print today, so the seed's rows ARE the rows held: only the stamp can refuse it)
+    const w = await answered({ last: et('2026-12-07', 15, 59) })
+    const seedEnd = Date.UTC(2026, 11, 8) / 1000                  // the seed's as-of day (Mon 12-07) end: engine.js seed.through
+    w.dev.copy = copyOf(w.held.bars, ROLL)
+    expect(w.why(), 'CONTROL: the overlay vouching').toBe(null)
+    w.dev.copy = copyOf(w.held.bars, seedEnd)
     expect(w.why()).toBe('proof-short')
   })
-  it('P3 the feed lags: 121 s behind on a 60m view refused; 100 s behind proved', async () => {
-    vi.setSystemTime((et('2026-12-08', 11, 30) + 150) * 1000)   // 11:32:30, the 60m roll at 11:30 (bars 10:30, 11:30...)
-    const w = await answered({ tf: '60', vt: et('2026-12-08', 10, 0), last: et('2026-12-08', 9, 30) })
+  it('P3 the feed lags: 121 s behind on a 5m view (past the roll, so the roll alone would not refuse it) refused; 100 s proved', async () => {
+    const nowS = et('2026-12-08', 11, 48)                     // 3 min after the 5m roll at 11:45 (the newest closed bar 11:40)
+    vi.setSystemTime(nowS * 1000)
+    const w = await answered({ tf: '5', vt: et('2026-12-08', 11, 30) })
     expect(w.why(), 'CONTROL: the server proof is short').toBe('proof-short')
-    const nowS = et('2026-12-08', 11, 30) + 150
     w.dev.copy = copyOf(w.held.bars, nowS - 121)
+    expect(nowS - 121, 'non-vacuity: the stale copy still reaches past the roll').toBeGreaterThan(et('2026-12-08', 11, 45))
     expect(w.why(), 'lag 121 s').toBe('proof-short')
     w.dev.copy = copyOf(w.held.bars, nowS - 100)
     expect(w.why(), 'lag 100 s').toBe(null)
@@ -142,7 +145,8 @@ describe("a quiet name's tail proved by the device minute feed", () => {
     const wa = await answered({ last: ROLL - 120 })
     wa.dev.copy = copyOf(wa.held.bars, ROLL)
     expect(wa.why()).toBe('active')
-    // prints in some bars (one gap in the last ten), 12 s after the roll
+    // prints in some bars (one gap in the last ten), 1 s after the roll (inside TAIL_LAG_WINDOW_MS)
+    vi.setSystemTime((ROLL + 1) * 1000)
     const rows = rthRows(COVER_ROWS + 100, 60, ROLL - 120).filter((b) => b.t !== ROLL - 120 - 5 * 60)
     const wp = await answered({ rows })
     wp.dev.copy = copyOf(wp.held.bars, ROLL)
