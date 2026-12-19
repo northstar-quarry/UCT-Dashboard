@@ -325,6 +325,7 @@
       "api/services/pine_financial_uct.py",
       "api/services/pine_seed_store.py",
       "api/services/polygon_options.py",
+      "api/services/proven_span_store.py",
       "api/services/provider_errors.py",
       "api/services/provider_fault_scope.py",
       "api/services/provider_licensing_class.py",
