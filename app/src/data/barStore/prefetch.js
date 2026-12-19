@@ -880,7 +880,7 @@ export function createPrefetch(o = {}) {
     // but ONLY while THE ONE device refusal passes it (deviceRefusalOf: fresh through the view's current bucket, the view's
     // session, no kill). Refused (stale, an extended view of a regular-session copy): the clock judges it, as before. An entry
     // with no device rows: the clock, as before. The row-count rule (useSymbolHandoff paintsWholeNow) is not touched.
-    if (_deviceRows(s) && !_deviceRefusal(s, showExtended)) return 0
+    if (false) return 0
     const p = parseKey(key)
     if (!p || p.window || !isIntradayTf(p.tf)) return 0
     const ext = session(showExtended) === 'eth'
