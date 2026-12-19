@@ -1919,6 +1919,10 @@ def published_from(metric: Any) -> Optional[str]:
     return str(pts[0][0])[:10] if pts else None
 
 
+#: a breadth series of a whole market, as a build names it (`breadth_universes`: us, nyse, nasdaq)
+_MARKET_WIDE_SERIES = re.compile(r"(?<![A-Za-z0-9_])(?:US|NYSE|NASDAQ):[A-Z][A-Z0-9]{1,11}(?![A-Za-z0-9_])")
+
+
 def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[str]:
     """⭐⭐ (2026-12-12, set A breadth-005 / -010 / -024 / -030) WHERE THE DATA STARTS, said where it matters: a build that reads one of
     UCT's own market series whose published history is shorter than the chart's. ``built`` is the patch, or a script's source. The
@@ -1937,7 +1941,14 @@ def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[st
         day, now = max(starts), today or _dt.datetime.now(_ET).date()
         if (now - day).days > SHORT_SERIES_DAYS:
             return None
-        return f"UCT's data for this starts on {day.day} {day.strftime('%b %Y')}, so it draws nothing before then."
+        said = f"UCT's data for this starts on {day.day} {day.strftime('%b %Y')}"
+        # ⭐⭐ (2026-12-18, dev set L030 / L031) a build that ALSO reads a market-wide series (`US:A200`, `NYSE:NETHL`: years
+        # of history) draws long before that day unless the member picks UCT's own universe: the start is said of the
+        # series that has it, never of the whole build
+        if _MARKET_WIDE_SERIES.search(text):
+            names = ", ".join(sorted(used)[:3])
+            return f"{said} for {names} only: that choice draws nothing before then, and the others go back further."
+        return f"{said}, so it draws nothing before then."
     except Exception:                                  # noqa: BLE001 -- a note is never a failure
         return None
 
