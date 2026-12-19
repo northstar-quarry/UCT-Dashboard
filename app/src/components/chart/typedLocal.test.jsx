@@ -822,3 +822,21 @@ describe('TB the typing burst (utils/typingBurst) is told by the search and the 
     } finally { tb.endTypingBurst(); tb.__resetTypingBurstForTests() }
   })
 })
+
+describe('TBW2 the typing burst ends when the search that was typed in closes', () => {
+  it('Escape on the open search ends it; another chart\'s closed search mounting meanwhile ends nothing', async () => {
+    const tb = await import('../../utils/typingBurst')
+    tb.__resetTypingBurstForTests({ afterPaint: (fn) => fn() })
+    try {
+      const { input } = await openSearch()
+      fireEvent.change(input, { target: { value: 'cr' } })
+      expect(tb.typingBurstActive()).toBe(true)
+      render(<SymbolSearch sym="MSFT" onSymbolChange={vi.fn()} />)      // another chart's search, closed
+      expect(tb.typingBurstActive(), 'a closed search mounting ends nothing').toBe(true)
+      fireEvent.keyDown(input, { key: 'Escape' })
+      await wait(10)
+      expect(tb.typingBurstActive(), 'the search closed').toBe(false)
+      expect(tb.typingBurstStats().last.why).toBe('closed')
+    } finally { tb.endTypingBurst(); tb.__resetTypingBurstForTests() }
+  })
+})

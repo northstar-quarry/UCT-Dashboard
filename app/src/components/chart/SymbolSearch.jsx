@@ -13,7 +13,7 @@ import { useTypedLocalReport, useTypedExactReport, typedDominant } from './typed
 import { buildingRatio, ratioRows, typedLegs, typedRatio, unfinishedRatio, COMMON_LEGS, RATIO_OPERATORS, RATIO_PRESETS } from './ratioSearch'
 import { isRatioSymbol, parseRatio } from '../../lib/ratioSymbol'
 import { noteTypedText, resetTypedText, typedGateMs } from './typedPace'
-import { noteTypingText } from '../../utils/typingBurst'
+import { noteTypingText, endTypingBurst } from '../../utils/typingBurst'
 /** How long a typed ratio with a symbol this page does not know rests before it is prepared. */
 const TYPED_RATIO_REST_MS = 120
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
@@ -264,7 +264,9 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // opens starts the text again; the pace measured so far is the device's and is kept.
   const pacedOpenRef = useRef(false)
   useEffect(() => {
-    if (!open) { pacedOpenRef.current = false; return }
+    // (2026-12-19, utils/typingBurst) THIS search closed (Enter, Escape, a result clicked): the typing burst ends. Only one that
+    // was open: every other chart's search (a hidden layer's pane mounting) runs this effect closed, and ends nothing.
+    if (!open) { if (pacedOpenRef.current) endTypingBurst('closed'); pacedOpenRef.current = false; return }
     if (!pacedOpenRef.current) { pacedOpenRef.current = true; resetTypedText() }
     noteTypedText(query)
     // (2026-12-19, utils/typingBurst) ...and the typing burst: work that is not the member's typing waits for its end

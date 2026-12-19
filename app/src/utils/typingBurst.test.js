@@ -1,12 +1,12 @@
 // @vitest-environment node
 // (2026-12-19, switch lever A + lever 4) THE TYPING BURST (./typingBurst):
 //   TB1 a burst starts with the first non-empty text, goes on with each text, ends TYPING_BURST_QUIET_MS after the last one
-//   TB2 Enter / Escape / Tab / a pointer press end it; another key does not
+//   TB2 endTypingBurst (the search closed: SymbolSearch) ends it and says why; with no burst it does nothing
 //   TB3 a symbol's class: typed (the text can become it), prefix (told earlier, the text no longer starts it), other
 //   TB4 what waits for the end runs after the end's paint, in order, every one of it; with no burst it runs at once
 //   TB5 the counters: work counted only during a burst, by kind x class x lane; the burst that ended is `last`
 //   TB6 the bound: a burst ends TYPING_BURST_MAX_MS after it started however long the member types
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import {
   noteTypingText, noteTypingName, endTypingBurst, typingBurstActive, typingBurstClassOf, typingBurstDefers, typingBurstSuperseded,
   whenTypingBurstOver, typingBurstOver, noteBurstWork, noteBurstDeferred, typingBurstStats, TYPING_BURST_QUIET_MS, TYPING_BURST_MAX_MS,
@@ -49,20 +49,15 @@ describe('the typing burst', () => {
     expect(typingBurstStats().last).toMatchObject({ keys: 2, why: 'quiet' })
   })
 
-  it('TB2 Enter, Escape, Tab and a pointer press end it; a letter does not', () => {
-    const listeners = {}
-    vi.stubGlobal('window', { addEventListener: (t, fn) => { listeners[t] = fn } })
-    try {
-      __resetTypingBurstForTests({ now: () => clock, setT, clearT, afterPaint: (fn) => { paints.push(fn) } })
-      for (const [type, key, why] of [['keydown', 'Enter', 'enter'], ['keydown', 'Escape', 'escape'], ['keydown', 'Tab', 'tab'], ['pointerdown', null, 'pointer']]) {
-        noteTypingText('aapl')
-        listeners.keydown({ type: 'keydown', key: 'L' })
-        expect(typingBurstActive(), 'a letter goes on').toBe(true)
-        listeners[type]({ type, key })
-        expect(typingBurstActive(), why).toBe(false)
-        expect(typingBurstStats().last.why).toBe(why)
-      }
-    } finally { vi.unstubAllGlobals() }
+  it('TB2 endTypingBurst ends it and says why; a second end and an end with no burst do nothing', () => {
+    endTypingBurst('closed')
+    expect(typingBurstStats().last, 'no burst: nothing ended').toBe(null)
+    noteTypingText('aapl')
+    endTypingBurst('closed')
+    expect(typingBurstActive()).toBe(false)
+    expect(typingBurstStats().last).toMatchObject({ keys: 1, why: 'closed' })
+    endTypingBurst('again')
+    expect(typingBurstStats().last.why).toBe('closed')
   })
 
   it('TB3 typed / prefix / other, and null with no burst', () => {
