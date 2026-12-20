@@ -1083,6 +1083,7 @@ function __dvHeaderText(dv) {
 // averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
 // time: only bar.set names were series. Read-only, and never in place of a built-in or a bar.set name (__src).
 var __dataSeries = null;
+var __declaredData = [];   // this run's 'data' list as declared, supplied or not
 var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
 var __running = false, __pending = Object.create(null);
 var __memo = Object.create(null);   // recursive helper memo: key -> {i, v, ...}
@@ -1774,6 +1775,10 @@ var __parts = (function () {
   var EARN = "EV-FRD-D0", earnMemo = null;
   function earnings() {
     var d = __dataSeries && __dataSeries[EARN];
+    // ⭐ (2026-12-20, set N N109) LISTED BUT NOT SUPPLIED is a symbol with no reports (a fund, an index) or a chart the read
+    // does not reach: no report on any bar, never a stopped run. ⚰️ It threw "list it in the indicator's data" at a script
+    // that had listed it, and the whole indicator (its lines, its labels) drew nothing on SPY 5m.
+    if (!d && __declaredData.indexOf(EARN) >= 0) return { reported: false, barsSince: null, daysSince: null, gap: null };
     if (!d) throw new Error("bar.earnings() reads '" + EARN + "': list it in the indicator's data, data: ['" + EARN + "']");
     if (!earnMemo || earnMemo.col !== d) {
       var rep = [], since = [], gap = [], last = -1, lastGap = null;
@@ -3299,6 +3304,7 @@ function __run(IN) {
   for (var name in decl) inputs[name] = __inputValue(decl[name], Object.prototype.hasOwnProperty.call(IN.inputs || {}, name), (IN.inputs || {})[name]);
   var data = IN.data || {};
   var declaredData = Array.isArray(__def.data) ? __def.data : [];
+  __declaredData = declaredData.map(String);
   var userSet = Object.create(null);
   __pending = Object.create(null); __running = false;
   __dataSeries = Object.create(null);
