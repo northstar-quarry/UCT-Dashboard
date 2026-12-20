@@ -2507,7 +2507,8 @@ _READ_CONTRACT = "uct.authoring.patch/1"
 
 
 #: the families of `/api/bars` this server computes from its own stores (`routers.bars.held_series` reads them held)
-MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index")
+#: (2026-12-20) "econ" and "fred": an economic series, read off the same stored vintages its own doors serve
+MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index", "econ", "fred")
 
 
 #: the most outputs one patch may create (the patch contract's own bound is 16)

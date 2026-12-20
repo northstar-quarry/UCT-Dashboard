@@ -198,6 +198,11 @@ def build_bars(ticker: str, tf: str = "D", bars: int = 5000, now: Optional[float
         elif sid in (st.get("unknown") or []):
             out["note"] = f"Not served: {F.REFUSE_UNKNOWN.format(id=sid)}."
         else:
+            from api.services import held_only
+            if held_only.active():
+                # ⭐ (2026-12-20) the door's self-check reads held data only: it never asks the econ service for a series
+                out["note"] = f"UCT does not hold FRED:{sid} in this process right now."
+                return out
             if ask(sid, now):
                 out["note"] = (f"UCT does not hold FRED:{sid} yet. It has been asked for; a series FRED holds is fetched "
                                "within the hour, then refreshed each day.")
