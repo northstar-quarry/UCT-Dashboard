@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react'
-import { describe, it, expect } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, it, expect, vi } from 'vitest'
 import CalendarHeader from './CalendarHeader'
 
 const base = {
@@ -10,14 +10,29 @@ const base = {
 }
 
 describe('CalendarHeader basis toggle', () => {
-  it('shows the basis toggle when showBasisToggle is true', () => {
+  it('shows the basis dropdown when showBasisToggle is true', () => {
     render(<CalendarHeader {...base} showBasisToggle basis="account" />)
-    expect(screen.getByRole('button', { name: /account balance/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /closed trades/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'P&L basis: Account balance' })).toBeInTheDocument()
   })
 
-  it('hides the basis toggle when showBasisToggle is false', () => {
+  it('hides the basis dropdown when showBasisToggle is false', () => {
     render(<CalendarHeader {...base} showBasisToggle={false} basis="closed" />)
-    expect(screen.queryByRole('button', { name: /account balance/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^P&L basis/ })).toBeNull()
+  })
+})
+
+// UCT Signature: the view and the colouring are dropdowns, never a row of pills.
+describe('CalendarHeader choices are dropdowns', () => {
+  it('names the current view and colouring, and a pick reports its key', async () => {
+    const onViewChange = vi.fn()
+    const onModeChange = vi.fn()
+    render(<CalendarHeader {...base} onViewChange={onViewChange} onModeChange={onModeChange} />)
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar view: Month' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Week' }))
+    expect(onViewChange).toHaveBeenCalledWith('week')
+    fireEvent.click(screen.getByRole('button', { name: 'Color by: Percent' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'R multiple' }))
+    expect(onModeChange).toHaveBeenCalledWith('r')
   })
 })

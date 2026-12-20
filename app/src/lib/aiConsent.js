@@ -1,0 +1,105 @@
+// ⭐ AI consent (App Store 5.1.2(i), 2026-12-19). Before anything a member typed, said, uploaded or stored goes to
+// Anthropic, OpenAI or Perplexity, the member says yes once, in the product. The SERVER enforces it: every route that
+// sends member content answers 428 `{ detail: { code: 'ai_consent_required', providers: [...] } }` to a member with no
+// yes on file (api/services/ai_consent.py, api/middleware/ai_consent_gate.py), before any provider call.
+//
+// This module is the client half:
+//   * installAiConsentFetch() wraps window.fetch ONCE. A same-origin answer of 428 + that code opens the consent sheet
+//     (components/AiConsentSheet.jsx, mounted by App). "Allow" records the yes (POST /api/ai-consent) and sends the
+//     SAME request again, so the feature the member asked for just runs. "Not now" hands the original 428 back to the
+//     caller, records nothing, and the sheet asks again next time.
+//   * Every other answer passes through untouched; nothing is read or delayed.
+//   * Many requests refused at once share ONE sheet.
+// Existing members keep working: the first AI request after this ships shows the sheet once.
+
+export const CONSENT_CODE = 'ai_consent_required'
+
+let pending = null          // { payload, resolve } while the sheet is open
+const listeners = new Set()
+
+export function subscribe(fn) {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+export function currentRequest() {
+  return pending ? pending.payload : null
+}
+
+function emit() {
+  for (const fn of listeners) fn()
+}
+
+/** Open the sheet (or join the one already open). Resolves true when the member allowed, false otherwise. */
+export function requestConsent(payload) {
+  if (pending) return pending.promise
+  let resolve
+  const promise = new Promise((r) => { resolve = r })
+  pending = { payload: payload || {}, resolve, promise }
+  emit()
+  return promise
+}
+
+/** Called by the sheet. `allowed` true only after the server recorded the yes. */
+export function settleConsent(allowed) {
+  const p = pending
+  pending = null
+  emit()
+  if (p) p.resolve(!!allowed)
+}
+
+export async function saveConsent(granted, fetchImpl) {
+  const f = fetchImpl || (typeof window !== 'undefined' && window.__uctRawFetch) || fetch
+  const r = await f('/api/ai-consent', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ granted: !!granted }),
+  })
+  if (!r.ok) throw new Error(`ai-consent ${r.status}`)
+  return r.json()
+}
+
+/** The 428 payload when `resp` is the consent refusal, else null. Reads a CLONE: the caller still gets an unread body. */
+export async function consentRefusal(resp) {
+  if (!resp || resp.status !== 428) return null
+  try {
+    const body = await resp.clone().json()
+    const d = body && body.detail
+    return d && d.code === CONSENT_CODE ? d : null
+  } catch {
+    return null
+  }
+}
+
+function sameOrigin(input) {
+  try {
+    const isReq = typeof Request !== 'undefined' && input instanceof Request
+    const u = new URL(isReq ? input.url : String(input), window.location.href)
+    return u.origin === window.location.origin
+  } catch {
+    return false
+  }
+}
+
+export function wrapFetch(rawFetch) {
+  return async function aiConsentFetch(input, init) {
+    if (!sameOrigin(input)) return rawFetch(input, init)
+    const isReq = typeof Request !== 'undefined' && input instanceof Request
+    const again = isReq ? input.clone() : input
+    const resp = await rawFetch(input, init)
+    const refusal = await consentRefusal(resp)
+    if (!refusal) return resp
+    const allowed = await requestConsent(refusal)
+    if (!allowed) return resp
+    return rawFetch(again, init)
+  }
+}
+
+export function installAiConsentFetch() {
+  if (typeof window === 'undefined' || window.__uctAiConsentFetch) return
+  const raw = window.fetch.bind(window)
+  window.__uctRawFetch = raw
+  window.fetch = wrapFetch(raw)
+  window.__uctAiConsentFetch = true
+}

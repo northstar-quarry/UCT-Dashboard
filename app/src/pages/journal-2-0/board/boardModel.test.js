@@ -319,3 +319,123 @@ describe('stripScroll: the open board\'s tab stays in view', () => {
     expect(stripScroll(12, 600, NaN, 90)).toBe(12)
   })
 })
+
+describe('tabs in one slot, and widgets floating over the board', () => {
+  // A board of three: two side by side, one under them.
+  const three = () => {
+    let s = m.addBoard(fresh(), 'Tabs', 't')
+    s = m.addWidget(s, 'stat', 'a', TYPES)
+    s = m.addWidget(s, 'stat', 'b', TYPES)
+    s = m.addWidget(s, 'chart', 'c', TYPES)
+    return s
+  }
+  const ws = s => m.currentBoard(s).widgets
+  const one = (s, id) => ws(s).find(w => w.id === `w-${id}`)
+  const placed = s => ws(s).filter(m.isPlaced)
+
+  it('docks a widget into another one\'s slot as its open tab, and the board closes the gap', () => {
+    let s = three()
+    s = m.dockWidget(s, 'w-b', 'w-a', TYPES)
+    expect(one(s, 'b').opts.dock).toBe('w-a')
+    expect(one(s, 'a').opts.tab).toBe('w-b')
+    expect(m.tabsOf(ws(s), 'w-a').map(w => w.id)).toEqual(['w-a', 'w-b'])
+    expect(m.openTab(ws(s), 'w-a').id).toBe('w-b')
+    expect(placed(s).map(w => w.id)).toEqual(['w-a', 'w-c'])
+    expect(noOverlap(placed(s))).toBe(true)
+  })
+  it('refuses to dock into itself, into a tab, or into a floating widget', () => {
+    let s = m.dockWidget(three(), 'w-b', 'w-a', TYPES)
+    expect(m.dockWidget(s, 'w-a', 'w-a', TYPES)).toBe(s)
+    expect(m.dockWidget(s, 'w-c', 'w-b', TYPES)).toBe(s)
+    s = m.floatWidget(s, 'w-c', { fx: 10, fy: 10 }, TYPES)
+    expect(m.dockWidget(s, 'w-b', 'w-c', TYPES)).toBe(s)
+  })
+  it('picks a tab, and the host\'s own id shows the host', () => {
+    let s = m.dockWidget(three(), 'w-b', 'w-a', TYPES)
+    s = m.pickTab(s, 'w-a', 'w-a')
+    expect(one(s, 'a').opts?.tab).toBeUndefined()
+    expect(m.pickTab(s, 'w-a', 'w-c')).toBe(s)
+    s = m.pickTab(s, 'w-a', 'w-b')
+    expect(m.openTab(ws(s), 'w-a').id).toBe('w-b')
+  })
+  it('undocks a tab back onto the board in a free gap, and its slot shows its host again', () => {
+    let s = m.dockWidget(three(), 'w-b', 'w-a', TYPES)
+    s = m.undockWidget(s, 'w-b', TYPES)
+    expect(m.isPlaced(one(s, 'b'))).toBe(true)
+    expect(one(s, 'a').opts?.tab).toBeUndefined()
+    expect(noOverlap(placed(s))).toBe(true)
+  })
+  it('hands a removed host\'s slot to its first tab, box and all', () => {
+    let s = m.dockWidget(three(), 'w-b', 'w-a', TYPES)
+    s = m.dockWidget(s, 'w-c', 'w-a', TYPES)
+    const was = box(s, 'a')
+    s = m.removeWidget(s, 'w-a')
+    expect(m.isPlaced(one(s, 'b'))).toBe(true)
+    expect(box(s, 'b')).toEqual(was)
+    expect(one(s, 'c').opts.dock).toBe('w-b')
+    // the open tab (c) stays open in the slot's new host
+    expect(m.openTab(ws(s), 'w-b').id).toBe('w-c')
+  })
+  it('brings a host\'s tabs along when it docks somewhere else', () => {
+    let s = m.dockWidget(three(), 'w-b', 'w-a', TYPES)
+    s = m.dockWidget(s, 'w-a', 'w-c', TYPES)
+    expect(m.tabsOf(ws(s), 'w-c').map(w => w.id)).toEqual(['w-c', 'w-a', 'w-b'])
+    expect(placed(s).map(w => w.id)).toEqual(['w-c'])
+  })
+  it('floats a widget at a box kept inside its limits, moves it, and drops it back on the grid', () => {
+    let s = m.floatWidget(three(), 'w-c', { fx: -50, fy: 30, fw: 10, fh: 99999 }, TYPES)
+    expect(one(s, 'c').opts).toMatchObject({ float: true, fx: 0, fy: 30, fw: m.FLOAT_MIN.w, fh: m.FLOAT_MAX.h })
+    expect(placed(s).map(w => w.id)).toEqual(['w-a', 'w-b'])
+    s = m.moveFloat(s, 'w-c', { fx: 200 })
+    expect(one(s, 'c').opts.fx).toBe(200)
+    expect(m.moveFloat(s, 'w-c', { fx: 200 })).toBe(s)
+    s = m.dropFloat(s, 'w-c', TYPES)
+    expect(one(s, 'c').opts).toBeUndefined()
+    expect(noOverlap(placed(s))).toBe(true)
+  })
+  it('lets a floated host leave its tabs behind in the slot', () => {
+    let s = m.dockWidget(three(), 'w-b', 'w-a', TYPES)
+    s = m.floatWidget(s, 'w-a', {}, TYPES)
+    expect(m.isPlaced(one(s, 'b'))).toBe(true)
+    expect(m.isFloating(one(s, 'a'))).toBe(true)
+  })
+  it('a drag proposal that names only the grid\'s widgets keeps the tabs and the floating ones', () => {
+    let s = m.dockWidget(three(), 'w-b', 'w-a', TYPES)
+    s = m.floatWidget(s, 'w-c', {}, TYPES)
+    const next = m.acceptLayout(s, [{ i: 'w-a', x: 6, y: 0, w: 3, h: 2 }], TYPES)
+    expect(box(next, 'a')).toEqual([6, 0, 3, 2])
+    expect(ws(next)).toHaveLength(3)
+  })
+  it('a copy of a tab or a floating widget lands on the grid', () => {
+    let s = m.dockWidget(three(), 'w-b', 'w-a', TYPES)
+    s = m.duplicateWidget(s, 'w-b', 'd', TYPES)
+    expect(m.isPlaced(one(s, 'd'))).toBe(true)
+  })
+  it('repairs what was stored: a tab of a missing host, a tab of a tab, an open tab that is not one', () => {
+    const raw = { boardId: 'b-1', boards: [{ id: 'b-1', name: 'x', widgets: [
+      W('a', 'stat', 0, 0, 3, 2, { opts: { tab: 'w-z' } }),
+      W('b', 'stat', 3, 0, 3, 2, { opts: { dock: 'w-gone' } }),
+      W('c', 'stat', 6, 0, 3, 2, { opts: { dock: 'w-d' } }),
+      W('d', 'stat', 9, 0, 3, 2, { opts: { dock: 'w-a' } }),
+      W('e', 'stat', 0, 2, 3, 2, { opts: { float: true, fx: 'x', fw: 5 } }),
+    ] }] }
+    const s = m.sanitize(raw, CTX)
+    expect(one(s, 'a').opts).toBeUndefined()
+    expect(m.isPlaced(one(s, 'b'))).toBe(true)
+    expect(m.isPlaced(one(s, 'c'))).toBe(true)
+    expect(one(s, 'd').opts.dock).toBe('w-a')
+    expect(one(s, 'e').opts).toMatchObject({ float: true, fx: 24, fw: m.FLOAT_MIN.w })
+    expect(noOverlap(placed(s))).toBe(true)
+  })
+})
+describe('adding a widget as a tab', () => {
+  it('docks it into the slot named and opens it there; a slot that is not on the grid sends it to the grid', () => {
+    let s = m.addBoard(fresh(), 'Tabs', 't')
+    s = m.addWidget(s, 'stat', 'a', TYPES)
+    s = m.addWidget(s, 'chart', 'b', TYPES, { opts: { dock: 'w-a' } })
+    const ws = m.currentBoard(s).widgets
+    expect(m.openTab(ws, 'w-a').id).toBe('w-b')
+    s = m.addWidget(s, 'stat', 'c', TYPES, { opts: { dock: 'w-b' } })
+    expect(m.isPlaced(m.currentBoard(s).widgets.find(w => w.id === 'w-c'))).toBe(true)
+  })
+})

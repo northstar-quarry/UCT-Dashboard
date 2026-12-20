@@ -10,6 +10,7 @@
 // Each gets the true sentence for their case. The last branch (no access at all) cannot be
 // reached through AuthGuard today; it still says the paid-only truth rather than "Free Plan".
 import styles from '../Settings.module.css'
+import { useBillingMode } from '../../lib/billingMode'
 
 const PRO_PRICE = '$200/mo'
 
@@ -31,6 +32,9 @@ export function planAccessState({ user, plan, trial }) {
 
 export default function PlanAccess({ user, plan, trial, onSubscribe }) {
   const state = planAccessState({ user, plan, trial })
+  // inside the phone app (lib/billingMode.js): the true state, never a price or a subscribe button
+  const sellsHere = useBillingMode() === 'web'
+  const price = sellsHere ? ` (${PRO_PRICE})` : ''
   const days = Math.max(0, Number(trial?.days_left) || 0)
 
   const head = {
@@ -43,14 +47,14 @@ export default function PlanAccess({ user, plan, trial, onSubscribe }) {
 
   const body = {
     trial: `Every page is open while your trial runs: ${days} day${days === 1 ? '' : 's'} left. `
-      + `UCT Intelligence has no free tier, so access ends with the trial unless you subscribe to Pro (${PRO_PRICE}).`,
+      + (sellsHere ? `UCT Intelligence has no free tier, so access ends with the trial unless you subscribe to Pro${price}.` : ''),
     premium: 'Your plan opens every page of UCT Intelligence.',
     lifetime: 'Your plan opens every page of UCT Intelligence, with nothing more to pay.',
-    admin: `Admins see every page. Members reach them with a Pro subscription (${PRO_PRICE}); there is no free tier.`,
-    none: `UCT Intelligence has no free tier: every page is part of Pro (${PRO_PRICE}).`,
+    admin: `Admins see every page. Members reach them with a Pro subscription${price}; there is no free tier.`,
+    none: `UCT Intelligence has no free tier: every page is part of Pro${price}.`,
   }[state]
 
-  const offerPro = state === 'trial' || state === 'none'
+  const offerPro = sellsHere && (state === 'trial' || state === 'none')
 
   return (
     <div data-testid="settings-plan-access" data-state={state}>

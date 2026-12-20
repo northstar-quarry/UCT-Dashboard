@@ -4,9 +4,11 @@
   justify-content: space-between;
   min-height: 96px;
   padding: 8px 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  /* A card like the board's widgets (UCT Signature): one step lifted off the page, a hairline edge, 10px corners.
+     Theme-aware: the lift and the edge are the page's own ink, so a light theme gets a light card. */
+  background: color-mix(in srgb, var(--text) 6%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: 10px;
   color: var(--text-bright);
   font-family: var(--font-sans);
   text-align: left;
@@ -20,8 +22,11 @@
 }
 
 .today {
-  border: 2px solid var(--ut-gold);
+  border-color: color-mix(in srgb, var(--text) 18%, transparent);
 }
+/* Today, the calendar's "you are here": a short 2px gold line under the day's number (UCT Signature 2b.1), never a
+   gold frame. */
+.today .day { box-shadow: 0 2px 0 var(--ut-gold); padding-bottom: 1px; }
 
 .blank {
   min-height: 96px;
@@ -56,8 +61,8 @@
 
 .expBadge {
   font-size: 10px;
-  color: var(--ut-gold);
-  background: var(--ut-gold-dim);
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   border: 1px solid var(--ut-gold-glow);
   border-radius: var(--radius-sm);
   padding: 1px 4px;
@@ -69,8 +74,6 @@
 .tradeCount {
   font-size: 10px;
   color: var(--text-muted);
-  letter-spacing: 0.3px;
-  text-transform: uppercase;
 }
 
 .body {

@@ -5,6 +5,7 @@ import { useAuth } from '../../../context/AuthContext'
 import BrokerImportingBanner from './BrokerImportingBanner'
 import useBrokerWarming from '../hooks/useBrokerWarming'
 import styles from './BrokerConnectionsCard.module.css'
+import { PurchaseSurface } from '../../../lib/billingMode'
 
 /**
  * Brokerage Connections (SnapTrade) — Settings panel.
@@ -243,9 +244,11 @@ export default function BrokerConnectionsCard() {
             into Journal 2.0 automatically — no manual entry.
           </p>
           <p className={styles.muted}>Brokerage Sync is a premium feature.</p>
-          <button className="btn btn-primary" onClick={() => startCheckout?.()}>
-            Upgrade to connect
-          </button>
+          <PurchaseSurface>
+            <button className="btn btn-primary" onClick={() => startCheckout?.()}>
+              Upgrade to connect
+            </button>
+          </PurchaseSurface>
         </div>
       </TileCard>
     )
@@ -342,7 +345,7 @@ export default function BrokerConnectionsCard() {
                       {a.accountName
                         || `${a.brokerageName || 'Brokerage'}${a.accountNumberMasked ? ` ${a.accountNumberMasked}` : ''}`}
                       {!a.accountName && a.accountType ? <span className={styles.acctType}> · {a.accountType}</span> : null}
-                      {a.isPaper ? <span className={styles.paperChip} title="Paper-trading (simulated) account">PAPER</span> : null}
+                      {a.isPaper ? <span className={styles.paperChip} title="Paper-trading (simulated) account">Paper</span> : null}
                       {a.j2AccountId && (
                         <button
                           type="button"

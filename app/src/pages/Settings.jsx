@@ -14,8 +14,10 @@ import { useAvatarUrl, initialsOf } from './settings/useAvatar'
 import JoystickSettingsCard from './settings/JoystickSettingsCard'
 // TERM-078: member-visible AI meters (read-only; GET /api/ai-search/meters).
 import AiMetersCard from './settings/AiMetersCard'
+import AiConsentCard from './settings/AiConsentCard'
 import DeviceSyncCard from './settings/DeviceSyncCard'
 import FasterChartsCard from './settings/FasterChartsCard'
+import AppLockCard from './settings/AppLockCard'
 import PlanAccess, { planAccessState } from './settings/PlanAccess'
 import ColorPicker from '../components/chart/ColorPicker'
 import { CHART_DEFAULTS, PRESETS, mergeChartSettings } from '../components/chart/chartDefaults'
@@ -39,6 +41,7 @@ import ConnectedAppsCard from './journal-2-0/components/connectors/ConnectedApps
 import IndicatorAlertManager from '../components/chart/IndicatorAlertManager'
 import FilingWatchesPanel from '../components/settings/FilingWatchesPanel'
 import PushNotificationsRow from '../components/settings/PushNotificationsRow'
+import BlockedMembersRow from '../components/settings/BlockedMembersRow'
 import StudySettingsCard from '../components/settings/StudySettingsCard'
 import IndicatorMemoryCard from '../components/settings/IndicatorMemoryCard'
 import AlertRoutingPanel from '../components/settings/AlertRoutingPanel'
@@ -48,6 +51,7 @@ import AppThemePicker from '../components/AppThemePicker'
 import { useVoice } from '../context/VoiceContext'
 import { formatETDate } from '../utils/timeAgo'
 import UIcon from '../components/ui/UIcon'
+import { fetchDeletionStatus, scheduledCopy } from '../lib/accountDeletion'
 import SettingsHome from './settings/SettingsHome'
 import SoundPicker from './settings/SoundPicker'
 import ChartPreview from './settings/ChartPreview'
@@ -60,11 +64,14 @@ import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
 import { parseServerTime } from '../lib/serverTime'
+import { useBillingMode } from '../lib/billingMode'
+import { hasNativeCapability } from '../lib/nativeBridge'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
 import Textarea from '../components/ui/Textarea'
 import Radio from '../components/ui/Radio'
+import { saveFile, saveFileOrSay } from '../lib/saveFile'
 
 // Memoized {__html} object — the TOTP screen re-renders on every keystroke of
 // the 6-digit code, and React 19 diffs dangerouslySetInnerHTML by OBJECT
@@ -1037,11 +1044,7 @@ function TwoFactorPanel() {
     const blob = new Blob([
       `UCT Intelligence — two-factor backup codes\nEach code works once. Keep them somewhere safe.\n\n${(backupCodes || []).join('\n')}\n`,
     ], { type: 'text/plain' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'uct-backup-codes.txt'
-    a.click()
-    URL.revokeObjectURL(a.href)
+    saveFileOrSay(blob, 'uct-backup-codes.txt')
   }
 
   if (!st) return <div className={styles.section}><p className={styles.lede}>Loading…</p></div>
@@ -1221,6 +1224,34 @@ function TwoFactorPanel() {
 // cookie the power to nuke an account — the two-step is cheap insurance.
 
 function DangerZonePanel() {
+  // iOS PR-7b: with ACCOUNT_SELF_DELETE_ENABLED on, deletion is self-serve on /account/delete
+  // (one page for the web, the desktop app and the iOS app); off, the ticket form below stays.
+  const [selfServe, setSelfServe] = useState(null)
+  useEffect(() => { fetchDeletionStatus().then((s) => setSelfServe(s && s.enabled ? s : null)) }, [])
+  if (selfServe) {
+    const r = selfServe.request
+    return (
+      <div className={styles.section}>
+        {r ? (
+          <SetRow label="Deletion scheduled" hint={scheduledCopy(r.scheduled_for)}>
+            <Link to="/account/delete" className={styles.btn}>Cancel deletion…</Link>
+          </SetRow>
+        ) : (
+          <SetRow
+            label="Delete your account"
+            hint={`Erases your journal, notes, watchlists, alerts and broker connections and cancels your subscription${
+              selfServe.grace_days > 0 ? `. Deleted within ${selfServe.grace_days} days; you can cancel until then` : ''}.`}
+          >
+            <Link to="/account/delete" className={styles.btnDanger}>Delete account…</Link>
+          </SetRow>
+        )}
+      </div>
+    )
+  }
+  return <DangerZoneTicketPanel />
+}
+
+function DangerZoneTicketPanel() {
   const [expanded, setExpanded] = useState(false)
   const [password, setPassword] = useState('')
   const [reason, setReason] = useState('')
@@ -1393,12 +1424,7 @@ export function PreferencesBackupCard() {
         preferences: prefs || {},
       }
       const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `uct-preferences-${new Date().toISOString().slice(0, 10)}.json`
-      a.click()
-      URL.revokeObjectURL(url)
+      await saveFile(blob, `uct-preferences-${new Date().toISOString().slice(0, 10)}.json`)
       flash(setMsg, `Exported ${envelope.count} preference${envelope.count === 1 ? '' : 's'}`)
     } catch { flash(setErr, 'Export failed') }
     finally { setExportBusy(false) }
@@ -1646,6 +1672,7 @@ const SEARCH_INDEX = [
   { card: 'profile',        section: 'account',     title: 'Profile',                    keywords: 'avatar photo email display name full name member since verified' },
   { card: 'security',       section: 'account',     title: 'Password',                   keywords: 'password change security' },
   { card: 'twoFactor',      section: 'account',     title: 'Two-factor sign-in',  keywords: '2fa totp two factor authenticator google authy code backup codes qr security lock' },
+  { card: 'appLock',        section: 'account',     title: 'App lock (Face ID)',         keywords: 'face id faceid touch id passcode lock biometric app lock open require iphone ipad', capability: 'biometric' },
   { card: 'activeSessions', section: 'account',     title: 'Signed-in devices',          keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
   { card: 'session',        section: 'account',     title: 'Sign out',                   keywords: 'log out logout sign out session' },
   { card: 'dangerZone',     section: 'account',     title: 'Delete account',             keywords: 'delete account danger zone close remove wipe permanent goodbye' },
@@ -1655,6 +1682,7 @@ const SEARCH_INDEX = [
   { card: 'notifications',  section: 'notifications', title: 'Alert sound and this browser', keywords: 'alert sound tone chime bell browser desktop notification push phone mobile device allow' },
   { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
   { card: 'notifyLists',    section: 'notifications', title: 'Screener and list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
+  { card: 'aiConsent',      section: 'privacy',     title: 'AI features',                keywords: 'ai artificial intelligence consent anthropic openai perplexity claude providers send content compass voice share data allow' },
   { card: 'privacy',        section: 'privacy',     title: 'Download my data',           keywords: 'export download my data json terms privacy policy' },
   { card: 'deviceSync',     section: 'privacy',     title: 'What syncs across your devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
   { card: 'prefsBackup',    section: 'privacy',     title: 'Back up your settings',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
@@ -1733,6 +1761,8 @@ function InlineField({ label, value, placeholder, ariaLabel, onSave, hint }) {
 // ── Main Settings Page ──
 export default function Settings() {
   const { user, plan, subscription, trial, logout, startCheckout, openPortal, refetch } = useAuth()
+  // ⛔ inside the phone app (lib/billingMode.js) nothing here may show a price, a billing portal or a referral reward
+  const sellsHere = useBillingMode() === 'web'
   const { prefs, setPref: setPrefRaw, setPrefMerged } = usePreferences()
   const toast = useSaveToast()
   // Every preference write saves at once and flashes "Saved"; when there was an earlier value the toast offers
@@ -1769,7 +1799,8 @@ export default function Settings() {
   const activeSection = SECTIONS.find(s => s.id === section)
   const isAdmin = user?.role === 'admin'
   // Compass's internal tools (telemetry, audits, traces) are for admins only (owner ruling 2026-12-06).
-  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => isAdmin || !e.admin), [isAdmin])
+  // `capability`: that card exists only inside an app shell that declares it (AppLockCard), so a browser never finds it.
+  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability))), [isAdmin])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
   // Connections section: BrokerConnectionsCard owns that param's handling
@@ -2013,6 +2044,7 @@ export default function Settings() {
               <span style={{ fontSize: 13.5, color: 'var(--set-bright)' }}>{since || '—'}</span>
               {since && <span className={styles.daysTag}>{memberDuration(user.created_at)}</span>}
             </SetRow>
+            <BlockedMembersRow />
           </div>
         </TileCard>
   )
@@ -2025,7 +2057,7 @@ export default function Settings() {
                 <div className={styles.planHeader}>
                   <span className={styles.activeDot} />
                   <span className={styles.planTitle}>{isComped ? 'Pro, complimentary' : 'Pro'}</span>
-                  {!isComped && <span className={styles.planPrice}>$200 a month</span>}
+                  {!isComped && sellsHere && <span className={styles.planPrice}>$200 a month</span>}
                   <span className={`${styles.statusPill} ${
                     isCanceling ? styles.statusCanceling :
                     isComped ? styles.statusComped :
@@ -2043,12 +2075,16 @@ export default function Settings() {
                         <span className={styles.daysTag}>{renewalDays === 0 ? 'today' : `in ${renewalDays} day${renewalDays === 1 ? '' : 's'}`}</span>
                       )}
                     </SetRow>}
-                    <SetRow label="Payment and invoices" hint="Change your card, download invoices or cancel, on Stripe.">
-                      <button type="button" className={styles.btn} onClick={handleManageBilling} disabled={billingLoading}>
-                        {billingLoading ? 'Opening…' : 'Manage billing'}
-                        {!billingLoading && <UIcon name="popOut" size={12} gold={false} />}
-                      </button>
-                    </SetRow>
+                    {sellsHere ? (
+                      <SetRow label="Payment and invoices" hint="Change your card, download invoices or cancel, on Stripe.">
+                        <button type="button" className={styles.btn} onClick={handleManageBilling} disabled={billingLoading}>
+                          {billingLoading ? 'Opening…' : 'Manage billing'}
+                          {!billingLoading && <UIcon name="popOut" size={12} gold={false} />}
+                        </button>
+                      </SetRow>
+                    ) : (
+                      <SetRow label="Payment and invoices" hint="Plan changes aren't available in the app." />
+                    )}
                   </div>
                 )}
               </>
@@ -2284,12 +2320,7 @@ export default function Settings() {
                   const res = await fetch('/api/auth/export-data')
                   if (!res.ok) throw new Error('export')
                   const blob = await res.blob()
-                  const url = URL.createObjectURL(blob)
-                  const a = document.createElement('a')
-                  a.href = url
-                  a.download = `uct-data-${new Date().toISOString().slice(0, 10)}.json`
-                  a.click()
-                  URL.revokeObjectURL(url)
+                  await saveFile(blob, `uct-data-${new Date().toISOString().slice(0, 10)}.json`)
                   setExportState({ busy: false, err: '' })
                 } catch { setExportState({ busy: false, err: 'The download did not start. Try again.' }) }
               }}>
@@ -2395,6 +2426,7 @@ export default function Settings() {
       card('profile', profileCard),
       card('security', securityCard),
       card('twoFactor', twoFactorCard),
+      card('appLock', <AppLockCard />),
       card('activeSessions', activeSessionsCard),
       card('session', sessionCard),
       card('dangerZone', dangerZoneCard),
@@ -2402,7 +2434,7 @@ export default function Settings() {
     billing: [
       card('subscription', subscriptionCard),
       card('aiMeters', <AiMetersCard />),
-      card('referral', <ReferralSection />),
+      card('referral', sellsHere ? <ReferralSection /> : null),
     ],
     notifications: [
       card('notifications', notificationsCard),
@@ -2411,6 +2443,7 @@ export default function Settings() {
     ],
     privacy: [
       card('privacy', privacyCard),
+      card('aiConsent', <AiConsentCard />),
       // TERM-076: rendered from the persistence census manifest, never typed.
       card('deviceSync', <DeviceSyncCard />),
       card('prefsBackup', <PreferencesBackupCard />),

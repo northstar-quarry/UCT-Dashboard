@@ -268,8 +268,33 @@ def _fallback_symbol_scan(qq: str, limit: int):
 _UNIVERSE_VERSION = None
 
 
+_OFFERED: dict = {"hide": None, "syms": None, "v": None}
+
+
+def _offered_universe() -> List[str]:
+    """(2026-12-19) The universe the browser is OFFERED: `_UNIVERSE` less the symbol index's dead set when
+    TICKER_SEARCH_HIDE_DEAD=1 (`ticker_search_index.hidden`; delisted, active nowhere, no recent print). `_UNIVERSE`
+    itself is unchanged: it is also the bars route's carried list, so a dead symbol typed or saved still opens."""
+    try:
+        from api.services import ticker_search_index as _tsi
+        hide = _tsi.hidden()
+    except Exception:  # noqa: BLE001 -- the list never fails for a search aid
+        hide = frozenset()
+    if not hide:
+        return _UNIVERSE
+    if _OFFERED["hide"] is not hide:
+        syms = [s for s in _UNIVERSE if s not in hide]
+        import hashlib
+        _OFFERED.update({"hide": hide, "syms": syms,
+                         "v": hashlib.sha1(",".join(syms).encode()).hexdigest()[:12]})
+    return _OFFERED["syms"]
+
+
 def _universe_version() -> str:
     global _UNIVERSE_VERSION
+    offered = _offered_universe()
+    if offered is not _UNIVERSE:
+        return _OFFERED["v"]     # a changed list changes the version, so a browser copy is replaced
     if _UNIVERSE_VERSION is None:
         import hashlib
         _UNIVERSE_VERSION = hashlib.sha1(",".join(_UNIVERSE).encode()).hexdigest()[:12]
@@ -297,7 +322,7 @@ def ticker_universe():
     universe the symbol search ranks. `pop` is additive and does not change `v` (the list's identity): a browser copy
     refreshes its ranks with its daily refresh."""
     from fastapi.responses import JSONResponse
-    syms = list(_UNIVERSE)
+    syms = list(_offered_universe())
     return JSONResponse(
         {"v": _universe_version(), "symbols": syms, "pop": _universe_pop(syms)},
         headers={"Cache-Control": "public, max-age=3600, stale-while-revalidate=86400"},

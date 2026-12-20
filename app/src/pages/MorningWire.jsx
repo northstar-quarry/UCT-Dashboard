@@ -28,6 +28,7 @@ import { injectSetupControls, setupAnchor, missedSymFrom, loggedMisses, topPickS
 import MemberInterestNotice from '../components/memberInterest/MemberInterestNotice'
 import { useMemberInterestSurface } from '../lib/memberInterest'
 import styles from './MorningWire.module.css'
+import NativeShareButton from '../components/NativeShareButton'
 import jsonFetcher from '../utils/jsonFetcher'
 import { formatPercent } from '../lib/presentation/presentationPrimitives'
 
@@ -440,6 +441,9 @@ export default function MorningWire() {
             >
               Read aloud
             </ReadAloudButton>
+            {/* the iOS app only (renders nothing in a browser or the desktop app) */}
+            <NativeShareButton title="The Morning Wire" text={rundown?.date ? `The Morning Wire, ${rundown.date}` : 'The Morning Wire'}
+              path="/morning-wire" className={styles.wireShare} testId="morning-wire-share" />
           </div>
           {rundown?.html && pickSyms.length > 0 && (
             <MemberInterestNotice enabled={interestOn} syms={pickSyms}

@@ -1039,6 +1039,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     if quiet is None and complete is None and (tf in GATED_TFS or tf == "D"):
         from api.services import ffseed_intraday
         quiet = ffseed_intraday.quiet_day(asof)
+        if tf == "D":
+            # (2026-12-19, FFSEED_DAILY_QUIET, dry by default) the vendor's own daily proves the no-trade sessions the
+            # 15m cannot: a daily that ends after the 15m (ffseed_daily_quiet)
+            from api.services import ffseed_daily_quiet
+            quiet = ffseed_daily_quiet.extend(quiet, asof)
     stats["quiet"] = 0
     if thin is None and complete is None and tf in GATED_TFS:
         from api.services import ffseed_intraday
@@ -2460,8 +2465,14 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import bars_regrain
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
+    from api.services import bars_d_basis_repair
+    bars_d_basis_repair.before_build(asof)    # (BARS_D_BASIS_REPAIR, dry) the reviewed dailies on the vendor's basis
+    from api.services import wm_basis_repair
+    wm_basis_repair.before_build(asof)    # (BARS_WM_BASIS_REPAIR / BARS_REGRAIN_HELD, dry) old W / M on the vendor's basis
     from api.services import intraday_precision_heal
     intraday_precision_heal.before_build(asof)    # (BARS_PRECISION_HEAL_INTRADAY, off) the 2-decimal rows at the vendor's 4
+    from api.services import bars_junk_remove
+    bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
     from api.services import ffseed_intraday as intraday
@@ -2483,6 +2494,10 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     else:
         log.warning("[ffseed] FFSEED_INTRADAY_BACKFILL=0: nothing proves 5m/15m/30m/60m complete, "
                     "those timeframes will be refused")
+    from api.services import ffseed_daily_catchup
+    ffseed_daily_catchup.before_build(asof)    # (FFSEED_DAILY_CATCHUP) dailies the D pack would call stale: asked once
+    from api.services import ffseed_daily_quiet
+    ffseed_daily_quiet.before_build(asof)    # (FFSEED_DAILY_QUIET, dry) the vendor's daily proves the D pack's quiet names
     from api.services import ffseed_parallel
     with ffseed_parallel.nightly_packs():
         m = build_and_publish(asof=asof)

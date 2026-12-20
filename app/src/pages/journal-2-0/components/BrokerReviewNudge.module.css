@@ -28,7 +28,7 @@
   border-radius: 7px;
   cursor: pointer;
 }
-.btn:hover { background: var(--color-warning-bg, rgba(220, 187, 94, 0.16)); }
+.btn:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 
 .dismiss {
   flex: none;

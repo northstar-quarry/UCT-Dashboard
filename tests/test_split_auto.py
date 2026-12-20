@@ -473,6 +473,129 @@ def test_one_timeframe_refused_and_nothing_of_the_ticker_is_written(tk, tf):
         assert list(res["refused"]) == [tf] and "D" in res["facts"], "what the others hold is still said"
 
 
+# ---- a proven daily is not held back by another timeframe (BARS_SPLIT_AUTO_ALONE, 2026-12-19) ----------------------
+# The W/M seam audit's 42 thin names: the daily proven, the ticker refused whole for an intraday stretch (CBRX, SMU ...) or a
+# monthly on another basis (GMHS, VIVK ...), so the store kept its old-scale D and W next to the other store's right ones.
+
+def refuse_one(t, tf):
+    """Every timeframe on the old scale, `tf` unprovable."""
+    for x in ALL:
+        spoil(t, x)
+    if tf in "WM":
+        bs._conn().execute("DELETE FROM ohlcv WHERE tf=? AND ts<?", (tf, key(EX)))
+        bs._conn().commit()
+    unproven(t, tf)
+
+
+@pytest.mark.parametrize("tf", ["W", "M", "1", "5", "15", "30", "60"])
+def test_alone_on_a_proven_daily_is_written_and_the_refused_timeframe_is_left(tk, monkeypatch, tf):
+    t, _v = tk
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    refuse_one(t, tf)
+    left = _rows("SMU", tf)
+    res = check()
+    assert list(res["refused"]) == [tf] and res["alone"]["mode"] == "on" and "D" in res["alone"]["tfs"]
+    assert tf not in res["alone"]["tfs"] and tf not in res["rows"] and res["rows"]["D"] > 20
+    assert _rows("SMU", tf) == left, "the refused timeframe is left exactly as stored"
+    last_month = t["M"][-1]["t"]
+    for x in ALL:
+        if x != tf:
+            assert [k for k in right(t, x) if k != last_month] == [], x
+    again = check()
+    assert list(again["refused"]) == [tf] and again["rows"] == {}, "a second check finds nothing more to write"
+    words = sa.line("SMU", {"ex": EX.isoformat(), "mode": "on", "state": "refused", **res})
+    assert f"{tf} REFUSED" in words and "written alone (BARS_SPLIT_AUTO_ALONE=on)" in words
+
+
+def test_alone_a_weekly_refused_for_its_open_period_keeps_every_row_it_planned_unwritten(tk, monkeypatch):
+    """A W refused by name (the daily lacks a session of the split's week) still PLANNED its older rows: none is written."""
+    t, _v = tk
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    for x in ("D", "W"):
+        spoil(t, x)
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='SMU' AND tf='D' AND ts=?", (key(DAYS[44]),))
+    bs._conn().commit()
+    weekly = _rows("SMU", "W")
+    res = check()
+    assert "period of the split" in res["refused"]["W"] and "W" not in res["rows"] and "W" not in res["alone"]["tfs"]
+    assert _rows("SMU", "W") == weekly and res["rows"]["D"] > 20
+
+
+def test_alone_no_daily_stored_at_all_proves_nothing(tk, monkeypatch):
+    t, _v = tk
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    spoil(t, "60")
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='SMU' AND tf='D'")
+    bs._conn().commit()
+    before = _rows("SMU", "60")
+    res = check()
+    assert set(res["refused"]) == {"W", "M"} and res["rows"] == {} and "alone" not in res
+    assert _rows("SMU", "60") == before
+
+
+@pytest.mark.parametrize("value", [None, "dry", "maybe"])
+def test_alone_is_dry_by_default_names_what_it_would_write_and_writes_nothing(tk, monkeypatch, value):
+    t, _v = tk
+    if value is None:
+        monkeypatch.delenv("BARS_SPLIT_AUTO_ALONE", raising=False)
+    else:
+        monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", value)
+    refuse_one(t, "15")
+    before = {x: _rows("SMU", x) for x in ALL}
+    res = check()
+    assert res["rows"] == {} and res["alone"] == {"mode": "dry", "tfs": ["D", "W", "M", "1", "5", "30", "60"]}
+    assert {x: _rows("SMU", x) for x in ALL} == before
+    words = sa.line("SMU", {"ex": EX.isoformat(), "mode": "on", "state": "refused", **res})
+    assert "D W M 1 5 30 60 would be written alone (BARS_SPLIT_AUTO_ALONE=dry)" in words
+
+
+def test_alone_off_is_all_of_a_ticker_or_nothing_and_reads_no_intraday_after_a_dated_refusal(tk, monkeypatch):
+    t, v = tk
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "0")
+    refuse_one(t, "M")
+    before = {x: _rows("SMU", x) for x in ALL}
+    res = check()
+    assert list(res["refused"]) == ["M"] and res["rows"] == {} and "alone" not in res
+    assert {x: _rows("SMU", x) for x in ALL} == before
+    assert not [c for c in v["calls"] if c[0] != "D"], "no intraday read for a ticker refused already"
+
+
+@pytest.mark.parametrize("why", ["D", "split", "all"])
+def test_alone_never_writes_without_a_proven_daily_a_believed_split_or_room(tk, monkeypatch, why):
+    t, _v = tk
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    if why == "D":
+        refuse_one(t, "D")
+        res = check()
+    elif why == "split":
+        _t, v = tk
+        closes(v, monkeypatch, [(6.0, lambda k: k >= key(EX))])
+        monkeypatch.setattr(sa, "_events", lambda sym, today: [(EX.isoformat(), 6.0)])
+        before = {x: _rows("SMU", x) for x in ALL}
+        res = check()
+        assert {x: _rows("SMU", x) for x in ALL} == before
+    else:
+        refuse_one(t, "15")
+        before = {x: _rows("SMU", x) for x in ALL}
+        res = sa.check("SMU", DAYS[-1], write=True, room=10)
+        assert "cap" in res["refused"]["all"] and {x: _rows("SMU", x) for x in ALL} == before
+    assert why in res["refused"] and res["rows"] == {} and "alone" not in res
+    if why == "D":
+        assert right(t, "D") != []
+
+
+def test_alone_written_in_a_night_is_counted_and_the_ticker_stays_refused(day, monkeypatch):
+    """The pass's row count holds what was written alone; the ticker is still refused: alerted, re-read, held by regrain."""
+    go, _asked, answer, sent = day
+    monkeypatch.setenv("BARS_SPLIT_AUTO_ALONE", "1")
+    answer["SMU"] = {"rows": {"D": 7, "W": 2}, "refused": {"15": "0 of 9 proven"}, "facts": {}, "split": [],
+                     "alone": {"mode": "on", "tfs": ["D", "W"]}}
+    go({"SMU": "2026-11-24"})
+    st = sa._load()
+    assert st["rows"] == 9 and st["tickers"]["SMU"]["state"] == "refused"
+    assert "SMU" in sa.summary(st)["unrepaired"] and sent and "SMU" in sent[0][2]
+
+
 @pytest.mark.parametrize("nth", [1, 2, 4])
 def test_a_write_that_fails_puts_all_of_it_back(tk, small, monkeypatch, nth):
     t, _v = tk
