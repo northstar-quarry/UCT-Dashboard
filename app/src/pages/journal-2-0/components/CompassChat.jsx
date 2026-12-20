@@ -9,6 +9,7 @@ import { useState, useRef, useEffect, useMemo, useContext } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import useJ2CoachChat from '../hooks/useJ2CoachChat'
 import ChatMessage from './ChatMessage'
+import { isEmptyOldCard } from '../lib/compassCardText'
 import ChatActionCard from './ChatActionCard'
 import VoiceInputButton from './VoiceInputButton'
 import UnlimitedBadge from './UnlimitedBadge'
@@ -286,7 +287,7 @@ export default function CompassChat({ accountId }) {
         )}
 
         {messages
-          .filter((m) => m.content !== '[BEGIN_ONBOARDING_INTERVIEW]')
+          .filter((m) => m.content !== '[BEGIN_ONBOARDING_INTERVIEW]' && !isEmptyOldCard(m))
           .map((m) => (
             <ChatMessage key={m.id} message={m} toolResults={toolResults} />
           ))}
