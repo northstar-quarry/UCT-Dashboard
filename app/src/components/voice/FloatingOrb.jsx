@@ -9,6 +9,8 @@ import AgentPicker from './AgentPicker'
 import { setOrbHidden } from './orbVisibility'
 import CompassOrb from './CompassOrb'
 import VisionAttachButton from './VisionAttachButton'
+import CompassActionsSheet from './CompassActionsSheet'
+import useLongPress from '../mobile/useLongPress'
 import UIcon from '../ui/UIcon'
 import useHideOnScroll from '../../hooks/useHideOnScroll'
 import useScrollLocked from '../../hooks/useScrollLocked'
@@ -75,6 +77,7 @@ function OrbCoachmark({ onDismiss }) {
           Tap the compass button{' '}
           <UIcon name="compass" size={13} style={{ verticalAlign: '-2px' }} />{' '}
           to talk to your trading coach — markets, setups, and your journal, all by voice.
+          <span className={styles.coachTouchOnly}> Press and hold it for Train Me, specialists and more.</span>
         </p>
       </div>
       <button type="button" className={styles.coachmarkDismiss} onClick={onDismiss}>
@@ -230,7 +233,35 @@ export default function FloatingOrb({ context = 'global' }) {
     ? createPortal(<OrbCoachmark onDismiss={dismissCoachmark} />, firstRunSlot)
     : null
 
-  if (voice.mode === 'a' && voice.status === 'playing') return null
+  // ⭐ One floating control per screen (2026-12-19): on touch the satellites are not drawn (FloatingOrb.module.css);
+  // press and hold the orb for all of them in one sheet. Touch widths only: a right-click on desktop stays the
+  // browser's own menu. The sheet renders OUTSIDE the early returns below, because an open sheet locks scrolling and
+  // a scroll lock unmounts the cluster.
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const orbLongPress = useLongPress(useCallback((e) => {
+    if (typeof window === 'undefined' || !window.matchMedia?.('(max-width: 1024px)').matches) return
+    e?.preventDefault?.()
+    dragRef.current.active = false
+    if (showCoachmark) dismissCoachmark()
+    setActionsOpen(true)
+  }, [showCoachmark, dismissCoachmark]))
+  const inSessionNow = voice.mode === 'c' && voice.status !== 'idle' && voice.status !== 'error'
+  const actionsSheet = (
+    <CompassActionsSheet
+      open={actionsOpen}
+      onClose={() => setActionsOpen(false)}
+      onTalk={() => { if (!inSessionNow) connect(context) }}
+      onTrain={() => { if (inSessionNow) disconnect(); else connect('train_me') }}
+      onPickAgent={async (agent) => {
+        try { if (inSessionNow) await disconnect() } catch { /* connect anyway */ }
+        setTimeout(() => connect(agent.id), 200)
+      }}
+      onMinimize={() => setMin(true)}
+      onHide={() => setOrbHidden(true)}
+    />
+  )
+
+  if (voice.mode === 'a' && voice.status === 'playing') return actionsOpen ? actionsSheet : null
 
   const status = voice.status
   let stateClass = styles.idle
@@ -267,7 +298,7 @@ export default function FloatingOrb({ context = 'global' }) {
   const inTrainMode = inSession && voice.sessionContext === 'train_me'
   // Hide entirely when a modal/sheet is open (so the orb never covers its bottom
   // CTA on mobile) — unless we're mid live call.
-  if (scrollLocked && !inSession) return null
+  if (scrollLocked && !inSession) return actionsOpen ? actionsSheet : null
   // Tuck the orb away while scrolling or idle — but never during a live call,
   // a drag, or while the pointer/focus is on it (hover always wins the tuck).
   // Nor while the first-run card is up: a tucked orb is a 14 px sliver, and the card
@@ -408,6 +439,7 @@ export default function FloatingOrb({ context = 'global' }) {
       >
         <button
           type="button"
+          {...orbLongPress}
           className={`${styles.orb} ${stateClass} ${inTrainMode ? styles.training : ''} ${minimized ? styles.minimized : ''}`}
           onClick={onClick}
           aria-label={minimized ? 'Expand Compass' : label}
@@ -437,6 +469,7 @@ export default function FloatingOrb({ context = 'global' }) {
         )}
       </div>
       {coachmarkPortal}
+      {actionsSheet}
     </>
   )
 }
