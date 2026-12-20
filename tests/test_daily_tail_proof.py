@@ -275,7 +275,7 @@ def test_one_background_reference_read_per_ticker_then_the_cache():
     assert tp.identity("aes", read=lambda s: reads.append(s) or LIVE, spawn=jobs.append) is None
     assert tp.identity("AES", read=lambda s: reads.append(s) or LIVE, spawn=jobs.append) is None
     jobs[0]()
-    assert len(jobs) == 1 and reads == ["AES"] and tp.identity("AES", spawn=jobs.append) == LIVE
+    assert tp.identity("AES", spawn=jobs.append) == LIVE and len(jobs) == 1 and reads == ["AES"]
 
 
 def test_two_tickers_equal_to_every_row_name_no_successor_and_cut_nothing():
@@ -293,3 +293,26 @@ def test_a_live_names_sessions_beyond_the_window_keep_yahoos_rows_too():
     out, _c = tp.tail("AES", 20261130, 20261218, lambda: far + list(YAHOO_TAIL), bf._no_trade, is_session=weekday,
                       look=published(), ident=lambda s: GONE)
     assert out == {}
+
+
+def test_a_reference_404_is_an_answer_and_any_other_failure_is_not(monkeypatch):
+    class Resp:
+        def __init__(self, code):
+            self.status_code = code
+
+    class Err(Exception):
+        def __init__(self, code):
+            self.response = Resp(code)
+
+    class Client:
+        code = 404
+
+        def get_rest_json(self, path):
+            raise Err(self.code)
+    client = Client()
+    monkeypatch.setattr(bf._roles, "leader_only", lambda what: None)
+    monkeypatch.setattr(bf, "_get_client", lambda: client)
+    assert tp._ref_get("/v3/reference/tickers/AES") == {}
+    client.code = 503
+    with pytest.raises(Err):
+        tp._ref_get("/v3/reference/tickers/AES")
