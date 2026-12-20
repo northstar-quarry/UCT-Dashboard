@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import StockChart from '../../../components/StockChart'
+import useOwnChartLook from '../../../components/chart/pane/useOwnChartLook'
 import Sheet from '../../../components/mobile/Sheet'
 import UIcon from '../../../components/ui/UIcon'
 import styles from './ScannerShell.module.css'
@@ -25,6 +26,7 @@ import styles from './ScannerShell.module.css'
 export default function ScreenerReviewOverlay({ symbols = [], open, onClose, startIndex = 0 }) {
   const n = symbols.length
   const [i, setI] = useState(startIndex)
+  const ownLook = useOwnChartLook()
   // Re-anchor whenever the overlay (re)opens or the list changes under it.
   useEffect(() => {
     if (open) setI(Math.min(Math.max(startIndex, 0), Math.max(n - 1, 0)))
@@ -72,15 +74,14 @@ export default function ScreenerReviewOverlay({ symbols = [], open, onClose, sta
           </button>
         </div>
         <div className={styles.reviewChart}>
-          <StockChart sym={sym} tf="D"
+          {/* (owner 2026-12-19) the member's main chart: look, indicators, settings (useOwnChartLook) */}
+          <StockChart {...ownLook.look} sym={sym} tf="D"
             showDrawingTools={false} showSavedDrawings
             hideReplay hidePatterns hideCompare hideCountdown disablePatterns
-            backgroundWarm={false} liveUpdates
-            boldCandles userCandleColors colorByNetChange candlesOnTop
-            markVolumeExtremes hideWatermark hideJournalOverlay
-            rightPadBars={4} dailyDefaultBars={126}
-            volumeSeparatePane volumePaneHeightPct={9}
-            priceScaleTopMargin={0.12} priceScaleBottomMargin={0.10} />
+            backgroundWarm={false} liveUpdates volumeSeparatePane
+            settingsOverride={ownLook.settingsOverride}
+            onSettingsPersist={ownLook.onSettingsPersist}
+            viewLockKey={null} />
         </div>
       </div>
     </Sheet>
