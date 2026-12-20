@@ -2358,11 +2358,6 @@ def start_index_warm(interval_seconds: int = 300, tfs=None) -> None:
     (no worker/R2 dependency for indices)."""
     def _loop():
         time.sleep(15)   # let boot settle
-        try:
-            from api.services import boot_pace as _bp
-            _bp.hold_for_members("index-bars-warm")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
-        except Exception:  # noqa: BLE001
-            pass
         while True:
             try:
                 warm_indices(tfs)

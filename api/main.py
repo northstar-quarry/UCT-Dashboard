@@ -5282,6 +5282,12 @@ async def lifespan(app: FastAPI):
         bg_lane.activate(_BOOT_T0)
         from api.services import boot_pace as _boot_pace
         _boot_pace.activate(_BOOT_T0)   # boot warmers one at a time in the first minutes (2026-11-30)
+        # Lane Q 2026-12-20: three warmers live in modules bars-api runs too, so the web fills their start hook
+        # here instead of them importing boot_pace. Each waits on the member hold (off unless BOOT_HOLD_WARMERS).
+        from api.services import bars_reconciliation as _brec, breadth_symbols as _bsy, ticker_search_index as _tsx
+        _brec._before_start = lambda: _boot_pace.hold_for_members("bars-reconciliation")
+        _bsy._before_start = lambda: _boot_pace.hold_for_members("breadth-bars-warm")
+        _tsx._before_start = lambda: _boot_pace.hold_for_members("ticker-search-liquidity")
         print(f"[startup] background lane: {'ON' if bg_lane.enabled() else 'OFF'} "
               f"(settle {bg_lane.settle_s():.0f}s, duty {bg_lane.duty():.2f})")
     except Exception as e:

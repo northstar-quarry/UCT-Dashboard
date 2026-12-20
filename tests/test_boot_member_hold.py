@@ -134,16 +134,35 @@ def test_wait_quiet_takes_the_hold_first(monkeypatch):
 @pytest.mark.parametrize("path, name", [
     ("api/main.py", "scanner-warmer"),
     ("api/services/scan_period.py", "period-presets"),
-    ("api/services/bars_reconciliation.py", "bars-reconciliation"),
+    ("api/main.py", "bars-reconciliation"),
     ("api/services/scan_volume.py", "volscan-ref"),
-    ("api/services/ticker_search_index.py", "ticker-search-liquidity"),
-    ("api/services/breadth_symbols.py", "breadth-bars-warm"),
-    ("api/index_bars.py", "index-bars-warm"),
+    ("api/main.py", "ticker-search-liquidity"),
+    ("api/main.py", "breadth-bars-warm"),
+
 ])
 def test_each_non_member_warmer_takes_the_hold(path, name):
     import pathlib
     src = (pathlib.Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8")
     assert f'hold_for_members("{name}")' in src
+
+
+@pytest.mark.parametrize("mod", ["bars_reconciliation", "breadth_symbols", "ticker_search_index"])
+def test_a_warmer_bars_api_also_runs_waits_on_its_hook_and_never_imports_boot_pace(mod):
+    """bars-api runs these modules too, and its watch list is pinned to what it runs: the hold reaches them as a
+    hook the web lifespan fills, so bars-api keeps it unset and never loads boot_pace."""
+    import importlib, inspect
+    m = importlib.import_module(f"api.services.{mod}")
+    assert m._before_start is None or callable(m._before_start)
+    src = inspect.getsource(m)
+    assert "import boot_pace" not in src and "boot_pace as" not in src
+    assert src.count("_before_start()") == 1
+
+
+def test_the_web_lifespan_fills_each_hook_with_the_hold():
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[1] / "api/main.py").read_text(encoding="utf-8")
+    for mod, name in (("_brec", "bars-reconciliation"), ("_bsy", "breadth-bars-warm"), ("_tsx", "ticker-search-liquidity")):
+        assert f'{mod}._before_start = lambda: _boot_pace.hold_for_members("{name}")' in src
 
 
 # ── pv-contract-count ─────────────────────────────────────────────────────────
