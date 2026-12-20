@@ -419,3 +419,31 @@ def test_embed_footer_no_longer_reprints_the_legend():
                           "2026-08-20T19:12:00+00:00")
     assert emb["footer"]["text"] == "UCT Intelligence \u00b7 Dark Pool"
     assert "50-day" not in emb["footer"]["text"]
+
+
+def _table_rows(desc):
+    inb, out = False, []
+    for line in desc.splitlines():
+        if line.startswith("```"):
+            inb = not inb
+            continue
+        if inb:
+            out.append(line)
+    return out
+
+
+def test_rows_fit_one_line_in_discord():
+    """REGRESSION, PR #5638 test post: at ~54 chars the trailing ★ wrapped onto
+    its own line in the embed, on every starred row. The budget is 46."""
+    events = [_ev("BRK.B", 2.55e9, 576.18, 150), _ev("ODFL", 977e6, 168.94, 246)]
+    for e, (lo, hi, n) in zip(events, [(566.62, 576.18, 9), (168.94, 168.94, 18)]):
+        e.update(lo=lo, hi=hi, prints=n, t0=960, t1=992, close_pct=100.0)
+    d = bb._build_embed(events, {"BRK.B": 1e6, "ODFL": 1e6},
+                        "2026-08-20T19:12:00+00:00")["description"]
+    rows = _table_rows(d)
+    assert rows, "expected a rendered table"
+    assert max(len(r) for r in rows) <= 46
+
+
+def test_dashboard_link_lands_on_the_dark_pool_tab():
+    assert bb._dashboard_url().endswith("/options-flow?view=darkpool")

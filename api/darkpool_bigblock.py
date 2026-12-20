@@ -464,7 +464,7 @@ def _heavy_cap() -> int:
 
 def _dashboard_url() -> str:
     return os.getenv("DARKPOOL_ALERT_DASHBOARD_URL",
-                     "https://uctintelligence.com").rstrip("/")
+                     "https://uctintelligence.com/options-flow?view=darkpool").rstrip("/")
 
 
 def _fmt_where(e: dict) -> str:
@@ -491,23 +491,26 @@ def _fmt_window(e: dict) -> str:
     return f"{t0 // 60:02d}:{t0 % 60:02d}-{t1 // 60:02d}:{t1 % 60:02d}"
 
 
+# A row MUST fit one line in the Discord embed or the tail wraps onto the next,
+# which is what the first PR #5638 test post did: at ~54 chars the ★ and `close`
+# fell through. Budget is ~40. WINDOW was cut to buy it: `close` already carries
+# the timing story and the full first-to-last window lives on the dashboard.
 def _rows_block(rows: list[dict], widths: tuple) -> str:
-    """A monospace code block: %ADV TICKER NOTIONAL WHERE WINDOW [close] [★].
+    """A monospace code block: %ADV TICKER SIZE WHERE [close] [★], about 40 chars.
     %ADV leads because it is the sort and tier key. Code block = fixed-width
     alignment (the scannability win) at the cost of inline links, which is why the
     ticker isn't a hyperlink here. No colour is possible inside a code block, so
     the at/after-close tag is the plain word `close`."""
     tw, nw, ww = widths
-    head = (f"{'%ADV':>5} {'TICKER':<{tw}} {'NOTIONAL':>{nw}}  "
-            f"{'WHERE':<{ww}}  {'WINDOW':<11}").rstrip()
+    head = f"{'%ADV':>5} {'TICKER':<{tw}} {'SIZE':>{nw}} {'WHERE':<{ww}}".rstrip()
     lines = [head]
     for r in rows:
         tail = " close" if r.get("_close") else ""
         if r.get("_star"):
             tail += " ★"
         lines.append(
-            (f"{(r.get('pct_adv') or 0):>4.0f}% {r['ticker']:<{tw}} {r['_ntl']:>{nw}}  "
-             f"{r['_where']:<{ww}}  {r['_win']:<11}{tail}").rstrip())
+            (f"{(r.get('pct_adv') or 0):>4.0f}% {r['ticker']:<{tw}} "
+             f"{r['_ntl']:>{nw}} {r['_where']:<{ww}}{tail}").rstrip())
     return "```\n" + "\n".join(lines) + "\n```"
 
 
@@ -540,7 +543,7 @@ def _build_embed(events: list[dict], records: dict, now_iso: str) -> dict:
     # with the data rows underneath it.
     widths = (
         max([len("TICKER")] + [len(e["ticker"]) for e in rendered]),
-        max([len("NOTIONAL")] + [len(e["_ntl"]) for e in rendered]),
+        max([len("SIZE")] + [len(e["_ntl"]) for e in rendered]),
         max([len("WHERE")] + [len(e["_where"]) for e in rendered]),
     )
 

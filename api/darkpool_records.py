@@ -260,18 +260,19 @@ def _build_embed(ranked: list[dict], marginal: list[dict], resets: list[dict],
         rows.append(e)
 
     # Floor each width at its HEADER label (see darkpool_bigblock._build_embed).
+    # ~39 chars so the row never wraps (see darkpool_bigblock._rows_block).
+    # PRIOR is dropped because MULT already encodes it (prior = new / mult), and
+    # WINDOW because `close` carries the timing; both stay on the dashboard.
     tw = max([len("TICKER")] + [len(r["ticker"]) for r in rows])
-    nw = max([len("NEW")] + [len(r["_new"]) for r in rows])
-    pw = max([len("PRIOR")] + [len(r["_prev"]) for r in rows])
+    nw = max([len("SIZE")] + [len(r["_new"]) for r in rows])
     ww = max([len("WHERE")] + [len(r["_where"]) for r in rows])
-    head = (f"{'MULT':>6} {'TICKER':<{tw}} {'NEW':>{nw}} {'PRIOR':>{pw}}  "
-            f"{'WHERE':<{ww}}  {'WINDOW':<11}").rstrip()
+    head = (f"{'MULT':>6} {'TICKER':<{tw}} {'SIZE':>{nw}} "
+            f"{'WHERE':<{ww}}").rstrip()
     lines = [head]
     for r in rows:
         tail = " close" if r["_close"] else ""
         lines.append((f"{r['_mult']:>6} {r['ticker']:<{tw}} {r['_new']:>{nw}} "
-                      f"{r['_prev']:>{pw}}  {r['_where']:<{ww}}  "
-                      f"{r['_win']:<11}{tail}").rstrip())
+                      f"{r['_where']:<{ww}}{tail}").rstrip())
 
     n = len(ranked)
     parts = [f"**{n} ticker{'s' if n != 1 else ''} set an all-time dark-pool record.** "
@@ -321,7 +322,7 @@ def _fmt_window_rec(d: dict) -> str:
 
 def _dashboard_url() -> str:
     return os.getenv("DARKPOOL_ALERT_DASHBOARD_URL",
-                     "https://uctintelligence.com").rstrip("/")
+                     "https://uctintelligence.com/options-flow?view=darkpool").rstrip("/")
 
 
 def _alert(events: list[dict], source: str = "darkpool_today",
