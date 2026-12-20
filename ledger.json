@@ -45627,6 +45627,56 @@
     "TIGR",
     "MHO"
    ]
+  },
+  {
+   "id": "cloud/50693028459-1/COV-def-dd-arrows",
+   "at": "2026-12-20T23:11:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "IPGP",
+    "TLSI",
+    "SEPN",
+    "TBLA",
+    "LXFR",
+    "ELMD",
+    "MCHB",
+    "GVA",
+    "GRPN",
+    "CSHR",
+    "KBSX",
+    "FISN",
+    "LBTYK"
+   ],
+   "reused": [
+    "IPGP",
+    "TLSI",
+    "SEPN",
+    "TBLA",
+    "LXFR",
+    "ELMD",
+    "MCHB",
+    "GVA",
+    "GRPN",
+    "CSHR",
+    "KBSX",
+    "FISN",
+    "LBTYK"
+   ]
+  },
+  {
+   "id": "cloud/50693028459-1/COV-def-tabs",
+   "at": "2026-12-20T23:11:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MAS",
+    "LARK",
+    "FBGL"
+   ],
+   "reused": [
+    "MAS",
+    "LARK",
+    "FBGL"
+   ]
   }
  ]
 }
