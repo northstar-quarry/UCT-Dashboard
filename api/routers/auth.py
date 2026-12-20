@@ -4013,6 +4013,25 @@ def get_preferences(response: Response, user: dict = Depends(get_current_user), 
     return prefs
 
 
+@router.get("/preferences/version")
+def preferences_version(user: dict = Depends(get_current_user), since: Optional[int] = None,
+                        at: Optional[int] = None):
+    """Lane X2 freshness probe: `{v, changed, src}`, what changed in this member's account (preference keys, and
+    `@watchlists` / `@flagged`) after counter `since`, or at/after unix-ms `at` (a page's first probe). One indexed
+    read, no preference values. 404 while MEMBER_SYNC_PROBE_ENABLED=0 (the page stops asking). See member_sync.py."""
+    from api.services import member_sync
+    if not member_sync.probe_enabled():
+        raise HTTPException(status_code=404, detail="Not found")
+    from api.services.auth_db import get_connection
+    conn = get_connection()
+    try:
+        return member_sync.changes(conn, user["id"], since=since, at=at)
+    except Exception:  # noqa: BLE001 - a store without the tables yet: nothing to report, never a 500 loop
+        return {"v": 0, "changed": []}
+    finally:
+        conn.close()
+
+
 #: The response header each board's read-new stamp rides (`X-Workspace-Doc` is the Charts
 #: board's, unchanged, and is what `app/src/lib/workspaceDoc.js` reads).
 _WORKSPACE_DOC_HEADERS = {
@@ -4022,12 +4041,16 @@ _WORKSPACE_DOC_HEADERS = {
 
 
 @router.post("/preferences")
-def upsert_preference(req: SetPreferenceRequest, user: dict = Depends(get_current_user)):
+def upsert_preference(req: SetPreferenceRequest, request: Request, user: dict = Depends(get_current_user)):
     # Speed follow-up 2026-11-16: a save slower than save_timing.SLOW_S logs its steps (wall and
     # this thread's CPU per step; the key and the value's size, nothing about the member).
     ph = save_timing.Phases()
     try:
-        return _upsert_preference(req, user, ph)
+        out = _upsert_preference(req, user, ph)
+        # Lane X2: which kind of device made this change ("On your iPhone: AAPL" on the member's other devices)
+        from api.services import member_sync
+        member_sync.stamp_source(user["id"], req.key, member_sync.client_class(request.headers.get("user-agent")))
+        return out
     finally:
         ph.report(req.key, len(req.value or ""))
 

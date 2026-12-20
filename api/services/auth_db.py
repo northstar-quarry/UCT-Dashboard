@@ -844,6 +844,14 @@ def init_db():
         except Exception as _e:  # noqa: BLE001
             print(f"[auth] session_evictions schema skipped: {_e}")
 
+        # Lane X2 (2026-12-20): the member's change counter and its triggers (api/services/member_sync.py). Never
+        # costs a boot: a failure leaves the probe without changes to report, every write as it was.
+        try:
+            from api.services import member_sync as _member_sync
+            _member_sync.ensure_schema(conn)
+        except Exception as _e:  # noqa: BLE001
+            print(f"[auth] member_sync schema skipped: {_e}")
+
         # Migration: add email_verified column if missing
         cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
         if "email_verified" not in cols:

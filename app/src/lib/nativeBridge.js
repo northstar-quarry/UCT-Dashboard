@@ -162,6 +162,15 @@ export function reportAppEvent(name) {
   else fire('site-events', 'reportEvent', [String(name)])
 }
 
+/** The phone app came back to the foreground (the shell's core `onResume`, every bridge version). Returns an
+ *  unsubscribe; a no-op in a browser and in the desktop app (which has window focus). Lane X2's freshness probe. */
+export function onAppResume(cb) {
+  const fn = method(getMobileBridge(), 'onResume')
+  let off
+  try { off = fn ? fn(cb) : null } catch { off = null }
+  return typeof off === 'function' ? () => { try { off() } catch { /* gone */ } } : noop
+}
+
 /** { platform, appVersion, bridgeVersion } of the shell, or null in a browser / on any failure. */
 export async function getNativeInfo() {
   if (isDesktopApp()) {
