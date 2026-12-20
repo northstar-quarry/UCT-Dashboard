@@ -6,6 +6,8 @@ import { anyLabelFor as indicatorLabelFor } from '../../../components/chart/indi
 import ChartPane from '../../../components/chart/pane/ChartPane'
 import { ChartHostOverlayContext } from '../widgets/chartHostOverlay'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
+import { locateOwnChartSettings } from '../../../components/chart/pane/ownChartSettings'
+import usePreferences from '../../../hooks/usePreferences'
 import WidgetHost from '../WidgetHost'
 import { useWorkspace } from '../WorkspaceContext'
 import UIcon from '../../../components/ui/UIcon'
@@ -53,9 +55,18 @@ const MENU_LABEL = labelMap('menu')
  *  same hydration discipline: DERIVED every render, never a state initializer,
  *  because `widgets` arrives EMPTY on first render and only lands once
  *  usePreferences resolves). */
-export function chartWidgetIndex(widgets) {
-  return (widgets || []).findIndex((w) => w.type === 'chart')
+// (owner 2026-12-19: every chart is the member's MAIN chart) The phone binds the SAME chart widget every
+// own-chart surface reads and writes (locateOwnChartSettings: the member's default chart widget, else the first
+// chart widget holding settings), so the phone and the desktop main chart never draw two different charts.
+// With no such widget, the first chart widget.
+export function chartWidgetIndex(widgets, defaultWidgetRaw = null) {
+  const list = widgets || []
+  const own = locateOwnChartSettings({ widgets: list }, defaultWidgetRaw)
+  const i = own ? list.findIndex((w) => w?.id === own.widgetId) : -1
+  return i >= 0 ? i : list.findIndex((w) => w?.type === 'chart')
 }
+
+const DEFAULT_WIDGET_KEYS = ['charts_default_chart_widget']
 
 /* MobileChartsApp — the phone /charts experience (≤640px).
  *
@@ -170,7 +181,8 @@ export default function MobileChartsApp({
   // sheets flip with the exact palette the strip/toolbar use.
   const sheetTheme = chartsTheme === 'sunrise' ? 'uctSunSheet' : ''
 
-  const chartIdx = chartWidgetIndex(widgets)
+  const { prefs: defaultWidgetPrefs } = usePreferences(true, { keys: DEFAULT_WIDGET_KEYS })
+  const chartIdx = chartWidgetIndex(widgets, defaultWidgetPrefs.charts_default_chart_widget)
   const chartWidget = chartIdx >= 0 ? widgets[chartIdx] : null
   // Armed only once the chart wrapper exists: the layout hydrates AFTER the first
   // render, so the wrapper (and the ref) arrive later than the hook's first run.
