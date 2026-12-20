@@ -746,6 +746,19 @@ RULE_GATE_ENV = "DOOR_RULE_GATE"
 _STATE_WORDS = (r"\bthen\b|stage|state|phase|step|sequence|regime|setup|armed|\barm\b|trigger|reset|fail|until|"
                 r"follow.?through|ftd|rally attempt|oversold|overbought|bounce|confirm|\bonce\b|followed by|in order|"
                 r"\bfirst\b|\bwait|before|\bafter\b|\bnext\b|consecutive|in a row|pullback|breakout|retest|reclaim")
+#: ⭐ (2026-12-20, set N N086 x3, N076 x3, N134, N118) YESTERDAY'S LEVELS ARE THE PREVIOUS SESSION'S, ON ANY CHART. Built from
+#: the previous BAR (`high[1]`, `bar.past('high', 1)`), "yesterday's high" on a 5-minute chart was five minutes ago; drawn from
+#: the newest bar to the newest bar, the line had no length on a daily chart.
+PRIOR_DAY_RULE = (
+    "YESTERDAY'S (THE PRIOR SESSION'S) HIGH, LOW, OPEN AND CLOSE are `bar.day.prevHigh`, `prevLow`, `prevOpen`, "
+    "`prevClose`, and today's so far `bar.day.high`, `low`, `open`, on ANY chart: the bar before on a daily chart, the whole "
+    "previous regular session on a 5-minute one. Never `bar.past('high', 1)`: that is the previous BAR, five minutes ago on a "
+    "5-minute chart. On an intraday chart several sessions back come from `bar.tf('D', 'high', k)` (on a daily chart `bar.past('high', k)`). Draw such a level as one `bar.line` from the bar "
+    "it belongs to (on a daily chart `bar.index - 1`, intraday the first bar of today's session) to the newest bar with "
+    "`extend: 'right'`: a line whose two ends are the same bar draws nothing.")
+_PRIOR_DAY_WORDS = (r"yesterday|prior[ -](day|session)|previous (day|session|daily)|last session|\bpd[hlc]\b|"
+                    r"day before|prior daily|previous daily")
+ONLY_IN["js"] = ONLY_IN.get("js", ()) + (PRIOR_DAY_RULE,)
 _SESSION_WORDS = (r"intraday|minute|\bmins?\b|hour|session|open|premarket|pre-market|vwap|\bhod\b|\blod\b|of (the )?day|"
                   r"today|\borb\b|lunch|morning|afternoon|\d+ ?m\b|\d+-min|close of|first \d+|last \d+ minutes")
 JS_GATES = (
@@ -765,6 +778,7 @@ JS_GATES = (
     (ROLLING_STAT_RULE, r"beta|correlat|z.?score|percentile|normali|rebase|rank|ratio|relative|\bvs\b|versus|compar"),
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
     (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
+    (PRIOR_DAY_RULE, _PRIOR_DAY_WORDS),
 ) + tuple((r, _STATE_WORDS) for r in (SEQUENCE_RULE, STAGE_ORDER_RULE, STAGE_REENTRY_RULE, NAMED_STATES_RULE,
                                       STATE_NAME_RULE, STAGE_COUNTER_RULE)) \
   + tuple((r, _SESSION_WORDS) for r in (regular_session_rule("js"), day_range_rule("js"), SESSION_SETTING_RULE))

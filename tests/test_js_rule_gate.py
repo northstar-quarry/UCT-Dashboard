@@ -416,3 +416,16 @@ def test_CONTROL_with_no_clause_to_stop_at_the_cut_is_a_whole_word_with_no_open_
     assert js.fit_choice("the " * 40) and len(js.fit_choice("a 50-day " * 20)) >= js.dconv.CHOICE_MAX_CHARS // 2
     assert js.fit_choice("50-day " * 3, limit=8) and js.fit_choice("x" * 9, limit=1) == "x"
 
+
+
+# ⭐ (2026-12-20, set N N086 / N076 / N134 / N118) yesterday's levels are bar.day's, on any chart
+@pytest.mark.parametrize("ask", ["draw yesterday's high and low as lines", "prior day close level",
+                                 "mark the PDH and PDL", "previous session's range out to the right"])
+def test_a_prior_day_ask_reads_the_prior_day_rule(monkeypatch, ask):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    text = rules.js_gated_text(ask)
+    assert rules.PRIOR_DAY_RULE in text and "bar.day.prevHigh" in text
+
+
+def test_CONTROL_an_ask_with_no_prior_day_does_not():
+    assert rules.PRIOR_DAY_RULE not in rules.js_gated_text("plot a 20 ema with a 50 sma")
