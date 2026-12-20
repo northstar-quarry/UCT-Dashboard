@@ -360,6 +360,28 @@ def senders() -> tuple[Optional[dict], Optional[dict]]:
     return apns.config(), fcm.config()
 
 
+#: The bell's window: AlertBell reads `/api/alerts?limit=20`, so the icon badge counts the same 20 rows and the
+#: two never disagree (owner decision D4, 2026-12-20: the app icon carries the unread alert count).
+BADGE_WINDOW = 20
+
+
+def badge_enabled() -> bool:
+    """`APP_PUSH_BADGE=0` takes the count off the payload (the icon keeps whatever it shows). On by default."""
+    return os.environ.get("APP_PUSH_BADGE", "1").strip() != "0"
+
+
+def unread_alert_count(user_id) -> Optional[int]:
+    """The member's unread bell alerts (the app icon badge), or None when it cannot be read: a payload without
+    `aps.badge` leaves the icon as it is, which is better than a wrong number. Never raises."""
+    try:
+        from api.services import alerts
+        rows = alerts.get_alerts(BADGE_WINDOW, user_id=user_id)
+        return sum(1 for a in rows if isinstance(a, dict) and not a.get("read"))
+    except Exception as e:
+        _logger.warning("app push: unread count unavailable (%s)", type(e).__name__)
+        return None
+
+
 def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category=None,
                  cfg=_UNSET, fcm_cfg=_UNSET, devices: Optional[list] = None,
                  now: Optional[datetime] = None) -> dict:
@@ -391,7 +413,10 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
         meta = CATEGORIES[cat]
         level = "time-sensitive" if (meta["ts"] and prefs["time_sensitive"]) else (
             "passive" if meta["priority"] == 5 else "active")
-        payload = apns.build_payload(title, body, url=url, category=cat, interruption_level=level) \
+        # iPhone: the icon badge = the unread bell alerts, counted AFTER the alert being sent was added
+        # (watchlist_alert_service.deliver_alert_payload writes the bell first, pushes last).
+        badge = unread_alert_count(user_id) if (cfg is not None and badge_enabled()) else None
+        payload = apns.build_payload(title, body, url=url, category=cat, interruption_level=level, badge=badge) \
             if cfg is not None else None
         expiration = int(time.time()) + meta["ttl"]
         # Android: HIGH for everything a member would want at once (FCM may deprioritise an app whose

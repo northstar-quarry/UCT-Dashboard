@@ -16,7 +16,7 @@ import { readResearchNotices } from '../pages/research/notices/researchNoticeFla
 import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
 import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
-import { sessionRecover, sessionSignOut } from '../lib/nativeBridge'
+import { forgetAppMember, sessionRecover, sessionSignOut } from '../lib/nativeBridge'
 import { ownerIs, adoptMemberStorage, sealMemberStorageLazy, notePageMember, reloadForNewMember } from '../lib/persistence/memberOwner'
 import { unregisterThisDevice } from '../lib/appPush'
 import { BillingUnavailableError, billingMode, setBillingModes } from '../lib/billingMode'
@@ -583,6 +583,9 @@ export function AuthProvider({ children }) {
     // the cookie still works, then wipes its Keychain; a no-op in a browser. After the synchronous forgetting above (AS10:
     // the device forgets the member before anything is awaited). Bounded: a shell that never answers cannot hold it.
     await Promise.race([sessionSignOut(), new Promise((r) => setTimeout(r, 2000))])
+    // (owner decision D4) ...and the app icon forgets them too: no unread count, no symbols in the long-press menu.
+    // Fire-and-forget no-ops outside a shell with the capability.
+    forgetAppMember()
     // (iOS PR-9) ...and this iPhone stops receiving the member's alerts (a shared phone). Same bound, same no-op rules.
     await Promise.race([unregisterThisDevice(), new Promise((r) => setTimeout(r, 2000))])
     await fetchRiding503('/api/auth/logout', { method: 'POST' })

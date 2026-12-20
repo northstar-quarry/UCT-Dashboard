@@ -32,6 +32,7 @@ const NATIVE_FEATURE_METHODS = {
   'site-events': ['reportEvent'],
   'badge': ['badge.set', 'badge.clear'],
   'session-keeper': ['session.enroll', 'session.recover', 'session.signOut', 'session.status'],
+  'quick-actions': ['quickActions.setRecent'],
 }
 
 const noop = () => {}
@@ -224,3 +225,23 @@ export const openExternal = (url) => done('openExternal', 'openExternal', [Strin
 export const setStatusBarStyle = (style) => fire('status-bar', 'statusBar.setStyle', [style])
 /** The store page for an app update (App Store on iOS, Google Play on Android). */
 export const openAppStore = () => fire('app-update', 'openAppStore')
+
+// The app icon's unread badge (bridge v3, capability `badge`; iOS only, Android launchers draw a dot). The count is
+// the bell's unread alerts: APNs sets it with each alert (api/services/app_push.py), the page keeps it current.
+/** Show `count` (0-9999) on the app icon; 0 clears it. A no-op outside a shell with the capability. */
+export const setAppBadge = (count) => fire('badge', 'badge.set', [Math.min(9999, Math.max(0, Math.floor(count) || 0))])
+export const clearAppBadge = () => fire('badge', 'badge.clear')
+
+// Home-screen quick actions (bridge v4, capability `quick-actions`): the shell owns the menu (Search, Alerts, Today,
+// Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out).
+export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickActions.setRecent', [Array.isArray(symbols) ? symbols : []])
+/** Sign-out: the app icon forgets the member (no unread count, no symbols in the long-press menu). */
+export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
+
+/**
+ * A link the phone app was opened with while it was running (a universal link / App Link, or a home-screen quick
+ * action): `cb({ path, ... })`, so the page can route in place instead of the facade's fallback full-page load
+ * (the caller validates the path: lib/quickActions.js routeInPlace). `onRoute` is core on every phone shell; the page
+ * subscribes from v4 (`quick-actions`), so an older shell keeps its fallback load. Returns an unsubscribe.
+ */
+export const onNativeRoute = (cb) => listen('quick-actions', 'onRoute', cb)

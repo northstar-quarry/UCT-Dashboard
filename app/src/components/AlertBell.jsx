@@ -25,6 +25,8 @@ import UIcon from './ui/UIcon'
 import { renderInlineMarkdown, stripMarkdown } from '../lib/inlineMarkdown'
 import styles from './AlertBell.module.css'
 import { sectionFetcher } from './research/sections/sectionFetch'
+import { setAppBadge } from '../lib/nativeBridge'
+import { QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActionsEntry'
 
 // `credentials: 'same-origin'` is the browser default, stated explicitly
 // because the session cookie is now load-bearing: without it every request is
@@ -197,6 +199,20 @@ export default function AlertBell() {
       })
     }
   }, [items, userId])
+
+  // The phone app's icon badge IS this count (owner decision D4, 2026-12-20): APNs puts it there with each alert
+  // (api/services/app_push.py, the same 20-row window), and the bell keeps it current, so reading the alerts here
+  // (one, or "Mark all read") clears it. Only from a real answer (`alerts` loaded), never from the empty first render;
+  // only when it changed (the effect's deps). A no-op in a browser and on Android (no badge capability: the launcher dot).
+  const badgeReady = !!userId && Array.isArray(alerts)
+  useEffect(() => { if (badgeReady) setAppBadge(unreadCount) }, [badgeReady, unreadCount])
+
+  // The phone app's "Alerts" quick action (lib/quickActions.js, dispatched by NativeRouteListener): open the list.
+  useEffect(() => {
+    const openList = () => setOpen(true)
+    window.addEventListener(QUICK_ACTION_OPEN_ALERTS, openList)
+    return () => window.removeEventListener(QUICK_ACTION_OPEN_ALERTS, openList)
+  }, [])
 
   // Close on outside click
   useEffect(() => {
