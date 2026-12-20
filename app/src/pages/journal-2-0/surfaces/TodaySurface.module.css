@@ -466,3 +466,14 @@
   gap: 8px;
   margin-top: 4px;
 }
+/* One row of three on a phone too: the funnel's phone rule stretches .pathBtn to the full width (above), which
+   stacked the compact card's doors into three rows. */
+.zeroCompactActions .pathBtn,
+.zeroCompactActions .pathBtnPrimary {
+  flex: 1 1 auto;
+  width: auto;
+  margin-top: 0;
+  padding-left: 12px;
+  padding-right: 12px;
+  white-space: nowrap;
+}

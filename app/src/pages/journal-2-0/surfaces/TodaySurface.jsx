@@ -35,7 +35,7 @@ import AddTradeModal from '../components/AddTradeModal'
 import AddPositionModal from '../components/AddPositionModal'
 import GoalProgress from '../components/accounts/GoalProgress'
 import TodayZeroData from './today/TodayZeroData'
-import { TodayZeroCompact, ONBOARDING_DISMISSED_PREF, onboardingDismissed } from './today/TodayZeroData'
+import { TodayZeroCompact, onboardingDismissed } from './today/TodayZeroData'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
 import FirstEdgeReport from '../components/onboarding/FirstEdgeReport'
 import TodayAllAccountsLead from './today/TodayAllAccountsLead'
@@ -197,7 +197,7 @@ export default function TodaySurface() {
     if (zeroDismissed) lead = null
     else if (isTouch) {
       lead = <TodayZeroCompact onImport={openImport} onLogTrade={openTrade}
-        onDismiss={() => setPref(ONBOARDING_DISMISSED_PREF, '1')} />
+        onDismiss={() => setPref('journal_onboarding_dismissed', '1')} />
     } else lead = <TodayZeroData onImport={openImport} onLogTrade={openTrade} />
   } else if (allAccounts) {
     lead = <TodayAllAccountsLead overview={overview} />

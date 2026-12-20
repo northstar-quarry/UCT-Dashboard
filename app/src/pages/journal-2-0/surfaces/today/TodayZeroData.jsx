@@ -157,7 +157,7 @@ function LegacyChecklist({ onImport, onLogTrade }) {
 // preference, so it stays closed on every device) and it never shows again; the Journal's notes stay in view.
 
 /** The server preference that remembers the member closed the getting-started card ('1' once closed). */
-export const ONBOARDING_DISMISSED_PREF = 'journal_onboarding_dismissed'
+export const ONBOARDING_DISMISSED_PREF = 'journal_onboarding_dismissed'   // TodaySurface writes it as a literal (usePreferences.additionsOnly rail)
 
 /** True when the preferences say the member closed the getting-started card. */
 export function onboardingDismissed(prefs) {
