@@ -466,6 +466,8 @@ def _ops_ping(uid: str, cred_id: str) -> None:
         text = (f"App sign-in credential REUSED for member {uid[:8]} (credential {cred_id[:6]}): a previous "
                 f"secret came back after it was rotated, so two copies exist. The credential is revoked and "
                 f"its sessions signed out. Check the account in Admin.")
-        threading.Thread(target=session_guard._post_owner_alert, args=(text,), daemon=True).start()
+        # off the serving CPU, as session_guard's own alerts (tests/test_bars_spawns_leave_serving_cpu.py census)
+        from api.services import bars_cpu_pin as _cpu_pin
+        threading.Thread(target=_cpu_pin.bg(session_guard._post_owner_alert), args=(text,), daemon=True).start()
     except Exception as e:  # noqa: BLE001
         _logger.warning("device login: ops ping failed (%s)", type(e).__name__)
