@@ -4657,6 +4657,73 @@
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-20: the off-session pass starts ~16 min after a web boot and runs up to 10 min; web deployed every 15-20 min that day, so the next deploy's SIGTERM usually stopped the pass before its end-of-pass cursor write (production 435a271f: A..EP, then replaced) and the next boot began again at 'A'. The checkpoint writes the same cursor the end of the pass writes (mode, scope, errors so far), only for tickers already finished, so an apply pass can never skip an unpurged ticker. Rails: tests/test_bars_live_session_clamp.py."
     },
+    "BOOT_HOLD_WARMERS": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members, read at each warmer start (web only; boot_pace is activated by the web lifespan)",
+      "kind": "config",
+      "status": "dark",
+      "where": [
+        "web"
+      ],
+      "default": "unset = off (no hold, the behaviour before 2026-12-20); 1 = non-member boot warmers (scanner, period presets, bars reconciliation, volume-scan references, ticker liquidity, breadth bars, and every boot_pace.wait_quiet start; index bars are member-facing and bars-api runs them, so they are not held) wait until the process has served BOOT_HOLD_MIN_SERVED_S and no request is waiting, capped at BOOT_HOLD_CAP_S after process start",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20, tools/post_deploy_timing.py on three production boots (857f84ef, b164e67d, 435a271f): the first ~60 s after every web swap answered 10-20 of the iOS app's 55 tab endpoints in over 2 s (leadership 37-39 s, calendar 25 s, Breadth brief up to 40 s), mostly cache hits, while non-member boot warmers held the interpreter; after ~60 s every round was under 1.2 s. Turned on by default only after a before/after run with the harness shows the round-0 and swap-round p95 improve with nothing else regressing. A request is 'waiting' from arrival to its first response byte (api/services/request_timing.py::requests_waiting), so a stream never pins it. Rails: tests/test_boot_member_hold.py."
+    },
+    "BOOT_HOLD_MIN_SERVED_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 60 (seconds after process start before a held warmer may start); read only while BOOT_HOLD_WARMERS is on",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: 60 s is where the measured stall ended on every boot. Rails: tests/test_boot_member_hold.py."
+    },
+    "BOOT_HOLD_CAP_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 180 (no warmer is held past 3 minutes after process start, whatever the traffic); read only while BOOT_HOLD_WARMERS is on",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: the cap keeps every warmer starting within ~3 minutes, so a busy pod is never left cold. Rails: tests/test_boot_member_hold.py."
+    },
+    "BREADTH_STALE_SEED_ON_HIT": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/routers/breadth_monitor.py::_seed_stale_from_hit, read on each body-cache hit of /api/breadth-monitor",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a body-cache hit gives its window a last-good slot); 0 = the slot fills only from a build, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production 857f84ef): after a deploy the window body came back from the cache snapshot, every request hit it, no build ran, so the TERM-082 slot stayed empty and the first expiry (~+660 s) rebuilt the 260-day window inside a member's request (reader 9.3 s, +250 MB; Breadth endpoints 4-13 s meanwhile). The seed reads the generation first and vouches only the very entry it served; every writer wipes body and generation together, and the slot's age counts from the body's build. Rails: tests/test_breadth_monitor_serve_stale.py."
+    },
+    "BARS_DAILY_HOLES_BG_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_daily_holes.py::_lane, read per item of the daily-holes job",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = on (on web each ticker of the scan and each phantom/settle tick is one background-lane turn: after the 600 s settle, at the lane's duty share; elsewhere the lane is inactive and it is a pass-through); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: on web the job started 300 s after boot outside the lane and took 64-87% of the leader's CPU from ~+300 s to ~+1000 s (cpu-probe: hot bars-daily-holes 67%, loop lag 811 ms). The job runs once a day inside its quiet windows; at duty 0.2 it still finishes well inside them. Rails: tests/test_boot_member_hold.py."
+    },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",

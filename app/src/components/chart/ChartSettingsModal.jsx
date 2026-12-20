@@ -1,3 +1,4 @@
+import { showUnfinished } from '../../lib/unfinished'
 import { WidgetDockContext } from '../../pages/charts/density/widgetDock'
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -1124,7 +1125,8 @@ function ChartSettingsModal({
     <span className={styles.fieldLabel}>{label}{soonTag}{hint && <span className={styles.fieldHint}>{hint}</span>}</span>
   )
   // A whole Soon row. `toggle` = [label, on] for an on/off soft square; `right` = other controls.
-  const soonRow = (label, { hint, toggle, right } = {}) => (
+  // In the phone apps a Soon row is not drawn at all (lib/unfinished.js).
+  const soonRow = (label, { hint, toggle, right } = {}) => !showUnfinished() ? null : (
     <div className={`${styles.field} ${styles.soonRow}`} data-soon="" title={SOON} key={label}>
       {soonLabel(label, hint)}
       {toggle && !right ? soonToggle(toggle[0], toggle[1]) : (

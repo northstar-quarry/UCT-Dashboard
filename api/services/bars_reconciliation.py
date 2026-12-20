@@ -481,6 +481,11 @@ def _run_forever():
         _logger.info("[reconcile] disabled (RECONCILE_ENABLED=0)")
         return
 
+    if _before_start is not None:
+        try:
+            _before_start()
+        except Exception:  # noqa: BLE001
+            pass
     with _state_lock:
         _state["running"] = True
         _state["started_at"] = datetime.utcnow().isoformat() + "Z"
@@ -515,6 +520,11 @@ def _run_forever():
             time.sleep(10)
             slept += 10
 
+
+
+# Lane Q 2026-12-20: the web lifespan sets this to boot_pace's member hold (off unless BOOT_HOLD_WARMERS), so
+# this module never imports boot_pace and bars-api, which runs it too, keeps it unset.
+_before_start = None
 
 def start():
     """Spawn the daemon thread. Idempotent — calling twice is a no-op."""

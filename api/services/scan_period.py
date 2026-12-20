@@ -779,6 +779,11 @@ def _preset_warm_loop() -> None:
     except Exception:
         pass
     _time.sleep(_PRESET_WARM_DELAY_S)
+    try:
+        from api.services import boot_pace as _bp
+        _bp.hold_for_members("period-presets")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
+    except Exception:  # noqa: BLE001
+        pass
     while True:
         try:
             warm_presets()
