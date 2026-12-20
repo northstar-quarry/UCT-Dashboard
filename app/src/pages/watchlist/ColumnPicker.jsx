@@ -11,6 +11,7 @@ import UIcon from '../../components/ui/UIcon'
 import { OPTIONAL_COLS, EXTRA_COLS, COL_LABELS } from './watchlistColumns'
 import { COLUMN_GROUPS, LIVE_COLUMNS, FACT_COLUMNS, SOON_COLUMNS, EXISTING_PLACEMENT, COLUMN_PRESETS } from './watchlistColumnCatalog'
 import styles from './ColumnPicker.module.css'
+import { showUnfinished } from '../../lib/unfinished'
 
 const PRESETS_LS = 'uct.watchlist.colPresets'
 // G11 - the group the indicator columns fold under (last, after the library's own groups)
@@ -46,7 +47,8 @@ function buildCatalog() {
     if (!group) continue
     out.push({ key: c.key, label: live?.label || fact?.label || c.label, group, desc: live?.desc || fact?.desc || old?.[1] || '', isNew: !!(live || fact) })
   }
-  for (const s of SOON_COLUMNS) out.push({ ...s, soon: true })
+  // In the phone apps the not-yet-built columns are not listed (lib/unfinished.js).
+  if (showUnfinished()) for (const s of SOON_COLUMNS) out.push({ ...s, soon: true })
   return out
 }
 

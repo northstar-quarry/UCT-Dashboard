@@ -634,6 +634,8 @@ const WatchRow = React.memo(function WatchRow({
           key="flag"
           className={`${styles.flagStar}${flagged ? ' ' + styles.flagStarActive : ''}`}
           onClick={e => { e.stopPropagation(); onToggleFlag(sym) }}
+          aria-pressed={!!flagged}
+          aria-label={flagged ? `Remove ${sym} from Flagged` : `Flag ${sym}`}
           title={flagged ? 'Remove from Flagged' : 'Add to Flagged (Shift+F)'}
         >{flagged ? <UIcon name="star-fill" size={13} /> : <UIcon name="star" size={13} />}</button>
       )
