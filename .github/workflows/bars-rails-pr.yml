@@ -41,6 +41,7 @@ on:
       - 'tests/test_pack_reconcile.py'
       - 'tests/test_contract_stamp.py'
       - 'tests/test_history_rev_content_base.py'
+      - 'tests/test_daily_tail_proof.py'
       - 'tests/conftest.py'
       - 'app/src/lib/todayPackClient.js'
       - 'app/src/components/chart/engine/ast/closedTable.json'

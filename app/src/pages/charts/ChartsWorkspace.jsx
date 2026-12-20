@@ -1705,13 +1705,25 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       groupsPendingRef.current = null
       writeGroups(pending)
     }
+    // ⛔ (Lane M1, 2026-12-20) AND THE PAGE GOING HIDDEN. The iOS app (WKWebView) and mobile Safari fire
+    // `visibilitychange`, not `pagehide`, when the member switches apps, and the process can be killed later without
+    // `pagehide` ever firing: a symbol picked within the save's wait (400 ms, 1.5 s in a scan, longer while input
+    // continues) never left the device, and the next session opened on the symbol before it (NVDA picked, SLGL back).
+    // A swap's write still waiting for its frame goes first: a hidden page paints no frame to release it.
+    const onHidden = () => {
+      if (document.visibilityState !== 'hidden') return
+      groupsAhead.flushAll()
+      flush()
+    }
     window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onHidden)
     return () => {
       window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onHidden)
       if (groupsScanTimerRef.current) { clearTimeout(groupsScanTimerRef.current); groupsScanTimerRef.current = null }
       flush()
     }
-  }, [writeGroups])
+  }, [writeGroups, groupsAhead])
 
   // Which timeframe each color group's chart is showing right now. Broadcast by
   // ChartWidget, read by list widgets (Theme Tracker) so their bar warming lands

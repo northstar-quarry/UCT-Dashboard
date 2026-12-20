@@ -289,7 +289,9 @@ def inert_settings(lane: str, source: Any) -> List[str]:
             # `offset: '-behind'`) reads it: the chart moves the line when the setting changes
             unpacked |= set(re.findall(r"\boffset\s*:\s*['\"]-?(\w+)['\"]", rest))
             own = "|".join(re.escape(o) for o in owners)
-            if (re.search(rf"\b(?:{own})\s*\[\s*[^'\"\s]", rest)
+            # ⭐⭐ (2026-12-20, set N N088: `i['t' + n]` read four "type" choices in a loop, and the member was told they
+            # "change nothing on the chart") a key is computed unless it is ONE quoted name and nothing else
+            if (re.search(rf"\b(?:{own})\s*\[(?!\s*(['\"])[\w$]*\1\s*\])", rest)
                     or re.search(rf"[(,]\s*(?:{bar}\s*\.\s*)?(?:{own})\s*[,)]|\.\.\.\s*(?:{bar}\s*\.\s*)?(?:{own})\b",
                                  re.sub(r"\bcompute\s*\([^)]*\)", "", rest))):
                 return []                              # read by a computed key, or handed on whole: cannot tell, nothing said

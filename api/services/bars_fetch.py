@@ -6312,8 +6312,32 @@ def _fill_daily_tail_with_yf(ticker: str, massive_iso: list[dict]) -> list[dict]
     slice/filter as needed.
     """
     massive_max = max((int(b["t"].replace("-", "")) for b in massive_iso), default=0)
-    if massive_iso and massive_max >= _expected_latest_session_yyyymmdd():
+    latest = _expected_latest_session_yyyymmdd()
+    if massive_iso and massive_max >= latest:
         return massive_iso  # fresh — no fallback, no yfinance call
+    # ⛔ (2026-12-20, BARS_YF_TAIL_PROOF, `daily_tail_proof`) a session after Massive's newest bar is filled only where
+    # Massive's own GROUPED daily proves a lag (its bar, not Yahoo's); one it proves untraded gets no row; Yahoo only for
+    # the newest session while its grouped daily is not known. (No Massive answer at all: the path below, unchanged.)
+    from api.services import daily_tail_proof as _tail_proof
+    _proof = _tail_proof.mode() if massive_iso else "off"
+    if _proof == "on":
+        def _yahoo():
+            try:
+                return _fetch_daily_yf(ticker, timeout=_REQUEST_YF_DAILY_TIMEOUT)
+            except Exception:  # noqa: BLE001 - no Yahoo answer: the newest session waits
+                return []
+        try:
+            got, counts = _tail_proof.tail(ticker, massive_max, latest, _yahoo, _no_trade,
+                                           is_session=_is_trading_day_ymd)
+        except Exception:  # noqa: BLE001 - unproven: nothing laid after Massive's answer
+            got, counts = {}, {"failed": 1}
+        _tail_proof.note(counts, 0)
+        if not got:
+            return massive_iso
+        by_date = dict(got)
+        for b in massive_iso:
+            by_date[b["t"]] = b
+        return [by_date[k] for k in sorted(by_date)]
     try:
         # REQUEST PATH: cap the Yahoo call hard. A Massive-lagging thin ticker
         # (recent SPAC / illiquid small-cap) otherwise blocked a cold chart open
@@ -6332,6 +6356,13 @@ def _fill_daily_tail_with_yf(ticker: str, massive_iso: list[dict]) -> list[dict]
         b["t"]: b for b in yf_daily
         if int(b["t"].replace("-", "")) > massive_max and not _no_trade(b)
     }
+    if _proof == "dry":
+        try:
+            got, counts = _tail_proof.tail(ticker, massive_max, latest, lambda: yf_daily, _no_trade,
+                                           is_session=_is_trading_day_ymd)
+            _tail_proof.note(counts, sum(1 for k, b in by_date.items() if got.get(k) is not b))
+        except Exception:  # noqa: BLE001 - counting only
+            pass
     for b in massive_iso:
         by_date[b["t"]] = b
     out = [by_date[k] for k in sorted(by_date)]

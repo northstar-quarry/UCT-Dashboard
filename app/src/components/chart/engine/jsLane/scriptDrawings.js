@@ -141,7 +141,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   }
   function addOutput(key, o) {
     const label = o.label && o.label !== key ? o.label : unnamed(key, o)   // (the run reports an unnamed output by its key)
-    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o) }
+    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o),
+      // ⭐⭐ (2026-12-19, plan T3) its value tag on the price axis, where the script says (`axisLabel`, `pool` honours it)
+      ...(typeof o.axisLabel === 'boolean' ? { lastValueVisible: o.axisLabel } : {}),
+      // (2026-12-20, OUT-36) drawn only while its true/false setting is on: the chart's own setting test
+      ...(typeof o.showWhen === 'string' && o.showWhen ? { hiddenWhen: { type: 'op', name: '!', args: [{ type: 'series', name: o.showWhen }] } } : {}) }
     // ⭐⭐ (2026-12-19, dev asks M035, M037) the names of its values ride the plot's legend block (`readout.chipsFrom` hands
     // them to the chip, `chipValueText` prints the name): on a line, a step, and a value the legend reads. The column and
     // the drawn line keep the number.

@@ -47,7 +47,8 @@ describe('P2-L2 the leader worker never serves W or M', () => {
     // CONTROL: the engine itself can still derive a W from that D file; it is the worker that never sends it
     expect(core.engine().read('AAA', 'W')?.t?.length).toBeGreaterThan(0)
     expect(core.engine().read('AAA', 'W')?.pack).toBeUndefined()
-    expect((await ask({ op: 'why', sym: 'AAA', tf: 'D' })).res).toBe('seed-only:no-overlay')
+    // (18:00 ET on the as-of day, no overlay: the seed alone is the whole daily there is, so 'ok': engine._seedOnlyWhy)
+    expect((await ask({ op: 'why', sym: 'AAA', tf: 'D' })).res).toBe('ok')
     expect((await ask({ op: 'readMany', syms: ['AAA', 'BBB'], tf: 'D' })).res.map((c) => c?.t.length)).toEqual([350, 350])
     core.close()
   })

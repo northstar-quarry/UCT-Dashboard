@@ -545,6 +545,9 @@ export function toRenderState(live, opts = {}) {
         // ⭐ P2 — `text_formatting` (`bold` / `italic` / `bold_italic`), as a cell's.
         ...(typeof p.text_formatting === 'string' && p.text_formatting !== 'none'
           ? { text_formatting: p.text_formatting } : {}),
+        // ⭐ (2026-12-19, DRW-07) a nudge in screen pixels from its point (a JavaScript program's `offsetX` / `offsetY`)
+        ...(Number.isFinite(p.offset_x) && p.offset_x !== 0 ? { offset_x: p.offset_x } : {}),
+        ...(Number.isFinite(p.offset_y) && p.offset_y !== 0 ? { offset_y: p.offset_y } : {}),
         ...onPrice(p),
       })
     } else if (o.family === 'box') {
@@ -583,6 +586,7 @@ export function toRenderState(live, opts = {}) {
         top: Math.max(top, bottom),
         bottom: Math.min(top, bottom),
         extend: p.extend,
+        ...(p.bar_wide === true ? { bar_wide: true } : {}),
         border_color: p.border_color,
         border_width: p.border_width,
         border_style: p.border_style,

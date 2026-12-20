@@ -82,7 +82,10 @@ describe('F1 — a setPref during the first read cannot fabricate a base for the
     // and the member's change does reach the server, merged onto its real value
     expect(groupPosts()).toHaveLength(1)
     expect(JSON.parse(server[GROUPS])).toEqual({ A: 'AMD', B: 'NVDA', C: 'QQQ', D: 'IWM' })
-    expect(server.default_chart_tf).toBe('W')
+    // ⛔ (Lane O2, 2026-12-20) the plain write was ISSUED before any read answered: it is not sent over the account's
+    // non-empty value (it may have been built on defaults). usePreferences.heldWrites.test.jsx owns that rule.
+    expect(server.default_chart_tf).toBe('D')
+    expect(posts.some((p) => p.key === 'default_chart_tf')).toBe(false)
   })
 })
 

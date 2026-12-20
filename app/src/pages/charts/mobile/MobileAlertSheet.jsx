@@ -5,6 +5,7 @@ import haptics from '../../../components/mobile/haptics'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../../../lib/priceAlert'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
+import { useIsTablet } from '../../../hooks/useBreakpoint'
 import styles from './MobileCharts.module.css'
 
 /* Price alert from the chart — the TradingView-mobile staple. A big decimal
@@ -17,8 +18,13 @@ import styles from './MobileCharts.module.css'
  * re-seeds from the CURRENT live price with no reset effects.
  */
 export default function MobileAlertSheet({ open, onClose, sym, className = '' }) {
+  // App defect N7 (2026-12-20): on an iPad the sheet ran the full width of the screen for a one-field form. A tablet
+  // gets a centred card (iPadOS's form-sheet size); a phone keeps the bottom sheet. Read when the sheet OPENS (a
+  // tap), so the first-paint staleness of a media-query hook does not apply.
+  const tablet = useIsTablet()
   return (
-    <Sheet open={open} onClose={onClose} variant="bottom-sheet" title={`Alert — ${sym}`} ariaLabel="Set price alert" className={className}>
+    <Sheet open={open} onClose={onClose} variant={tablet ? 'modal' : 'bottom-sheet'} maxWidth={tablet ? 480 : undefined}
+      title={`Alert — ${sym}`} ariaLabel="Set price alert" className={className}>
       <AlertBody sym={sym} onClose={onClose} />
     </Sheet>
   )

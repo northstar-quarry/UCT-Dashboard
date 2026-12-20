@@ -7,7 +7,7 @@ function installFakeIDB(present, { failTx = false } = {}) {
   const log = { tx: 0, counts: [], walks: 0 }
   const store = {
     count(k) { log.counts.push(k); const r = {}; setTimeout(() => { r.result = present.has(k) ? 1 : 0; r.onsuccess?.({ target: r }) }, 0); return r },
-    getAllKeys() { log.walks++; const r = {}; setTimeout(() => { r.result = []; r.onsuccess?.({ target: r }) }, 0); return r },
+    getAllKeys() { log.walks++; const r = {}; setTimeout(() => { if (failTx) { r.error = new Error('read failed'); r.onerror?.({ target: r }) } else { r.result = [...present]; r.onsuccess?.({ target: r }) } }, 0); return r },
     openKeyCursor() { log.walks++; return {} },
   }
   const db = {
@@ -23,8 +23,8 @@ function installFakeIDB(present, { failTx = false } = {}) {
   return log
 }
 
-let idbCountPresent
-beforeEach(async () => { vi.resetModules(); ({ idbCountPresent } = await import('./barsIDB')) })
+let idbCountPresent, idbHeldOf
+beforeEach(async () => { vi.resetModules(); ({ idbCountPresent, idbHeldOf } = await import('./barsIDB')) })
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('idbCountPresent', () => {
@@ -45,5 +45,28 @@ describe('idbCountPresent', () => {
     vi.stubGlobal('indexedDB', { open: () => { throw new Error('no idb') } })
     vi.resetModules(); ({ idbCountPresent } = await import('./barsIDB'))
     expect(await idbCountPresent(['AAPL_D'])).toBe(0)
+  })
+})
+
+// App defect P2 (2026-12-20): the light delta keeps the entries whose series this browser holds (barsIDB.idbHeldOf).
+//   HO1 held entries only, in order, from ONE readonly getAllKeys() (never a count() per entry: WebKit pays per request)
+//   HO2 a failed read rejects (the caller applies the whole delta); nothing asked: [] and no transaction
+describe('idbHeldOf', () => {
+  const e = (sym, tf = 'D') => ({ sym, tf, bars: [{ t: '2026-12-18' }] })
+  it('HO1 keeps the held entries, in order, from one readonly getAllKeys, no per-entry count', async () => {
+    const log = installFakeIDB(new Set(['AAPL_D', 'NVDA_W']))
+    const got = await idbHeldOf([e('aapl'), e('MSFT'), e('NVDA', 'W'), e('NVDA'), { sym: '', tf: 'D' }])
+    expect(got.map((x) => `${x.sym}_${x.tf}`)).toEqual(['aapl_D', 'NVDA_W'])
+    expect(log.tx).toBe(1)
+    expect(log.mode).toBe('readonly')
+    expect(log.walks, 'one key read').toBe(1)
+    expect(log.counts, 'no count per entry').toEqual([])
+  })
+  it('HO2 a failed read rejects; nothing asked reads nothing', async () => {
+    installFakeIDB(new Set(['AAPL_D']), { failTx: true })
+    await expect(idbHeldOf([e('AAPL')])).rejects.toThrow('read failed')
+    const log = installFakeIDB(new Set())
+    expect(await idbHeldOf([])).toEqual([])
+    expect(log.tx).toBe(0)
   })
 })
