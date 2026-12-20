@@ -431,7 +431,7 @@ export default function App() {
             on public marketing routes: a cold visitor clicking through to the
             landing page must see it immediately, not a 9-second brand film. */}
         {!DISCORD_LAUNCH && ![
-          '/landing', '/pricing', '/compare', '/brokers', '/terms', '/privacy',
+          '/landing', '/pricing', '/compare', '/brokers', '/terms', '/privacy', '/help',
           '/r/chart', '/r/activity', '/r/catalysts', '/r/calendar', '/r/internals', '/r/tweets',
           '/r/flow', '/r/breadth', '/r/themes', '/r/book', '/r/econ',
           '/r/earncards', '/r/earnresults', '/r/movers', '/r/buzz', '/r/cot',

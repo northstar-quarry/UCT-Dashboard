@@ -71,7 +71,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 
-from api.services import build_manifest, request_ip
+from api.services import build_manifest, public_page_head, request_ip
 from api.services.static_assets import ImmutableStaticFiles
 
 logger = logging.getLogger("uct.front")
@@ -553,7 +553,7 @@ def create_app(dist: str | None = None, upstream: str | None = None,
             headers["Link"] = hints
         if is_public_note_path(full_path):
             headers.update(PUBLIC_NOTE_HEADERS)
-        return FileResponse(os.path.join(dist, "index.html"), headers=headers)
+        return public_page_head.shell_response(os.path.join(dist, "index.html"), full_path, headers)
 
     app.add_api_route("/{full_path:path}", shell, methods=["GET", "HEAD"], include_in_schema=False)
     app.add_api_route("/{full_path:path}", proxy, methods=NON_READ_METHODS, include_in_schema=False)

@@ -15,6 +15,7 @@ from api.services.log_redaction import install as _install_log_redaction
 _install_log_redaction()
 # The default JSON answer is encoded by orjson, not jsonable_encoder on the event loop (api/services/fast_json_response.py).
 from api.services import fast_json_response as _fast_json_response
+from api.services import public_page_head  # the served <head> of /help, /privacy, /terms (spa_index_response)
 _fast_json_response.install()
 
 # ⛔ The front-door service runs this same image. If its own start command is ever not
@@ -15750,7 +15751,9 @@ def spa_index_response(full_path: str):
         headers["Link"] = hints
     if is_public_note_path(full_path):
         headers.update(PUBLIC_NOTE_HEADERS)
-    return FileResponse(os.path.join(DIST, "index.html"), headers=headers)
+    # /help, /privacy, /terms get their own title/description in the SERVED html (crawlers, link
+    # previews, App Store review); every other path is the file untouched. api/services/public_page_head.py
+    return public_page_head.shell_response(os.path.join(DIST, "index.html"), full_path, headers)
 
 
 # ── Public landing page: /live-trading-room ─────────────────────────────────
