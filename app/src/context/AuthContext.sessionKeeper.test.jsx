@@ -11,6 +11,7 @@
 //   2. call it AFTER the logout request            -> "signs the device out first" RED
 //   3. drop the 401 sessionRecover()               -> "a 401 asks the shell" RED
 //   4. recover on any 4xx (drop the 401 check)     -> "a 403 does not" RED
+//   5. drop the push unregister in logout          -> "unregisters this iPhone" RED
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { AuthProvider, useAuth } from './AuthContext'
@@ -92,6 +93,27 @@ describe('the phone app keeps the member signed in', () => {
     expect(shell.session.recover).not.toHaveBeenCalled()
   })
 
+  it('a phone with native push unregisters this iPhone before the logout request (iOS PR-9)', async () => {
+    const token = { value: 'AB'.repeat(32), platform: 'ios', environment: 'production', bundleId: 'b', appVersion: '1.0.0' }
+    shell.capabilities = ['session-keeper', 'native-push']
+    shell.push = {
+      getPermission: vi.fn(), requestPermission: vi.fn(), register: vi.fn(), onToken: vi.fn(() => () => {}),
+      onRegistrationError: vi.fn(), onTap: vi.fn(), onForeground: vi.fn(), clearDelivered: vi.fn(),
+      getToken: vi.fn(async () => token),
+    }
+    const bodies = []
+    const base = fetch
+    vi.stubGlobal('fetch', vi.fn((url, opts) => { if (String(url) === '/api/app/push/unregister') bodies.push(opts.body); return base(url, opts) }))
+    render(<AuthProvider><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('member@uct.dev'))
+    fireEvent.click(screen.getByText('logout'))
+    await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('none'))
+    const i = order.indexOf('/api/app/push/unregister')
+    expect(i).toBeGreaterThan(-1)
+    expect(order.indexOf('/api/auth/logout')).toBeGreaterThan(i)
+    expect(JSON.parse(bodies[0])).toEqual({ token: token.value })
+  })
+
   it('in a browser, logout is exactly as before', async () => {
     delete window.uctNative
     render(<AuthProvider><Probe /></AuthProvider>)
@@ -99,5 +121,6 @@ describe('the phone app keeps the member signed in', () => {
     fireEvent.click(screen.getByText('logout'))
     await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('none'))
     expect(order).not.toContain('shell.signOut')
+    expect(order).not.toContain('/api/app/push/unregister')
   })
 })
