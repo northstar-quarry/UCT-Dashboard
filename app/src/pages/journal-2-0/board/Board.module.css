@@ -1,7 +1,7 @@
 /* The Journal workspace, in UCT Signature style (docs/uct-signature-style.md): graphite panels,
    #1a1b1f cards with hairline rows, grey text, colour only on signed numbers, and gold ONLY on what
    is current or chosen (the open board's tab, a ticked option). Sentence case everywhere. */
-.page { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: #ededed; }
+.page { display: flex; flex-direction: column; gap: 10px; min-width: 0; color: #ededed; }
 /* The Signature text tones as the app's own text tokens, for everything on a board. The shared Notebook views are
    restyled for a board in THEIR stylesheets, which may name tokens only (a11y/notebookContrast.test.js): this is
    where those tokens get the board's values (docs/uct-signature-style.md: text, bright, dim, faint). */
@@ -12,13 +12,13 @@
    SnapshotFrame.module.css). A note's widget stays on the Notebook's scale (styles/notebookTokens.lint.test.js);
    on a board the same views take the Signature sizes, and those are the board's to define: here, by value
    (fs = font size, r = corner radius, s = spacing, each named for its px). */
-.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-34: 34px; --jb-fs-40: 40px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
-.top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 320px; overflow-x: auto; scrollbar-width: none; }
+.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-34: 30px; --jb-fs-40: 34px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
+.top { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid #1f2024; }
+.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; max-width: 40%; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
-  appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 14px; font-weight: 600;
-  padding: 8px 10px; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; min-height: 36px;
+  appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 13px; font-weight: 600;
+  padding: 6px 10px; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; min-height: 32px;
 }
 .tab:hover { color: #ededed; }
 .tab[aria-selected='true'] { color: #f8f7f3; border-bottom-color: var(--ut-gold); }
@@ -26,23 +26,28 @@
 .tab:focus-visible, .btn:focus-visible, .wBtn:focus-visible, .row:focus-visible, .wBar:focus-visible, .input:focus-visible {
   outline: 2px solid rgba(248, 247, 243, 0.5); outline-offset: 2px;
 }
-.actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .btn {
   appearance: none; border: 0; background: rgba(248, 247, 243, 0.06); color: #ededed; font: inherit;
   display: inline-flex; align-items: center; gap: 6px;
-  font-size: 12.5px; font-weight: 600; padding: 0 11px; border-radius: 7px; cursor: pointer; min-height: 30px; white-space: nowrap;
+  font-size: 12.5px; font-weight: 500; padding: 0 10px; border-radius: 6px; cursor: pointer; min-height: 28px; white-space: nowrap;
   transition: background 0.12s ease, color 0.12s ease;
 }
 .btn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.11); color: #f8f7f3; }
 .btn:disabled { opacity: 0.3; cursor: default; }
 /* A control that is on (Customize, a narrowed filter) takes the Selected tone, never gold. */
 .btn[aria-pressed='true'] { background: #2c2e33; color: #f8f7f3; }
-.bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; padding-left: 10px; border-left: 1px solid #26282c; }
+/* A filter that opens a list says so with a small chevron, as the range and side menus do. */
+.bar .btn svg { opacity: 0.7; margin-right: -2px; }
 .barLabel { color: #93939a; font-size: 12px; }
-.barNote { color: #93939a; font-size: 12px; margin-left: auto; }
+/* The board's one status line takes whatever room is left and gives it up first (it never pushes the actions onto
+   a second row): a long note is cut short, with the whole of it in its tooltip. */
+.barNote { color: #93939a; font-size: 12px; flex: 1 1 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.barNote:empty { visibility: hidden; }
 .input {
   border: 1px solid transparent; background: #0f1012; color: #ededed; font: inherit; font-size: 12.5px;
-  padding: 0 10px; border-radius: 7px; min-height: 30px; width: 110px; transition: border-color 0.12s ease;
+  padding: 0 10px; border-radius: 6px; min-height: 28px; width: 96px; transition: border-color 0.12s ease;
 }
 .input:hover { border-color: #26282c; }
 .input::placeholder { color: #93939a; }
@@ -65,29 +70,31 @@
 }
 .w:hover, .w:focus-within { border-color: rgba(248, 247, 243, 0.1); }
 .board[data-edit] .w { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); }
-.wHead { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; min-width: 0; height: 36px; min-height: 36px; flex: 0 0 36px; box-sizing: border-box; }
+.wHead { display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; min-width: 0; height: 34px; min-height: 34px; flex: 0 0 34px; box-sizing: border-box;
+  border-bottom: 1px solid var(--jb-line, #222327); background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 2%, transparent); }
 /* The widget's glyph, in the title's white (the Charts header's .uctIdent). */
-.wIcon { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; color: var(--jb-ink, #f8f7f3); opacity: 0.9; }
+.wIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; color: var(--jb-soft, #a9a59b); }
 .wBar { cursor: grab; }
 .wBar:active { cursor: grabbing; }
 .wGrip { color: #7d7a72; font-size: 12px; letter-spacing: -2px; }
-.wTitle { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.1px; line-height: 1; color: var(--jb-ink, #f8f7f3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wTitle { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0; line-height: 1; color: var(--jb-ink, #f8f7f3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* The window controls, behind one hairline (the Charts header's .uctCtrl). Nothing in it: no hairline either. */
-.wCtrl { display: inline-flex; align-items: center; gap: 2px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--jb-line, #26282c); flex: none; }
+.wCtrl { display: inline-flex; align-items: center; gap: 0; padding-left: 4px; margin-left: 2px; flex: none; }
 .wCtrl:empty { display: none; }
 .wTag { color: var(--jb-muted, #93939a); font-size: 11.5px; white-space: nowrap; padding: 1px 7px; border-radius: 5px; background: rgba(248, 247, 243, 0.06); }
 /* Example numbers: a plain notice, never gold (gold means chosen), with a dotted edge so it reads as "not yours yet". */
 .wSample { color: var(--jb-soft, #c9c6be); border: 1px dashed var(--jb-line, rgba(248, 247, 243, 0.22)); background: transparent; }
 .wSpace { flex: 1; }
 .wBtn {
-  appearance: none; border: 0; background: none; color: var(--jb-soft, #cfcac0); font: inherit; font-size: 14px; line-height: 1;
+  appearance: none; border: 0; background: none; color: var(--jb-soft, #a9a59b); font: inherit; font-size: 14px; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 22px; border-radius: 6px; cursor: pointer; opacity: 0.85; flex: none; padding: 0;
+  width: 28px; height: 26px; border-radius: 6px; cursor: pointer; opacity: 1; flex: none; padding: 0;
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
+.wBtn[data-open] { background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 10%, transparent); color: var(--jb-ink, #f8f7f3); }
 .wBtn:hover { opacity: 1; background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 8%, transparent); color: var(--jb-ink, #f8f7f3); }
 .wBtn[aria-label^='Remove']:hover { color: #e8665a; background: rgba(232, 102, 90, 0.14); }
-.wBody { flex: 1; min-height: 0; overflow: auto; padding: 2px 12px 12px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
+.wBody { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
 /* A market widget (the Charts board's own) draws its own padding and rows: the card only frames it. */
 .wBody:has(> [data-market]) { padding: 0 4px 4px; }
 .wInner { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 100%; container-type: inline-size; }
@@ -197,6 +204,12 @@
      voice orb (styles/tokens.css: what floats permanently sits BELOW every sheet a person opened). */
   .panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 82vh; border-radius: 14px 14px 0 0; z-index: var(--z-modal, 1000); }
   .btn, .tab, .input { min-height: 44px; }
+  /* One row on a desktop; on a phone each part has its own: the tabs across, then the filters, then the actions. */
+  .tabs { max-width: none; flex: 1 1 100%; }
+  .bar { flex: 1 1 100%; padding-left: 0; border-left: 0; }
+  .bar button { min-height: 44px; }
+  .barNote { flex: 1 1 100%; order: 3; text-align: left; white-space: normal; }
+  .barNote:empty { display: none; }
   .wBtn { width: 44px; height: 44px; opacity: 1; }
   .wHead { height: auto; min-height: 44px; flex-basis: auto; }
   .row, .field { min-height: 48px; }
@@ -210,7 +223,7 @@
 .col[role='button'] { cursor: pointer; }
 .col[role='button']:hover { background: rgba(255, 255, 255, 0.05); }
 .col:focus-visible { box-shadow: 0 0 0 2px rgba(248, 247, 243, 0.5); }
-.colUp, .colDown { position: absolute; left: 12%; right: 12%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--info, #6ea8fe); }
+.colUp, .colDown { position: absolute; left: 50%; width: min(64%, 14px); transform: translateX(-50%); min-height: 2px; border-radius: 3px 3px 0 0; background: var(--info, #6ea8fe); }
 .colDown { border-radius: 0 0 3px 3px; background: var(--ind-warn, #e0a03c); }
 .colsEnds { display: flex; justify-content: space-between; color: #93939a; font-size: 11px; font-variant-numeric: tabular-nums; }
 .heat { height: 100%; min-height: 120px; display: flex; flex-direction: column; gap: 6px; }
@@ -359,3 +372,12 @@
 .tabMenuItem:hover:not(:disabled), .tabMenuItem:focus-visible { background: #2c2e33; outline: none; }
 .tabMenuItem:disabled { color: #6b6862; cursor: default; }
 .tabName { height: 28px; width: 160px; align-self: center; }
+
+/* A widget's "more" menu (JournalBoard WidgetMenu): the board tab menu's look, with a glyph before each word. */
+.wMenu { position: fixed; z-index: 80; min-width: 200px; padding: 4px; display: flex; flex-direction: column; background: #1a1b1f; border: 1px solid #383b41; border-radius: 9px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+.wMenuItem { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #ededed; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.wMenuItem svg { color: #a9a59b; flex: none; }
+.wMenuItem:hover, .wMenuItem:focus-visible { background: #2c2e33; outline: none; }
+.wMenuItem[data-danger]:hover, .wMenuItem[data-danger]:focus-visible { color: #e8665a; }
+.wMenuItem[data-danger]:hover svg, .wMenuItem[data-danger]:focus-visible svg { color: #e8665a; }
+@media (max-width: 640px) { .wMenuItem { min-height: 44px; } }
