@@ -143,6 +143,7 @@ import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
 import { aheadSig, drawnHidden, drawnSig, withAheadStyled, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
+import { LISTING_LATER_NOTES } from './ast/interpret'
 import { runtimeFormingIdsOf } from './runtimeKill'
 
 import { ThinVolumeSeries } from '../thinVolumeSeries'
@@ -1354,11 +1355,38 @@ export function __resetPaneHeightAlerts() {
  *  reader (a test double) contributes nothing. ONE reader: the binder publishes it, and
  *  the vendor harness asks it which paints are withheld BY NAME (G5). */
 export function plotStripNoticesOf(registry, def, cols) {
+  const clock = registry && typeof registry.chartClockReport === 'function'
+    ? ((registry.chartClockReport(cols) || {}).withheld || []) : []
   return [
-    ...(registry && typeof registry.chartClockReport === 'function'
-      ? ((registry.chartClockReport(cols) || {}).withheld || []) : []),
+    ...(importedDocument(def) ? clock : plainEarlyBars(clock)),
     ...(registry && typeof registry.externalReadNotices === 'function' ? registry.externalReadNotices(def, cols) : []),
   ]
+}
+
+/** ⭐ (2026-12-20) WHAT A MEMBER'S OWN INDICATOR SAYS ABOUT ITS FIRST BARS. The left-edge notes (`LISTING_LATER_NOTES`)
+ *  explain a Pine transfer's withheld bars against TradingView, captures and listing dates included; an indicator built
+ *  here from plain words was never a copy of anything, so it says it in one plain sentence, once.
+ *  ⚰️ "TradingView's `ta.highest`, `ta.lowest` ... captures `vw-cs2-holed-highest-*`" stood under a member's ATR alert. */
+export const EARLY_BARS_PLAIN = 'The first bars of this indicator are left blank on this chart: its lookback reaches back '
+  + 'before the oldest bar loaded here.'
+const EARLY_BAR_CODES = new Set(LISTING_LATER_NOTES)
+/** A document translated from elsewhere (Pine, another platform), whose notes keep their full wording. */
+function importedDocument(def) {
+  const m = def && def.meta
+  return !!(m && (m.recurrenceOrigin || m.importedFrom || m.import))
+}
+function plainEarlyBars(rows) {
+  let one = null
+  const out = []
+  for (const r of rows) {
+    if (!r || !EARLY_BAR_CODES.has(r.code)) { out.push(r); continue }
+    // the plots each note withholds stay named, on the one row
+    const plots = Array.isArray(r.plots) ? r.plots : []
+    if (one) { for (const k of plots) if (!one.plots.includes(k)) one.plots.push(k); continue }
+    one = { ...r, reason: EARLY_BARS_PLAIN, plots: [...plots] }
+    out.push(one)
+  }
+  return out
 }
 
 // (`onSeriesSet(series)`: told after every setData the binder makes itself, outside the chart's own `applyData`, so the
