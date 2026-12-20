@@ -177,4 +177,23 @@ describe('a delisted symbol in the BarStore', () => {
     store.dispose()
   })
 
+  it("SD7 the switch's own look (peekDisplayable) makes the same claim on a lake-only entry", async () => {
+    let named = false
+    const history = { olderBars: vi.fn(async () => ({ bars: rows(), complete: true })) }
+    const { store, pf, key } = boot({ device: fakeDevice({ absent: (sym, t) => named && listed(sym, t), reason: delisted }), history })
+    const off = store.subscribe(key, () => {})
+    await store.lakeSeed(key, { awaited: true })
+    await vi.advanceTimersByTimeAsync(5)
+    expect(store.peek(key).lakeOnly, 'NON-VACUITY').toBe(true)
+    pf.peekDisplayable(SYM, '5')
+    expect(store.peek(key).bars.length, 'CONTROL: not named, the rows stay').toBe(rows().length)
+    named = true
+    pf.peekDisplayable(SYM, '5')
+    const s = store.peek(key)
+    expect(s.bars).toEqual([])
+    expect(s.absentProvisional).toBe(true)
+    expect(s.status).toBe(STATUS.UNAVAILABLE)
+    off()
+    store.dispose()
+  })
 })
