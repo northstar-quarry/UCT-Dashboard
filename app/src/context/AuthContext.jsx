@@ -16,6 +16,7 @@ import { readResearchNotices } from '../pages/research/notices/researchNoticeFla
 import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
 import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
+import { BillingUnavailableError, billingMode, setBillingModes } from '../lib/billingMode'
 
 export const AuthContext = createContext(null)
 
@@ -238,6 +239,8 @@ export function AuthProvider({ children }) {
 
   const applyServerFlags = (data) => {
     for (const [, read, set] of SERVER_FLAGS) set(read(data || {}))
+    // the phone apps' billing mode (lib/billingMode.js): fails closed to 'none' when absent
+    try { setBillingModes(data?.billing?.app_modes) } catch { /* never breaks the auth path */ }
     // ⛔ The Notebook LATCHES its own answer for the life of the tab (K-R9).
     // This call is what feeds the latch; the latch decides whether to take it.
     //
@@ -561,6 +564,8 @@ export function AuthProvider({ children }) {
   }
 
   const startCheckout = async (billing = 'monthly') => {
+    // ⛔ the second safety net behind every PurchaseSurface: the app never opens a checkout it may not show
+    if (billingMode() !== 'web') throw new BillingUnavailableError()
     const res = await fetch('/api/auth/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -575,6 +580,7 @@ export function AuthProvider({ children }) {
   }
 
   const openPortal = async () => {
+    if (billingMode() !== 'web') throw new BillingUnavailableError()
     const res = await fetch('/api/auth/portal', { method: 'POST' })
     if (!res.ok) throw new Error('Failed to create portal session')
     const data = await res.json()

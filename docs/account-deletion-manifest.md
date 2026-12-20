@@ -49,7 +49,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 
 <!-- BEGIN GENERATED: python tools/account_deletion_manifest.py --write (derived from api/services/journal_two/account_purge.py) -- never hand-edit -->
 
-**159 tables in auth.db** (146 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
+**162 tables in auth.db** (149 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -188,6 +188,9 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `inbound_alert_receipts` | `user_id` | Direct | `DELETE FROM inbound_alert_receipts WHERE user_id = ?` |
 | `user_alerts` | `user_id` | Direct | `DELETE FROM user_alerts WHERE user_id = ?` |
 | `web_push_subscriptions` | `user_id` | Direct | `DELETE FROM web_push_subscriptions WHERE user_id = ?` |
+| `app_push_devices` | `user_id` | Direct | `DELETE FROM app_push_devices WHERE user_id = ?` |
+| `app_push_prefs` | `user_id` | Direct | `DELETE FROM app_push_prefs WHERE user_id = ?` |
+| `app_push_settings` | `user_id` | Direct | `DELETE FROM app_push_settings WHERE user_id = ?` |
 | `screener_saved_screens` | `user_id` | Direct | `DELETE FROM screener_saved_screens WHERE user_id = ?` |
 | `screener_layout_gallery` | `user_id` | Direct | `DELETE FROM screener_layout_gallery WHERE user_id = ?` |
 | `screener_layout_gallery_reports` | `user_id` | Direct | `DELETE FROM screener_layout_gallery_reports WHERE user_id = ?` |

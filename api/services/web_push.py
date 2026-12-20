@@ -341,15 +341,22 @@ def _post(endpoint: str, body: bytes, headers: dict) -> int:
                          timeout=HTTP_TIMEOUT_SECONDS).status_code
 
 
-def send_to_user(user_id, payload: bytes, config: dict) -> dict:
+def send_to_user(user_id, payload: bytes, config: dict, exclude=None) -> dict:
     """Send one payload to every device of one member. Runs on the executor.
 
     A 404/410 from the push service means the subscription is gone for good
-    (RFC 8030 §7.3): the row is deleted. Anything else is stamped and kept."""
-    sent = pruned = failed = 0
+    (RFC 8030 §7.3): the row is deleted. Anything else is stamped and kept.
+
+    ``exclude`` (optional, ``endpoint -> bool``): endpoints it answers True for
+    are skipped and KEPT. ``push_fanout`` uses it so a member whose iPhone runs
+    the UCT app is not told twice (the app wins over the home-screen web app)."""
+    sent = pruned = failed = skipped = 0
     for sub in list_subscriptions(user_id):
         ep, h = sub["endpoint"], sub["endpoint_hash"]
         try:
+            if exclude is not None and exclude(ep):
+                skipped += 1
+                continue
             if not endpoint_allowed(ep):
                 _prune(h)
                 pruned += 1
@@ -377,7 +384,10 @@ def send_to_user(user_id, payload: bytes, config: dict) -> dict:
         except Exception as e:
             failed += 1
             _logger.warning("web push: send failed (%s: %s)", type(e).__name__, e)
-    return {"sent": sent, "pruned": pruned, "failed": failed}
+    out = {"sent": sent, "pruned": pruned, "failed": failed}
+    if exclude is not None:
+        out["skipped"] = skipped
+    return out
 
 
 _executor: Optional[ThreadPoolExecutor] = None

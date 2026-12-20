@@ -20,7 +20,7 @@ export const MOBILE_PLATFORMS = Object.freeze(['ios', 'android'])
 // contract `features` (the contract test holds the two equal).
 const NATIVE_FEATURE_METHODS = {
   'native-push': ['push.getPermission', 'push.requestPermission', 'push.register', 'push.onToken',
-    'push.onRegistrationError', 'push.onTap', 'push.onForeground', 'push.clearDelivered'],
+    'push.onRegistrationError', 'push.onTap', 'push.onForeground', 'push.clearDelivered', 'push.getToken'],
   'biometric': ['biometric.isAvailable', 'biometric.getLock', 'biometric.setLock'],
   'haptics': ['haptics.impact', 'haptics.notify', 'haptics.select'],
   'share': ['share'],
@@ -30,6 +30,8 @@ const NATIVE_FEATURE_METHODS = {
   'app-update': ['openAppStore'],
   'billing-mode': [],
   'site-events': ['reportEvent'],
+  'badge': ['badge.set', 'badge.clear'],
+  'session-keeper': ['session.enroll', 'session.recover', 'session.signOut', 'session.status'],
 }
 
 const noop = () => {}

@@ -32,6 +32,7 @@ import {
 import { mutate as swrMutate } from 'swr'
 import { SUPPORT_UNREAD_KEY } from '../hooks/useSupportUnread'
 import styles from './Support.module.css'
+import { canSellOnWeb } from '../lib/billingMode'
 
 const CONTACT_EMAIL = 'contact@uctintelligence.com'
 const RESPONSE_TIME = 'We reply within one business day'
@@ -515,6 +516,8 @@ export const FAQS = [
     id: 'billing-manage',
     topic: 'billing',
     group: 'account',
+    // a billing-portal answer is a purchase surface: never inside the phone app (lib/billingMode.js)
+    when: canSellOnWeb,
     q: 'How do I manage my plan, billing, or cancel?',
     keywords: 'upgrade pro subscription plan cancel invoice payment card stripe billing renew',
     a: <>Everything lives in <Link to="/settings?section=billing">Settings → Plan &amp; billing</Link>.

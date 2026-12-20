@@ -294,7 +294,7 @@ def test_the_check_time_is_taken_per_ticker_just_before_its_fetch(env, monkeypat
 
 # ── 2026-12-01: a settle never holds running=true for ever (finally, a stop, a stale-run timeout) ─────────────────
 def test_the_running_flag_is_cleared_when_the_pass_raises(env, monkeypatch):
-    def _boom(now=None):
+    def _boom(now=None, **kw):
         bls._settle.update(running=True, started_at=1.0, finished_at=None)
         raise RuntimeError("the pass died")
     monkeypatch.setattr(bls, "_settle_pass", _boom)
@@ -576,7 +576,7 @@ def test_one_pass_at_a_time_whichever_path_started_it(env, monkeypatch):
 
 
 def test_the_gate_is_released_when_the_pass_raises(env, monkeypatch):
-    def _boom(now=None):
+    def _boom(now=None, **kw):
         raise RuntimeError("the pass died")
     monkeypatch.setattr(bls, "_settle_pass", _boom)
     assert bls.settle_run_day("2026-11-11", now=_LATER)[0] == 202

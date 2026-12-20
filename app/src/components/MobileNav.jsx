@@ -1,13 +1,15 @@
-// app/src/components/MobileNav.jsx — Mobile top bar (title + menu + movers + alerts)
+// app/src/components/MobileNav.jsx — Mobile top bar (back + title + search + movers + alerts)
 //
-// The full navigation directory lives in the unified MoreSheet (opened by both
-// this menu button and the bottom tab bar's "More"). This component is just the
-// fixed top header: a menu trigger, the current page title, a movers shortcut,
-// and the alert bell.
-import { useState, Suspense } from 'react'
+// The full navigation directory lives in the unified MoreSheet, opened by the bottom tab bar's "More" tab
+// (components/mobile/AppTabBar.jsx). ⭐ 2026-12-19 (owner decision, iOS app plan v2 §14): the top-left hamburger is
+// GONE, so the tab bar and the menu are one menu, never two doors to the same list. Its place is the Back chevron,
+// shown on detail routes only (lib/backTarget.js): back through the member's own history when the previous screen is
+// in the app, else to the detail's parent.
+import { useState, useEffect, Suspense } from 'react'
 import { lazyDoor, DoorBoundary, DoorBody } from './lazyDoor'
 import { SkeletonTable } from './Skeleton'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { backTargetFor, canGoBackInApp } from '../lib/backTarget'
 import AlertBell from './AlertBell'
 import UIcon from './ui/UIcon'
 import useKeyboardVisible from '../hooks/useKeyboardVisible'
@@ -50,6 +52,20 @@ const ROUTE_TITLES = {
   '/settings': 'Settings',
   '/admin': 'Admin',
   '/research': 'Research',
+  // 2026-12-19 (mobile UX audit, "the top bar says UCT"): every member route names itself.
+  '/today': 'Today',
+  '/ai-search': 'AI Search',
+  '/traders': 'Traders',
+  '/live-massive': 'Live Flow',
+  '/live-flow': 'Live Flow',
+  '/open-flow': 'Open Flow',
+  '/flow-scoreboard': 'Flow Record',
+  '/catalysts': 'Catalysts',
+  '/formulas/reference': 'Formula reference',
+  '/formulas/library': 'Formula library',
+  '/portfolio-heat': 'Portfolio Risk',
+  '/methodology': 'Methodology',
+  '/journal-2-0': 'Journal',
 }
 
 /** The top bar's title for an address: the longest matching row, whole segments only. Exported for its test. */
@@ -60,12 +76,26 @@ export function titleFor(pathname) {
   return match ? ROUTE_TITLES[match] : 'UCT'
 }
 
-export default function MobileNav({ onMenu, onOpenPalette }) {
+export default function MobileNav({ onOpenPalette }) {
   const [moversOpen, setMoversOpen] = useState(false)
   const location = useLocation()
+  const navigate = useNavigate()
   const keyboardOpen = useKeyboardVisible()
+  // The ONE keyboard read on touch, published as html[data-keyboard-open] so the bottom tab bar (and any later
+  // bottom-anchored chrome) hides by CSS instead of becoming a second consumer of the hook (hub/iframeFocusBlindSpot).
+  useEffect(() => {
+    const root = document.documentElement
+    if (keyboardOpen) root.setAttribute('data-keyboard-open', '')
+    else root.removeAttribute('data-keyboard-open')
+    return () => root.removeAttribute('data-keyboard-open')
+  }, [keyboardOpen])
 
   const pageTitle = titleFor(location.pathname)
+  const back = backTargetFor(location.pathname)
+  const goBack = () => {
+    if (canGoBackInApp()) navigate(-1)
+    else navigate(back.to, { replace: true })
+  }
 
   return (
     <>
@@ -74,15 +104,11 @@ export default function MobileNav({ onMenu, onOpenPalette }) {
         className={styles.topBar}
         style={{ transform: keyboardOpen ? 'translateY(-100%)' : 'none', transition: 'transform 0.2s ease' }}
       >
-        <button
-          className={styles.hamburger}
-          onClick={() => onMenu?.()}
-          aria-label="Open menu"
-        >
-          <div className={styles.hamburgerLine} />
-          <div className={styles.hamburgerLine} />
-          <div className={styles.hamburgerLine} />
-        </button>
+        {back && (
+          <button type="button" className={styles.backBtn} onClick={goBack} aria-label={`Back to ${back.label}`}>
+            <UIcon name="chevronLeft" size={22} gold={false} />
+          </button>
+        )}
         <span className={styles.pageTitle}>{pageTitle}</span>
         <div className={styles.topBarRight}>
           <button
