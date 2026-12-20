@@ -11,7 +11,7 @@ import { SubscribeOffer, SubscribedList, ScreenSourceOffer, SUBSCRIBABLE_SOURCES
 import useListSubscribeEnabled from '../useListSubscribeEnabled'
 import LibraryRail from './LibraryRail'
 import { railPaneWidth } from './railPaneWidth'
-import { useWatchlistLibrary, countOf, readLastList, rememberList, flaggedPick } from './watchlistLibrary'
+import { useWatchlistLibrary, countOf, readLastList, rememberList, freshListPick } from './watchlistLibrary'
 import UIcon from '../../../components/ui/UIcon'
 import railStyles from './LibraryRail.module.css'
 import { useUctControlsSlot } from '../uctHeaderSlot'
@@ -237,10 +237,12 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
   useEffect(() => {
     if (!uctFrame || watchKey || opts?.browse || opts?.source || listSub || offered) return
     const last = readLastList(undefined, ownerId)
-    // Flagged is always THIS person's (its label carries their name, never a stored one)
-    const sel = (!last || last.key === 'flagged') ? flaggedPick(lib.flaggedLabel) : last
+    // Flagged is always THIS person's (its label carries their name, never a stored one). An empty Flagged gives way
+    // to the member's own list with tickers (N7); null = their lists are still loading, so wait for them.
+    const sel = freshListPick({ last, flagged: lib.flagged, myLists: lib.myLists, flaggedLabel: lib.flaggedLabel })
+    if (!sel) return
     onOptsChange?.({ ...(opts || {}), watchKey: sel.key, watchName: sel.name, watchTab: sel.tab, libraryRail: true, libraryFresh: true })
-  }, [uctFrame, watchKey, opts, listSub, offered, lib.flaggedLabel, onOptsChange, ownerId])
+  }, [uctFrame, watchKey, opts, listSub, offered, lib.flaggedLabel, lib.flagged, lib.myLists, onOptsChange, ownerId])
   const subscribe = useCallback((sub) => {
     // a subscription replaces the open list (the library's My Lists offer subscribes with one open)
     onOptsChange?.({ ...(opts || {}), listSub: sub, watchKey: null, watchName: null, libraryFresh: null })
