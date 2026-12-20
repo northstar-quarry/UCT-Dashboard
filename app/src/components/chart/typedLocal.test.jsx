@@ -542,10 +542,14 @@ describe('TD a decided text is named at once', () => {
       const c = rig()
       c.tl.report(['MA', 'MAA'], CTX())
       expect(c.timers.map((t) => t.ms)).toEqual([gate])
+      // CONTROL: unstretched (no busy page), the fixed hold, however long ago the key was
+      setTypedPaceBusyProbe(null)
+      expect(typedGateMs(TYPED_LOCAL_SETTLE_MS), 'NON-VACUITY: unstretched').toBe(TYPED_LOCAL_SETTLE_MS)
+      now = 210
+      const q = rig()
+      q.tl.report(['MA', 'MAA'], CTX())
+      expect(q.timers.map((t) => t.ms)).toEqual([TYPED_LOCAL_SETTLE_MS])
     } finally { setTypedPaceBusyProbe(null); __resetTypedPaceForTests() }
-    const q = rig()                                                  // CONTROL: unstretched (no busy page), the fixed hold
-    q.tl.report(['MA', 'MAA'], CTX())
-    expect(q.timers.map((t) => t.ms)).toEqual([TYPED_LOCAL_SETTLE_MS])
   })
 
   it('TD3 SymbolSearch on a busy page tells a decided text to every lane at once; CONTROL: F still waits', async () => {
