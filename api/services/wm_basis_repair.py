@@ -19,7 +19,11 @@ WHAT. Every completed W / M period of the store's daily (complete: every NYSE se
 It is rewritten ONLY when the vendor proves the daily: the vendor's adjusted W / M aggregate of that period is within
 VENDOR_TOL of the daily's resample on all four prices (or the ticker's daily is in PROVEN_DAILY, below). The new row is
 the stored row moved by k: prices / k, volume x k (the factor the row was given wrongly, taken back), at the store's
-grain. Left as they are, and counted: `daily-off`, `no-vendor` (the vendor has no row there), `vendor-unread`,
+grain. ⛔ A REUSED SYMBOL (2026-12-20, BBBY: Bed Bath & Beyond's 2003-2023 rows under the ticker Beyond Inc took in
+2025-08, all of its stored W at k = 1/1.1 to that earlier company's daily) is read from its CURRENT listing only
+(`listing_break.start_index` over the stored daily, the chart's own cut): a W / M row of an earlier listing is never
+proved or written (`earlier-listing`), the vendor's rows under that name being another company's. Left as they are, and
+counted: `daily-off`, `no-vendor` (the vendor has no row there), `vendor-unread`,
 `incomplete`, `undone` (a key a wm_rewrite undo restored), and a ticker whose split the split check has not finished.
 PROVEN_DAILY: a ticker whose vendor series is not on the split basis under that name (BAM: the symbol was reassigned in
 2022-12 and the vendor lists no split for it, so its adjusted rows before 2020-04 are the raw prices), proven by hand from
@@ -54,6 +58,8 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from api.services import listing_break
+
 _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 JOBS = ("basis", "held")
@@ -80,7 +86,7 @@ _UNDO_DDL = ("CREATE TABLE IF NOT EXISTS wm_basis_undo (ticker TEXT NOT NULL, tf
              "ts INTEGER NOT NULL, kind TEXT NOT NULL, o REAL, h REAL, l REAL, c REAL, v REAL, o2 REAL, h2 REAL, l2 REAL, "
              "c2 REAL, v2 INTEGER, holders TEXT, reverted INTEGER, PRIMARY KEY (ticker, tf, at_ms, ts)) WITHOUT ROWID")
 _COUNTS = ("tickers", "candidates", "rows", "written", "raced", "held_moved", "daily-off", "no-vendor", "vendor-unread",
-           "incomplete", "undone", "split_pending", "zero", "subpenny", "vendor_calls", "failed")
+           "incomplete", "earlier-listing", "undone", "split_pending", "zero", "subpenny", "vendor_calls", "failed")
 _state: dict = {"basis": {"running": False, "ended": None}, "held": {"running": False, "ended": None}}
 
 
@@ -208,6 +214,10 @@ def plan_basis(sym: str, vendor: Callable = vendor_rows) -> Tuple[Dict[str, List
     if not daily:
         return out, counts
     days = sorted(daily)
+    cut = listing_break.start_index(days, [daily[d][3] for d in days])
+    if cut:                                    # a reused symbol: only its CURRENT listing (module doc)
+        days = days[cut:]
+        daily = {d: daily[d] for d in days}
     first, last = days[0], days[-1]
     for tf in TFS:
         stored = _stored(S, tf)
@@ -219,6 +229,9 @@ def plan_basis(sym: str, vendor: Callable = vendor_rows) -> Tuple[Dict[str, List
         reverted = bf._wm_reverted_keys(S, tf)
         cands = []
         for key, row in sorted(stored.items()):
+            if cut and (key < k0 or (key == k0 and older)):
+                n("earlier-listing")
+                continue
             if key < k0 or key >= k1 or (key == k0 and older) or key not in refs:
                 continue
             k = one_ratio(row, refs[key])
