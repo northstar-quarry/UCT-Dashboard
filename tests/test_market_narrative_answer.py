@@ -93,3 +93,23 @@ def test_chatter_without_an_index_is_not_cached(run):
                             content=[_text("I could not find reliable figures for today.")])
     _, out, cached = run([reply])
     assert out == {"narrative": "Market summary unavailable."} and cached is None
+
+
+def test_the_call_leaves_room_for_the_answer_after_a_search(run):
+    """2026-12-19 (lane K): at max_tokens=250 a Sonnet 5.5 web-search turn spent its budget on the lead-in and
+    thinking and stopped at `max_tokens` before the answer (in-pod probe), so every member got the placeholder.
+    Successful turns used 433-463 output tokens; the ceiling must sit well above that."""
+    reply = SimpleNamespace(stop_reason="end_turn", usage=USAGE, content=[*_search(), _text(ANSWER)])
+    fake, out, _ = run([reply])
+    assert out == {"narrative": ANSWER}
+    assert fake.calls[0]["max_tokens"] >= 1024
+
+
+def test_a_budget_stop_with_no_answer_is_logged_and_never_cached(run, caplog):
+    cut = SimpleNamespace(stop_reason="max_tokens", usage=USAGE,
+                          content=[_text("Let me pull up Friday's closing action."), *_search(),
+                                   SimpleNamespace(type="thinking", thinking="...")])
+    with caplog.at_level("WARNING", logger="api.schwab_router"):
+        _, out, cached = run([cut])
+    assert out == {"narrative": "Market summary unavailable."} and cached is None
+    assert any("stop_reason=max_tokens" in r.getMessage() for r in caplog.records)
