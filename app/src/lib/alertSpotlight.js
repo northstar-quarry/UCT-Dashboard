@@ -90,7 +90,7 @@ function prefersReducedMotion() {
 export function mountSpotlightLine(series, spot, { setTimer = setInterval, clearTimer = clearInterval, reducedMotion = prefersReducedMotion() } = {}) {
   if (!series || !spot || spot.price == null || typeof series.createPriceLine !== 'function') return () => {}
   let line = null
-  try { line = series.createPriceLine({ ...spotlightLineOptions(spot.price, true), ...(reducedMotion ? { lineWidth: 2 } : {}) }) } catch { return () => {} }
+  try { line = series.createPriceLine({ ...spotlightLineOptions(spot.price, true), lineStyle: 0, ...(reducedMotion ? { lineWidth: 2 } : {}) }) } catch { return () => {} }
   if (reducedMotion) return () => { try { series.removePriceLine(line) } catch { /* series gone with it */ } }
   let steps = 0
   const total = Math.round(PULSE_MS / PULSE_STEP_MS)
