@@ -393,3 +393,9 @@
     display: none;
   }
 }
+
+/* iOS app program (2026-12-19): on touch the card sits BELOW every sheet and overlay (it was in the toast layer, above
+   the search overlay and the menu sheet, mobile UX audit problem 1). Same layer as the orb it points at. */
+@media (max-width: 1024px) {
+  .coachmark { z-index: var(--z-fab); }
+}

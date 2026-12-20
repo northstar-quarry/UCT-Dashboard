@@ -215,6 +215,17 @@ export default function FloatingOrb({ context = 'global' }) {
   }, [callShowing])
 
   const coachmarkUp = coachmarkOn && !inSessionLive && !minimized
+  // iOS app program (mobile UX audit problem 1, 2026-12-19): on a touch screen the card came back on EVERY page until
+  // "Got it" was pressed, sitting over lists and the search overlay. Shown once is enough: the first press ANYWHERE
+  // after it appears (a tab, a row, the card itself) dismisses it for good. Touch widths only; desktop keeps its card
+  // until "Got it" or the first orb press, as before.
+  useEffect(() => {
+    if (!coachmarkUp || typeof window === 'undefined' || !window.matchMedia) return undefined
+    if (!window.matchMedia('(max-width: 1024px)').matches) return undefined
+    const onPress = () => dismissCoachmark()
+    window.addEventListener('pointerdown', onPress, true)
+    return () => window.removeEventListener('pointerdown', onPress, true)
+  }, [coachmarkUp, dismissCoachmark])
   const coachmarkPortal = coachmarkUp
     ? createPortal(<OrbCoachmark onDismiss={dismissCoachmark} />, firstRunSlot)
     : null
