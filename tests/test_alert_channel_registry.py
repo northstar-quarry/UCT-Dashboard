@@ -37,7 +37,7 @@ def test_CONTROL_the_census_would_see_a_new_name(tmp_path):
 
 
 def test_one_entry_per_channel_kind_never_per_alert_type():
-    assert set(channels.REGISTRY) == {"in_app", "email", "discord", "push", "browser",
+    assert set(channels.REGISTRY) == {"in_app", "email", "discord", "push", "app_push", "browser",
                                       "sound", "webhook"}
     assert {k for k, _ in [(v[0], 0) for v in channels.LEGACY_WEBHOOKS.values()]} == \
         set(channels._BY_PURPOSE)                 # purposes are unique
