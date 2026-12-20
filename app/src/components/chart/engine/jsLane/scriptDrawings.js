@@ -127,7 +127,17 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     // ⭐ (2026-12-15, failure map class 8: fill rows 'Fu1', 'Fl2', 'Zt' in settings) a fill is named by the two edges it
     // shades ("Upper band to Close fill"); a key coded past reading (one letter, or letters and digits) by its kind
     if (o.type === 'fill' && Array.isArray(o.between) && o.between.length === 2) {
-      return `${edgeName(o.between[0])} to ${edgeName(o.between[1]).replace(/^./, (c) => c.toLowerCase())} fill`
+      // ⭐ (2026-12-20, headline HL1220 picture-D002 / D003 x2: rows 'Ui to uo fill', 'Np to nn fill', 'Top to hi fill',
+      // 'Line to line fill') only edges that read as words name a fill; else it is a shaded zone, numbered among them
+      const [a, b] = o.between.map(readableEdge)
+      if (a && b && a !== b) return `${a} to ${b.replace(/^./, (c) => c.toLowerCase())} fill`
+      const zones = Object.keys(meta.outputs || {}).filter((k) => {
+        const f = meta.outputs[k]
+        if (!f || f.type !== 'fill' || (f.label && f.label !== k) || !Array.isArray(f.between) || f.between.length !== 2) return false
+        const [x, y] = f.between.map(readableEdge)
+        return !(x && y && x !== y)
+      })
+      return zones.length > 1 ? `Shaded zone ${zones.indexOf(key) + 1}` : 'Shaded zone'
     }
     if (coded(key)) return KIND_NAMES[o.type] || 'Line'
     return inWords(key)
@@ -135,6 +145,15 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   function inWords(key) {
     const words = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-]+/g, ' ').trim().toLowerCase()
     return words ? words.charAt(0).toUpperCase() + words.slice(1) : key
+  }
+  /** An edge's name when a member reads it as words (its label, a price series, a key of a real word), else null. */
+  function readableEdge(k) {
+    const o = meta.outputs && meta.outputs[k]
+    if (o && o.label && o.label !== k) return o.label
+    if (BUILTIN_NAMES[k]) return BUILTIN_NAMES[k]
+    if (coded(k)) return null
+    const words = inWords(k)
+    return words.split(' ').some((w) => w.length >= 4) && !/^line$/i.test(words) ? words : null
   }
   function edgeName(k) {
     const o = meta.outputs && meta.outputs[k]
