@@ -187,6 +187,8 @@ def capture(args, cfg: dict) -> int:
                 is_mobile=vp.get("isMobile", True), has_touch=vp.get("hasTouch", True),
                 user_agent=ua, reduced_motion="reduce", storage_state=args.storage_state or None,
             )
+            if vp.get("app"):  # the iPad app sizes: the shell's bridge before any page script
+                ctx.add_init_script(mobile_audit.NATIVE_APP_MOCK)
             ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin)
                       or route.request.url.startswith("data:") else route.abort())
             page = ctx.new_page()

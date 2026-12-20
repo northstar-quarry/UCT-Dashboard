@@ -1,5 +1,7 @@
 // ⛔ FIRST: starts /api/auth/me (and the member's preferences) as the entry bundle runs (lib/bootFetch.js).
 import './lib/bootFetchStart'
+// The iPad app's touch tier: sets the layout viewport BEFORE any module reads a media query (lib/appViewport.js, D1).
+import './lib/appViewport'
 // The React profile capture's DevTools-hook stand-in: must exist BEFORE react-dom evaluates. An empty module in every
 // build but VITE_REACT_PROFILING=1 (lib/reactProfHook.js).
 import './lib/reactProfHook'
