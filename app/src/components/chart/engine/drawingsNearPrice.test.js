@@ -114,3 +114,16 @@ describe('linesRangeNearPrice', () => {
     expect(rangesTogether(null, null)).toBeNull()
   })
 })
+
+describe('whose lines join the near-price fit (2026-12-19, plan C1: one policy for every created indicator)', () => {
+  it('⭐⭐ THE CASE: a Pine script joins, as a JavaScript script does', async () => {
+    const { fitsLinesNearPrice } = await import('./drawingAnchor.js')
+    expect(fitsLinesNearPrice({ compute: { kind: 'runtime' } })).toBe(true)
+    expect(fitsLinesNearPrice({ compute: { kind: 'script' } })).toBe(true)
+  })
+  it('⛔ CONTROL: a built-in, a formula and nothing at all keep their own place on the scale', async () => {
+    const { fitsLinesNearPrice } = await import('./drawingAnchor.js')
+    for (const kind of ['native', 'ast', 'server', undefined]) expect(fitsLinesNearPrice({ compute: { kind } })).toBe(false)
+    expect(fitsLinesNearPrice(null)).toBe(false)
+  })
+})
