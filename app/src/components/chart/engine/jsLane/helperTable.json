@@ -40,7 +40,7 @@
     ["rsi(src, len)", "number", ""],
     ["tr()", "number", ""],
     ["atr(len)", "number", "Wilder's, TradingView's seed"],
-    ["supertrend(factor = 3, atrLen = 10)", "{value, dir}", "dir 1 up, -1 down"],
+    ["supertrend(factor = 3, atrLen = 10)", "{value, dir}", "dir 1 up, -1 down"], ["marketCycle({pct = 8, highLen = 252, minDay = 4, maxDay = null, gain = 1.25, volume = true, distPct = 0.2, distLen = 25})", "{stage, day, day1, ftd, failed, correction, rallyLow, high, distDay, distCount}", "THE follow-through-day cycle on the chart's own index bars, every threshold an option (use it, never a hand-written machine): stage 'none' | 'correction' (low pct% under the highLen high, or under the high since the last follow-through day) | 'rally' (day counts from day 1, the first up close after the correction low) | 'uptrend' (after a follow-through day: day minDay..maxDay up gain% on more volume when volume is true); undercutting the rally low goes back to 'correction' (failed true) and looks for a new day 1; day1 / ftd / failed / correction / distDay are true on the bar they happen; rallyLow is the attempt's low; distCount counts distribution days (down distPct% on more volume) in the last distLen bars since the latest follow-through day"],
     ["dmi(diLen = 14, adxSmooth = 14)", "{plus, minus, adx}", ""],
     ["macd(src, fast = 12, slow = 26, signal = 9)", "{macd, signal, hist}", ""],
     ["bb(src, len, mult = 2)", "{basis, upper, lower}", "population deviation"],

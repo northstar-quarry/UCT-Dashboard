@@ -1919,6 +1919,70 @@ var __lib = (function () {
     });
     return r ? copy(r) : { value: null, dir: null };
   }
+  // ── ⭐⭐ (2026-12-20, set N N189 / N496 / N574: three hand-written follow-through-day machines, each wrong a different way:
+  // never re-armed on a new correction, re-armed on every bar while still 8% under the old high, distribution count carried
+  // across the follow-through day) THE MARKET CYCLE, one tested machine. Stages: 'none' (no correction yet), 'correction'
+  // (the low reached pct% under the reference high; waiting for day 1), 'rally' (a rally attempt: day 1 was the first up close
+  // after the correction low; day counts from 1), 'uptrend' (a follow-through day confirmed it). A correction is measured from
+  // the highest high of 'highLen' bars, and once confirmed, from the highest high SINCE the follow-through day, so one decline
+  // is one correction. Undercutting the rally attempt's low (in 'rally' or 'uptrend') goes back to 'correction' and a new day 1
+  // is looked for. A follow-through day is day minDay..maxDay (maxDay null: any later day) closing gain% or more above the day
+  // before, on more volume than the day before when 'volume' is true. A distribution day closes distPct% or more down on more
+  // volume than the day before; distCount counts those within the last distLen bars and after the latest follow-through day.
+  function marketCycle(o) {
+    o = o || {};
+    var pct = num(o.pct, 8), highLen = whole(o.highLen === undefined ? 252 : o.highLen, "marketCycle", 1);
+    var minDay = whole(o.minDay === undefined ? 4 : o.minDay, "marketCycle", 1);
+    var maxDay = o.maxDay === undefined || o.maxDay === null ? null : whole(o.maxDay, "marketCycle", minDay);
+    var gain = num(o.gain, 1.25), vol = o.volume !== false, distPct = num(o.distPct, 0.2);
+    var distLen = whole(o.distLen === undefined ? 25 : o.distLen, "marketCycle", 1);
+    function num(v, d) {
+      if (v === undefined) return d;
+      if (typeof v !== "number" || !isFinite(v) || v < 0) throw new Error("bar.ta.marketCycle: pct, gain and distPct are numbers of 0 or more (percent)");
+      return v;
+    }
+    var key = "__mc|" + [pct, highLen, minDay, maxDay, gain, vol, distPct, distLen].join("|");
+    var r = walk(key, __i, function () {
+      return { stage: "none", day: null, ref: null, low: null, peak: null, ftdAt: -1, dist: [] };
+    }, function (s, t) {
+      var h = __at("high", t), l = __at("low", t), c = __at("close", t), v = __at("volume", t);
+      var c1 = __at("close", t - 1), v1 = __at("volume", t - 1);
+      var ev = { day1: false, ftd: false, failed: false, correction: false, distDay: false };
+      if (h === null || l === null || c === null) return { stage: s.stage, day: s.day, rallyLow: s.low, high: s.ref, ev: ev, distCount: null };
+      var up = c1 !== null && c > c1, chg = c1 !== null && c1 > 0 ? (c / c1 - 1) * 100 : null;
+      var volUp = v !== null && v1 !== null && v > v1;
+      // the reference high: the window's, or once confirmed, the highest since the follow-through day
+      var hh = null;
+      for (var k = Math.max(0, t - highLen + 1); k <= t; k++) { var hk = __at("high", k); if (hk !== null && (hh === null || hk > hh)) hh = hk; }
+      if (s.stage === "uptrend") { s.peak = s.peak === null ? h : Math.max(s.peak, h); hh = s.peak; }
+      s.ref = hh;
+      function correct() { s.stage = "correction"; s.day = null; s.low = l; s.peak = null; ev.correction = true; }
+      if (s.stage === "none" || s.stage === "uptrend") {
+        if (s.stage === "uptrend" && s.low !== null && l < s.low) { correct(); ev.failed = true; }
+        else if (hh !== null && l <= hh * (1 - pct / 100)) correct();
+      } else if (s.stage === "rally") {
+        if (l < s.low) { s.stage = "correction"; s.day = null; s.low = l; ev.failed = true; }
+        else {
+          s.day += 1;
+          if (s.day >= minDay && (maxDay === null || s.day <= maxDay) && chg !== null && chg >= gain && (!vol || volUp)) {
+            s.stage = "uptrend"; ev.ftd = true; s.peak = h; s.ftdAt = t;
+          }
+        }
+      }
+      // in a correction the low is the lowest since it began; the first up close (a new low's bar included) is day 1
+      if (s.stage === "correction") {
+        if (l < s.low) s.low = l;
+        if (up) { s.stage = "rally"; s.day = 1; ev.day1 = true; }
+      }
+      if (chg !== null && chg <= -distPct && volUp) { ev.distDay = true; s.dist.push(t); }
+      while (s.dist.length && (s.dist[0] <= t - distLen || s.dist[0] < s.ftdAt)) s.dist.shift();
+      return { stage: s.stage, day: s.stage === "rally" ? s.day : null, rallyLow: s.stage === "rally" || s.stage === "uptrend" ? s.low : null,
+        high: s.ref, ev: ev, distCount: s.dist.length };
+    });
+    if (!r) return { stage: null, day: null, day1: false, ftd: false, failed: false, correction: false, rallyLow: null, high: null, distDay: false, distCount: null };
+    return { stage: r.stage, day: r.day, day1: r.ev.day1, ftd: r.ev.ftd, failed: r.ev.failed, correction: r.ev.correction,
+      rallyLow: r.rallyLow, high: r.high, distDay: r.ev.distDay, distCount: r.distCount };
+  }
   // ── TradingView's ta.dmi(diLength, adxSmoothing): +DI, -DI and ADX (Wilder's averages; a DI with no value keeps its last)
   function dmi(len, smooth) {
     len = whole(len === undefined ? 14 : len, "dmi", 1); smooth = whole(smooth === undefined ? len : smooth, "dmi", 1);
@@ -3034,7 +3098,7 @@ var __lib = (function () {
     valuewhen: valuewhen,
     // one pair read once (__crossPair): two calls would each take a scalar slot, the second only on some bars
     cross: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && ((p[0] > p[1] && p[2] <= p[3]) || (p[0] < p[1] && p[2] >= p[3])); },
-    supertrend: supertrend, dmi: dmi, percentrank: percentrank, percentile: percentile, median: median, linreg: linreg,
+    supertrend: supertrend, marketCycle: marketCycle, dmi: dmi, percentrank: percentrank, percentile: percentile, median: median, linreg: linreg,
     correlation: correlation, roc: roc, vwma: vwma, hma: hma, mfi: mfi, pivotPoints: pivotPoints, zigzag: zigzag,
     alma: alma, mom: mom, dev: dev, variance: variance, cmo: cmo, tsi: tsi, rising: rising, falling: falling, swma: swma,
     cog: cog, range: range, kc: kc, kcw: kcw, bbw: bbw,
