@@ -89,7 +89,9 @@ test('opens with header, action buttons, TF chips and Compass', async () => {
   // headroom before asserting on timeframe labels it renders.
   await screen.findByTestId('stock-chart', {}, { timeout: 8000 })
   expect(screen.getByText('1W')).toBeInTheDocument()
-  expect(screen.getByText('🧭 Ask Compass about AAPL')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Ask Compass about AAPL' })).toBeInTheDocument()
+  // no emoji in the label: the compass is a real icon
+  expect(screen.getByRole('button', { name: 'Ask Compass about AAPL' }).textContent).not.toMatch(/\p{Extended_Pictographic}/u)
 })
 
 test('Chart action navigates to /charts', () => {
