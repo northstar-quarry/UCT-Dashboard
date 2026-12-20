@@ -30,8 +30,8 @@
       "id": "JH-4",
       "mutant": "a set-once anchor passes",
       "file": "api/services/door_lints.py",
-      "from": "latched = bool(_JS_LATCH.search(built)) or js_set_once(built)",
-      "to": "latched = bool(_JS_LATCH.search(built))",
+      "from": "                           or js_set_once(built))",
+      "to": "                           or False)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_verify_js_honest.py"
     },
     {
