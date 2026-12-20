@@ -1,4 +1,9 @@
-"""Desktop app telemetry: the server half (desktop plan 5.1, v2 Task 30).
+"""App telemetry: the server half (desktop plan 5.1, v2 Task 30; phone apps since the iOS program PR-3).
+
+ONE store for every shell: the desktop app (`client = desktop`, POST /api/desktop/event) and the iOS /
+Android apps (`client = ios | android`, POST /api/app/event). Each client has its own event set, OS
+pattern and kill switch (desktop: DESKTOP_TELEMETRY_ENABLED; phones: APP_TELEMETRY_ENABLED), and every
+row carries its `client`. Everything below about the desktop holds for the phones the same way.
 
 The UCT desktop shell (`uct-desktop`, `src/main/telemetry.ts`) reports a small,
 fixed set of lifecycle events: launch, load failures, crashes, unclean exits,
@@ -77,6 +82,8 @@ from zoneinfo import ZoneInfo
 logger = logging.getLogger(__name__)
 
 KILL_SWITCH = "DESKTOP_TELEMETRY_ENABLED"
+APP_KILL_SWITCH = "APP_TELEMETRY_ENABLED"     # the phone apps' own switch; the desktop keeps KILL_SWITCH
+CLIENTS = ("desktop", "ios", "android")
 _OFF_VALUES = frozenset({"0", "false", "no", "off"})
 
 EVENTS = frozenset({
@@ -93,6 +100,20 @@ EVENTS = frozenset({
     "desk_restored",      # a saved desk (boards and pop-outs) was restored at launch
 })
 
+# The phone shells (uct-ios, a later Android twin). Same enum-only rule; a smaller set.
+MOBILE_EVENTS = frozenset({
+    "launch_ok",          # the site's first paint landed in the web view
+    "load_failed",        # the main frame failed to load (error_code: net_<n>)
+    "unclean_exit",       # the previous run ended without a clean exit
+    "renderer_crash",     # the web content process died (error_code: web_content_terminated)
+    "update_installed",   # first launch of a new version, sent once per version
+    "first_signin",       # the first sign-in on this install
+    "push_registered",    # the device took a push token
+    "push_error",         # error_code: denied | registration_failed | unavailable
+    "update_required",    # the shell showed its update-required screen (below the minimum version)
+})
+MOBILE_ERROR_CODES = frozenset({"web_content_terminated", "denied", "registration_failed", "unavailable"})
+
 # Electron's render-process-gone / child-process-gone reasons, with `-` as `_`,
 # and the update error classes from `uct-desktop/src/main/updates.ts`.
 ERROR_CODES = frozenset({
@@ -103,6 +124,12 @@ ERROR_CODES = frozenset({
 
 _VERSION_RE = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[a-z0-9]{1,12}(?:\.[0-9]{1,4})?)?")
 _OS_RE = re.compile(r"(?:win32|darwin|linux)(?:-[0-9]{1,5}(?:\.[0-9]{1,6}){0,3})?")
+_OS_RE_BY_CLIENT = {
+    "desktop": _OS_RE,
+    "ios": re.compile(r"(?:ios|ipados)(?:-[0-9]{1,2}(?:\.[0-9]{1,2}){0,2})?"),
+    "android": re.compile(r"android(?:-[0-9]{1,2}(?:\.[0-9]{1,2}){0,2})?"),
+}
+_EVENTS_BY_CLIENT = {"desktop": EVENTS, "ios": MOBILE_EVENTS, "android": MOBILE_EVENTS}
 _NET_CODE_RE = re.compile(r"net_[0-9]{1,4}")
 _INSTALL_RE = re.compile(r"[0-9a-f]{32}")
 
@@ -134,7 +161,8 @@ CREATE TABLE IF NOT EXISTS desktop_events (
     error_code    TEXT NOT NULL DEFAULT '',
     install_hash  TEXT NOT NULL DEFAULT '',
     signed_in     INTEGER NOT NULL DEFAULT 0,
-    rate_key      TEXT NOT NULL
+    rate_key      TEXT NOT NULL,
+    client        TEXT NOT NULL DEFAULT 'desktop'
 );
 CREATE INDEX IF NOT EXISTS ix_desktop_events_created ON desktop_events(created_at);
 CREATE INDEX IF NOT EXISTS ix_desktop_events_rate ON desktop_events(rate_key, created_at);
@@ -153,9 +181,14 @@ def db_path() -> str:
     return os.environ.get("DESKTOP_EVENTS_DB_PATH", "/data/desktop_events.db")
 
 
-def enabled() -> bool:
-    """Per-request read of the kill switch. Unset means ON."""
-    raw = os.environ.get(KILL_SWITCH)
+def enabled(client: str = "desktop") -> bool:
+    """Per-request read of that client's kill switch. Unset means ON. An unknown client is OFF."""
+    if client == "desktop":
+        raw = os.environ.get(KILL_SWITCH)
+    elif client in ("ios", "android"):
+        raw = os.environ.get(APP_KILL_SWITCH)
+    else:
+        return False
     if raw is None:
         return True
     return raw.strip().lower() not in _OFF_VALUES
@@ -169,6 +202,9 @@ def _connect() -> sqlite3.Connection:
         with _init_lock:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(desktop_events)")}
+            if "client" not in cols:      # a store written before the phone apps: every row was the desktop's
+                conn.execute("ALTER TABLE desktop_events ADD COLUMN client TEXT NOT NULL DEFAULT 'desktop'")
             conn.commit()
             _initialised.add(path)
     conn.execute("PRAGMA busy_timeout=2000")
@@ -191,21 +227,22 @@ def _full(pattern: re.Pattern, value: Any) -> str | None:
     return None
 
 
-def validate(raw: Any, *, now: float) -> dict | None:
-    """One event, or None when any field is outside its set. Never cleans."""
-    if not isinstance(raw, dict):
+def validate(raw: Any, *, now: float, client: str = "desktop") -> dict | None:
+    """One event from `client`, or None when any field is outside that client's set. Never cleans."""
+    if not isinstance(raw, dict) or client not in CLIENTS:
         return None
     event = raw.get("event")
-    if not isinstance(event, str) or event not in EVENTS:
+    if not isinstance(event, str) or event not in _EVENTS_BY_CLIENT[client]:
         return None
     version = _full(_VERSION_RE, raw.get("shell_version"))
-    os_name = _full(_OS_RE, raw.get("os"))
+    os_name = _full(_OS_RE_BY_CLIENT[client], raw.get("os"))
     if version is None or os_name is None:
         return None
     code = raw.get("error_code", "")
     if code in (None, ""):
         code = ""
-    elif not (isinstance(code, str) and (code in ERROR_CODES or _full(_NET_CODE_RE, code))):
+    elif not (isinstance(code, str) and (code in ERROR_CODES or _full(_NET_CODE_RE, code)
+                                         or (client != "desktop" and code in MOBILE_ERROR_CODES))):
         return None
     install = raw.get("install")
     if install in (None, ""):
@@ -221,7 +258,7 @@ def validate(raw: Any, *, now: float) -> dict | None:
         client_ts = float(client_ts)
         if not math.isfinite(client_ts) or not (now - CLIENT_TS_PAST_S <= client_ts <= now + CLIENT_TS_FUTURE_S):
             client_ts = None
-    return {"event": event, "shell_version": version, "os": os_name,
+    return {"event": event, "shell_version": version, "os": os_name, "client": client,
             "error_code": code, "install_hash": install_hash, "client_ts": client_ts}
 
 
@@ -254,7 +291,7 @@ def _enforce_ceiling(conn: sqlite3.Connection) -> int:
 
 
 def record_events(events: list[Any], *, user_id: str | None, ip: str | None,
-                  now: float | None = None) -> dict[str, int]:
+                  now: float | None = None, client: str = "desktop") -> dict[str, int]:
     """Store what the limits allow. Returns `{stored, dropped, invalid}`.
 
     Blocking (SQLite): the router calls it off the event loop. The rate room is
@@ -266,7 +303,7 @@ def record_events(events: list[Any], *, user_id: str | None, ip: str | None,
         events = []
     head = events[:MAX_EVENTS_PER_REQUEST]
     over_cap = max(0, len(events) - MAX_EVENTS_PER_REQUEST)
-    valid = [v for v in (validate(e, now=now) for e in head) if v]
+    valid = [v for v in (validate(e, now=now, client=client) for e in head) if v]
     invalid = len(head) - len(valid)
     if not valid:
         return {"stored": 0, "dropped": over_cap, "invalid": invalid}
@@ -278,9 +315,9 @@ def record_events(events: list[Any], *, user_id: str | None, ip: str | None,
         keep = valid[:room]
         conn.executemany(
             "INSERT INTO desktop_events (created_at, client_ts, event, shell_version, os,"
-            " error_code, install_hash, signed_in, rate_key) VALUES (?,?,?,?,?,?,?,?,?)",
+            " error_code, install_hash, signed_in, rate_key, client) VALUES (?,?,?,?,?,?,?,?,?,?)",
             [(now, v["client_ts"], v["event"], v["shell_version"], v["os"], v["error_code"],
-              v["install_hash"], 1 if user_id else 0, key) for v in keep])
+              v["install_hash"], 1 if user_id else 0, key, v["client"]) for v in keep])
         if now - _last_prune >= PRUNE_EVERY_S:
             _prune(conn, now)
             _last_prune = now
@@ -293,50 +330,59 @@ def record_events(events: list[Any], *, user_id: str | None, ip: str | None,
         conn.close()
     for v in keep:
         if v["event"] != "launch_ok":
-            logger.info("[desktop-event] %s v=%s os=%s code=%s", v["event"],
+            logger.info("[%s-event] %s v=%s os=%s code=%s", v["client"], v["event"],
                         v["shell_version"], v["os"], v["error_code"] or "-")
     return {"stored": len(keep), "dropped": over_cap + len(valid) - len(keep), "invalid": invalid}
 
 
 # ── Reading ──────────────────────────────────────────────────────────────────
 
-def summary(*, hours: int = 24, now: float | None = None) -> dict[str, Any]:
-    """Counts by event, version and code, distinct machines, and halt triggers."""
+def _client_filter(clients) -> tuple[str, tuple]:
+    cs = tuple(c for c in (CLIENTS if clients is None else clients) if c in CLIENTS) or ("",)
+    return f" AND client IN ({','.join('?' * len(cs))})", cs
+
+
+def summary(*, hours: int = 24, now: float | None = None, clients=None) -> dict[str, Any]:
+    """Counts by client, event, version and code, distinct machines, and halt triggers.
+    `clients` limits it to those clients (default: all)."""
     now = time.time() if now is None else now
     since = now - hours * 3600
+    where, cs = _client_filter(clients)
     conn = _connect()
     try:
         rows = [dict(r) for r in conn.execute(
-            "SELECT event, shell_version, error_code, COUNT(*) AS n,"
+            "SELECT client, event, shell_version, error_code, COUNT(*) AS n,"
             " COUNT(DISTINCT NULLIF(install_hash, '')) AS machines"
-            " FROM desktop_events WHERE created_at >= ?"
-            " GROUP BY event, shell_version, error_code ORDER BY n DESC", (since,))]
+            " FROM desktop_events WHERE created_at >= ?" + where +
+            " GROUP BY client, event, shell_version, error_code ORDER BY n DESC", (since, *cs))]
         machines = conn.execute(
             "SELECT COUNT(DISTINCT NULLIF(install_hash, '')) FROM desktop_events"
-            " WHERE created_at >= ?", (since,)).fetchone()[0]
-        triggers = _halt_triggers(conn, since)
+            " WHERE created_at >= ?" + where, (since, *cs)).fetchone()[0]
+        triggers = _halt_triggers(conn, since, clients)
     finally:
         conn.close()
     return {"hours": hours, "machines": machines, "rows": rows, "halt_triggers": triggers}
 
 
-def _halt_triggers(conn: sqlite3.Connection, since: float) -> list[dict[str, Any]]:
+def _halt_triggers(conn: sqlite3.Connection, since: float, clients=None) -> list[dict[str, Any]]:
+    """Per client: a desktop 1.2.0 and an iOS 1.2.0 are different builds."""
+    where, cs = _client_filter(clients)
     out: list[dict[str, Any]] = []
     for r in conn.execute(
-            "SELECT event, shell_version, error_code, COUNT(DISTINCT install_hash) AS machines"
-            " FROM desktop_events WHERE created_at >= ? AND install_hash != ''"
+            "SELECT client, event, shell_version, error_code, COUNT(DISTINCT install_hash) AS machines"
+            " FROM desktop_events WHERE created_at >= ? AND install_hash != ''" + where +
             " AND event IN ('renderer_crash', 'gpu_crash', 'update_error')"
-            " GROUP BY event, shell_version, error_code HAVING machines >= ?",
-            (since, HALT_MACHINES)):
-        out.append({"kind": "same_signature", "event": r["event"], "shell_version": r["shell_version"],
-                    "error_code": r["error_code"], "machines": r["machines"]})
+            " GROUP BY client, event, shell_version, error_code HAVING machines >= ?",
+            (since, *cs, HALT_MACHINES)):
+        out.append({"kind": "same_signature", "client": r["client"], "event": r["event"],
+                    "shell_version": r["shell_version"], "error_code": r["error_code"], "machines": r["machines"]})
     for r in conn.execute(
-            "SELECT shell_version, install_hash, SUM(event = 'load_failed') AS fails,"
+            "SELECT client, shell_version, install_hash, SUM(event = 'load_failed') AS fails,"
             " SUM(event = 'launch_ok') AS oks FROM desktop_events"
-            " WHERE created_at >= ? AND install_hash != ''"
-            " GROUP BY shell_version, install_hash HAVING fails >= ? AND oks = 0",
-            (since, LOOP_THRESHOLD)):
-        out.append({"kind": "launch_failure_loop", "event": "load_failed",
+            " WHERE created_at >= ? AND install_hash != ''" + where +
+            " GROUP BY client, shell_version, install_hash HAVING fails >= ? AND oks = 0",
+            (since, *cs, LOOP_THRESHOLD)):
+        out.append({"kind": "launch_failure_loop", "client": r["client"], "event": "load_failed",
                     "shell_version": r["shell_version"], "error_code": "",
                     "machines": 1, "machine": r["install_hash"][:8]})
     return out
@@ -354,8 +400,10 @@ def halt_triggers(*, hours: int = 24, now: float | None = None) -> list[dict[str
 # ── Alerts: halt triggers at once, one digest a day ──────────────────────────
 
 def _trigger_key(t: dict[str, Any], day: str) -> str:
-    return "halt|" + "|".join([day, t["kind"], t["event"], t["shell_version"],
-                               t["error_code"], t.get("machine", "")])
+    # the desktop's key keeps its old shape, so a trigger claimed before the phone apps is not re-posted
+    client = t.get("client", "desktop")
+    return "halt|" + "|".join(([] if client == "desktop" else [client]) + [day, t["kind"], t["event"],
+                               t["shell_version"], t["error_code"], t.get("machine", "")])
 
 
 def _claim(conn: sqlite3.Connection, key: str, now: float) -> bool:
@@ -364,30 +412,38 @@ def _claim(conn: sqlite3.Connection, key: str, now: float) -> bool:
     return (cur.rowcount or 0) == 1
 
 
+_CLIENT_LABEL = {"desktop": "Desktop", "ios": "iOS app", "android": "Android app"}
+
+
 def digest_text(s: dict[str, Any]) -> str:
-    lines = [f"Desktop app, last {s['hours']} h: {s['machines']} machine(s) reported."]
+    seen = sorted({r.get("client", "desktop") for r in s["rows"]}, key=CLIENTS.index)
+    head = "Desktop app" if seen in ([], ["desktop"]) else " + ".join(_CLIENT_LABEL[c] for c in seen)
+    lines = [f"{head}, last {s['hours']} h: {s['machines']} machine(s) reported."]
     by_event: dict[str, int] = {}
     for r in s["rows"]:
         by_event[r["event"]] = by_event.get(r["event"], 0) + r["n"]
     if by_event:
         lines.append(", ".join(f"{k} {v}" for k, v in sorted(by_event.items())))
     problems = [r for r in s["rows"] if r["event"] not in ("launch_ok", "desk_restored", "first_signin",
-                                                           "update_downloaded", "update_installed")]
+                                                           "update_downloaded", "update_installed",
+                                                           "push_registered")]
     for r in problems[:10]:
         code = f" {r['error_code']}" if r["error_code"] else ""
-        lines.append(f"- {r['event']}{code} on {r['shell_version']}: {r['n']} ({r['machines']} machine(s))")
+        who = "" if r.get("client", "desktop") == "desktop" else f"{r['client']} "
+        lines.append(f"- {who}{r['event']}{code} on {r['shell_version']}: {r['n']} ({r['machines']} machine(s))")
     if s["halt_triggers"]:
         lines.append(f"HALT TRIGGERS: {len(s['halt_triggers'])}, hold the next release.")
     return "\n".join(lines)
 
 
 def halt_text(t: dict[str, Any]) -> str:
+    label = _CLIENT_LABEL.get(t.get("client", "desktop"), "Desktop")
     if t["kind"] == "launch_failure_loop":
-        return (f"Desktop HALT: a launch-failure loop on {t['shell_version']} "
+        return (f"{label} HALT: a launch-failure loop on {t['shell_version']} "
                 f"({LOOP_THRESHOLD}+ load failures, no successful launch, machine {t['machine']}). "
                 "Hold the rollout and check the release.")
     code = f" ({t['error_code']})" if t["error_code"] else ""
-    return (f"Desktop HALT: {t['event']}{code} on {t['shell_version']} from {t['machines']} machines "
+    return (f"{label} HALT: {t['event']}{code} on {t['shell_version']} from {t['machines']} machines "
             "in 24 h. Hold the rollout and check the release.")
 
 
@@ -419,25 +475,26 @@ def alert_tick(*, now: float | None = None, post=None) -> dict[str, int]:
     now = time.time() if now is None else now
     post = post or _post_ops
     sent = {"halts": 0, "digest": 0}
-    if not enabled():
+    on = [c for c in CLIENTS if enabled(c)]      # a client whose switch is off is neither alerted nor digested
+    if not on:
         return sent
     day = datetime.fromtimestamp(now, _ET).strftime("%Y-%m-%d")
-    s = summary(hours=24, now=now)
+    s = summary(hours=24, now=now, clients=on)
     conn = _connect()
     try:
-        to_send: list[str] = []
+        to_send: list[tuple[bool, str]] = []
         for t in s["halt_triggers"]:
             if _claim(conn, _trigger_key(t, day), now):
-                to_send.append(halt_text(t))
+                to_send.append((True, halt_text(t)))
         want_digest = (datetime.fromtimestamp(now, _ET).hour >= DIGEST_HOUR_ET and bool(s["rows"]))
         if want_digest and _claim(conn, f"digest|{day}", now):
-            to_send.append(digest_text(s))
+            to_send.append((False, digest_text(s)))
             sent["digest"] = 1
         conn.commit()
     finally:
         conn.close()
-    for text in to_send:
-        if text.startswith("Desktop HALT"):
+    for is_halt, text in to_send:
+        if is_halt:
             sent["halts"] += 1
         post(text)
     return sent

@@ -286,6 +286,14 @@ _DIRECT_USER_TABLES = (
     "user_alerts",
     #   * where alerts are PUSHED to: the member's browser push subscriptions (web_push.py).
     "web_push_subscriptions",
+    #   * the UCT phone app's push devices, category switches and quiet hours (app_push.py, iOS PR-8).
+    "app_push_devices",
+    "app_push_prefs",
+    "app_push_settings",
+    #   * the phone app's "stay signed in" credentials and their one-time codes
+    #     (device_login.py, iOS PR-10). Also cascade with the users row (FK), listed for the sweep.
+    "app_device_credentials",
+    "app_session_handoffs",
     # Other member tables in auth.db the account-deletion census found with a member id and
     # no foreign key (owner-approved 2026-10-30, the census in tests/test_alert_erasure.py):
     # each is the member's own saved state, keyed by their user_id, self-ensured by its module.

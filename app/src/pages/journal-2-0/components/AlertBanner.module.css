@@ -30,8 +30,8 @@
 
 .info {
   padding: 8px 12px;
-  background: rgba(220, 187, 94, 0.08);
-  border: 1px solid rgba(220, 187, 94, 0.35);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border: 1px solid transparent;
   color: var(--text-bright);
 }
 
@@ -52,8 +52,8 @@
   padding: 6px 14px;
   font-size: 12px;
   font-weight: 600;
-  background: var(--ut-gold, #dcbb5e);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;

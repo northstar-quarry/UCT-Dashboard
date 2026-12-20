@@ -211,6 +211,31 @@ CREATE TABLE IF NOT EXISTS call_record_optin (
     updated_at  INTEGER NOT NULL
 );
 
+-- iOS app program PR-6 (App Store Guideline 1.2): a member hides another member's content
+-- from THEMSELVES. Only the blocker's reads change; the blocked member is never told.
+CREATE TABLE IF NOT EXISTS member_blocks (
+    blocker_id  TEXT NOT NULL,
+    blocked_id  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (blocker_id, blocked_id)
+);
+CREATE INDEX IF NOT EXISTS idx_member_blocks_blocked ON member_blocks(blocked_id);
+
+-- PR-6 content filter: what the filter matched, never the words. `hash_prefix` is 12 hex
+-- characters of the matched term's SHA-256 (the term list itself is hashes only: the repo
+-- is public). One row per hit, in log and enforce mode alike.
+CREATE TABLE IF NOT EXISTS ugc_filter_hits (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     TEXT NOT NULL,
+    surface     TEXT NOT NULL,
+    list        TEXT NOT NULL,
+    category    TEXT NOT NULL,
+    hash_prefix TEXT NOT NULL DEFAULT '',
+    mode        TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ugc_filter_hits_user ON ugc_filter_hits(user_id, created_at);
+
 -- ── The Floor redesign (forum v2) ───────────────────────────────────────────
 -- Additive overlay on threads/posts. A redesign POST = a threads row; a
 -- redesign COMMENT = a posts row. These tables add votes, free-form emoji
@@ -291,7 +316,33 @@ _FLOOR_ALTERS = (
     "ALTER TABLE threads ADD COLUMN chart_json TEXT",
     "ALTER TABLE posts ADD COLUMN score INTEGER DEFAULT 0",
     "ALTER TABLE posts ADD COLUMN chart_json TEXT",
+    # iOS app program PR-5 (App Store Guideline 1.2): a report says WHAT kind of harm it is,
+    # the 24-hour response promise needs a once-only "still open" ping, and the community
+    # standards are versioned so a change re-asks every member (`has_ack`).
+    "ALTER TABLE reports ADD COLUMN category TEXT NOT NULL DEFAULT 'other'",
+    "ALTER TABLE chat_reports ADD COLUMN category TEXT NOT NULL DEFAULT 'other'",
+    "ALTER TABLE reports ADD COLUMN sla_pinged_at INTEGER",
+    "ALTER TABLE chat_reports ADD COLUMN sla_pinged_at INTEGER",
+    "ALTER TABLE acks ADD COLUMN version INTEGER DEFAULT 1",
 )
+
+#: The community standards a member agrees to before writing (AckGate). BUMP IT when the text a
+#: member agrees to changes: every member is asked again, because `has_ack` compares versions.
+#: 1 = the July 2026 disclaimer. 2 = adds "Community standards: zero tolerance" (iOS PR-5,
+#: 2026-12-19): objectionable content removed, offenders muted or removed, reports answered
+#: within 24 hours.
+ACK_VERSION = 2
+
+#: Why a member reports something (App Store Guideline 1.2). `other` is the default for an old
+#: client that sends none. The labels live in app/src/components/community/ReportSheet.jsx.
+REPORT_CATEGORIES = ("spam", "harassment", "hate", "sexual", "violence",
+                     "impersonation", "other")
+
+#: A Floor/board item or chat message held from members because enough members reported it
+#: (`deleted = HELD`, see ugc_reports.auto_hide). Every member read already filters
+#: `deleted = 0`, so a held item is invisible with no read changed; unlike `deleted = 1` the
+#: body is kept, so a moderator who dismisses the reports puts it back exactly as it was.
+HELD = 2
 
 
 def _db_path() -> str:
@@ -585,14 +636,37 @@ def unread_summary(user_id):
     return {"total": total, "by_space": by_space}
 
 
-def create_report(reporter_id, reason, thread_id=None, post_id=None):
+def _category(category):
+    return category if category in REPORT_CATEGORIES else "other"
+
+
+def create_report(reporter_id, reason, thread_id=None, post_id=None, category="other"):
+    """File a report on ONE live thread or post (a Floor post is a `threads` row, a Floor
+    comment a `posts` row). Raises ValueError('bad-target') for zero or two targets and
+    ValueError('no-target') for an item that does not exist or is already removed. A member
+    who reports the same item again while their report is open gets that report's id back:
+    one member is one voice in the auto-hide count however often they press Report."""
     if bool(thread_id) == bool(post_id):   # exactly one target
         raise ValueError("bad-target")
     with _WRITE_LOCK, closing(get_connection()) as conn:
+        if thread_id:
+            live = conn.execute("SELECT 1 FROM threads WHERE id=? AND deleted=0",
+                                (thread_id,)).fetchone()
+        else:
+            live = conn.execute("SELECT 1 FROM posts WHERE id=? AND deleted=0",
+                                (post_id,)).fetchone()
+        if not live:
+            raise ValueError("no-target")
+        col, target = ("thread_id", thread_id) if thread_id else ("post_id", post_id)
+        prior = conn.execute(
+            f"SELECT id FROM reports WHERE {col}=? AND reporter_id=? AND status='open'",
+            (target, reporter_id)).fetchone()
+        if prior:
+            return prior["id"]
         cur = conn.execute(
-            """INSERT INTO reports (thread_id, post_id, reporter_id, reason, created_at)
-               VALUES (?,?,?,?,?)""",
-            (thread_id, post_id, reporter_id, (reason or "")[:500], _now()))
+            """INSERT INTO reports (thread_id, post_id, reporter_id, reason, category, created_at)
+               VALUES (?,?,?,?,?,?)""",
+            (thread_id, post_id, reporter_id, (reason or "")[:500], _category(category), _now()))
         conn.commit()
         return cur.lastrowid
 
@@ -602,20 +676,115 @@ def list_reports(status="open"):
         rows = conn.execute(
             """SELECT r.*,
                       COALESCE(t.title, substr(p.body, 1, 200), '') AS preview,
-                      COALESCE(t.author_id, p.author_id) AS target_author_id
+                      COALESCE(t.author_id, p.author_id) AS target_author_id,
+                      COALESCE(t.deleted, p.deleted) AS target_deleted
                  FROM reports r
                  LEFT JOIN threads t ON t.id = r.thread_id
                  LEFT JOIN posts p ON p.id = r.post_id
                 WHERE r.status = ?
                 ORDER BY r.created_at DESC""",
             (status,)).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["held"] = d.get("target_deleted") == HELD
+        out.append(d)
+    return out
 
 
 def set_report_status(report_id, status):
     with _WRITE_LOCK, closing(get_connection()) as conn:
         conn.execute("UPDATE reports SET status=? WHERE id=?", (status, report_id))
         conn.commit()
+
+
+# ── Report outcomes on the reported ITEM (iOS PR-5) ──────────────────────────
+# `kind` is "thread" | "post" | "message". The table and the report table it pairs with:
+_ITEM_TABLE = {"thread": "threads", "post": "posts", "message": "messages"}
+_REPORT_KEY = {"thread": ("reports", "thread_id"), "post": ("reports", "post_id"),
+               "message": ("chat_reports", "message_id")}
+
+
+def open_reporter_count(kind, item_id):
+    """Distinct members with an OPEN report on this item (a cleared reporter id, left by an
+    account deletion, is not counted)."""
+    table, col = _REPORT_KEY[kind]
+    with closing(get_connection()) as conn:
+        return conn.execute(
+            f"""SELECT COUNT(DISTINCT reporter_id) FROM {table}
+                 WHERE {col}=? AND status='open' AND reporter_id != ''""",
+            (item_id,)).fetchone()[0]
+
+
+def item_author(kind, item_id):
+    """(exists, author_id) of a live or held item; (False, None) when gone."""
+    with closing(get_connection()) as conn:
+        row = conn.execute(
+            f"SELECT author_id, deleted FROM {_ITEM_TABLE[kind]} WHERE id=?",
+            (item_id,)).fetchone()
+    if not row or row["deleted"] == 1:
+        return False, None
+    return True, row["author_id"]
+
+
+def hold_item(kind, item_id):
+    """Hide a live item from members while moderators look (deleted 0 -> HELD). The body is
+    kept. Returns True when this call held it."""
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        cur = conn.execute(
+            f"UPDATE {_ITEM_TABLE[kind]} SET deleted=? WHERE id=? AND deleted=0",
+            (HELD, item_id))
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def release_item(kind, item_id):
+    """Put a held item back (HELD -> 0). A removed item (1) is never brought back."""
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        cur = conn.execute(
+            f"UPDATE {_ITEM_TABLE[kind]} SET deleted=0 WHERE id=? AND deleted=?",
+            (item_id, HELD))
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def resolve_open_reports(kind, item_id, status):
+    """Close EVERY open report on one item with the moderator's outcome, so one decision
+    clears the item from the queue (auto-hide brings several reports per item)."""
+    table, col = _REPORT_KEY[kind]
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        cur = conn.execute(
+            f"UPDATE {table} SET status=? WHERE {col}=? AND status='open'", (status, item_id))
+        conn.commit()
+        return cur.rowcount
+
+
+def overdue_open_reports(older_than_s, now=None):
+    """Open reports older than `older_than_s` that have not had their "still open" ping.
+    [(table, id, category, created_at)], oldest first."""
+    cutoff = (now if now is not None else _now()) - int(older_than_s)
+    out = []
+    with closing(get_connection()) as conn:
+        for table in ("reports", "chat_reports"):
+            for r in conn.execute(
+                    f"""SELECT id, category, created_at FROM {table}
+                         WHERE status='open' AND sla_pinged_at IS NULL AND created_at <= ?
+                         ORDER BY created_at""", (cutoff,)).fetchall():
+                out.append((table, r["id"], r["category"], r["created_at"]))
+    out.sort(key=lambda x: x[3])
+    return out
+
+
+def mark_sla_pinged(table, report_id, now=None):
+    """Claim the once-only ping. True only for the caller that set it."""
+    if table not in ("reports", "chat_reports"):
+        raise ValueError("bad-table")
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        cur = conn.execute(
+            f"UPDATE {table} SET sla_pinged_at=? WHERE id=? AND sla_pinged_at IS NULL",
+            (now if now is not None else _now(), report_id))
+        conn.commit()
+        return cur.rowcount > 0
 
 
 def set_muted(user_id, muted):
@@ -636,16 +805,23 @@ def is_muted(user_id):
 
 
 def set_ack(user_id):
+    """Record agreement to the CURRENT community standards (ACK_VERSION)."""
     with _WRITE_LOCK, closing(get_connection()) as conn:
-        conn.execute("INSERT OR IGNORE INTO acks (user_id, acked_at) VALUES (?,?)",
-                     (user_id, _now()))
+        conn.execute(
+            """INSERT INTO acks (user_id, acked_at, version) VALUES (?,?,?)
+               ON CONFLICT(user_id) DO UPDATE SET acked_at=excluded.acked_at,
+                                                  version=excluded.version""",
+            (user_id, _now(), ACK_VERSION))
         conn.commit()
 
 
 def has_ack(user_id):
+    """True only when the member agreed to the CURRENT standards: an agreement to an older
+    version asks again (the AckGate shows, and writes answer 403 acknowledgment_required)."""
     with closing(get_connection()) as conn:
-        return conn.execute(
-            "SELECT 1 FROM acks WHERE user_id=?", (user_id,)).fetchone() is not None
+        row = conn.execute(
+            "SELECT version FROM acks WHERE user_id=?", (user_id,)).fetchone()
+    return row is not None and int(row["version"] or 1) >= ACK_VERSION
 
 
 # ── The Floor (forum v2) — feed, votes, emoji reactions, bookmarks, events ───
@@ -1420,16 +1596,26 @@ def mark_mentions_seen(user_id, mention_ids=None):
         conn.commit()
 
 
-def create_chat_report(reporter_id, message_id, reason=""):
+def create_chat_report(reporter_id, message_id, reason="", category="other"):
+    """One open report per member per message (a repeat press returns the open one)."""
     with _WRITE_LOCK, closing(get_connection()) as conn:
-        m = conn.execute("SELECT body FROM messages WHERE id=?", (message_id,)).fetchone()
-        if not m:
+        m = conn.execute("SELECT body, deleted FROM messages WHERE id=?",
+                         (message_id,)).fetchone()
+        if not m or m["deleted"]:
             raise ValueError("no-message")
+        prior = conn.execute(
+            """SELECT id FROM chat_reports
+                WHERE message_id=? AND reporter_id=? AND status='open'""",
+            (message_id, reporter_id)).fetchone()
+        if prior:
+            return prior["id"]
         preview = message_plaintext(m["body"] or "", 200)
         cur = conn.execute(
-            """INSERT INTO chat_reports (message_id, reporter_id, reason, preview, created_at)
-               VALUES (?,?,?,?,?)""",
-            (message_id, reporter_id, (reason or "")[:500], preview, _now()))
+            """INSERT INTO chat_reports (message_id, reporter_id, reason, category, preview,
+                                         created_at)
+               VALUES (?,?,?,?,?,?)""",
+            (message_id, reporter_id, (reason or "")[:500], _category(category), preview,
+             _now()))
         conn.commit()
         return cur.lastrowid
 
@@ -1442,7 +1628,12 @@ def list_chat_reports(status="open"):
                  FROM chat_reports r LEFT JOIN messages m ON m.id = r.message_id
                 WHERE r.status=? ORDER BY r.created_at DESC""",
             (status,)).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["held"] = d.get("target_deleted") == HELD
+        out.append(d)
+    return out
 
 
 def set_chat_report_status(report_id, status):
@@ -1603,7 +1794,7 @@ def search_threads(q, limit=10):
     like = "%" + q.replace("%", "\\%").replace("_", "\\_") + "%"
     with closing(get_connection()) as conn:
         rows = conn.execute(
-            """SELECT id, space, title, last_activity_at FROM threads
+            """SELECT id, space, author_id, title, last_activity_at FROM threads
                 WHERE deleted=0 AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')
                 ORDER BY last_activity_at DESC LIMIT ?""", (like, like, limit)).fetchall()
     return [dict(r) for r in rows]
@@ -1622,3 +1813,91 @@ def hot_tickers(limit=6, since_seconds=7200, scan=400):
         for t in (json.loads(r["ticker_tags"] or "[]") or []):
             counts[t] += 1
     return [{"ticker": t, "count": n} for t, n in counts.most_common(limit)]
+
+
+# ── Member blocks (iOS app program PR-6, App Store Guideline 1.2) ────────────
+
+#: The most members one member can block. A cap keeps every read's NOT IN list short.
+BLOCK_CAP = 500
+
+
+def block_member(blocker_id, blocked_id):
+    """Block. Idempotent; raises ValueError("self") / ValueError("cap")."""
+    if not blocker_id or not blocked_id or str(blocker_id) == str(blocked_id):
+        raise ValueError("self")
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        if conn.execute("SELECT 1 FROM member_blocks WHERE blocker_id=? AND blocked_id=?",
+                        (blocker_id, blocked_id)).fetchone():
+            return False
+        n = conn.execute("SELECT COUNT(*) FROM member_blocks WHERE blocker_id=?",
+                         (blocker_id,)).fetchone()[0]
+        if n >= BLOCK_CAP:
+            raise ValueError("cap")
+        conn.execute("INSERT INTO member_blocks (blocker_id, blocked_id, created_at) VALUES (?,?,?)",
+                     (blocker_id, blocked_id, _now()))
+        conn.commit()
+        return True
+
+
+def unblock_member(blocker_id, blocked_id):
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        cur = conn.execute("DELETE FROM member_blocks WHERE blocker_id=? AND blocked_id=?",
+                           (blocker_id, blocked_id))
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def list_blocks(blocker_id):
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            "SELECT blocked_id, created_at FROM member_blocks WHERE blocker_id=? ORDER BY created_at DESC",
+            (blocker_id,)).fetchall()
+    return [{"member_id": r["blocked_id"], "created_at": r["created_at"]} for r in rows]
+
+
+def blocked_ids(blocker_id):
+    """The set of members `blocker_id` has blocked (empty for a missing id)."""
+    if not blocker_id:
+        return set()
+    with closing(get_connection()) as conn:
+        return {r[0] for r in conn.execute(
+            "SELECT blocked_id FROM member_blocks WHERE blocker_id=?", (blocker_id,))}
+
+
+def has_blocked(blocker_id, blocked_id):
+    if not blocker_id or not blocked_id:
+        return False
+    with closing(get_connection()) as conn:
+        return conn.execute("SELECT 1 FROM member_blocks WHERE blocker_id=? AND blocked_id=?",
+                            (blocker_id, blocked_id)).fetchone() is not None
+
+
+def most_blocked(limit=50):
+    """Moderators' view: who members block most (a signal of an abusive account)."""
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            """SELECT blocked_id, COUNT(*) AS n, MAX(created_at) AS last_at FROM member_blocks
+               GROUP BY blocked_id ORDER BY n DESC, last_at DESC LIMIT ?""", (int(limit),)).fetchall()
+    return [{"member_id": r["blocked_id"], "blocks": r["n"], "last_at": r["last_at"]} for r in rows]
+
+
+# ── Content filter hits (PR-6) ───────────────────────────────────────────────
+
+def record_filter_hit(user_id, surface, list_name, category, hash_prefix, mode):
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        conn.execute(
+            """INSERT INTO ugc_filter_hits (user_id, surface, list, category, hash_prefix, mode, created_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (user_id or "", surface, list_name, category, (hash_prefix or "")[:12], mode, _now()))
+        conn.commit()
+
+
+def filter_hit_summary(since_s=7 * 86400, now=None):
+    now = int(now or _now())
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            """SELECT list, category, surface, mode, COUNT(*) AS n FROM ugc_filter_hits
+               WHERE created_at >= ? GROUP BY list, category, surface, mode ORDER BY n DESC""",
+            (now - int(since_s),)).fetchall()
+    return [dict(r) for r in rows]
+

@@ -313,6 +313,7 @@ import { useIsPaid } from '../context/AuthContext'
 import useHistoryUserId from './chart/useHistoryUserId'
 import IndicatorUndoToast from './chart/IndicatorUndoToast'
 import { recordIndicatorChange, indicatorHistoryKey as historyKeyFor } from './chart/indicatorHistoryStore'
+import { noteDateFrame } from './chart/dateFrameDiag'
 import { applyShareIndicators, liveInstanceList } from './chart/indicatorPreservation'
 import { claimShareState } from '../lib/chartDeepLink'
 import SharedIndicatorsPrompt from './chart/SharedIndicatorsPrompt'
@@ -12715,7 +12716,18 @@ function StockChartBody({
   // restate read the re-based range back (the previous view's right offset on the new axis) and queued that offset AFTER
   // this range: lightweight-charts applies both at its next draw, in order, so the switch's first frame kept the
   // anchor's width at the OLD margin, and the re-assert moved it two frames later (StockChart.viewDatePaint.test).
-  const applyAnchorFrame = (chart, setFrame = null) => {
+  // 🔬 (2026-12-19, class D of the date sweeps) each date-box framing decision, to the page's date-window log (dateFrameDiag)
+  const _noteFrame = (where, outcome, extra = null) => {
+    if (!(anchorWidth > 0) || !anchorDate) return
+    noteDateFrame(() => {
+      const c = anchorCfgRef.current
+      const b = __heavy.committed.filteredBars   // (after a commit: the committed copy)
+      const n = Array.isArray(b) ? b.length : 0
+      return { sym, tf: String(resolvedTf), anchor: `${anchorDate}|${anchorWidth}`, where, outcome, rows: n, first: n ? b[0].t : null, last: n ? b[n - 1].t : null,
+        anchorIdx: c.anchorIdx, earliest: !!c.anchorEarliest, moved: !!userViewMovedRef.current, ...(extra || {}) }
+    })
+  }
+  const applyAnchorFrame = (chart, setFrame = null, where = 'update') => {
     const c = anchorCfgRef.current
     if (!chart || c.anchorIdx < 0) return false
     // (owner, 2026-11-27) the date box's anchor: the day's last bar AT the right edge (+0.5 bar, Go to date's own
@@ -12727,7 +12739,8 @@ function StockChartBody({
         { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars, memberGapBars: c.memberGapBars,
           visibleBarsOverride: c.visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
     anchorRangeRef.current = { from, to }
-    try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
+    try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { _noteFrame(where, 'threw'); return false }
+    _noteFrame(where, 'framed', { from, to })
     scheduleAnchorReassert()
     return true
   }
@@ -12754,7 +12767,7 @@ function StockChartBody({
     const chart = chartRef.current
     // Bars not in yet: leave prevAnchorRef UNadvanced so this retries on the commit
     // that brings them (filteredBars is a dep) instead of dropping the transition.
-    if (!chart || !__heavy.filteredBars || __heavy.filteredBars.length === 0) return
+    if (!chart || !__heavy.filteredBars || __heavy.filteredBars.length === 0) { _noteFrame('anchor', 'no-bars'); return }
     prevAnchorRef.current = _anchorKey
     prevAnchorSeriesRef.current = series
     if (anchorDate) {
@@ -12764,12 +12777,12 @@ function StockChartBody({
       // false` in updateChart). Controller ruling 2026-08-11: an anchorDate change is
       // navigation, so this re-arm is correct under the RULE — keep it.
       // Inert if the anchor names no loaded bar.
-      if (anchorIdx < 0) return
+      if (anchorIdx < 0) { _noteFrame('anchor', 'no-anchor-bar'); return }
       // (owner, 2026-11-27) an anchor read off THIS chart's own view after the member moved it is where the member put
       // it: kept (re-framing would snap the right edge to the day's last bar, up to a session on intraday)
-      if (anchorFromView && userViewMovedRef.current) return
+      if (anchorFromView && userViewMovedRef.current) { _noteFrame('anchor', 'kept'); return }
       userViewMovedRef.current = false
-      if (applyAnchorFrame(chart)) reReportAtAnchor()
+      if (applyAnchorFrame(chart, null, 'anchor')) reReportAtAnchor()
       return
     }
     if (!prev) return   // never anchored → nothing to restore
@@ -16175,6 +16188,8 @@ function StockChartBody({
       const preLastIdx = oldBarCount - 1
       const prePad = oldRange.to - preLastIdx      // empty bars right of the last bar, BEFORE the update
       const preWidth = oldRange.to - oldRange.from
+      // 🔬 (dateFrameDiag) a date-box anchor this pass does not frame (the member's view owns it, or no bar is named)
+      if (!anchorOwnsFrame()) _noteFrame('update', 'not-owned')
       if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) {
         // ANCHOR WINS over both settling guards, and this is the SINGLE place that
         // enforces it against them. A TF flip / keepPresent symbol switch arms

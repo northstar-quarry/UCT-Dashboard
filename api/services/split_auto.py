@@ -20,7 +20,14 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     at. Before the first trade since the split there is no jump to judge: it is applied, and the evening judges it. What
     was written by then is never taken back by itself (after a wild first day it may be right): the alert says so.
   * ALL OF A TICKER OR NOTHING: one timeframe refused and nothing of it is written, or its chart would change scale from
-    one timeframe to the next.
+    one timeframe to the next. EXCEPT (2026-12-19, BARS_SPLIT_AUTO_ALONE): a PROVEN daily is not held back by another
+    timeframe's refusal. The W/M seam audit of 12-19 (PR #5486's scratch) found 42 thin names with a 2026 split applied in
+    one store and missing from the other's D and W; the dry check of that night proved the daily of every one of them but
+    AEI, and refused 12 whole: 8 for an intraday 15m / 30m / 60m stretch it could not prove (CBRX, INLF, LEUX, ONDU, SMTK,
+    SMU, XNDX; ARCX on bars-api), 4 for a W or M on another basis than its own daily (GMHS, INEO, VIVK; PARA's W and M).
+    Holding the daily back keeps every timeframe of such a ticker wrong instead of one. With ALONE on, a ticker whose
+    daily is proven (refused: neither D, nor the split, the cap or a write) has every timeframe that IS proven written,
+    and the refused ones left as stored, named, the ticker still "refused" (alerted, re-read every pass).
   * A DAILY OLDER THAN THE VENDOR'S (`older`): a company that changed its ticker, or a ticker that was another company's.
     The proof is asked of the days the vendor holds. The days before them take, one by one and backwards, the factor that
     continues the day after; where that breaks (a gap of more than GAP_DAYS, or ODD_RUN days in a row that fit none)
@@ -36,6 +43,9 @@ settle or the night fill. BATCH rows at a time, so the write lock is held briefl
 bars-api (what /api/bars serves) and the worker (what the device packs are built from).
 
 SWITCHES: BARS_SPLIT_AUTO = "0" (default, off) | "dry" (reads, counts, logs; writes nothing) | "1".
+BARS_SPLIT_AUTO_ALONE = "dry" (default: the line names what would be written alone, nothing of a refused ticker is) |
+"1" (the proven timeframes of a ticker with a proven daily are written) | "0" (all of a ticker or nothing, as before).
+It acts only where BARS_SPLIT_AUTO writes ("1").
 BARS_SPLIT_ONLY = "SNDK,SMU": only those tickers; empty or unset = all.
 
 BY HAND, on the pod (`python -m api.services.split_auto ...`):
@@ -100,6 +110,18 @@ def mode() -> str:
 
 def _norm(sym: str) -> str:
     return sym.strip().upper().replace(".", "-")
+
+
+def alone() -> str:
+    """BARS_SPLIT_AUTO_ALONE: "off" | "dry" (default) | "on". May a proven daily be written while another timeframe of
+    its ticker is refused?"""
+    v = os.environ.get("BARS_SPLIT_AUTO_ALONE", "dry").strip().lower()
+    return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
+
+
+#: refusals that leave nothing to write alone: a split not to be believed, tonight's cap, a failed write (a refused or
+#: absent daily is `check`'s `proven_daily`)
+_NEVER_ALONE = ("split", "all", "write")
 
 
 def only() -> set:
@@ -554,7 +576,10 @@ def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None
             continue
         if rows:
             plans[tf], res["rows"][tf], res["facts"][tf] = rows, len(rows), facts.text()
-    for tf in INTRADAY if not res["refused"] else ():      # (refused already: not worth the vendor's reads)
+    # (refused already: not worth the vendor's reads, unless a proven daily may be written alone)
+    # (`days` is set only when the daily was proven: `_daily_plan` raises otherwise; and an empty store proves nothing)
+    proven_daily = bool(days)
+    for tf in INTRADAY if not res["refused"] or (alone() != "off" and proven_daily) else ():
         if bars_sqlite.get_first_ts(sym, tf) is None:
             continue
         try:
@@ -564,11 +589,21 @@ def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None
             continue
         if runs:
             plans[tf], res["rows"][tf], res["facts"][tf] = (rev, runs), facts.rows, facts.text()
+    for tf in res["refused"]:                              # (a W / M refused for its open period still planned rows)
+        plans.pop(tf, None)
+        res["rows"].pop(tf, None)
     if sum(res["rows"].values()) > room:
         res["refused"]["all"] = f"{sum(res['rows'].values())} rows is past tonight's cap"
     if res["refused"]:
-        res["rows"] = {}
-        return res
+        how = alone()
+        if how == "off" or not proven_daily or not plans or any(x in res["refused"] for x in _NEVER_ALONE):
+            res["rows"] = {}
+            return res
+        # ⭐ BARS_SPLIT_AUTO_ALONE: the daily is proven; every proven timeframe is written, the refused ones are left
+        res["alone"] = {"mode": how, "tfs": [tf for tf in ("D", "W", "M") + INTRADAY if tf in plans]}
+        if how != "on":
+            res["rows"] = {}
+            return res
     if not write or not plans:
         return res
     if stop is not None and stop():
@@ -796,6 +831,10 @@ def line(sym: str, t: dict) -> str:
     """One ticker's verdict, in words."""
     parts = [f"{tf} {x}" for tf, x in (t.get("facts") or {}).items()]
     parts += [f"{tf} REFUSED ({why})" for tf, why in (t.get("refused") or {}).items()]
+    if t.get("alone"):
+        a = t["alone"]
+        done = "written" if a["mode"] == "on" and t["mode"] == "on" else "would be written"
+        parts += [f"{' '.join(a['tfs'])} {done} alone (BARS_SPLIT_AUTO_ALONE={a['mode']}), the refused left as stored"]
     parts += [t["error"]] if t.get("error") else []
     ratios = ", ".join(f"{d} x{r:g}" for d, r in t.get("split") or []) or t["ex"]
     said = t["state"] + (" (dry: would be)" if t["mode"] == "dry" and t["state"] == "repaired" else "")

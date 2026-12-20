@@ -158,6 +158,9 @@ const BASELINE_KEYS = {
   // account (FirstRunCard.jsx, literal at the call site). Stores the string '1'.
   terminal_orientation_seen: 'scalar',
   theme: 'scalar',
+  // ⭐ 2026-12-19 (fix/master-red-mobile-merge): the mobile Today page's widget order and visibility
+  // (pages/today/Today.jsx, TODAY_LAYOUT_KEY), literal at the call site as terminal_layout is. A JSON object.
+  today_layout: 'structured',
   theme_tracker_settings: 'structured',
   volume_scan_lists: 'structured',
   watchlist_digest: 'structured',

@@ -20,7 +20,7 @@ export default function MonthView({ year, month, days = [], mode = 'pct', basis 
     <div className={styles.wrap}>
       <div className={styles.dowRow}>
         {dowLabels().map((d) => (
-          <div key={d} className={styles.dowLabel}>{d}</div>
+          <div key={d} className={styles.dowLabel}>{d.charAt(0) + d.slice(1).toLowerCase()}</div>
         ))}
       </div>
       <div className={styles.grid}>

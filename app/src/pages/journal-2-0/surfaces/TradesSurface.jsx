@@ -52,7 +52,7 @@ export default function TradesSurface() {
           className={`${styles.segBtn} ${seg === 'open' ? styles.segBtnActive : ''}`}
           onClick={() => setSeg('open')}
         >
-          Open Positions
+          Open positions
         </button>
         <button
           type="button"
@@ -61,7 +61,7 @@ export default function TradesSurface() {
           className={`${styles.segBtn} ${seg === 'closed' ? styles.segBtnActive : ''}`}
           onClick={() => setSeg('closed')}
         >
-          Closed Trades
+          Closed trades
         </button>
         <button
           type="button"

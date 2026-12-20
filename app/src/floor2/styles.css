@@ -495,3 +495,11 @@
   .floorx .fx-h-center .search-wrap { max-width: none; }
   .floorx .detail .post-title, .floorx .post-title { font-size: 18px; }
 }
+
+/* iOS app program (2026-12-19, mobile UX audit problem 9): on touch the sort tabs (29 px) and the vote arrows
+   (30x26 px; 15 targets under 32 px on /community) reach the 44 px floor. Touch widths only. */
+@media (max-width: 1024px) {
+  .floorx .fx-tab { min-height: var(--tap-min); font-size: 13px; }
+  .floorx .vote-btn { width: var(--tap-min); height: var(--tap-min); }
+  .floorx .c-vote button { width: 36px; height: 36px; }
+}

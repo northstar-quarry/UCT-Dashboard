@@ -254,6 +254,8 @@ def run_due(cadence: str) -> dict:
             "SELECT * FROM ais_briefings WHERE cadence=? AND enabled=1 "
             "ORDER BY last_run_at IS NOT NULL, last_run_at ASC LIMIT ?",
             (cadence, _RUN_CAP)).fetchall()
+    from api.services import ai_consent as _ai_consent
+    rows = [r for r in rows if _ai_consent.has_consent(r["user_id"])]  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
     ran = delivered = 0
     paid_memo: dict[str, bool] = {}
     for r in rows:
@@ -360,6 +362,8 @@ def run_weekly_deep() -> dict:
             "SELECT * FROM ais_briefings WHERE cadence='weekly_deep' AND enabled=1 "
             "ORDER BY last_run_at IS NOT NULL, last_run_at ASC LIMIT ?",
             (_WEEKLY_RUN_CAP,)).fetchall()
+    from api.services import ai_consent as _ai_consent
+    rows = [r for r in rows if _ai_consent.has_consent(r["user_id"])]  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
     ran = submitted = 0
     deadline = _time.monotonic() + _weekly_pass_budget_secs()
     for r in rows:

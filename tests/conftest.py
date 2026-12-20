@@ -15,6 +15,11 @@ os.environ.setdefault("BARS_API_WARMUP", "0")
 # (2026-12-08) /api/ticker-search keeps an answer for 15 s in production; a suite that changes what a search should
 # return between two requests would read the kept one. Tests of the keeping itself set it (tests/test_ticker_search_cache.py).
 os.environ.setdefault("TICKER_SEARCH_CACHE_S", "0")
+# (2026-12-19) the junk-bar removal (api/services/bars_junk_remove.py) defaults to DRY in production, which READS the
+# vendor at night: inside a test that runs `ffseed.nightly` it would turn on the hour of the day. OFF in tests; its own
+# tests set it (tests/test_bars_junk_remove.py).
+os.environ.setdefault("BARS_JUNK_REMOVE", "0")
+os.environ.setdefault("BARS_JUNK_REMOVE_WORKER", "0")
 
 import pytest
 
@@ -133,6 +138,20 @@ def _isolate_auth_db(monkeypatch):
     run after this one and monkeypatch unwinds in reverse.
     """
     monkeypatch.setenv("AUTH_DB_PATH", ISOLATED_AUTH_DB)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _ai_consent_granted_by_default(request, monkeypatch):
+    """App Store 5.1.2(i): `api/middleware/ai_consent_gate.py` answers 428 to a member with no AI consent on file,
+    and background jobs skip them. Suites written before the gate test the FEATURE, so every test runs as a member who
+    said yes. Tests of the gate itself carry `@pytest.mark.ai_consent_real` and see the real, fail-closed store
+    (tests/test_ai_consent.py)."""
+    if request.node.get_closest_marker("ai_consent_real"):
+        yield
+        return
+    from api.services import ai_consent as _aic
+    monkeypatch.setattr(_aic, "has_consent", lambda user_id: user_id is not None)
     yield
 
 

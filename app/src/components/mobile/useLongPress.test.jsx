@@ -98,3 +98,15 @@ test('a right-click never arms the swallow — the next mouse click passes', () 
   fireEvent.click(el)
   expect(onClick).toHaveBeenCalledTimes(1)
 })
+
+test('a long press taps the iOS app\'s haptics (iOS app program PR-11)', () => {
+  vi.useFakeTimers()
+  window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: ['haptics'],
+    haptics: { impact: vi.fn(async () => {}), notify: vi.fn(), select: vi.fn() } }
+  try {
+    render(<Probe onTrigger={vi.fn()} opts={{ ms: 450 }} />)
+    fireEvent.pointerDown(screen.getByTestId('target'), { pointerType: 'touch', clientX: 10, clientY: 10 })
+    act(() => { vi.advanceTimersByTime(460) })
+    expect(window.uctNative.haptics.impact).toHaveBeenCalledWith('LIGHT')
+  } finally { delete window.uctNative }
+})

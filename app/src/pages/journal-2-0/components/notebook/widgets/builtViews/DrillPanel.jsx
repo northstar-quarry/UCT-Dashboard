@@ -80,6 +80,14 @@ function rowLink(sourceKey, r) {
   return id('id') ? { href: tradeHref(r.id), note: null } : null
 }
 
+// A drilled trade or position names its symbol: it opens on Charts (/charts?sym=, the app's deep link into the chart).
+// Only a plain ticker is linked; anything else (an options label, a blank) stays text.
+const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/
+const chartHref = (sym) => `/charts?sym=${encodeURIComponent(sym)}`
+const symbolOf = (sourceKey, r) => (
+  (sourceKey === 'open_positions' || !['options_strategies', 'notes', 'trading_days', 'routine_history', 'tracker_history'].includes(sourceKey))
+  && typeof r.symbol === 'string' && TICKER.test(r.symbol) ? r.symbol : null)
+
 const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
 function DrillBody({ params, state, onLink }) {
@@ -118,6 +126,10 @@ function DrillBody({ params, state, onLink }) {
                   <a className={s.link} href={link.href} onClick={(e) => follow(e, link)}>{head}</a>
                 ) : <span className={styles.drillHead}>{head}</span>}
                 {parts.slice(1).map((t, k) => <span key={`p${k}`} className={styles.drillPart}>{t}</span>)}
+                {symbolOf(sourceKey, r) && (
+                  <a className={`${s.link} ${styles.drillChart}`} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`}
+                    onClick={(e) => { if (routerNav && plainClick(e)) { e.preventDefault(); routerNav.push(chartHref(r.symbol)) } onLink() }}>Chart</a>
+                )}
                 {r.flagged === true && <span className={styles.flagged}>Flagged</span>}
               </li>
             )
