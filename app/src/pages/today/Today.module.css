@@ -58,6 +58,14 @@
 }
 @media (min-width: 641px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  /* The catalysts table brings its own header row (title, freshness, history, refresh): at half width it wrapped
+     into a stack (tablet/today, mobile-webkit-audit run 50566352160). It takes the whole row instead. */
+  .card[data-today-widget='catalysts'] { grid-column: 1 / -1; }
+}
+/* While the joystick hub is on screen (html[data-hub-engaged], HubRoot) its pad stands ~150 px above the tab bar:
+   the last card must be able to scroll fully clear of it, so the page ends with that much room. Touch only. */
+@media (max-width: 1024px) {
+  :global(html[data-hub-engaged]) .page { padding-bottom: calc(32px + 152px); }
 }
 .card {
   background: var(--signature-card, #1a1b1f);
