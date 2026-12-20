@@ -13290,6 +13290,8 @@ app.include_router(notebook_personal_api_router.router)
 # H1 / I1 / I3 (2026-11-29): the member's own data series (upload, web link, refresh, list, delete).
 from api.routers import member_series as member_series_router  # noqa: E402
 app.include_router(member_series_router.router)
+from api.routers import member_drafts as member_drafts_router  # noqa: E402
+app.include_router(member_drafts_router.router)  # Lane X13 /api/me/drafts -- server drafts per device; kill switch MEMBER_DRAFTS_ENABLED
 app.include_router(notebook_inbound_email_router.router)
 app.include_router(community_router.router)
 app.include_router(dashboard_signposts_router.router)
