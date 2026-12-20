@@ -1412,6 +1412,9 @@ function PageHeader({ children }) {
     <div className={styles.header}>
       <div className={styles.headText}>
         <h1 className={styles.heading}>Support</h1>
+        {/* PLANTED DEFECT (never merge): proves the mobile changed-surface gate goes red */}
+        <div style={{ width: 1600, height: 8, background: 'red' }} />
+        <div style={{ width: 120, height: 50, overflow: 'hidden' }}><button type="button" style={{ width: 260, height: 44 }}>clipped</button></div>
         <p className={styles.headLede}>Answers, walkthroughs and a direct line to the team.</p>
       </div>
       <div className={styles.headerRight}>
