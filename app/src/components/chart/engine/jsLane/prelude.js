@@ -58,6 +58,18 @@ try { delete globalThis.__uctHostRead; } catch (e) { /* a host that defined it u
 // ⭐⭐ (2026-11-30, gap #2) A REFUSAL BY NAME: latched before it is thrown, so a script that catches the error still stops
 // ('__run' throws the latched one again at its end). The host reads 'UCT-REFUSED[<guard>] <sentence>' off the message.
 var __refused = null;
+// a column with at least one value, every value a whole number (a count): shown without decimals
+function __wholeColumn(col) {
+  if (!col) return false;
+  var seen = 0;
+  for (var q = 0; q < col.length; q++) {
+    var v = col[q];
+    if (v === null || v === undefined || typeof v !== "number" || !isFinite(v)) continue;
+    if (Math.floor(v) !== v) return false;
+    seen++;
+  }
+  return seen > 0;
+}
 function __refuse(guard, msg) {
   if (!__refused) __refused = { guard: guard, message: msg };
   throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
@@ -3607,6 +3619,10 @@ function __run(IN) {
     // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
     if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;
+    // ⭐ (2026-12-20, headline HL1220 breadth-D003: a count axis printed "20000.00") a line, step or histogram in a pane of
+    // its own whose every value is a whole number (a count, a streak, a stage) is shown without decimals, unless it says
+    else if (od.decimals === undefined && (t3 === "line" || t3 === "histogram" || t3 === "step")
+        && (od.pane === undefined ? meta.pane === "own" : String(od.pane).indexOf("own") === 0) && __wholeColumn(out[keys[k3]])) m3.decimals = 0;
     // (2026-12-17) a value the member READS in the legend and the chart does not draw: a rate, a count, a state's number
     if (t3 === "value" && od.legend === true) m3.legend = true;
     // ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number instead of its name") the NAMES of its

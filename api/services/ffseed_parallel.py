@@ -230,6 +230,23 @@ class OneMin:
         return self._fn(sym)
 
 
+class OneMinQuiet:
+    """(2026-12-20) A QUIET SESSION'S 1m (`ffseed_onemin.known_quiet(asof)`), as `OneMin`: a child loads its own."""
+
+    def __init__(self, asof, loaded: Optional[Callable[[str, int], bool]] = None):
+        self.asof = asof
+        self._fn = loaded
+
+    def __getstate__(self):
+        return {"asof": self.asof, "_fn": None}
+
+    def __call__(self, sym: str, t1: int) -> bool:
+        if self._fn is None:
+            from api.services import ffseed_onemin
+            self._fn = ffseed_onemin.known_quiet(self.asof)
+        return self._fn(sym, t1)
+
+
 # --------------------------------------------------------------------------------------------
 # the pool
 # --------------------------------------------------------------------------------------------
