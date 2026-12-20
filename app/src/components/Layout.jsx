@@ -36,12 +36,15 @@ import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
 import { syncStatusBar } from '../lib/statusBar'
-import { readQuickAction, stripQuickAction, QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActions'
+import { hasNativeCapability } from '../lib/nativeBridge'
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
 const AccountHours = lazy(() => import('./AccountHours').catch(() => ({ default: () => null })))
 const UpdateReadyToast = lazy(() => import('./UpdateReadyToast').catch(() => ({ default: () => null })))
+// The phone app's home-screen quick actions and in-place links (lib/quickActions.js). Off first load like the two above:
+// it costs the Notebook's byte budget nothing, and it mounts only in a shell with the `quick-actions` capability.
+const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
   const location = useLocation()
@@ -95,7 +98,7 @@ export default function Layout({ children }) {
   // The floating Help "?" stays off /charts (owner 11-15): it sat over the workspace's top row.
   // Every other page keeps it; on a chart, "?" (the chart toolbar's key) still opens the shortcuts.
   // Breadth's top bar owns the top-right corner too, so it stays off /breadth as well.
-  const { pathname, search, hash, key: locationKey } = useLocation()
+  const { pathname, hash, key: locationKey } = useLocation()
   const navigationType = useNavigationType()
   const onCharts = /^\/charts(\/|$)/.test(pathname)
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
@@ -161,21 +164,6 @@ export default function Layout({ children }) {
   // stays self-contained; this is just the imperative handle to reach it.
   const paletteRef = useRef(null)
   const openPalette = () => paletteRef.current?.open()
-
-  // Home-screen quick actions of the phone apps (lib/quickActions.js): a one-shot `qa=` on the address. Applied once per
-  // navigation (the location key: the same action twice is two navigations), then stripped like the chart deep link
-  // (history.state kept), so a reload or Back is not a second instruction. The palette gate and the bell are children,
-  // so their handles exist when this runs; the gate opens the palette as soon as its chunk lands.
-  useEffect(() => {
-    const qa = readQuickAction(search)
-    if (!qa) return
-    try {
-      window.history.replaceState(window.history.state, '', `${pathname}${stripQuickAction(search)}${hash}`)
-    } catch { /* history unavailable: the parameter lingers, harmless */ }
-    if (qa === 'search') paletteRef.current?.open()
-    else if (qa === 'alerts') window.dispatchEvent(new Event(QUICK_ACTION_OPEN_ALERTS))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locationKey])
 
   // Spec §2 exception (a): whether the hub will actually be showing — the
   // ONE authority for that question lives in `hub/useHubActive.js`,
@@ -348,6 +336,7 @@ export default function Layout({ children }) {
           <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubSheet />
           <CommandPaletteGate ref={paletteRef} />
+          {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

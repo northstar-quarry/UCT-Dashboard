@@ -234,20 +234,8 @@ export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickAc
 
 /**
  * A link the phone app was opened with while it was running (a universal link / App Link, or a home-screen quick
- * action): called with the same-origin path ({ path }), so the page can route in place instead of the shell's
- * fallback full-page load. Core on every phone shell (no capability). Returns an unsubscribe; a no-op elsewhere.
+ * action): `cb({ path, ... })`, so the page can route in place instead of the facade's fallback full-page load
+ * (the caller validates the path: lib/quickActions.js routeInPlace). `onRoute` is core on every phone shell; the page
+ * subscribes from v4 (`quick-actions`), so an older shell keeps its fallback load. Returns an unsubscribe.
  */
-export function onNativeRoute(cb) {
-  if (isDesktopApp() || typeof cb !== 'function') return noop
-  const n = getMobileBridge()
-  const sub = n ? method(n, 'onRoute') : null
-  if (!sub) return noop
-  let off
-  try {
-    off = sub((e) => {
-      const path = e && typeof e.path === 'string' && e.path.startsWith('/') && !e.path.startsWith('//') ? e.path : null
-      if (path) { try { cb({ path }) } catch { /* a page handler never breaks the bridge */ } }
-    })
-  } catch { return noop }
-  return typeof off === 'function' ? () => { try { off() } catch { /* gone */ } } : noop
-}
+export const onNativeRoute = (cb) => listen('quick-actions', 'onRoute', cb)

@@ -212,7 +212,7 @@ export default function AlertBell() {
     setAppBadge(unreadCount)
   }, [userId, alerts, unreadCount])
 
-  // The phone app's "Alerts" quick action (lib/quickActions.js, dispatched by Layout): open the list.
+  // The phone app's "Alerts" quick action (lib/quickActions.js, dispatched by NativeRouteListener): open the list.
   useEffect(() => {
     const openList = () => setOpen(true)
     window.addEventListener(QUICK_ACTION_OPEN_ALERTS, openList)

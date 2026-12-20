@@ -1,6 +1,6 @@
 // Home-screen quick actions + the unread badge (owner decision D4, 2026-12-20): the site half.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { QA_PARAM, quickActionLoginPath, readQuickAction, routeInPlace, stripQuickAction } from './quickActions'
+import { QA_PARAM, QUICK_ACTION_OPEN_ALERTS, applyQuickAction, quickActionLoginPath, readQuickAction, routeInPlace, stripQuickAction } from './quickActions'
 import { clearAppBadge, onNativeRoute, setAppBadge, setQuickActionSymbols } from './nativeBridge'
 
 // The shape of uct-ios bridge/uctNative.js v4 (tests/fixtures/ios_bridge.json).
@@ -71,18 +71,20 @@ describe('badge + quick-action symbols through the one door', () => {
     window.uctNative = old
     expect(() => setQuickActionSymbols(['NVDA'])).not.toThrow()
   })
-  it('onNativeRoute passes same-origin paths only and unsubscribes', () => {
+  it('onNativeRoute subscribes from v4 (quick-actions) and unsubscribes; an older shell keeps its fallback load', () => {
     let handler
     const off = vi.fn()
     window.uctNative = phone({ onRoute: vi.fn((cb) => { handler = cb; return off }) })
     const seen = []
     const unsub = onNativeRoute((e) => seen.push(e.path))
     handler({ url: 'https://uctintelligence.com/today?qa=alerts', path: '/today?qa=alerts' })
-    handler({ url: 'https://evil.example/', path: null })
-    handler({ path: '//evil.example/x' })
     expect(seen).toEqual(['/today?qa=alerts'])
     unsub()
     expect(off).toHaveBeenCalledTimes(1)
+    const old = phone({ bridgeVersion: 3, capabilities: ['badge'], onRoute: vi.fn(() => () => {}) })
+    window.uctNative = old
+    onNativeRoute(() => {})
+    expect(old.onRoute).not.toHaveBeenCalled()
   })
 })
 
@@ -97,5 +99,34 @@ describe('routeInPlace', () => {
     routeInPlace('//evil.example', { navigate, location: loc })
     expect(navigate.mock.calls).toEqual([['/today?qa=alerts']])
     expect(loc.assign).toHaveBeenCalledWith('/api/app/session/claim?code=x')
+  })
+  it('ignores what the shell can never send: no path, another origin', () => {
+    const navigate = vi.fn()
+    for (const p of [undefined, null, 'https://evil.example/', '//evil.example/x']) routeInPlace(p, { navigate, location: at('/') })
+    expect(navigate).not.toHaveBeenCalled()
+  })
+})
+
+describe('applyQuickAction', () => {
+  afterEach(() => { window.history.replaceState(null, '', '/') })
+  it('strips qa once, keeps the rest of the address and history.state, then opens the palette or the alert list', () => {
+    window.history.replaceState({ keep: 1 }, '', '/today?x=1&qa=search#h')
+    const openPalette = vi.fn()
+    expect(applyQuickAction({ pathname: '/today', search: '?x=1&qa=search', hash: '#h' }, { openPalette })).toBe('search')
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe('/today?x=1#h')
+    expect(window.history.state).toEqual({ keep: 1 })
+    expect(openPalette).toHaveBeenCalledTimes(1)
+    const heard = vi.fn()
+    window.addEventListener(QUICK_ACTION_OPEN_ALERTS, heard)
+    expect(applyQuickAction({ pathname: '/today', search: '?qa=alerts' }, { openPalette })).toBe('alerts')
+    window.removeEventListener(QUICK_ACTION_OPEN_ALERTS, heard)
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(openPalette).toHaveBeenCalledTimes(1)
+  })
+  it('does nothing without a known action', () => {
+    window.history.replaceState(null, '', '/today?qa=nope')
+    expect(applyQuickAction({ pathname: '/today', search: '?qa=nope' })).toBeNull()
+    expect(applyQuickAction({ pathname: '/charts', search: '' })).toBeNull()
+    expect(window.location.search).toBe('?qa=nope')
   })
 })

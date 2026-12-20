@@ -1,14 +1,24 @@
-// Inside the phone app: a link the app is opened with while it runs (a universal link / App Link, or a home-screen
-// quick action, lib/quickActions.js) routes IN PLACE. Without a subscriber the shell's facade falls back to a full page
-// load of the same path 2.5 s after the event, which is slow and drops the page's state. Null render; mounted only in
-// the phone app (App.jsx). Server paths (/api/...) still load as a document.
+// Inside the phone app (mounted by Layout in a shell with the `quick-actions` capability; off first load). Null render.
+//
+// 1. A link the app is opened with while it runs (a universal link / App Link, or a home-screen quick action) routes
+//    IN PLACE. Without a subscriber the shell's facade falls back to a full page load of the same path 2.5 s after the
+//    event, which is slow and drops the page's state. Server paths (/api/...) still load as a document.
+// 2. A home-screen quick action's one-shot `qa=` (lib/quickActions.js) is applied once per navigation (the location key:
+//    the same action twice is two navigations), then stripped like the chart deep link (history.state kept), so a reload
+//    or Back is not a second instruction. Search opens the palette (Layout's gate, which opens as soon as its chunk
+//    lands); Alerts opens the bell's list.
 import { useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { onNativeRoute } from '../lib/nativeBridge'
-import { routeInPlace } from '../lib/quickActions'
+import { applyQuickAction, routeInPlace } from '../lib/quickActions'
 
-export default function NativeRouteListener() {
+export default function NativeRouteListener({ paletteRef }) {
   const navigate = useNavigate()
-  useEffect(() => onNativeRoute(({ path }) => routeInPlace(path, { navigate })), [navigate])
+  const location = useLocation()
+  useEffect(() => onNativeRoute((e) => routeInPlace(e?.path, { navigate })), [navigate])
+  useEffect(() => {
+    applyQuickAction(location, { openPalette: () => paletteRef?.current?.open() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
   return null
 }

@@ -1,15 +1,15 @@
 // Home-screen quick actions of the phone apps (owner decision D4, 2026-12-20; uct-ios UCTQuickActions.swift/.java).
 //
 // Long-press the app icon: Search · Alerts (static), then the member's last 2 viewed symbols, else Today · Charts.
-// Each opens a same-origin path that carries a ONE-SHOT `qa=` instruction:
+// Each opens a same-origin path that carries a ONE-SHOT `qa=` instruction (applied by components/NativeRouteListener.jsx):
 //
-//   /today?qa=search          the search palette over Today          (Layout)
-//   /today?qa=alerts          the alert list open                    (Layout -> AlertBell, QUICK_ACTION_OPEN_ALERTS)
+//   /today?qa=search          the search palette over Today          (Layout's palette gate)
+//   /today?qa=alerts          the alert list open                    (AlertBell, QUICK_ACTION_OPEN_ALERTS)
 //   /today?qa=today           Today                                  (nothing to do)
 //   /charts?qa=charts         Charts                                 (nothing to do)
 //   /charts?sym=NVDA&qa=symbol  that symbol's chart (the chart deep link, lib/chartDeepLink.js)
 //
-// The shell owns the paths (its rails hold iOS and Android equal); this file only reads them. Layout applies the
+// The shell owns the paths (its rails hold iOS and Android equal); this file only reads them. NativeRouteListener applies the
 // instruction once and strips the parameter, so a reload or Back is not a second instruction. A signed-out member is
 // sent to /login?next=<the whole path> by AuthGuard (quickActionLoginPath) and lands on the target after signing in.
 //
@@ -39,10 +39,24 @@ export function stripQuickAction(search) {
   return q ? `?${q}` : ''
 }
 
-/** For a signed-out member opening a quick action: the login page that brings them back to it. Null otherwise. */
+/** For a signed-out member opening a quick action: the login page that brings them back to it. Null otherwise.
+ *  AuthGuard calls it on first load, so it stays one regex (any `qa=`; the target page ignores an unknown name). */
 export function quickActionLoginPath(location) {
-  if (!location || !readQuickAction(location.search)) return null
-  return `/login?next=${encodeURIComponent(`${location.pathname}${location.search || ''}`)}`
+  if (!location || !/[?&]qa=/.test(location.search || '')) return null
+  return `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`
+}
+
+/** Apply a quick action on this address once (components/NativeRouteListener.jsx): strip `qa` (history.state kept),
+ *  then open the palette (search) or the alert list (alerts). Returns the action applied, or null. */
+export function applyQuickAction({ pathname, search, hash = '' } = {}, { openPalette } = {}) {
+  const qa = readQuickAction(search)
+  if (!qa) return null
+  try {
+    window.history.replaceState(window.history.state, '', `${pathname}${stripQuickAction(search)}${hash}`)
+  } catch { /* history unavailable: the parameter lingers, harmless */ }
+  if (qa === 'search') openPalette?.()
+  else if (qa === 'alerts') window.dispatchEvent(new Event(QUICK_ACTION_OPEN_ALERTS))
+  return qa
 }
 
 /** A path the phone app was opened with while running (components/NativeRouteListener.jsx): route in the app, skip the
