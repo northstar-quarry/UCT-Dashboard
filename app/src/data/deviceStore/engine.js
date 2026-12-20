@@ -94,7 +94,7 @@ import { parseDelta, applyDelta, newSetOf } from './delta'
 import { createSha256 } from './sha256'
 import { deriveFromDaily } from './resample'
 import { isoOfYmd, nextSessionISO, absentClaimUntil } from './sessions'
-import { closeMinuteOf } from './fresh'
+import { closeMinuteOf, deviceCopyFresh } from './fresh'
 import { etDateLabel, etMinuteOfDay, fromChartTime } from '../../components/chart/barTime'
 
 import { STORED_TFS, DERIVED_TFS, FILE_TFS, PACK_TFS, EXT_TFS, SLOTS, extSlot, isExtSlot, tfOfSlot,
@@ -672,11 +672,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       if (Number.isSafeInteger(endedOn)) seed.endedOn = endedOn
       return { out: seed, why: 'seed-only:pack' }
     }
-    if (!overlay) return { out: seed, why: 'seed-only:no-overlay' }
+    if (!overlay) return { out: seed, why: _seedOnlyWhy(seed.through, String(tf), false, 'no-overlay') }
     // TODAY, to the last COMPLETE minute (live.js): appended only where the overlay vouches for every
     // bar and continues this symbol's window across exactly one night.
     const add = overlay.read(S, String(tf), asof)
-    if (!add) return { out: seed, why: `seed-only:${overlay.why ? overlay.why(S, String(tf), asof) : 'refused'}` }
+    if (!add) return { out: seed, why: _seedOnlyWhy(seed.through, String(tf), false, overlay.why ? overlay.why(S, String(tf), asof) : 'refused') }
     // ⛔ A SPLIT THE SEED DOES NOT KNOW (review of PR 3.4, MEDIUM). The server's day row comes with the snapshot's
     // prevDay close, the prior session's close on TODAY's basis. Off the seed's last close by the client's own seam
     // rule (utils/barsMerge._closeMismatch, > 2%: the one rule, asked, not restated)
@@ -696,6 +696,25 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (typeof add.noDayRow === 'string' && !add.cols) out.noDayRow = add.noDayRow
     return { out, why: 'ok' }
   }
+  /**
+   * ⭐ (2026-12-20) THE SEED ALONE, AND NOTHING NEWER EXISTS: 'ok', NOT A REFUSAL. The overlay adds nothing to a read when it
+   * holds no day (live.js 'no-day': no minute frame applied since the feed's last reset, the hours between the extended
+   * close and 04:00 ET, a weekend, a holiday), when no overlay is attached ('no-overlay'), or for any of its other rules.
+   * That is a refusal only while bars newer than the seed exist. A copy the device rule's own clock rule passes
+   * (fresh.deviceCopyFresh on the copy's `through`, the server's clock: workerCore passes it as `now`) is complete through
+   * the last closed session (outside it) and holds every bar the server holds for that view, so its rule reads 'ok' and the
+   * diagnostics (diag.js `why`, the sweep's miss ledger) never name it a device miss. The nightly sweeps of 2026-12-17/18
+   * read 'ext:seed-only:no-day' for 37-41% of their misses, every one a copy the device rule painted (`pre` 'paints'): the
+   * same switches the market-hours sweep files as 'copy-bypassed(prepare)'. ⛔ The ANSWER is unchanged (the seed, its own
+   * `through`): only the word. ⛔ Fails closed: no clock, a copy short of the last close, or any time inside the session
+   * (no seed alone is ever within DEVICE_FRESH_MS of now), and the rule's own word stays ('seed-only:<rule>').
+   * `extended`: an extended-hours slot (_serveEth), judged at the extended close; `tf` the store timeframe.
+   */
+  function _seedOnlyWhy(through, tf, extended, rule) {
+    let whole = false
+    try { whole = deviceCopyFresh(through, tf, now(), { extended }) === true } catch { whole = false }
+    return whole ? 'ok' : `seed-only:${rule}`
+  }
   /** The copy of `S` in an extended-hours pack `L`: the pack's rows of both sessions, complete through the extended close of
    *  their as-of day, then today's (live.js, the same slot). Under the split guard (its own manifest's list, _spOf); only a proven pack. */
   function _serveEth(L, S, slot) {
@@ -713,7 +732,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (add?.forming && add.cols) out.forming = add.forming
     const seriesFrom = L.index.seriesFrom?.get(S)
     if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
-    return { out, why: add ? 'ok' : `seed-only:${!overlay ? 'no-overlay' : overlay.why ? overlay.why(S, slot, asof) : 'refused'}` }
+    return { out, why: add ? 'ok' : _seedOnlyWhy(out.through, String(slot).slice(1), true, !overlay ? 'no-overlay' : overlay.why ? overlay.why(S, slot, asof) : 'refused') }
   }
   /** The seed's columns followed by the overlay's bars that are newer than its last one. */
   function _append(seed, add) {
@@ -798,7 +817,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     read: (sym, tf, o) => _lookup(sym, tf, o).out,
 
     /**
-     * Diagnostics: why read(sym, tf) answers what it does. 'ok' (seed and today's overlay), 'seed-only:<rule>'
+     * Diagnostics: why read(sym, tf) answers what it does. 'ok' (seed and today's overlay, or the seed alone while it holds
+     * every bar there is: complete through the last closed session, _seedOnlyWhy), 'seed-only:<rule>'
      * (the seed alone: the overlay is absent or refused, live.js why()), 'seed-short' (the seed alone and not
      * complete through its as-of session, _shortOfClose: without its last row when it stops mid-session, null when
      * that was its only row), or the rule that made it null:
