@@ -6,11 +6,13 @@
  */
 
 import { useIsPaid } from '../../../context/AuthContext'
+import { useBillingMode, NOT_IN_PLAN } from '../../../lib/billingMode'
 import CompassTab from '../tabs/CompassTab'
 import styles from '../JournalLayout.module.css'
 
 export default function CompassSurface() {
   const isPaid = useIsPaid()
+  const sells = useBillingMode() === 'web'
 
   if (!isPaid) {
     return (
@@ -18,7 +20,7 @@ export default function CompassSurface() {
         <p className={styles.placeholderTitle}>Compass — your AI trading coach</p>
         <p className={styles.placeholderHint}>
           Pre-trade verdicts, daily recaps, and a coach that learns your edge.
-          Upgrade to unlock Compass.
+          {sells ? 'Upgrade to unlock Compass.' : `${NOT_IN_PLAN}.`}
         </p>
       </div>
     )

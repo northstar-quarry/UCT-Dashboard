@@ -6,7 +6,7 @@ export default function Terms() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Terms of Service</h1>
-      <p className={styles.subheading}>Last updated: December 20, 2026</p>
+      <p className={styles.subheading}>Last updated: December 21, 2026</p>
 
       <div className={styles.prose}>
         <h2>1. Acceptance of Terms</h2>
@@ -41,7 +41,7 @@ export default function Terms() {
           content from the Service to third parties is prohibited.
         </p>
         <p>
-          One subscription is for one person. An account may be signed in on at most two
+          One account is for one person. An account may be signed in on at most two
           devices at a time; signing in on another device signs out the one used least
           recently. We monitor sign-in activity, including the network each sign-in comes from.
           An account that is signed in from many different locations in a short period is
@@ -50,14 +50,15 @@ export default function Terms() {
 
         <h2>4. Payment and Refunds</h2>
         <p>
-          Paid subscriptions are billed monthly or annually through Stripe. By subscribing, you
-          authorize recurring charges to your payment method. You may cancel at any time through
-          your account settings; cancellation takes effect at the end of the current billing period.
+          Paid plans are sold only on the website and are processed by our payment provider; the
+          iPhone, iPad and Android apps do not sell plans or take payments. A paid plan bought on
+          the website renews monthly or annually until cancelled, and you can cancel it on the
+          website at any time; cancellation takes effect at the end of the current billing period.
         </p>
         <p>
-          There is no free trial. Your payment method is charged when you subscribe and at the
-          start of each renewal period. Cancel at any time before your renewal date and you will
-          not be charged again. All charges are final and non-refundable.
+          A website plan is charged when it starts and at the start of each renewal period, and
+          a plan cancelled before its renewal date is not charged again. All charges are final and
+          non-refundable.
         </p>
 
         <h2>5. Intellectual Property</h2>
