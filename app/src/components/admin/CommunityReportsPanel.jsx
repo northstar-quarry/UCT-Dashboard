@@ -3,6 +3,31 @@ import useSWR from 'swr'
 import adminStyles from '../../pages/Admin.module.css'
 import { apiCall, fetcher } from '../../pages/community/hooks/useCommunity'
 
+// iOS PR-5: every report is answered within 24 hours (the promise members read in the report
+// sheet, the Terms and the community standards). The age tells a moderator what is late.
+export const REASON_LABEL = {
+  spam: 'Spam / scam', harassment: 'Harassment', hate: 'Hate speech', sexual: 'Sexual content',
+  violence: 'Violence / self-harm', impersonation: 'Impersonation', other: 'Other',
+}
+export function reportAge(createdAtSec, nowMs = Date.now()) {
+  const h = Math.max(0, Math.floor((nowMs / 1000 - (createdAtSec || 0)) / 3600))
+  if (h < 1) return { text: 'under 1 h', late: false }
+  return { text: `${h} h`, late: h >= 20 }
+}
+
+export function ReportMeta({ r }) {
+  const age = reportAge(r.created_at)
+  return (
+    <>
+      <span data-testid="report-age" style={{ color: age.late ? 'var(--ut-red-bright)' : 'var(--text-muted)', marginRight: 8 }}>
+        {age.text}{age.late ? ' — due soon' : ''}
+      </span>
+      <span style={{ marginRight: 8 }}>{REASON_LABEL[r.category] || 'Other'}</span>
+      {r.held && <span style={{ color: 'var(--ut-gold)', marginRight: 8 }}>Hidden from members</span>}
+    </>
+  )
+}
+
 export default function CommunityReportsPanel() {
   const { data, mutate } = useSWR('/api/community/admin/reports', fetcher,
                                   { refreshInterval: 60_000 })
@@ -27,8 +52,9 @@ export default function CommunityReportsPanel() {
                                  padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden',
                          textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <ReportMeta r={r} />
             <strong>{r.thread_id ? 'Thread' : 'Post'}</strong> — {r.preview}
-            <em style={{ opacity: 0.6 }}> · “{r.reason}” by {r.reporter_id}</em>
+            <em style={{ opacity: 0.6 }}>{r.reason ? ` · “${r.reason}”` : ''} by {r.reporter_id || 'a former member'}</em>
           </span>
           <button onClick={() => act(r.id, 'hide')}>Hide</button>
           <button onClick={() => act(r.id, 'dismiss')}>Dismiss</button>

@@ -138,6 +138,22 @@ export default function Terms() {
           <li>Use automated tools to access the Service without authorization</li>
         </ul>
 
+        <h3>Community standards: zero tolerance</h3>
+        <p>
+          The Floor, its chat and every other place members post (in the browser, the desktop
+          app and the phone app) have zero tolerance for objectionable content and abusive
+          members. Do not post harassment, hate speech, threats, sexual content, content that
+          encourages violence or self-harm, spam, scams or stock promotion (pump schemes), or
+          content that impersonates another person. We remove content that breaks these
+          standards, and members who post it are muted or removed from the community, or lose
+          their account.
+        </p>
+        <p>
+          Every post and comment has a Report button. A moderator reviews every report within
+          24 hours. To reach us about community content, write to{' '}
+          <a href="mailto:support@uctintelligence.com">support@uctintelligence.com</a>.
+        </p>
+
         <h2>9. Termination</h2>
         <p>
           We reserve the right to suspend or terminate your account at any time for violation

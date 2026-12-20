@@ -72,6 +72,11 @@ AUTH_SWEEP = (
     ("inbound_alert_receipts", "DELETE FROM inbound_alert_receipts WHERE user_id = ?"),
     ("user_alerts", "DELETE FROM user_alerts WHERE user_id = ?"),
     ("web_push_subscriptions", "DELETE FROM web_push_subscriptions WHERE user_id = ?"),
+    # The phone app's push devices (iOS PR-8): a late /register on a stale session must not
+    # leave a deleted member's phone receiving anything.
+    ("app_push_devices", "DELETE FROM app_push_devices WHERE user_id = ?"),
+    ("app_push_prefs", "DELETE FROM app_push_prefs WHERE user_id = ?"),
+    ("app_push_settings", "DELETE FROM app_push_settings WHERE user_id = ?"),
     ("indicator_alert_rev",
      "DELETE FROM indicator_alert_rev WHERE alert_id IN (SELECT id FROM indicator_alerts WHERE user_id = ?)"),
     ("indicator_alert_fires", "DELETE FROM indicator_alert_fires WHERE user_id = ?"),

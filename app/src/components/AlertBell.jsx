@@ -22,6 +22,7 @@ const PREF_KEYS = ['alert_sound', 'alert_sound_type']
 import { timeAgoShort as timeAgo } from '../utils/timeAgo'
 import { AuthContext } from '../context/AuthContext'
 import UIcon from './ui/UIcon'
+import { renderInlineMarkdown, stripMarkdown } from '../lib/inlineMarkdown'
 import styles from './AlertBell.module.css'
 import { sectionFetcher } from './research/sections/sectionFetch'
 
@@ -184,7 +185,7 @@ export default function AlertBell() {
         // Click-through: in-app router navigate (never a hard reload, which
         // would close pop-outs). No usable URL => focus only.
         const path = safeInternalPath(a.data?.research_url, window.location.origin)
-        showBrowserNotification(a.title, a.message, undefined, {
+        showBrowserNotification(stripMarkdown(a.title), stripMarkdown(a.message), undefined, {
           tag: a.id != null ? `uct-alert-${a.id}` : undefined,
           onClick: path ? () => navigate(path) : undefined,
         })
@@ -307,7 +308,7 @@ export default function AlertBell() {
                 // `handleItemClick` the mouse path already calls.
                 role="button"
                 tabIndex={0}
-                aria-label={`${a.title}${a.message ? `. ${a.message}` : ''}${!a.read ? '. Unread' : ''}`}
+                aria-label={`${stripMarkdown(a.title)}${a.message ? `. ${stripMarkdown(a.message)}` : ''}${!a.read ? '. Unread' : ''}`}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()  // Space must not also scroll the page
@@ -317,8 +318,9 @@ export default function AlertBell() {
               >
                 <span className={styles.itemIcon}><UIcon name={TYPE_ICONS[a.type] || 'bell'} size={16} /></span>
                 <div className={styles.itemBody}>
-                  <div className={styles.itemTitle}>{a.title}</div>
-                  <div className={styles.itemMsg}>{a.message}</div>
+                  {/* the server writes these as markdown: render it, never show raw `**` (mobile UX audit problem 6) */}
+                  <div className={styles.itemTitle}>{renderInlineMarkdown(a.title)}</div>
+                  <div className={styles.itemMsg}>{renderInlineMarkdown(a.message)}</div>
                 </div>
                 <span className={styles.itemTime}>{timeAgo(a.timestamp)}</span>
               </div>

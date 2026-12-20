@@ -4,7 +4,7 @@
 // with a W or M chart on screen needs D first-seeded as much as one with a D chart. The leader downloads it only where NO
 // generation of D is held (workerCore). `localStorage['uct.deviceStore.firstSeedD'] = '0'` names D for neither, as before.
 import { describe, it, expect, vi } from 'vitest'
-import { createDeviceClient, FIRST_SEED_D_KEY } from './client'
+import { createDeviceClient, FIRST_SEED_D_KEY, EXPIRED_D_NOW_KEY } from './client'
 
 const URL_ = 'https://x.test/seed/latest.json'
 const ops = (w, op) => w.posted.filter((m) => m.op === op)
@@ -89,5 +89,22 @@ describe('D on screen is named to the leader', () => {
     h.c.getBars('AAA', 'D', { urgent: true })
     expect(ops(h.w, 'ingest')).toHaveLength(1)
     expect('inView' in ops(h.w, 'ingest')[0]).toBe(false)
+  })
+})
+
+describe("the expired-D switch (EXPIRED_D_NOW_KEY, workerCore THE FOURTH exception)", () => {
+  it("on (no key, the default): the ingest asks carry nothing; '0': every ingest ask says expiredD: false", () => {
+    expect(EXPIRED_D_NOW_KEY).toBe('uct.deviceStore.expiredDNow')
+    const on = harness()
+    on.c.start()
+    on.idleNow()
+    on.c.getBars('AAA', 'D', { urgent: true })
+    for (const m of ops(on.w, 'ingest')) expect(m).not.toHaveProperty('expiredD')
+    const off = harness({ expiredDNow: () => false })
+    off.c.start()
+    off.idleNow()
+    off.c.getBars('AAA', 'D', { urgent: true })
+    expect(ops(off.w, 'ingest').length).toBeGreaterThanOrEqual(2)
+    for (const m of ops(off.w, 'ingest')) expect(m.expiredD).toBe(false)
   })
 })

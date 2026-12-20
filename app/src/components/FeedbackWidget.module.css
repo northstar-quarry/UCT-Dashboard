@@ -113,3 +113,11 @@
 @media (max-width: 1024px) {
   .kind { min-height: var(--tap-min, 44px); }
 }
+
+/* ⭐ iOS app program (2026-12-19, owner decision: ONE floating control per screen). On touch the corner "?" is not
+   drawn: its menu opens from More → "Help & feedback" (MoreSheet, through feedbackDoor.openFeedback) and the panel
+   rises above the tab bar. The chart and terminal step-ups above are moot for the button and kept for the panel. */
+@media (max-width: 1024px) {
+  .fab { display: none !important; }
+  .panel { bottom: calc(12px + var(--m-float-base)) !important; }
+}

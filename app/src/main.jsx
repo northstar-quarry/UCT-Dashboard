@@ -10,6 +10,7 @@ import App from './App.jsx'
 import { installErrorBeacon } from './lib/errorBeacon'
 import { installLayoutShiftDebug } from './lib/clsDebug'
 import { legacyRegistrations } from './utils/webPush'
+import { stampInAppMode } from './lib/inAppMode'
 
 // Wave 6 (controller wiring, lane F's beacon): window error / unhandledrejection
 // / pagehide listeners, installed BEFORE the first render so a crash during
@@ -17,6 +18,8 @@ import { legacyRegistrations } from './utils/webPush'
 installErrorBeacon()
 // Debug only, off by default: a layout-shift logger behind localStorage `uct.debug.layoutShift` = 1 (lib/clsDebug.js).
 installLayoutShiftDebug()
+// iOS app program: `html[data-native]` before the first paint, so in-app CSS never flashes its browser variant.
+stampInAppMode()
 
 const renderApp = () => createRoot(document.getElementById('root')).render(
   <StrictMode>

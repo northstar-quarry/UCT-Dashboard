@@ -112,6 +112,10 @@ CONVERTED = {
     # 2026-11-11 — the chart-data synthetic monitor (P0a) and its web-pod dead-man: born on the
     # OPS resolver (one poster, api/services/chart_monitor/alerting.py), never a literal read.
     "api/services/chart_monitor/alerting.py",
+    # 2026-12-19 -- community reports (iOS app PR-5, App Store Guideline 1.2): a ping per new
+    # report and the once-only 20-hour "still open" reminder. Born on the OPS resolver
+    # (`ops_webhook(producer="ugc_reports")`, imported lazily), never a literal read.
+    "api/services/ugc_reports.py",
     # TERM-011 step 5, 2026-09-27 — the OPS member of D7's nine, converted to the shared
     # resolver rather than its own dedicated variable because it is the OUTAGE ORACLE and
     # must not fail closed. `_post_discord` and the `start_liveflow_monitor` gate both ask

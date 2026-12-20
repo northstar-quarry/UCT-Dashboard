@@ -2467,6 +2467,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
     from api.services import intraday_precision_heal
     intraday_precision_heal.before_build(asof)    # (BARS_PRECISION_HEAL_INTRADAY, off) the 2-decimal rows at the vendor's 4
+    from api.services import bars_junk_remove
+    bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
     from api.services import ffseed_intraday as intraday
@@ -2488,6 +2490,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     else:
         log.warning("[ffseed] FFSEED_INTRADAY_BACKFILL=0: nothing proves 5m/15m/30m/60m complete, "
                     "those timeframes will be refused")
+    from api.services import ffseed_daily_catchup
+    ffseed_daily_catchup.before_build(asof)    # (FFSEED_DAILY_CATCHUP) dailies the D pack would call stale: asked once
     from api.services import ffseed_daily_quiet
     ffseed_daily_quiet.before_build(asof)    # (FFSEED_DAILY_QUIET, dry) the vendor's daily proves the D pack's quiet names
     from api.services import ffseed_parallel

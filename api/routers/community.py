@@ -9,6 +9,8 @@ import threading
 import time as _time_mod
 from contextlib import closing as _closing
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api.middleware.auth_middleware import (
@@ -219,10 +221,18 @@ class ReadIn(BaseModel):
     last_seen_post_id: int
 
 
+#: Why a member reports something (App Store Guideline 1.2). Mirrors
+#: community_store.REPORT_CATEGORIES (a rail holds the two equal); an older client that sends
+#: no category files "other".
+ReportCategory = Literal["spam", "harassment", "hate", "sexual", "violence",
+                         "impersonation", "other"]
+
+
 class ReportIn(BaseModel):
     thread_id: int | None = None
     post_id: int | None = None
     reason: str = ""
+    category: ReportCategory = "other"
 
 
 class ModIn(BaseModel):
@@ -345,11 +355,23 @@ def mark_read(thread_id: int, body: ReadIn, user: dict = Depends(require_communi
 
 @router.post("/reports")
 def report(body: ReportIn, user: dict = Depends(require_community)):
+    """Report a board thread/post OR a Floor post/comment (the Floor keeps its posts in the
+    same `threads`/`posts` tables, so one door serves both). The report reaches the admin
+    queue, pings the ops channel, and an item enough members report is held from members
+    until a moderator decides (`ugc_reports.after_report`)."""
     try:
-        rid = store.create_report(user["id"], body.reason,
-                                  thread_id=body.thread_id, post_id=body.post_id)
-    except ValueError:
+        rid = store.create_report(user["id"], body.reason, thread_id=body.thread_id,
+                                  post_id=body.post_id, category=body.category)
+    except ValueError as e:
+        if str(e) == "no-target":
+            raise HTTPException(status_code=404, detail="That post is no longer there")
         raise HTTPException(status_code=400, detail="Report needs exactly one target")
+    from api.services import ugc_reports
+    kind, item = ("thread", body.thread_id) if body.thread_id else ("post", body.post_id)
+    out = ugc_reports.after_report(kind, item, rid, body.category)
+    if out["held"]:
+        space = store.thread_space(item) if kind == "thread" else store.post_space(item)
+        _broadcast_board(space, "item_held", item if kind == "thread" else None)
     return {"id": rid}
 
 
@@ -410,20 +432,24 @@ def admin_reports(status: str = Query("open"), admin: dict = Depends(require_adm
 @router.patch("/admin/reports/{report_id}")
 def admin_report_action(report_id: int, body: ReportActionIn,
                         admin: dict = Depends(require_admin)):
+    """hide = remove the item for good; dismiss = keep it (a held item comes back). Either way
+    EVERY open report on that item closes with the decision."""
+    if body.action not in ("hide", "dismiss"):
+        raise HTTPException(status_code=400, detail="action must be hide|dismiss")
     reports = {r["id"]: r for r in store.list_reports("open")}
     r = reports.get(report_id)
     if not r:
         raise HTTPException(status_code=404, detail="Open report not found")
+    kind, item = ("thread", r["thread_id"]) if r["thread_id"] else ("post", r["post_id"])
     if body.action == "hide":
-        if r["thread_id"]:
-            store.soft_delete_thread(r["thread_id"])
-        elif r["post_id"]:
-            store.soft_delete_post(r["post_id"])
-        store.set_report_status(report_id, "hidden")
-    elif body.action == "dismiss":
-        store.set_report_status(report_id, "dismissed")
+        if kind == "thread":
+            store.soft_delete_thread(item)
+        else:
+            store.soft_delete_post(item)
+        store.resolve_open_reports(kind, item, "hidden")
     else:
-        raise HTTPException(status_code=400, detail="action must be hide|dismiss")
+        store.release_item(kind, item)
+        store.resolve_open_reports(kind, item, "dismissed")
     return {"ok": True}
 
 
@@ -918,6 +944,7 @@ class ChatReadIn(BaseModel):
 class ChatReportIn(BaseModel):
     message_id: int
     reason: str = ""
+    category: ReportCategory = "other"
 
 
 class PollVoteIn(BaseModel):
@@ -1303,9 +1330,17 @@ def chat_mentions_read(user: dict = Depends(require_chat)):
 @router.post("/chat/reports")
 def chat_report(body: ChatReportIn, user: dict = Depends(require_chat)):
     try:
-        rid = store.create_chat_report(user["id"], body.message_id, body.reason)
+        rid = store.create_chat_report(user["id"], body.message_id, body.reason,
+                                       category=body.category)
     except ValueError:
         raise HTTPException(status_code=404, detail="Message not found")
+    from api.services import ugc_reports
+    out = ugc_reports.after_report("message", body.message_id, rid, body.category)
+    if out["held"]:
+        m = store.get_message(body.message_id)
+        if m and m.get("channel_slug"):
+            chat_hub.get_hub().broadcast(
+                m["channel_slug"], "message_deleted", {"message_id": body.message_id})
     return {"id": rid}
 
 
@@ -1380,19 +1415,23 @@ def chat_admin_reports(status: str = Query("open"), admin: dict = Depends(requir
 @router.patch("/chat/admin/reports/{report_id}")
 def chat_admin_report_action(report_id: int, body: ReportActionIn,
                              admin: dict = Depends(require_admin)):
+    if body.action not in ("hide", "dismiss"):
+        raise HTTPException(status_code=400, detail="action must be hide|dismiss")
     r = next((x for x in store.list_chat_reports("open") if x["id"] == report_id), None)
     if not r:
         raise HTTPException(status_code=404, detail="Open report not found")
     if body.action == "hide":
         store.soft_delete_message(r["message_id"])
-        store.set_chat_report_status(report_id, "hidden")
+        store.resolve_open_reports("message", r["message_id"], "hidden")
         if r.get("channel_slug"):
             chat_hub.get_hub().broadcast(
                 r["channel_slug"], "message_deleted", {"message_id": r["message_id"]})
-    elif body.action == "dismiss":
-        store.set_chat_report_status(report_id, "dismissed")
     else:
-        raise HTTPException(status_code=400, detail="action must be hide|dismiss")
+        released = store.release_item("message", r["message_id"])
+        store.resolve_open_reports("message", r["message_id"], "dismissed")
+        if released and r.get("channel_slug"):
+            msg = _serialize_message(store.get_message(r["message_id"]))
+            chat_hub.get_hub().broadcast(r["channel_slug"], "message_edited", msg)
     return {"ok": True}
 
 

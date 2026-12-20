@@ -165,7 +165,9 @@ export const EDGE_GUARD_TRAVEL_PX = 10
 export const PAD_PX = 84
 export const KNOB_PX = 38
 
-/** Spec §2c: `right: 24px; bottom: calc(env(safe-area-inset-bottom) + 68px)`. */
+/** Spec §2c: `right: 24px; bottom: calc(env(safe-area-inset-bottom) + 68px)`. The anchor is now
+ *  `var(--m-hub-base, env(safe-area-inset-bottom))` (styles/mobileTokens.css): the home indicator, or the
+ *  bottom tab bar's top where the bar shows (2026-12-19), so the hub's lowest pieces never sit on the bar. */
 export const EDGE_OFFSET_PX = 24
 export const BOTTOM_OFFSET_PX = 68
 

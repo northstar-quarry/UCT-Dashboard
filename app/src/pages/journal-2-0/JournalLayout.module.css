@@ -489,3 +489,11 @@
 @media (max-width: 640px) {
   .root[data-compact-header][data-tools-door]:not([data-tools-open]) .header { display: none; }
 }
+
+/* iOS app program (2026-12-19), one floating control per screen (mobile plan §2.10, Journal P0 "drop the duplicate
+   FAB"): the phone "+ Log" FAB duplicated the header's own Log Trade, one tap away at the top of the same page, and
+   stacked a second floating control beside the Compass orb over the new tab bar. Not drawn; the header button is
+   the door (same add flow, same modals). */
+@media (max-width: 640px) {
+  .logFab { display: none; }
+}
