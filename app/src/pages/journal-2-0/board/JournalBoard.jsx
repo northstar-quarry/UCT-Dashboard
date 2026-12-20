@@ -290,7 +290,8 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
       <PopoutWindow key={id} title={widgetTitle(w)} width={Math.max(480, w.w * 90)} height={Math.max(360, w.h * ROW_H + 80)}
         windowName={`uct-journal-${id}`} onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
         <div className={`${s.page} ${s.popPage}`} data-jboard="" {...(pageLook?.attrs || {})} style={pageLook?.style || undefined}>
-          <WidgetFrame w={w} card={cards[w.id]} view={view} edit={false} api={api} onSettings={() => {}} onSaid={() => {}} phone={false} drill={drill} />
+          {/* No gear and no menu in the window: settings and placement live on the board, where changes show too. */}
+          <WidgetFrame w={w} card={cards[w.id]} view={view} edit={false} api={api} onSettings={null} onSaid={() => {}} phone={false} drill={drill} />
         </div>
       </PopoutWindow>
     )
