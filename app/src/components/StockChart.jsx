@@ -83,7 +83,7 @@ import {
 // added to `LEGEND_MODES` without a label here renders as `undefined` in the
 // right-click menu rather than silently not being offered at all.
 const LEGEND_MODE_MENU_LABELS = { always: 'Always', hold: 'Hold to peek', off: 'Off' }
-import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W } from './chart/watermarkPrimitive'
+import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
 import { clusterDarkPoolPrints } from './chart/darkPoolCluster'
 import { useChartTickerMeta, useChartTickerIpo } from './chart/restedReaders'
 import useStrategyHistoryWindow from '../hooks/useStrategyHistoryWindow'
@@ -4308,6 +4308,7 @@ function StockChartBody({
   watermarkFixed = false,    // the x/y props are a SURFACE'S fixed placement (Model Book lessons), not a hand-dragged mark: the box stays inside the pane at its gutter, so a member's large watermark can't hang off the edge (12-20).
   watermarkCenterX = null,   // px from the pane's left edge — when set, pins the watermark's horizontal CENTER here on every chart (no edge clamp) so it stays tucked in the top-left corner and never drifts by name width or pane width (Setup Library)
   watermarkPadTop = null,    // px top inset, independent of the side gutter (watermarkPad). Charts workspace uses this to drop the mark below the floating drawing toolbar. Falls back to watermarkPad when null.
+  watermarkCompact = false,  // the phone chart shell: symbol + timeframe only, small, ≤ 6% opacity, top-left in the top margin, not draggable (COMPACT_WATERMARK)
   watermarkBrandMark = false, // UCT pseudo-tickers (breadth / theme indexes): the watermark "Logo" field uses the UCT compass brand mark, not a company-logo lookup on the synthetic symbol.
   showBrandMark = false,     // OFF by default (owner 11-16: "get rid of the little UCT compass"). The small compass mark pinned bottom-left over the date axis. The Discord render (ChartRender) turns it off: its header already carries the mark, and on a weekly chart this one sat on top of the first date label.
   onWatermarkCommit = null,  // (pos:{x,y}) => void — when set, a watermark drag persists HERE (per-example) instead of writing the global chart_settings (Setup Library)
@@ -5975,7 +5976,7 @@ function StockChartBody({
     containerRef,
     controllerRef: wmCtrlRef,
     // In adjust mode the drag is UNLOCKED even on a surface that otherwise locks it.
-    locked: lockWatermark && !watermarkAdjusting,
+    locked: watermarkCompact || (lockWatermark && !watermarkAdjusting),
     getActiveTool: () => activeToolRef.current,
     onCommit: ({ x, y, anchor }) => {
       // Adjust mode: hold the spot pending (Confirm persists it, Cancel discards).
@@ -6028,6 +6029,10 @@ function StockChartBody({
   useEffect(() => {
     const c = wmCtrlRef.current
     if (!c || !chartReady) return
+    if (watermarkCompact) {
+      try { c.setOptions({ x: 0, y: 0, align: 'left', custom: false, hardCenterXPx: null }) } catch { /* noop */ }
+      return
+    }
     const custom = wmCustom
     const align = cs.watermark?.align || 'center'
     let hardCenterXPx = null
@@ -6053,11 +6058,11 @@ function StockChartBody({
         ...(wmAnchor ? { anchor: wmAnchor } : {}),
       })
     } catch { /* noop */ }
-  }, [chartReady, wmCustom, watermarkFixed, wmPending, watermarkX, watermarkY, watermarkAnchor, cs.watermark?.align, cs.watermark.x, cs.watermark.y, centerWatermarkOnPlot])
+  }, [chartReady, wmCustom, watermarkFixed, wmPending, watermarkX, watermarkY, watermarkAnchor, cs.watermark?.align, cs.watermark.x, cs.watermark.y, centerWatermarkOnPlot, watermarkCompact])
   useWatermarkAnchorMigration({ chartReady, watermarkAdjusting, watermarkX, watermarkAnchor, onWatermarkAnchor, wmCtrlRef })
   // Load the company logo when the watermark's "Logo" field is on (default off).
   // Same-origin PNG proxy (/api/ticker-logo) → drawing it can't taint the canvas.
-  const wmLogoEnabled = cs.watermark.visible && !hideWatermark && cs.watermark.lines?.logo === true && !_econId && !_ratioId
+  const wmLogoEnabled = cs.watermark.visible && !hideWatermark && !watermarkCompact && cs.watermark.lines?.logo === true && !_econId && !_ratioId
   // ⭐ (metadata islands, 2026-11-20) THE IMAGE GOES STRAIGHT TO THE PRIMITIVE. It was `useState`, so each logo
   // landing (and each reset) re-ran this whole chart's render for one badge; the primitive is all that draws it.
   useEffect(() => {
@@ -12818,7 +12823,7 @@ function StockChartBody({
   // shows the answer with no render of this body. `withWatermark`: also re-hand the watermark its lines (updateChart
   // sets them with the rest of the watermark's options).
   const _watermarkLinesOf = (watermarkMeta) => ((cs.watermark.visible && !hideWatermark && !hideBaseRef.current)
-    ? composeWatermarkLines(watermark ?? sym, watermarkMeta, cs.watermark.lines, tfWatermarkLabel(resolvedTf))
+    ? composeWatermarkLines(watermark ?? sym, watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf))
     : [])
   const _drawMeta = (view, fresh, withWatermark) => {
     if (withWatermark && wmCtrlRef.current) {
@@ -13676,7 +13681,7 @@ function StockChartBody({
     }
     {
       const wmLines = (cs.watermark.visible && !hideWatermark && !hideBaseRef.current)
-        ? composeWatermarkLines(watermark ?? sym, _metaNowRef.current().watermarkMeta, cs.watermark.lines, tfWatermarkLabel(resolvedTf))
+        ? composeWatermarkLines(watermark ?? sym, _metaNowRef.current().watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf))
         : []
       // centerWatermarkOnPlot: pin the horizontal center to the middle of the
       // WHOLE widget — the candle plot PLUS the right price-axis gutter — measured
@@ -13724,6 +13729,19 @@ function StockChartBody({
         ...(watermarkPad != null ? { padX: watermarkPad, padTop: watermarkPadTop ?? watermarkPad } : {}),
         hardCenterXPx: (wmCustomRef.current || watermarkFixed) ? null : _wmCenterX,
       })
+      // The phone shell's mark (COMPACT_WATERMARK) overrides the member's look and placement on top of the above.
+      if (watermarkCompact) {
+        wmCtrlRef.current.setOptions({
+          fields: COMPACT_WATERMARK.fields,
+          boxW: COMPACT_WATERMARK.boxW,
+          opacity: compactWatermarkOpacity(watermarkOpacity ?? cs.watermark.opacity),
+          sizeScale: COMPACT_WATERMARK.sizeScale,
+          weight: COMPACT_WATERMARK.weight,
+          x: 0, y: 0, align: 'left', custom: false, hardCenterXPx: null,
+          logoEnabled: false,
+          padX: COMPACT_WATERMARK.padX, padTop: COMPACT_WATERMARK.padTop,
+        })
+      }
     }
 
     // ── Extended-hours shading (custom v5 pane primitive, behind series) ──
@@ -16445,7 +16463,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
