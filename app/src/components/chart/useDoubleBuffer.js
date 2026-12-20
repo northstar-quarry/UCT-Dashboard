@@ -29,6 +29,7 @@
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
+import { afterUrgentReplies } from '../../lib/urgentReplies'
 import { registerPressChart, pressPreRenderFits, enqueueRowPrep, dropRowPrep, stagedRowFor } from './pressBoard'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
@@ -999,6 +1000,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       })
     let pending = null
     let typedTimer = 0  // the re-plan at the expiry of the typed name the last plan was made under (one per widget)
+    let typedWait = null  // the cancel of an undecided typed name's re-target waiting behind the urgent replies (one per widget)
     let starve = null   // the cancel of the starved re-target's plain commit (RETARGET_STARVE_MS), one per widget
     // (returns true when it issued a re-target: it then holds the page's re-target lane until its layer reports)
     const run = (urgent = false) => {
@@ -1195,12 +1197,26 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         // re-target is RENDERED HERE, at once (flushSync), as the big board's queue renders its own: the only press left is
         // Enter, and it flips onto this draw. In a microtask of this task: a name told from inside React's own work (a
         // keystroke's effect that found the copy in the device's cache) is rendered right after that work, never nested in it.
+        if (typedWait) { typedWait(); typedWait = null }
         if (typedNextDecided(c)) { queueMicrotask(() => { if (alive && typedNextFor(c) === typed) flushSync(typedNow) }) }
-        else typedNow()
+        else if (typedNextFromRow(c)) typedNow()   // (a row's name: the click that follows lands on exactly this layer, as before)
+        else {
+          // ⚡ (2026-12-19, perf/typed-stale-prefix; the dateenter traces #5524: this re-target's render, updateChart 55-115 ms,
+          // sat in the keystroke's task or the device reply's, in front of the reply to the member's own read of the name)
+          // AN UNDECIDED NAME's re-target RUNS BEHIND THE URGENT DEVICE REPLIES IN FLIGHT (lib/urgentReplies, bounded
+          // URGENT_REPLY_WAIT_MAX_MS), in a task of its own: never ahead of the reply its layer is about to draw. Looked at
+          // after this task (a 0 ms timer: the keystroke's own read is sent in its microtasks); a newer name cancels it.
+          const t = setTimeout(() => {
+            typedWait = null
+            if (!alive || typedNextFor(c) !== typed) return
+            typedWait = afterUrgentReplies(() => { typedWait = null; if (alive && typedNextFor(c) === typed) typedNow() })
+          }, 0)
+          typedWait = () => clearTimeout(t)
+        }
       } else { dropRowPrep(owner); schedule() }
     })
     return () => {
-      alive = false; offPress(); dropRowPrep(owner); clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      alive = false; offPress(); dropRowPrep(owner); clearTimeout(typedTimer); typedTimer = 0; if (typedWait) { typedWait(); typedWait = null }; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
       // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
       // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
       // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports
