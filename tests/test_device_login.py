@@ -363,6 +363,34 @@ class TestRevocation:
                                                          "password": "Correct-Horse-9"})
         assert not _live(b["credential_id"]), r.text
 
+    def test_a_scheduled_self_deletion_refuses_the_phones_saved_secret(self, on, monkeypatch):
+        """POST /api/auth/delete-account (the one self-serve door, account_deletion.schedule) must
+        revoke every phone credential, or a Keychain secret signs straight back in during the
+        30-day grace. The row stays, revoked, until the account is erased."""
+        from api.main import app
+        from api.services import account_deletion as ad
+        monkeypatch.setenv("ACCOUNT_SELF_DELETE_ENABLED", "1")
+        monkeypatch.delenv("ACCOUNT_DELETION_GRACE_DAYS", raising=False)
+        monkeypatch.setattr(ad, "_send", lambda *a, **k: None)
+        monkeypatch.setattr(ad, "_discord", lambda *a, **k: None)
+        monkeypatch.setattr(ad, "_ops_ping", lambda *a, **k: None)
+        u = _member()
+        tok = _session(u["id"])
+        cred = dl.enroll(u, tok, device_id=DEV)
+        c = TestClient(app)
+        c.cookies.set("uct_session", tok)
+        r = c.post("/api/auth/delete-account", json={"confirmation": "delete my account",
+                                                      "password": "Correct-Horse-9"})
+        assert r.status_code == 200 and r.json()["status"] == "scheduled", r.text
+        c.cookies.clear()
+        r = c.post("/api/app/device-login", headers={"User-Agent": APP_UA},
+                   json={"credential_id": cred["credential_id"], "secret": cred["secret"],
+                         "device_id": DEV})
+        assert r.status_code == 401, r.text
+        row, = _rows("SELECT revoked_reason FROM app_device_credentials WHERE id=?", (cred["credential_id"],))
+        assert row["revoked_reason"] == "deletion_requested"
+        assert _rows("SELECT id FROM users WHERE id=?", (u["id"],))      # nothing erased yet
+
 
 # ── routes ──────────────────────────────────────────────────────────────────────────────────────
 
