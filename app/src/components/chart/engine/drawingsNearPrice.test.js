@@ -91,6 +91,17 @@ describe('linesRangeNearPrice', () => {
     expect(linesRangeNearPrice([plunges, col(210)], 0, 100, c)).toEqual({ min: 210, max: 210 })
     expect(linesRangeNearPrice([col(400)], 0, 100, c)).toBeNull()
   })
+  it('THE OWNER\'S CLOUD: a band that rides with price counts out to the candles\' whole range, never past it', async () => {
+    const { linesRangeNearPrice } = await import('./drawingAnchor.js')
+    // a 13 ATR line 0.8 of the range above the candles, moving a little each bar (the AAPL picture: 70 above a range of 90)
+    const band = Array.from({ length: 101 }, (_, i) => 270 + 10 * Math.sin(i / 8))
+    expect(linesRangeNearPrice([band, col(150)], 0, 100, c)).toEqual({ min: 150, max: Math.max(...band) })
+    // the same band just past the whole range does not count
+    expect(linesRangeNearPrice([band.map((v) => v + 40)], 0, 100, c)).toBeNull()
+    // a line out there that JUMPS (a step of 30 on a range of 100) is no band: the half-range rule decides alone
+    const jumps = col(260); jumps[50] = 290
+    expect(linesRangeNearPrice([jumps], 0, 100, c)).toBeNull()
+  })
   it('only the bars in view count, blanks are skipped, and nothing to read is null', async () => {
     const { linesRangeNearPrice, rangesTogether } = await import('./drawingAnchor.js')
     const far = col(220); far[5] = 900; far[60] = NaN

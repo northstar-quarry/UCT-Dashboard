@@ -25,8 +25,10 @@
 // Pure, and it never copies a chip: a row's `chip` IS the `legendChips` row, so
 // every handler and key downstream addresses the same plot it always did.
 
-/** The most values one row prints (its own plus `more`); the rest fold into `+N`. */
-export const LEGEND_ROW_VALUES_MAX = 6
+/** The most values one row prints (its own plus `more`); the rest fold into `+N`.
+ *  (2026-12-19, the owner's 7-band ATR% cloud read "+1" where Deepvue prints all seven: TradingView prints every plot's
+ *  value. Ten holds a seven-band cloud, Ichimoku's five and a three-line channel with room to spare.) */
+export const LEGEND_ROW_VALUES_MAX = 10
 
 const NO_MORE = Object.freeze([])
 

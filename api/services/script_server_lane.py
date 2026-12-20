@@ -286,6 +286,15 @@ def read_tree(sym: str, tf: str, field: str, back: int = 0) -> Dict[str, Any]:
     return node
 
 
+def own_timeframe_read(code: Any, chart_tf: Any) -> bool:
+    """⭐⭐ (2026-12-19) Is a declared timeframe read the chart's own timeframe? Then it is computed on the chart's own bars
+    (``read_tree(sym, "", field, back)``), as Pine's request.security at the chart's timeframe is. The browser's twin is
+    ``scriptColumns.js::ownTimeframeRead``."""
+    if not code or chart_tf in (None, ""):
+        return False
+    return str(code).strip().upper() == str(chart_tf).strip().upper()
+
+
 def read_refusal(definition: Mapping[str, Any]) -> Optional[ScriptRefused]:
     """Why the declared reads cannot be supplied at all, by the shared guard's name, or None.
     ⭐⭐ D1 (2026-12-12) every declared read is asked of THE DATA REGISTRY (``data_registry.check_declaration``), the

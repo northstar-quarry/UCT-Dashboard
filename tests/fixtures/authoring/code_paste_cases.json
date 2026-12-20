@@ -44,6 +44,18 @@
   {
    "kind": null,
    "text": "What does bar.ta.sma do in Deepvue, and is it the same as a simple moving average here?"
+  },
+  {
+   "kind": "uct-js",
+   "text": "indicator({\n  name: 'Range',\n  pane: 'own',\n  inputs: {},\n  outputs: { r: { type: 'line' } },\n  compute(bar) {\n    const r = bar.high - bar.low\n    return { r }\n  },\n})"
+  },
+  {
+   "kind": "uct-js",
+   "text": "Here is my indicator:\nindicator({\n  name: 'EMA',\n  pane: 'price',\n  inputs: { len: { type: 'int', default: 21 } },\n  outputs: { e: { type: 'line' } },\n  compute: (bar) => ({ e: bar.ta.ema('close', bar.input.len) }),\n})"
+  },
+  {
+   "kind": "deepvue",
+   "text": "globalThis.indicator = {\n  name: 'Cloud',\n  panel: 'overlay',\n  outputs: { a: { type: 'line' } },\n  compute: (bar) => {\n    const s = bar.ta.sma('close', 50);\n    return { a: s };\n  },\n};"
   }
  ]
 }

@@ -239,7 +239,12 @@ export function readSupply(def, bars, ctx, computeFor) {
       const v = dailyBack(field, back)
       if (v.length === bars.length) return { v }
     }
-    const cols = computeFor(readDefinition(def, sym, tf, field, back), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    // ⭐⭐ (2026-12-19, the owner's ATR% cloud: "daily SMA and ATR on every timeframe") A READ AT THE CHART'S OWN TIMEFRAME
+    // IS THE CHART'S OWN BARS, as Pine's request.security at the chart's timeframe is (and Deepvue's `resolve` of '1D' on a
+    // daily chart): `bar.tfTa('D', 'atr', 14)` on a daily chart is that chart's 14-day ATR, never a refusal. One program
+    // then reads daily values on every chart, its own timeframe included (`ownTimeframeRead`).
+    const own = ownTimeframeRead(tf, ctx && ctx.tf)
+    const cols = computeFor(readDefinition(def, sym, own ? '' : tf, field, back), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${key} could not be computed` }
     const c = cols.v
@@ -247,6 +252,13 @@ export function readSupply(def, bars, ctx, computeFor) {
     return { v: Array.from(c, (v) => (Number.isFinite(v) ? v : null)) }
   }
   return { sig: `${sig}${missing.length ? `|none:${missing.join(',')}` : ''}`, supply: { symbols, timeframes, read }, missing }
+}
+
+/** ⭐⭐ (2026-12-19) Is a declared timeframe read the chart's own timeframe (`'D'` on a daily chart, `'W'` on a weekly)?
+ *  Such a read is computed on the chart's own bars. The server's twin is `script_server_lane.own_timeframe_read`. */
+export function ownTimeframeRead(code, chartTf) {
+  if (!code || chartTf === undefined || chartTf === null || chartTf === '') return false
+  return String(code).trim().toUpperCase() === String(chartTf).trim().toUpperCase()
 }
 
 // ⭐⭐ (2026-12-12) THE LAST PICTURE STAYS WHILE A NEW RUN COMPUTES, as the formula lane's does (`hostLaneAsync.js`): the same

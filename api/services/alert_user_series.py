@@ -1874,6 +1874,21 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
     later: dict = {}
 
     def read(key: str) -> dict:
+        k_own = ssl.parse_read_key(key)
+        if k_own and ssl.own_timeframe_read(k_own["tf"], tf):
+            # ⭐⭐ (2026-12-19) a read at the alert's own timeframe is its own bars (``ssl.own_timeframe_read``)
+            own_key = f"{key}#own"
+            f = later.get(own_key)
+            if f is None:
+                try:
+                    f = later[own_key] = _script_read_fn(str(definition.get("id") or "script"), key, k_own["sym"], "",
+                                                         k_own["field"], k_own["back"])
+                except AdmissionRefused as exc:
+                    return {"guard": exc.gate, "message": str(exc)[:300]}
+            col = call_series(f.column, bars, {}, tf=tf, sym=sym)
+            if len(col) != len(bars):
+                return {"guard": ssl.GUARD_RUN, "message": f"the read {key} is {len(col)} long for {len(bars)} bars"}
+            return {"v": [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]}
         f = read_fns.get(key) or later.get(key)
         if f is None:
             # (2026-12-13) a declared read k closed periods back (``|k``): its own value function, made when first asked
