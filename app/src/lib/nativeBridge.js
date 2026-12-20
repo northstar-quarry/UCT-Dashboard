@@ -78,40 +78,6 @@ export function isMobileApp() {
   return getMobileBridge() !== null && !isDesktopApp()
 }
 
-// The words a phone-app control uses for THIS device. Wording, never behaviour: what a control does
-// is still decided by capability (hasNativeCapability). Kept here because this is the one file
-// allowed to read the platform (tests/test_native_contract.py). Unknown or no shell: neutral words.
-const DEVICE_WORDS = Object.freeze({
-  ios: Object.freeze({
-    device: 'iPhone',
-    pushSource: 'Apple',
-    notificationsOff: 'Notifications are off for UCT in the iPhone Settings app. Turn them on there (Settings, UCT, Notifications).',
-    lockSetup: 'Set up Face ID or a passcode in the iPhone Settings app to use this.',
-    // Time Sensitive / Focus exist only on iOS
-    focus: true,
-  }),
-  android: Object.freeze({
-    device: 'phone',
-    pushSource: 'Google',
-    notificationsOff: "Notifications are off for UCT in your phone's settings. Turn them on there (Settings, Apps, UCT Intelligence, Notifications).",
-    lockSetup: "Set up a fingerprint, face unlock or a screen lock in your phone's settings to use this.",
-    focus: false,
-  }),
-})
-const NEUTRAL_WORDS = Object.freeze({
-  device: 'device',
-  pushSource: 'the notification service',
-  notificationsOff: "Notifications are off for UCT in this device's settings. Turn them on there.",
-  lockSetup: "Set up a screen lock in this device's settings to use this.",
-  focus: false,
-})
-
-/** { device, pushSource, notificationsOff, lockSetup, focus } for the phone shell this page runs in. */
-export function nativeDeviceWords() {
-  const p = isDesktopApp() ? null : getMobileBridge()?.platform
-  return Object.hasOwn(DEVICE_WORDS, p) ? DEVICE_WORDS[p] : NEUTRAL_WORDS
-}
-
 /** { platform, bridgeVersion, capabilities } of the shell this page runs in, or null in a browser. */
 export function nativeBridgeInfo() {
   const platform = nativePlatform()

@@ -11,7 +11,8 @@
 import { useEffect, useState } from 'react'
 import TileCard from '../../components/TileCard'
 import { CheckRow, Note } from './SettingsKit'
-import { getBiometricAvailability, getBiometricLock, hasNativeCapability, nativeDeviceWords, setBiometricLock } from '../../lib/nativeBridge'
+import { getBiometricAvailability, getBiometricLock, hasNativeCapability, setBiometricLock } from '../../lib/nativeBridge'
+import { nativeDeviceWords } from '../../lib/nativeDeviceWords'
 
 export const TITLE = 'App lock'
 

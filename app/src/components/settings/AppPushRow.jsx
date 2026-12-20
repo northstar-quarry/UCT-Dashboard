@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CheckGrid, CheckRow, Note, SetRow, SoftCheck } from '../../pages/settings/SettingsKit'
-import { getPushPermission, getPushToken, haptic, nativeDeviceWords, onPushToken, registerPush, requestPushPermission } from '../../lib/nativeBridge'
+import { getPushPermission, getPushToken, haptic, onPushToken, registerPush, requestPushPermission } from '../../lib/nativeBridge'
+import { nativeDeviceWords } from '../../lib/nativeDeviceWords'
 
 // ── iOS app PR-9 — "Notifications on this iPhone" ("on this phone" in the Android app) ──────────
 // The phone app's half of Settings → push. WKWebView has no Web Push, so inside the app this row
@@ -9,7 +10,7 @@ import { getPushPermission, getPushToken, haptic, nativeDeviceWords, onPushToken
 // /config answers 404 and this row renders nothing (402 for a free member: nothing either).
 //
 // ⛔ iOS permission is asked ONLY inside the click handler below, never on mount.
-// Words for the device come from nativeDeviceWords() (iPhone / phone); behaviour never branches on platform.
+// Words for the device come from lib/nativeDeviceWords.js (iPhone / phone); behaviour never branches on platform.
 
 const TOKEN_WAIT_MS = 10000
 

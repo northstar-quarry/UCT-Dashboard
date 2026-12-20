@@ -3,8 +3,9 @@ import { isDesktopApp } from './desktopBridge'
 import {
   getNativeInfo, hasNativeCapability, haptic, isMobileApp, isNativeApp, nativeBridgeInfo, nativePlatform,
   getPushToken, getSessionStatus, onPushToken, openExternal, reportAppEvent, sessionRecover, sessionSignOut, share,
-  shellBillingMode, nativeDeviceWords,
+  shellBillingMode,
 } from './nativeBridge'
+import { nativeDeviceWords } from './nativeDeviceWords'
 
 const desktop = () => ({
   bridgeVersion: 1,
