@@ -36,6 +36,8 @@ vi.mock('./PartWidget', () => ({
   BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'],
 }))
 
+// A widget's own window, drawn in place: the real one is a portal into window.open's window.
+vi.mock('../../charts/popout/PopoutWindow', () => ({ default: ({ title, children }) => <div data-testid="popout-window" data-title={title}>{children}</div> }))
 import JournalWorkspace, { ASK_OWN, ASK_SAMPLE } from './JournalWorkspace'
 import { BOARDS_PREF } from './boardModel'
 import { PRESETS } from './presets'
@@ -648,5 +650,124 @@ describe('the Journal workspace', () => {
     draw()
     expect(screen.getByText(/needs a newer version/)).toBeTruthy()
     expect(posts).toHaveLength(0)
+  })
+
+  describe('tabs in a slot, floating, its own window, and the settings window\'s rail', () => {
+    const seed = (widgets) => { prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'One', widgets }] }) } }
+    const saved = () => JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets
+    const settle = () => act(async () => { await new Promise(r => setTimeout(r, 600)) })
+
+    it('draws a slot\'s tabs, opens one by click, and keeps the open one', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3, opts: { tab: 'w-2' } }, { id: 'w-2', type: 'win-rate', x: 3, y: 0, w: 3, h: 3, opts: { dock: 'w-1' } }])
+      draw()
+      const frames = screen.getAllByTestId('board-widget')
+      expect(frames).toHaveLength(1)
+      const strip = within(frames[0]).getByRole('tablist', { name: 'Tabs in this slot' })
+      const tabs = within(strip).getAllByRole('tab')
+      expect(tabs.map(t => t.textContent)).toEqual(['Net P&L', 'Win rate'])
+      expect(tabs[1].getAttribute('aria-selected')).toBe('true')
+      fireEvent.click(tabs[0])
+      await settle()
+      expect(saved()[0].opts).toBeUndefined()
+      expect(within(screen.getAllByTestId('board-widget')[0]).getAllByRole('tab')[0].getAttribute('aria-selected')).toBe('true')
+    })
+
+    it('the settings window lists every widget, marks the changed ones, switches between them, and places one', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3, title: 'Mine' }, { id: 'w-2', type: 'win-rate', x: 3, y: 0, w: 3, h: 3 }])
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Settings for Mine' }))
+      const win = screen.getByTestId('widget-settings')
+      const rail = within(win).getByRole('navigation', { name: 'Widgets on this board' })
+      const rows = within(rail).getAllByRole('button')
+      expect(rows.map(r => r.textContent)).toEqual(['Mine', 'Win rate'])
+      expect(rows[0].getAttribute('aria-current')).toBe('true')
+      expect(within(rows[0]).getByLabelText('has its own settings')).toBeTruthy()
+      expect(within(rows[1]).queryByLabelText('has its own settings')).toBeNull()
+      fireEvent.click(rows[1])
+      const next = screen.getByTestId('widget-settings')
+      expect(next.getAttribute('aria-label')).toBe('Win rate')
+      const place = within(next).getByTestId('widget-place')
+      fireEvent.click(within(place).getByRole('button', { name: /^Put in a tab of/ }))
+      fireEvent.click(await screen.findByRole('option', { name: 'Mine' }))
+      await settle()
+      expect(saved()).toEqual([
+        { id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3, title: 'Mine', opts: { tab: 'w-2' } },
+        { id: 'w-2', type: 'win-rate', x: 3, y: 0, w: 3, h: 3, opts: { dock: 'w-1' } },
+      ])
+      fireEvent.click(within(screen.getByTestId('widget-place')).getByRole('button', { name: /^Take it out of its tabs/ }))
+      await settle()
+      expect(saved()[1].opts).toBeUndefined()
+      expect(screen.getAllByTestId('board-widget')).toHaveLength(2)
+    })
+
+    it('floats a widget over the board and puts it back', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }, { id: 'w-2', type: 'win-rate', x: 3, y: 0, w: 3, h: 3 }])
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Settings for Win rate' }))
+      fireEvent.click(within(screen.getByTestId('widget-place')).getByRole('button', { name: /^Float over the board/ }))
+      await settle()
+      expect(saved()[1].opts).toMatchObject({ float: true, fx: 24, fy: 24 })
+      const floating = screen.getByTestId('floating-widget')
+      fireEvent.click(within(floating).getByRole('button', { name: 'Put Win rate back on the board' }))
+      await settle()
+      expect(saved()[1].opts).toBeUndefined()
+      expect(screen.queryByTestId('floating-widget')).toBeNull()
+    })
+
+    it('opens a widget in its own window, leaves a note in its place, and brings it back', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }])
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Open Net P&L in its own window' }))
+      const popout = screen.getByTestId('popout-window')
+      expect(popout.dataset.title).toBe('Net P&L')
+      expect(within(popout).getByTestId('board-widget')).toBeTruthy()
+      expect(screen.getByTestId('popped').textContent).toContain('Showing in its own window.')
+      fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }))
+      expect(screen.queryByTestId('popout-window')).toBeNull()
+      expect(prefs.setPref).not.toHaveBeenCalled()
+    })
+
+    it('shows where a widget will land while the picker points at it, and adds one as a tab from Customize', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }])
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+      const picker = screen.getByTestId('widget-picker')
+      const row = within(picker).getAllByRole('button').find(b => b.dataset.widget === 'win-rate')
+      fireEvent.mouseEnter(row)
+      expect(screen.getByTestId('ghost')).toBeTruthy()
+      fireEvent.mouseLeave(row)
+      expect(screen.queryByTestId('ghost')).toBeNull()
+      fireEvent.click(within(picker).getByRole('button', { name: 'Close' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add a tab to Net P&L' }))
+      const tabPicker = screen.getByTestId('widget-picker')
+      expect(tabPicker.getAttribute('aria-label')).toBe('Add a tab to Net P&L')
+      fireEvent.click(within(tabPicker).getAllByRole('button').find(b => b.dataset.widget === 'win-rate'))
+      await settle()
+      const ws = saved()
+      expect(ws[1]).toMatchObject({ type: 'win-rate', opts: { dock: 'w-1' } })
+      expect(ws[0].opts).toEqual({ tab: ws[1].id })
+    })
+  })
+
+  it('a board tab\'s right-click menu renames, moves and deletes; double-click renames in place', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [
+      { id: 'b-1', name: 'One', widgets: [] }, { id: 'b-2', name: 'Two', widgets: [] }] }) }
+    draw()
+    const one = screen.getByRole('tab', { name: 'One' })
+    fireEvent.contextMenu(one, { clientX: 40, clientY: 50 })
+    const menu = screen.getByTestId('board-tab-menu')
+    expect(within(menu).getByRole('menuitem', { name: 'Move left' }).disabled).toBe(true)
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move right' }))
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Two', 'One'])
+    expect(screen.queryByTestId('board-tab-menu')).toBeNull()
+    fireEvent.doubleClick(screen.getByRole('tab', { name: 'Two' }))
+    const field = screen.getByRole('textbox', { name: 'Board name' })
+    fireEvent.change(field, { target: { value: 'Morning' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(screen.getByRole('tab', { name: 'Morning' })).toBeTruthy()
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'Morning' }), { clientX: 10, clientY: 10 })
+    fireEvent.click(within(screen.getByTestId('board-tab-menu')).getByRole('menuitem', { name: 'Delete' }))
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['One'])
   })
 })
