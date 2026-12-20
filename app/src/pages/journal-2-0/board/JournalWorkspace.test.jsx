@@ -26,7 +26,14 @@ vi.mock('../components/notebook/widgetBuilder/openWidgetBuilder.js', () => ({
   },
 }))
 vi.mock('./sessionNow', () => ({ sessionNow: () => session.now }))
-vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'] }))
+vi.mock('./PartWidget', () => ({
+  default: ({ part, opts, onOptsChange }) => (
+    <div data-testid="part-widget" data-part={part} data-opts={JSON.stringify(opts || null)}>
+      <button type="button" onClick={() => onOptsChange?.({ ...(opts || {}), hiddenMetrics: ['health'] })}>hide health</button>
+    </div>
+  ),
+  BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'],
+}))
 
 import JournalWorkspace, { ASK_OWN, ASK_SAMPLE } from './JournalWorkspace'
 import { BOARDS_PREF } from './boardModel'
@@ -301,6 +308,29 @@ describe('the Journal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
     expect(screen.getByTestId('own-filters').textContent).toBe('Uses its own filters')
+  })
+
+  it('a market widget reads the market: never "uses its own filters", and its own choice is saved on the board widget', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [
+      { id: 'w-1', type: 'market-breadth', x: 0, y: 0, w: 12, h: 4 }, { id: 'w-2', type: 'net-pnl', x: 0, y: 4, w: 3, h: 3 }] }], settings: {} }) }
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    expect(lastCards().map(c => c.key)).toEqual(['w-2'])
+    fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
+    expect(screen.queryByTestId('own-filters')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'hide health' }))
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('part-widget').dataset.opts)).toEqual({ hiddenMetrics: ['health'] }))
+  })
+
+  it('every widget\'s title bar carries its glyph before the name, and its settings are one press away', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    for (const w of screen.getAllByTestId('board-widget')) {
+      const head = w.querySelector('header')
+      expect(head.querySelector('svg + h3, span > svg')).toBeTruthy()
+      expect(head.querySelector('button[aria-label^="Settings for"]')).toBeTruthy()
+    }
   })
 
   it('lists the widgets the member built, and one added to a board runs by its id under its own name', async () => {
