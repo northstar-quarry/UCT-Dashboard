@@ -3083,6 +3083,16 @@ var __trades = (function () {
         if (hit0) { close(hit0 === "stop" ? f.stop : f.target, hit0); st.last.exitBar = st.last.bar; st.last.bars = 0; return; }
       }
     }
+    // ⭐ (2026-12-20, set N N535 x3: "intraday trades are held overnight and stops fill on after-hours bars") flat: 'session'
+    // closes the trade at the close of its regular session's last bar on an intraday chart: told on the first bar after it (the
+    // next day's, or an after-hours one), and recorded on that last bar, never filled at a gap or an after-hours print
+    if (t.flat && __sessionAt && __i > 0 && __dvResolution().isintraday) {
+      var sp = __sessionAt(__i - 1), sn = __sessionAt(__i);
+      if (sp && sp.regular && (!sn || !sn.regular || sn.day !== sp.day) && t.bar <= __i - 1) {
+        var cp = __at("close", __i - 1);
+        if (cp !== null) { close(cp, "session"); st.last.exitBar = __i - 1; st.last.bars = __i - 1 - st.last.bar; return; }
+      }
+    }
     var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
     var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
     if (stopGap) return close(o, "stop");
@@ -3134,12 +3144,16 @@ var __trades = (function () {
       // (2026-12-16, K006 again: 73 of 177 gap days opened at their low and were left out of "buy every gap, stop at the day's low")
       // a stop AT the fill is a stop with nothing to lose, not a wrong one: the trade is taken and the stop is tested from the next bar
       if ((stop !== null && (side === "long" ? stop > px : stop < px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      // (2026-12-20, N535) flat: 'session' trades the regular session only: no entry on a pre-market or after-hours bar
+      if (o.flat !== undefined && o.flat !== null && o.flat !== "session") __refuse("script:object", who + "'s flat is 'session' (close at the regular session's last bar), got " + JSON.stringify(o.flat));
+      var flat = o.flat === "session" && __dvResolution().isintraday;
+      if (flat) { var sc = __sessionAt ? __sessionAt(__i) : null; if (!sc || !sc.regular) { st.skipped += 1; return false; } }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
       // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
       var size = share(o.size, who + "'s size");
       st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
-                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
+                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0, flat: flat };
       if (trail !== null || trailPct !== null) trailTo(st.open, px);
       if (atOpen && (st.open.stop !== null || target !== null)) st.open.first = { stop: st.open.stop, target: target };
       return true;
