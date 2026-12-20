@@ -660,7 +660,11 @@ ONLY_IN["js"] += (BAR_EVENT_RULE,)
 _BAR_EVENT_WORDS = (r"\bgaps? (up|down|over|above|below|of)\b|engulf|\b(inside|outside) (day|bar)s?\b|\bhammers?\b|\bdoji|"
                     r"pin.?bar|\btaps?\b|\bdips? into\b|\bretests?\b|\bnew \d+.?(day|bar|week|month)\w* (high|low)|"
                     r"\b(more than |over )?\d+ ?(x|times) (its|the|their|average|normal)\b|\bwhat happens\b|\bhow often\b|"
-                    r"\bhit.?rate\b|\bmark (a|the|each|every) (bar|day|candle)\b")
+                    r"\bhit.?rate\b|\bmark (a|the|each|every) (bar|day|candle)\b|"
+                    # (2026-12-20, P5564 long_conversation-D005, P5564n capability-N041: 24 grades) "makes a 60 day high"
+                    # and "days that trade over 9 million shares" were marked on the first bar of each run only
+                    r"\b\d+.?(day|bar|week|month|session)s?\b \w*\s?(high|low)s?\b|"
+                    r"\b(days?|bars?|sessions?|candles?) (that|when|where|with) (\w+ ){0,2}(over|above|below|under|more than|at least|up|down)\b")
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #10 "named definitions built as proxies", 20 FAIL items) the statistic
 #: kind of proxy: relative_strength-015 a nightly screener beta for "rolling beta over an editable window",
