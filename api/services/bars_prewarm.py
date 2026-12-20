@@ -305,7 +305,7 @@ _proof_lock = threading.Lock()
 
 def _proven_quiet(sym, tf) -> bool:
     """True when the night's intraday fill pass PROVED (sym, tf) complete through the session `_is_cold_stale_intraday`
-    expects, and nothing has written the series since (`ffseed_intraday.known_complete`: the ledger entry's revision
+    expects, and nothing has written the series since (`ffseed_intraday_proof.known_complete`: the ledger entry's revision
     is still the store's). Such a series only LOOKS cold-stale: the symbol did not trade that session (a quiet or thin
     day), the provider already said so, and a boot fetch has nothing to add.
 
@@ -322,7 +322,7 @@ def _proven_quiet(sym, tf) -> bool:
         return False
     try:
         from datetime import datetime as _dt
-        from api.services import ffseed_intraday as _fi
+        from api.services import ffseed_intraday_proof as _fi
         asof = _dt.strptime(str(_expected_session()), "%Y%m%d").date()
         try:
             mtime = os.path.getmtime(_fi._ledger_path())

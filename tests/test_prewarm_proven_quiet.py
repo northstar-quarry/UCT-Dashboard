@@ -11,7 +11,7 @@ import json
 import pytest
 
 import api.services.bars_prewarm as bp
-from api.services import bars_fetch, ffseed_intraday
+from api.services import bars_fetch, ffseed_intraday_proof as ffseed_intraday
 
 ASOF = 20261217
 OLD_TS = 1797000000          # a bar of an earlier session (the quiet symbol's newest)
