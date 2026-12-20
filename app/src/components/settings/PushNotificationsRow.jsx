@@ -3,6 +3,8 @@ import { CheckRow, Note } from '../../pages/settings/SettingsKit'
 import {
   fetchPushConfig, pushSupport, currentSubscription, enablePush, disablePush,
 } from '../../utils/webPush'
+import { hasNativeCapability, isMobileApp } from '../../lib/nativeBridge'
+import AppPushRow from './AppPushRow'
 
 // ── BRK-04 — "Push notifications to this device" ───────────────────────
 // Dark until WEB_PUSH_ENABLED: /api/push/config 404s and this row renders
@@ -23,7 +25,17 @@ const REASON_TEXT = {
   'subscribe-failed': 'Could not subscribe this device. Try again.',
 }
 
+// Which push row this device gets. iOS PR-9: inside the phone app WKWebView has no Web Push, so
+// the app's own row (native categories, quiet hours) replaces the browser toggle; an older app
+// without the `native-push` capability gets no row at all (never the "add to Home Screen" copy,
+// which is a browser instruction). The desktop app keeps returning nothing ('desktop-shell').
 export default function PushNotificationsRow() {
+  if (hasNativeCapability('native-push')) return <AppPushRow />
+  if (isMobileApp()) return null
+  return <WebPushRow />
+}
+
+function WebPushRow() {
   const [config, setConfig] = useState(undefined) // undefined = loading, null = unavailable
   const [on, setOn] = useState(false)
   const [busy, setBusy] = useState(false)
