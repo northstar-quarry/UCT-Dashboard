@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { FLAIR } from './data'
 import { Avatar, Author, timeAgo, highlightMatch, docSnippet, docImages } from './util'
-import { IconUp, IconDown, IconComment, IconShare, IconBookmark, IconPin, IconCheck, IconTrash } from './icons'
+import { IconUp, IconDown, IconComment, IconShare, IconBookmark, IconPin, IconCheck, IconTrash, IconFlag } from './icons'
 import Reactions from './Reactions'
 import ChartCard from './ChartCard'
 
@@ -89,8 +89,13 @@ export default function PostCard({ post, onOpen, dispatch, highlight, mine }) {
             <IconBookmark size={16} /> {post.saved ? 'Bookmarked' : 'Bookmark'}
           </button>
           <button className="act-btn" onClick={(e) => e.stopPropagation()}><IconShare size={16} /></button>
-          {mine && (
+          {mine ? (
             <DeleteButton onDelete={() => dispatch({ type: 'DELETE_POST', postId: post.id })} />
+          ) : (
+            <button className="act-btn" aria-label="Report this post"
+              onClick={(e) => { e.stopPropagation(); dispatch({ type: 'REPORT', target: { kind: 'thread', id: post.id }, authorId: post.author }) }}>
+              <IconFlag size={16} /> Report
+            </button>
           )}
         </div>
       </div>

@@ -1,0 +1,38 @@
+/* ReportSheet — UCT Signature style: graphite cards, hairline rows, gold only on the chosen row. */
+.body { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; }
+.reasons { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.legend { color: var(--text-muted, #a9a59b); font-size: 13px; margin-bottom: 6px; padding: 0; }
+.reason {
+  display: flex; align-items: center; gap: 10px;
+  min-height: var(--tap-min, 44px); padding: 0 12px;
+  background: #1a1b1f; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px;
+  color: #ededed; font-size: 14px; cursor: pointer;
+}
+.reason:hover { border-color: rgba(255, 255, 255, 0.14); }
+.chosen { border-color: color-mix(in srgb, var(--ut-gold) 60%, transparent); }
+.radio { accent-color: var(--ut-gold); width: 18px; height: 18px; margin: 0; flex: none; }
+.noteLabel { color: var(--text-muted, #a9a59b); font-size: 13px; margin-top: 6px; }
+.note {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 72px;
+  background: #111214; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px;
+  color: #ededed; font: inherit; font-size: 16px; /* 16px: iOS does not zoom the page on focus */
+  padding: 10px;
+}
+.note:focus { outline: none; border-color: color-mix(in srgb, var(--ut-gold) 55%, transparent); }
+.count { align-self: flex-end; color: var(--text-faint, #77746c); font-size: 11px; margin-top: -6px; }
+.blockRow { display: flex; align-items: center; gap: 10px; min-height: var(--tap-min, 44px); color: #ededed; font-size: 14px; cursor: pointer; }
+.sub { color: var(--text-muted, #a9a59b); font-size: 12.5px; margin: 4px 0 0; line-height: 1.45; }
+.err { color: var(--ut-red-bright, #e06666); font-size: 13px; margin: 0; }
+.done { padding: 12px 0 16px; }
+.doneText { color: #ededed; font-size: 15px; line-height: 1.5; margin: 0 0 6px; }
+.foot { display: flex; justify-content: flex-end; gap: 10px; width: 100%; }
+.primary, .secondary {
+  min-height: var(--tap-min, 44px); padding: 0 18px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.primary { background: var(--ut-gold); color: #111214; border: none; }
+.primary:disabled { opacity: 0.5; cursor: default; }
+.secondary { background: none; color: #ededed; border: 1px solid rgba(255, 255, 255, 0.14); }
+@media (max-width: 640px) {
+  .foot { justify-content: stretch; }
+  .primary, .secondary { flex: 1; }
+}
