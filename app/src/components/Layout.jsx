@@ -38,6 +38,8 @@ import { syncStatusBar } from '../lib/statusBar'
 import { hasNativeCapability } from '../lib/nativeBridge'
 // X7: `?hub=SYM` on any page; lazy so first paint does not carry it
 const TickerHubUrlDoor = lazy(() => import('./mobile/TickerHubUrlDoor'))
+// Lane Y4: records where the member is, for "Pick up where you left off" on their other devices (lib/places.js)
+const PlaceRecorder = lazy(() => import('./PlaceRecorder').catch(() => ({ default: () => null })))
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
@@ -341,6 +343,7 @@ export default function Layout({ children }) {
           <TickerHubSheet />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped). */}
           <Suspense fallback={null}><TickerHubUrlDoor /></Suspense>
+          <Suspense fallback={null}><PlaceRecorder /></Suspense>
           <CommandPaletteGate ref={paletteRef} />
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,

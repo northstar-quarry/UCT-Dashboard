@@ -1459,6 +1459,12 @@ def export_user_data(user: dict = Depends(get_current_user)):
         "trades": trades,
         "watchlists": watchlists,
     }
+    # Lane Y4 (D5): the places recorded for "Pick up where you left off" (api/services/member_places.py).
+    try:
+        from api.services import member_places as _places
+        export["places"] = _places.export_rows(user["id"])
+    except Exception:
+        export["places"] = []
 
     from fastapi.responses import Response
     return Response(

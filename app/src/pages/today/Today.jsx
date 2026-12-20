@@ -29,6 +29,7 @@ import CatalystTable from '../../components/tiles/CatalystTable'
 import Sheet from '../../components/mobile/Sheet'
 import UIcon from '../../components/ui/UIcon'
 import useSessionState from '../dashboard/useSessionState'
+import PickUpCard from './PickUpCard'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
 } from './todayLayout'
@@ -327,6 +328,8 @@ export default function Today() {
             <span>Customize</span>
           </button>
         </header>
+        {/* Lane Y4 (D5): the member's places on their other devices, above everything (renders nothing when none) */}
+        <PickUpCard />
         <div className={styles.grid}>
           {widgets.map((w) => {
             const Body = BODIES[w.id]

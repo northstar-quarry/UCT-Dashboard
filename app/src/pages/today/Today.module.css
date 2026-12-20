@@ -102,6 +102,9 @@
   text-decoration: none;
 }
 .cardBody { padding: 0 14px 14px; min-width: 0; }
+/* Lane Y4: "Pick up where you left off" sits above the widget grid, the same card at full width. */
+.pickUp { margin-bottom: 12px; }
+.pickUp .open { background: none; border: 0; font: inherit; font-size: 14px; color: var(--text-muted, #a9a59b); cursor: pointer; }
 /* The mounted tiles (breadth, movers, catalysts) bring their own TileCard chrome; inside a Today card it is one box too many. */
 .cardBody :global(.tile-card),
 .cardBody > div > section { background: transparent; border: 0; box-shadow: none; }
