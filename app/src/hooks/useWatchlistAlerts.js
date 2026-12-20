@@ -45,6 +45,43 @@ export async function createPriceAlert(body) {
   return { ok: true, alert }
 }
 
+/**
+ * X1 (2026-12-20): change an ARMED alert's level and side (`PATCH /api/watchlist-alerts/{id}`) — the chart's
+ * alert card. Same answer shape as `createPriceAlert`. The server refuses (409, its sentence comes back as `error`)
+ * an alert that already went off (a record: set it again instead) and one bound to a drawing (move the line).
+ * @returns {Promise<{ok: true, alert: object|null} | {ok: false, error: string}>} never throws
+ */
+export async function editPriceAlert(alertId, { target_price, direction }) {
+  let res
+  try {
+    res = await fetch(`/api/watchlist-alerts/${encodeURIComponent(alertId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target_price, direction }),
+    })
+  } catch {
+    return { ok: false, error: 'Not saved: could not reach the server. Check your connection and try again.' }
+  }
+  if (!res?.ok) {
+    const detail = res ? await failureDetail(res) : null
+    return { ok: false, error: detail || `Not saved: the server refused it (${res?.status ?? 'no answer'}).` }
+  }
+  const read = await readSuccessBody(res)
+  revalidateAllAlerts()
+  return { ok: true, alert: read.ok && read.body?.id ? read.body : null }
+}
+
+/** Delete one alert (any state). `true` when the server removed it. Never throws. */
+export async function deletePriceAlert(alertId) {
+  try {
+    const res = await fetch(`/api/watchlist-alerts/${encodeURIComponent(alertId)}`, { method: 'DELETE' })
+    globalMutate(ALERTS_WIDGET_KEY,
+      cur => (Array.isArray(cur) ? cur.filter(a => a.id !== alertId) : cur), { revalidate: true })
+    revalidateAllAlerts()
+    return !!res?.ok
+  } catch { return false }
+}
+
 export default function useWatchlistAlerts() {
   const { user } = useAuth()
   const { data } = useSWR(user ? '/api/watchlist-alerts' : null, fetcher, {

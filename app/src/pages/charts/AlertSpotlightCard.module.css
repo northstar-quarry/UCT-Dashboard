@@ -1,0 +1,100 @@
+/* X1 — the alert a notification opened the chart on. Floating, non-modal: the chart stays usable around it. */
+.card {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  z-index: var(--z-toast, 1100);
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--ut-gold, #c9a84c);
+  border-radius: 10px;
+  background: var(--bg-elevated, #1d1f23);
+  color: var(--text-bright, #e8e6df);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  outline: none;
+}
+.card:focus-visible { box-shadow: 0 0 0 2px var(--ut-gold-glow, #dcbb5e35), 0 10px 30px rgba(0, 0, 0, 0.45); }
+
+.head { display: flex; align-items: center; gap: 8px; }
+.title { font-weight: 700; letter-spacing: 0.3px; color: var(--ut-gold, #c9a84c); }
+.chipArmed, .chipOff {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #2a3340);
+  color: var(--text-muted, #9a9890);
+  white-space: nowrap;
+}
+.chipArmed { color: var(--text-bright, #e8e6df); }
+.close {
+  margin-left: auto;
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, #9a9890);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.line { margin: 8px 0 0; }
+.hint { margin: 6px 0 0; color: var(--text-muted, #9a9890); font-size: 12px; }
+
+.edit { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.sides { display: inline-flex; border: 1px solid var(--border, #2a3340); border-radius: 6px; overflow: hidden; flex: 0 0 auto; }
+.side, .sideOn {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, #9a9890);
+  cursor: pointer;
+  font-size: 12px;
+}
+.sideOn { background: var(--ut-gold-dim, #dcbb5e15); color: var(--ut-gold, #c9a84c); font-weight: 600; }
+.priceWrap { flex: 1 1 auto; min-width: 0; }
+.price {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border, #2a3340);
+  border-radius: 6px;
+  background: var(--bg, #121316);
+  color: inherit;
+  font-size: 13px;
+}
+.primary, .danger {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.primary { border: 1px solid var(--ut-gold, #c9a84c); background: var(--ut-gold, #c9a84c); color: #111; }
+.primary:disabled { opacity: 0.45; cursor: default; }
+.danger { border: 1px solid var(--border, #2a3340); background: transparent; color: var(--text-muted, #9a9890); }
+.foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.noteOk { color: var(--text-muted, #9a9890); font-size: 12px; }
+.noteBad { color: var(--loss, #f87171); font-size: 12px; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* TOUCH (canonical: breakpoints.css): full width under the phone chart's header, 44 px targets. */
+@media (max-width: 1024px) {
+  .card {
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: 520px;
+    margin: 0 auto;
+  }
+  .close, .side, .sideOn, .price, .primary, .danger { min-height: var(--tap-min, 44px); }
+  .close { min-width: var(--tap-min, 44px); }
+  .price { font-size: 16px; } /* 16 px: WebKit does not zoom the page into the field */
+}

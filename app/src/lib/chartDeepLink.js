@@ -22,13 +22,26 @@ export const CHARTS_PATH = '/charts'
  *  surface. Values: sym = ticker, tf = bars-API timeframe code. */
 export const CHART_LINK_PARAMS = { sym: 'sym', tf: 'tf' }
 
-/** In-app path that opens the charts workspace on a symbol/timeframe. */
-export function chartsLinkPath({ symbol, tf } = {}) {
+/** ⭐ X1 / D3 (owner, 2026-12-20): `alert=<id>` — the chart opens with that price alert's line
+ *  highlighted and the alert editable (`alertSpotlight.js`, `AlertSpotlightCard.jsx`). Every
+ *  price-alert notification links here (server: `api/services/view_urls.py`, the same names;
+ *  `tests/test_view_urls.py` fails when the two disagree). Kept OUT of `CHART_LINK_PARAMS`, which
+ *  names the symbol/timeframe params only (symbolLinkChannels.test.js derives its watch list from it). */
+export const CHART_ALERT_PARAM = 'alert'
+
+/** The continuity contract (§3.5) and the native quick actions spell the ticker `symbol=`. The chart
+ *  READS it as well as `sym=` (and strips both); every link built here keeps writing `sym=`. */
+export const CHART_SYMBOL_ALIAS = 'symbol'
+
+/** In-app path that opens the charts workspace on a symbol/timeframe (and, X1, on one alert). */
+export function chartsLinkPath({ symbol, tf, alert } = {}) {
   const p = new URLSearchParams()
   const s = String(symbol || '').trim().toUpperCase()
   if (s) p.set(CHART_LINK_PARAMS.sym, s)
   const t = String(tf ?? '').trim()
   if (t) p.set(CHART_LINK_PARAMS.tf, t)
+  const a = String(alert ?? '').trim()
+  if (a) p.set(CHART_ALERT_PARAM, a)
   const q = p.toString()
   return q ? `${CHARTS_PATH}?${q}` : CHARTS_PATH
 }
@@ -43,10 +56,14 @@ export function chartsLinkUrl(args) {
  *  nothing to apply, so the caller can skip the whole path. */
 export function readChartsLink(search) {
   const p = new URLSearchParams(String(search || ''))
-  const symbol = (p.get(CHART_LINK_PARAMS.sym) || '').trim().toUpperCase()
+  const symbol = (p.get(CHART_LINK_PARAMS.sym) || p.get(CHART_SYMBOL_ALIAS) || '').trim().toUpperCase()
   const tf = (p.get(CHART_LINK_PARAMS.tf) || '').trim()
-  if (!symbol && !tf) return null
-  return { symbol: symbol || null, tf: tf || null }
+  const alert = (p.get(CHART_ALERT_PARAM) || '').trim()
+  if (!symbol && !tf && !alert) return null
+  const out = { symbol: symbol || null, tf: tf || null }
+  // only when present, so every caller that compares the {symbol, tf} shape is unchanged
+  if (alert && /^[A-Za-z0-9_-]{1,64}$/.test(alert)) out.alert = alert
+  return out
 }
 
 /** ⭐ A1.3 (D6, C3) — the share link's chart state (`?state=<encoded>`, minted by
@@ -80,7 +97,7 @@ export function _resetShareClaimForTests() { _shareClaimed = false }
  *  doesn't survive a refresh and fight the user's own later changes. */
 export function stripChartsLink(search) {
   const p = new URLSearchParams(String(search || ''))
-  for (const k of Object.values(CHART_LINK_PARAMS)) p.delete(k)
+  for (const k of [...Object.values(CHART_LINK_PARAMS), CHART_SYMBOL_ALIAS, CHART_ALERT_PARAM]) p.delete(k)
   const q = p.toString()
   return q ? `?${q}` : ''
 }
