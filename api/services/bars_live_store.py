@@ -3653,6 +3653,11 @@ def _settle_loop() -> None:
             _ymd_due = _regrain.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _regrain.run(_ymd_due)
+            # (2026-12-19) then the reviewed stored dailies on another basis than the vendor's (BARS_D_BASIS_REPAIR: dry)
+            from api.services import bars_d_basis_repair as _dbasis
+            _ymd_due = _dbasis.due(datetime.now(_ET))
+            if _ymd_due is not None:
+                _dbasis.run(_ymd_due)
             # (2026-12-14) then every stored 15m / 30m / 60m that is not its stored base's, once (BARS_DERIVE_FROM_BASE: off)
             from api.services import bars_derive_backfill as _derive_backfill
             _ymd_due = _derive_backfill.due(datetime.now(_ET))

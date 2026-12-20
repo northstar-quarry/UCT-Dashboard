@@ -87,6 +87,7 @@
       "api/services/bars_cluster.py",
       "api/services/bars_corrections.py",
       "api/services/bars_cpu_pin.py",
+      "api/services/bars_d_basis_repair.py",
       "api/services/bars_daily_holes.py",
       "api/services/bars_derive_backfill.py",
       "api/services/bars_derive_regrade.py",
