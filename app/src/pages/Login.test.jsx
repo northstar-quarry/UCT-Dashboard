@@ -82,3 +82,25 @@ test('an admin still lands on /dashboard', async () => {
   await submit()
   expect(navigateSpy).toHaveBeenCalledWith('/charts', { replace: true })
 })
+
+// App Store audit rank 10: inside the iPhone/iPad app the launch-list / sign-up line looped to /login
+// (NoSaleInApp). There it is a members-only line pointing at the public /help page.
+test('in the iOS app: no launch list and no sign-up link, a members line pointing at /help', () => {
+  window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [] }
+  try {
+    renderLogin()
+    expect(screen.queryByText(/launch list/i)).toBeNull()
+    expect(screen.queryByRole('link', { name: /create an account/i })).toBeNull()
+    expect(screen.getByText(/UCT Intelligence is for members/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Help and support' }).getAttribute('href')).toBe('/help')
+  } finally {
+    delete window.uctNative
+  }
+})
+
+test('in a browser the line is unchanged (launch list pre-launch, else create an account)', () => {
+  renderLogin()
+  expect(screen.queryByText(/UCT Intelligence is for members/)).toBeNull()
+  const link = screen.queryByRole('link', { name: /join the launch list|create an account/i })
+  expect(link).toBeTruthy()
+})

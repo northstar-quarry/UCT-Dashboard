@@ -250,6 +250,15 @@
     --br-scale: 1.1;
   }
 }
+/* Touch tier (phone AND tablet): every body cell opens a drill and every header opens the column
+   menu, so on a finger device each is a 44px target (App Store audit rank 14). Desktop (>=1025px)
+   keeps the compact 32/35px sheet. MONITOR_TOUCH_QUERY / MONITOR_ROW_H_TOUCH in Breadth.jsx. */
+@media (max-width: 1024px) {
+  .table {
+    --br-row-h: 44px;
+  }
+  .thBtn { min-height: var(--tap-min); }
+}
 
 /* ── Sticky thead — the header row moves as one unit */
 .table thead {
@@ -1071,7 +1080,10 @@ tbody tr { cursor: pointer; }
    ⛔ NOT APPLIED to dense in-table affordances or chart-overlay micro-toggles
    elsewhere on this app: a 44px floor on a data grid's inline controls
    destroys the density the grid exists to provide. That is a per-surface
-   design call, not something to sweep. Rail: app/src/styles/tapFloor.test.js. */
+   design call, not something to sweep. Rail: app/src/styles/tapFloor.test.js.
+   ⭐ The one per-surface call made for THIS sheet (2026-12-19, App Store audit rank 14): the Monitor's
+   rows and header buttons ARE 44px on the touch tier (the `.table --br-row-h` touch block near the top of
+   this file); desktop keeps the compact sheet. */
 @media (max-width: 1024px) {
   .tab,
   .exportBtn {
