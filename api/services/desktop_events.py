@@ -110,6 +110,7 @@ MOBILE_EVENTS = frozenset({
     "first_signin",       # the first sign-in on this install
     "push_registered",    # the device took a push token
     "push_error",         # error_code: denied | registration_failed | unavailable
+    "update_required",    # the shell showed its update-required screen (below the minimum version)
 })
 MOBILE_ERROR_CODES = frozenset({"web_content_terminated", "denied", "registration_failed", "unavailable"})
 

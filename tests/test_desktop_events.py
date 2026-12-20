@@ -395,3 +395,11 @@ def test_each_door_answers_its_own_switch(client, store, monkeypatch):
     monkeypatch.setenv(de.KILL_SWITCH, "off")
     assert client.post("/api/app/event", json={"client": "desktop", "events": [_ev()]}).json()["enabled"] is False
     assert client.post("/api/app/event", json={"client": "ios", "events": [_ios()]}).json()["stored"] == 1
+
+
+def test_the_update_required_screen_is_a_phone_event_only(store):
+    """The iOS shell reports when it shows its update-required screen (below APP_MIN_VERSION_IOS)."""
+    out = de.record_events([_ios(event="update_required")], user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    assert out == {"stored": 1, "dropped": 0, "invalid": 0}
+    assert [(r["client"], r["event"]) for r in _rows(store)] == [("ios", "update_required")]
+    assert de.record_events([_ev(event="update_required")], user_id=None, ip="1.1.1.1", now=NOW)["invalid"] == 1
