@@ -1,5 +1,5 @@
 import { dataUrlToBlob, saveFileOrSay } from "../lib/saveFile";
-import { useState, useEffect, useMemo, useCallback, useRef, Fragment, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, Fragment, lazy, Suspense } from "react";
 import TickerPopup from "../components/TickerPopup";
 import useLongPress from "../components/mobile/useLongPress";
 import { useAuth } from "../context/AuthContext";
@@ -649,7 +649,7 @@ const FEATURE_DATA_TABS = ["Top Flow", "Tracker", "Watchlist"];
 // view for one ticker (`/options-flow?view=gex&ticker=NVDA`, parsed by App.jsx's
 // OptionsFlowRoute). Both props only SEED initial state and default to exactly the old
 // values, so every existing mount (no props) is byte-identical in behaviour.
-export default function OptionsFlowDashboard({ initialMode = null, initialGexTicker = null } = {}) {
+export default function OptionsFlowDashboard({ initialMode = null, initialGexTicker = null, initialTicker = null } = {}) {
   // ── Render timeline instrument ───────────────────────────────────────────
   // "Options Flow renders 8-15 times before stabilising while UCT20 renders
   // 2-3" is a claim about a RUN, so it needs a count from a run rather than an
@@ -673,6 +673,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const isAdmin = user?.role === "admin";  // gates the Discord push controls
   const [dataMode, setDataMode] = useState(initialMode === "gex" ? "gex" : "stocks"); // "stocks" | "index" | "liveflow" | "darkpool" | "gex"
   const [tab, setTab] = useState("Market Read");
+  // X7 (2026-12-20): `/options-flow?ticker=NVDA` (OptionsFlowRoute) opens on the Search tab for that ticker,
+  // switched before the first paint (the default above stays the literal flowBootstrap.test.js derives from).
+  useLayoutEffect(() => { if (initialTicker) setTab("Search"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ─── Remote ETF/INDEX ticker list ─────────────────────────────────────────
   // Fetched once from /api/ticker-types/etf-index-symbols on mount. Merges
   // with module-scope KNOWN_ETF_TICKERS to form the effective ETF universe
@@ -782,7 +785,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const [perf, setPerf] = useState([]);
   const [fetchLoading, setFetchLoading] = useState(false);
   const [status, setStatus] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialTicker || "");
   const [searchDte, setSearchDte] = useState("All");
   const [searchCP, setSearchCP] = useState("All");  // Search Top-Trades C/P filter: All | C | P
   // ─── OI-Confirmation state for Search ─────────────────────────────────────
@@ -2011,6 +2014,16 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   // moment the real rows land.
   const tickerDb = (FD && FD.TICKER_DB) || (D && D.TICKER_DB) || EMPTY_ROWS;
   const tickerDbReady = !!((FD && FD.TICKER_DB) || (D && D.TICKER_DB));
+  // X7: the linked ticker's row, once the data has landed (the same pick a Search click makes). Once per page load.
+  const initialTickerAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!initialTicker || initialTickerAppliedRef.current || !tickerDbReady) return;
+    initialTickerAppliedRef.current = true;
+    // the first load's own reset (the mode/base change above) clears Search: put the link's pick back after it
+    setTab("Search");
+    setSearch(initialTicker);
+    setSelectedTicker(tickerDb.find(t => t.s === initialTicker) || null);
+  }, [initialTicker, tickerDbReady, tickerDb]);
 
   useEffect(() => {
     if (D) setPerf(D.PERF_INIT.map(p => ({ ...p, now:0 })));

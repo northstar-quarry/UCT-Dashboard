@@ -86,6 +86,7 @@ import CreateIndicatorTopBarButton from './CreateIndicatorTopBarButton'
 import { chartForCreateIndicator, openCreateIndicatorOn } from './createIndicatorEntry'
 import { readChartsLink, stripChartsLink } from '../../lib/chartDeepLink'
 import { setAlertSpotlight } from '../../lib/alertSpotlight'
+import { setActiveTracing } from '../../components/chart/drawingsStore'
 import AlertSpotlightCard from './AlertSpotlightCard'
 import useDoorParam from '../../hooks/useDoorParam'
 import PoppedLayout from './popout/PoppedLayout'
@@ -2799,6 +2800,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (link.tf) applyTfToCharts(link.tf)
     // ⭐ X1 / D3 (owner, 2026-12-20): a price-alert notification — highlight that alert's line and open its card.
     if (link.alert) setAlertSpotlight({ id: link.alert, sym: link.symbol })
+    // X7: `sheet=<tracingId>` — that tracing sheet, through the Tracings panel's own switch (unknown id: ignored).
+    if (link.sheet) { try { setActiveTracing(link.sheet) } catch { /* the sheet store refused: the chart as kept */ } }
     try {
       const rest = stripChartsLink(window.location.search)
       // ⭐ A1.3 (R4): keep `history.state` (the router's key/index) — `{}` wiped it.

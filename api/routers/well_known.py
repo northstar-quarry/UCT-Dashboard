@@ -129,7 +129,22 @@ def android_asset_links() -> list | None:
             "package_name": package,
             "sha256_cert_fingerprints": certs,
         },
+        # X7 (2026-12-20): Android 15+ Dynamic App Links. The app's manifest claims the whole host (scheme + host
+        # only, as Google recommends); these rules keep the SAME paths in the browser that the iPhone app leaves
+        # there (purchase, marketing, API, assets), first match wins, then everything else opens the app.
+        # Android 14 and older ignore the extension (the manifest's whole-host claim stands there).
+        # https://developer.android.com/training/app-links/configure-assetlinks#configure-dynamic
+        "relation_extensions": {
+            "delegate_permission/common.handle_all_urls": {
+                "dynamic_app_link_components": android_link_components(),
+            },
+        },
     }]
+
+
+def android_link_components() -> list[dict]:
+    """The Dynamic App Links rules: each iOS exclusion, then the catch-all. Derived, never restated."""
+    return [{"/": p, "exclude": True} for p in IOS_EXCLUDED_PATHS] + [{"/": "*"}]
 
 
 def _answer(body) -> Response:
