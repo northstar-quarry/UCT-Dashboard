@@ -72,6 +72,9 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "APP_REVIEW_CHECK_ENABLED": {"status": "dark", "since": "2026-12-19", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/app_review_check.py; iOS app lane E). 1 = from the hourly desktop-telemetry tick (api/main.py), from 06:00 ET until it passes once that day, sign in to the public site AS the App Review demo account (APP_REVIEW_EMAIL / APP_REVIEW_PASSWORD), check it is paid, verified, not admin, joystick hub off, has a watchlist and a note, then sign out; a failure posts ONE ops message a day (alert_destination.ops_webhook). Flag on with the credentials unset = an alert (a check that cannot run says so). GET /api/admin/app-review-check runs it on demand with the flag off. Rollback = unset."},
+    "CLIENT_SCORECARD_ENABLED": {"status": "dark", "since": "2026-12-19", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/client_scorecard.py; iOS app lane E). 1 = on Mondays from 08:00 ET, the hourly desktop-telemetry tick posts ONE weekly scorecard per ISO week to the ops channel: speed (perf_beacon p75 by client and form factor), client errors by client (browser / desktop / ios / android, from the stored user agent) and app health (desktop_events). Counts only, never member data. GET /api/admin/client-scorecard reads it any time with the flag off. Rollback = unset."},
+    "SENTRY_FORWARD_ENABLED": {"status": "pending", "since": "2026-12-19", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/sentry_forward.py; iOS app lane E). 1 AND a well-formed SENTRY_DSN_WEB = each client error row client_errors.py just STORED (already scrubbed: message template, digit-masked frames, route as /word/:id, kind, client from the user agent) is queued to a daemon thread and sent to Sentry as an envelope; never a member id, email, IP, query string or token. Bounded: 200 queued, 600/hour per process, 5 s timeout, failures logged and dropped. PENDING: needs the owner's Sentry project (DSN). Rollback = unset either variable."},
     "CHART_DATA_INVARIANT_ENABLED": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "bars-api only (api/services/chart_data_invariant.py; ROADMAP-100 P2). 1 = from the settle loop, in the leader, at most every 5 min, keep one row per as-of session of pack reconcile's unexplained flags after arbitration (target 0), the one-writer install totals and the settle / spike share counts in DATA_DIR/chart_data_invariant.json. Reads only the JSON files those services already write; no store, R2 or vendor access. The read (bars-api GET /internal/data-invariant, service bearer; web GET /api/admin/charts/daily, admin) works with the flag off (rows computed from the files, nothing written). Rollback = unset; the file stays."},
     "CHART_FIELD_DIGEST_ENABLED": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/chart_field_digest.py; ROADMAP-100 P1). 1 = from perf_beacon's housekeeping beat, digest every trading day of the last 7 that is over (members' switch share under 60 ms by client / trigger / tf / route / store / session, the 20 slowest with their recorded ds / hold causes, held:no-room switches) into DATA_DIR/chart_field_digest.json, and for a day under CHART_FIELD_DIGEST_TARGET_PCT (default 100) with at least CHART_FIELD_DIGEST_MIN_SWITCHES switches (default 50) raise ONE WARNING in the ops alert feed (chart_health_alerts; GET /api/admin/bars/alerts): a warning never pages Discord or emails. The read GET /api/admin/charts/daily (admin) computes unstored days with the flag off and sends nothing. Rollback = unset; the file stays."},
     "ONE_WRITER_PUBLISH": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "Worker-only (api/services/one_writer.py, docs/charts/one-writer.md). 1 = after each device-pack build, publish the worker's raw stored rows the published 5m/15m/30m/60m packs were built from (one-writer/<build>/<tf>.ndjson.gz, then one-writer/index.json) to the data_sync bucket, for bars-api's ONE_WRITER_INSTALL to measure (dry) or install (1). INTERNAL exposure: only bars-api reads the objects; nothing serves them to members and no edge route keys them. Never set yet (2026-12-12). Rollback = unset; published objects are left in place."},
@@ -4140,6 +4143,15 @@
   },
   "knobs": {
     "_readme": "X-16 (TERMINAL-NEXT ledger hygiene, 2026-10-02). Env vars that DECIDE behaviour but that `flags` cannot hold, because its rail admits only names the AST index classifies as a gate (ENABLED/DISABLE/_ON), a visibility flag or a *_MODE_FLAGS entry: a CUTOVER switch, a SAMPLE RATE, and a gate that lives in ANOTHER REPO. Each row says where it is read and what its unset value does. tests/test_flag_ledger_knobs.py holds every `repo: uct-dashboard` row to the AST scan (a name the code no longer reads fails) and every row to the same status vocabulary as `flags`.",
+    "APP_MIN_VERSION_IOS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_config.py::min_version, read per request to /api/app/config and /api/auth/me", "kind": "config", "status": "pending", "where": [], "default": "unset = no minimum (no app is told to update)", "owner": "iOS app lane E", "note": "The lowest iOS app version (MAJOR.MINOR.PATCH) allowed to run. The shell compares its own version at launch and shows a full-screen update screen below it. A malformed value is ignored (never blocks). Raise ONLY for a broken or unsafe old binary (docs/ios/release-checklist.md)."},
+    "APP_MIN_VERSION_ANDROID": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_config.py::min_version, read per request", "kind": "config", "status": "pending", "where": [], "default": "unset = no minimum", "owner": "iOS app lane E", "note": "As APP_MIN_VERSION_IOS, for a future Android shell."},
+    "APP_STORE_URL_IOS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_config.py::store_url, read per request", "kind": "config", "status": "pending", "where": [], "default": "unset = an App Store search link for UCT Intelligence", "owner": "iOS app lane E", "note": "Where the update screen sends the member. https only; anything else falls back to the default. Set to the app's apps.apple.com URL once the listing exists."},
+    "APP_STORE_URL_ANDROID": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_config.py::store_url, read per request", "kind": "config", "status": "pending", "where": [], "default": "unset = the Play listing for com.uctintelligence.app", "owner": "iOS app lane E", "note": "As APP_STORE_URL_IOS, for Android."},
+    "APP_REVIEW_EMAIL": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_review_check.py::run_check, read per run", "kind": "config", "status": "pending", "where": [], "default": "unset = the check reports it cannot run", "owner": "iOS app lane E", "note": "The App Review demo account's email (with APP_REVIEW_PASSWORD, a Railway variable on web set by the owner, never in the repo). Read only when APP_REVIEW_CHECK_ENABLED=1 or an admin runs the check."},
+    "APP_REVIEW_PASSWORD": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_review_check.py::run_check, read per run", "kind": "config", "status": "pending", "where": [], "default": "unset = the check reports it cannot run", "owner": "iOS app lane E", "note": "The demo account's password: a secret, Railway only, never logged or committed."},
+    "APP_REVIEW_CHECK_BASE": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_review_check.py::run_check, read per run", "kind": "config", "status": "armed", "where": ["web"], "default": "unset = https://uctintelligence.com", "owner": "iOS app lane E", "note": "The site the demo-account check signs in to. Left unset in production: the point is to go through Cloudflare like the reviewer does."},
+    "SENTRY_DSN_WEB": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/sentry_forward.py::enabled / _send, read per report", "kind": "config", "status": "pending", "where": [], "default": "unset = nothing is sent", "owner": "iOS app lane E", "note": "The Sentry project DSN for the website's client errors (owner creates the project). Malformed = off. Only read with SENTRY_FORWARD_ENABLED=1."},
+    "SENTRY_ENVIRONMENT": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/sentry_forward.py::build_event", "kind": "config", "status": "armed", "where": ["web"], "default": "unset = production", "owner": "iOS app lane E", "note": "The environment tag on forwarded events."},
     "COINGECKO_PLAN": {
       "repo": "uct-dashboard",
       "read_at": "api/services/coingecko.py (plan_name(), read once at process start: PLAN picks the row of PLAN_BUDGETS that sets DAILY_CALL_CAP, STREAM_DAILY_CREDIT_CAP and PLAN_MONTHLY_CREDITS)",
@@ -4543,6 +4555,61 @@
       "owner": "chart speed",
       "owner_decision": "2026-12-08: owner approved the 500-member readiness work; built on by default (a duration, not a gate).",
       "note": "Seconds the rows for one (text, limit, chip, entitled, economic switch) are kept in the serving process. Measured before: 50-190 ms of server time per type-ahead request as a member. Entitlement is decided per request and is part of the key. In-process callers never use it. tests/conftest.py pins 0 for the suite; tests/test_ticker_search_cache.py sets it."
+    },
+    "APPLE_TEAM_ID": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::ios_app_id, read per request to /.well-known/apple-app-site-association",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/apple-app-site-association answers 404 (no universal links, no password autofill association)",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: owner approved the iOS app (UCT iOS app plan v2). Set on web once the Apple Developer organization enrollment gives the 10-character team id.",
+      "note": "Apple team id. With it set the file lists TEAMID.IOS_BUNDLE_ID under applinks (every path except /api, purchase pages, marketing pages, assets, /live-trading-room and /.well-known) and webcredentials. A malformed id (not 10 letters/digits) keeps the 404. Cloudflare must not challenge /.well-known/* (Apple's fetcher is app-site-association.cdn-apple.com). Rollback = unset. Rails: tests/test_well_known.py."
+    },
+    "IOS_BUNDLE_ID": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::ios_app_id, read per request to /.well-known/apple-app-site-association",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = com.uctintelligence.app (the permanent bundle id, plan v2 section 2)",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: bundle id com.uctintelligence.app chosen by the owner; the knob exists only for a second (beta) bundle.",
+      "note": "Bundle id paired with APPLE_TEAM_ID in the association file. Inert while APPLE_TEAM_ID is unset. Rails: tests/test_well_known.py."
+    },
+    "ANDROID_PACKAGE_NAME": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::android_asset_links, read per request to /.well-known/assetlinks.json",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/assetlinks.json answers 404",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: Android starts after iOS approval (plan v2 section 10). Set together with ANDROID_CERT_SHA256.",
+      "note": "Android application id for Digital Asset Links (handle_all_urls + get_login_creds). Needs ANDROID_CERT_SHA256 too, or the file stays 404. Rails: tests/test_well_known.py."
+    },
+    "ANDROID_CERT_SHA256": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::android_asset_links, read per request to /.well-known/assetlinks.json",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/assetlinks.json answers 404",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: Android starts after iOS approval (plan v2 section 10).",
+      "note": "Comma list of signing-certificate SHA-256 fingerprints (AA:BB:... 32 pairs); include the Play App Signing key. Malformed entries are dropped; none valid = 404. Public values, not secrets. Rails: tests/test_well_known.py."
+    },
+    "STRIPE_TRIAL_DAYS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/stripe_service.py::trial_period_days, read per POST /api/auth/checkout",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 0 (no free trial: a new Stripe checkout is charged from day one)",
+      "owner": "owner",
+      "owner_decision": "2026-12-19: no free trial anywhere; the web must match the iOS app (UCT iOS app plan v2, PR-0). The 7-day card-required trial (2026-07-12) is retired from every checkout created from now on.",
+      "note": "Days of free trial (subscription_data.trial_period_days) a NEW checkout asks Stripe for, only for a member who has never held a Stripe subscription; clamped 0..30, unparseable = 0. Members already trialing in Stripe are untouched (status trialing still maps to plan pro). Way back without a deploy: railway variables --service web --set STRIPE_TRIAL_DAYS=7 (the site copy says Subscribe either way; the trial would be an unadvertised bonus until the copy is reverted). Rails: tests/test_stripe_checkout_trial.py, app/src/pages/noFreeTrial.test.js."
     }
   }
 }

@@ -160,6 +160,10 @@ CONVERTED = {
     # reader), an ops message (a closed-set kind, the service, a time; never the provider's text or a
     # key), resolved lazily inside `_post` with producer="llm_provider_account_refusal".
     "api/services/llm_provider_alert.py",
+    # 2026-12-19 (iOS app lane E) -- the weekly browser / desktop / iOS scorecard and the App Review
+    # demo-account alert (app_review_check posts through this module's `_post_ops`). New (never a literal
+    # reader), ops messages (counts and check names, never member data), resolved lazily inside `_post_ops`.
+    "api/services/client_scorecard.py",
 }
 
 # ══════════════════════════════════════════════════════════════════════════════

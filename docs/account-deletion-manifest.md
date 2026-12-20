@@ -213,7 +213,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `j2_gallery_follows` | `author_id` (the member's id) | Direct | `DELETE FROM j2_gallery_follows WHERE author_id = ?` |
 | `indicator_gap_hits` | `member_key` (`_gap_member_key(user_id)`, a keyed hash of the member's id) | Direct | `DELETE FROM indicator_gap_hits WHERE member_key = ?` with `_gap_member_key(user_id)` |
 
-**user_definitions.db** -- a second database, which no statement on auth.db reaches: **16 tables**, deleted by `api/services/user_definitions_erasure.py` through `user_definitions.purge_user`.
+**user_definitions.db** -- a second database, which no statement on auth.db reaches: **20 tables**, deleted by `api/services/user_definitions_erasure.py` through `user_definitions.purge_user`.
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -226,11 +226,15 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `user_definition_relint_log` | `user_id` | Direct (user_definitions.db) | `DELETE FROM user_definition_relint_log WHERE user_id = ?` |
 | `definition_engine_status` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_engine_status WHERE user_id = ?` |
 | `definition_status_headlines` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_status_headlines WHERE user_id = ?` |
+| `definition_version_labels` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_version_labels WHERE user_id = ?` |
+| `definition_version_restores` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_version_restores WHERE user_id = ?` |
 | `definition_server_translations` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_server_translations WHERE user_id = ?` |
 | `definition_recheck_prints` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_recheck_prints WHERE user_id = ?` |
 | `definition_recheck_changes` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_recheck_changes WHERE user_id = ?` |
 | `definition_find_more_marks` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_find_more_marks WHERE user_id = ?` |
 | `definition_find_more_lists` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_find_more_lists WHERE user_id = ?` |
+| `indicator_scan_saved` | `user_id` | Direct (user_definitions.db) | `DELETE FROM indicator_scan_saved WHERE user_id = ?` |
+| `indicator_scan_lists` | `user_id` | Direct (user_definitions.db) | `DELETE FROM indicator_scan_lists WHERE user_id = ?` |
 | `definition_bar_comments` | `user_id` | Direct (user_definitions.db) | `DELETE FROM definition_bar_comments WHERE user_id = ?` |
 | `member_tv_reports` | `user_id` | Direct (user_definitions.db) | `DELETE FROM member_tv_reports WHERE user_id = ?` |
 
@@ -336,6 +340,30 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `member_series_points` | `user_id` | Direct (member_series.db) | `DELETE FROM member_series_points WHERE user_id = ?` |
 | `member_series` | `user_id` | Direct (member_series.db) | `DELETE FROM member_series WHERE user_id = ?` |
 | `member_series_keys` | `user_id` | Direct (member_series.db) | `DELETE FROM member_series_keys WHERE user_id = ?` |
+
+**community.db** -- a second database, which no statement on auth.db reaches: **13 tables**, deleted by `api/services/community_erasure.py` through `community_erasure.purge_user`. **2 columns** keep their rows and lose the member's id (NULL, or '' where the column is NOT NULL). **3 tables** keep the member's posts with the author reassigned to the "Former member" sentinel.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `reactions` | `user_id` | Direct (community.db) | `DELETE FROM reactions WHERE user_id = ?` |
+| `message_reactions` | `user_id` | Direct (community.db) | `DELETE FROM message_reactions WHERE user_id = ?` |
+| `poll_votes` | `user_id` | Direct (community.db) | `DELETE FROM poll_votes WHERE user_id = ?` |
+| `floor_votes` | `user_id` | Direct (community.db) | `DELETE FROM floor_votes WHERE user_id = ?` |
+| `floor_reactions` | `user_id` | Direct (community.db) | `DELETE FROM floor_reactions WHERE user_id = ?` |
+| `floor_bookmarks` | `user_id` | Direct (community.db) | `DELETE FROM floor_bookmarks WHERE user_id = ?` |
+| `read_state` | `user_id` | Direct (community.db) | `DELETE FROM read_state WHERE user_id = ?` |
+| `chat_read_state` | `user_id` | Direct (community.db) | `DELETE FROM chat_read_state WHERE user_id = ?` |
+| `acks` | `user_id` | Direct (community.db) | `DELETE FROM acks WHERE user_id = ?` |
+| `muted_users` | `user_id` | Direct (community.db) | `DELETE FROM muted_users WHERE user_id = ?` |
+| `call_record_optin` | `user_id` | Direct (community.db) | `DELETE FROM call_record_optin WHERE user_id = ?` |
+| `floor_events` | `actor_id` (the member's id) | Direct (community.db) | `DELETE FROM floor_events WHERE actor_id = ?` |
+| `floor_events` | `target_user_id` (the member's id) | Direct (community.db) | `DELETE FROM floor_events WHERE target_user_id = ?` |
+| `floor_attachments` | `owner_id` (the member's id) | Direct (community.db) | `DELETE FROM floor_attachments WHERE owner_id = ?` |
+| `threads` | `author_id` | **Former member** (community.db) | `UPDATE threads SET author_id = 'former-member' WHERE author_id = ?`; the post is kept and shown as "Former member" |
+| `posts` | `author_id` | **Former member** (community.db) | `UPDATE posts SET author_id = 'former-member' WHERE author_id = ?`; the post is kept and shown as "Former member" |
+| `messages` | `author_id` | **Former member** (community.db) | `UPDATE messages SET author_id = 'former-member' WHERE author_id = ?`; the post is kept and shown as "Former member" |
+| `reports` | `reporter_id` | **Anonymised** (community.db) | `UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?` ('' where NOT NULL); the rest of each row is kept |
+| `chat_reports` | `reporter_id` | **Anonymised** (community.db) | `UPDATE chat_reports SET reporter_id = NULL WHERE reporter_id = ?` ('' where NOT NULL); the rest of each row is kept |
 
 **Deleted WITH the account row** -- 2 tables in auth.db, deleted by `auth._cascade_delete_user` in the same transaction as `DELETE FROM users` (`DELETED_WITH_THE_ACCOUNT_ROW`), so they go if and only if the account goes.
 

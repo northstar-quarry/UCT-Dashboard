@@ -109,6 +109,48 @@ export function drawingsRangeNearPrice(state, from, to, candles, reach = NEAR_PR
   return min <= max ? { min, max } : null
 }
 
+/**
+ * ⭐⭐ (2026-12-19, eleven grader notes: L012, L026, M029, J023, K029 and others, "the price scale does not stretch to include
+ * the build's levels, so two of the four lines are off screen") THE LINES A SCRIPT PLOTS ON THE PRICE CHART, NEAR PRICE.
+ * A script's plotted line takes no part in the candles' scale (`placement`: a guest never stretches it), so a previous-day
+ * level or a stop a little outside the candles' range was drawn off the pane.
+ * ⛔ THE WHOLE LINE IN VIEW MUST LIE NEAR PRICE (within `reach` of the candles' range, above and below). One that leaves
+ * that band anywhere in view (a cumulative line, a level 30% away, a stop that plunges) counts for nothing: the candles are
+ * never squashed for it.
+ * @param columns  per-bar value arrays (NaN / null where blank), each as long as the bars
+ * @returns {{min:number,max:number}|null}
+ */
+export function linesRangeNearPrice(columns, from, to, candles, reach = NEAR_PRICE_REACH) {
+  if (!Array.isArray(columns) || !columns.length || !candles) return null
+  if (!(Number.isFinite(from) && Number.isFinite(to) && to > from)) return null
+  if (!(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
+  const room = (candles.max - candles.min) * reach
+  const lo = candles.min - room
+  const hi = candles.max + room
+  let min = Infinity
+  let max = -Infinity
+  for (const col of columns) {
+    if (!col || !col.length) continue
+    const a = Math.max(0, Math.floor(from))
+    const b = Math.min(col.length - 1, Math.ceil(to))
+    let cmin = Infinity
+    let cmax = -Infinity
+    for (let i = a; i <= b; i += 1) {
+      const v = col[i]
+      if (!Number.isFinite(v)) continue
+      if (v < cmin) cmin = v
+      if (v > cmax) cmax = v
+    }
+    if (cmin > cmax || cmin < lo || cmax > hi) continue
+    if (cmin < min) min = cmin
+    if (cmax > max) max = cmax
+  }
+  return min <= max ? { min, max } : null
+}
+
+/** Both ranges as one (either may be null). */
+export const rangesTogether = (a, b) => (!a ? b || null : !b ? a : { min: Math.min(a.min, b.min), max: Math.max(a.max, b.max) })
+
 /** The lowest low and highest high of the bars in view (`{h, l}` rows), or null. */
 export function candlesInView(bars, from, to) {
   if (!Array.isArray(bars) || !bars.length || !(Number.isFinite(from) && Number.isFinite(to))) return null

@@ -51,3 +51,27 @@ def test_R_the_budget_refusal_goes_to_the_script_lane(conv, clean_env, provider,
                   accepts=["note.by", "offer", "script", "js"])
     names = [c["tools"][0]["name"] for c in client.calls]
     assert names == [dc.TOOL_NAME, sjs.TOOL_NAME], names
+
+
+# ── (2026-12-19, dev ask M009) the series cap refused under the self-check's gate still hands the edit to a script ──
+_CAP_TRACE = {"refusals": [{"attempt": 1, "gate": "envelope:self-verify",
+                            "detail": "[formula:verify] the chart refuses to draw it: stop: exceeds the "
+                                      "series-reference budget: this formula measures 9 and the cap is 8."}]}
+_CAP_DECLINE = {"ok": True, "turn": "noop", "disposition": "unsupported",
+                "reply": "A formula here can read at most 8 different values, and the ATR stop needs 9."}
+
+
+def test_R_a_series_cap_refused_by_the_self_check_is_a_script_handoff():
+    assert dc.series_cap_refused(_CAP_TRACE)
+    assert dc.ok_with_lookback_limit(_CAP_DECLINE, _CAP_TRACE, "make the stop a multiple of ATR instead of a percent")
+    assert dc.without_lookback_limit(_CAP_DECLINE, _CAP_TRACE)["reply"] == dc.SERIES_LIMIT_NOOP_REPLY
+
+
+def test_R_CONTROL_another_self_check_refusal_is_not_a_series_cap():
+    other = {"refusals": [{"attempt": 1, "gate": "envelope:self-verify", "detail": "[formula:verify] it never fires."}]}
+    assert not dc.series_cap_refused(other)
+    assert not dc.series_cap_refused(None)
+    assert not dc.ok_with_lookback_limit(_CAP_DECLINE, other, "make the stop a multiple of ATR instead of a percent")
+    assert dc.without_lookback_limit(_CAP_DECLINE, other)["reply"] == dc.LOOKBACK_LIMIT_NOOP_REPLY
+    built = {"ok": True, "turn": "patch", "disposition": "change", "reply": "Done."}
+    assert not dc.ok_with_lookback_limit(built, _CAP_TRACE, "x")      # a build that shipped stands

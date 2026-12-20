@@ -1,0 +1,199 @@
+// The website's ONE door to every native shell: the desktop app (its own global, read only by
+// desktopBridge.js) and the phone apps (window.uctNative, injected by the iOS / Android shell).
+// In a normal browser neither global exists and everything here answers "no" or does nothing; a
+// shell that is older, newer or half-built degrades the same way. Nothing here throws.
+//
+// Contracts: tests/fixtures/{desktop,ios,android}_bridge.json, vendored from each shell's
+// contract/bridge.json (iOS: the uct-ios repo). Phone methods are DOTTED paths there
+// ('push.onToken' is uctNative.push.onToken). tests/test_native_contract.py fails if this file, or
+// any caller, uses a capability or method no platform's contract carries, and if a capability has
+// no docs/native_capabilities.json row saying what a browser member gets instead.
+//
+// ⛔ isDesktopApp() stays DESKTOP-ONLY. It picks the persistent device store, the double-buffered
+// frame loop, light packs and the Faster-charts card: phones must never get those by accident.
+// Branch on a CAPABILITY (hasNativeCapability with a capability name), never on a platform string.
+import { getDesktopBridgeInfo, getDesktopInfo, hasDesktopFeature, isDesktopApp, reportDesktopEvent } from './desktopBridge'
+
+export const MOBILE_PLATFORMS = Object.freeze(['ios', 'android'])
+
+// capability -> the methods a phone shell must have for it to count. The same table as the shell's
+// contract `features` (the contract test holds the two equal).
+const NATIVE_FEATURE_METHODS = {
+  'native-push': ['push.getPermission', 'push.requestPermission', 'push.register', 'push.onToken',
+    'push.onRegistrationError', 'push.onTap', 'push.onForeground', 'push.clearDelivered'],
+  'biometric': ['biometric.isAvailable', 'biometric.getLock', 'biometric.setLock'],
+  'haptics': ['haptics.impact', 'haptics.notify', 'haptics.select'],
+  'share': ['share'],
+  'saveFile': ['saveFile'],
+  'openExternal': ['openExternal'],
+  'status-bar': ['statusBar.setStyle'],
+  'app-update': ['openAppStore'],
+  'billing-mode': [],
+}
+
+const noop = () => {}
+
+function getMobileBridge() {
+  try {
+    const n = typeof window !== 'undefined' ? window.uctNative : null
+    if (!n || typeof n !== 'object') return null
+    if (!MOBILE_PLATFORMS.includes(n.platform)) return null
+    if (!Number.isFinite(n.bridgeVersion) || !Array.isArray(n.capabilities)) return null
+    return n
+  } catch {
+    return null
+  }
+}
+
+// 'push.onToken' -> the function at uctNative.push.onToken bound to its namespace, or null
+function method(n, path) {
+  try {
+    const parts = path.split('.')
+    let owner = n
+    for (const k of parts.slice(0, -1)) owner = owner == null ? undefined : owner[k]
+    const fn = owner == null ? undefined : owner[parts[parts.length - 1]]
+    return typeof fn === 'function' ? fn.bind(owner) : null
+  } catch {
+    return null
+  }
+}
+
+/** 'desktop' | 'ios' | 'android' inside an app shell, null in a browser. */
+export function nativePlatform() {
+  if (isDesktopApp()) return 'desktop'
+  const n = getMobileBridge()
+  return n ? n.platform : null
+}
+
+/** True inside ANY app shell (desktop, iOS, Android). Not a speed signal: see the header. */
+export function isNativeApp() {
+  return nativePlatform() !== null
+}
+
+/** True inside the iOS or Android app (never the desktop app). */
+export function isMobileApp() {
+  return getMobileBridge() !== null && !isDesktopApp()
+}
+
+/** { platform, bridgeVersion, capabilities } of the shell this page runs in, or null in a browser. */
+export function nativeBridgeInfo() {
+  const platform = nativePlatform()
+  if (!platform) return null
+  try {
+    const b = platform === 'desktop' ? getDesktopBridgeInfo() : getMobileBridge()
+    return b ? { platform, bridgeVersion: b.bridgeVersion, capabilities: [...b.capabilities] } : null
+  } catch {
+    return null
+  }
+}
+
+/** The phone shell's own billing word ('none', ...), or null. It can only RESTRICT (lib/billingMode.js). */
+export function shellBillingMode() {
+  const n = isDesktopApp() ? null : getMobileBridge()
+  try { return n && typeof n.billingMode === 'string' ? n.billingMode : null } catch { return null }
+}
+
+/** True only when this shell lists the capability and has every method behind it. */
+export function hasNativeCapability(name) {
+  if (isDesktopApp()) return hasDesktopFeature(name)
+  const n = getMobileBridge()
+  const methods = Object.hasOwn(NATIVE_FEATURE_METHODS, name) ? NATIVE_FEATURE_METHODS[name] : null
+  if (!n || !methods || !n.capabilities.includes(name)) return false
+  return methods.every((m) => method(n, m) !== null)
+}
+
+// --- phone-shell calls: each a no-op (or the fallback) outside a shell that declares the capability ---
+
+async function ask(feature, path, args = [], fallback = null) {
+  if (isDesktopApp() || !hasNativeCapability(feature)) return fallback
+  try {
+    const out = await method(getMobileBridge(), path)(...args)
+    return out ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+async function done(feature, path, args = []) {
+  if (isDesktopApp() || !hasNativeCapability(feature)) return false
+  try {
+    await method(getMobileBridge(), path)(...args)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function fire(feature, path, args = []) {
+  if (isDesktopApp() || !hasNativeCapability(feature)) return
+  try {
+    const out = method(getMobileBridge(), path)(...args)
+    if (out && typeof out.catch === 'function') out.catch(noop)
+  } catch { /* the shell is going away */ }
+}
+
+function listen(feature, path, cb) {
+  if (isDesktopApp() || !hasNativeCapability(feature)) return noop
+  let off
+  try { off = method(getMobileBridge(), path)(cb) } catch { return noop }
+  if (typeof off !== 'function') return noop
+  return () => { try { off() } catch { /* gone */ } }
+}
+
+/**
+ * Telemetry for an event only the website sees ('signed_in', ...). Desktop: the desktop shell's
+ * reportEvent. The phone shells post their own telemetry (/api/app/event), so this is a no-op there.
+ */
+export function reportAppEvent(name) {
+  if (isDesktopApp()) reportDesktopEvent(name)
+}
+
+/** { platform, appVersion, bridgeVersion } of the shell, or null in a browser / on any failure. */
+export async function getNativeInfo() {
+  if (isDesktopApp()) {
+    const d = await getDesktopInfo()
+    return d ? { platform: 'desktop', appVersion: d.appVersion ?? null, bridgeVersion: getDesktopBridgeInfo()?.bridgeVersion ?? null } : null
+  }
+  const n = getMobileBridge()
+  if (!n) return null
+  let appVersion = typeof n.shellVersion === 'string' ? n.shellVersion : null
+  const info = method(n, 'getAppInfo')
+  if (info) {
+    try { appVersion = (await info())?.version || appVersion } catch { /* keep the property */ }
+  }
+  return { platform: n.platform, appVersion, bridgeVersion: n.bridgeVersion }
+}
+
+// push (the push PRs use these)
+export const getPushPermission = () => ask('native-push', 'push.getPermission')
+export const requestPushPermission = () => ask('native-push', 'push.requestPermission')
+export const registerPush = () => done('native-push', 'push.register')
+/** Called with { value: token }; returns an unsubscribe (a no-op outside the app). */
+export const onPushToken = (cb) => listen('native-push', 'push.onToken', cb)
+/** Called with { actionId, path, data } when a notification is tapped. */
+export const onPushTap = (cb) => listen('native-push', 'push.onTap', cb)
+
+// Face ID lock (the member's "Require Face ID to open UCT" switch)
+export const getBiometricAvailability = () => ask('biometric', 'biometric.isAvailable')
+export const getBiometricLock = () => ask('biometric', 'biometric.getLock')
+export const setBiometricLock = (on) => ask('biometric', 'biometric.setLock', [!!on])
+
+const IMPACT = { light: 'LIGHT', medium: 'MEDIUM', heavy: 'HEAVY' }
+const NOTIFY = { success: 'SUCCESS', warning: 'WARNING', error: 'ERROR' }
+/** 'light' | 'medium' | 'heavy' | 'success' | 'warning' | 'error' | 'selection'. iOS has no navigator.vibrate. */
+export function haptic(kind = 'light') {
+  if (kind === 'selection') fire('haptics', 'haptics.select')
+  else if (NOTIFY[kind]) fire('haptics', 'haptics.notify', [NOTIFY[kind]])
+  else fire('haptics', 'haptics.impact', [IMPACT[kind] || 'LIGHT'])
+}
+
+/** Native share sheet ({ title, text, url }); false when there is none (the caller keeps its web path). */
+export const share = (data) => done('share', 'share', [data])
+/** Save a file through the shell ({ name, mime, base64 }); false when there is no native save. */
+export const saveFileNative = ({ name, mime, base64 } = {}) => done('saveFile', 'saveFile', [{ name, mime, base64 }])
+/** Open an outside page in the in-app browser sheet; false when the caller should use window.open. */
+export const openExternal = (url) => done('openExternal', 'openExternal', [String(url)])
+/** 'DARK' | 'LIGHT' status bar text. */
+export const setStatusBarStyle = (style) => fire('status-bar', 'statusBar.setStyle', [style])
+/** The App Store page for an app update. */
+export const openAppStore = () => fire('app-update', 'openAppStore')
