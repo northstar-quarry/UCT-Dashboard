@@ -710,6 +710,21 @@ export function bandColoursFor(plot, instanceId, columns, n, unknownNone = false
  * `.at(-1)?.value` means: a column that ends in whitespace has no fallback and
  * the chip is dropped, as it is for legacy.
  */
+/**
+ * ⭐ (2026-12-20, set M M026 x5, multi_part-D007) A SERIES WITH NO VALUE ON THE NEWEST BAR WRITES NO VALUE TAG. The library
+ * tags a series' last VALUED point, so an up-volume histogram on a down day kept yesterday's "38.08M" on the axis beside
+ * the live tag, and an output blank on the last bar showed a stale number. True when the column, aligned to the bars,
+ * has no finite value on the newest bar. False for a candle payload, a plot drawn displaced (its newest point is
+ * elsewhere by design) and a column not one row per bar (nothing to tell).
+ */
+export function newestBarEmpty(b, rawColumn, nBars) {
+  if (!rawColumn || isOhlcPayload(rawColumn) || typeof rawColumn.length !== 'number' || rawColumn.length === 0) return false
+  if (rawColumn.length !== nBars) return false
+  const plot = b && b.plot
+  if (plot && ((Number.isInteger(plot.displace) && plot.displace !== 0) || plot.displaceInput)) return false
+  const v = rawColumn[rawColumn.length - 1]
+  return !(typeof v === 'number' && Number.isFinite(v))
+}
 function lastPointValue(points) {
   if (!Array.isArray(points) || points.length === 0) return undefined
   const last = points[points.length - 1]
@@ -3278,7 +3293,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         ? ctx.paneLayout.priceIndex : 0
       const _onCandleAxis = scaleId === 'right' && paneIndex === _priceIdx
 
-      const options = seriesOptionsForPlot(b.plot, {
+      let options = seriesOptionsForPlot(b.plot, {
         scaleId,
         // B3 carry #1: a SERIES option that only PLACEMENT knows the answer to.
         // Placement returns a string; `pool` owns the two function singletons.
@@ -3321,6 +3336,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           : null,
       })
       if (!options) { orphan(b); continue }
+      if (options.lastValueVisible === true && newestBarEmpty(b, columns.get(b.key), bars.length)) {
+        options = { ...options, lastValueVisible: false }
+      }
 
       let series = b.series
       let guideHandles = (b.from && b.from.guideHandles) || []
