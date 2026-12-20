@@ -1377,6 +1377,7 @@ def _start_breadth_series_warm_background(delay_seconds: int = 5) -> None:
         log = logging.getLogger(__name__)
         try:
             from api.services import boot_pace
+            boot_pace.hold_for_members("breadth-series")   # lane Q 2026-12-20: after the first members (positioning follows here)
             boot_pace.wait_quiet("breadth-series", 15)   # start into a quiet event loop (2026-12-08)
             from api.routers.breadth_monitor import warm_series_deep
             log.info("[breadth-series-warm] %s", warm_series_deep())

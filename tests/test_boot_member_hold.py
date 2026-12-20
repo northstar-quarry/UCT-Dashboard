@@ -64,11 +64,16 @@ def test_nothing_answered_yet_reads_as_idle_forever():
 
 # ── the hold ──────────────────────────────────────────────────────────────────
 
-def test_off_by_default_it_never_waits(monkeypatch):
+def test_switched_off_it_never_waits(monkeypatch):
+    monkeypatch.setenv(bp.ENV_HOLD, "0")
     bp.activate(time.monotonic())
     rt._waiting["n"] = 3
     slept = []
     assert bp.hold_for_members("x", sleep=slept.append) == 0.0 and not slept
+
+
+def test_on_by_default(monkeypatch):
+    assert bp.hold_enabled()
 
 
 def test_inactive_outside_web_it_never_waits(monkeypatch):
@@ -123,16 +128,19 @@ def test_on_and_already_idle_past_min_it_releases_at_once(monkeypatch):
     assert bp.hold_for_members("x", sleep=lambda s: pytest.fail("held")) == 0.0
 
 
-def test_wait_quiet_takes_the_hold_first(monkeypatch):
+def test_wait_quiet_alone_never_holds_so_member_facing_warmers_start_on_time(monkeypatch):
+    """hot-tier, research-panels, rs-rankings, rs-history-catchup and market-indicators fill what members open
+    first: they keep pacing but are never held. The hold is named at each non-member warmer instead."""
     calls = []
     monkeypatch.setattr(bp, "hold_for_members", lambda name="", **k: calls.append(name) or 0.0)
     bp.activate(time.monotonic())
     bp.wait_quiet("hot-tier", 0.01)
-    assert calls == ["hot-tier"]
+    assert calls == []
 
 
 @pytest.mark.parametrize("path, name", [
     ("api/main.py", "scanner-warmer"),
+    ("api/main.py", "breadth-series"),
     ("api/services/scan_period.py", "period-presets"),
     ("api/main.py", "bars-reconciliation"),
     ("api/services/scan_volume.py", "volscan-ref"),
