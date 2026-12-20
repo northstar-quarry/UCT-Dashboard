@@ -7,7 +7,7 @@ import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
 import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
-import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
+import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests, typedGateMs } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
 // (2026-12-17) ...and its `decided` flag (typedDecided: nothing the member can still type makes another ticker of it)
@@ -517,6 +517,35 @@ describe('TD a decided text is named at once', () => {
       await c.settle()
       expect(c.publish.mock.calls).toEqual([['AAPL', 'GLD']])
     } finally { setTypedPaceBusyProbe(null); __resetTypedPaceForTests() }
+  })
+
+  // ⚡ (2026-12-20, perf/typed-hold-from-key) the paced hold of an undecided name counts from the TEXT's last change, not from the
+  // report (which comes a candidates' debounce after the key): 35 of 172 slow-PC typed Enters found nothing named, the name's copy
+  // landed p50 79 ms before Enter. CONTROL: a report at the key waits the whole hold; an unstretched hold is the fixed one.
+  it('TD2b a paced hold counts from the last key, not from the report; CONTROLS: a report at the key, an unstretched hold', async () => {
+    let now = 0
+    __resetTypedPaceForTests({ now: () => now })
+    setTypedPaceBusyProbe(() => true)
+    try {
+      noteTypedText('M', 0); noteTypedText('MA', 150)             // a slow typist on a busy page: the hold is stretched
+      const gate = typedGateMs(TYPED_LOCAL_SETTLE_MS)
+      expect(gate, 'NON-VACUITY: stretched').toBeGreaterThan(TYPED_LOCAL_SETTLE_MS + 60)
+      now = 210                                                      // the report, 60 ms after the last key
+      const r = rig()
+      r.tl.report(['MA', 'MAA'], CTX())
+      expect(r.timers.map((t) => t.ms)).toEqual([gate - 60])
+      await r.land('MA')
+      expect(r.publish).not.toHaveBeenCalled()
+      await r.settle()
+      expect(r.publish.mock.calls).toEqual([['AAPL', 'MA']])
+      now = 150                                                      // CONTROL: a report at the key waits the whole hold
+      const c = rig()
+      c.tl.report(['MA', 'MAA'], CTX())
+      expect(c.timers.map((t) => t.ms)).toEqual([gate])
+    } finally { setTypedPaceBusyProbe(null); __resetTypedPaceForTests() }
+    const q = rig()                                                  // CONTROL: unstretched (no busy page), the fixed hold
+    q.tl.report(['MA', 'MAA'], CTX())
+    expect(q.timers.map((t) => t.ms)).toEqual([TYPED_LOCAL_SETTLE_MS])
   })
 
   it('TD3 SymbolSearch on a busy page tells a decided text to every lane at once; CONTROL: F still waits', async () => {

@@ -35,7 +35,7 @@ import { useEffect, useRef } from 'react'
 import { canonicalTicker } from './symbolSearchModel'
 import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
-import { typedGateMs } from './typedPace'
+import { typedGateMs, msSinceTypedText } from './typedPace'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
@@ -238,6 +238,19 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
   // 80 ms hold, so every prefix (G, GL on the way to GLD) was named (a hidden draw per linked chart in front of the next key)
   // and had its second and third completions read. A caller's fixed `settleMs` stays fixed.
   const settle = () => (Number.isFinite(settleMs) ? settleMs : typedGateMs(TYPED_LOCAL_SETTLE_MS))
+  // ⚡ (2026-12-20, perf/typed-hold-from-key; the slow-PC typed sweeps of #5521: 35 of 172 typed Enters were refused
+  // 'shadow-other-row' with the name's own device copy landed p50 79 ms before Enter and nothing named) THE HOLD IS COUNTED FROM
+  // THE TEXT'S LAST CHANGE, as ChartPane's own hold of a name (nameHeld): "the text held" is a fact about the keys, and this
+  // report comes a candidates' debounce after the key. Counted from the report, the paced hold (1.3 typist gaps) ended past an
+  // Enter that came 1.5-2 gaps after the key. A caller's fixed `settleMs` stays fixed; no key noted yet: the whole hold.
+  const holdLeft = () => {
+    const full = settle()
+    // (only a hold the typist's pace stretched, as nameHeld: an unstretched one is the fixed TYPED_LOCAL_SETTLE_MS, as before)
+    if (Number.isFinite(settleMs) || !(full > TYPED_LOCAL_SETTLE_MS)) return full
+    let since = Infinity
+    try { since = msSinceTypedText() } catch { since = Infinity }
+    return Number.isFinite(since) ? Math.max(0, full - since) : full
+  }
   let cur = null          // the newest report: { syms, timer }
   let named = null        // { center, sym }: what this lane published last and has not withdrawn
   const drop = () => { if (cur?.timer != null) { try { timers.clear(cur.timer) } catch { /* gone */ } } cur = null }
@@ -380,7 +393,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         const bg = typeof deviceWarmBackground === 'function' ? deviceWarmBackground : null
         if (bg) for (const s of syms.slice(1)) { try { Promise.resolve(bg(s, tf, opts)).catch(() => {}) } catch { /* a warm only */ } }
         maybeName()
-      }, settle())
+      }, holdLeft())
       return syms
     },
     /** The search closed (or the chart changed symbol / timeframe, or unmounted): nothing pending names anything, and
