@@ -47,6 +47,7 @@ import SourceRow from './SourceRow'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import styles from './ConnectedAppsCard.module.css'
 import { PurchaseSurface } from '../../../../lib/billingMode'
+import { showUnfinished } from '../../../../lib/unfinished'
 
 export default function ConnectedAppsCard() {
   const { isPaid, startCheckout } = useAuth()
@@ -244,7 +245,8 @@ export default function ConnectedAppsCard() {
         )}
 
         <div className={styles.tiles}>
-          {NOTE_CONNECTOR_PROVIDERS.filter((p) => isProviderShown(p.key, providers[p.key])).map((p) => {
+          {/* In the phone apps a provider that cannot connect yet ("Coming soon") has no tile (lib/unfinished.js). */}
+          {NOTE_CONNECTOR_PROVIDERS.filter((p) => isProviderShown(p.key, providers[p.key]) && (showUnfinished() || providers[p.key].configured || providers[p.key].connected)).map((p) => {
             // Always fully-shaped — normalizeStatus guarantees every provider
             // key, so no `|| {}` fallback and no re-deriving `connected` here.
             const info = providers[p.key]
