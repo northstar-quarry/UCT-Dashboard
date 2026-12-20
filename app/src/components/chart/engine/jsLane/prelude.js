@@ -352,8 +352,8 @@ function __dvSize(px) {
 var __DV_SHAPES = { arrow_up: "arrowUp", arrow_down: "arrowDown", triangle_up: "triangleUp", triangle_down: "triangleDown",
   label_up: "labelUp", label_down: "labelDown", circle: "circle", cross: "cross", xcross: "xcross", square: "square",
   diamond: "diamond", flag: "flag" };
-var __DV_LOCS = { above_bar: "above", abovebar: "above", above: "above", top: "above", below_bar: "below", belowbar: "below",
-  below: "below", bottom: "below", absolute: "value" };
+var __DV_LOCS = { above_bar: "above", abovebar: "above", above: "above", top: "top", below_bar: "below", belowbar: "below",
+  below: "below", bottom: "bottom", absolute: "value" };
 // a palette ({ key: { value, label } } or { key: '#hex' }) as key -> colour
 function __dvPalette(cs) {
   var out = {};
@@ -943,7 +943,6 @@ function __dvHeaderOf(dv) {
     else if (t === "stepline" || t === "step") m.type = "step";
     else if (t === "marker") {
       var locName = String(o.location || "above_bar").toLowerCase(), loc = __DV_LOCS[locName] || "above";
-      if (locName === "top" || locName === "bottom") notes.push("the marker '" + (o.label || k) + "' sits " + (locName === "top" ? "above" : "below") + " each bar, not at the pane's " + locName + " edge");
       m.type = "marker"; m.position = loc;
       if (o.shape !== undefined) m.shape = __DV_SHAPES[String(o.shape)] || "circle";
       if (o.size !== undefined) m.size = __dvSize(o.size);
