@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { FLAIR } from './data'
 import { Avatar, Author, timeAgo, highlightMatch, docSnippet, docImages } from './util'
-import { IconUp, IconDown, IconComment, IconShare, IconBookmark, IconPin, IconCheck, IconTrash, IconFlag } from './icons'
+import { IconUp, IconDown, IconComment, IconBookmark, IconPin, IconCheck, IconTrash, IconFlag } from './icons'
 import Reactions from './Reactions'
 import ChartCard from './ChartCard'
+import ShareButton from './ShareButton'
 
 // Delete button with a two-step confirm (guards against accidental deletion).
 function DeleteButton({ onDelete }) {
@@ -25,12 +26,12 @@ function VoteCol({ post, dispatch }) {
   const v = post.myVote
   return (
     <div className="votecol" onClick={(e) => e.stopPropagation()}>
-      <button className={`vote-btn up ${v === 1 ? 'on' : ''}`}
+      <button className={`vote-btn up ${v === 1 ? 'on' : ''}`} aria-label="Upvote" aria-pressed={v === 1}
         onClick={() => dispatch({ type: 'VOTE_POST', postId: post.id, dir: 1 })}>
         <IconUp size={20} />
       </button>
       <span className={`vote-score ${v === 1 ? 'up' : v === -1 ? 'down' : ''}`}>{post.votes}</span>
-      <button className={`vote-btn down ${v === -1 ? 'on' : ''}`}
+      <button className={`vote-btn down ${v === -1 ? 'on' : ''}`} aria-label="Downvote" aria-pressed={v === -1}
         onClick={() => dispatch({ type: 'VOTE_POST', postId: post.id, dir: -1 })}>
         <IconDown size={20} />
       </button>
@@ -88,7 +89,7 @@ export default function PostCard({ post, onOpen, dispatch, highlight, mine }) {
             onClick={(e) => { e.stopPropagation(); dispatch({ type: 'SAVE_POST', postId: post.id }) }}>
             <IconBookmark size={16} /> {post.saved ? 'Bookmarked' : 'Bookmark'}
           </button>
-          <button className="act-btn" onClick={(e) => e.stopPropagation()}><IconShare size={16} /></button>
+          <ShareButton post={post} />
           {mine ? (
             <DeleteButton onDelete={() => dispatch({ type: 'DELETE_POST', postId: post.id })} />
           ) : (
