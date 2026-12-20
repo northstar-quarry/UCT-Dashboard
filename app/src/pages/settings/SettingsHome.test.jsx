@@ -95,3 +95,18 @@ describe('<SettingsHome> changed from default', () => {
     expect(onGo).toHaveBeenCalledWith('charts', 'chartSettings')
   })
 })
+
+// QA pass 1 (2026-12-20): a long address broke mid-word on a phone ('appreview@uctintelligence.interna' / 'l').
+// It is one line with an ellipsis, and the whole address stays readable in its title.
+describe('the identity card email', () => {
+  it('is one ellipsised line that carries the full address', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const user = { ...base.user, email: 'appreview@uctintelligence.internal' }
+    render(<SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={[]} user={user} planLine="Pro" onGo={() => {}} />)
+    expect(screen.getByText(user.email)).toHaveAttribute('title', user.email)
+    const css = readFileSync(join(process.cwd(), 'src/pages/settings/SettingsHome.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.email \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/)
+    expect(screen.getByText(user.email).className).toMatch(/email/)
+  })
+})

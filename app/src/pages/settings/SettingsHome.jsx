@@ -35,7 +35,7 @@ export default function SettingsHome({ sections, status, needs, user, planLine, 
             : <span className={styles.ava} aria-hidden="true">{initialsOf(name)}</span>}
           <div className={styles.meText}>
             <div className={styles.name}>{name}</div>
-            {user?.email && user.email !== name && <div className={styles.dim}>{user.email}</div>}
+            {user?.email && user.email !== name && <div className={`${styles.dim} ${styles.email}`} title={user.email}>{user.email}</div>}
             <div className={styles.plan}>{planLine}</div>
           </div>
           <button type="button" className={styles.btn} onClick={() => onGo('account', 'profile')}>Edit profile</button>

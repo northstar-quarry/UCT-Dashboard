@@ -214,3 +214,13 @@ test('the newest issue also offers a "Latest issue" cell first, whose pick follo
     key: 'community:alias:sunday-scans-latest', name: 'Sunday Scans — Latest issue',
   }))
 })
+
+// QA pass 1 (2026-12-20): an empty Prebuilt tab says "coming soon" on the web only; the phone apps show a plain empty state.
+test('empty Prebuilt tab: no "coming soon" inside the phone app', async () => {
+  window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+  try {
+    render(<SWRConfig value={{ provider: () => new Map() }}><WatchlistPicker onPick={() => {}} initialTab="prebuilt" /></SWRConfig>)
+    expect(await screen.findByText('No hand-picked watchlists right now.')).toBeTruthy()
+    expect(screen.queryByText(/coming soon/i)).toBeNull()
+  } finally { delete window.uctNative }
+})

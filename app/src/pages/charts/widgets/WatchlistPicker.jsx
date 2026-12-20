@@ -22,6 +22,7 @@ import { menuThemeVars } from '../../../utils/dividerColor'
 import { groupPrebuiltLists } from './watchlistLibrary'
 import { PREBUILT_DIRECTORY_URL, PICKER_MY_LISTS_URL } from '../../watchlist/prebuiltDirectory'
 import styles from './WatchlistPicker.module.css'
+import { showUnfinished } from '../../../lib/unfinished'
 
 const fetcher = url => fetch(url, { credentials: 'include' }).then(r => (r.ok ? r.json() : []))
 const countOf = wl => wl?.item_count ?? wl?.count ?? (Array.isArray(wl?.symbols) ? wl.symbols.length : (Array.isArray(wl?.items) ? wl.items.length : null))
@@ -210,7 +211,7 @@ export default function WatchlistPicker({ onPick, settingsOverride = null, onSet
               <UIcon name="star" size={22} gold />
               <div className={styles.emptyTitle}>Curated UCT lists</div>
               <div className={styles.emptyText}>
-                {query ? 'No matches.' : 'Hand-picked watchlists from Uncharted Territory are coming soon.'}
+                {query ? 'No matches.' : showUnfinished() ? 'Hand-picked watchlists from Uncharted Territory are coming soon.' : 'No hand-picked watchlists right now.'}
               </div>
             </div>
           ) : prebuiltGroups.map(g => (
