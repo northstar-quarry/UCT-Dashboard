@@ -493,3 +493,15 @@
 @media (hover: none) {
   .of-mroot { zoom: 1 !important; }
 }
+
+/* TOUCH TIER (<=1024px), QA pass 2 (2026-12-21), owner decision 8: once a touch screen dropped the root's zoom:1.18
+   (QA pass 1, the iPad app panned sideways), the lookback / top-N / side segments were 44 px tall but 34-43 px wide.
+   A width floor too. Measured on production in WebKit iPad-app emulation with this rule injected: 12 controls under
+   44 -> 0 at 1376 and 9 -> 0 at 1032, and <main> still pans 0 px. */
+@media (max-width: 1024px) {
+  .of-mroot .of-chiprow > button,
+  .of-mroot .of-chiprow-wrap > button,
+  .of-mroot .of-chiprow-seg > button {
+    min-width: var(--tap-min, 44px);
+  }
+}
