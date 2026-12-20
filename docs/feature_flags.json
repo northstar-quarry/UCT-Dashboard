@@ -3660,6 +3660,14 @@
       "values": ["0", "1"],
       "note": "Desktop plan 5.1 (v2 Task 30): the KILL SWITCH for the desktop app's telemetry door, POST /api/desktop/event (api/routers/desktop_events.py, mounted in api/main.py). SHIPS ON BY DEFAULT as a rollback switch: unset or any value but 0/false/no/off means the web service stores reports; 0/false/no/off answers {enabled: false}, writes nothing, and the hourly alert job (desktop_events_alerts) posts nothing. Read per request in api/services/desktop_events.py::enabled(). Turning it off stops COLLECTION and never deletes a stored row. ENUM-ONLY: every stored field is a fixed set or a digits-and-dots pattern (event, shell_version, os, error_code), an optional random install id stored only as a salted hash, and a signed-in flag; never a message, URL, path, member id or IP. Session optional because launch and crash events happen before sign-in. Own store DESKTOP_EVENTS_DB_PATH (default /data/desktop_events.db), 90-day retention, hard cap 100,000 rows. Halt triggers (same crash or update_error on 2+ machines in 24 h, or a launch-failure loop) post once to the OPS destination; one digest a day after 07:00 ET. Rails: tests/test_desktop_events.py."
     },
+    "APP_TELEMETRY_ENABLED": {
+      "status": "dark",
+      "since": "2026-12-19",
+      "where": [],
+      "default": "1",
+      "values": ["0", "1"],
+      "note": "iOS app program PR-3: the KILL SWITCH for the iOS and Android apps' telemetry, POST /api/app/event (api/routers/desktop_events.py) with client ios or android. SHIPS ON BY DEFAULT as a rollback switch, the same rule as DESKTOP_TELEMETRY_ENABLED: unset or any value but 0/false/no/off stores reports; 0/false/no/off answers {enabled: false}, writes nothing, and the hourly alert job leaves the phone rows out of its halts and digest. It never touches the desktop: desktop rows, through /api/app/event (client desktop) or the /api/desktop/event alias, answer DESKTOP_TELEMETRY_ENABLED only. Read per request in api/services/desktop_events.py::enabled(client). Same store, limits and enum-only fields as the desktop (one row per event with a `client` column; phone events MOBILE_EVENTS, OS ios-<n>/ipados-<n>/android-<n>). Turning it off stops COLLECTION and never deletes a stored row. Rails: tests/test_desktop_events.py."
+    },
     "PERF_BEACON_ENABLED": {
       "status": "dark",
       "since": "2026-11-11",
