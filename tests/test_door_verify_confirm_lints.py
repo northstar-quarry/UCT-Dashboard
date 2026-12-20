@@ -185,3 +185,14 @@ def test_the_length_slot_of_a_helper_is_read_from_the_table_the_writer_is_shown(
     assert "vwap" not in dl._LEN_AT and "obv" not in dl._LEN_AT
     src = "indicator({name:'x',inputs:{},outputs:{a:{type:'line'}},compute(bar){return {a: bar.ta.correlation('close','volume', 30)}}})"
     assert dl.hardcoded_lengths("js", src) == ["`bar.ta.correlation('close','volume', 30)`"]
+
+
+def test_a_setting_read_by_a_built_key_is_never_called_inert():
+    """(2026-12-20, set N N088) `const t = i['t' + n]` in a loop over 20/50/100/200 reads t20..t200: the member was told they
+    "change nothing on the chart". A plain quoted name still counts as reading that one setting only."""
+    from api.services import door_lints
+    head = ("indicator({\n  inputs: {\n    t20: { type: 'choice', options: ['SMA', 'EMA'], default: 'SMA' },\n"
+            "    k20: { type: 'float', default: 2 },\n  },\n  outputs: {},\n  compute(bar) { const i = bar.input; ")
+    assert door_lints.inert_settings("js", head + "for (const n of [20]) { const t = i['t' + n] } } })") == []
+    assert door_lints.inert_settings("js", head + "const t = i['t20'] } })") == ["k20"]
+    assert door_lints.inert_settings("js", head + "const t = i[`t${20}`] } })") == []
