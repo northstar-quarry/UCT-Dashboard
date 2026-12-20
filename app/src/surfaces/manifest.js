@@ -50,6 +50,9 @@ const r = (path, element, kind, order = null, pathKind = 'literal') => ({ path, 
 
 export const MANIFEST = [
   r("/dashboard", "Dashboard", "surface", 1),
+  // ⭐ ADDED 2026-12-19: the mobile Today page (phone, tablet and app home, feat/mobile-today) landed in App.jsx
+  // without a row here. Telemetry has not measured it, so `order` is null.
+  r("/today", "Today", "surface"),
   r("/morning-wire", "MorningWire", "surface", 8),
   r("/uct-20", "UCT20", "surface"),
   r("/charts", "ChartsWorkspace", "surface", 5),
