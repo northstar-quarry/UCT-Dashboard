@@ -17,7 +17,7 @@ const BARS = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/js_drawi
 let Q
 beforeAll(async () => { Q = await loadSandbox() })
 
-const src = (extra) => `indicator({ pane: 'own', outputs: { n: { type: 'line'${extra} } }, compute(bar) { return { n: 3 } } })`
+const src = (extra) => `indicator({ pane: 'own', outputs: { n: { type: 'line'${extra} } }, compute(bar) { return { n: 3.25 } } })`
 const plotOf = (extra) => {
   const r = runScript(Q, src(extra), { bars: BARS })
   const def = definitionFromScript({ source: src(extra) }, r.meta, { id: 'u_jsshown00001' })
