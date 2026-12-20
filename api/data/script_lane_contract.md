@@ -11,6 +11,7 @@ together, so keep each bar's work small (no loops over the whole history inside 
 indicator({
   name: 'RSI with signal',            // shown in the legend
   pane: 'own',                        // 'price' draws over the candles, 'own' in a pane below
+  scale: { min: 0, max: 100 },        // optional, own pane only: a bounded reading (RSI-like 0-100, %R) framed to that range; leave it out for an unbounded one
   inputs: {                           // settings the member can change; read as bar.input.<key>
     length: { type: 'int', default: 14, min: 1, max: 500, label: 'Length' },
     level:  { type: 'float', default: 70, label: 'Overbought' },
