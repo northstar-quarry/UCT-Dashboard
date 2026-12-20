@@ -29,6 +29,7 @@ import HubCoachMark from './HubCoachMark'
 import HubConfirmSheet from './HubConfirmSheet'
 import { validateConfirmPayload } from './contracts'
 import HubEdgeTab, { restoreToast } from './HubEdgeTab'
+import { isMobileApp } from '../lib/nativeBridge'
 import HubReportButton from './HubReportButton'
 import useTextInputFocus from './useTextInputFocus'
 import useHubSessionOverride, { hideForSession, showForSession, resolveVisible }
@@ -723,7 +724,7 @@ function HubToastHost({ msg, mirrored }) {
  */
 export default function HubRoot() {
   const eligible = useHubEligible()
-  const { settings, isAdmin } = useHubSettings()
+  const { settings, storedEnabled, isAdmin } = useHubSettings()
   const sessionOverride = useHubSessionOverride()
   const [toastMsg, setToastMsg] = useJournalToast()
 
@@ -781,18 +782,23 @@ export default function HubRoot() {
   // stored hide alike, because a member who cannot find their way back does not care which
   // kind it was.
   const persistent = !settings.enabled
+  // ⛔ IN THE PHONE / TABLET APP THE TAB IS A WAY BACK, NEVER AN ADVERT (app defect D8, 2026-12-19). A member who
+  // never turned the hub on (nothing stored, no session hide) has nothing to restore, and in the app the grey sliver
+  // poked in at the right edge of every page beside the tab bar, which owns navigation there (design language D2:
+  // the hub is off in the app for v1). A browser keeps the tab as before; in the app it appears only after a hide.
+  const showEdgeTab = !(isMobileApp() && storedEnabled === undefined && sessionOverride !== 'hidden')
 
   return (
     <>
       {visible ? (
         <HubShell setToastMsg={setToastMsg} />
-      ) : (
+      ) : showEdgeTab ? (
         <HubEdgeTab
           persistent={persistent}
           mirrored={mirrored}
           onRestore={() => { showForSession(); setToastMsg(restoreToast(persistent)) }}
         />
-      )}
+      ) : null}
       {/* ⛔ W2 / R2 — ADMIN ONLY, and a SIBLING of both branches above so it is reachable in
           one tap whether the hub is showing or hidden behind the edge tab. It is deliberately NOT
           inside HubShell: the fan is the thing under test and a Report control inside it would

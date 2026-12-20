@@ -119,6 +119,11 @@ export default function AlertBell() {
 
   const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const [open, setOpen] = useState(false)
+  // App defect D12 (2026-12-19): the empty panel said "No alerts yet" to a member watching three price alerts. The
+  // panel lists what FIRED; while it is open it also reads how many are being watched (the chart menus' key, so one
+  // request between them), and the empty line says both. Read only while open: no poll for a closed bell.
+  const { data: watching } = useSWR(open && userId ? '/api/watchlist-alerts' : null, (url) => fetcher(url))
+  const watchingCount = Array.isArray(watching) ? watching.filter((w) => w && w.is_active).length : 0
   const ref = useRef(null)
   const prevIdsRef = useRef(new Set())
   const initialLoadRef = useRef(true)
@@ -290,7 +295,11 @@ export default function AlertBell() {
           )}
 
           {items.length === 0 && failures.length === 0 && (
-            <div className={styles.empty}>No alerts yet</div>
+            <div className={styles.empty}>
+              {watchingCount > 0
+                ? `Nothing has fired yet. Watching ${watchingCount} price alert${watchingCount === 1 ? '' : 's'}.`
+                : 'No alerts yet'}
+            </div>
           )}
 
           <div className={styles.list}>

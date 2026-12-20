@@ -5199,6 +5199,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             onColorChange={handleColorChange}
             onOptsChange={handleOptsChange}
             onAddWidget={handleAddWidget}
+            layoutReady={!prefsLoading && !templatesLoading}
             tablet={shellTablet}
             /* MOB-01 — the phone's door to the EXISTING layout system. Every one of
                these is the same callback the desktop menu uses; the sheet adds no

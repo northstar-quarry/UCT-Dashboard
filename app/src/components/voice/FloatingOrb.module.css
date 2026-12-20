@@ -423,3 +423,15 @@
 @media (max-width: 1024px) {
   .coachTouchOnly { display: inline; }
 }
+
+/* iOS / Android app (app defect D7, 2026-12-19): the edge tuck left a 14 px sliver of the 64 px orb, which read as
+   a broken half-off-screen control (iPad most of all), and the full orb sat over list and table data. In the app the
+   tucked orb SHRINKS INTO ITS CORNER instead: fully on screen, about a third of the area it covered, and still the
+   tap that wakes it (FloatingOrb.jsx consumeTuckTap). Browsers and the desktop app keep the slide-to-edge tuck. */
+:global(html[data-native]) .orbCluster.tuckedRight,
+:global(html[data-native]) .orbCluster.tuckedLeft {
+  transform: scale(0.56);
+  opacity: 0.85;
+}
+:global(html[data-native]) .orbCluster.tuckedRight { transform-origin: right bottom; }
+:global(html[data-native]) .orbCluster.tuckedLeft { transform-origin: left bottom; }
