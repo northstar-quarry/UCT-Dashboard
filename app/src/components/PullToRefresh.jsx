@@ -51,9 +51,6 @@ export default function PullToRefresh({ onRefresh, children }) {
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
-      {/* Mounted only while pulling or refreshing: a 0-height, opacity-0 box left a 3x6 transparent hole in WebKit
-          captures at the page's top-left (mobile-webkit-audit phone390/today), and it is a layer for nothing. */}
-      {(pullDistance > 0 || refreshing) && (
       <div
         className={styles.indicator}
         style={{
@@ -65,7 +62,6 @@ export default function PullToRefresh({ onRefresh, children }) {
           {refreshing ? '↻' : pullDistance >= THRESHOLD ? '↓ Release' : '↓ Pull'}
         </span>
       </div>
-      )}
       <div
         style={{
           transform: `translateY(${pullDistance}px)`,
