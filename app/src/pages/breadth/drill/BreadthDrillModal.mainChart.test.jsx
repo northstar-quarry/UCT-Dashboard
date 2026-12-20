@@ -10,8 +10,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, act } from '@testing-library/react'
 
 const STORED_TEMPLATE = { preset: 'uct', background: '#123456', marker: 'scan-template' }
-const MAIN = { preset: 'custom', background: '#0f0f0f', marker: 'main-chart' }
-const H = vi.hoisted(() => ({ boards: [], onBoardChange: null, splits: [] }))
+// A LIGHT main chart (the owner's 12-20 report: the frame went cream under the app theme's pale text)
+const MAIN = { preset: 'custom', background: '#fbf3c9', marker: 'main-chart' }
+const H = vi.hoisted(() => ({ boards: [], onBoardChange: null, splits: [], ws: null }))
 
 vi.mock('../../../hooks/usePreferences', () => ({
   default: () => ({
@@ -35,9 +36,16 @@ vi.mock('../../../components/chart/pane/useFollowMainChart', () => ({
     splitOpts: (opts) => { H.splits.push(opts); const { settings: _s, ...own } = opts || {}; return own },
   }),
 }))
-vi.mock('./BreadthDrillBoard', () => ({
-  default: ({ board, onBoardChange }) => { H.boards.push(board); H.onBoardChange = onBoardChange; return <div data-testid="board" /> },
-}))
+vi.mock('./BreadthDrillBoard', async () => {
+  const { useContext } = await import('react')
+  const { WorkspaceContext } = await import('../../charts/WorkspaceContext')
+  return {
+    default: function Board({ board, onBoardChange }) {
+      H.ws = useContext(WorkspaceContext)
+      H.boards.push(board); H.onBoardChange = onBoardChange; return <div data-testid="board" />
+    },
+  }
+})
 vi.mock('../../charts/popout/PopoutWindow', () => ({ default: () => null }))
 vi.mock('../../charts/popout/PopoutShell', () => ({ default: ({ children }) => children }))
 vi.mock('../../charts/WidgetHost', () => ({ default: () => null }))
@@ -47,7 +55,7 @@ import BreadthDrillModal from './BreadthDrillModal'
 const DRILL = { items: [{ t: 'AEHR', pct: 13.1 }], label: 'Up 4%+', date: '2026-09-04' }
 const chartOf = (board) => board.widgets.find((w) => w.id === 'drill-chart')
 
-beforeEach(() => { H.boards = []; H.onBoardChange = null; H.splits = [] })
+beforeEach(() => { H.boards = []; H.onBoardChange = null; H.splits = []; H.ws = null })
 
 describe('the breadth drill chart draws the member\'s main chart', () => {
   it('CONTROL: the board renders with its chart widget', () => {
@@ -74,5 +82,16 @@ describe('the breadth drill chart draws the member\'s main chart', () => {
     expect(H.splits.some((o) => o.settings === edited)).toBe(true)
     const opts = chartOf(H.boards.at(-1)).opts
     expect(opts.settings).toBe(MAIN)   // stripped from the board: drawn from the main chart again
+  })
+
+  it('the window\'s frame (header strip, list) keeps the scan look; only the chart wears the light main chart', () => {
+    const { container } = render(<BreadthDrillModal drill={DRILL} onClose={() => {}} />)
+    const framed = [...container.querySelectorAll('[style]')].find((el) => el.style.getPropertyValue('--drill-canvas'))
+    const frame = framed?.style.getPropertyValue('--drill-canvas')
+    expect(frame).toBeTruthy()
+    expect(frame.toLowerCase()).not.toBe('#fbf3c9')
+    const byId = H.ws?.widgetCanvasById || {}
+    expect(byId['drill-chart']?.canvas?.toLowerCase()).toBe('#fbf3c9')
+    expect(byId['drill-list']?.canvas).toBe(frame)
   })
 })
