@@ -136,10 +136,15 @@ def script_reads(definition: Mapping[str, Any]) -> tuple:
     return _names(compute.get("symbols")), _names(compute.get("timeframes"))
 
 
-def read_key(sym: str, tf: str, field: str, back: int = 0) -> str:
-    """``<sym>|<tf>|<field>``; a read ``back`` closed periods before the last one (2026-12-13) adds ``|<back>``
-    (``scriptReads.js::readKey``)."""
-    return f"{sym or ''}|{tf or ''}|{field}" + (f"|{back}" if back > 0 else "")
+#: ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) the 4th part of a daily read key that asks for THE DAY THE BAR IS INSIDE
+#: (a Deepvue program's daily accessor on an intraday chart): ``scriptReads.js::READ_INSIDE``
+READ_INSIDE = "now"
+
+
+def read_key(sym: str, tf: str, field: str, back: int = 0, inside: bool = False) -> str:
+    """``<sym>|<tf>|<field>``; a read ``back`` closed periods before the last one (2026-12-13) adds ``|<back>``, a daily
+    read of the day the bar is inside (2026-12-20) ``|now`` (``scriptReads.js::readKey``)."""
+    return f"{sym or ''}|{tf or ''}|{field}" + ("|" + READ_INSIDE if inside else f"|{back}" if back > 0 else "")
 
 
 def read_back_max() -> int:
@@ -200,6 +205,13 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     if len(parts) == 3 and tf and read_helper(field):
         # (2026-12-13) a helper on a higher timeframe: allowed wherever that timeframe's own read is
         return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "helper": True}
+    if len(parts) == 4 and parts[3] == READ_INSIDE:
+        # (2026-12-20) the day the bar is inside: a daily read only (``scriptReads.js::parseReadKey``)
+        if tf != "D":
+            return None
+        base = f"{sym}|{tf}|close" if read_helper(field) else f"{sym}|{tf}|{field}"
+        return {"base": base, "sym": sym, "tf": tf, "field": field, "back": 0, "inside": True,
+                **({"helper": True} if read_helper(field) else {})}
     back = 0
     if len(parts) == 4:
         if not re.fullmatch(r"[1-9][0-9]*", parts[3]):
@@ -264,7 +276,7 @@ def read_plan(symbols: List[str], timeframes: List[str]) -> List[tuple]:
     return out
 
 
-def read_tree(sym: str, tf: str, field: str, back: int = 0) -> Dict[str, Any]:
+def read_tree(sym: str, tf: str, field: str, back: int = 0, inside: bool = False) -> Dict[str, Any]:
     """One read as the formula lane's tree (``scriptReads.js::readTree``): ``sym`` outside ``tf``, except a daily read
     (``D``), which holds the other symbol (``tf(sym('SPY', close), 'D')``, the formula lane's own placement). ``back``
     (2026-12-13): ``tf(field[back], code)``, the offset on the period's own bars."""
@@ -278,7 +290,8 @@ def read_tree(sym: str, tf: str, field: str, back: int = 0) -> Dict[str, Any]:
     if tf == "D":
         if sym:
             node = {"type": "sym", "value": sym, "args": [node]}
-        return {"type": "tf", "value": tf, "args": [node]}
+        # (2026-12-20) ``inside``: the day the bar is inside (``ast_interpret.daily_read_placement``'s ``inside``)
+        return {"type": "tf", "value": tf, "inside": True, "args": [node]} if inside else {"type": "tf", "value": tf, "args": [node]}
     if tf:
         node = {"type": "tf", "value": tf, "args": [node]}
     if sym:

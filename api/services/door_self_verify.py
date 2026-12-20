@@ -2620,7 +2620,8 @@ def js_daily_supply(sym: str, tf: str) -> Any:
         def read(key: str) -> Dict[str, Any]:
             # (2026-12-13) a daily read k days back (``|D|<field>|<k>``) is the formula lane's ``tf(field[k], 'D')``
             k = ssl.parse_read_key(key)
-            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"]) if k and k["base"] in trees else None)
+            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"], k.get("inside") is True)
+                                      if k and k["base"] in trees else None)
             if tree is None:
                 return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
             return {"v": ast_interpret.interpret(tree, [dict(b) for b in rows], opts={"tf": tf, "frames": {"D": frame}})}

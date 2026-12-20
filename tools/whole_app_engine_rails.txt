@@ -84,6 +84,8 @@
 # example it ranks eight symbols with).
 # 2026-12-16 (wave 9): + jsLaneChartPatterns.test.js, which now reads the same file (the pattern example must name
 # every kind the helper returns).
+# 2026-12-20 (SEC-15): + jsLaneDeepvueDailyInside.test.js, which reads tests/fixtures/authoring/deepvue_atr_cloud.js
+# (the owner's Deepvue ATR% cloud, run as written on 5 minute bars).
 # 2026-12-20: + jsLaneAxisLabel, jsLaneCssColours, jsLaneLabelNudge, jsLaneOneBarBox and jsLaneScalarCross .test.js, which
 # read tests/fixtures/js_drawings_parity.json (and jsLaneAxisLabel api/data/script_lane_contract.md); they landed
 # unlisted and the equivalence rail went red on master.
@@ -159,6 +161,7 @@ src/components/chart/engine/jsLaneAxisLabel.test.js
 src/components/chart/engine/jsLaneBarcolorChar.test.js
 src/components/chart/engine/jsLaneChartPatterns.test.js
 src/components/chart/engine/jsLaneCssColours.test.js
+src/components/chart/engine/jsLaneDeepvueDailyInside.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneHistogramBase.test.js
 src/components/chart/engine/jsLaneLabelNudge.test.js

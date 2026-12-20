@@ -5485,7 +5485,7 @@ def _et_date_of(t: Any) -> Optional[str]:
 
 
 def daily_read_placement(frame_bars: List[dict], chart_bars: List[dict], chart_tf: Any,
-                         newest_final: bool) -> Tuple[List[int], bool]:
+                         newest_final: bool, inside: bool = False) -> Tuple[List[int], bool]:
     """``(at, stale)``: the daily bar each chart bar shows (-1: none), the port of ``mtfProjection.projectFrameColumns``
     at frame ``'D'`` (its ``dwmIndices`` and its newest-bar rule). A chart bar shows the last day that had closed before
     the chart bar's own day began; never a day the bars handed skip past (the chart's previous day is the witness), and
@@ -5498,6 +5498,20 @@ def daily_read_placement(frame_bars: List[dict], chart_bars: List[dict], chart_t
         return at, False
     fk = [_et_date_of(b.get("t") if isinstance(b, Mapping) else None) for b in frame_bars]
     stale = False
+    if inside:
+        # ⭐⭐ (2026-12-20, SEC-15) the day the chart bar is INSIDE, the forming one included; a day the daily bars do not
+        # hold shows nothing, never an older one (``mtfProjection.js::insideIndices``)
+        by_key = {k: jj for jj, k in enumerate(fk) if k}
+        for i in range(n):
+            b = chart_bars[i]
+            ck = _et_date_of(b.get("t") if isinstance(b, Mapping) else None)
+            if not ck:
+                continue
+            if ck in by_key:
+                at[i] = by_key[ck]
+            else:
+                stale = True
+        return at, stale
     j = -1
     cur_key = None
     prev_key = None
@@ -5582,7 +5596,8 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
                                                                      child_opts)]
         col = [NAN] * n
         if supply:
-            at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True)
+            at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True,
+                                              inside=node.get("inside") is True)
             col = [child[j] if j >= 0 else NAN for j in at]
         columns[name] = col
         if any(not math.isfinite(v) for v in col):           # (2026-12-12) a reason for a bar this chart does not have is none

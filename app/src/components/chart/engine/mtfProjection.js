@@ -155,9 +155,12 @@ function chartRefDate(t, chartTf) {
  * @param {string}   frame       the calculation timeframe ('D','W','M','60',…)
  * @param {object[]} chartBars   the chart's bars, ascending
  * @param {string}   chartTf     the chart's timeframe
- * @param {{newestFinal?: boolean|null}} [opts] `newestFinal` is the frame payload's
+ * @param {{newestFinal?: boolean|null, inside?: boolean}} [opts] `newestFinal` is the frame payload's
  *   `newest_bar_is_forming === false`; anything else means the newest frame bar is
- *   not proven complete.
+ *   not proven complete. ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) `inside` (a D/W/M frame only): each chart bar
+ *   shows THE PERIOD IT IS INSIDE, the one still forming included (a past period carries its final values, as Deepvue's
+ *   daily accessor does on an intraday chart: Pine's `lookahead_on`). A chart bar whose own period the frame does not
+ *   hold shows nothing, never an older one (`stale`).
  * @returns {{columns: Object<string, Float64Array>, stale: boolean}}
  */
 export function projectFrameColumns(frameBars, columns, frame, chartBars, chartTf, opts) {
@@ -169,15 +172,18 @@ export function projectFrameColumns(frameBars, columns, frame, chartBars, chartT
   const m = fb.length
   if (!n || !m || !keys.length) return { columns: out, stale: false }
   const newestFinal = !!(opts && opts.newestFinal === true)
-  const pick = isDwm(frame)
-    ? dwmIndices(fb, frame, chartBars, chartTf)
-    : intradayIndices(fb, frame, chartBars)
+  const inside = !!(opts && opts.inside === true) && isDwm(frame)
+  const pick = inside
+    ? insideIndices(fb, frame, chartBars, chartTf)
+    : isDwm(frame)
+      ? dwmIndices(fb, frame, chartBars, chartTf)
+      : intradayIndices(fb, frame, chartBars)
   let stale = pick.stale
   for (let i = 0; i < n; i++) {
     const j = pick.at[i]
     if (j < 0) continue
     // ⛔ THE NEWEST FRAME BAR IS ONLY "COMPLETED" IF THE SERVER SAID SO.
-    if (j === m - 1 && !newestFinal) { stale = true; continue }
+    if (j === m - 1 && !newestFinal && !inside) { stale = true; continue }
     for (const k of keys) {
       const col = columns[k]
       const v = col ? Number(col[j]) : NaN
@@ -210,6 +216,28 @@ function dwmIndices(fb, frame, chartBars, chartTf) {
     // ⛔ THE WITNESS: the chart shows a period (prevKey) that closed before this
     // bar's; the frame must have a completed bar at least that recent.
     if (prevKey !== null && fk[j] < prevKey) { stale = true; continue }
+    at[i] = j
+  }
+  return { at, stale }
+}
+
+/** ⭐⭐ (2026-12-20) D/W/M frames, `inside`: `at[i]` = the frame bar whose period holds the chart bar, or -1 when the
+ *  frame has no bar for that period (then `stale`: the chart shows a period the frame does not know). */
+function insideIndices(fb, frame, chartBars, chartTf) {
+  const m = fb.length
+  const byKey = new Map()
+  fb.forEach((bar, j) => {
+    const k = periodKeyOf(barDateOf(bar && bar.t, frame), frame)
+    if (k) byKey.set(k, j)
+  })
+  const n = chartBars.length
+  const at = new Int32Array(n).fill(-1)
+  let stale = false
+  for (let i = 0; i < n; i++) {
+    const ck = periodKeyOf(chartRefDate(chartBars[i] && chartBars[i].t, chartTf), frame)
+    if (!ck) continue
+    const j = byKey.get(ck)
+    if (j === undefined) { stale = true; continue }
     at[i] = j
   }
   return { at, stale }
