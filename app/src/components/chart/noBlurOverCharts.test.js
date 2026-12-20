@@ -25,8 +25,7 @@ const EXCEPT = {
   // the pane chrome (always shown, small regions): the legend washes are owner-tuned for legibility over candles
   // (see `.studyStack`'s comment); measured separately before any change
   'components/StockChart.module.css': ['.rangeBar', '.paneLegend,\n.volLegend', '.toPresentBtn', '.barInfo', '.studyStack', '.scaleToggle'],
-  // the phone layout's glass bars (not over the desktop board)
-  'components/chart/MobileDrawBar.module.css': ['.bar'],
+  // the phone layout's glass bars (not over the desktop board). MobileDrawBar's `.bar` left 2026-12-19: it is solid now (D14).
   'pages/charts/mobile/MobileCharts.module.css': ['.toolbar'],
 }
 
