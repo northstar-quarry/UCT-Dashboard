@@ -377,6 +377,7 @@ from api.routers import market_calendar as market_calendar_router
 from api.routers import single_stock_etfs as single_stock_etfs_router
 from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
+from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
 # calls and the /admin/landing-analytics page had no backend at all.
@@ -10793,7 +10794,10 @@ async def lifespan(app: FastAPI):
                     ).fetchall()
                 finally:
                     conn.close()
+                from api.services import ai_consent as _ai_consent
                 for r in rows:
+                    if not _ai_consent.has_consent(r["user_id"]):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                        continue
                     try:
                         consolidate_memory(r["user_id"])
                     except Exception as e:
@@ -10909,9 +10913,12 @@ async def lifespan(app: FastAPI):
                         "SELECT id, user_id FROM j2_accounts WHERE compass_enabled = 1",
                     ).fetchall()
                     print(f"[scheduler] Compass EOD batch: {len(rows)} eligible accounts on {today_iso}")
+                    from api.services import ai_consent as _ai_consent
                     for row in rows:
                         account_id = row["id"]
                         user_id = row["user_id"]
+                        if not _ai_consent.has_consent(user_id):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                            continue
                         try:
                             result = _coach.generate_eod_recap(
                                 user_id=user_id, account_id=account_id, day=today_iso,
@@ -12441,6 +12448,12 @@ app.include_router(_open_reads_gate.router)   # GET /api/admin/open-reads-gate (
 # Cache-Control to `private` so an edge cache cannot replay it anonymously).
 app.add_middleware(_open_reads_gate.PrivateCacheForGatedReads)
 app.add_middleware(MaintenanceMiddleware)
+# ⛔ AI CONSENT (App Store 5.1.2(i)): a member with no yes on file gets 428 `ai_consent_required` from every
+# route that sends member content to Anthropic/OpenAI/Perplexity, before the route runs. Fails closed.
+# Added BEFORE the Compass paywall so the paywall (outer) answers an unpaid member first.
+# The rule, the census and the routes: api/services/ai_consent.py; rails: tests/test_ai_consent.py.
+from api.middleware.ai_consent_gate import AIConsentGate as _AIConsentGate  # noqa: E402
+app.add_middleware(_AIConsentGate)
 app.add_middleware(CompassPaywallMiddleware)
 # 🔴 THE FAIL-CLOSED ADMIN GATE. `api/middleware/admin_guard.py` shipped
 # complete, fails closed, and carried 8 passing tests — and this line did not
@@ -13108,6 +13121,7 @@ def _wire_enabled() -> bool:
 app.include_router(insider_router.router)
 app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
+app.include_router(ai_consent_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)
