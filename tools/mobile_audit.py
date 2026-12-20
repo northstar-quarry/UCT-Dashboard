@@ -108,6 +108,9 @@ GATE_METRICS = {
     # (tools/mobile_changed_surface.py); on the advisory lane a metric its baseline lacks is recorded, never failed.
     "overlapTaps": "on-screen controls whose centre another element covers (a tap lands on the wrong thing)",
     "clippedControls": "controls cut off by the screen edge or an overflow-hidden box (half a button)",
+    # The app scrolls <main> (overflow-y: auto, so its overflow-x computes to auto), not the document: something too
+    # wide pans the PAGE sideways inside <main> while `overflowX` (the document) still reads 0.
+    "pageScrollX": "px the page's own scroller (<main>) pans sideways (overflowX's blind spot in the app shell)",
 }
 # Counts that fail the run whatever the baseline says (a broken page, not a debt).
 HARD_FAIL = ("pageErrors",)
@@ -383,39 +386,56 @@ GATE_JS = r"""
     if (rules) walk(rules, false);
   }
 
-  // 11. OVERLAP: an on-screen control whose centre point is covered by something that is not part of it.
-  // 12. CLIPPED: a control whose box is cut, horizontally by the screen, or by an overflow hidden/clip ancestor that
-  //     cannot be scrolled to reveal it (a scroller is fine: the member can scroll; a chip row is meant to). A control
+  // 11. OVERLAP: an on-screen control whose centre point is covered by something that is not part of it. Content that
+  //     scrolls under fixed/sticky chrome (a header, the tab bar, a floating button) is by design and not counted.
+  // 12. CLIPPED: a control whose box is cut by the screen (horizontally) or by an overflow hidden/clip ancestor, PER
+  //     AXIS: a scroller ends the walk only on the axis it scrolls (the member can scroll that way), and the clips
+  //     found below it still count. ⚰️ Until 2026-12-20 the first scrolling ancestor ended the walk for both axes and
+  //     skipped the control, and every in-page control sits in `.main` (overflow-y: auto), so nothing in a page was
+  //     ever measured: a planted 260 px button in a 120 px overflow-hidden box passed (run 50655528631). A control
   //     entirely outside its clipping box is not counted (an off-screen carousel slide), only a partly visible one.
   const overlapTaps = [], clippedControls = [];
   const oseen = new Set();
   // An open modal covers the page on purpose: then only the controls INSIDE it are tested for overlap.
   const modal = [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].find((d) => visible(d)) || null;
-  const scrollable = (cs) => /(auto|scroll)/.test(cs.overflowX + ' ' + cs.overflowY);
+  const scrollsAxis = (v) => v === 'auto' || v === 'scroll';
+  const pinned = (node) => {
+    for (let q = node; q && q !== document.documentElement; q = q.parentElement) {
+      const pos = getComputedStyle(q).position;
+      if (pos === 'fixed' || pos === 'sticky') return q;
+    }
+    return null;
+  };
   document.querySelectorAll('button, a[href], [role=button], [role=tab], [role=menuitem], input:not([type=hidden]), select, textarea, summary').forEach((el) => {
     const r = visible(el);
     if (!r || r.width < 2 || r.height < 2) return;
     const key = name(el);
     if (oseen.has(key)) return;
     oseen.add(key);
-    // clipped: intersect with every clipping ancestor (and the viewport, horizontally)
-    let left = Math.max(r.left, 0), right = Math.min(r.right, vw), top = r.top, bottom = r.bottom, scrolls = false;
-    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+    let left = r.left, right = r.right, top = r.top, bottom = r.bottom, xOpen = true, yOpen = true, hScroll = false;
+    for (let p = el.parentElement; p && p !== document.documentElement && (xOpen || yOpen); p = p.parentElement) {
       const cs = getComputedStyle(p);
       if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
-      if (scrollable(cs)) { scrolls = true; break; }
       const pr = p.getBoundingClientRect();
-      if (cs.overflowX !== 'visible') { left = Math.max(left, pr.left); right = Math.min(right, pr.right); }
-      if (cs.overflowY !== 'visible') { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); }
+      if (xOpen) {
+        // overflow-x computes to auto when only overflow-y was set: it scrolls sideways only if there is something to
+        if (scrollsAxis(cs.overflowX) && p.scrollWidth > p.clientWidth + 1) { xOpen = false; hScroll = true; }
+        else if (cs.overflowX !== 'visible') { left = Math.max(left, pr.left); right = Math.min(right, pr.right); }
+      }
+      if (yOpen) {
+        if (scrollsAxis(cs.overflowY)) yOpen = false;
+        else if (cs.overflowY !== 'visible') { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); }
+      }
     }
+    if (!hScroll) { left = Math.max(left, 0); right = Math.min(right, vw); }
     const vwid = right - left, vhgt = bottom - top;
-    if (!scrolls && vwid > 0 && vhgt > 0 && (vwid < r.width - 2 || vhgt < r.height * 0.5)) {
+    if (vwid > 0 && vhgt > 0 && (vwid < r.width - 2 || vhgt < r.height * 0.5)) {
       clippedControls.push({ el: key, shown: Math.round(vwid) + 'x' + Math.round(vhgt), w: Math.round(r.width), h: Math.round(r.height) });
     }
     // overlap: only for a control fully on the first screen (no scrolling needed to test it), that takes taps at
     // all (pointer-events: none = a face drawn over a real touch surface, e.g. the joystick knob over its pad), and
     // that is not behind an open modal
-    if (r.top < 0 || r.left < 0 || r.bottom > vh || r.right > vw || scrolls) return;
+    if (r.top < 0 || r.left < 0 || r.bottom > vh || r.right > vw) return;
     if (getComputedStyle(el).pointerEvents === 'none') return;
     if (modal && !modal.contains(el)) return;
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -423,10 +443,22 @@ GATE_JS = r"""
     if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return;
     const lbl = hit.closest('label');
     if (lbl && (lbl.contains(el) || (el.id && lbl.htmlFor === el.id))) return;
+    const chrome = pinned(hit);
+    if (chrome && !chrome.contains(el)) return;
     overlapTaps.push({ el: key, under: name(hit) });
   });
 
+  // 13. PAGE SCROLLER OVERFLOW: how far a visible <main> can pan sideways (hidden/clip cannot pan, so it is 0 there).
+  let pageScrollX = 0;
+  document.querySelectorAll('main').forEach((mn) => {
+    if (!visible(mn)) return;
+    const ox = getComputedStyle(mn).overflowX;
+    if (ox === 'hidden' || ox === 'clip') return;
+    pageScrollX = Math.max(pageScrollX, mn.scrollWidth - mn.clientWidth);
+  });
+
   return {
+    pageScrollX: pageScrollX,
     overlapTaps: overlapTaps.length, overlapTapsList: overlapTaps.slice(0, 10),
     clippedControls: clippedControls.length, clippedControlsList: clippedControls.slice(0, 10),
     h1Count: h1s.length,

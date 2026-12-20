@@ -824,6 +824,10 @@ def start(server: str = "bars-api", building: Optional[Callable[[], object]] = N
                 # (2026-12-20) stored daily bars of sessions the vendor has none of (bars_daily_phantom; dry by default)
                 from api.services import bars_daily_phantom
                 bars_daily_phantom.tick(now)
+                # (2026-12-20) every stored daily row of the last sessions settled to the vendor's grouped bar, so
+                # every tier holds the same daily (bars_daily_settle; dry by default)
+                from api.services import bars_daily_settle
+                bars_daily_settle.tick(now)
             except Exception as e:  # noqa: BLE001
                 _status.update(running=False)
                 _log.warning("[daily-holes] loop error: %s", type(e).__name__)

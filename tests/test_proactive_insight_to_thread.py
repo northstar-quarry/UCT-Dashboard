@@ -41,14 +41,15 @@ def test_insight_posts_to_compass_thread():
     assert "Breadth score" in new["content"]
 
 
-def test_insight_emoji_is_kind_specific():
+def test_insight_card_has_no_emoji_and_names_the_symbol_once():
     uid = _user()
     add_insight(uid, kind="watchlist_alert",
                 headline="NVDA broke 215", symbol="NVDA", importance=8)
     msgs = _messages_for(uid)
     new = msgs[-1]
-    assert "⚑" in new["content"]
-    assert "NVDA" in new["content"]
+    # no emoji on a card: it is identified by its title
+    assert not any(ord(ch) > 0x2000 and ch not in "—’" for ch in new["content"])
+    assert new["content"].count("NVDA") == 1
 
 
 def test_insight_metadata_marks_source():
@@ -117,3 +118,9 @@ def test_two_insights_create_two_messages():
     after = _messages_for(uid)
     # Both posted (with symbol cooldown not applicable because different kinds)
     assert len(after) >= len(before) + 1  # At least one (cooldown may suppress symbol-tagged)
+
+
+def test_engine_codes_read_as_words():
+    from api.services.voice_proactive_service import _plain
+    assert _plain("bull_correction") == "bull correction"
+    assert _plain(None) == ""

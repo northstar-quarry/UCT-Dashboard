@@ -45,3 +45,15 @@ test('the new section is numbered 13 and does not renumber any existing section'
   // And nothing claims a 14th section — this packet authorizes exactly one.
   expect(screen.queryByRole('heading', { name: /^14\. / })).not.toBeInTheDocument()
 })
+
+// 2026-12-20 (owner): the operator is Uncharted Territory LLC, a Minnesota LLC based in St Cloud, so the
+// governing law and venue are Minnesota (Stearns County or the federal District of Minnesota). Texas was
+// a leftover from a template. Mutation proof: put "State of Texas" back in Terms.jsx -> RED.
+test('governing law and venue are Minnesota, and Texas appears nowhere', () => {
+  const { container } = renderWithProviders(<Terms />)
+  const text = container.textContent
+  expect(text).toMatch(/governed by the laws of the State of Minnesota/)
+  expect(text).toMatch(/Stearns County, Minnesota/)
+  expect(text).toMatch(/District of\s+Minnesota/)
+  expect(text).not.toMatch(/Texas/)
+})

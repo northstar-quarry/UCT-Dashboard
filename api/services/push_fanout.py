@@ -7,11 +7,11 @@ iOS app program PR-8 (website-build-spec section 2). Every alert producer that u
 
 BEHAVIOUR
 =========
-* `APP_PUSH_ENABLED` unset, or APNs not configured: EXACTLY today's path. The call is handed to
+* `APP_PUSH_ENABLED` unset, or neither APNs nor FCM configured: EXACTLY today's path. The call is handed to
   `web_push.dispatch` with the same arguments, so nothing changes for browser members.
 * Armed and configured: one job on `app_push`'s executor that
-    1. loads the member's phones and sends through APNs (`app_push.send_to_user`: category,
-       quiet hours and Time Sensitive decided there);
+    1. loads the member's phones and sends through APNs (iPhone) or FCM (Android)
+       (`app_push.send_to_user`: platform, category, quiet hours and Time Sensitive decided there);
     2. then sends web push (`web_push.send_to_user`) with the DEDUPE rule below.
 * DEDUPE (plan v2 6.2, "app wins"): while the member has an iPhone app registered in the last
   `APP_PUSH_DEDUPE_DAYS` (default 14), web push endpoints on `*.push.apple.com` are skipped (kept,
@@ -39,7 +39,7 @@ def is_apple_web_push(endpoint: str) -> bool:
     return host == APPLE_WEB_PUSH_SUFFIX or host.endswith("." + APPLE_WEB_PUSH_SUFFIX)
 
 
-def _job(user_id, title, body, url, tag, category, apns_cfg) -> dict:
+def _job(user_id, title, body, url, tag, category, apns_cfg, fcm_cfg=None) -> dict:
     """App first, then web push with the dedupe. Each leg is isolated; nothing propagates."""
     from api.services import app_push, web_push
     report: dict = {"app": None, "web": None, "deduped": False}
@@ -47,7 +47,8 @@ def _job(user_id, title, body, url, tag, category, apns_cfg) -> dict:
     try:
         devices = app_push.list_devices(user_id)
         report["app"] = app_push.send_to_user(user_id, title, body, url=url, tag=tag,
-                                              category=category, cfg=apns_cfg, devices=devices)
+                                              category=category, cfg=apns_cfg, fcm_cfg=fcm_cfg,
+                                              devices=devices)
     except Exception as e:
         _logger.warning("push fan-out: app leg failed (%s)", type(e).__name__)
     try:
@@ -74,11 +75,10 @@ def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
             return web_push.dispatch(user_id, title, body, url=url, tag=tag)
         if not user_id:
             return False
-        from api.services import apns
-        cfg = apns.config()
-        if cfg is None:
+        cfg, fcm_cfg = app_push.senders()
+        if cfg is None and fcm_cfg is None:
             return web_push.dispatch(user_id, title, body, url=url, tag=tag)
-        app_push._get_executor().submit(_job, user_id, title, body, url, tag, category, cfg)
+        app_push._get_executor().submit(_job, user_id, title, body, url, tag, category, cfg, fcm_cfg)
         return True
     except Exception as e:
         _logger.warning("push fan-out: dispatch failed (%s)", type(e).__name__)

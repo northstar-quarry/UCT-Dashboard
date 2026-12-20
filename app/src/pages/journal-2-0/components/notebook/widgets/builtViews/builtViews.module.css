@@ -573,7 +573,8 @@
   overflow-wrap: normal;
   white-space: nowrap;
   font-size: var(--jb-fig, clamp(var(--jb-fs-16, 17px), 15cqi, var(--jb-fs-26, 24px)));
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.15;
   letter-spacing: -0.02em;
 }

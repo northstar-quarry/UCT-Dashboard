@@ -145,7 +145,10 @@ def ledger_errors(ledger: dict, fixtures: dict[str, dict]) -> set[str]:
         for platform in row.get("platforms", []):
             if platform not in fixtures:
                 errors.add(f"{cap}: unknown platform {platform}")
-            elif cap not in fixtures[platform].get("capabilities", []):
+            elif cap not in fixtures[platform].get("capabilities", []) \
+                    and cap not in fixtures[platform].get("conditional", {}):
+                # a CONDITIONAL capability (Android native-push: only a build with google-services.json
+                # reports it) is declared too: the site must already have its fallback when it appears
                 errors.add(f"{cap}: {platform} fixture does not declare it")
     return errors
 
@@ -156,8 +159,9 @@ _MIN_REASON = 15
 
 def shell_decision_errors(ledger: dict, fixtures: dict[str, dict]) -> set[str]:
     """Every capability row decides every shell exactly once, with a reason when the shell lacks it, and agrees
-    with the shell's own contract: a shell that declares the capability is in `platforms`; a shell whose contract
-    marks it `unsupported` / `conditional` is NOT (that shell said it lacks it)."""
+    with the shell's own contract: a shell whose contract marks it `unsupported` is NOT in `platforms` (that shell
+    said it lacks it). A `conditional` one (only some builds report it, e.g. Android native-push without
+    google-services.json) may be in `platforms` or `gap`: the site keeps its fallback either way."""
     errors: set[str] = set()
     for cap, row in ledger.items():
         for platform in PLATFORMS:
@@ -169,7 +173,7 @@ def shell_decision_errors(ledger: dict, fixtures: dict[str, dict]) -> set[str]:
                 if platform in (row.get(k) or {}) and len(str(reason or "").strip()) < _MIN_REASON:
                     errors.add(f"{cap}: {k}.{platform} needs a reason")
             f = fixtures.get(platform, {})
-            said_no = {**(f.get("unsupported") or {}), **(f.get("conditional") or {})}
+            said_no = f.get("unsupported") or {}
             if cap in said_no and platform in row.get("platforms", []):
                 errors.add(f"{cap}: {platform}'s contract says it lacks it ({said_no[cap][:60]}), but the row lists it")
     return errors
@@ -314,6 +318,9 @@ def test_rail_catches_an_undecided_shell():
     claims = {"platforms": ["ios", "android"], "not_applicable": {"desktop": "no haptic hardware on a PC"}}
     assert shell_decision_errors({"haptics": claims}, fixtures) == {
         "haptics: android's contract says it lacks it (no motor in this test phone), but the row lists it"}
+    # a CONDITIONAL capability (some builds report it) may be listed: the site keeps its fallback
+    cond = {"desktop": {}, "ios": _IOS, "android": {"conditional": {"haptics": "only builds with the motor plugin"}}}
+    assert shell_decision_errors({"haptics": claims}, cond) == set()
 
 
 def test_rail_catches_platform_string_branching():
@@ -321,3 +328,11 @@ def test_rail_catches_platform_string_branching():
     assert platform_compare_offenders({"app/src/x.jsx": "'android' !== nativePlatform()"}) == ["app/src/x.jsx"]
     assert platform_compare_offenders({"app/src/lib/billingMode.js": "nativePlatform() === 'ios'"}) == []
     assert platform_compare_offenders({"app/src/x.jsx": "hasNativeCapability('haptics')"}) == []
+
+
+def test_rail_accepts_a_conditional_capability_and_still_refuses_an_undeclared_one():
+    row = {"platforms": ["android"], "web_fallback": "browser push", "added": "2026-12-20"}
+    android = {"capabilities": [], "conditional": {"native-push": "only with google-services.json"}}
+    assert ledger_errors({"native-push": row}, {"android": android}) == set()
+    assert ledger_errors({"native-push": row}, {"android": {"capabilities": []}}) == {
+        "native-push: android fixture does not declare it"}
