@@ -4,7 +4,7 @@
   "mutants": [
     {"id": "VF-1", "mutant": "the axis / crosshair formatter ignores the chosen format",
      "file": "app/src/components/chart/engine/pool.js",
-     "from": "  const type = vf === 'volume' || vf === 'percent' ? vf : 'price'\n",
+     "from": "  if (vf === 'percent') return percentFormat(precision)\n  const type = vf === 'volume' ? vf : 'price'\n",
      "to": "  const type = 'price'\n",
      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/__tests__/outputValueFormatInspector.test.jsx", "expectRed": "failed"},
     {"id": "VF-2", "mutant": "the chip does not read the member's format",
