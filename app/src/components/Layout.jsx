@@ -1,6 +1,5 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, lazy } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
-import DeletionBanner from './DeletionBanner'
 import NavBar from './NavBar'
 import MobileNav from './MobileNav'
 import CommandPaletteGate from './CommandPaletteGate'
@@ -44,6 +43,9 @@ const AccountHours = lazy(() => import('./AccountHours').catch(() => ({ default:
 const UpdateReadyToast = lazy(() => import('./UpdateReadyToast').catch(() => ({ default: () => null })))
 // The phone app's home-screen quick actions and in-place links (lib/quickActions.js). Off first load like the two above:
 // it costs the Notebook's byte budget nothing, and it mounts only in a shell with the `quick-actions` capability.
+// The scheduled-deletion notice renders nothing for nearly every member, so it is off first load too (it made room in
+// the Notebook's byte budget for the quick actions above: first open read 1,233 B under master on a local build).
+const DeletionBanner = lazy(() => import('./DeletionBanner').catch(() => ({ default: () => null })))
 const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
@@ -275,7 +277,7 @@ export default function Layout({ children }) {
                   components/firstRun/firstRunStage.js; rail Layout.firstRunSlot.test.jsx. */}
               <div ref={registerFirstRunSlot} data-first-run-slot="" />
               {/* iOS PR-7b: "Your account will be deleted on ..." + Cancel deletion, only while scheduled. */}
-              <DeletionBanner />
+              <Suspense fallback={null}><DeletionBanner /></Suspense>
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
               <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>
