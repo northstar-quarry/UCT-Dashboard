@@ -63,3 +63,15 @@ describe('chart deep link', () => {
       .toBe(`${window.location.origin}/charts?sym=AMD&tf=15`)
   })
 })
+
+// X7 (2026-12-20): `sheet=<tracingId>` opens the chart on that tracing sheet.
+describe('X7: a tracing sheet in the link', () => {
+  it('round-trips, is stripped with the rest, and refuses a hostile id', async () => {
+    const m = await import('./chartDeepLink')
+    expect(m.CHART_SHEET_PARAM).toBe('sheet')
+    expect(m.chartsLinkPath({ symbol: 'NVDA', sheet: 't-1' })).toBe('/charts?sym=NVDA&sheet=t-1')
+    expect(m.readChartsLink('?sheet=t-1')).toEqual({ symbol: null, tf: null, sheet: 't-1' })
+    expect(m.readChartsLink('?sym=NVDA&sheet=%3Cx%3E')).toEqual({ symbol: 'NVDA', tf: null })
+    expect(m.stripChartsLink('?sheet=t-1&keep=1')).toBe('?keep=1')
+  })
+})

@@ -14,6 +14,7 @@ import { useState, useRef, useEffect, useContext } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
 import { safeInternalPath } from '../utils/safeInternalPath'
+import { ALERTS_PATH } from '../pages/alertsCenterPath'
 import { playAlertSound, showBrowserNotification, requestNotificationPermission } from '../utils/alertSound'
 import usePreferences from '../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -271,9 +272,15 @@ export default function AlertBell() {
         <div className={styles.dropdown}>
           <div className={styles.header}>
             <span className={styles.headerTitle}>Alerts</span>
-            {unreadCount > 0 && (
-              <button className={styles.markAll} onClick={markAllRead}>Mark all read</button>
-            )}
+            <span className={styles.headerActions}>
+              {unreadCount > 0 && (
+                <button className={styles.markAll} onClick={markAllRead}>Mark all read</button>
+              )}
+              {/* X7: every price alert, armed or gone off, at its own URL (pages/AlertsCenter.jsx) */}
+              <button type="button" className={styles.markAll} onClick={() => { setOpen(false); navigate(ALERTS_PATH) }}>
+                Price alerts
+              </button>
+            </span>
           </div>
 
           {/* 🔴 THE ALERTS THAT DID NOT REACH YOU. Rendered ABOVE the feed on

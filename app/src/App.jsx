@@ -91,6 +91,8 @@ const DesktopBridgeSync = plainLazy(() => import('./components/DesktopBridgeSync
 // X1: a tapped notification navigates in the running page (a few lines; capability-gated inside).
 // lazy: first paint does not wait for it (the phone shell holds a tap until the page subscribes)
 const NativePushTapRouter = plainLazy(() => import('./components/NativePushTapRouter').catch(() => ({ default: () => null })))
+import { ALERTS_PATH } from './pages/alertsCenterPath'
+const AlertsCenter = lazy(() => import('./pages/AlertsCenter'))
 // The phone app's minimum-version prompt: fetched only inside the iOS / Android app.
 const PhoneAppUpdate = plainLazy(() => import('./components/PhoneAppUpdate').catch(() => ({ default: () => null })))
 const Landing = lazy(() => import('./pages/Landing'))
@@ -405,11 +407,13 @@ function OptionsFlowRoute() {
   }
   // TERMINAL-NEXT: `?view=gex[&ticker=SYM]` opens the page on its GEX view (the UCT
   // Terminal's GEX function). Seeds initial state only; a bad ticker falls back to SPY.
+  const t = (params.get('ticker') || '').toUpperCase()
+  const ticker = /^[A-Z][A-Z.-]{0,6}$/.test(t) ? t : null
   if (params.get('view') === 'gex') {
-    const t = (params.get('ticker') || '').toUpperCase()
-    return <OptionsFlow initialMode="gex" initialGexTicker={/^[A-Z][A-Z.-]{0,6}$/.test(t) ? t : null} />
+    return <OptionsFlow initialMode="gex" initialGexTicker={ticker} />
   }
-  return <OptionsFlow />
+  // X7 (2026-12-20): `?ticker=SYM` opens the flow page's Search tab on that ticker (a bad one: the default page).
+  return <OptionsFlow initialTicker={ticker} />
 }
 
 // A Discord Activity launch lands on "/" with Discord's own parameters (see
@@ -674,6 +678,8 @@ export default function App() {
                     kept (the `Dashboard` lazy import above) — restore by rendering it here again. */}
                 <Route path="/dashboard" element={<Navigate to="/charts" replace />} />
                 <Route path="/today" element={<Today />} />
+                {/* X7 (2026-12-20): every price alert at one URL (alertsCenterPath.js; tests/test_view_urls.py). */}
+                <Route path={ALERTS_PATH} element={<AlertsCenter />} />
                 <Route path="/morning-wire" element={<MorningWire />} />
                 <Route path="/uct-20" element={<UCT20 />} />
                 <Route path="/breadth" element={<Breadth />} />

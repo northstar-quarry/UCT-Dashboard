@@ -153,3 +153,15 @@ def test_assetlinks_unset_is_a_clean_uncached_404_never_the_spa_shell(client, mo
         r = client.get(ASSETLINKS)
         assert r.status_code == 404 and r.content == b"", env
         assert r.headers["cache-control"] == "no-store"      # a cached 404 would outlive the fix
+
+
+def test_android_keeps_the_same_paths_in_the_browser_as_the_iphone(monkeypatch):
+    """X7: Android 15+ Dynamic App Links mirror the AASA's exclusions (purchase stays in the browser), catch-all last."""
+    monkeypatch.setenv("ANDROID_PACKAGE_NAME", "com.uctintelligence.app")
+    monkeypatch.setenv("ANDROID_CERT_SHA256", CERT)
+    stmt = well_known.android_asset_links()[0]
+    comps = stmt["relation_extensions"]["delegate_permission/common.handle_all_urls"]["dynamic_app_link_components"]
+    assert comps[-1] == {"/": "*"}
+    assert [c["/"] for c in comps[:-1]] == list(well_known.IOS_EXCLUDED_PATHS)
+    assert all(c.get("exclude") is True for c in comps[:-1])
+    assert {"/": "/pricing*", "exclude": True} in comps and {"/": "/checkout*", "exclude": True} in comps

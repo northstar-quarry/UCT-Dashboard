@@ -33,8 +33,12 @@ export const CHART_ALERT_PARAM = 'alert'
  *  READS it as well as `sym=` (and strips both); every link built here keeps writing `sym=`. */
 export const CHART_SYMBOL_ALIAS = 'symbol'
 
+/** X7 (2026-12-20): `sheet=<tracingId>` — the chart opens on that tracing sheet (drawingsStore `setActiveTracing`,
+ *  the same switch the Tracings panel makes). An id this device does not hold is ignored. */
+export const CHART_SHEET_PARAM = 'sheet'
+
 /** In-app path that opens the charts workspace on a symbol/timeframe (and, X1, on one alert). */
-export function chartsLinkPath({ symbol, tf, alert } = {}) {
+export function chartsLinkPath({ symbol, tf, alert, sheet } = {}) {
   const p = new URLSearchParams()
   const s = String(symbol || '').trim().toUpperCase()
   if (s) p.set(CHART_LINK_PARAMS.sym, s)
@@ -42,6 +46,8 @@ export function chartsLinkPath({ symbol, tf, alert } = {}) {
   if (t) p.set(CHART_LINK_PARAMS.tf, t)
   const a = String(alert ?? '').trim()
   if (a) p.set(CHART_ALERT_PARAM, a)
+  const sh = String(sheet ?? '').trim()
+  if (sh) p.set(CHART_SHEET_PARAM, sh)
   const q = p.toString()
   return q ? `${CHARTS_PATH}?${q}` : CHARTS_PATH
 }
@@ -59,10 +65,12 @@ export function readChartsLink(search) {
   const symbol = (p.get(CHART_LINK_PARAMS.sym) || p.get(CHART_SYMBOL_ALIAS) || '').trim().toUpperCase()
   const tf = (p.get(CHART_LINK_PARAMS.tf) || '').trim()
   const alert = (p.get(CHART_ALERT_PARAM) || '').trim()
-  if (!symbol && !tf && !alert) return null
+  const sheet = (p.get(CHART_SHEET_PARAM) || '').trim()
+  if (!symbol && !tf && !alert && !sheet) return null
   const out = { symbol: symbol || null, tf: tf || null }
   // only when present, so every caller that compares the {symbol, tf} shape is unchanged
   if (alert && /^[A-Za-z0-9_-]{1,64}$/.test(alert)) out.alert = alert
+  if (sheet && /^[A-Za-z0-9_.:-]{1,80}$/.test(sheet)) out.sheet = sheet
   return out
 }
 
@@ -97,7 +105,7 @@ export function _resetShareClaimForTests() { _shareClaimed = false }
  *  doesn't survive a refresh and fight the user's own later changes. */
 export function stripChartsLink(search) {
   const p = new URLSearchParams(String(search || ''))
-  for (const k of [...Object.values(CHART_LINK_PARAMS), CHART_SYMBOL_ALIAS, CHART_ALERT_PARAM]) p.delete(k)
+  for (const k of [...Object.values(CHART_LINK_PARAMS), CHART_SYMBOL_ALIAS, CHART_ALERT_PARAM, CHART_SHEET_PARAM]) p.delete(k)
   const q = p.toString()
   return q ? `?${q}` : ''
 }
