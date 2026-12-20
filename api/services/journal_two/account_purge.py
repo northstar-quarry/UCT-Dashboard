@@ -298,6 +298,8 @@ _DIRECT_USER_TABLES = (
     # no foreign key (owner-approved 2026-10-30, the census in tests/test_alert_erasure.py):
     # each is the member's own saved state, keyed by their user_id, self-ensured by its module.
     "screener_saved_screens",          # screener/saved_screens.py -- their saved screens
+    "ai_consent",                      # ai_consent.py -- their AI features yes/no (2026-12-20: a leaving
+                                       # member keeps no record of what they chose; a returning one is asked again)
     # Community scan-board layouts (screener_layout_gallery.py, auth.db): the layouts the member
     # shared, the reports they filed and the record of which layouts they loaded. What OTHER
     # members recorded about a leaving author's layouts goes in the join pass below. A layout
