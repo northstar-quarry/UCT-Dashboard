@@ -62,6 +62,7 @@ import { TABLES_FIT } from '../engine/objectTableDom'
 import * as defaultRegistry from '../engine/nativeRegistry'
 import { requirementNote } from '../engine/ast/parse'
 import { withoutGuardIds } from '../engine/ast/guardIdText'
+import { memberNote } from '../engine/ast/memberNoteText'
 import { isHouseCopyMeta } from '../house/houseNames'
 import styles from './AttachedPineDisclosures.module.css'
 
@@ -346,7 +347,7 @@ export default function AttachedPineDisclosures({
     <ul data-testid="pine-attached-disclosures" className={styles.notes}>
       {all.map((n) => (
         <li key={`${n.name}::${n.note}`}>
-          {withoutGuardIds(n.note)}
+          {memberNote(withoutGuardIds(n.note))}
           {n.retry ? (
             <>
               {' '}

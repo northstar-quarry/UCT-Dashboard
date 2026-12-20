@@ -14,33 +14,36 @@
 
 .statGroup {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: stretch;
+  gap: 0;
   flex-wrap: wrap;
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: var(--text-md);
   color: var(--text-bright);
 }
 
+/* One strip of figures, a label over each value, hairlines between: the Charts board's summary row, not a row of
+   boxed chips. */
 .stat {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px var(--space-lg) 2px 0;
+  margin-right: var(--space-lg);
+  border-right: 1px solid var(--border);
 }
+.stat:last-child { border-right: 0; margin-right: 0; }
 
 .statLabel {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--text-sm);
 }
 
 .statValue {
   color: var(--text-heading);
+  font-size: var(--text-xl);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .statSub {
@@ -129,8 +132,10 @@
 /* List | Table view toggle (RH holdings list is the default view). */
 .viewToggle {
   display: inline-flex;
-  border: 1px solid var(--border, #2a2a2e);
-  border-radius: var(--radius-pill);
+  padding: 2px;
+  gap: 2px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 
@@ -139,9 +144,10 @@
   border: none;
   background: transparent;
   color: var(--text-muted, #8a8a8a);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px 14px;
+  font-size: var(--text-base);
+  font-weight: 500;
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 

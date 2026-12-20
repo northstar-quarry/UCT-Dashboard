@@ -98,3 +98,29 @@ def test_the_picture_the_door_checks_draws_a_shifted_line_and_a_marker_at_its_pr
             "on__at": [0.0 if i % 3 == 0 else None for i in range(40)]}
     png = pr.render_png(bars, meta, cols, [])
     assert isinstance(png, (bytes, bytearray)) and png[:4] == b"\x89PNG"
+
+
+def test_the_inside_read_key_and_tree_are_the_charts_spelling():
+    """(2026-12-20, SEC-15 measured on Deepvue) ``|D|<field>|now``: a Deepvue daily read of the day the bar is inside, a
+    daily read only, allowed where the declared read is (``scriptReads.js::parseReadKey`` / ``readTree``, the same rules:
+    ``jsLaneDeepvueDailyInside.test.js``)."""
+    assert ssl.read_key("", "D", "sma(close,50)", 0, True) == "|D|sma(close,50)|now"
+    assert ssl.parse_read_key("|D|sma(close,50)|now") == {"base": "|D|close", "sym": "", "tf": "D", "field": "sma(close,50)",
+                                                          "back": 0, "inside": True, "helper": True}
+    assert ssl.parse_read_key("|D|close|now") == {"base": "|D|close", "sym": "", "tf": "D", "field": "close", "back": 0,
+                                                  "inside": True}
+    assert ssl.parse_read_key("|W|close|now") is None
+    assert "inside" not in ssl.parse_read_key("|D|close|3")
+    assert ssl.read_tree("", "D", "close", 0, True) == {"type": "tf", "value": "D", "inside": True,
+                                                        "args": [{"type": "series", "name": "close"}]}
+    assert "inside" not in ssl.read_tree("", "D", "close")
+
+
+def test_the_owners_atr_cloud_ports_with_no_difference_to_name():
+    """(2026-12-20) its daily read on an intraday chart is now Deepvue's own (the day the bar is inside), so the reply
+    lists no difference for it; a weekly read would still be said (the last completed week)."""
+    atr = (Path(__file__).resolve().parent / "fixtures" / "authoring" / "deepvue_atr_cloud.js").read_text(encoding="utf-8")
+    assert ssl.port_deepvue(atr)["notes"] == []
+    weekly = atr.replace("timeframe: '1D'", "timeframe: '1W'")
+    assert weekly != atr
+    assert any("last completed period" in n for n in ssl.port_deepvue(weekly)["notes"])

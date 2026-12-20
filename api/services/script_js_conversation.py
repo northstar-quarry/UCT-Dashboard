@@ -2021,15 +2021,71 @@ AFTER_PINE_NOTE = (
     "alternative here as a JavaScript indicator and say what it measures instead.")
 
 
+#: ⭐⭐ (2026-12-19, dev asks M034, M036) A QUESTION ABOUT THE WORKING BUILD IS ANSWERED FROM ITS RUN. "What is it right
+#: now?" went to an answer that could not read the build's output, so the member got no number (M034); an answer
+#: described behaviour the script does not have and never said its newest signal was months old (M036). The working
+#: program is run once on the chart's held bars (`door_self_verify.verify_js`: no network, its own ceiling) and the
+#: run's facts ride beside the request. DOOR_QUESTION_RUN_FACTS=off turns it off.
+RUN_FACTS_ENV = "DOOR_QUESTION_RUN_FACTS"
+RUN_FACTS_NOTE = ("These are the working build's real numbers on the member's chart data as UCT holds it. When the member "
+                  "asks what it reads now, or when something last happened, answer from them, and say the date of the bar "
+                  "the number is from: the member's live chart can hold a newer bar, where the number will have moved.")
+_QUESTION_LEAD = re.compile(r"^(?:what|why|when|where|how|which|is|are|does|do|did|can|could|should|will|would|explain|"
+                            r"tell\s+me)\b", re.I)
+_EDIT_LEAD = re.compile(r"^(?:make|change|add|remove|set|use|switch|turn|put|move|rename|delete|drop|replace|increase|"
+                        r"decrease|raise|lower|(?:how|what)\s+(?:about|if))\b", re.I)
+#: "can you make it red?" is an edit and "can you explain why" a question: the courtesy is read past
+_COURTESY_LEAD = re.compile(r"^(?:(?:please|pls|ok(?:ay)?|hey|hi|so|and|also)[\s,]+|(?:can|could|would|will)\s+(?:you|u|we|i)\s+"
+                            r"(?:please\s+)?|do\s+(?:it|that|this|the\s+same)\b)", re.I)
+
+
+def run_facts_on() -> bool:
+    return (os.environ.get(RUN_FACTS_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def question_about_build(message: Any, prior: Any) -> bool:
+    """Does the member ASK about the working JavaScript build (and not ask for a change to it)? True only with a working
+    program in hand, for words that end in "?" or open as a question, and never for words that open with an edit's
+    verb ("make", "change", "add"...) or as a suggestion ("how about", "what if"), a courtesy before it read past.
+    Never raises."""
+    if not isinstance(prior, Mapping) or not isinstance(prior.get("source"), str) or not prior["source"].strip():
+        return False
+    text = message.strip() if isinstance(message, str) else ""
+    asked = text
+    for _ in range(3):
+        cut = _COURTESY_LEAD.sub("", asked, count=1).lstrip()
+        if cut == asked:
+            break
+        asked = cut
+    if not asked or _EDIT_LEAD.match(asked):
+        return False
+    return bool(text.endswith("?") or _QUESTION_LEAD.match(asked))
+
+
+def run_facts_block(message: Any, prior: Any, chart: Any) -> str:
+    """The working build's run facts for a question about it (`question_about_build`), as the block `_messages` puts
+    beside the request; "" for any other turn, with the switch off, or when the run did not happen. One run, on held
+    bars only. Never raises."""
+    try:
+        if not run_facts_on() or not question_about_build(message, prior):
+            return ""
+        verdict = door_self_verify.verify_js(prior["source"], message, chart)
+        said = door_self_verify.run_facts_text(verdict.facts) if getattr(verdict, "ran", False) else ""
+        return f"\n\n<run_facts>\n{said}\n</run_facts> {RUN_FACTS_NOTE}" if said else ""
+    except Exception:                                  # noqa: BLE001 -- a question is still answered without them
+        return ""
+
+
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               handoff: bool = False, core_only: bool = False, after_pine: bool = False,
-              picture: Optional[Mapping[str, str]] = None) -> List[dict]:
+              picture: Optional[Mapping[str, str]] = None, run_facts: str = "") -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     _NAMED.set(named_text(message, turns, prior, kept, refused, picture))   # (2026-12-16) what the rule gates read
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+    out[0]["content"] += run_facts or ""   # ⭐⭐ (2026-12-19, dev asks M034, M036) a question: the working build's run
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
     # program, and a pasted Pine script is converted, never matched
     # ⭐⭐ (2026-12-16, capability set K32: offered in the system text beside three retrieved hand-written programs, the
@@ -2406,11 +2462,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
+        # ⭐⭐ (2026-12-19, dev asks M034, M036) a question about the working build is answered from its run
+        run_facts = "" if refused or picture else run_facts_block(message, prior, chart)
+        if run_facts:
+            trace["js"]["run_facts"] = True
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                              core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
                              after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
-                             picture=picture)
+                             picture=picture, run_facts=run_facts)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -2474,6 +2534,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
                 said = said or door_reply(source)
             from api.services import script_conversation as _sc
+            offer = reply_voice.closing_offer(said)    # (2026-12-20) kept last, after every door line below
             # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
             drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source")))   # an edit: only what is new
             legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source)
@@ -2521,6 +2582,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
+            said = reply_voice.offer_last(said, offer)
             from api.services import reply_says_once
             once = reply_says_once.once(said, message, turns)
             if once != said:

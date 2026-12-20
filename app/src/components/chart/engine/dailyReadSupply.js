@@ -190,8 +190,9 @@ export function dailyReadSupplyFor(def, frames, sym, chartTf, inputs, dataCtx = 
     symbols,
     newestFinal,
     stale: false,
-    place(column, chartBars, tf) {
-      const p = projectFrameColumns(own.bars, { v: column }, 'D', chartBars, tf, { newestFinal })
+    // ⭐⭐ (2026-12-20) `o.inside`: each chart bar shows the day it is inside (a Deepvue daily read, `scriptReads.js`)
+    place(column, chartBars, tf, o) {
+      const p = projectFrameColumns(own.bars, { v: column }, 'D', chartBars, tf, { newestFinal, inside: !!(o && o.inside === true) })
       if (p.stale) frame.stale = true
       return p.columns.v
     },
