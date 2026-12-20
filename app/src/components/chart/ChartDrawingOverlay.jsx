@@ -49,6 +49,7 @@ import {
 } from './drawingRenderers'
 import { useRenderBox } from './latestCallback'
 import { useReloadHold } from '../../lib/useReloadHold'
+import { ANGLE_SNAP_TOOLS, snapAngle45 } from './angleSnap'
 
 // ─── Tool definitions ────────────────────────────────────────────────────────
 const POINT_COUNT = {
@@ -372,6 +373,7 @@ export default function ChartDrawingOverlay({
   color, lineWidth,
   lineStyle = 'solid',
   magnet = false,
+  angleSnap = false,         // the drawing bar's 45° toggle (touch has no Shift): a line tool's free end snaps to 0/45/90°
   drawings: drawingsIn, addDrawing: addDrawingIn, updateDrawing: updateDrawingIn, removeDrawing,
   // ⛔ `reorderDrawing` IS GONE FROM THIS SIGNATURE. It arrived from StockChart
   // solely to feed the menu's `canReorder` / `onBringFront` / `onSendBack`
@@ -1080,6 +1082,33 @@ export default function ChartDrawingOverlay({
     }
     return best == null ? coords : { ...coords, price: best }
   }, [magnet, timeToIndex, bars, lineData, timeToLineValue])  // eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps are the values
+
+  // ── 45° snap (the drawing bar's toggle on touch, Shift on a keyboard) ──
+  // The free end of a line tool takes the nearest 0/45/90/135° ray from its other end, measured ON SCREEN.
+  // Horizontal keeps the anchor's exact price, vertical its exact time; a diagonal re-reads y from the bar the
+  // x landed on (time is quantized to bars), so the drawn segment is 45° on the pixels, not merely near it.
+  const snapLine = useCallback((anchor, coords) => {
+    if (!anchor || !coords || anchor.price == null || coords.price == null) return coords
+    if (anchor.paneY != null || coords.paneY != null) return coords
+    const a = toPixel(anchor.time, anchor.price, anchor.futureBars)
+    const b = toPixel(coords.time, coords.price, coords.futureBars)
+    if (!a || !b || a.x == null || a.y == null || b.x == null || b.y == null) return coords
+    const sn = snapAngle45(a.x, a.y, b.x, b.y)
+    if (sn.dir % 4 === 0) return { ...coords, price: anchor.price }
+    if (sn.dir % 4 === 2) {
+      const v = { ...coords, time: anchor.time }
+      if (Number.isFinite(anchor.futureBars) && anchor.futureBars > 0) v.futureBars = anchor.futureBars
+      else delete v.futureBars
+      return v
+    }
+    const c = toChart(sn.x, sn.y)
+    if (!c) return coords
+    const q = toPixel(c.time, anchor.price, c.futureBars)
+    if (!q || q.x == null) return { ...coords, ...c }
+    const y = a.y + (Math.sign(sn.y - a.y) || 1) * Math.abs(q.x - a.x)
+    const c2 = toChart(q.x, y)
+    return c2 ? { ...coords, ...c2, time: c.time, futureBars: c.futureBars } : { ...coords, ...c }
+  }, [toPixel, toChart])
 
   // ── Canvas setup & resize ──
   useEffect(() => {
@@ -2206,7 +2235,9 @@ export default function ChartDrawingOverlay({
     // means the overlay stops turning clicks into a drawing, which is exactly
     // what this line does. The panel is untouched.
     if (activeTool && activeTool !== 'cursor' && !isRetired(activeTool)) {
-      const newPending = [...pendingPoints, coords]
+      const placed = (pendingPoints.length === 1 && ANGLE_SNAP_TOOLS.has(activeTool) && (angleSnap || e.shiftKey))
+        ? snapLine(pendingPoints[0], coords) : coords
+      const newPending = [...pendingPoints, placed]
       const needed = POINT_COUNT[activeTool] || 2
 
       if (newPending.length >= needed) {
@@ -2283,7 +2314,7 @@ export default function ChartDrawingOverlay({
   // `toolDefaults` IS A REAL DEPENDENCY, not a lint appeasement: it is read when
   // a drawing is created, so a stale copy would mean "Save as default" did not
   // take effect until something unrelated happened to rebuild this callback.
-  }, [activeTool, hoverActive, pendingPoints, color, lineWidth, lineStyle, toChart, snap, addDrawing, setSelectedId, timeToIndex, bars, lineData, drawings, hitTestAll, hitTestHandle, repeatMode, isDragging, removeDrawing, selectedId, markTapHintSeen, toolDefaults])
+  }, [activeTool, hoverActive, pendingPoints, color, lineWidth, lineStyle, toChart, snap, addDrawing, setSelectedId, timeToIndex, bars, lineData, drawings, hitTestAll, hitTestHandle, repeatMode, isDragging, removeDrawing, selectedId, markTapHintSeen, toolDefaults, angleSnap, snapLine])
 
   const handlePointerMove = useCallback((e) => {
     if (inertRef.current) return
@@ -2445,6 +2476,10 @@ export default function ChartDrawingOverlay({
       // ruler cannot be tilted by dragging one end of it. Identity for every
       // other tool.
       newPoints = constrainPoints(d.type, newPoints)
+      // A dragged END of a line tool takes the same 45° snap as placing it (the toggle, or Shift).
+      if (drag.handleIdx != null && newPoints.length === 2 && ANGLE_SNAP_TOOLS.has(d.type) && (angleSnap || e.shiftKey)) {
+        newPoints = newPoints.map((p, i) => (i === drag.handleIdx ? snapLine(newPoints[1 - i], p) : p))
+      }
 
       // First move of a drag → snapshot the pre-drag state ONCE so the whole drag
       // collapses into a single undo step; per-move writes then skip history.
@@ -2479,9 +2514,11 @@ export default function ChartDrawingOverlay({
     }
 
     // Standard preview for drawing tools — snap so the preview shows the magnet target
-    setMouseCoords(snap(coords))
+    const previewAt = snap(coords)
+    setMouseCoords((pendingPoints.length === 1 && ANGLE_SNAP_TOOLS.has(activeTool) && (angleSnap || e.shiftKey))
+      ? snapLine(pendingPoints[0], previewAt) : previewAt)
     requestRedraw()
-  }, [activeTool, toChart, snap, requestRedraw, drawings, timeToIndex, nearestIndex, bars, updateDrawing, snapshotHistory, hitTestAll, hitTestHandle, rectForDrawing])
+  }, [activeTool, toChart, snap, requestRedraw, drawings, timeToIndex, nearestIndex, bars, updateDrawing, snapshotHistory, hitTestAll, hitTestHandle, rectForDrawing, pendingPoints, angleSnap, snapLine])
 
   const handlePointerUp = useCallback((e) => {
     if (e?.pointerId != null) activePointersRef.current.delete(e.pointerId)

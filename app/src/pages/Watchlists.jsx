@@ -193,6 +193,7 @@ import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
 import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
 import { haptic } from '../lib/nativeBridge'
+import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
 import { useFlagged } from '../hooks/useFlagged'
 import { useAuth } from '../context/AuthContext'
@@ -3403,7 +3404,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // for why this cannot simply be a dependency of that callback.
   useEffect(() => {
     navOrderRef.current = { syms: orderedSymsFlat, virtualized: anyListVirtualized }
-  }, [orderedSymsFlat, anyListVirtualized])
+    // …and to the phone chart's symbol strip, which swipes through this same order (lib/watchlistOrder.js).
+    if (embedded) publishWatchlistOrder(orderedSymsFlat)
+  }, [orderedSymsFlat, anyListVirtualized, embedded])
 
   // ⭐ THE SAME WIDGET, OFFERED TO THE AGENT (watchlistViews.js): what a member sees here, read from what is drawn, and the
   // two writers a member's own controls use (saveColCfg; the arrow keys' setSelectedSym + setHubSym). Written every render
