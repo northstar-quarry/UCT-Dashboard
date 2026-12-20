@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isDesktopApp } from './desktopBridge'
 import {
   getNativeInfo, hasNativeCapability, haptic, isMobileApp, isNativeApp, nativeBridgeInfo, nativePlatform,
-  onPushToken, openExternal, reportAppEvent, share, shellBillingMode,
+  getPushToken, getSessionStatus, onPushToken, openExternal, reportAppEvent, sessionRecover, sessionSignOut, share,
+  shellBillingMode,
 } from './nativeBridge'
 
 const desktop = () => ({
@@ -25,6 +26,7 @@ const ios = (over = {}) => ({
   push: {
     getPermission: vi.fn(), requestPermission: vi.fn(), register: vi.fn(), onToken: vi.fn(() => () => {}),
     onRegistrationError: vi.fn(), onTap: vi.fn(), onForeground: vi.fn(), clearDelivered: vi.fn(),
+    getToken: vi.fn(async () => ({ value: '' })),   // bridge v3: native-push needs it
   },
   ...over,
 })
@@ -132,5 +134,41 @@ describe('site-events on a phone shell (iOS bridge v2)', () => {
     expect(() => reportAppEvent('signed_in')).not.toThrow()
     window.uctNative = ios({ bridgeVersion: 2, capabilities: ['site-events'], reportEvent: () => { throw new Error('x') } })
     expect(() => reportAppEvent('signed_in')).not.toThrow()
+  })
+})
+
+describe('session-keeper on a phone shell (iOS bridge v3, server PR-10)', () => {
+  afterEach(() => { delete window.uctNative })
+  const session = () => ({ enroll: vi.fn(async () => {}), recover: vi.fn(async () => {}),
+    signOut: vi.fn(async () => {}), status: vi.fn(async () => ({ enrolled: true, available: true })) })
+
+  it('asks the shell only when it declares session-keeper with every method', async () => {
+    const s = session()
+    window.uctNative = ios({ bridgeVersion: 3, capabilities: ['session-keeper'], session: s })
+    expect(await sessionSignOut()).toBe(true)
+    expect(await sessionRecover()).toBe(true)
+    expect(await getSessionStatus()).toEqual({ enrolled: true, available: true })
+    expect(s.signOut).toHaveBeenCalledTimes(1)
+    expect(s.recover).toHaveBeenCalledTimes(1)
+    window.uctNative = ios({ bridgeVersion: 3, capabilities: [], session: s })          // not declared
+    expect(await sessionSignOut()).toBe(false)
+    window.uctNative = ios({ bridgeVersion: 3, capabilities: ['session-keeper'],
+      session: { ...s, status: undefined } })                                            // half-built shell
+    expect(await sessionRecover()).toBe(false)
+    expect(s.recover).toHaveBeenCalledTimes(1)
+  })
+
+  it('is a no-op in a browser, and a throwing shell never blocks a sign-out', async () => {
+    expect(await sessionSignOut()).toBe(false)
+    expect(await getSessionStatus()).toBe(null)
+    window.uctNative = ios({ bridgeVersion: 3, capabilities: ['session-keeper'],
+      session: { ...session(), signOut: vi.fn(async () => { throw new Error('keychain') }) } })
+    expect(await sessionSignOut()).toBe(false)
+  })
+
+  it('getPushToken hands back the shell registration as is', async () => {
+    const tok = { value: 'AB'.repeat(32), platform: 'ios', environment: 'production', bundleId: 'b', appVersion: '1.0.0' }
+    window.uctNative = ios({ bridgeVersion: 3, push: { ...ios().push, getToken: vi.fn(async () => tok) } })
+    expect(await getPushToken()).toEqual(tok)
   })
 })

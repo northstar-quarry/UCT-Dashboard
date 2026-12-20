@@ -856,6 +856,12 @@ def init_db():
             conn.execute("ALTER TABLE sessions ADD COLUMN last_seen_at TIMESTAMP")
             conn.commit()
             print("[auth] Migrated: added last_seen_at column to sessions")
+        if "device_credential_id" not in sess_cols:
+            # iOS app PR-10: the phone app's device credential this session came from
+            # (api/services/device_login.py), so signing it out revokes the credential too.
+            conn.execute("ALTER TABLE sessions ADD COLUMN device_credential_id TEXT")
+            conn.commit()
+            print("[auth] Migrated: added device_credential_id column to sessions")
 
         # Migration: add is_flagged_list column to watchlists if missing
         wl_cols = [row[1] for row in conn.execute("PRAGMA table_info(watchlists)").fetchall()]

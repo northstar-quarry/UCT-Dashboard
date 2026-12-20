@@ -16,6 +16,7 @@ import { readResearchNotices } from '../pages/research/notices/researchNoticeFla
 import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
 import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
+import { sessionRecover, sessionSignOut } from '../lib/nativeBridge'
 
 export const AuthContext = createContext(null)
 
@@ -343,6 +344,9 @@ export function AuthProvider({ children }) {
         // Definitive rejection — 401/403 (and every other 4xx, unchanged
         // from today's behavior): logged out, and any transient flag clears.
         if (fromBoot) noteBootUser(null)
+        // (iOS PR-10) inside the phone app a dropped cookie is not a sign-out: the shell re-signs in with its device
+        // credential and reloads the page (at most once a minute; a no-op in a browser and when the feature is dark)
+        if (res.status === 401) sessionRecover()
         publishPrefsUser(null)
         setSignedInHint(false)
         // ⛔ a seeded member is never left on screen once auth has said no
@@ -543,6 +547,9 @@ export function AuthProvider({ children }) {
     // closed meanwhile must never leave the member seeded on a shared device
     clearAuthSnapshot()
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
+    // (iOS PR-10) inside the phone app the shell revokes its "stay signed in" credential FIRST, while the cookie still
+    // works, then wipes its Keychain; a no-op in a browser. Bounded: a shell that never answers cannot hold a sign-out.
+    await Promise.race([sessionSignOut(), new Promise((r) => setTimeout(r, 2000))])
     // (2026-12-02) ...nor the kept definitions list: only the 401 path forgot it; a pressed sign-out left it in storage
     clearCachedDefinitions()
     setSignedInHint(false)

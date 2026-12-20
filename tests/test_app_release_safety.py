@@ -43,13 +43,14 @@ def test_the_config_door_is_anonymous_and_carries_no_member_data(monkeypatch):
     from api.routers import app_config as router
     monkeypatch.setenv("APP_MIN_VERSION_ANDROID", "2.0.0")
     monkeypatch.delenv("APP_PUSH_ENABLED", raising=False)
+    monkeypatch.delenv("APP_DEVICE_LOGIN_ENABLED", raising=False)
     app = FastAPI()
     app.include_router(router.router)
     r = TestClient(app).get("/api/app/config")
     assert r.status_code == 200
     body = r.json()
     assert set(body) == {"min_version", "store_url", "features"}
-    assert body["features"]["push"] is False          # APP_PUSH_ENABLED unset = off
+    assert body["features"] == {"push": False, "device_login": False}   # both flags unset = off
     assert body["min_version"] == {"ios": app_config.min_version("ios"), "android": "2.0.0"}
 
 
