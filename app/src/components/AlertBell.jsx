@@ -203,14 +203,9 @@ export default function AlertBell() {
   // The phone app's icon badge IS this count (owner decision D4, 2026-12-20): APNs puts it there with each alert
   // (api/services/app_push.py, the same 20-row window), and the bell keeps it current, so reading the alerts here
   // (one, or "Mark all read") clears it. Only from a real answer (`alerts` loaded), never from the empty first render;
-  // only when it changed. A no-op in a browser and on Android (no badge capability: the launcher dot instead).
-  const badgeSentRef = useRef(null)
-  useEffect(() => {
-    if (!userId || !Array.isArray(alerts)) return
-    if (badgeSentRef.current === unreadCount) return
-    badgeSentRef.current = unreadCount
-    setAppBadge(unreadCount)
-  }, [userId, alerts, unreadCount])
+  // only when it changed (the effect's deps). A no-op in a browser and on Android (no badge capability: the launcher dot).
+  const badgeReady = !!userId && Array.isArray(alerts)
+  useEffect(() => { if (badgeReady) setAppBadge(unreadCount) }, [badgeReady, unreadCount])
 
   // The phone app's "Alerts" quick action (lib/quickActions.js, dispatched by NativeRouteListener): open the list.
   useEffect(() => {

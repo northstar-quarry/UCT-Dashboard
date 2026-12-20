@@ -229,15 +229,14 @@ export const openAppStore = () => fire('app-update', 'openAppStore')
 // The app icon's unread badge (bridge v3, capability `badge`; iOS only, Android launchers draw a dot). The count is
 // the bell's unread alerts: APNs sets it with each alert (api/services/app_push.py), the page keeps it current.
 /** Show `count` (0-9999) on the app icon; 0 clears it. A no-op outside a shell with the capability. */
-export function setAppBadge(count) {
-  const n = Math.max(0, Math.min(9999, Math.floor(Number(count) || 0)))
-  fire('badge', 'badge.set', [n])
-}
+export const setAppBadge = (count) => fire('badge', 'badge.set', [Math.min(9999, Math.max(0, Math.floor(count) || 0))])
 export const clearAppBadge = () => fire('badge', 'badge.clear')
 
 // Home-screen quick actions (bridge v4, capability `quick-actions`): the shell owns the menu (Search, Alerts, Today,
 // Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out).
 export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickActions.setRecent', [Array.isArray(symbols) ? symbols : []])
+/** Sign-out: the app icon forgets the member (no unread count, no symbols in the long-press menu). */
+export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
 
 /**
  * A link the phone app was opened with while it was running (a universal link / App Link, or a home-screen quick
