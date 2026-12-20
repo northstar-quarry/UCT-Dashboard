@@ -140,7 +140,8 @@ def grouped(ymd: int, *, read: Optional[Callable[[int], Dict[str, tuple]]] = Non
         _inflight.add(ymd)
     job = lambda: _fetch(ymd, read or _read)        # noqa: E731
     if spawn is None:
-        threading.Thread(target=job, name=f"yf-tail-grouped-{ymd}", daemon=True).start()
+        from api.services import bars_cpu_pin as _cpu_pin
+        threading.Thread(target=_cpu_pin.bg(job), name=f"yf-tail-grouped-{ymd}", daemon=True).start()
     else:
         spawn(job)
     return None
