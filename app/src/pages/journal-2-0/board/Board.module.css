@@ -301,3 +301,61 @@
 :is([data-dn-rows='dense'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='dense']) .wInner li { padding-top: 0; padding-bottom: 0; min-height: 0; }
 :is([data-dn-dividers='none'] :global(.uct-frame):not([data-dn-dividers]), :global(.uct-frame)[data-dn-dividers='none']) .wInner :is(td, th, li) { border-bottom-color: transparent; border-top-color: transparent; }
 :is([data-dn-stripes='on'] :global(.uct-frame):not([data-dn-stripes]), :global(.uct-frame)[data-dn-stripes='on']) .wInner :is(tbody tr:nth-child(even) td, li:nth-child(even)) { background-color: color-mix(in srgb, var(--jb-ink, #f8f7f3) 3.5%, transparent); }
+
+/* ── Tabs in one slot (Charts' widget tabs): plain labels, the open one bright with the 2px gold line (UCT Signature
+   2b.1). The strip scrolls sideways when the slot holds more than fit. ── */
+.board { position: relative; }
+.wTabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; flex: 0 0.15 auto; }
+/* In a tabbed slot the tabs come first: the tags give up their room before a tab does. */
+.w[data-tabbed] .wTag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w[data-tabbed] .wSpace { flex: 1 1 0; min-width: 0; }
+.wTabs::-webkit-scrollbar { display: none; }
+.wTabWrap { display: inline-flex; align-items: center; flex: none; }
+.wTab { height: 100%; padding: 0 8px; border: 0; background: transparent; color: var(--jb-muted, #a9a59b); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.wTab:hover { color: var(--jb-ink, #ededed); }
+.wTab[aria-selected='true'] { color: var(--jb-ink, #ededed); box-shadow: inset 0 -2px 0 var(--ut-gold); }
+.wTabX, .wTabAdd { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--jb-muted, #a9a59b); cursor: pointer; flex: none; }
+.wTabX:hover, .wTabAdd:hover { color: var(--jb-ink, #ededed); background: color-mix(in srgb, var(--jb-ink, #ededed) 8%, transparent); }
+.wTabAdd { align-self: center; margin-left: 2px; }
+.wTabName { height: 24px; align-self: center; width: 140px; font-size: 12.5px; }
+
+/* ── Floating over the board: a card lifted above the grid, dragged by its bar, sized from its corner. ── */
+.floatBox { position: absolute; z-index: 30; display: flex; min-width: 240px; min-height: 160px; }
+.floatBox > .w { flex: 1; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); }
+.wFloatBar { cursor: grab; touch-action: none; }
+.wFloatBar:active { cursor: grabbing; }
+.wFloatSize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; }
+.w[data-floating] { position: relative; }
+
+/* ── Where a new widget will land, shown while the picker is open (Charts' ghost placement). ── */
+.ghost { display: flex; align-items: center; justify-content: center; border: 1.5px dashed color-mix(in srgb, var(--text, #ededed) 35%, transparent);
+  border-radius: 10px; background: color-mix(in srgb, var(--text, #ededed) 4%, transparent); color: var(--text-muted, #a9a59b); font-size: 12px; pointer-events: none; }
+
+/* ── A widget open in its own window leaves a note in its place. ── */
+.wPopped { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 100%; }
+.popPage { min-height: 100vh; padding: 8px; display: flex; box-sizing: border-box; }
+.popPage > .w { flex: 1; }
+
+/* ── "Show on board" from the widget settings window: a short ring around the widget. ── */
+.w[data-focused] { outline: 2px solid color-mix(in srgb, var(--text, #ededed) 55%, transparent); outline-offset: 2px; }
+
+/* ── The widget settings window with its rail (the Charts settings window: every widget on the board, left). ── */
+.panelRail { width: min(720px, calc(100vw - 32px)); }
+.panelSplit { display: flex; min-height: 0; flex: 1; }
+.panelSplit > .panelBody { flex: 1; min-width: 0; }
+.rail { width: 210px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 8px 10px 10px; border-right: 1px solid rgba(255, 255, 255, 0.06); min-height: 0; }
+.railList { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; }
+.railRow { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: #a9a59b; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.railRow[data-depth] { padding-left: 22px; }
+.railRow:hover { background: rgba(255, 255, 255, 0.04); color: #ededed; }
+.railRow[aria-current='true'] { background: #2c2e33; color: #ededed; font-weight: 600; }
+.railName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.railDot[data-in-use] { width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); flex: none; }
+.showOn { align-self: flex-start; }
+
+/* ── A board tab's right-click menu, and a tab being renamed (the Charts layout dock). ── */
+.tabMenu { position: fixed; z-index: 70; min-width: 160px; padding: 4px; display: flex; flex-direction: column; background: #1a1b1f; border: 1px solid #383b41; border-radius: 9px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+.tabMenuItem { padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #ededed; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.tabMenuItem:hover:not(:disabled), .tabMenuItem:focus-visible { background: #2c2e33; outline: none; }
+.tabMenuItem:disabled { color: #6b6862; cursor: default; }
+.tabName { height: 28px; width: 160px; align-self: center; }

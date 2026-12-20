@@ -108,11 +108,19 @@ export default function useJournalBoards(enabled, tier = null) {
   const api = useMemo(() => ({
     pickBoard: id => apply(model.pickBoard, [id], false),
     addWidget: (type, extra) => apply(model.addWidget, [type, seed(), TYPES, extra]),
-    removeWidget: id => apply(model.removeWidget, [id]),
+    removeWidget: id => apply(model.removeWidget, [id, TYPES]),
     duplicateWidget: id => apply(model.duplicateWidget, [id, seed(), TYPES]),
     setWidget: (id, patch) => apply(model.setWidget, [id, patch, TYPES]),
     acceptLayout: proposed => apply(model.acceptLayout, [proposed, TYPES]),
     nudgeWidget: (id, dir, resize) => apply(model.nudgeWidget, [id, dir, resize, TYPES]),
+    // Tabs in one slot, and widgets floating over the board (boardModel.js, "off the grid"). Opening a tab is not
+    // an edit to undo, as opening a board is not.
+    dockWidget: (id, hostId) => apply(model.dockWidget, [id, hostId, TYPES]),
+    undockWidget: id => apply(model.undockWidget, [id, TYPES]),
+    pickTab: (hostId, tabId) => apply(model.pickTab, [hostId, tabId], false),
+    floatWidget: (id, box) => apply(model.floatWidget, [id, box, TYPES]),
+    moveFloat: (id, box) => apply(model.moveFloat, [id, box]),
+    dropFloat: id => apply(model.dropFloat, [id, TYPES]),
     addBoard: name => apply(model.addBoard, [name, seed()]),
     addPresetBoard: preset => apply(model.addPresetBoard, [preset, seed(), TYPES]),
     duplicateBoard: id => apply(model.duplicateBoard, [id, seed()]),

@@ -152,10 +152,40 @@ function applyReaction(slug, { message_id, kind, on }) {
   bump(slug)
 }
 
+// ── Member blocks (iOS app program PR-6) ────────────────────────────────────
+// The server drops a blocked member's messages from every READ; the live stream is one
+// broadcast to every subscriber, so the client filters it here. The set comes from
+// GET /api/community/blocks (404 while blocking is off = an empty set), fetched when the
+// stream opens and again after each block or unblock.
+let blocked = new Set()
+
+/** Replace the block set and drop the blocked members' messages already on screen. */
+export function setBlockedMembers(ids) {
+  blocked = new Set((ids || []).map(String))
+  if (!blocked.size) return
+  for (const [slug, s] of store) {
+    const next = s.messages.filter((m) => !blocked.has(String(m.author_id)))
+    if (next.length !== s.messages.length) { s.messages = next; bump(slug) }
+  }
+}
+
+export function isBlockedAuthor(id) { return id != null && blocked.has(String(id)) }
+
+export async function refreshBlocks() {
+  try {
+    const { blocks } = await jget('/api/community/blocks')
+    setBlockedMembers((blocks || []).map((b) => b.member_id))
+  } catch (_) {
+    setBlockedMembers([])
+  }
+}
+
 // ── SSE event dispatch ──────────────────────────────────────────────────────
-function onEvent(name, data) {
+export function onEvent(name, data) {
   const slug = data.channel
   const payload = data.data || {}
+  if ((name === 'message' || name === 'message_edited') && isBlockedAuthor(payload.author_id)) return
+  if (name === 'typing' && isBlockedAuthor(payload.user_id)) return
   if (name === 'message' || name === 'message_edited') upsert(slug, payload)
   else if (name === 'message_deleted') {
     const s = slot(slug)
@@ -231,6 +261,7 @@ function open() {
     armWatchdog()
     // inverted gap-fill: SSE is already open + buffering; refetch each tail now.
     channels.forEach((slug) => gapFill(slug))
+    refreshBlocks()
   }
   for (const n of names) {
     es.addEventListener(n, (ev) => {

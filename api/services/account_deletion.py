@@ -1,0 +1,379 @@
+"""Account deletion: the ONE door every deletion goes through, and self-serve deletion with a grace
+period (iOS app program PR-7b; App Store Guideline 5.1.1(v): an app that lets people create an
+account must let them delete it, in the app, without a support ticket or an email).
+
+`delete_account_now(conn, user_id, actor=...)` is the whole deletion, in order:
+  1. the TOMBSTONE first (`auth._record_deletion_tombstone_or_refuse`): no tombstone, nothing is
+     deleted (a restore of an older backup would bring the account back);
+  2. the broker purge (encrypted credentials + a best-effort revoke at SnapTrade), non-fatal;
+  3. the journal purge, which also erases the member's community data (PR-7a), non-fatal: the
+     tombstone makes a restore's replay finish whatever it could not;
+  4. Stripe: the subscription is cancelled now, no proration (owner ruling: no refund), non-fatal;
+  5. `auth._cascade_delete_user`: every auth.db row and the account row, in one transaction.
+Both admin doors and the self-serve executor call it, and `tests/test_account_deletion_one_door.py`
+fails if anything else calls `_cascade_delete_user`.
+
+SELF-SERVE (flag `ACCOUNT_SELF_DELETE_ENABLED`, knob `ACCOUNT_DELETION_GRACE_DAYS`, default 30,
+range 0-30; owner decision 2026-12-19 "wait 30 days, then erase"):
+  * the request (`schedule`) re-checks the password (and the 2FA code when 2FA is on), writes a
+    `deletion_requests` row with status `scheduled` and `scheduled_for`, signs the member out
+    everywhere (every session, every web and app push registration: `REVOKE_AT_REQUEST`; every
+    phone's stay-signed-in credential through `device_login.revoke_all_for_user`), tells
+    Stripe not to renew (`cancel_at_period_end`), and emails the member the date;
+  * the member can sign back in during the grace period and cancel (`cancel`); signing in alone
+    does NOT cancel: the app's stay-signed-in token could otherwise undo a deletion without the
+    member doing anything;
+  * the executor (`execute_due`, every 15 minutes, `max_instances=1`) CLAIMS each due row by a
+    conditional UPDATE (scheduled -> running), so two ticks or two processes never run one
+    deletion twice; a row left `running` by a crash is re-claimed after `STALE_RUNNING_S` and
+    re-run, which is safe because every step above is idempotent; a failure marks the row
+    `failed` (ops ping once) and the next tick retries it. The row itself is deleted WITH the
+    account (FK ON DELETE CASCADE), which is why the email address is captured at request time.
+  * grace 0 deletes inside the request.
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+import threading
+import uuid
+from datetime import datetime, timedelta, timezone
+
+FLAG_ENV = "ACCOUNT_SELF_DELETE_ENABLED"
+GRACE_ENV = "ACCOUNT_DELETION_GRACE_DAYS"
+DEFAULT_GRACE_DAYS = 30
+MAX_GRACE_DAYS = 30
+CONFIRMATION = "delete my account"
+STALE_RUNNING_S = 3600
+
+#: Revoked the moment a member asks to be deleted: (table, member column). A table that does not
+#: exist (yet) is skipped. ⛔ A new sign-in or push credential table belongs here.
+REVOKE_AT_REQUEST = (
+    ("sessions", "user_id"),
+    ("web_push_subscriptions", "user_id"),
+    ("app_push_devices", "user_id"),
+)
+
+STATUSES = ("ticket", "scheduled", "running", "canceled", "completed", "failed")
+
+
+def enabled() -> bool:
+    return os.environ.get(FLAG_ENV, "0").strip() == "1"
+
+
+def grace_days() -> int:
+    raw = os.environ.get(GRACE_ENV, "").strip()
+    if not raw:
+        return DEFAULT_GRACE_DAYS
+    try:
+        n = int(raw)
+    except ValueError:
+        return DEFAULT_GRACE_DAYS
+    return max(0, min(MAX_GRACE_DAYS, n))
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ── the one door ────────────────────────────────────────────────────────────────────────
+
+def delete_account_now(conn, user_id: str, *, actor: str) -> dict:
+    """Delete one account completely. Raises HTTPException(500) when the tombstone cannot be
+    recorded (nothing deleted). See the module docstring for the steps."""
+    from api.routers.auth import _cascade_delete_user, _record_deletion_tombstone_or_refuse
+
+    tomb = _record_deletion_tombstone_or_refuse(conn, user_id)
+    report: dict = {"user_id": user_id, "actor": actor, "journal_two_purge": None, "stripe": None}
+    try:
+        from api.services.journal_two.broker import service as _broker_service
+        _broker_service.purge_on_account_deletion(user_id, conn)
+    except Exception as e:  # noqa: BLE001 -- non-fatal by design
+        print(f"[account-delete] broker purge failed (non-fatal): {e}")
+    try:
+        from api.services.journal_two import account_purge as _j2_purge
+        report["journal_two_purge"] = _j2_purge.purge_user_data(user_id, conn, tombstone=tomb)
+        if not report["journal_two_purge"]["ok"]:
+            print(f"[account-delete] journal_two purge had errors: {report['journal_two_purge']['errors']}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[account-delete] journal_two purge failed (non-fatal): {e}")
+        report["journal_two_purge"] = {"ok": False, "errors": [str(e)]}
+    report["stripe"] = cancel_subscription_now(conn, user_id)
+    _cascade_delete_user(conn, user_id)
+    report["deleted"] = True
+    return report
+
+
+# ── Stripe ──────────────────────────────────────────────────────────────────────────────
+
+def _stripe_sub(conn, user_id):
+    try:
+        row = conn.execute(
+            "SELECT stripe_subscription_id, status FROM subscriptions WHERE user_id = ? "
+            "AND stripe_subscription_id IS NOT NULL AND stripe_subscription_id != '' "
+            "ORDER BY rowid DESC LIMIT 1", (user_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    if not row or (row[1] or "") == "canceled":
+        return None
+    return row[0]
+
+
+def _stripe():
+    import stripe
+    if not (os.environ.get("STRIPE_SECRET_KEY") or getattr(stripe, "api_key", None)):
+        return None
+    return stripe
+
+
+def cancel_subscription_now(conn, user_id: str) -> str:
+    """Cancel at once, no proration. Lifetime/comped plans have no Stripe subscription."""
+    sub_id = _stripe_sub(conn, user_id)
+    if not sub_id:
+        return "none"
+    stripe = _stripe()
+    if stripe is None:
+        return "not-configured"
+    try:
+        stripe.Subscription.cancel(sub_id, prorate=False, invoice_now=False)
+        return "canceled"
+    except Exception as e:  # noqa: BLE001
+        print(f"[account-delete] stripe cancel failed for {user_id}: {e}")
+        return "error"
+
+
+def set_renewal(conn, user_id: str, *, renew: bool) -> str:
+    """cancel_at_period_end = not renew. Used at request (no renewal) and on cancel (renew)."""
+    sub_id = _stripe_sub(conn, user_id)
+    if not sub_id:
+        return "none"
+    stripe = _stripe()
+    if stripe is None:
+        return "not-configured"
+    try:
+        stripe.Subscription.modify(sub_id, cancel_at_period_end=not renew)
+        return "renewing" if renew else "ends-at-period-end"
+    except Exception as e:  # noqa: BLE001
+        print(f"[account-delete] stripe modify failed for {user_id}: {e}")
+        return "error"
+
+
+# ── self-serve: request, cancel, status ─────────────────────────────────────────────────
+
+#: Columns PR-7b adds to `deletion_requests` (auth_db.init_db runs `ensure_columns`).
+COLUMNS = (
+    ("scheduled_for", "TEXT"),
+    ("status", "TEXT NOT NULL DEFAULT 'ticket'"),
+    ("mode", "TEXT NOT NULL DEFAULT 'ticket'"),
+    ("email_snapshot", "TEXT"),
+    ("last_error", "TEXT"),
+    ("claimed_at", "TEXT"),
+)
+
+
+def ensure_columns(conn) -> None:
+    have = {r[1] for r in conn.execute("PRAGMA table_info(deletion_requests)").fetchall()}
+    for name, decl in COLUMNS:
+        if name not in have:
+            conn.execute(f"ALTER TABLE deletion_requests ADD COLUMN {name} {decl}")
+    conn.commit()
+
+
+def pending(conn, user_id: str):
+    """The member's open self-serve deletion (scheduled, running or failed), or None."""
+    row = conn.execute(
+        "SELECT id, created_at, scheduled_for, status, mode FROM deletion_requests "
+        "WHERE user_id = ? AND mode = 'self' AND status IN ('scheduled', 'running', 'failed') "
+        "ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def revoke_access(conn, user_id: str) -> dict:
+    """Sign the member out everywhere and stop every push to them. Also revokes every phone's
+    stay-signed-in credential (device_login.py, iOS PR-10) through that module's own revoke, so a
+    Keychain secret cannot device-login back in during the grace period. The rows stay (revoked,
+    reason `deletion_requested`) until the account is erased; the cascade deletes them then."""
+    from api.services import device_login
+    out = {"app_device_credentials": device_login.revoke_all_for_user(
+        user_id, "deletion_requested", conn=conn)}
+    for table, col in REVOKE_AT_REQUEST:
+        try:
+            out[table] = conn.execute(f'DELETE FROM "{table}" WHERE "{col}" = ?', (user_id,)).rowcount
+        except sqlite3.OperationalError as e:
+            if "no such table" not in str(e).lower():
+                raise
+            out[table] = None
+    conn.commit()
+    return out
+
+
+def schedule(conn, user: dict, reason: str = "", *, now: datetime | None = None) -> dict:
+    """Record the request, revoke access, stop renewal, email the date. Grace 0 deletes now.
+    Returns {request_id, scheduled_for, status, grace_days}."""
+    now = now or _now()
+    days = grace_days()
+    when = now + timedelta(days=days)
+    rid = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO deletion_requests (id, user_id, reason, status, mode, scheduled_for, email_snapshot) "
+        "VALUES (?, ?, ?, 'scheduled', 'self', ?, ?)",
+        (rid, user["id"], (reason or "").strip()[:2000], _iso(when), user.get("email") or ""))
+    conn.commit()
+    revoke_access(conn, user["id"])
+    set_renewal(conn, user["id"], renew=False)
+    _discord(f"**{user.get('email')}** asked to delete their account "
+             + ("now." if days == 0 else f"(erased {when:%Y-%m-%d})."))
+    if days == 0:
+        result = run_one(conn, rid, now=now)
+        return {"request_id": rid, "scheduled_for": _iso(when), "status": result, "grace_days": 0}
+    _email_scheduled(user.get("email"), user.get("display_name"), when)
+    return {"request_id": rid, "scheduled_for": _iso(when), "status": "scheduled", "grace_days": days}
+
+
+def cancel(conn, user_id: str) -> bool:
+    cur = conn.execute(
+        "UPDATE deletion_requests SET status = 'canceled', processed_at = CURRENT_TIMESTAMP "
+        "WHERE user_id = ? AND mode = 'self' AND status IN ('scheduled', 'failed')", (user_id,))
+    conn.commit()
+    if cur.rowcount:
+        set_renewal(conn, user_id, renew=True)
+        return True
+    return False
+
+
+# ── the executor ────────────────────────────────────────────────────────────────────────
+
+def _claim(conn, rid: str, now: datetime) -> bool:
+    stale = _iso(now - timedelta(seconds=STALE_RUNNING_S))
+    cur = conn.execute(
+        "UPDATE deletion_requests SET status = 'running', claimed_at = ? WHERE id = ? AND ("
+        "status IN ('scheduled', 'failed') OR (status = 'running' AND (claimed_at IS NULL OR claimed_at < ?)))",
+        (_iso(now), rid, stale))
+    conn.commit()
+    return cur.rowcount == 1
+
+
+def run_one(conn, rid: str, *, now: datetime | None = None, ping=None) -> str:
+    """Claim and execute one request. 'completed' | 'failed' | 'skipped' (someone else has it)."""
+    now = now or _now()
+    if not _claim(conn, rid, now):
+        return "skipped"
+    row = conn.execute("SELECT user_id, email_snapshot, status FROM deletion_requests WHERE id = ?",
+                       (rid,)).fetchone()
+    user_id, email = row[0], row[1]
+    prev_failed = conn.execute("SELECT last_error FROM deletion_requests WHERE id = ?", (rid,)).fetchone()[0]
+    try:
+        if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
+            delete_account_now(conn, user_id, actor="self-serve")
+        else:
+            conn.execute("DELETE FROM deletion_requests WHERE id = ?", (rid,))
+            conn.commit()
+    except Exception as e:  # noqa: BLE001 -- recorded, pinged, retried next tick
+        detail = getattr(e, "detail", None) or str(e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        conn.execute("UPDATE deletion_requests SET status = 'failed', last_error = ? WHERE id = ?",
+                     (str(detail)[:500], rid))
+        conn.commit()
+        if not prev_failed:
+            (ping or _ops_ping)(f"Account deletion {rid[:8]} failed and will retry every 15 minutes: "
+                                f"{str(detail)[:200]}")
+        return "failed"
+    _email_completed(email)
+    return "completed"
+
+
+def execute_due(now: datetime | None = None, ping=None) -> dict:
+    """Run every due self-serve deletion. Never raises."""
+    from contextlib import closing
+    from api.services.auth_db import get_connection
+    now = now or _now()
+    done = {"completed": 0, "failed": 0, "skipped": 0}
+    try:
+        with closing(get_connection()) as conn:
+            stale = _iso(now - timedelta(seconds=STALE_RUNNING_S))
+            ids = [r[0] for r in conn.execute(
+                "SELECT id FROM deletion_requests WHERE mode = 'self' AND ("
+                "(status IN ('scheduled', 'failed') AND scheduled_for <= ?) OR "
+                "(status = 'running' AND (claimed_at IS NULL OR claimed_at < ?))) ORDER BY scheduled_for",
+                (_iso(now), stale)).fetchall()]
+            for rid in ids:
+                done[run_one(conn, rid, now=now, ping=ping)] += 1
+    except Exception as e:  # noqa: BLE001
+        print(f"[account-delete] executor tick failed: {e}")
+    return done
+
+
+def register_jobs(scheduler) -> None:
+    from apscheduler.triggers.interval import IntervalTrigger
+    scheduler.add_job(execute_due, IntervalTrigger(minutes=15), id="account_deletion_executor",
+                      replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600)
+
+
+# ── messages ────────────────────────────────────────────────────────────────────────────
+
+def _ops_ping(text: str) -> None:
+    def _go():
+        try:
+            import json
+            import urllib.request
+            from api.services.alert_destination import ops_webhook
+            url = ops_webhook("warning", producer="account_deletion")
+            if not url:
+                return
+            req = urllib.request.Request(url, data=json.dumps({"content": text}).encode(),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=10).close()
+        except Exception:
+            pass
+    # auth_db.init_db imports this module, which puts it in bars-api's import graph: every spawn there
+    # leaves the serving CPU (tools/bars_spawn_census.py). Unarmed, bg(fn) is fn itself.
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_go), daemon=True).start()
+
+
+def _discord(text: str) -> None:
+    try:
+        from api.services.discord_notify import _send_webhook
+        _send_webhook({"title": "\U0001F6D1 Account deletion", "description": text, "color": 0xef4444})
+    except Exception:
+        pass
+
+
+def _send(to, subject, html) -> None:
+    if not to:
+        return
+    try:
+        from api.services import email_service
+        email_service.send_email(to, subject, html)
+    except Exception as e:  # noqa: BLE001
+        print(f"[account-delete] email failed: {e}")
+
+
+def scheduled_copy(when: datetime) -> str:
+    return (f"Your account and data will be permanently deleted on {when:%B} {when.day}, {when:%Y}. "
+            "Your subscription is cancelled now and won't renew. You can cancel the deletion "
+            "until then by signing in.")
+
+
+def _email_scheduled(email, name, when: datetime) -> None:
+    first = (name or "there").split(" ")[0]
+    _send(email, "Your UCT Intelligence account will be deleted",
+          f"<p>Hi {first},</p><p>{scheduled_copy(when)}</p>"
+          '<p>To keep your account, sign in at <a href="https://uctintelligence.com/account/delete">'
+          "uctintelligence.com</a> and choose Cancel deletion.</p>"
+          '<p style="color:#888;font-size:12px;">UCT Intelligence</p>')
+
+
+def _email_completed(email) -> None:
+    _send(email, "Your UCT Intelligence account has been deleted",
+          "<p>Your UCT Intelligence account and its data have been permanently deleted, and your "
+          "subscription is cancelled. Posts you made on The Floor stay, shown as from a former "
+          "member. If you pay through Whop, cancel that billing on Whop.</p>"
+          '<p style="color:#888;font-size:12px;">UCT Intelligence</p>')

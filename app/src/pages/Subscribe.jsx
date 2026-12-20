@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import AuthShell from '../components/auth/AuthShell'
 import styles from './AuthForm.module.css'
@@ -89,6 +89,10 @@ export default function Subscribe() {
           >
             Log out
           </button>
+          {/* iOS PR-7b (Guideline 5.1.1(v)): deleting the account is reachable without a plan. */}
+          <Link to="/account/delete" style={{ color: 'var(--sig-faint)', fontSize: 12, padding: 8 }}>
+            Delete account
+          </Link>
         </div>
     </AuthShell>
   )

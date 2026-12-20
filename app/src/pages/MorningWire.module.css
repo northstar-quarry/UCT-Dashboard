@@ -278,6 +278,8 @@
   right: 0;
   z-index: 2;
 }
+/* The iOS app's Share button beside Read aloud (NativeShareButton: never drawn in a browser). */
+.wireShare { margin-left: 8px; vertical-align: middle; }
 @media (max-width: 1024px) {
   /* On touch (phone AND tablet) the timestamp + button can't share a line — drop the button
      to its own right-aligned row above the brief instead of overlapping. ⚰️ Was phone-only: at 820 px the

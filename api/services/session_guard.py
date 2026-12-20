@@ -112,6 +112,10 @@ def _surplus_sessions(conn, user_id: str, keep_token: str, limit: int) -> list:
 def enforce_device_limit(conn, user_id: str, keep_token: str, limit: int) -> int:
     """Delete every session beyond the newest ``limit``. Returns how many went."""
     surplus = _surplus_sessions(conn, user_id, keep_token, limit)
+    # A phone app session kicked by the limit takes its device credential with it, or the
+    # app would sign itself straight back in and kick the next device (iOS app PR-10).
+    from api.services import device_login
+    device_login.revoke_linked(conn, [tok for tok, _ip, _ua in surplus], "device_limit")
     for tok, _ip, _ua in surplus:
         conn.execute("DELETE FROM sessions WHERE token = ?", (tok,))
     return len(surplus)
@@ -213,6 +217,8 @@ def check_sharing(conn, user_id: str, email: str, keep_token: str) -> bool:
         return False
     if _flagged_recently(conn, user_id):
         return False
+    from api.services import device_login
+    device_login.revoke_all_for_user(user_id, "sharing_alarm", except_session=keep_token, conn=conn)
     cur = conn.execute(
         "DELETE FROM sessions WHERE user_id = ? AND token != ?", (user_id, keep_token))
     signed_out = cur.rowcount

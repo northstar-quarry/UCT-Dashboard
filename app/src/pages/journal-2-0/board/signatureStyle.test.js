@@ -14,7 +14,8 @@ const laterCapitals = name => String(name).split(/[\s,:()/-]+/).slice(1).filter(
 const css = readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ selector: m[1].trim(), body: m[2] }))
 const GOLD = /--ut-gold|#c9a84c/i
-const MARKS_STATE = /\[aria-(selected|pressed|checked|current)='?(true|page)'?\]|:focus-visible/
+// [data-in-use]: the in-use dot (docs/uct-signature-style.md 2b), e.g. a widget in the settings rail that has its own settings.
+const MARKS_STATE = /\[aria-(selected|pressed|checked|current)='?(true|page)'?\]|:focus-visible|\[data-in-use\]/
 // gold in a rule any of whose selectors is a resting element (not current, chosen or focused)
 const isDecoration = r => GOLD.test(r.body) && !r.selector.split(',').every(sel => MARKS_STATE.test(sel))
 

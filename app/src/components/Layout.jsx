@@ -1,5 +1,6 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, lazy } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
+import DeletionBanner from './DeletionBanner'
 import NavBar from './NavBar'
 import MobileNav from './MobileNav'
 import CommandPaletteGate from './CommandPaletteGate'
@@ -34,6 +35,7 @@ import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVa
 import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
+import { syncStatusBar } from '../lib/statusBar'
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
@@ -135,6 +137,10 @@ export default function Layout({ children }) {
     // shows through). 'light' is the other explicit base.
     el.dataset.theme = t === 'light' ? 'light' : t === 'oled' ? 'oled' : 'dark'
   }, [prefs.theme])
+
+  // iOS app program PR-11: the status bar's text follows the theme (dark text on a light theme).
+  // Runs after the theme effect above; a no-op outside a shell with `status-bar`.
+  useEffect(() => { syncStatusBar(document.documentElement) }, [prefs.theme])
 
   // Smooth theme transitions
   useEffect(() => {
@@ -264,6 +270,8 @@ export default function Layout({ children }) {
                   nothing on the page; the slot itself is empty and has no box at all.
                   components/firstRun/firstRunStage.js; rail Layout.firstRunSlot.test.jsx. */}
               <div ref={registerFirstRunSlot} data-first-run-slot="" />
+              {/* iOS PR-7b: "Your account will be deleted on ..." + Cancel deletion, only while scheduled. */}
+              <DeletionBanner />
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
               <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>

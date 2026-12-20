@@ -71,11 +71,16 @@ def update_required(platform: str, app_version: str | None) -> bool:
 def features() -> dict:
     """Which server-side app features are switched on (each its own ledgered gate, read per call).
     The shell and the page offer a feature only when it says True. Never raises."""
-    out = {"push": False}
+    out = {"push": False, "device_login": False}
     try:
         from api.services import app_push
         out["push"] = bool(app_push.is_enabled())
     except Exception:  # noqa: BLE001 -- the universal /me path must never fail on this
+        pass
+    try:
+        from api.services import device_login
+        out["device_login"] = bool(device_login.is_enabled())
+    except Exception:  # noqa: BLE001
         pass
     return out
 

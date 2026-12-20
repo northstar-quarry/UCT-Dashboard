@@ -53,4 +53,10 @@ describe('Floor Report action', () => {
     render(<Comment postId={11} comment={{ ...comment, author: 'u-me' }} dispatch={() => {}} me={me} />)
     expect(screen.queryByRole('button', { name: 'Report this comment' })).toBeNull()
   })
+
+  it('a reply by a member I blocked shows only the hidden line (iOS PR-6)', () => {
+    render(<Comment postId={11} comment={{ ...comment, blocked: true, body: '' }} dispatch={() => {}} me={me} />)
+    expect(screen.getByText('Hidden — you blocked this member')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Report this comment' })).toBeNull()
+  })
 })
