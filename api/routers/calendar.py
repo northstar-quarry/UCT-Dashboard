@@ -2038,6 +2038,19 @@ def cached_report_session(sym: str, ds: str) -> str | None:
 _MONTH_CACHE_TTL = 1800  # 30 minutes
 
 
+_MONTH_WEEK_WORKERS = 3
+
+
+def _read_month_weeks(mondays: list) -> list:
+    """`_get_or_build_range_week` for each Monday, side by side, results in the same order (D11)."""
+    if len(mondays) <= 1:
+        return [_get_or_build_range_week(m) for m in mondays]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(_MONTH_WEEK_WORKERS, len(mondays)),
+                            thread_name_prefix="cal-month") as pool:
+        return list(pool.map(_get_or_build_range_week, mondays))
+
+
 @router.get("/api/calendar/month")
 def get_month_calendar(year: int = 0, month: int = 0):
     """Return full-month earnings bucketed by date.
@@ -2082,9 +2095,17 @@ def get_month_calendar(year: int = 0, month: int = 0):
 
     days: dict[str, dict] = {}
     degraded = False   # any week missing/empty from a provider failure?
+    mondays = []
     monday = _monday_of(first)
     while monday <= last:
-        wk = _get_or_build_range_week(monday)
+        mondays.append(monday)
+        monday += timedelta(days=7)
+    # App defect D11 (2026-12-19): the 5-6 week builds ran ONE AFTER ANOTHER, so a cold month took ~25 s (measured on
+    # prod) and the client's 30 s section deadline turned a slow read into "earnings couldn't be read". The weeks are
+    # independent and `_get_or_build_range_week` already holds a per-week build lock, so they are read side by side
+    # (bounded, so one month never opens more than _MONTH_WEEK_WORKERS provider calls at once). Order is kept.
+    weeks = _read_month_weeks(mondays)
+    for monday, wk in zip(mondays, weeks):
         # 2026-09-03 range_empty follow-up: "range_error" is the honest
         # failure signal now — a plain "range_empty" week is a genuinely
         # confirmed-quiet week, not a degraded one (see _build_range_week).
@@ -2099,7 +2120,6 @@ def get_month_calendar(year: int = 0, month: int = 0):
                     bucket[timing].append({**e, "timing": timing})
             if bucket["bmo"] or bucket["amc"] or bucket["tbd"]:
                 days[ds] = bucket
-        monday += timedelta(days=7)
 
     # `degraded` is said to the client (quality pass 2026-10-05): a week a provider failed to
     # answer contributes no reporters, and a grid with holes in it read as a quiet month.
