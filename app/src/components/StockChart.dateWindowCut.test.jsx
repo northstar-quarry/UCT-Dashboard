@@ -3,7 +3,8 @@
 // set by the host). Traced on production (rig-coverage de-trace): the load at the date kept the render window decided for
 // the present (the same symbol and timeframe key), whose start TIME the dated rows do not reach, so the library was handed
 // every row of the window read (3,000-6,000 on 1m/5m, 29-35 ms), then the anchor frame extended it again.
-//   W1 the jump hands the candle series a few screens around the anchor, not the whole read (CONTROL: the read is long)
+//   W1 the jump's FIRST candle setData is already the cut around the anchor, and every one is a few screens (CONTROL: the
+//      read is long, and the anchor bar is mid-read, out of the present's cut)
 //   W2 ...and the frame drawn is the anchor's: the date's last bar at the right edge, the member's span
 import { useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
@@ -12,7 +13,7 @@ import { pinWallClock } from '../testing/pinnedWallClock'
 import { loadWithBarStore } from '../testing/barStoreModes'
 
 
-const T = vi.hoisted(() => ({ ts: null, series: [], onBar: null, push: null, empties: [], handed: 0 }))
+const T = vi.hoisted(() => ({ ts: null, series: [], onBar: null, push: null, empties: [], handed: 0, calls: [] }))
 vi.mock('lightweight-charts', async (importOriginal) => {
   const real = await importOriginal()
   const W = 600
@@ -52,7 +53,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
   const makeSeries = (ctor, options) => {
     const s = {
       __ctor: ctor, __options: { ...(options || {}) }, __data: [],
-      setData: (d) => { if (!(d || []).length && s.__ctor === real.CandlestickSeries) T.empties.push(Date.now()); if (s.__ctor === real.CandlestickSeries) T.handed += (d || []).length; s.__data = [...(d || [])]; recompute() },
+      setData: (d) => { if (!(d || []).length && s.__ctor === real.CandlestickSeries) T.empties.push(Date.now()); if (s.__ctor === real.CandlestickSeries) { T.handed += (d || []).length; T.calls.push({ n: (d || []).length, first: d?.[0]?.time, last: d?.at?.(-1)?.time }) } s.__data = [...(d || [])]; recompute() },
       update: (p, historical) => {
         if (!p) return
         const i = s.__data.findIndex(d => d.time === p.time)
@@ -270,23 +271,31 @@ const sessionOn = (m0, d) => {
   const open = Math.floor(Date.UTC(2026, m0, d, 9 + off, 30) / 1000)
   return Array.from({ length: 390 }, (_, i) => ({ t: open + i * 60, o: 50 + (i % 7) * 0.1, h: 50.5 + (i % 7) * 0.1, l: 49.5, c: 50.1, v: 100 }))
 }
-// 16 sessions ending at the date (Oct 13 - Nov 3): a window read of 6,240 rows
-const READ = [13, 14, 15, 16, 19, 20, 21, 22, 23, 26, 27, 28, 29, 30].flatMap((d) => sessionOn(9, d)).concat(sessionOn(10, 2), sessionOn(10, 3))
+// the window read at the date: 16 sessions up to it (Oct 13 - Nov 3) and 5 after it (Nov 4 - 10), 8,190 rows. The rows after
+// the date put the anchor bar mid-read: the present's cut (the newest rows) does not hold it
+const BEFORE = [13, 14, 15, 16, 19, 20, 21, 22, 23, 26, 27, 28, 29, 30].flatMap((d) => sessionOn(9, d)).concat(sessionOn(10, 2), sessionOn(10, 3))
+const READ = BEFORE.concat(...[4, 5, 6, 9, 10].map((d) => sessionOn(10, d)))
+const ANCHOR_T = BEFORE.at(-1).t
 const WIDTH = 100
 
 describe('a date jump hands the library the cut its anchor frame draws (real StockChart)', () => {
-  it('W1 + W2 a few screens around the anchor, framed at the date', async () => {
+  it('W1 + W2 one cut around the anchor, framed at the date', async () => {
     T.dated = READ
     await mount()
     T.handed = 0
+    T.calls.length = 0
     await T.setAnchor({ date: DATED, width: WIDTH })
-    expect(await until(() => realCandles().length > 0 && realCandles().at(-1).time === READ.at(-1).t, 5000), 'NON-VACUITY: at the date').not.toBeNull()
+    expect(await until(() => frame()?.last === String(ANCHOR_T), 5000), `NON-VACUITY: framed at the date; ${JSON.stringify(frame())}`).not.toBeNull()
     await wait(200)
-    expect(READ.length, 'CONTROL: the read is long').toBeGreaterThan(6000)
-    expect(T.handed, 'rows handed to the candles for the jump').toBeLessThanOrEqual(1500)
+    expect(READ.length, 'CONTROL: the read is long').toBeGreaterThan(8000)
+    const jump = T.calls.filter((c) => c.n > 0)
+    expect(jump.length, 'NON-VACUITY: the jump set the candles').toBeGreaterThan(0)
+    // the FIRST rows handed are already the anchor's cut (never the present's cut, then the anchor's: two data passes)
+    expect(jump[0].first, `first cut ${JSON.stringify(jump)}`).toBeLessThanOrEqual(ANCHOR_T - WIDTH * 60)
+    expect(jump[0].last, `first cut ${JSON.stringify(jump)}`).toBeGreaterThanOrEqual(ANCHOR_T)
+    for (const c of jump) expect(c.n, `every cut a few screens: ${JSON.stringify(jump)}`).toBeLessThanOrEqual(1500)
     expect(realCandles().length, 'the library holds a few screens').toBeLessThanOrEqual(1500)
     const f = frame()
-    expect(f.last, 'the date\'s last bar at the right edge').toBe(String(READ.at(-1).t))
     expect(f.to - f.from + 1, 'the member\'s span').toBeGreaterThanOrEqual(WIDTH - 2)
     expect(f.to - f.from + 1).toBeLessThanOrEqual(WIDTH + 2)
   }, 30_000)

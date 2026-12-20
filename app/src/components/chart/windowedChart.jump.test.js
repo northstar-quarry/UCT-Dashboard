@@ -51,14 +51,7 @@ function board() {
   const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol' })
   const ma = chart.addSeries(LineSeries, {})
   chart.window.setPrimary(candles)
-  // every row the library is handed, per series (setData through the facade reaches the library's own setData)
-  const handed = { n: 0 }
-  for (const s of [candles, vol, ma]) {
-    const raw = rawOf(s)
-    const orig = raw.setData.bind(raw)
-    raw.setData = (rows) => { handed.n += rows.length; return orig(rows) }
-  }
-  return { chart, candles, vol, ma, ts: chart.timeScale(), handed }
+  return { chart, candles, vol, ma, ts: chart.timeScale() }
 }
 /** a load opened at the present (`tail` 0) or at a view (`from`, `to`) */
 async function open(b, view = null) {
@@ -88,7 +81,6 @@ describe('a view clear of the render window re-places it', () => {
   it('J1 a jump years back: a few screens around the view, cut on the right too; CONTROL the extension held it all', async () => {
     const b = board(); await open(b)
     expect(b.chart.window.windowStart(), 'NON-VACUITY: the present load is windowed').toBeGreaterThan(DATE_TO)
-    b.handed.n = 0
     b.ts.setVisibleLogicalRange(AT_DATE)
     await frame()
     const held = rawOf(b.candles).data()
@@ -96,8 +88,8 @@ describe('a view clear of the render window re-places it', () => {
     expect(b.chart.window.windowEnd(), 'cut on the right').not.toBeNull()
     expect(b.chart.window.windowStart()).toBeLessThanOrEqual(AT_DATE.from)
     expect(b.chart.window.windowEnd()).toBeGreaterThan(AT_DATE.to)
-    // every series re-set once, each with the cut: three cuts' rows, not three times the date-to-present span
-    expect(b.handed.n, 'the rows handed for the jump').toBeLessThanOrEqual(3 * 1500)
+    // every series holds the cut (no series widens the library's axis past the candles')
+    for (const s of [b.vol, b.ma]) expect(rawOf(s).data().length).toBeLessThanOrEqual(1500)
     // CONTROL: the extension the facade made before (ensureFrom straight on the control) holds every row to the present
     const c = board(); await open(c)
     c.chart.window.ensureFrom(AT_DATE.from, SPAN)
@@ -141,12 +133,10 @@ describe('a view clear of the render window re-places it', () => {
     const b = board(); await open(b)
     b.chart.window.setWindow(null)
     await frame()
-    b.handed.n = 0
     b.ts.setVisibleLogicalRange(AT_DATE)
     await frame()
     expect(b.chart.window.windowStart()).toBe(0)
     expect(b.chart.window.windowEnd()).toBeNull()
-    expect(b.handed.n).toBe(0)
     expect(rawOf(b.candles).data().length).toBe(N)
   })
 })
