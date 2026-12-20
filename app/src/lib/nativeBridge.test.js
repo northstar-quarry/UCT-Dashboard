@@ -145,11 +145,13 @@ describe('iOS bridge v3 capabilities (badge, session-keeper, push.getToken)', ()
     ...over,
   })
   it('counts a capability only when every method is there', () => {
-    window.uctNative = v3({ push: { ...ios().push, getToken: vi.fn() } })
+    window.uctNative = v3()
     expect(hasNativeCapability('badge')).toBe(true)
     expect(hasNativeCapability('session-keeper')).toBe(true)
     expect(hasNativeCapability('native-push')).toBe(true)
-    window.uctNative = v3({ session: { enroll: vi.fn() } })
+    const v2Push = { ...ios().push }
+    delete v2Push.getToken
+    window.uctNative = v3({ session: { enroll: vi.fn() }, push: v2Push })
     expect(hasNativeCapability('session-keeper')).toBe(false)
     expect(hasNativeCapability('native-push')).toBe(false) // a shell without push.getToken
   })
