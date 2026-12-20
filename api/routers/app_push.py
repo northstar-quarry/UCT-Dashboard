@@ -41,7 +41,7 @@ def _armed() -> None:
 def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
     """Paid gate for push notifications (the web push router's sentence)."""
     if not is_paid_user(user):
-        raise HTTPException(status_code=402, detail="Push notifications require a paid plan")
+        raise HTTPException(status_code=402, detail="Phone app notifications require a paid plan")
     return user
 
 
