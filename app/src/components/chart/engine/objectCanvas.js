@@ -589,7 +589,9 @@ export function paintObjects(ctx, state, m) {
     // one, which is a different claim about the market.
     // ⚰️ (2026-12-12, impossible_refuse-026) A VERTICAL LINE EXTENDS UP AND DOWN. Both its ends have one x, so snapping them to
     // the plot's left and right edges drew a near-flat diagonal across the chart instead of a line from top to bottom.
-    const upright = x1 === x2
+    // (2026-12-20, set N N076) a POINT (both ends one place: yesterday's high drawn from today's bar) extended runs flat to the
+    // side, never up or down: as upright it drew a stray vertical stroke from its price to the pane's edge.
+    const upright = x1 === x2 && y1 !== y2
     if (upright && l.extend && l.extend !== 'none') {
       const down = y2 >= y1
       const [far, near] = down ? [height, 0] : [0, height]

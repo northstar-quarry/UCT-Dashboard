@@ -18,6 +18,10 @@ describe('a vertical line', () => {
     expect(draw({ ...UP, extend: 'right' })).toEqual([[100, 200], [100, 0]]); expect(draw({ ...UP, extend: 'left' })).toEqual([[100, 300], [100, 120]])
     expect(draw({ ...DOWN, extend: 'right' })).toEqual([[100, 120], [100, 300]]); expect(draw({ ...UP, extend: 'none' })).toEqual([[100, 200], [100, 120]])
   })
+  it('a POINT (both ends one place) extended runs flat to the side, never up or down (2026-12-20, set N N076)', () => {
+    expect(draw({ x1: 100, x2: 100, y1: 150, y2: 150, extend: 'right' })).toEqual([[100, 150], [400, 150]])
+    expect(draw({ x1: 100, x2: 100, y1: 150, y2: 150, extend: 'both' })).toEqual([[0, 150], [400, 150]])
+  })
   it('CONTROL: a sloped or flat one still runs to the sides, on its slope', () => {
     expect(draw({ x1: 100, x2: 200, y1: 100, y2: 150, extend: 'both' })).toEqual([[0, 50], [400, 250]]); expect(draw({ x1: 100, x2: 200, y1: 100, y2: 100, extend: 'both' })).toEqual([[0, 100], [400, 100]])
   })
