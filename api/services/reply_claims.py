@@ -1091,6 +1091,12 @@ def cut_claims(text: Any, claims: List[Mapping[str, Any]]) -> Any:
             spans.append((sep, piece, at, at + len(piece)))
             at += len(piece)
         hit = {i for i, (_, _, a, b) in enumerate(spans) for c in found if a <= int(c.get("start", -1)) < b}
+        # ⭐⭐ (2026-12-20, set N N044: "... lists each trade's size, risk and open P/L, with that P/L in R." left "That P/L
+        # in R.") a piece joined by ", with / and / so / while / plus" leans on the piece before it: when that one goes,
+        # it goes too. Only "; " starts a clause that stands alone.
+        for i in range(1, len(spans)):
+            if i - 1 in hit and not spans[i][0].startswith(";"):
+                hit.add(i)
         rest = [(sep, piece) for i, (sep, piece, _, _) in enumerate(spans) if i not in hit and piece.strip()]
         if not rest or len(rest) == len(spans) or not all(_balanced(piece) for _, piece in rest):
             continue                                       # the claim is the sentence (or holds it together): it goes
@@ -1264,6 +1270,28 @@ def settings_claims(reply: Any, lane: str, built: Any) -> List[Dict[str, Any]]:
     except Exception:                                   # noqa: BLE001
         return []
     return out
+
+
+#: ⭐⭐ (2026-12-20, set N N086/N473: "the 4% and 5% thresholds are fixed in the formula" over a formula whose 4 and 5 are
+#: both settings in the member's panel) a formula's numbers ARE its settings; only a running value's coefficients (inside
+#: an accum) are written as plain numbers. Said of a formula with no running value, "fixed" is false: it says "settings".
+_FIXED_IN = re.compile(r"\b(is|are)\s+((?:both\s+|all\s+)?)(?:fixed|hard-?coded|set)\s+in\s+the\s+(?:formula|code)\b"
+                       r"(?:\s*\(not\s+(?:a\s+)?settings?\))?", re.I)
+
+
+def formula_fixed_corrected(reply: Any, lane: Any, built: Any) -> Any:
+    """``reply`` with "is/are fixed in the formula" said as "is a setting/are settings" when the build is a formula with
+    no running value (`_FIXED_IN`). Anything else, and a formula with an accum, is returned as it came. Never raises."""
+    try:
+        if lane != "formula" or not isinstance(reply, str) or not _FIXED_IN.search(reply):
+            return reply
+        text = built if isinstance(built, str) else json.dumps(built, default=str)
+        if re.search(r"accum", text, re.I):
+            return reply
+        return _FIXED_IN.sub(lambda m: (f"{m.group(1)} {m.group(2)}" + ("a setting" if m.group(1).lower() == "is"
+                                                                         else "settings")), reply)
+    except Exception:                                   # noqa: BLE001
+        return reply
 
 
 def settings_fixed(text: Any, claims: List[Mapping[str, Any]]) -> Any:

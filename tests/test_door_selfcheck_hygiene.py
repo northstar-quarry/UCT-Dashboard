@@ -311,3 +311,24 @@ def test_a_setting_that_shifts_an_output_is_not_called_inert():
   compute(bar) { return { a: bar.close, lag: bar.close } },
 })"""
     assert door_lints.inert_settings("js", src) == ["dead"]
+
+
+def test_a_cut_claim_takes_the_clause_that_leans_on_it():
+    """(2026-12-20, set N N044) "... lists each trade's size, risk and open P/L, with that P/L in R." lost its table claim
+    and kept "That P/L in R.": a piece joined by ", with" goes with the piece it leans on; one after "; " stands alone."""
+    s = "A table in the top right lists each trade's size, risk and open P/L, with that P/L in R."
+    assert reply_claims.cut_claims("Entry is grey. " + s + " Settings: x.", [{"sentence": s, "start": 2}]) == "Entry is grey. Settings: x."
+    s2 = "It plots RSI; a table lists the size, with that P/L in R."
+    assert reply_claims.cut_claims(s2, [{"sentence": s2, "start": s2.find("table")}]) == "It plots RSI."
+
+
+def test_a_formula_number_is_never_said_to_be_fixed():
+    """(2026-12-20, set N N473/N086) "the 4% and 5% thresholds are fixed in the formula" over a formula whose 4 and 5 are
+    settings in the panel: said as settings. A formula with a running value keeps its words (its coefficients ARE fixed)."""
+    said = "Your size is a setting; the 4% and 5% thresholds are fixed in the formula."
+    ops = [{"op": "add_output", "expr": "(close - low) / low * 100 > 4"}]
+    assert reply_claims.formula_fixed_corrected(said, "formula", ops) == "Your size is a setting; the 4% and 5% thresholds are settings."
+    assert reply_claims.formula_fixed_corrected("The one-cent offset is fixed in the formula.", "formula", ops) == \
+        "The one-cent offset is a setting."
+    assert reply_claims.formula_fixed_corrected(said, "formula", [{"op": "add_output", "expr": "accum(1, 0, close)"}]) == said
+    assert reply_claims.formula_fixed_corrected(said, "js", "indicator({})") == said
