@@ -900,12 +900,13 @@ def test_the_post_market_is_whole_for_the_packs_symbols_when_each_is_done_or_ask
 
 def test_the_pass_records_a_quiet_session_only_from_an_answer_that_holds_the_asked_day_and_nothing_of_the_asof_day(
         monkeypatch):
-    stored = {"QUIET": et(THU, 11, 2), "TRADED": et(THU, 11, 2), "STRAY": et(THU, 15, 0), "NOTHU": et(THU, 11, 2),
+    # NOTHU: a tail older than the pass reaches (REACH_SESSIONS: asked from MON), and an answer without a bar of the day
+    # asked: the sessions between the tail and the answer were never read
+    stored = {"QUIET": et(THU, 11, 2), "TRADED": et(THU, 11, 2), "STRAY": et(THU, 15, 0), "NOTHU": et(date(2026, 11, 10), 11, 2),
               "EMPTY": et(THU, 11, 2)}
     answers = {"QUIET": _min_bars(THU, 11, 0), "TRADED": _min_bars(THU, 11, 0) + _min_bars(FRI, 10, 0),
                "STRAY": _min_bars(THU, 11, 0),                    # the store holds a later row the answer lacks
-               "NOTHU": _min_bars(FRI, 9, 0)[:0] + [{"t": et(date(2026, 11, 18), 11, 0), "o": 1, "h": 1, "l": 1, "c": 1,
-                                                     "v": 1}],     # no bar of the day asked
+               "NOTHU": _min_bars(date(2026, 11, 17), 11, 0),
                "EMPTY": []}
     held = dict(stored)
 
