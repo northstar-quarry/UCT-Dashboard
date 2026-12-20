@@ -437,7 +437,7 @@ export default function FloatingOrb({ context = 'global' }) {
     <>
       <div
         ref={clusterRef}
-        className={`${styles.orbCluster} ${dragging ? styles.dragging : ''} ${tucked ? (tuckSide === 'left' ? styles.tuckedLeft : styles.tuckedRight) : ''}`}
+        className={`${styles.orbCluster} ${dragging ? styles.dragging : ''} ${tucked ? (tuckSide === 'left' ? styles.tuckedLeft : styles.tuckedRight) : ''} ${tucked && !pos ? styles.tuckDock : ''}`}
         // The phone Notebook hides the cluster EXCEPT while this is set (S12): a live call, and a call that STARTED and
         // fell into error, whose glyph and label are how the member learns it failed (Minor 9; N6).
         data-in-session={callShowing ? '' : undefined}
