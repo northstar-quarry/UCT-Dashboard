@@ -211,9 +211,24 @@ NEXT_PARTS_ALERTS = (" Give each added part its alert too, as first asked; any a
 _ASKS_ALERTS = re.compile(r"\balert(?:s|ed|ing)?\b|\bnotif(?:y|ication)", re.I)
 
 
-def big_ask(message: Any) -> bool:
-    """Does this ask name more parts than one turn can build (`BIG_ASK_PARTS`)? Never raises (False)."""
+def pasted_code(message: Any) -> bool:
+    """⭐⭐ (2026-12-19) Is the message pasted CODE (`code_paste.kind_of`)? Its commas and semicolons are syntax, never the
+    parts of an ask. Never raises (False)."""
     try:
+        from api.services import code_paste
+        return code_paste.kind_of(message) is not None
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def big_ask(message: Any) -> bool:
+    """Does this ask name more parts than one turn can build (`BIG_ASK_PARTS`)? Never raises (False).
+    ⭐⭐ (2026-12-19, the owner's ATR% cloud) PASTED CODE IS NEVER A BIG ASK: its 140 separators read as 140 parts, the writer
+    was told to "build AT MOST 7" and the port shipped without its six clouds, its labels and two settings, offered as "Add
+    the rest"."""
+    try:
+        if pasted_code(message):
+            return False
         return parts_asked(message) >= BIG_ASK_PARTS
     except Exception:                              # noqa: BLE001
         return False
@@ -450,6 +465,17 @@ def budget_tokens(seconds: Optional[float] = None) -> int:
     return int(max(MIN_OUTPUT_TOKENS, tokens) // 100 * 100)
 
 
+#: ⭐⭐ (2026-12-19, the owner's ATR% cloud: the heavy-ask note's "build the CORE only" and the big-ask note's "at most 7
+#: parts" made a port of a pasted Deepvue indicator drop its clouds and labels) A PORT IS WHOLE. The time limit is real, so
+#: the code is compact; the member pasted a finished indicator and is owed all of it.
+PORT_NOTE = (
+    "OUTPUT BUDGET: about {tokens} output tokens for the whole answer, so write compact code (NO comments, NO blank lines, "
+    "short names, a loop or a table over repeated parts such as a set of levels, bands or fills, never the same lines "
+    "written out again). PORT EVERY PART of the pasted indicator: every output, fill, label, drawing and setting it has. "
+    "Nothing it draws goes to `later` or `not_built`, except a part with no correspondence here, named in the reply. "
+    "The reply is two to four plain sentences: what it draws, how to read it, and anything that could not be carried.")
+
+
 def budget_note(seconds: Optional[float] = None) -> str:
     return BUDGET_NOTE.format(tokens=f"{budget_tokens(seconds):,}")
 
@@ -463,6 +489,9 @@ def budget_text(message: Any, prior: Optional[Mapping[str, Any]] = None, view_ou
     asked for all of it."""
     if core_only:
         return "\n\n" + budget_note() + "\n\n" + CORE_ONLY_NOTE
+    if not prior and pasted_code(message):
+        # ⭐⭐ (2026-12-19) a pasted program is PORTED WHOLE: compact, but every part of it (`PORT_NOTE`)
+        return "\n\n" + PORT_NOTE.format(tokens=f"{budget_tokens():,}")
     if big_ask(message):
         return "\n\n" + budget_note() + "\n\n" + BIG_ASK_NOTE.format(parts=parts_asked(message), now=BIG_ASK_BUILT_NOW)
     return ("\n\n" + budget_note()) if (picture or is_heavy(message, prior, view_outputs, turns, handoff)) else ""

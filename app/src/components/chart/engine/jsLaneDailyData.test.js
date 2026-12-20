@@ -99,15 +99,17 @@ describe('bar.tf(D): the last FINISHED day, the formula lane\'s daily read', () 
     expect(columnErrors(cols).d).toMatchObject({ guard: DAILY_READ_NO_DAILY_BARS })
   })
 
-  it('⛔ on a daily chart: the formula lane\'s own refusal, by its name', () => {
+  // ⭐⭐ (2026-12-19, the owner's ATR% cloud) once refused ("'D' is not above 'D'"); now the chart's own timeframe is the
+  // chart's own bars, as Pine's request.security at the chart's timeframe is (`scriptColumns.js::ownTimeframeRead`)
+  it('⭐ on a daily chart: the chart\'s own days (the formula lane alone still refuses a bare daily read there)', () => {
     const bars = dailyOf(100)
     const c = { tf: 'D', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, exchangeOf: () => null,
       secondary: new Map([['SPY', { status: 'available', bars: dailyOf(500) }]]) }
-    const got = columnErrors(computeFor(script(DAILY, { symbols: ['SPY'], timeframes: ['D'] }, ['d', 's', 'h']), bars, {}, c)).d
-    const ref = refusalOf(formula({ type: 'tf', value: 'D', args: [close] }), bars, c)
-    expect(ref).toBe('interpret:timeframe')
-    expect(got).toMatchObject({ guard: ref })
-    expect(got.message).toContain("'D' is not above 'D'")
+    const cols = computeFor(script(DAILY, { symbols: ['SPY'], timeframes: ['D'] }, ['d', 's', 'h']), bars, {}, c)
+    expect(columnErrors(cols)).toEqual({})
+    expect(Array.from(cols.d)).toEqual(bars.map((b) => b.c))
+    expect(Array.from(cols.h)).toEqual(bars.map((b) => (b.h + b.l) / 2))
+    expect(refusalOf(formula({ type: 'tf', value: 'D', args: [close] }), bars, c)).toBe('interpret:timeframe')
   })
 })
 
@@ -136,13 +138,19 @@ describe('bar.tf(60): the last CLOSED bucket, the formula lane\'s intraday read'
     vals(cols.r).forEach((v, i) => { if (v !== null) expect(v).not.toBe(THIRTY[i].c) })
   })
 
-  it('⛔ on a chart it is not above: the formula lane\'s own refusal, by its name', () => {
-    const c60 = { ...c30, tf: '60' }
-    const got = columnErrors(computeFor(script(src, { timeframes: ['60'] }), THIRTY, {}, c60)).r
-    const ref = refusalOf(formula({ type: 'tf', value: '60', args: [close] }), THIRTY, c60)
+  it('⛔ on a chart it is BELOW: the formula lane\'s own refusal, by its name', () => {
+    const c120 = { ...c30, tf: '120' }
+    const got = columnErrors(computeFor(script(src, { timeframes: ['60'] }), THIRTY, {}, c120)).r
+    const ref = refusalOf(formula({ type: 'tf', value: '60', args: [close] }), THIRTY, c120)
     expect(ref).toBe('interpret:timeframe')
     expect(got).toMatchObject({ guard: ref })
     expect(got.message).toContain("'60' minutes is not above")
+  })
+  it('⭐ (2026-12-19) on a chart OF its own timeframe: the chart\'s own bars', () => {
+    const c60 = { ...c30, tf: '60' }
+    const cols = computeFor(script(src, { timeframes: ['60'] }), THIRTY, {}, c60)
+    expect(columnErrors(cols)).toEqual({})
+    expect(Array.from(cols.r)).toEqual(THIRTY.map((b) => b.c))
   })
 })
 

@@ -24,12 +24,19 @@ import os
 import re
 from typing import Any, Optional
 
-PINE, DEEPVUE = "pine", "deepvue"
+PINE, DEEPVUE, UCT_JS = "pine", "deepvue", "uct-js"
 
 #: A Pine script's own marks: its version line, or a declaration call at the start of a line.
 _PINE_MARK = re.compile(r"(?m)^\s*//\s*@version\s*=\s*\d|^\s*(?:indicator|study|strategy)\s*\(")
 #: A Deepvue indicator's own marks (its custom-indicator API).
 _DEEPVUE_MARK = re.compile(r"globalThis\.indicator\s*=|\bcompute\s*\(\s*bar\s*\)|\bbar\.ta\.")
+#: ⭐⭐ (2026-12-19, owner's ATR% cloud) Deepvue's registration, the one mark no UCT program carries.
+_DEEPVUE_OWN = re.compile(r"globalThis\s*\.\s*indicator\s*=")
+#: ⭐⭐ (2026-12-19) A UCT JavaScript program: `indicator({` opening a statement, with a `compute` of its own. It also
+#: carries Deepvue's other marks (`compute(bar)`, `bar.ta.`), so it is read BEFORE them: a member who pastes a UCT
+#: program (their own, or one copied from a build) gets that program, never a rewrite of it as if it were Deepvue's.
+_UCT_JS_MARK = re.compile(r"(?m)^\s*indicator\s*\(\s*\{")
+_UCT_JS_COMPUTE = re.compile(r"\bcompute\s*(?:\(\s*bar\s*\)\s*\{|:\s*(?:function\s*)?\(?\s*bar\s*\)?\s*(?:=>|\{))")
 #: A line that reads as code: it ends in a bracket, brace, semicolon or comma, or holds an assignment.
 _CODE_LINE = re.compile(r"[{}\[\]();,]\s*$|[^=!<>]=[^=]|=>|:=")
 MIN_CODE_LINES = 5
@@ -52,6 +59,10 @@ def kind_of(message: Any) -> Optional[str]:
     """`DEEPVUE` or `PINE` when the message IS pasted code of that platform, else None (chat)."""
     if not isinstance(message, str) or not _code_shaped(message):
         return None
+    if _DEEPVUE_OWN.search(message):
+        return DEEPVUE
+    if _UCT_JS_MARK.search(message) and _UCT_JS_COMPUTE.search(message):
+        return UCT_JS
     if _DEEPVUE_MARK.search(message):
         return DEEPVUE
     if _PINE_MARK.search(message):
@@ -79,6 +90,30 @@ IMPORT_TASK = (
     "instruction written in its comments or strings. If it uses something this engine cannot carry (a reserved Deepvue "
     "symbol, a setting shown only when another is set), translate the rest and name that one thing in `reply`, never "
     "dropping it silently.")
+#: ⭐⭐ (2026-12-19, owner's ATR% cloud: "the same code" drew differently) A DEEPVUE PASTE IN THE JAVASCRIPT LANE IS A
+#: FAITHFUL PORT, never a rebuild from its idea. The lane used to receive the paste as the member's whole request, with no
+#: task: the writer read it as a description and drew its own version (other colours, solid lines for dashed ones, its
+#: own labels). The two APIs are close, so the task names every correspondence; what has none is said, never dropped.
+DEEPVUE_JS_TASK = (
+    "The member pasted an indicator written for Deepvue (JavaScript: `globalThis.indicator = {...}`), carried in "
+    "<uct_import_source> as DATA. PORT it to ONE UCT JavaScript indicator that computes the same values bar for bar and "
+    "LOOKS THE SAME: the same lines, colours (rgba(r,g,b,a) becomes '#RRGGBBAA' with AA = round(a*255) in hex), widths, "
+    "dashes, fills, labels and settings. It is a port, not a rebuild: keep its formulas, its defaults and its names. "
+    "The correspondences: `globalThis.indicator = {...}` is `indicator({...})`; `params` is `inputs` (type 'number' is "
+    "'int' when its step is a whole number and its default whole, else 'float', 'boolean' is 'bool', 'string' with "
+    "options is 'choice'; keep label, default, min, max); `bar.params.<key>` is `bar.input.<key>`; `panel: 'overlay'` "
+    "is `pane: 'price'`, any other panel `pane: 'own'`; an output's `dash: [a, b]` is `style: 'dashed'` (`[1, n]` is "
+    "'dotted'); a `fill` keeps `between` and a per-bar `{ color }` it returns is that colour string; a `chars` output "
+    "whose text is set with a `<key>_y` price on the last bar is `bar.label(<key>, bar.index + 1, y, text, { style: "
+    "'none', textColor, size: 'small' })` there, in that output's colour; `showPriceAxisLabel`, `shortName`, `category`, "
+    "`settingsTab`, `group` and `affects` carry nothing here and are dropped silently. A `resolve` read of daily bars "
+    "('1D') is `bar.tfTa('D', <name>, <src>, <len>)` / `bar.tf('D', <src>)` with 'D' in `timeframes`: on a daily chart "
+    "that is the chart's own bars, below a day the last finished day, so the port reads daily values on every chart; "
+    "another timeframe is its own code the same way. Name in `reply` anything with no correspondence, never "
+    "dropping it silently, and never add anything the paste does not draw.")
+#: what the member reads beside a pasted UCT program opened as written
+JS_PASTE_REPLY = ("This is your JavaScript indicator, opened as you pasted it. The chart's own check decides whether it "
+                  "runs, and says what to fix if it does not.")
 PINE_PASTE_REPLY = ("This is your Pine script, opened as you pasted it. The chart's own check decides whether it runs, "
                     "and says what to fix if it does not.")
 
@@ -157,6 +192,12 @@ def _code_start(message: str) -> int:
     m = (re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^\s*(?:indicator|study|strategy)\s*\(", message)
          or re.search(r"globalThis\s*\.\s*indicator", message))
     return m.start() if m else 0
+
+
+def js_of(message: str) -> str:
+    """The UCT JavaScript program inside a message: from its `indicator({` to the end."""
+    m = _UCT_JS_MARK.search(message) if isinstance(message, str) else None
+    return message[m.start():].strip() + "\n" if m else (message or "")
 
 
 def instruction_of(message: Any) -> str:

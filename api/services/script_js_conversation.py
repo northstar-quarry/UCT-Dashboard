@@ -1715,14 +1715,16 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         # `bar.intrabars('D', src)` declares 'D' on a chart above daily (the contract's own rule 23). This check, older than
         # intrabars, sent the build back as "not above this chart", and the repair threw: nothing was built.
         inside = own > _TF_MINUTES["D"] and bool(_INTRABARS_D.search(source))
-        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) <= own
+        # ⭐⭐ (2026-12-19) the chart's OWN timeframe is read on its own bars (`script_server_lane.own_timeframe_read`):
+        # only a LOWER one is sent back
+        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) < own
                and not (inside and str(t).strip().upper() == "D")]
         if not low:
             return None
         cc = dconv.cross_context()
         ok = [t for t in cc["scriptTimeframes"] if (_tf_minutes(t) or 0) > own]
-        return (f"timeframes lists {', '.join(low)}, which is not above this chart's own timeframe "
-                f"({str(chart.get('tf')).upper()}): a script reads only higher ones"
+        return (f"timeframes lists {', '.join(low)}, which is below this chart's own timeframe "
+                f"({str(chart.get('tf')).upper()}): a script reads only this one or higher ones"
                 + (f" ({' or '.join(ok)})" if ok else "") + ", so read the chart's own bars for it instead, or the "
                 "nearest higher one, and say in `reply` which timeframe each part uses")
     except Exception:                              # noqa: BLE001 -- the build goes on to its other checks
@@ -1826,6 +1828,43 @@ def shape_problem(source: Any) -> Optional[str]:
     return reads_problem(source)
 
 
+def _declared_name(source: str) -> str:
+    """The program's own `name: '...'`, as written (`_program_name` lower-cases it for matching)."""
+    m = re.search(r"\bname\s*:\s*(['\"`])((?:(?!\1).){1,120})\1", source)
+    return re.sub(r"\s+", " ", m.group(2)).strip() if m else ""
+
+
+def pasted_prior(message: str) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-19) a pasted UCT program as the working program (`definition_conversation.carried_script`'s shape), for
+    a paste that comes with an instruction, or one the first look refuses (the writer then repairs THAT program)."""
+    source = code_paste.js_of(message)
+    return {"lane": "js", "source": source, "name": _declared_name(source) or "Pasted indicator"}
+
+
+def pasted_js_turn(message: str, *, revision: int, contract_id: str,
+                   trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-19, owner's ATR% cloud) A MEMBER WHO PASTES A UCT JAVASCRIPT PROGRAM GETS THAT PROGRAM, as written,
+    with NO model call, when it passes the lane's first look (`shape_problem`, `program_check`): the way pasted Pine is
+    answered (`script_conversation.pasted_pine_turn`). It used to be read as Deepvue code and rewritten by the writer,
+    so a program copied out of a build came back changed. The chart's own sandbox checks it like any answer, and a
+    refusal comes back for a repair in the ordinary way. None when it does not pass: the writer repairs it as an edit."""
+    source = code_paste.js_of(message)
+    if not source.strip() or len(source) > MAX_SOURCE_CHARS or shape_problem(source) is not None:
+        return None
+    if program_check(source)[0] is not None:
+        return None
+    trace = trace if trace is not None else {}
+    name = (_declared_name(source) or "Pasted indicator")[:NAME_MAX_CHARS]
+    trace["js"] = {"round": 0, "pasted": True, "chars": len(source)}
+    said = code_paste.JS_PASTE_REPLY
+    return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+            "script": {"name": name, "source": source, "data": declared_data(source), "round": 0},
+            "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": said},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
 def js_simulation_facts(message: Any) -> str:
     """⭐⭐ (2026-12-05, value oracle IM070_t3) a backtest or trade-rule request written in JavaScript simulates its trades
     by THE simulation rule the Pine lane is given (`strategy_authoring.SIMULATION_RULES`), never one from memory."""
@@ -1851,6 +1890,16 @@ def _request_text(message: str, chart: Any) -> str:
                 + ("Then make every change the member asks for in <member_request>. " if asked else "")
                 + f"Write the indicator with the {TOOL_NAME} tool."
                 + cookbook.facts(message, "js"))
+    # ⭐⭐ (2026-12-19, owner's ATR% cloud) a pasted DEEPVUE indicator is PORTED, its code carried as DATA
+    # (`code_paste.DEEPVUE_JS_TASK`). It used to arrive as the member's whole request with no task, and the writer
+    # rebuilt it from its idea in its own colours and styles.
+    if code_paste.kind_of(message) == code_paste.DEEPVUE:
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        src = message[len(code_paste.instruction_of(message)):].strip() if asked else message
+        return (f"{said}<uct_import_source>{dc.escape_json(src)}</uct_import_source>{on} {code_paste.DEEPVUE_JS_TASK} "
+                + ("Then make every change the member asks for in <member_request>. " if asked else "")
+                + f"Write the indicator with the {TOOL_NAME} tool.")
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")
@@ -1921,7 +1970,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     # backtest, gap and event-stats tools were used 0 times in 14 asks that named them) A NAMED TOOL RIDES BESIDE THE
     # REQUEST, with its own program IN PLACE OF the retrieved ones (which show the job done by hand)
     tools = gated_tools_text(_NAMED.get())[0]
-    if not prior and code_paste.kind_of(message) != code_paste.PINE and not tools:
+    if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
