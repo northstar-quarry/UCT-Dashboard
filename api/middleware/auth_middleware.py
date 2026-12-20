@@ -18,8 +18,23 @@ def get_current_user(uct_session: Optional[str] = Cookie(None)) -> dict:
     """Dependency: returns authenticated user or raises 401."""
     user = validate_session(uct_session)
     if not user:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+        raise HTTPException(status_code=401, detail=_signed_out_detail(uct_session))
     return user
+
+
+def _signed_out_detail(token: Optional[str]):
+    """"Not authenticated", or, for a session the device guard ended (Lane X12), WHY: the device is told it was
+    signed out because the account signed in on another device of the same kind, never silently dropped."""
+    if token:
+        try:
+            from api.services.session_guard import eviction_of
+            ev = eviction_of(token)
+        except Exception:  # noqa: BLE001
+            ev = None
+        if ev:
+            return {"code": "signed_out_elsewhere", "reason": ev["reason"], "by": ev["by"],
+                    "message": "Not authenticated"}
+    return "Not authenticated"
 
 
 def get_current_user_optional(uct_session: Optional[str] = Cookie(None)) -> Optional[dict]:

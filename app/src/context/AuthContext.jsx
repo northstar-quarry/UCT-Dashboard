@@ -20,6 +20,7 @@ import { sessionRecover, sessionSignOut } from '../lib/nativeBridge'
 import { ownerIs, adoptMemberStorage, sealMemberStorageLazy, notePageMember, reloadForNewMember } from '../lib/persistence/memberOwner'
 import { unregisterThisDevice } from '../lib/appPush'
 import { BillingUnavailableError, billingMode, setBillingModes } from '../lib/billingMode'
+import { noteSignedOutReason } from '../lib/signedOutReason'
 
 export const AuthContext = createContext(null)
 
@@ -357,6 +358,8 @@ export function AuthProvider({ children }) {
         // (iOS PR-10) inside the phone app a dropped cookie is not a sign-out: the shell re-signs in with its device
         // credential and reloads the page (at most once a minute; a no-op in a browser and when the feature is dark)
         if (res.status === 401) sessionRecover()
+        // (Lane X12) a session the device guard ended says why; the sign-in page tells the member
+        if (res.status === 401) await noteSignedOutReason(res)
         publishPrefsUser(null)
         setSignedInHint(false)
         // ⛔ a seeded member is never left on screen once auth has said no

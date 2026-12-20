@@ -803,6 +803,12 @@ def init_db():
         # iOS PR-7b: self-serve deletion columns on deletion_requests (status, scheduled_for, ...).
         from api.services import account_deletion as _account_deletion
         _account_deletion.ensure_columns(conn)
+        # Lane X12 (2026-12-20): why a session was signed out by the device guard, read when that device asks
+        try:
+            from api.services import session_guard as _session_guard
+            _session_guard._ensure_evictions(conn)
+        except Exception as _e:  # noqa: BLE001
+            print(f"[auth] session_evictions schema skipped: {_e}")
 
         # Migration: add email_verified column if missing
         cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
