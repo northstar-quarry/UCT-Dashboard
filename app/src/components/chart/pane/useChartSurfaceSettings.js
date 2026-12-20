@@ -65,7 +65,13 @@ export default function useChartSurfaceSettings({ stored = null, onStore = null,
     : storedOwnSource
   // The write reads these through a ref so `write` keeps ONE identity (StockChart keys effects on it).
   const writeCtxRef = useRef(null)
-  writeCtxRef.current = { prefs, setPref, setPrefMerged, basis: storedOwnSource }
+  // (only the keys the writer reads: the keyed-reader rail forbids handing the prefs object itself on)
+  const keyedForWriter = {
+    chart_settings: prefs.chart_settings,
+    charts_workspace_layout: prefs.charts_workspace_layout,
+    charts_default_chart_widget: prefs.charts_default_chart_widget,
+  }
+  writeCtxRef.current = { keyed: keyedForWriter, setPref, setPrefMerged, basis: storedOwnSource }
   const globalCs = useMemo(() => mergeChartSettings(
     isOwnChartSurface
       ? (ownChartSource || prefs.chart_settings)
@@ -93,7 +99,7 @@ export default function useChartSurfaceSettings({ stored = null, onStore = null,
     }
     const ctx = writeCtxRef.current
     setPendingOwn(nextFull && typeof nextFull === 'object'
-      ? { basis: ctx.basis, seed: ctx.prefs.chart_settings, settings: nextFull }
+      ? { basis: ctx.basis, seed: ctx.keyed.chart_settings, settings: nextFull }
       : null)
     writeMainChartSettings(nextFull, ctx)
   }, [stored, onStore])

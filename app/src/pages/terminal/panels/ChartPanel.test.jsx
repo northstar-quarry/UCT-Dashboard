@@ -17,17 +17,20 @@ afterEach(cleanup)
 const SWITCH = { keepPresentOnSymbolChange: true, carryDragPlacement: false }
 
 describe('GP hands the chart', () => {
-  it('for a stock: the same props as ever, live updates on, nothing extra', () => {
+  it('for a stock: the same props as ever, live updates on, plus the main chart\'s look and settings (owner 12-19)', () => {
     render(<ChartPanel sym="NVDA" tf="5" />)
-    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'NVDA', tf: '5', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: true, ...SWITCH })
+    expect(chartSpy.mock.calls.at(-1)[0]).toMatchObject({ sym: 'NVDA', tf: '5', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: true, ...SWITCH })
+    expect(typeof chartSpy.mock.calls.at(-1)[0].onSettingsPersist).toBe('function')
+    expect('settingsOverride' in chartSpy.mock.calls.at(-1)[0]).toBe(true)
     cleanup()
     render(<ChartPanel sym="SPY" />)
-    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'SPY', tf: 'D', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: true, ...SWITCH })
+    expect(chartSpy.mock.calls.at(-1)[0]).toMatchObject({ sym: 'SPY', tf: 'D', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: true, ...SWITCH })
   })
 
   it('for a currency pair: live updates off and the daily-only switches', () => {
     render(<ChartPanel sym="BTCUSD" tf="D" liveUpdates={false} chartProps={{ breadthSeries: true, watermarkName: 'Bitcoin' }} />)
-    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({
+    expect(typeof chartSpy.mock.calls.at(-1)[0].onSettingsPersist).toBe('function')
+    expect(chartSpy.mock.calls.at(-1)[0]).toMatchObject({
       sym: 'BTCUSD', tf: 'D', height: '100%', showDrawingTools: false, hideReplay: true, liveUpdates: false, breadthSeries: true, watermarkName: 'Bitcoin',
     })
   })

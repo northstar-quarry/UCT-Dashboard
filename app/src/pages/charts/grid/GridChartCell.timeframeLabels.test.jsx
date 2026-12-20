@@ -19,10 +19,16 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SOURCE = readFileSync(join(HERE, 'GridChartCell.jsx'), 'utf-8')
 
 describe('D2 §4-CP3 — GridChartCell.jsx reads the declared timeframe map', () => {
-  it('imports the generated export', () => {
-    expect(SOURCE).toMatch(
-      /import TF_LABELS from ['"]\.\.\/\.\.\/\.\.\/components\/chart\/engine\/ast\/timeframeLabels\.json['"]/
-    )
+  // (owner 2026-12-19) the cell's timeframe row IS the main chart's (ChartTfBar), labelled by the main chart's own
+  // `tfLabel`, which words every one of the eight codes exactly as the generated map does (pinned below).
+  it('labels its timeframes with the main chart\'s labeller, not a map of its own', () => {
+    expect(SOURCE).toMatch(/import \{[^}]*\btfLabel\b[^}]*\} from ['"]\.\.\/\.\.\/\.\.\/components\/chart\/timeframes['"]/)
+    expect(SOURCE).toMatch(/<ChartTfBar\b/)
+  })
+
+  it('the main chart\'s labeller words the eight declared codes exactly as the generated map', async () => {
+    const { tfLabel } = await import('../../../components/chart/timeframes')
+    for (const [code, label] of Object.entries(TF_LABELS)) expect(tfLabel(code)).toBe(label)
   })
 
   it('does not carry a second, hand-typed copy of the map', () => {

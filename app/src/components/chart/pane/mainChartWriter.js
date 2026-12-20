@@ -46,15 +46,16 @@ export function patchStoredLayoutSettings(currentLayout, defaultWidgetIdRaw, nex
 
 /**
  * Write `next` (a full settings blob) as the member's main chart settings.
- * `prefs` / `setPref` / `setPrefMerged` are the caller's usePreferences handles.
+ * `keyed` holds the caller's chart_settings / charts_workspace_layout / charts_default_chart_widget pref values;
+ * `setPref` / `setPrefMerged` are its usePreferences handles.
  */
-export function writeMainChartSettings(next, { prefs, setPref, setPrefMerged }) {
+export function writeMainChartSettings(next, { keyed, setPref, setPrefMerged }) {
   if (workspaceWriter) {
     workspaceWriter(next)
     return
   }
-  const defaultId = prefs?.charts_default_chart_widget ?? null
-  if (!locateOwnChartSettings(prefs?.charts_workspace_layout, defaultId) || typeof setPrefMerged !== 'function') {
+  const defaultId = keyed?.charts_default_chart_widget ?? null
+  if (!locateOwnChartSettings(keyed?.charts_workspace_layout, defaultId) || typeof setPrefMerged !== 'function') {
     setPref('chart_settings', next)
     return
   }
