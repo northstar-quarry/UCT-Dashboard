@@ -229,7 +229,7 @@ export default function Today() {
 
   const change = useCallback((next) => {
     setLocal(next)
-    setPref(TODAY_LAYOUT_KEY, JSON.stringify(next))
+    setPref('today_layout', JSON.stringify(next)) // literal for the S5 CP2 rail: TODAY_LAYOUT_KEY
   }, [setPref])
 
   const refresh = useCallback(() => Promise.all(
