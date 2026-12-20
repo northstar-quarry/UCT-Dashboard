@@ -192,7 +192,7 @@ def test_NARRATIVE_a_success_is_still_charged_from_its_usage(narrative):
                             usage=SimpleNamespace(input_tokens=1000, output_tokens=100))
     fake, out = narrative(reply)
     assert out == {"narrative": "Stocks closed higher."}
-    assert fake.calls[0]["max_tokens"] == 250
+    assert fake.calls[0]["max_tokens"] == schwab_router._NARRATIVE_MAX_TOKENS   # the route's own ceiling, never restated
     assert narrative_cost_guard.spend_today_usd(NARRATIVE) == pytest.approx(
         narrative_cost_guard.estimate_cost(MODEL, 1000, 100))
 

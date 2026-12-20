@@ -14775,43 +14775,73 @@ async def _ticker_types_generation():
         return {"ok": False, "error": str(e), "generation": None}
 
 
+def _etf_index_symbols_build() -> dict:
+    """One read of the ETF/INDEX classification, into the process's held payload (runs off the event loop)."""
+    # ⛔ ONE READ for the rows AND their identity. Fetching them separately
+    # allows: generation G observed -> sync runs -> rows of G+1 downloaded ->
+    # replica stamped G. A replica that believes it holds G while holding G+1
+    # is worse than one that knows it is stale, because the mismatch rail can
+    # no longer see it. `etf_index_snapshot` derives the digest from the very
+    # rows it returns.
+    import time
+    from api.ticker_types import etf_index_snapshot
+    snap = etf_index_snapshot()
+    payload = {
+        "ok": True,
+        "symbols": snap["symbols"],
+        "count": snap["count"],
+        "last_synced": snap["last_synced"],
+        "generation": snap["generation"],
+    }
+    _ETF_INDEX_SYMBOLS_CACHE["payload"] = payload
+    _ETF_INDEX_SYMBOLS_CACHE["cached_at"] = time.time()
+    return payload
+
+
+_ETF_INDEX_SYMBOLS_REFRESH = {"running": False}
+_ETF_INDEX_SYMBOLS_TTL = 300
+
+
+def _etf_index_symbols_refresh_bg() -> None:
+    """One background re-read at a time; a failure keeps the held payload."""
+    import threading
+    if _ETF_INDEX_SYMBOLS_REFRESH["running"]:
+        return
+    _ETF_INDEX_SYMBOLS_REFRESH["running"] = True
+
+    def _run():
+        try:
+            _etf_index_symbols_build()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+        finally:
+            _ETF_INDEX_SYMBOLS_REFRESH["running"] = False
+    threading.Thread(target=_run, name="etf-index-symbols-refresh", daemon=True).start()
+
+
 @app.get("/api/ticker-types/etf-index-symbols", dependencies=_OPEN_READS)
-def _ticker_types_etf_index_symbols():  # plain def: runs off the loop (stall 2026-09-30 08:08 ET, 5.0s on etf_index_snapshot)
+async def _ticker_types_etf_index_symbols():
     """Return every ticker classified as ETF or INDEX (bulk).
 
-    Cached in-process for 5 minutes to avoid hitting SQLite on every page
-    load. Cache invalidates on sync/backfill or via ?fresh=1.
+    ⭐ SERVED FROM THE PROCESS'S HELD PAYLOAD, ON THE EVENT LOOP (2026-12-19, lane K). The 5-minute cache used to
+    expire on a hard clock, so the next reader paid a SQLite read on the threadpool; on a fresh, IO-stalled pod
+    that read took 35.5 s (web-front HTTP log 05:05:03Z, the App Review capture) and Options Flow's TOP 10 waits
+    for this answer (`etfGeneration`). Now: a held payload is answered at once, and one past its 5 minutes starts
+    ONE background re-read; only a process that never built it reads on the request (off the loop, as before:
+    stall 2026-09-30 08:08 ET, 5.0s on etf_index_snapshot). The classification changes on a daily sync, and the
+    payload carries its own `generation`, so a few minutes' lag is visible to every consumer that compares it.
     """
-    import sqlite3, time
+    import time
+    from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import JSONResponse
     try:
-        # In-process cache: 5min TTL
-        now = time.time()
-        cached = _ETF_INDEX_SYMBOLS_CACHE.get("payload")
-        cached_at = _ETF_INDEX_SYMBOLS_CACHE.get("cached_at") or 0
-        if cached is not None and (now - cached_at) < 300:
-            resp = JSONResponse(cached)
-            resp.headers["Cache-Control"] = "public, max-age=300"
-            return resp
-
-        # ⛔ ONE READ for the rows AND their identity. Fetching them separately
-        # allows: generation G observed -> sync runs -> rows of G+1 downloaded ->
-        # replica stamped G. A replica that believes it holds G while holding G+1
-        # is worse than one that knows it is stale, because the mismatch rail can
-        # no longer see it. `etf_index_snapshot` derives the digest from the very
-        # rows it returns.
-        from api.ticker_types import etf_index_snapshot
-        snap = etf_index_snapshot()
-        payload = {
-            "ok": True,
-            "symbols": snap["symbols"],
-            "count": snap["count"],
-            "last_synced": snap["last_synced"],
-            "generation": snap["generation"],
-        }
-        _ETF_INDEX_SYMBOLS_CACHE["payload"] = payload
-        _ETF_INDEX_SYMBOLS_CACHE["cached_at"] = now
-        resp = JSONResponse(payload)
+        held = _ETF_INDEX_SYMBOLS_CACHE.get("payload")
+        if held is None:
+            held = await run_in_threadpool(_etf_index_symbols_build)
+        elif time.time() - (_ETF_INDEX_SYMBOLS_CACHE.get("cached_at") or 0) >= _ETF_INDEX_SYMBOLS_TTL:
+            _etf_index_symbols_refresh_bg()
+        resp = JSONResponse(held)
         resp.headers["Cache-Control"] = "public, max-age=300"
         return resp
     except Exception as e:

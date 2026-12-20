@@ -120,6 +120,22 @@ describe('chartWidgetIndex — the binding rule, stated once', () => {
     expect(chartWidgetIndex([])).toBe(-1)
     expect(chartWidgetIndex(undefined)).toBe(-1)
   })
+  // (owner 2026-12-19) the phone binds the member's MAIN chart, the one every own-chart surface reads
+  const TWO = [
+    { id: 'c1', type: 'chart', opts: {} },
+    { id: 'n', type: 'news' },
+    { id: 'c2', type: 'chart', opts: { settings: { candleUp: '#0f0' } } },
+  ]
+  test('the member\'s default chart widget, when it names one', () => {
+    expect(chartWidgetIndex([...TWO.slice(0, 2), { id: 'c2', type: 'chart', opts: {} }], 'c2')).toBe(2)
+    expect(chartWidgetIndex([...TWO.slice(0, 2), { id: 'c2', type: 'chart', opts: {} }], JSON.stringify('c2'))).toBe(2)
+  })
+  test('else the first chart widget holding settings (the main chart the other surfaces draw)', () => {
+    expect(chartWidgetIndex(TWO)).toBe(2)
+  })
+  test('a default naming no chart widget falls back to the same rule', () => {
+    expect(chartWidgetIndex(TWO, 'gone')).toBe(2)
+  })
 })
 
 describe('COLD prefs — widgets arrive AFTER the first render', () => {

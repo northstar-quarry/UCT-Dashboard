@@ -4,8 +4,6 @@ import { useAuth } from '../context/AuthContext'
 import useDoorParam from '../hooks/useDoorParam'
 import { CATEGORIES } from './data'
 import ReportSheet from '../components/community/LazyReportSheet'
-import AckGate from '../pages/community/AckGate'
-import { refreshBlocks } from '../lib/chatStreamManager'
 import {
   useFeed, useSearch, useFloorThread, useNotifications, useActivity, useFloorStatus,
   vote, react, bookmark, createThread, createComment, setAnswer, deleteThread,
@@ -22,6 +20,10 @@ import TickerHover from './TickerHover'
 // The post composer arrives when a member opens it, not with every visit to /community (phone bytes budget,
 // docs/test-data/phone-perf-budgets.json; App Store lane I4).
 const Composer = lazy(() => import('./Composer'))
+// Lane K: the agreement gate loads only for a member who has not agreed, and the block refresh only when a block
+// happens: /community 20,548 -> 19,294 B gz (max 21,023, tools/phone_perf_budgets.py, 2026-12-20).
+const AckGate = lazy(() => import('../pages/community/AckGate'))
+const refreshBlocks = () => import('../lib/chatStreamManager').then(m => m.refreshBlocks()).catch(() => {})
 
 // ---- raw-cache mutators (SWR caches hold the raw API JSON) -------------------
 function rawVote(node, dir) {
@@ -294,7 +296,11 @@ export default function Floor2({ embedded = false }) {
           listMutate(); threadHook.mutate()
         }}
       />
-      <AckGate status={statusHook.data} onAcked={() => statusHook.mutate()} />
+      {statusHook.data && !statusHook.data.acked && (
+        <Suspense fallback={null}>
+          <AckGate status={statusHook.data} onAcked={() => statusHook.mutate()} />
+        </Suspense>
+      )}
     </div>
   )
 }

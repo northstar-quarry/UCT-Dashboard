@@ -54,6 +54,9 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => () => {} }))
 vi.mock('../chart/pane/ChartPane', () => ({
   default: ({ sym, tf }) => <div data-testid={`pane-inner-${sym}-${tf}`}>pane</div>,
 }))
+// The member's main-chart settings the scan chart starts from (ScanChartPane): the pane's reader, stubbed with
+// the pane, so its preferences read is not counted among the requests this file is about.
+vi.mock('../chart/pane/useChartSurfaceSettings', () => ({ default: () => ({ cs: {} }) }))
 
 const ScanResults = (await import('./ScanResults')).default
 
