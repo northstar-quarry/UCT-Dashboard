@@ -24,6 +24,12 @@ describe('a note under the chart says the note, not its evidence', () => {
   it('a field named twice reads once', () => {
     expect(memberNote(GEX)).toBe("not drawn: This indicator reads UCT's GEX call wall: UCT's store holds no `UCT_GEX_CALL_WALL` for META, so it is not computed")
   })
+  it('⛔ the sentence after the settle sentence stays, and a parenthesis that says "measured" as content stays', () => {
+    expect(memberNote("This chart's timeframe is `30`. What would settle it here: the `vw-time-tf` probe measured on this timeframe. Those bars are withheld here."))
+      .toBe("This chart's timeframe is `30`. Those bars are withheld here.")
+    const content = 'It reaches a step not yet known (line.get_price of a vertical line: what TradingView answers has not been measured yet), so none are drawn.'
+    expect(memberNote(content)).toBe(content)
+  })
   it('⛔ CONTROL: a plain note, a parenthesis of words, and a non-string pass through unchanged', () => {
     const plain = 'This JavaScript indicator is calculated from Jan 30, 2007: the newest 5,000 bars on this chart (the chart holds more).'
     expect(memberNote(plain)).toBe(plain)

@@ -7,11 +7,14 @@
 // ⛔ It never rewrites the claim itself: only a parenthesis of evidence or of code names, and the developer's closing sentence.
 
 /** a parenthesis that is evidence: a measurement, a capture, a dated id */
-const EVIDENCE = /\s*\((?:[^()]|\([^()]*\))*?\b(?:measured|captures?|vw-[\w*-]+|\d{4}-\d{2}-\d{2})\b(?:[^()]|\([^()]*\))*\)/gi
+// ⛔ "measured" counts only as the parenthesis's FIRST word: "(line.get_price of a vertical line: what TradingView answers
+// has not been measured yet)" is the note's own content, and stays
+const EVIDENCE = /\s*\((?:\s*measured\b[^()]*|[^()]*?(?:\bcaptures?\b|\bvw-[\w*-]+|\b\d{4}-\d{2}-\d{2}\b)[^()]*)\)/gi
 /** a parenthesis of code names only: "(`UCT_GEX_CALL_WALL`, `D`)" */
 const CODE_ONLY = /\s*\(\s*`[^`]+`(?:\s*,\s*`[^`]+`)*\s*\)/g
-/** the developer's closing sentence, and everything after it */
-const SETTLE = /\s*What would settle it\b[\s\S]*$/i
+/** the developer's sentence on what would settle it: that sentence only (a full stop then a space, or the end; a dot inside
+ *  `ta.highest` is not one). A sentence after it (what the chart withholds here) is the member's and stays. */
+const SETTLE = /\s*What would settle it\b[\s\S]*?\.(?=\s|$)/gi
 
 export function memberNote(text) {
   if (typeof text !== 'string') return text
