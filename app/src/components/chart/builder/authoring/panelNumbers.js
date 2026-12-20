@@ -17,6 +17,7 @@ import { collapseExpansions, expandCalls } from '../../engine/ast/callExpansions
 import { TABLE } from '../../engine/ast/parse'
 import { isChipCut } from '../../engine/labelText'
 import { isPineImport } from '../../engine/definitionSemantics'
+import { wholeRange } from './houseLines'
 import { numberKey, levelKey, literalAt } from '../../engine/numberSettings'
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -100,6 +101,12 @@ function plumbing(setting, at) {
   if (!isObj(p) || at.offset) return false
   if (p.type === 'op' && (p.name === '==' || p.name === '!=' || (p.name === '?:' && Math.abs(setting.value) <= 9 && Number.isInteger(setting.value)))) return true
   if (p.type === 'op' && p.args.some((a, i) => i !== at.index && readsSelf(a))) return true
+  // ⭐ (2026-12-20) the width of a bounded reading's range, added to it or taken from it, moves the scale ("Williams %R + 100"
+  // reads 0 to 100; "100 - RSI" turns it over): changing it breaks the reading. ⚰️ "Williams %R 14 (0-100) number", set to 100.
+  if (p.type === 'op' && (p.name === '+' || p.name === '-') && p.args.length === 2) {
+    const range = wholeRange([p.args[1 - at.index]])
+    if (range && Math.abs(setting.value) === range.max - range.min) return true
+  }
   // how a formula packs two numbers into one, and how far back it may search: never a number the member asked for
   if (p.type === 'op' && (p.name === '*' || p.name === '/') && setting.value >= 1000 && /^10+$/.test(String(setting.value))) return true
   if (p.type === 'call' && (p.name === 'valuewhen' || (p.name === 'barssince' && setting.value >= 200))) return true
