@@ -68,7 +68,7 @@ vi.mock('../hooks/useCompassOverview', () => ({
   default: () => ({ overview, isLoading: false, error: null, refresh: vi.fn() }),
 }))
 vi.mock('../hooks/useScope', () => ({
-  default: () => ({ isActive: scopeActive, scope: {}, activeCount: scopeActive ? 1 : 0 }),
+  default: () => ({ isActive: true, scope: scopeActive ? { acct: 'acc1', symbol: 'NVDA', sides: [], setups: [], tags: [] } : { acct: 'acc1', sides: [], setups: [], tags: [] }, activeCount: 1 }),
 }))
 vi.mock('../hooks/useJ2EODRecaps', () => ({
   default: () => ({ recaps, isLoading: false, error: null, generate: vi.fn(), refresh: vi.fn() }),
@@ -251,16 +251,16 @@ describe('TodaySurface — zero-data / no-sync / all-accounts variants', () => {
 })
 
 describe('TodaySurface — scope note', () => {
-  it('renders a muted "not applied on Today" note when a scope is active', () => {
+  it('says the filters are not applied here when a filter (a symbol) narrows the other pages', () => {
     scopeActive = true
     renderToday()
-    expect(screen.getByText(/scope filter isn't applied on today/i)).toBeInTheDocument()
+    expect(screen.getByText(/today always shows everything/i)).toBeInTheDocument()
   })
 
-  it('renders no scope note when no scope is active', () => {
+  it('says nothing when only an account is chosen: an account is not a filter', () => {
     scopeActive = false
     renderToday()
-    expect(screen.queryByText(/scope filter isn't applied on today/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/today always shows everything/i)).not.toBeInTheDocument()
   })
 })
 

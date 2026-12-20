@@ -2078,17 +2078,51 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict is None or not verdict.ran or not verdict.disclosures:
         return None
     notes: List[str] = []
+    alerts: List[str] = []
+    named = _alert_condition_rx()
     for d in verdict.disclosures:
         note = d["note"].rstrip(". ")
+        hit = named.match(note) if named is not None else None
+        if hit:                                       # (2026-12-20) where the condition lives, never "not reproduced"
+            if hit.group(1) not in alerts:
+                alerts.append(hit.group(1))
+            continue
         if note and note not in notes and member_safe(note):
             notes.append(note)
-    if not notes:
+    said = []
+    if notes:
+        what = "; ".join(n if len(n) <= DROPPED_NOTE_CHARS else n[:DROPPED_NOTE_CHARS - 1].rstrip() + "…"
+                         for n in notes[:DROPPED_MAX])
+        if len(notes) > DROPPED_MAX:
+            what += f"; and {len(notes) - DROPPED_MAX} more"
+        said.append(DROPPED_LINE.format(what=what))
+    if alerts:
+        names = ", ".join(f"'{a}'" for a in alerts[:DROPPED_MAX]) + (f" and {len(alerts) - DROPPED_MAX} more"
+                                                                    if len(alerts) > DROPPED_MAX else "")
+        said.append(ALERT_CONDITIONS_LINE.format(names=names))
+    return " ".join(said) or None
+
+
+#: ⭐ (2026-12-20, headline HL1220 pine_edit-D001: "repeats an engine notice that each alert 'is not drawn on the chart',
+#: which reads as a limitation when alerts never draw anyway") a Pine `alertcondition` draws nothing on TradingView either:
+#: it is said once, as where it lives, never under "Not reproduced". The engine's sentence is read from its one author
+#: (`closedTable.json::_alertconditions`, `ast_table.alert_notes`), never restated here.
+ALERT_CONDITIONS_LINE = "Its alert conditions ({names}) are under Alerts, as on TradingView."
+
+
+def _alert_condition_rx() -> Optional["re.Pattern[str]"]:
+    try:
+        from api.services import ast_table
+        spec = ast_table.alert_notes()
+    except Exception:                                  # noqa: BLE001 -- no sentence known: every note is said as before
         return None
-    what = "; ".join(n if len(n) <= DROPPED_NOTE_CHARS else n[:DROPPED_NOTE_CHARS - 1].rstrip() + "…"
-                     for n in notes[:DROPPED_MAX])
-    if len(notes) > DROPPED_MAX:
-        what += f"; and {len(notes) - DROPPED_MAX} more"
-    return DROPPED_LINE.format(what=what)
+    if not spec:
+        return None
+    note, slot = str(spec["memberNote"]).rstrip(". "), str(spec["namePlaceholder"])
+    if slot not in note:
+        return None
+    head, tail = note.split(slot, 1)
+    return re.compile("^" + re.escape(head) + "(.+?)" + re.escape(tail) + "$")
 
 
 #: ⭐⭐ (2026-12-13, failure study M5: state_machine-031, style_heavy-005, ambiguous_clarify-013) advice a member never reads:

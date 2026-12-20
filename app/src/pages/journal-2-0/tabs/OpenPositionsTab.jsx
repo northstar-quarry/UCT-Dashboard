@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react'
+import UIcon from '../../../components/ui/UIcon'
 import { useSWRConfig } from 'swr'
 import useTabHotkey from '../lib/tabHotkey'
 import useJ2Positions from '../hooks/useJ2Positions'
@@ -470,7 +471,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               aria-haspopup="dialog"
               aria-expanded={pickerOpen}
             >
-              ▦ Columns
+              <UIcon name="columns" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />Columns
             </button>
             <ColumnsPicker
               open={pickerOpen}
@@ -491,7 +492,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               className="btn btn-primary"
               onClick={() => setAddOpen(true)}
             >
-              + Add position
+              <UIcon name="plus" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />Add position
             </button>
           )}
           {showOptions && (
@@ -500,7 +501,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               className="btn btn-ghost"
               onClick={() => setOptionsAddOpen(true)}
             >
-              + Option strategy
+              <UIcon name="plus" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />Option strategy
             </button>
           )}
         </div>

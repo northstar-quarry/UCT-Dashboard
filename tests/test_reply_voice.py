@@ -290,3 +290,33 @@ def test_9_the_timeout_says_what_to_do_next():
     # (2026-12-12, coordinator's ruling) never "just the main part first" over a request with one part; a second try can work
     assert dconv.TOOK_TOO_LONG.startswith("I ran out of time") and "Try it again" in dconv.TOOK_TOO_LONG
     assert "main part" not in dconv.TOOK_TOO_LONG
+
+
+# ⭐ (2026-12-20, HL1220 long_conversation-D001 / volume-D003, set N N535 x3) the assistant's closing offer stays the last
+# thing read, whatever door lines were appended after it
+_N535 = ("A pullback touching the fast EMA arms a trade. Results include no commissions or slippage. "
+         "Want a flatten-at-the-close rule so no trade is held overnight?")
+_DOOR = "On the last 4019 5-minute bars, ending 12 Dec, the table reads Trades 50, Win rate 46.00%."
+
+
+def test_the_closing_offer_is_moved_back_after_a_door_line_appended_behind_it():
+    offer = rv.closing_offer(_N535)
+    assert offer == "Want a flatten-at-the-close rule so no trade is held overnight?"
+    out = rv.offer_last(f"{_N535} {_DOOR}", offer)
+    assert out.endswith(offer)
+    assert _DOOR in out and out.index(_DOOR) < out.index(offer)
+    assert "  " not in out
+
+
+def test_CONTROL_no_offer_or_already_last_is_unchanged():
+    assert rv.closing_offer("Draws the 20-day high. It turns green on a break.") is None
+    assert rv.offer_last(f"{_N535}", rv.closing_offer(_N535)) == _N535
+    assert rv.offer_last(f"Plain reply. {_DOOR}", None) == f"Plain reply. {_DOOR}"
+
+
+def test_the_javascript_lane_keeps_its_offer_last():
+    import inspect
+    from api.services import script_js_conversation as sjs
+    code = inspect.getsource(sjs)
+    taken, put = code.find("offer = reply_voice.closing_offer(said)"), code.find("said = reply_voice.offer_last(said, offer)")
+    assert 0 < taken < put < code.find("once = reply_says_once.once(said, message, turns)")
