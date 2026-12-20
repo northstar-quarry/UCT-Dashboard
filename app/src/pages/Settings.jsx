@@ -16,6 +16,7 @@ import JoystickSettingsCard from './settings/JoystickSettingsCard'
 import AiMetersCard from './settings/AiMetersCard'
 import DeviceSyncCard from './settings/DeviceSyncCard'
 import FasterChartsCard from './settings/FasterChartsCard'
+import AppLockCard from './settings/AppLockCard'
 import PlanAccess, { planAccessState } from './settings/PlanAccess'
 import ColorPicker from '../components/chart/ColorPicker'
 import { CHART_DEFAULTS, PRESETS, mergeChartSettings } from '../components/chart/chartDefaults'
@@ -61,6 +62,7 @@ import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
 import { parseServerTime } from '../lib/serverTime'
 import { useBillingMode } from '../lib/billingMode'
+import { hasNativeCapability } from '../lib/nativeBridge'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
@@ -1647,6 +1649,7 @@ const SEARCH_INDEX = [
   { card: 'profile',        section: 'account',     title: 'Profile',                    keywords: 'avatar photo email display name full name member since verified' },
   { card: 'security',       section: 'account',     title: 'Password',                   keywords: 'password change security' },
   { card: 'twoFactor',      section: 'account',     title: 'Two-factor sign-in',  keywords: '2fa totp two factor authenticator google authy code backup codes qr security lock' },
+  { card: 'appLock',        section: 'account',     title: 'App lock (Face ID)',         keywords: 'face id faceid touch id passcode lock biometric app lock open require iphone ipad', capability: 'biometric' },
   { card: 'activeSessions', section: 'account',     title: 'Signed-in devices',          keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
   { card: 'session',        section: 'account',     title: 'Sign out',                   keywords: 'log out logout sign out session' },
   { card: 'dangerZone',     section: 'account',     title: 'Delete account',             keywords: 'delete account danger zone close remove wipe permanent goodbye' },
@@ -1772,7 +1775,8 @@ export default function Settings() {
   const activeSection = SECTIONS.find(s => s.id === section)
   const isAdmin = user?.role === 'admin'
   // Compass's internal tools (telemetry, audits, traces) are for admins only (owner ruling 2026-12-06).
-  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => isAdmin || !e.admin), [isAdmin])
+  // `capability`: that card exists only inside an app shell that declares it (AppLockCard), so a browser never finds it.
+  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => (isAdmin || !e.admin) && (!e.capability || hasNativeCapability(e.capability))), [isAdmin])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
   // Connections section: BrokerConnectionsCard owns that param's handling
@@ -2402,6 +2406,7 @@ export default function Settings() {
       card('profile', profileCard),
       card('security', securityCard),
       card('twoFactor', twoFactorCard),
+      card('appLock', <AppLockCard />),
       card('activeSessions', activeSessionsCard),
       card('session', sessionCard),
       card('dangerZone', dangerZoneCard),
