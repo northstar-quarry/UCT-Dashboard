@@ -577,7 +577,8 @@ def check(sym: str, today: date, *, write: bool, room: int = MAX_ROWS, stop=None
         if rows:
             plans[tf], res["rows"][tf], res["facts"][tf] = rows, len(rows), facts.text()
     # (refused already: not worth the vendor's reads, unless a proven daily may be written alone)
-    proven_daily = bool(days) and "D" not in res["refused"]      # (no daily stored at all proves nothing)
+    # (`days` is set only when the daily was proven: `_daily_plan` raises otherwise; and an empty store proves nothing)
+    proven_daily = bool(days)
     for tf in INTRADAY if not res["refused"] or (alone() != "off" and proven_daily) else ():
         if bars_sqlite.get_first_ts(sym, tf) is None:
             continue
