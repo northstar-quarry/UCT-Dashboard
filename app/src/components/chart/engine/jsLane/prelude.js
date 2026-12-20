@@ -854,7 +854,10 @@ var __parts = (function () {
     if (!(per > 0)) return null;
     // (a count a rounding error short of a whole number is that number: 1000 / (50.1 - 50) is 10,000 shares)
     function whole(v) { var r = Math.round(v); return Math.abs(v - r) < 1e-6 * Math.max(1, Math.abs(v)) ? r : Math.floor(v); }
-    return Math.min(whole((acct * risk / 100) / per), whole(acct / entry));
+    // ⭐ (2026-12-20, set N N506: the cap quietly overrode the risk-based count) 'cap: false' returns the risk count alone;
+    // the default keeps the buying-power cap, and the writer is told to say when it binds
+    var byRisk = whole((acct * risk / 100) / per);
+    return o.cap === false ? byRisk : Math.min(byRisk, whole(acct / entry));
   }
   // ── ⭐⭐ (2026-12-13, path-69-to-99 rank 7, state_machine-023: a reset on 'EV-FRL-D0', the LATEST report only, painted
   // nothing in 19 years) EACH EARNINGS REPORT, read once from the every-report days-since read 'EV-FRD-D0' by the
