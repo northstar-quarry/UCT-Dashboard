@@ -11,13 +11,14 @@ import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
 import useSupportUnread from '../../hooks/useSupportUnread'
 import { openFeedback, feedbackMenuMounted } from '../feedbackDoor'
 import { PurchaseSurface } from '../../lib/billingMode'
+import { useAvatarUrl, initialsOf } from '../../pages/settings/useAvatar'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
 // The single comprehensive mobile directory. Opened by the tab bar's "More" tab (2026-12-19; the
 // top-bar menu button is gone) — one menu, branded icons (never emoji).
-const NAV_SECTIONS = [
+export const NAV_SECTIONS = [
   {
     label: 'Core',
     items: [
@@ -35,6 +36,9 @@ const NAV_SECTIONS = [
       { to: '/options-flow', label: 'Options Flow', icon: 'flow' },
       { to: '/flow-scoreboard', label: 'Flow Record', icon: 'star' },
       { to: '/live-massive', label: 'Live Flow', icon: 'bolt' },
+      // QA pass 1 (2026-12-20): every desktop rail entry has a door here too (NavBar.jsx NAV_ITEMS); these two were
+      // reachable on the desktop only. MoreSheet.test.jsx holds the two lists equal.
+      { to: '/catalysts/history', label: 'Catalysts History', icon: 'clock' },
     ],
   },
   {
@@ -52,6 +56,7 @@ const NAV_SECTIONS = [
       { to: '/model-book', label: 'Model Book', icon: 'book' },
       { to: '/desk', label: 'The Desk', icon: 'desk' },
       { to: '/journal', label: 'Journal', icon: 'journal' },
+      { to: '/portfolio-heat', label: 'Portfolio Risk', icon: 'shield' },
       { to: '/community', label: 'Community', icon: 'community' },
     ],
   },
@@ -89,6 +94,10 @@ export default function MoreSheet({ open, onClose }) {
   )
   const compassUnread = pending?.insights?.length || 0
   const supportUnread = useSupportUnread(Boolean(open && user))
+  // QA pass 1 (2026-12-20): the photo is read the ONE way Settings reads it (pages/settings/useAvatar.js). The raw
+  // <img src=/api/auth/avatar/{id}> drew the route's transparent placeholder for a member with no photo, so the menu
+  // showed an empty circle where Settings shows initials.
+  const [avatarUrl] = useAvatarUrl(user?.id)
 
   // Dark launch: hide the Community item until COMMUNITY_ENABLED is on
   // (mirrors the NavBar gate).
@@ -113,20 +122,13 @@ export default function MoreSheet({ open, onClose }) {
       {/* Identity header */}
       <div className={styles.profile}>
         <div className={styles.avatar}>
-          {user?.id ? (
-            <img
-              src={`/api/auth/avatar/${user.id}`}
-              alt=""
-              className={styles.avatarImg}
-              onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex' }}
-            />
-          ) : null}
-          <span
-            className={styles.avatarInitials}
-            style={user?.id ? { display: 'none' } : undefined}
-          >
-            {(user?.display_name || user?.email || '?')[0].toUpperCase()}
-          </span>
+          {avatarUrl ? (
+            <img src={avatarUrl} alt="" className={styles.avatarImg} />
+          ) : (
+            <span className={styles.avatarInitials} data-testid="more-avatar-initials">
+              {initialsOf(user?.display_name || user?.email)}
+            </span>
+          )}
         </div>
         <div className={styles.profileText}>
           <span className={styles.profileName}>{user?.display_name || user?.email || 'Guest'}</span>

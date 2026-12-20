@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { vi } from 'vitest'
 
@@ -109,4 +109,41 @@ test.each([true, false])('Trader Archive: no menu row (archive on: %s)', (on) =>
   renderSheet()
   expect(screen.getByText('Model Book')).toBeInTheDocument()   // control: the section rendered
   expect(screen.queryByText('Trader Archive')).toBeNull()
+})
+
+// QA pass 1 (2026-12-20): the identity circle reads the photo the way Settings does (pages/settings/useAvatar.js).
+// The avatar route answers a transparent non-webp placeholder when there is no photo; the menu drew that (an empty
+// circle) instead of the member's initials.
+describe('the identity circle', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  test('no photo (the placeholder answer): initials, never an empty <img>', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('x', { status: 200, headers: { 'content-type': 'image/png' } }))
+    const { container } = renderSheet()
+    expect((await screen.findByTestId('more-avatar-initials')).textContent).toBe('P')
+    expect(container.querySelector('img[src^="/api/auth/avatar"]')).toBeNull()
+  })
+
+  test('a real photo: the photo is drawn, and an upload elsewhere shows at once', async () => {
+    renderSheet()
+    await screen.findByTestId('more-avatar-initials')
+    // Settings broadcasts an upload (useAvatar announceAvatar); the menu follows without a refetch
+    const { announceAvatar } = await import('../../pages/settings/useAvatar')
+    act(() => announceAvatar(1, '/api/auth/avatar/1?t=1'))
+    expect(document.querySelector('img[src="/api/auth/avatar/1?t=1"]')).not.toBeNull()
+    expect(screen.queryByTestId('more-avatar-initials')).toBeNull()
+  })
+})
+
+// QA pass 1 (2026-12-20): the phone/tablet menu is the app's only directory, so every page the desktop rail opens
+// has a door in it (Catalysts History and Portfolio Risk were desktop-only). By destination, not label.
+test('every desktop rail destination is in the menu', async () => {
+  const { NAV_ITEMS } = await import('../NavBar')
+  const { NAV_SECTIONS } = await import('./MoreSheet')
+  const menu = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.to)))
+  const missing = NAV_ITEMS.map((i) => i.to).filter((to) => !menu.has(to))
+  expect(missing).toEqual([])
+  renderSheet()
+  expect(screen.getByText('Catalysts History')).toBeInTheDocument()
+  expect(screen.getByText('Portfolio Risk')).toBeInTheDocument()
 })
