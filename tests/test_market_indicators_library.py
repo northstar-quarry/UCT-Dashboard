@@ -751,7 +751,7 @@ def test_disabling_the_cboe_refresh_does_not_disable_the_availability_warm():
     import api.main as main
     src = inspect.getsource(main)
     i = src.index("_market_indicator_jobs")
-    block = src[i:i + 1600]   # 1400 until the quiet-start line (2026-12-08) moved the warm past it
+    block = src[i:i + 2200]   # 1400 until the quiet-start line (2026-12-08), 1600 until the bg-lane turns (2026-12-20)
     w = block.index("warm_availability")
     c = block.index('MARKET_INDICATORS_CBOE_REFRESH')
     # the warm must sit OUTSIDE the cboe flag's block — i.e. after it, not nested under
@@ -831,3 +831,38 @@ def test_the_boot_job_restores_then_waits_before_its_first_pass():
     d = block.index("boot_delay_s(")
     loop = block.index("while True")
     assert r < d < loop, "the restore and the delay must run once, before the first refresh"
+
+
+# ── lane Q 2026-12-20: the boot pass is background-lane work once the snapshot was restored ─────────────────────
+
+def test_the_boot_pass_takes_a_lane_turn_only_after_a_restore(monkeypatch):
+    from contextlib import contextmanager
+    from api.services import bg_lane
+    from api.services.market_indicators import series as ms
+    turns = []
+
+    @contextmanager
+    def turn(name):
+        turns.append(name)
+        yield
+    monkeypatch.setattr(bg_lane, "turn", turn)
+    monkeypatch.delenv("MARKET_INDICATORS_BOOT_LANE", raising=False)
+    with ms.boot_lane_turn("market-indicators-availability", True):
+        pass
+    assert turns == ["market-indicators-availability"]
+    with ms.boot_lane_turn("market-indicators-availability", False):   # snapshot still owed: run now
+        pass
+    assert turns == ["market-indicators-availability"]
+    monkeypatch.setenv("MARKET_INDICATORS_BOOT_LANE", "0")
+    with ms.boot_lane_turn("market-indicators-availability", True):
+        pass
+    assert turns == ["market-indicators-availability"]
+
+
+def test_both_halves_of_the_boot_pass_run_in_the_turn():
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[1] / "api" / "main.py").read_text(encoding="utf-8")
+    body = src[src.index("def _market_indicator_jobs"):src.index("name=\"market_indicator_jobs\")")]
+    assert "_restored[0] = bool(_r0)" in body
+    assert 'with _mi_turn("market-indicators-cboe"):\n                            res = _cs.refresh()' in body.replace("\r\n", "\n")
+    assert 'with _mi_turn("market-indicators-availability"):\n                        _mseries.warm_availability()' in body.replace("\r\n", "\n")
