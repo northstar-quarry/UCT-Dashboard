@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (847)
+## Member session reads (853)
 
 ### Limits
 
@@ -126,6 +126,7 @@ Response 200:
 |---|---|
 | ai | 120/minute |
 | archive-images | 2400/minute |
+| auth | 600/minute |
 | community-content | 600/minute |
 | docs | 600/minute |
 | inbound-alerts | 1200/minute |
@@ -160,6 +161,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/agent/conversations/{conversation_id}/state/{key}` | paid | ai | {conversation_id}, {key} |
 | GET | `/api/agent/ledger/stats` | paid | ai | limit=1000 |
 | GET | `/api/agent/search` | paid | ai | q |
+| GET | `/api/ai-consent` | member | member-workspace |  |
 | GET | `/api/ai-search/briefings` | paid | ai |  |
 | GET | `/api/ai-search/deep` | paid | ai | limit=20 |
 | GET | `/api/ai-search/deep/{job_id}` | paid | ai | {job_id} |
@@ -180,6 +182,9 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/analogs` | paid | market-analytics | setup_type (required), regime=ALL, sector, limit=5, symbol |
 | GET | `/api/analyst-actions` | paid | research | date, full=0, limit |
 | GET | `/api/analyst/{sym}` | paid | research | {sym}, debug=0 |
+| GET | `/api/app/device-login` | member | auth |  |
+| GET | `/api/app/push/config` | paid | auth |  |
+| GET | `/api/app/push/prefs` | paid | auth |  |
 | GET | `/api/artifact-versions/status` | member | member-workspace |  |
 | GET | `/api/artifact-versions/{kind}/deleted` | member | member-workspace | {kind} |
 | GET | `/api/artifact-versions/{kind}/{artifact_id}` | member | member-workspace | {kind}, {artifact_id} |
@@ -261,6 +266,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/charts/layouts/{layout_id}/share` | member | member-workspace | {layout_id} |
 | GET | `/api/charts/list-sources/screen/{screen_id}` | member | member-workspace | {screen_id} |
 | GET | `/api/charts/list-sources/theme/{theme_id}` | member | member-workspace | {theme_id} |
+| GET | `/api/community/blocks` | member | community-content |  |
 | GET | `/api/community/chat/channels` | member | community-content |  |
 | GET | `/api/community/chat/channels/{slug}/messages` | member | community-content | {slug}, before_id, after_id, limit=50 |
 | GET | `/api/community/chat/channels/{slug}/read-state` | member | community-content | {slug} |
@@ -373,7 +379,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/exports/watchlists/{wl_id}` | paid | screener | {wl_id}, format=csv |
 | GET | `/api/extended-movers` | member | market-data |  |
 | GET | `/api/filings/{ticker}` | paid | research | {ticker}, count=10 |
-| GET | `/api/filings/{ticker}/primary` | paid | research | {ticker} |
+| GET | `/api/filings/{ticker}/primary` | paid | research | {ticker}, period |
 | GET | `/api/flow-scoreboard` | paid | options-flow |  |
 | GET | `/api/flow-scoreboard/` | paid | options-flow |  |
 | GET | `/api/flow/aggregate` | member | options-flow |  |
@@ -696,6 +702,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/options/vol/{sym}/surface-3d` | paid | research | {sym} |
 | GET | `/api/options/vol/{sym}/term-structure` | paid | research | {sym} |
 | GET | `/api/options/vol/{sym}/vrp` | paid | research | {sym} |
+| GET | `/api/overnight-bars/{ticker}` | member | market-data | {ticker}, tf=5, sessions=0, since=0 |
 | GET | `/api/ownership/{sym}` | paid | research | {sym}, debug=0 |
 | GET | `/api/patterns/catalog` | paid | screener |  |
 | GET | `/api/patterns/confirmed/{sym}` | paid | screener | {sym}, tf=D |
