@@ -2472,6 +2472,95 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             "lookahead_checked": lookahead_checked}
 
 
+#: ⭐⭐ (2026-12-19, dev asks M034, M036) the most plotted outputs whose newest value a question's run facts carry
+LAST_VALUES_MAX = 12
+
+
+def _fact_number(v: float) -> str:
+    """A run fact's number as a member reads it: whole above 10,000, two places from 1, four figures below."""
+    if v == 0 or not math.isfinite(v):
+        return "0" if v == 0 else str(v)
+    if abs(v) >= 1e4:
+        return f"{v:,.0f}"
+    if abs(v) >= 1:
+        return f"{v:,.2f}"
+    return plain_number(v)
+
+
+def last_values(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-19, dev ask M034: "what is it right now?" was answered with no number, the run's columns never
+    reaching the answer) THE NEWEST VALUE OF EACH PLOTTED OUTPUT: ``{"last_values": [{label, value[, on]}], "last_on"}``,
+    at most `LAST_VALUES_MAX` of them; ``on`` (a date) only where an output's newest value is before the last bar. {}
+    when no plotted output holds a value. Never raises."""
+    try:
+        out: List[Dict[str, Any]] = []
+        for key, spec in _outputs(meta).items():
+            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+                continue
+            col = list(columns.get(key) or [])[:len(bars)]
+            at = next((i for i in range(len(col) - 1, -1, -1) if isinstance(col[i], (int, float))
+                       and not isinstance(col[i], bool) and math.isfinite(col[i])), None)
+            if at is None:
+                continue
+            row: Dict[str, Any] = {"label": _label(key, spec), "value": float(f"{float(col[at]):.6g}")}
+            if at < len(bars) - 1:
+                row["on"] = str(bar_date(bars[at].get("t")) or "")
+            out.append(row)
+            if len(out) >= LAST_VALUES_MAX:
+                break
+        return {"last_values": out, "last_on": str(bar_date(bars[-1].get("t")) or "")} if out else {}
+    except Exception:                                  # noqa: BLE001 -- a fact that cannot be read is not said
+        return {}
+
+
+def _fact_day(iso: Any) -> str:
+    try:
+        d = _dt.date.fromisoformat(str(iso or ""))
+    except ValueError:
+        return ""
+    return f"{_day(d)} {d.year}"
+
+
+def _fact_name(label: Any) -> str:
+    return re.sub(r"[\s<>]+", " ", str(label or "")).strip()[:60]
+
+
+def run_facts_text(facts: Any) -> str:
+    """⭐⭐ (2026-12-19, dev asks M034, M036) A RUN'S FACTS AS PLAIN LINES, for a question about the working build
+    (`script_js_conversation.run_facts_block`): the bars read, each plotted output's newest value, each signal's count
+    and newest day, and a results table's rows. A line with nothing to say is left out; "" when no run is behind the
+    facts. Never raises."""
+    try:
+        if not isinstance(facts, Mapping) or not facts.get("bars") or not facts.get("sym") or not facts.get("tf"):
+            return ""
+        to = _fact_day(facts.get("to"))
+        lines = [f"Checked on {facts['sym']} {tf_word(str(facts['tf']))}, {int(facts['bars']):,} bars"
+                 + (f" to {to}" if to else "") + "."]
+        vals = []
+        for row in (facts.get("last_values") or [])[:LAST_VALUES_MAX]:
+            on = _fact_day(row.get("on")) if row.get("on") else ""
+            vals.append(f"{_fact_name(row.get('label'))} {_fact_number(float(row['value']))}" + (f" (on {on})" if on else ""))
+        if vals:
+            lines.append("Last values: " + "; ".join(vals) + ".")
+        said = []
+        for e in (facts.get("events") or [])[:LAST_VALUES_MAX]:
+            name, count = _fact_name(e.get("label")), int(e.get("count") or 0)
+            if not count or not e.get("last"):
+                said.append(f"{name} has not fired")
+                continue
+            back = e.get("back")
+            said.append(f"{name} {'once' if count == 1 else f'{count:,} times'}, newest {e['last']}"
+                        + (f" ({back:,} bars back)" if isinstance(back, int) and back > 0 else ""))
+        if said:
+            lines.append("Signals: " + "; ".join(said) + ".")
+        rows = [f"{_fact_name(a)} {_fact_name(b)}" for a, b in (facts.get("results") or [])]
+        if rows:
+            lines.append("Table: " + "; ".join(rows) + ".")
+        return "\n".join(lines)
+    except Exception:                                  # noqa: BLE001 -- nothing is said
+        return ""
+
+
 def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
     """`_verify_js`, with the build's lint findings (`with_lints`)."""
     return with_lints(_bounded(_verify_js, source, message, chart, bars), "js", source, message)
@@ -2900,6 +2989,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}
+        v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
@@ -2916,6 +3006,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
+                    v.facts.update(last_values(meta2, cols2, longer))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                     reached = (meta2, cols2)
                 except ssl.ScriptRefused:
