@@ -144,3 +144,53 @@ def test_the_slot_is_bounded():
     assert s.max_keys == 64          # four universes' windows (the Monitor universe switcher)
     assert rm._GEN_KEY.startswith("breadth_history_"), (
         "the generation must ride the prefix every writer already deletes")
+
+
+# ── lane Q (2026-12-20): a body restored from the cache snapshot gets a slot on its first HIT ─────────────────────
+
+def _restored_state(env):
+    """After a deploy: the body cache holds the window (restored from the snapshot), the in-memory slot is empty."""
+    c, rm = env["client"], env["rm"]
+    bk = rm._body_cache_key(30, "", "le")
+    first = c.get("/api/breadth-monitor?days=30")
+    assert first.status_code == 200
+    rm._history_stale().forget(bk)
+    assert rm._history_stale().peek(bk)[0] is None
+    return c, rm, bk, first
+
+
+def test_a_hit_on_a_restored_body_seeds_the_slot_and_its_expiry_is_answered_stale(env, monkeypatch):
+    c, rm, bk, first = _restored_state(env)
+    hit = c.get("/api/breadth-monitor?days=30")                 # every request after a deploy is this hit
+    assert hit.status_code == 200 and hit.content == first.content
+    slot, age = rm._history_stale().peek(bk)
+    assert slot is not None and slot["body"] == first.content
+    _, expires_at = env["cache"].entry(bk)
+    assert age is not None and age >= time.time() - (expires_at - rm._BODY_CACHE_TTL) - 1.0, \
+        "the slot's age must count from the body's build, never from the seed"
+
+    env["cache"].invalidate(bk)                                  # the 300 s body clock lapses
+    gate = threading.Event()
+    real = env["bm"].get_history_deep
+    monkeypatch.setattr(env["bm"], "get_history_deep", lambda *a, **k: (gate.wait(5), real(*a, **k))[1])
+    second = c.get("/api/breadth-monitor?days=30")
+    gate.set()
+    assert _tier(second) == "stale-swr", second.headers.get("server-timing")
+    assert second.content == first.content
+
+
+def test_a_seeded_slot_is_never_served_after_a_write(env, monkeypatch):
+    c, rm, bk, first = _restored_state(env)
+    c.get("/api/breadth-monitor?days=30")                       # seeds
+    assert rm._history_stale().peek(bk)[0] is not None
+    env["cache"].delete_prefix("breadth_history_")              # what every writer does
+    ran = _counting(monkeypatch, env)
+    second = c.get("/api/breadth-monitor?days=30")
+    assert _tier(second) == "fetch" and ran["n"] == 1
+
+
+def test_seed_switched_off_leaves_the_slot_empty(env, monkeypatch):
+    monkeypatch.setenv("BREADTH_STALE_SEED_ON_HIT", "0")
+    c, rm, bk, first = _restored_state(env)
+    c.get("/api/breadth-monitor?days=30")
+    assert rm._history_stale().peek(bk)[0] is None

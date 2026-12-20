@@ -1532,7 +1532,7 @@ def _bridge_session_to_compass_thread(session_id: int, user_id: str) -> None:
         turn_count = len(user_turns) + len(asst_turns)
 
         body = (
-            f"🎙️ Voice session — {turn_count} turn{'s' if turn_count != 1 else ''}.\n\n"
+            f"**Voice session** — {turn_count} turn{'s' if turn_count != 1 else ''}.\n\n"
             f"**You opened:** {opener.strip()}\n\n"
             f"**Compass closed:** {closer.strip()}"
         )

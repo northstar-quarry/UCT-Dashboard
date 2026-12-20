@@ -21,6 +21,16 @@ the runner, and hand it to the pass jobs as an archive they verify before they o
     python scripts/proofs/speed-rig/build_candidate.py unpack --tar <dist-X.tar> --sha <hex> --out <new dir>
         The pass job's side: the sha256 first (a mismatch never opens the archive), then a member at a time: regular
         files only, no absolute name, no '..', no backslash, bounded sizes, each written O_EXCL|O_NOFOLLOW inside <out>.
+    python scripts/proofs/speed-rig/build_candidate.py dist --out <dir> [--sha <40 hex> [--branch <branch>]]
+        (2026-12-20, .github/workflows/rig-dist.yml) ONE commit's front end for the OWNER PC's rig, built exactly as above
+        (same container, same vite-env.json + Dockerfile.web constants, same heap cap) so the PC never spends its heavy
+        lock on a vite build. Differences from `build`, both to match the PC's own build (build2.sh) file for file: the
+        hidden .map files STAY in the build (the PC reads CPU profiles by name), and a parity MISMATCH on production's
+        commit is a warning, not a refusal (the PC build has no such check). The commit: --sha (or the dispatch input
+        `sha`, or a pull request's head) must be on master, or on --branch (input `branch`, or the pull request's own
+        branch of THIS repository): an ancestor of that branch's head. A fork's commit never passes. The build is
+        scanned for credential shapes (scan_secrets: refused on any). Writes <out>/dist-<sha>.tar and its .sha256, and
+        the step outputs `commit` and `tar_sha`.
     python scripts/proofs/speed-rig/build_candidate.py --self-check
 Standard library only (and git and docker for `build`).
 """
@@ -101,6 +111,48 @@ def resolve(ref: str, work: str) -> str:
                 return parts[0]
         raise SystemExit("refused: no branch of that name in this repository")
     raise SystemExit(f"refused: a ref of {len(ref)} characters that is neither a branch name nor a master commit")
+
+
+def resolve_commit(sha: str, branch: str, work: str) -> str:
+    """(dist) A full commit sha that is on master (branch empty) or an ancestor of `branch`'s head in this repository."""
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        raise SystemExit(f"refused: a commit must be 40 lowercase hex digits (got {len(sha or '')} characters)")
+    if not branch:
+        return resolve(sha, work)
+    head = resolve(branch, work)   # the exact branch of this repository, or refused
+    os.makedirs(work, exist_ok=True)
+    git(["fetch", "-q", "--filter=tree:0", "origin", f"refs/heads/{branch}"], work)
+    tip = git(["rev-parse", "--verify", "FETCH_HEAD"], work).strip()
+    if tip != head:
+        raise SystemExit("refused: the branch moved while it was resolved: run it again")
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
+    p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"], cwd=work, capture_output=True, text=True, env=env)
+    if p.returncode != 0 or p.stdout.strip() != sha or \
+            subprocess.run(["git", "merge-base", "--is-ancestor", sha, tip], cwd=work, env=env).returncode != 0:
+        raise SystemExit(f"refused: {sha[:12]} is not on that branch of this repository")
+    return sha
+
+
+#: (dist) shapes that mean a CREDENTIAL reached the build (the repo is public and so is the dist). Narrow on purpose: a
+#: scanner that flags `apiKey:` in vendor code is one people mute. Measured 2026-12-20 on a full local dist (2,874
+#: files with maps): no hit.
+SECRET_SHAPES = (
+    ("github-token", re.compile(rb"gh[pousr]_[A-Za-z0-9]{36}")), ("github-pat", re.compile(rb"github_pat_[A-Za-z0-9_]{60,}")),
+    ("aws-key", re.compile(rb"AKIA[0-9A-Z]{16}")), ("private-key", re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("anthropic-key", re.compile(rb"sk-ant-[A-Za-z0-9_-]{20,}")), ("openai-key", re.compile(rb"sk-(?:proj-)?[A-Za-z0-9_-]{40,}")),
+    ("stripe-live", re.compile(rb"[sr]k_live_[A-Za-z0-9]{20,}")), ("slack-token", re.compile(rb"xox[abpr]-[A-Za-z0-9-]{20,}")),
+    ("jwt", re.compile(rb"eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{20,}")),
+)
+
+
+def scan_secrets(dist: str) -> list[tuple[str, str]]:
+    """(relative file, shape) for every credential shape in the build. NEVER returns or prints the matched value."""
+    hits = []
+    for rel in check_tree(dist):
+        with open(os.path.join(dist, rel), "rb") as f:
+            data = f.read()
+        hits += [(rel, kind) for kind, pat in SECRET_SHAPES if pat.search(data)]
+    return hits
 
 
 def production_commit() -> str:
@@ -224,7 +276,8 @@ def unpack(tar_path: str, want_sha: str, out: str) -> int:
     return n
 
 
-def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: str, keep_maps: bool = False) -> dict:
+def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: str, keep_maps: bool = False,
+               maps_in_dist: bool = False, strict_parity: bool = True, tar_name: str | None = None) -> dict:
     src = os.path.join(tmp, f"src-{side}")
     checkout(sha, src)
     shipped = json.load(open(os.path.join(HERE, "vite-env.json"), encoding="utf-8"))["env"]
@@ -262,12 +315,16 @@ def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: st
     # the speed-rig-maps artifact) so a CPU profile of the candidate can be read by name; the served build never holds
     # them either way
     maps = os.path.join(tmp, f"maps-{side}")
-    split_maps(dist, maps, keep_maps)
+    if not maps_in_dist:
+        split_maps(dist, maps, keep_maps)
     check_tree(dist)
     _rec, code = V.meta(dist, side, ref, sha, sorted(env))
-    if code:
+    if code and strict_parity:
         raise SystemExit(code)
-    tar_path = os.path.join(out_root, f"dist-{side}.tar")
+    if code:
+        print("::warning::parity MISMATCH on production's own commit: vite-env.json has drifted from production's build "
+              "(the PC's build2.sh reads the same file, so its build would differ alike)", flush=True)
+    tar_path = os.path.join(out_root, tar_name or f"dist-{side}.tar")
     digest = pack(dist, tar_path)
     print(f"side {side}: {os.path.getsize(tar_path)} bytes, sha256 {digest}", flush=True)
     if keep_maps and os.path.isdir(maps):
@@ -314,6 +371,46 @@ def cmd_build(a: list[str]) -> int:
     if gh:
         with open(gh, "a", encoding="utf-8") as f:
             f.write(f"sha_A={sides['A']['sha']}\nsha_B={sides['B']['sha']}\n")
+    return 0
+
+
+def cmd_dist(a: list[str]) -> int:
+    opt = lambda k: a[a.index(k) + 1] if k in a else None  # noqa: E731
+    out = opt("--out")
+    if not out:
+        raise SystemExit("--out is required")
+    sha, branch = opt("--sha"), opt("--branch") or ""
+    if not sha and os.environ.get("GITHUB_EVENT_PATH"):
+        # read from the event payload, never through an `env:` block (the speed rig's rule)
+        ev = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8")) or {}
+        pr = ev.get("pull_request")
+        if pr:
+            head = pr.get("head") or {}
+            if (head.get("repo") or {}).get("full_name") != os.environ.get("GITHUB_REPOSITORY"):
+                raise SystemExit("refused: a pull request from a fork is never built here")
+            sha, branch = str(head.get("sha") or ""), str(head.get("ref") or "")
+        else:
+            inputs = ev.get("inputs") or {}
+            sha, branch = str(inputs.get("sha") or "").strip().lower(), str(inputs.get("branch") or "").strip()
+    tmp = os.path.join(os.environ.get("RUNNER_TEMP") or os.path.join(out, ".."), "rig-dist-build")
+    os.makedirs(tmp, exist_ok=False)
+    os.makedirs(out, exist_ok=False)
+    commit = resolve_commit(sha or "", branch, os.path.join(tmp, "resolve"))
+    name = f"dist-{commit}.tar"
+    side = build_side("B", branch or "master", commit, "", out, tmp, maps_in_dist=True, strict_parity=False, tar_name=name)
+    hits = scan_secrets(os.path.join(tmp, "dist-B"))
+    if hits:
+        for rel, kind in hits:
+            print(f"::error::credential shape '{kind}' in {rel} (value not printed)")
+        os.remove(side["tar"])
+        raise SystemExit(f"refused: {len(hits)} credential shape(s) in the build: never uploaded")
+    with open(os.path.join(out, name + ".sha256"), "w", encoding="utf-8") as f:
+        f.write(f"{side['sha']}  {name}\n")
+    gh = os.environ.get("GITHUB_OUTPUT")
+    if gh:
+        with open(gh, "a", encoding="utf-8") as f:
+            f.write(f"commit={commit}\ntar_sha={side['sha']}\n")
+    print(f"dist {commit}: {name} sha256 {side['sha']}", flush=True)
     return 0
 
 
@@ -388,11 +485,25 @@ def self_check() -> int:
             pass   # no symlink privilege here (Windows); the tar rails above refuse a symlink member anyway
     for r, good in (("master", True), ("infra/x-y.z", True), ("a..b", False), ("-x", False), ("a b", False)):
         ok &= bool(BRANCH_RE.fullmatch(r) and ".." not in r and not r.startswith("-")) == good
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "assets"))
+        open(os.path.join(d, "assets", "a.js"), "w").write("const apiKey = cfg.key; // ghp_ placeholder")
+        ok &= scan_secrets(d) == []
+        fake = "gh" + "p_" + "A1" * 18   # assembled: this file never holds the shape it hunts
+        open(os.path.join(d, "assets", "b.js"), "w").write(f"x='{fake}'")
+        ok &= scan_secrets(d) == [("assets/b.js", "github-token")]
+    for bad_sha in ("", "abc", "F" * 40, "g" * 40):
+        try:
+            resolve_commit(bad_sha, "", os.path.join(tempfile.gettempdir(), "never-used"))
+            ok = False
+            print("self-check FAILED: a malformed commit was not refused")
+        except SystemExit as e:
+            ok &= str(e).startswith("refused")
     if not _self_check_maps():
         print("self-check FAILED: the source maps were not split out of the build (kept or dropped)")
         ok = False
     print(f"build_candidate self-check: {'ok' if ok else 'FAILED'} (source maps kept apart or dropped; pack/unpack round trip; sha mismatch, absolute, '..', backslash, drive, symlink, "
-          "hardlink, directory and dot members refused; hardlink in a build refused)")
+          "hardlink, directory and dot members refused; hardlink in a build refused; credential shapes found, prose not; malformed dist commits refused)")
     return 0 if ok else 1
 
 
@@ -402,6 +513,8 @@ def main() -> int:
         return self_check()
     if a[:1] == ["build"]:
         return cmd_build(a[1:])
+    if a[:1] == ["dist"]:
+        return cmd_dist(a[1:])
     if a[:1] == ["unpack"]:
         opt = lambda k: a[a.index(k) + 1] if k in a else None  # noqa: E731
         unpack(opt("--tar"), opt("--sha"), opt("--out"))

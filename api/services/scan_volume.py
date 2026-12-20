@@ -255,6 +255,11 @@ def _ensure_reference(scan_id: str, days: int | None) -> dict | None:
 
     def _job():
         try:
+            from api.services import boot_pace as _bp
+            _bp.hold_for_members("volscan-ref")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             etfs = _etf_symbols()   # stocks-only: drop ETFs/ETNs/funds from the reference
         except Exception:
             etfs = set()

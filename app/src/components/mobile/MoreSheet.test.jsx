@@ -110,3 +110,37 @@ test.each([true, false])('Trader Archive: no menu row (archive on: %s)', (on) =>
   expect(screen.getByText('Model Book')).toBeInTheDocument()   // control: the section rendered
   expect(screen.queryByText('Trader Archive')).toBeNull()
 })
+
+// QA pass 1 (2026-12-20): with no upload the avatar route answers a transparent placeholder (never an error), so the
+// old onError swap never fired and the menu showed an empty circle. The initial is always drawn, visible, and the
+// photo sits on it (absolutely positioned), so a real photo covers it and a placeholder shows it.
+describe('the identity circle', () => {
+  test('the initial is drawn and visible even while the photo element is present', () => {
+    renderSheet()
+    const ini = document.querySelector('[class*="avatarInitials"]')
+    expect(ini.textContent).toBe('P')
+    expect(ini.style.display).not.toBe('none')
+    expect(document.querySelector('img[src="/api/auth/avatar/1"]')).not.toBeNull()
+  })
+
+  test('the photo is laid over the initial, not beside it', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const css = readFileSync(join(process.cwd(), 'src/components/mobile/MoreSheet.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.avatar \{\s*position: relative;/)
+    expect(css).toMatch(/\.avatarImg \{ position: absolute; inset: 0;/)
+  })
+})
+
+// QA pass 1 (2026-12-20): the phone/tablet menu is the app's only directory, so every page the desktop rail opens
+// has a door in it (Catalysts History and Portfolio Risk were desktop-only). By destination, not label.
+test('every desktop rail destination is in the menu', async () => {
+  const { NAV_ITEMS } = await import('../NavBar')
+  const { NAV_SECTIONS } = await import('./MoreSheet')
+  const menu = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.to)))
+  const missing = NAV_ITEMS.map((i) => i.to).filter((to) => !menu.has(to))
+  expect(missing).toEqual([])
+  renderSheet()
+  expect(screen.getByText('Catalysts History')).toBeInTheDocument()
+  expect(screen.getByText('Portfolio Risk')).toBeInTheDocument()
+})

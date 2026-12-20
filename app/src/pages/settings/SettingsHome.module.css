@@ -15,6 +15,8 @@
 .meText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .name { color: var(--set-bright); font-weight: 650; font-size: 16px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dim { color: var(--set-faint); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+/* QA pass 1 (2026-12-20): an address broke mid-word at phone width ('…interna' / 'l' on iPhone 440). One line, ellipsis; the full address is in the title and on Account & security. */
+.email { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .plan { color: var(--set-dim); font-size: 12.5px; font-weight: 500; margin-top: 2px; }
 
 .needs { display: flex; flex-direction: column; }
@@ -95,3 +97,9 @@
   .lines .dim { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .tile, .tile:hover, .go { transition: none; transform: none; } }
+
+/* QA pass 1: the Delete account door at the foot of the Settings home. Quiet, never a primary action; 44 px on touch. */
+.footer { display: flex; justify-content: center; padding: 18px 0 8px; }
+.footLink { color: var(--set-faint); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; }
+.footLink:hover { color: var(--set-bright); }
+@media (max-width: 1024px) { .footLink { min-height: var(--tap-min); } }

@@ -2,7 +2,9 @@
 
 The iOS app is a WKWebView shell, and WKWebView has no Web Push. So a member who turns on
 notifications inside the app hands the site an APNs device token, and alerts reach that phone
-through Apple (`api/services/apns.py`). This module owns the member side of that channel:
+through Apple (`api/services/apns.py`). The Android app (its twin) hands over an FCM registration
+token instead, and alerts reach it through Google (`api/services/fcm.py`, platform 'android').
+This module owns the member side of that channel:
 
   * `app_push_devices`  one row per phone (token hash is the key, the token is needed to send);
   * `app_push_prefs`    one row per (member, category) the member turned OFF or ON explicitly;
@@ -17,7 +19,9 @@ submits to this module's own two-thread executor; the DB read and every HTTP/2 P
 
 DARK: `APP_PUSH_ENABLED` (read per call, unset = off). Off: the routes 404 before identity,
 `dispatch` returns False before touching the database, and no executor thread is created.
-INERT WITHOUT KEYS: see `apns.config` (one log line per process).
+INERT WITHOUT KEYS: see `apns.config` and `fcm.config` (one log line per process each). Each
+platform needs its own sender: an iOS row is sent only with APNs configured, an Android row only
+with FCM configured, and `register` refuses `platform='android'` while FCM is not configured.
 
 CATEGORIES (closed set, `CATEGORIES`): what a member can switch per kind of notification
 (plan v2 section 6.2). `community` (replies and mentions) is OFF until the member turns it on;
@@ -130,9 +134,11 @@ def token_hash(token: str) -> str:
     return hashlib.sha256((token or "").encode("utf-8")).hexdigest()[:40]
 
 
-def normalize_token(token) -> str:
-    """APNs tokens arrive as UPPERCASE hex from the shell; one spelling is the key."""
-    return str(token or "").strip().lower()
+def normalize_token(token, platform: str = "ios") -> str:
+    """APNs tokens arrive as UPPERCASE hex from the shell; one spelling is the key. FCM tokens are
+    case-SENSITIVE (base64url), so an Android token is only stripped."""
+    tok = str(token or "").strip()
+    return tok if platform == "android" else tok.lower()
 
 
 def register(user_id, token, *, platform: str, environment: str = "production",
@@ -146,7 +152,7 @@ def register(user_id, token, *, platform: str, environment: str = "production",
         raise ValueError("a device needs a member")
     if platform not in PLATFORMS:
         raise ValueError("unknown platform")
-    tok = normalize_token(token)
+    tok = normalize_token(token, platform)
     if platform == "ios":
         if not apns.TOKEN_RE.match(tok):
             raise ValueError("not an APNs device token")
@@ -157,8 +163,18 @@ def register(user_id, token, *, platform: str, environment: str = "production",
         if bundle_id != apns.topic():
             raise ValueError("this app is not the one the server sends to")
     else:
-        # Android (FCM) has no sender yet: refuse rather than store a token nothing can use.
-        raise ValueError("Android push is not available yet")
+        # Android (FCM): refused while no FCM sender is configured, rather than store a token
+        # nothing can use (fail closed: exactly the answer before the FCM sender existed).
+        from api.services import fcm
+        fcfg = fcm.config()
+        if fcfg is None:
+            raise ValueError("Android push is not available yet")
+        if not fcm.TOKEN_RE.match(tok):
+            raise ValueError("not an FCM registration token")
+        if environment != "production":
+            raise ValueError("unknown FCM environment")
+        if bundle_id != fcfg["package"]:
+            raise ValueError("this app is not the one the server sends to")
     ver = (str(app_version)[:20] if app_version else None)
     if ver and not re.match(r"^\d{1,4}\.\d{1,4}\.\d{1,4}$", ver):
         ver = None
@@ -183,9 +199,13 @@ def register(user_id, token, *, platform: str, environment: str = "production",
 
 
 def unregister(user_id, token) -> bool:
+    """The body names no platform, so both spellings are tried (an APNs token is stored lowercased,
+    an FCM token as is)."""
+    hashes = {token_hash(normalize_token(token, "ios")), token_hash(normalize_token(token, "android"))}
     with _conn() as conn:
-        cur = conn.execute("DELETE FROM app_push_devices WHERE user_id=? AND token_hash=?",
-                           (str(user_id), token_hash(normalize_token(token))))
+        cur = conn.execute(
+            f"DELETE FROM app_push_devices WHERE user_id=? AND token_hash IN ({','.join('?' * len(hashes))})",
+            (str(user_id), *sorted(hashes)))
         return cur.rowcount > 0
 
 
@@ -331,17 +351,30 @@ def category_of(value) -> str:
 #: Apple's answers that mean the token will never work again: delete the row.
 PRUNE_400_REASONS = frozenset({"BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"})
 
+_UNSET = object()
+
+
+def senders() -> tuple[Optional[dict], Optional[dict]]:
+    """(APNs config, FCM config), each None when that platform's sender is not configured."""
+    from api.services import apns, fcm
+    return apns.config(), fcm.config()
+
 
 def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category=None,
-                 cfg: Optional[dict] = None, devices: Optional[list] = None,
+                 cfg=_UNSET, fcm_cfg=_UNSET, devices: Optional[list] = None,
                  now: Optional[datetime] = None) -> dict:
-    """Send one notification to every phone of one member. Runs on the executor. Never raises."""
-    from api.services import apns
+    """Send one notification to every phone of one member: iOS rows through APNs (`cfg`), Android
+    rows through FCM (`fcm_cfg`). Either config left out is read here; passed as None, that
+    platform is not configured. Runs on the executor. Never raises."""
+    from api.services import apns, fcm
     out = {"sent": 0, "pruned": 0, "failed": 0, "skipped": None}
     cat = category_of(category)
     try:
-        cfg = cfg or apns.config()
-        if cfg is None:
+        if cfg is _UNSET:
+            cfg = apns.config()
+        if fcm_cfg is _UNSET:
+            fcm_cfg = fcm.config()
+        if cfg is None and fcm_cfg is None:
             out["skipped"] = "inert"
             return out
         rows = devices if devices is not None else list_devices(user_id)
@@ -358,8 +391,12 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
         meta = CATEGORIES[cat]
         level = "time-sensitive" if (meta["ts"] and prefs["time_sensitive"]) else (
             "passive" if meta["priority"] == 5 else "active")
-        payload = apns.build_payload(title, body, url=url, category=cat, interruption_level=level)
+        payload = apns.build_payload(title, body, url=url, category=cat, interruption_level=level) \
+            if cfg is not None else None
         expiration = int(time.time()) + meta["ttl"]
+        # Android: HIGH for everything a member would want at once (FCM may deprioritise an app whose
+        # HIGH messages show nothing; ours always show), NORMAL for the low-priority categories.
+        fcm_high = meta["priority"] == 10
     except Exception as e:
         _logger.warning("app push: could not prepare (%s)", type(e).__name__)
         out["failed"] += 1
@@ -367,23 +404,33 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
     for d in rows:
         h = d["token_hash"]
         try:
-            if d["platform"] != "ios" or d["environment"] not in cfg["environments"] \
-                    or d["bundle_id"] != cfg["topic"]:
-                continue
-            status, reason = apns.send(cfg, d["token"], d["environment"], payload,
-                                       priority=meta["priority"], expiration=expiration,
-                                       collapse_id=(str(tag)[:64] if tag else None))
+            if d["platform"] == "android":
+                if fcm_cfg is None or d["bundle_id"] != fcm_cfg["package"]:
+                    continue
+                msg = fcm.build_message(d["token"], title, body, url=url, category=cat, tag=tag,
+                                        ttl_seconds=meta["ttl"], high_priority=fcm_high)
+                status, reason = fcm.send(fcm_cfg, msg)
+                pruned = reason in fcm.PRUNE_REASONS
+                host = "fcm.googleapis.com"
+            else:
+                if cfg is None or d["platform"] != "ios" or d["environment"] not in cfg["environments"] \
+                        or d["bundle_id"] != cfg["topic"]:
+                    continue
+                status, reason = apns.send(cfg, d["token"], d["environment"], payload,
+                                           priority=meta["priority"], expiration=expiration,
+                                           collapse_id=(str(tag)[:64] if tag else None))
+                pruned = status == 410 or (status == 400 and reason in PRUNE_400_REASONS)
+                host = apns.HOSTS.get(d["environment"], "?")
             if status == 200:
                 _stamp(h, status, None)
                 out["sent"] += 1
-            elif status == 410 or (status == 400 and reason in PRUNE_400_REASONS):
+            elif pruned:
                 _prune(h)
                 out["pruned"] += 1
             else:
                 _stamp(h, status, reason)
                 out["failed"] += 1
-                _logger.warning("app push: %s answered %s %s",
-                                apns.HOSTS.get(d["environment"], "?"), status, reason or "")
+                _logger.warning("app push: %s answered %s %s", host, status, reason or "")
         except Exception as e:
             out["failed"] += 1
             _logger.warning("app push: send failed (%s)", type(e).__name__)
@@ -402,9 +449,9 @@ def _get_executor() -> ThreadPoolExecutor:
         return _executor
 
 
-def _job(user_id, title, body, url, tag, category, cfg) -> None:
+def _job(user_id, title, body, url, tag, category, cfg, fcm_cfg=None) -> None:
     try:
-        send_to_user(user_id, title, body, url=url, tag=tag, category=category, cfg=cfg)
+        send_to_user(user_id, title, body, url=url, tag=tag, category=category, cfg=cfg, fcm_cfg=fcm_cfg)
     except Exception as e:
         _logger.warning("app push: job failed (%s)", type(e).__name__)
 
@@ -416,11 +463,10 @@ def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
     try:
         if not is_enabled() or not user_id:
             return False
-        from api.services import apns
-        cfg = apns.config()
-        if cfg is None:
+        cfg, fcm_cfg = senders()
+        if cfg is None and fcm_cfg is None:
             return False
-        _get_executor().submit(_job, user_id, title, body, url, tag, category, cfg)
+        _get_executor().submit(_job, user_id, title, body, url, tag, category, cfg, fcm_cfg)
         return True
     except Exception as e:
         _logger.warning("app push: dispatch failed (%s)", type(e).__name__)

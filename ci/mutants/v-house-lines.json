@@ -123,8 +123,8 @@
       "id": "HL-14",
       "mutant": "the axis reads 120 again",
       "file": "app/src/components/chart/engine/placement.js",
-      "from": "def.compute.kind === 'ast' ? RANGE_BAND : PANE_BAND",
-      "to": "def.compute.kind === 'ast' ? PANE_BAND : PANE_BAND",
+      "from": "RANGE_BAND_KINDS.has(def.compute.kind) ? RANGE_BAND : PANE_BAND",
+      "to": "RANGE_BAND_KINDS.has(def.compute.kind) ? PANE_BAND : PANE_BAND",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/houseLines.test.js",
       "expectRed": "too thin to label 120"
     },

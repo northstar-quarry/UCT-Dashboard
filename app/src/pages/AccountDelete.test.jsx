@@ -96,4 +96,22 @@ describe('AccountDelete', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Password is incorrect'))
     expect(auth.logout).not.toHaveBeenCalled()
   })
+
+  // QA pass 1 (2026-12-20): the phone app names no payment service (App Store 3.1.1); the web keeps the Whop line.
+  it('names Whop on the web, and no payment service inside the phone app', async () => {
+    serve({ enabled: true, grace_days: 30, request: null })
+    const { unmount } = render(<MemoryRouter><AccountDelete /></MemoryRouter>)
+    await screen.findByText('Delete your account')
+    expect(screen.getByText(/If you pay through Whop, cancel that billing on Whop\./)).toBeTruthy()
+    unmount()
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    try {
+      render(<MemoryRouter><AccountDelete /></MemoryRouter>)
+      await screen.findByText('Delete your account')
+      expect(screen.queryByText(/Whop/)).toBeNull()
+      expect(screen.getByText(/If you pay for a plan outside this app, cancel that billing where you started it\./)).toBeTruthy()
+    } finally {
+      delete window.uctNative
+    }
+  })
 })

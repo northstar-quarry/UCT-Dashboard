@@ -61,7 +61,7 @@ def _build(**kw):
 def test_the_absent_list_names_the_no_provider_data_symbols_apart_under_the_servers_own_reason():
     asked = []
     m = _build(ext_symbols=["EXTA"], no_provider_data=lambda taken: asked.append(set(taken)) or ["IDXA", "idxb"])
-    assert m["absent"] == {"asof": "2026-11-18", "tfs": ["5", "15", "30", "60"], "symbols": ["GONE"],
+    assert m["absent"] == {"asof": "2026-11-18", "tfs": ["5", "15", "30", "60", "1"], "symbols": ["GONE"],
                            "reasons": {"delisted": ["DEADCO"], "no_provider_data": ["IDXA", "IDXB"]},
                            "allSession": {"delisted": ["DEADCO"], "no_provider_data": ["IDXA", "IDXB"]}}
     assert bars_fetch.NO_PROVIDER_DATA_REASON == "no_provider_data"

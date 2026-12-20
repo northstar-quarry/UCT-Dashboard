@@ -78,6 +78,13 @@ export function isMobileApp() {
   return getMobileBridge() !== null && !isDesktopApp()
 }
 
+/** False inside the iOS / Android app: features not built yet are not drawn there ("Coming soon" cards, teaser rows;
+ *  App Store 2.1 / Play minimum functionality). True in a browser and the desktop app. Defined here, in the module
+ *  every first-open chunk already imports, so it costs no chunk of its own; surfaces import it via lib/unfinished.js. */
+export function showUnfinished() {
+  return !isMobileApp()
+}
+
 /** { platform, bridgeVersion, capabilities } of the shell this page runs in, or null in a browser. */
 export function nativeBridgeInfo() {
   const platform = nativePlatform()
@@ -215,5 +222,5 @@ export const saveFileNative = ({ name, mime, base64 } = {}) => done('saveFile', 
 export const openExternal = (url) => done('openExternal', 'openExternal', [String(url)])
 /** 'DARK' | 'LIGHT' status bar text. */
 export const setStatusBarStyle = (style) => fire('status-bar', 'statusBar.setStyle', [style])
-/** The App Store page for an app update. */
+/** The store page for an app update (App Store on iOS, Google Play on Android). */
 export const openAppStore = () => fire('app-update', 'openAppStore')

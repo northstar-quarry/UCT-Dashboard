@@ -54,3 +54,25 @@ def test_THE_PINE_TURN_CONTROL_a_script_reproduced_whole_gets_no_such_line(pine_
     pine_model["answers"].append({"disposition": "script", "name": "B", "pine": FIRES_PINE, "reply": "Marks up bars."})
     r = _pine_turn()
     assert r["ok"] and "Not reproduced on this chart" not in r["reply"]
+
+
+# ⭐ (2026-12-20, headline HL1220 pine_edit-D001) an alertcondition draws nothing on TradingView either: it is said once, as
+# where it lives, never as something "not reproduced"; the engine's sentence comes from its one author (closedTable.json)
+def _alert_note(name):
+    from api.services import ast_table
+    spec = ast_table.alert_notes()
+    return spec["memberNote"].replace(spec["namePlaceholder"], name)
+
+
+def test_alert_conditions_are_said_where_they_live_never_as_not_reproduced():
+    v = dsv.Verdict(ran=True, disclosures=[{"name": "a", "note": _alert_note("VI+ crosses above VI-")},
+                                           {"name": "b", "note": _alert_note("VI- crosses above VI+")}])
+    line = dsv.dropped_line(v)
+    assert line == "Its alert conditions ('VI+ crosses above VI-', 'VI- crosses above VI+') are under Alerts, as on TradingView."
+    assert "Not reproduced" not in line and "not drawn" not in line
+
+
+def test_a_real_drop_beside_an_alert_condition_keeps_both_sentences():
+    v = dsv.Verdict(ran=True, disclosures=[{"name": "Area", "note": NOTE}, {"name": "a", "note": _alert_note("Buy")}])
+    assert dsv.dropped_line(v) == ("Not reproduced on this chart: " + NOTE.rstrip(".") + ". "
+                                   "Its alert conditions ('Buy') are under Alerts, as on TradingView.")

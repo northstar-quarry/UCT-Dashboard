@@ -57,6 +57,17 @@ describe('ConnectTilesCompact', () => {
     expect(screen.queryByTestId(/connect-tile-/)).toBeNull()
   })
 
+  // QA pass 1 (2026-12-20): inside the phone apps the zero-providers line names only what works now.
+  it('inside the phone app the zero-providers line says nothing is coming soon', async () => {
+    window.uctNative = { platform: 'android', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    try {
+      mockFetch([['/api/j2/notes/connectors/status', { body: NOTHING_CONFIGURED_STATUS }]])
+      render(<ConnectTilesCompact />)
+      expect(await screen.findByText('Import a file below.')).toBeInTheDocument()
+      expect(screen.queryByText(/coming soon/i)).toBeNull()
+    } finally { delete window.uctNative }
+  })
+
   const NOTION_CONFIGURED_STATUS = {
     providers: {
       roam: { configured: false, connected: false, sources: [] },

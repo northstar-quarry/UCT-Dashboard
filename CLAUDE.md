@@ -196,7 +196,7 @@ to every session and every agent, whatever the task.
    a window under a full-screen window draws no frames and every number reads idle.
 
 
-## ⛔⛔ EVERY FEATURE REACHES MOBILE — browser, desktop app AND the iOS app (owner rule, 2026-12)
+## ⛔⛔ EVERY FEATURE REACHES MOBILE — browser, desktop app, iPhone, iPad AND Android (owner rule, 2026-12)
 The iOS app is a native shell that loads this website, so every merged web change reaches iPhone
 members at the next deploy. That makes the phone a release target for EVERY change, not a port.
 1. A feature is not done until it works at 390 px and 820 px and inside the iOS app. Ship summaries
@@ -215,7 +215,16 @@ members at the next deploy. That makes the phone a release target for EVERY chan
 5. Speed: `client: ios` is a perf-beacon client. A speed fix is not done until the iOS number moves.
 6. The WebKit lane (`.github/workflows/mobile-webkit-audit.yml`: quality gate, visual diff, phone
    budgets) runs current WebKit, not old iOS: the old-engine floor (`iteratorGlobalFloor.test.js`)
-   still applies. A raised minimum app version is `APP_MIN_VERSION_IOS` (`/api/app/config`).
+   still applies. A raised minimum app version is `APP_MIN_VERSION_IOS` / `_ANDROID` (`/api/app/config`).
+7. ⭐ **One change, every app (owner, 2026-12-20): "any and all changes ... to the desktop app are also made on the
+   iPhone and Android app."** The release flow, the parity matrix and App Review rules are
+   **`docs/runbooks/one-change-everywhere.md`**. Rails: `tests/test_native_contract.py` (every capability decided
+   for desktop, iOS AND Android: `platforms` / `not_applicable` / `gap`), `tests/test_platform_branch_parity.py`
+   (a new `isDesktopApp()` / `isMobileApp()` / `data-native` / UA branch needs `parity:exempt <why>` or
+   `parity:counterpart <where>`), and `python tools/sync_native_contracts.py --check` (vendored shell contracts
+   equal the shells' `main`), and the `mobile changed-surface gate` check (a route the PR changed must render at
+   iPhone 390 and iPad app 1032/1376 with no overflow, overlap, clipping or page error). The PR template's Parity
+   table has a row per app.
 
 ## Project Overview
 

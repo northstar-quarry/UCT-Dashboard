@@ -47,7 +47,7 @@ vi.mock('../../charts/popout/PopoutWindow', async () => {
     return <div data-testid="popout-window" data-title={title}>{children}</div>
   } }
 })
-import JournalWorkspace, { ASK_OWN, ASK_SAMPLE } from './JournalWorkspace'
+import JournalWorkspace, { ASK_OWN, ASK_SAMPLE, EXAMPLE_NOTE } from './JournalWorkspace'
 import { BOARDS_PREF } from './boardModel'
 import { PRESETS } from './presets'
 
@@ -603,13 +603,13 @@ describe('the Journal workspace', () => {
     expect(JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets[0].opts).toBeUndefined()
   })
 
-  it('a card drawn from the engine\'s example numbers says so on its title bar', async () => {
+  it('example numbers are said once, on the board\'s bar, never as a badge on every card', async () => {
     sample.on = true
-    draw()
-    const tags = await screen.findAllByTestId('example-tag')
-    expect(tags.length).toBeGreaterThan(0)
-    expect(tags[0].textContent).toBe('Example numbers')
-    sample.on = false
+    try {
+      draw()
+      await waitFor(() => expect(screen.getByRole('status').textContent).toBe(EXAMPLE_NOTE))
+      expect(screen.queryByTestId('example-tag')).toBeNull()
+    } finally { sample.on = false }
   })
 
   it('opens on the first board when the member asked for that, whichever board was open last', async () => {
@@ -723,13 +723,43 @@ describe('the Journal workspace', () => {
       expect(screen.queryByTestId('floating-widget')).toBeNull()
     })
 
+    it('a widget\'s "more" menu: Escape closes it and gives focus back, the arrow keys walk it, a click away closes it', () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }])
+      draw()
+      const more = screen.getByRole('button', { name: 'More for Net P&L' })
+      fireEvent.click(more)
+      const items = within(screen.getByTestId('widget-menu')).getAllByRole('menuitem')
+      expect(items.map(i => i.textContent)).toEqual(['Add a tab here', 'Float over the board', 'Open in its own window', 'Remove from the board'])
+      expect(document.activeElement).toBe(items[0])
+      fireEvent.keyDown(items[0], { key: 'ArrowUp' })
+      expect(document.activeElement).toBe(items[3])
+      fireEvent.keyDown(items[3], { key: 'Escape' })
+      expect(screen.queryByTestId('widget-menu')).toBeNull()
+      expect(document.activeElement).toBe(more)
+      fireEvent.click(more)
+      fireEvent.pointerDown(document.body)
+      expect(screen.queryByTestId('widget-menu')).toBeNull()
+      // Remove from the menu is undoable like any other change
+      fireEvent.click(more)
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Remove Net P&L from the board' }))
+      expect(screen.queryByRole('region', { name: 'Net P&L' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      expect(screen.getByRole('region', { name: 'Net P&L' })).toBeTruthy()
+    })
+
     it('opens a widget in its own window, leaves a note in its place, and brings it back', async () => {
       seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }])
       draw()
-      fireEvent.click(screen.getByRole('button', { name: 'Open Net P&L in its own window' }))
+      // the widget's actions are written out in its "more" menu, and it closes once one is chosen
+      fireEvent.click(screen.getByRole('button', { name: 'More for Net P&L' }))
+      expect(screen.getByRole('button', { name: 'More for Net P&L' }).getAttribute('aria-expanded')).toBe('true')
+      fireEvent.click(within(screen.getByTestId('widget-menu')).getByRole('menuitem', { name: 'Open Net P&L in its own window' }))
+      expect(screen.queryByTestId('widget-menu')).toBeNull()
       const popout = screen.getByTestId('popout-window')
       expect(popout.dataset.title).toBe('Net P&L')
       expect(within(popout).getByTestId('board-widget')).toBeTruthy()
+      // settings and placement live on the board: the window has neither a gear nor a "more" menu that would do nothing there
+      expect(within(popout).queryByRole('button', { name: /^(Settings|More) for/ })).toBeNull()
       expect(screen.getByTestId('popped').textContent).toContain('Showing in its own window.')
       await settle()
       expect(saved()[0].opts).toEqual({ pop: true })
@@ -798,7 +828,8 @@ describe('the Journal workspace', () => {
       expect(screen.queryByTestId('ghost')).toBeNull()
       fireEvent.click(within(picker).getByRole('button', { name: 'Close' }))
       fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Add a tab to Net P&L' }))
+      fireEvent.click(screen.getByRole('button', { name: 'More for Net P&L' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Add a tab to Net P&L' }))
       const tabPicker = screen.getByTestId('widget-picker')
       expect(tabPicker.getAttribute('aria-label')).toBe('Add a tab to Net P&L')
       fireEvent.click(within(tabPicker).getAllByRole('button').find(b => b.dataset.widget === 'win-rate'))

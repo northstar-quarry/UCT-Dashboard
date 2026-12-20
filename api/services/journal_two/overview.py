@@ -48,6 +48,31 @@ def _eod_recap_eta() -> str | None:
         return None
 
 
+
+def profile_plain(profile: str) -> str:
+    """The stored profile (a markdown document) as one readable run of text for a short excerpt.
+
+    The document's own title, its "Last updated" line and its rules (`---`) are chrome, not content; a section
+    heading becomes a bold lead-in ("**Trading style.** No trades on record."), never a bare word run into the
+    next sentence.
+    """
+    import re as _re
+    out: list[str] = []
+    for i, raw in enumerate((profile or "").splitlines()):
+        line = raw.strip()
+        if not line or _re.fullmatch(r"[-*_\s]{3,}", line):
+            continue
+        m = _re.match(r"^(#{1,6})\s*(.*)$", line)
+        if m:
+            if len(m.group(1)) == 1:
+                continue  # the document's title
+            out.append(f"**{m.group(2).strip().rstrip(':.')}.**")
+            continue
+        if _re.match(r"^[_*]*last updated", line, _re.I):
+            continue
+        out.append(line)
+    return " ".join(out)
+
 def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
     """Aggregate everything Compass knows about the trader's CURRENT state."""
     _conn, _close = _get_conn(conn)
@@ -58,7 +83,8 @@ def get_overview(*, user_id: str, account_id: str, conn=None) -> dict:
             (account_id, user_id),
         ).fetchone()
         profile = (acc_row["trader_profile"] if acc_row else "") or ""
-        profile_excerpt = profile[:250] + ("…" if len(profile) > 250 else "")
+        flat = profile_plain(profile)
+        profile_excerpt = flat[:250] + ("…" if len(flat) > 250 else "")
         onboarded = bool(acc_row and int(acc_row["onboarded"] or 0))
 
         # This week's focus (from latest weekly_review's metadata)

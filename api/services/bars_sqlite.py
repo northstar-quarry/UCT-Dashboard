@@ -2566,6 +2566,12 @@ OFF_SESSION_TFS = ("1", "5", "15", "30", "60")
 OFF_SESSION_FLOOR_TS = 1_041_379_200     # 2003-01-01T00:00:00Z
 #: The per-boot share of the off-session pass (seconds); the rest resumes on the next boot.
 OFF_SESSION_BOOT_BUDGET_S = float(os.environ.get("BARS_OFF_SESSION_BUDGET_S", "600"))
+#: (2026-12-20) A COUNT pass that reached the end once has stated the blast radius; later boots skip it (see
+#: `_off_session_count_once`). Only `count` mode reads it: an apply pass never looks at it.
+OFF_SESSION_COUNTED_MARKER = "intraday_off_session_count_done"
+#: Tries of the pass's cursor write when another process holds bars.db's write lock (web's busy_timeout is 2 s).
+OFF_SESSION_CURSOR_TRIES = 6
+OFF_SESSION_CURSOR_BACKOFF_S = 2.0
 
 
 def _marker_set(c: sqlite3.Connection, name: str) -> bool:
@@ -2785,16 +2791,71 @@ def _cursor_get(c: sqlite3.Connection) -> str | None:
         return None
 
 
-def _cursor_set(c: sqlite3.Connection, value: str | None) -> None:
+def _cursor_set_once(c: sqlite3.Connection, value: str | None) -> None:
     with _WRITE_LOCK:
-        c.execute("CREATE TABLE IF NOT EXISTS off_session_cursor (name TEXT PRIMARY KEY, value TEXT)")
-        if value is None:
-            c.execute("DELETE FROM off_session_cursor WHERE name=?", (OFF_SESSION_CURSOR_KEY,))
-        else:
-            c.execute("INSERT OR REPLACE INTO off_session_cursor(name, value) VALUES (?, ?)",
-                      (OFF_SESSION_CURSOR_KEY, value))
-        c.commit()
-        _committed(c)
+        try:
+            c.execute("CREATE TABLE IF NOT EXISTS off_session_cursor (name TEXT PRIMARY KEY, value TEXT)")
+            if value is None:
+                c.execute("DELETE FROM off_session_cursor WHERE name=?", (OFF_SESSION_CURSOR_KEY,))
+            else:
+                c.execute("INSERT OR REPLACE INTO off_session_cursor(name, value) VALUES (?, ?)",
+                          (OFF_SESSION_CURSOR_KEY, value))
+            c.commit()
+            _committed(c)
+        except BaseException:
+            try:
+                c.rollback()
+                _rolled_back(c)
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+
+
+def _cursor_set(c: sqlite3.Connection, value: str | None) -> bool:
+    """Record (or clear) the pass's cursor. True when it was written.
+
+    ⚰️ WHY THE RETRIES (2026-12-20, iOS App Store lane Q). On web this one-row write raced the other web processes'
+    bars.db writes under web's 2 s busy_timeout and lost on EVERY boot read (12-18 +2227 s; 12-20 four boots, each
+    ending `off-session purge failed (non-fatal): database is locked`). The exception skipped the cursor, so each boot
+    began the full-history scan again at "A" for its whole 600 s budget, logged ~4,400 per-ticker lines, and never
+    reached the end. Now: a few short tries, sleeping OUTSIDE the store write lock between them, and a failure that is
+    logged and returned, never raised past the pass's own totals line."""
+    last = None
+    for attempt in range(OFF_SESSION_CURSOR_TRIES):
+        try:
+            _cursor_set_once(c, value)
+            return True
+        except sqlite3.OperationalError as e:
+            msg = str(e).lower()
+            if "locked" not in msg and "busy" not in msg:
+                raise
+            last = e
+            if attempt + 1 < OFF_SESSION_CURSOR_TRIES:
+                time.sleep(OFF_SESSION_CURSOR_BACKOFF_S)
+    _logger.warning("[sqlite] off-session purge cursor not written after %d tries (non-fatal): %s",
+                    OFF_SESSION_CURSOR_TRIES, last)
+    return False
+
+
+def _off_session_count_once() -> bool:
+    """`BARS_OFF_SESSION_COUNT_ONCE` (default on): a count pass that has reached the end once is not run again. Count
+    mode deletes nothing and logs what it WOULD delete; the write door and the serve guard stop new bad rows, so a
+    second full count only re-reads 24 years of intraday rows to print the same list. Off (`0`) = every boot counts,
+    the behaviour before 2026-12-20."""
+    return os.environ.get("BARS_OFF_SESSION_COUNT_ONCE", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _off_session_checkpoint_s() -> float:
+    """`BARS_OFF_SESSION_CHECKPOINT_S` (default 60; 0 = off): how often a running pass records how far it got.
+    ⚰️ 2026-12-20: the cursor was written only when the pass ended (its budget or the last ticker). The pass starts
+    ~16 minutes after a web boot and runs up to 10 minutes, and web deployed every 15-20 minutes that day, so a pass
+    was usually stopped by the next deploy first and every boot began again at "A" (production 435a271f: A..EP, then
+    SIGTERM). A checkpoint keeps what a stopped pass finished."""
+    try:
+        v = float(os.environ.get("BARS_OFF_SESSION_CHECKPOINT_S", "") or 60.0)
+    except ValueError:
+        return 60.0
+    return v if v >= 0 else 60.0
 
 
 def purge_off_session_pass(budget_s: float | None = None, mode: str | None = None) -> dict:
@@ -2808,6 +2869,11 @@ def purge_off_session_pass(budget_s: float | None = None, mode: str | None = Non
     if mode == "off":
         return out
     c = _conn()
+    if mode == "count" and _off_session_count_once() and _marker_set(c, OFF_SESSION_COUNTED_MARKER):
+        out.update(complete=True, skipped="counted")
+        _logger.info("[sqlite] off-session purge (count): already counted to the end once; skipped "
+                     "(BARS_OFF_SESSION_COUNT_ONCE=0 counts again)")
+        return out
     full = not _marker_set(c, OFF_SESSION_CLEAN_MARKER)
     since = None if full else int(time.time()) - OFF_CALENDAR_RECENT_DAYS * 86400
     # ⛔ THE CURSOR CARRIES ITS PASS (review of #2793, delta): a count pass stopped at "M..." must never let an apply
@@ -2824,14 +2890,21 @@ def purge_off_session_pass(budget_s: float | None = None, mode: str | None = Non
         except Exception:  # noqa: BLE001 - an unreadable cursor: start over
             pass
     t0 = time.monotonic()
+    t_ck, ckpt_s = t0, _off_session_checkpoint_s()
     last = None
     stopped = False
     for tkr in iter_tickers(c):
         if after is not None and tkr <= after:
             continue
-        if budget_s is not None and time.monotonic() - t0 >= budget_s:
+        now = time.monotonic()
+        if budget_s is not None and now - t0 >= budget_s:
             stopped = True
             break
+        if ckpt_s > 0 and last is not None and now - t_ck >= ckpt_s:
+            # every ticker up to `last` is done: a pass stopped from here on (a deploy's SIGTERM) resumes after it
+            _cursor_set(c, json.dumps({"mode": mode, "full": full, "after": last,
+                                       "errors": prior_errors + out["errors"]}))
+            t_ck = now
         with _bg_lane.turn("off-session-purge"):
             try:
                 got = purge_off_session_intraday(tkr, c, since_ts=since, apply=(mode == "apply"))
@@ -2851,6 +2924,8 @@ def purge_off_session_pass(budget_s: float | None = None, mode: str | None = Non
         out["complete"] = True
         if mode == "apply" and full and not errors:
             _set_marker(c, OFF_SESSION_CLEAN_MARKER)
+        if mode == "count" and full and not errors:
+            _set_marker(c, OFF_SESSION_COUNTED_MARKER)
     _logger.warning(
         "[sqlite] off-session purge (%s, %s): %d row(s) in %d series over %d ticker(s), %d error(s), %s",
         mode, "full history" if full else f"last {OFF_CALENDAR_RECENT_DAYS} days", out["rows"], out["series"],

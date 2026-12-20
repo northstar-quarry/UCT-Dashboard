@@ -2375,7 +2375,7 @@
       "since": "2026-12-19",
       "where": [],
       "owner_decision": "2026-12-19: owner approved the iOS app (UCT iOS app plan v2). Arm only after TestFlight proves push end to end (plan v2 section 6.3), and only once the Apple APNs key exists.",
-      "note": "iOS app PR-8 (website-build-spec section 2): native push for the UCT phone app, because WKWebView has no Web Push. Routes /api/app/push/{config,register,unregister,prefs,test} (api/routers/app_push.py; paid-gated 402 like /api/push, owner-scoped). Devices in auth.db app_push_devices (token hash is the key; at most 10 per member; a token moves to whoever registered it last), per-category switches in app_push_prefs (11 categories, community replies OFF by default), quiet hours and the Time Sensitive downgrade in app_push_settings; all three are in account_purge and the tombstone sweep. Sender api/services/apns.py: ES256 provider token signed with cryptography and cached 50 minutes, one httpx HTTP/2 client per process (new pin h2), 410 or 400 BadDeviceToken/DeviceTokenNotForTopic/Unregistered deletes the device, 403 Expired/InvalidProviderToken re-mints once. Every alert now goes through api/services/push_fanout.py::dispatch (watchlist_alert_service._push_channel, study_jobs reminders): OFF = it hands the call to web_push.dispatch unchanged, so browser members see no difference; ON and configured = APNs first, then web push, and while the member has an iPhone app registered in the last APP_PUSH_DEDUPE_DAYS the *.push.apple.com web push endpoints (that iPhone's home-screen web app) are skipped (app wins). ENABLEMENT GATE, default OFF, read per call (app_push.is_enabled): unset = every route 404 before identity, dispatch returns before touching the DB and no thread is created. Also INERT without APNS_KEY_ID + team id (APNS_TEAM_ID or APPLE_TEAM_ID) + APNS_PRIVATE_KEY (one log line). /api/app/config and /api/auth/me carry app.features.push. Arm (owner): set the APNS_* knobs on web, then APP_PUSH_ENABLED=1. Rollback = unset; devices stay in the table and nothing is sent. Rails: tests/test_app_push.py, tests/test_push_fanout.py."
+      "note": "iOS app PR-8 (website-build-spec section 2): native push for the UCT phone app, because WKWebView has no Web Push. Routes /api/app/push/{config,register,unregister,prefs,test} (api/routers/app_push.py; paid-gated 402 like /api/push, owner-scoped). Devices in auth.db app_push_devices (token hash is the key; at most 10 per member; a token moves to whoever registered it last), per-category switches in app_push_prefs (11 categories, community replies OFF by default), quiet hours and the Time Sensitive downgrade in app_push_settings; all three are in account_purge and the tombstone sweep. Sender api/services/apns.py: ES256 provider token signed with cryptography and cached 50 minutes, one httpx HTTP/2 client per process (new pin h2), 410 or 400 BadDeviceToken/DeviceTokenNotForTopic/Unregistered deletes the device, 403 Expired/InvalidProviderToken re-mints once. Every alert now goes through api/services/push_fanout.py::dispatch (watchlist_alert_service._push_channel, study_jobs reminders): OFF = it hands the call to web_push.dispatch unchanged, so browser members see no difference; ON and configured = APNs first, then web push, and while the member has an iPhone app registered in the last APP_PUSH_DEDUPE_DAYS the *.push.apple.com web push endpoints (that iPhone's home-screen web app) are skipped (app wins). ENABLEMENT GATE, default OFF, read per call (app_push.is_enabled): unset = every route 404 before identity, dispatch returns before touching the DB and no thread is created. Also INERT without APNS_KEY_ID + team id (APNS_TEAM_ID or APPLE_TEAM_ID) + APNS_PRIVATE_KEY (one log line). /api/app/config and /api/auth/me carry app.features.push. Arm (owner): set the APNS_* knobs on web, then APP_PUSH_ENABLED=1. Rollback = unset; devices stay in the table and nothing is sent. Rails: tests/test_app_push.py, tests/test_push_fanout.py. ANDROID (2026-12-20): the same flag arms Android push; its sender is FCM HTTP v1 (api/services/fcm.py), inert until FCM_SERVICE_ACCOUNT_JSON (or _B64) + FCM_PROJECT_ID. Either sender alone arms the app channel (push_fanout keeps the web-push-only path only when NEITHER is configured). Android rows are never sent through APNs, iOS rows never through FCM."
     },
     "RESEARCH_PEOPLE_ENABLED": {
       "status": "armed",
@@ -4627,6 +4627,103 @@
       "owner": "chart search",
       "note": "How many recent grouped-daily sessions must show no print of a delisted symbol before TICKER_SEARCH_HIDE_DEAD calls it dead. Fewer readable sessions than this decides nothing (nothing hidden). A built-in default, not a gate."
     },
+    "BARS_OFF_SESSION_COUNT_ONCE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_sqlite.py::_off_session_count_once, read at each off-session pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = on (a COUNT pass that reached the end once is not run again; the marker intraday_off_session_count_done lives in bars.db); 0 = every boot counts again, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: with BARS_OFF_SESSION_PURGE unset (count) web re-read the whole intraday history on every boot from ~15 to ~25 min after it (bg_lane, ~4,400 per-ticker WARNING lines a boot) and the pass's cursor write then lost to another web process under the 2 s busy_timeout ('off-session purge failed (non-fatal): database is locked' on 12-18 and on four 12-20 boots), so every boot restarted at 'A' and never finished. The cursor write now retries (OFF_SESSION_CURSOR_TRIES) and a finished count pass is not repeated. Count mode deletes nothing, so skipping a repeat changes no stored row; an apply pass never reads this switch. A rollback switch, not a gate. Rails: tests/test_bars_live_session_clamp.py."
+    },
+    "BARS_OFF_SESSION_CHECKPOINT_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_sqlite.py::_off_session_checkpoint_s, read at each off-session pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = 60 (a running off-session pass records how far it got every 60 s); 0 = only at the end of the pass, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: the off-session pass starts ~16 min after a web boot and runs up to 10 min; web deployed every 15-20 min that day, so the next deploy's SIGTERM usually stopped the pass before its end-of-pass cursor write (production 435a271f: A..EP, then replaced) and the next boot began again at 'A'. The checkpoint writes the same cursor the end of the pass writes (mode, scope, errors so far), only for tickers already finished, so an apply pass can never skip an unpurged ticker. Rails: tests/test_bars_live_session_clamp.py."
+    },
+    "BOOT_HOLD_WARMERS": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members, read at each warmer start (web only; boot_pace is activated by the web lifespan)",
+      "kind": "config",
+      "status": "dark",
+      "where": [
+        "web"
+      ],
+      "default": "unset = off (no hold, the behaviour before 2026-12-20); 1 = non-member boot warmers (scanner, period presets, bars reconciliation, volume-scan references, ticker liquidity, breadth bars, and every boot_pace.wait_quiet start; index bars are member-facing and bars-api runs them, so they are not held) wait until the process has served BOOT_HOLD_MIN_SERVED_S and no request is waiting, capped at BOOT_HOLD_CAP_S after process start",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20, tools/post_deploy_timing.py on three production boots (857f84ef, b164e67d, 435a271f): the first ~60 s after every web swap answered 10-20 of the iOS app's 55 tab endpoints in over 2 s (leadership 37-39 s, calendar 25 s, Breadth brief up to 40 s), mostly cache hits, while non-member boot warmers held the interpreter; after ~60 s every round was under 1.2 s. Turned on by default only after a before/after run with the harness shows the round-0 and swap-round p95 improve with nothing else regressing. A request is 'waiting' from arrival to its first response byte (api/services/request_timing.py::requests_waiting), so a stream never pins it. Rails: tests/test_boot_member_hold.py."
+    },
+    "BOOT_HOLD_MIN_SERVED_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 60 (seconds after process start before a held warmer may start); read only while BOOT_HOLD_WARMERS is on",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: 60 s is where the measured stall ended on every boot. Rails: tests/test_boot_member_hold.py."
+    },
+    "BOOT_HOLD_CAP_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 180 (no warmer is held past 3 minutes after process start, whatever the traffic); read only while BOOT_HOLD_WARMERS is on",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: the cap keeps every warmer starting within ~3 minutes, so a busy pod is never left cold. Rails: tests/test_boot_member_hold.py."
+    },
+    "BREADTH_STALE_SEED_ON_HIT": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/routers/breadth_monitor.py::_seed_stale_from_hit, read on each body-cache hit of /api/breadth-monitor",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a body-cache hit gives its window a last-good slot); 0 = the slot fills only from a build, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production 857f84ef): after a deploy the window body came back from the cache snapshot, every request hit it, no build ran, so the TERM-082 slot stayed empty and the first expiry (~+660 s) rebuilt the 260-day window inside a member's request (reader 9.3 s, +250 MB; Breadth endpoints 4-13 s meanwhile). The seed reads the generation first and vouches only the very entry it served; every writer wipes body and generation together, and the slot's age counts from the body's build. Rails: tests/test_breadth_monitor_serve_stale.py."
+    },
+    "BARS_DAILY_HOLES_BG_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_daily_holes.py::_lane, read per item of the daily-holes job",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = on (on web each ticker of the scan and each phantom/settle tick is one background-lane turn: after the 600 s settle, at the lane's duty share; elsewhere the lane is inactive and it is a pass-through); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: on web the job started 300 s after boot outside the lane and took 64-87% of the leader's CPU from ~+300 s to ~+1000 s (cpu-probe: hot bars-daily-holes 67%, loop lag 811 ms). The job runs once a day inside its quiet windows; at duty 0.2 it still finishes well inside them. Rails: tests/test_boot_member_hold.py."
+    },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",
@@ -4651,6 +4748,9 @@
       "note": "Apple team id. With it set the file lists TEAMID.IOS_BUNDLE_ID under applinks (every path except /api, purchase pages, marketing pages, assets, /live-trading-room and /.well-known) and webcredentials. A malformed id (not 10 letters/digits) keeps the 404. Cloudflare must not challenge /.well-known/* (Apple's fetcher is app-site-association.cdn-apple.com). Rollback = unset. Rails: tests/test_well_known.py."
     },
     "APNS_KEY_ID": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::config, read per send and per /api/app/push request", "kind": "config", "status": "pending", "where": [], "default": "unset = app push inert (one log line)", "owner": "iOS app program", "note": "The 10-character key id of the APNs auth key (Apple Developer > Keys, environment Production). Set on web once the owner creates the key. Rails: tests/test_app_push.py."},
+    "FCM_SERVICE_ACCOUNT_JSON": {"repo": "uct-dashboard", "since": "2026-12-20", "kind": "config", "status": "pending", "where": [], "owner": "iOS app program (Android)", "read_at": "api/services/fcm.py::config, read per send, per /api/app/push request and per Android register", "default": "unset (and FCM_SERVICE_ACCOUNT_JSON_B64 unset) = Android push inert: /api/app/push/register refuses platform 'android' (400 'Android push is not available yet'), /api/app/push/config answers 404 to the Android app, nothing is sent through Google", "owner_decision": "2026-12-20: built and tested now, armed when the owner creates the Firebase project (uct-ios docs/android.md, owner steps).", "note": "SECRET. The Firebase service account key file's JSON text (Firebase console > Project settings > Service accounts > Generate new private key). Set on web only. The repo is public: never commit it, never paste it in a PR or a log. Must be type service_account with an RSA private_key, or the channel stays inert. The token endpoint is pinned to oauth2.googleapis.com (a token_uri in the file is ignored). Rails: tests/test_app_push_fcm.py."},
+    "FCM_SERVICE_ACCOUNT_JSON_B64": {"repo": "uct-dashboard", "since": "2026-12-20", "kind": "config", "status": "pending", "where": [], "owner": "iOS app program (Android)", "read_at": "api/services/fcm.py::_service_account_text (used only when FCM_SERVICE_ACCOUNT_JSON is unset)", "default": "unset = see FCM_SERVICE_ACCOUNT_JSON", "note": "SECRET. The same key file, base64-encoded, for when a multi-line JSON variable is awkward. Set one of the two (the JSON one wins)."},
+    "FCM_PROJECT_ID": {"repo": "uct-dashboard", "since": "2026-12-20", "kind": "config", "status": "pending", "where": [], "owner": "iOS app program (Android)", "read_at": "api/services/fcm.py::config, read per call", "default": "unset = the key file's own project_id; neither = Android push inert", "note": "The Firebase project id (the one in google-services.json). Sends go to https://fcm.googleapis.com/v1/projects/<id>/messages:send."},
     "APNS_TEAM_ID": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::config, read per send", "kind": "config", "status": "pending", "where": [], "default": "unset = APPLE_TEAM_ID (the same team)", "owner": "iOS app program", "note": "The Apple team id the APNs provider token is issued for. Normally left unset: APPLE_TEAM_ID (the universal-links knob) is the same team. A value that is not 10 letters or digits keeps app push inert."},
     "APNS_PRIVATE_KEY": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::config, read per send", "kind": "config", "status": "pending", "where": [], "default": "unset = app push inert", "owner": "iOS app program", "note": "SECRET. The .p8 file's PEM text (the PEM itself, the PEM with literal \\\\n, or base64 of it), set as a Railway variable on web only. The repo is public: never commit it, never paste it in a PR or a log. Must be a P-256 key or the channel stays inert."},
     "APNS_TOPIC": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::topic, read per send and per /register", "kind": "config", "status": "pending", "where": [], "default": "unset = IOS_BUNDLE_ID, else com.uctintelligence.app", "owner": "iOS app program", "note": "The APNs topic (the app's bundle id). /register refuses a device whose bundle id differs, so a second (beta) bundle never receives production sends. Leave unset for the permanent bundle id."},
@@ -4678,7 +4778,7 @@
       "default": "unset = /.well-known/assetlinks.json answers 404",
       "owner": "iOS app program",
       "owner_decision": "2026-12-19: Android starts after iOS approval (plan v2 section 10). Set together with ANDROID_CERT_SHA256.",
-      "note": "Android application id for Digital Asset Links (handle_all_urls + get_login_creds). Needs ANDROID_CERT_SHA256 too, or the file stays 404. Rails: tests/test_well_known.py."
+      "note": "Android application id for Digital Asset Links (handle_all_urls + get_login_creds). Needs ANDROID_CERT_SHA256 too, or the file stays 404. Since 2026-12-20 also read by api/services/fcm.py::package: an Android push registration must name this package (unset there = com.uctintelligence.app, so push does not need it; assetlinks does). Rails: tests/test_well_known.py."
     },
     "ANDROID_CERT_SHA256": {
       "repo": "uct-dashboard",

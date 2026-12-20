@@ -6309,7 +6309,9 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
     }), childBars.length)
     let placed = null
     if (supply) {
-      const p = supply.place(child, bars, String(base))
+      // ⭐⭐ (2026-12-20, SEC-15) a read marked `inside` (only a Deepvue program's, `jsLane/scriptReads.js::readTree`)
+      // shows the day the bar is inside, as Deepvue draws it; every other daily read the last finished day
+      const p = supply.place(child, bars, String(base), node.inside === true ? { inside: true } : undefined)
       placed = p && p.length === n ? Float64Array.from(p, (v) => (typeof v === 'number' ? v : NaN)) : null
     }
     columns[name] = placed || nan(n)

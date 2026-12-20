@@ -44,6 +44,7 @@ import { useBodySurface } from './uctSurface'
 import { UctHeaderSlotContext, UCT_ONE_ROW_MIN_W, UCT_ICON_ONLY_TITLE } from './uctHeaderSlot'
 import { WidgetChromeContext } from './widgetChromeContext'
 import { chromeStyleVars } from './widgetChrome'
+import { SITE_HEADER_INK, isDarkCanvas } from '../../components/chart/pane/headerChrome'
 import { WidgetLookContext } from './widgetLookContext'
 import { editsOwnLook } from './matchChartLook'
 import { effectiveGroup } from './colorGroups'
@@ -484,18 +485,13 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   chromeHeldRef.current = integratedChrome
   // Integrated chart header on a DARK canvas: chrome text in the site's own white /
   // light grey instead of the canvas-derived warm greys. (No canvas known = the dark default.)
-  const canvasRgb = chrome?.canvas ? parseColor(chrome.canvas) : null
-  const darkCanvas = !canvasRgb || luminance(canvasRgb) <= 0.5
+  const darkCanvas = isDarkCanvas(chrome?.canvas)
   // UCT frame (owner 11-13): the same crisp site white / grey as the chart's header, on
   // every widget — judged on the surface the body actually paints when it is known.
   const surfaceRgb = uctSurface ? parseColor(uctSurface) : null
   const uctDark = surfaceRgb ? luminance(surfaceRgb) <= 0.5 : darkCanvas
   const widgetStyle0 = (integrated && darkCanvas) || (uct && !integrated && uctDark)
-    ? {
-        ...(chromeStyle || {}),
-        '--widget-text': 'var(--text-muted, #cfcac0)',
-        '--widget-text-strong': 'var(--text-bright, #f8f7f3)',
-      }
+    ? { ...(chromeStyle || {}), ...SITE_HEADER_INK }
     : chromeStyle
   // Surface-aware accents (owner 11-14, light themes): a recessed "drawer" shade and the UCT
   // gold, chosen by the colour the body ACTUALLY paints — a light widget on a dark app theme
