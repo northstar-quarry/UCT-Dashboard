@@ -83,7 +83,7 @@ VIEWS = [
      [("App.jsx", r"initialGexTicker=\{ticker\}")]),
     ("alert center", "/alerts",
      [("pages/alertsCenterPath.js", r"export const ALERTS_PATH = '/alerts'"),
-      ("App.jsx", r"<Route path=\{ALERTS_PATH\} element=\{<AlertsCenter />\}")]),
+      ("App.jsx", r"<Route path=\"/alerts\" element=\{<AlertsCenter />\}")]),
 ]
 
 
@@ -122,7 +122,7 @@ def _route_tags(code: str):
 def _route_patterns() -> list[str]:
     """Every path App.jsx registers, nested children joined to their parent, constants resolved."""
     code = _strip_js_comments(_read("App.jsx"))
-    consts = {"ALERTS_PATH": re.search(r"ALERTS_PATH = '([^']+)'", _read("pages/alertsCenterPath.js")).group(1)}
+    consts: dict[str, str] = {}
     out: list[str] = []
     stack: list[str] = []
     for kind, attrs in _route_tags(code):
@@ -146,6 +146,12 @@ def _route_patterns() -> list[str]:
 def _route_matches(pattern: str, path: str) -> bool:
     rx = "^" + re.sub(r":[A-Za-z_]+", "[^/]+", re.escape(pattern).replace(r"\:", ":")).replace(r"\*", ".*") + "/?$"
     return re.match(rx, path) is not None
+
+
+def test_the_alerts_path_is_spelled_once():
+    """The bell links to ALERTS_PATH; App.jsx registers the literal (the surface manifest reads literals)."""
+    const = re.search(r"ALERTS_PATH = '([^']+)'", _read("pages/alertsCenterPath.js")).group(1)
+    assert const in _route_patterns()
 
 
 def test_the_route_table_is_read():

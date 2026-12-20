@@ -91,7 +91,6 @@ const DesktopBridgeSync = plainLazy(() => import('./components/DesktopBridgeSync
 // X1: a tapped notification navigates in the running page (a few lines; capability-gated inside).
 // lazy: first paint does not wait for it (the phone shell holds a tap until the page subscribes)
 const NativePushTapRouter = plainLazy(() => import('./components/NativePushTapRouter').catch(() => ({ default: () => null })))
-import { ALERTS_PATH } from './pages/alertsCenterPath'
 const AlertsCenter = lazy(() => import('./pages/AlertsCenter'))
 // The phone app's minimum-version prompt: fetched only inside the iOS / Android app.
 const PhoneAppUpdate = plainLazy(() => import('./components/PhoneAppUpdate').catch(() => ({ default: () => null })))
@@ -678,8 +677,8 @@ export default function App() {
                     kept (the `Dashboard` lazy import above) — restore by rendering it here again. */}
                 <Route path="/dashboard" element={<Navigate to="/charts" replace />} />
                 <Route path="/today" element={<Today />} />
-                {/* X7 (2026-12-20): every price alert at one URL (alertsCenterPath.js; tests/test_view_urls.py). */}
-                <Route path={ALERTS_PATH} element={<AlertsCenter />} />
+                {/* X7 (2026-12-20): every price alert at one URL (ALERTS_PATH in pages/alertsCenterPath.js; tests/test_view_urls.py holds the two equal). */}
+                <Route path="/alerts" element={<AlertsCenter />} />
                 <Route path="/morning-wire" element={<MorningWire />} />
                 <Route path="/uct-20" element={<UCT20 />} />
                 <Route path="/breadth" element={<Breadth />} />
