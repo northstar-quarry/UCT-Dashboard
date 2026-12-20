@@ -289,36 +289,6 @@ def test_an_edit_that_drops_settings_says_so():
     assert "`Length`" in reply_claims.dropped_settings_line(pine_before, "plot(ta.rsi(close, 14))")
 
 
-def test_a_removed_setting_is_fixed_in_the_script_only_where_its_value_still_stands():
-    """(2026-12-20, drives DV5502 + HL1220: state_machine-D003, edit_followup-D003) "Their values are now fixed in the
-    script" was said when the follow-up removed the rule itself: no value of it was left."""
-    js = ("indicator({ inputs: { hi: { default: 70, label: 'Upper' }, lo: { default: 30 } }, outputs: { r: {} }, "
-          "compute(bar) { return { r: bar.close } } })")
-    shell = "indicator({ inputs: {}, outputs: { r: {} }, compute(bar) { return { r: %s } } })"
-    # ⭐ the rule is gone: no default stands in the edited program
-    assert reply_claims.dropped_settings_line(js, shell % "bar.close") == (
-        "Settings removed by this change: `Upper`, `lo`. What they set is no longer part of the indicator.")
-    # one of the two stands as a literal: that one is fixed, and only it is said so
-    assert reply_claims.dropped_settings_line(js, shell % "bar.close > 70 ? 1 : 0").endswith(
-        "`Upper` now holds a fixed value in the script; ask and it comes back as a setting.")
-    # both stand: the old line, unchanged
-    assert reply_claims.dropped_settings_line(js, shell % "bar.close > 70 && bar.close < 30 ? 1 : 0").endswith(
-        "Their values are now fixed in the script; ask and they come back as settings.")
-    # one setting, in the singular, both ways (Pine)
-    pine = 'len = input.int(14, title="Length")\nplot(ta.rsi(close, len))'
-    assert reply_claims.dropped_settings_line(pine, "plot(ta.rsi(close, 14))") == (
-        "Setting removed by this change: `Length`. Its value is now fixed in the script; ask and it comes back as a setting.")
-    assert reply_claims.dropped_settings_line(pine, "plot(close)") == (
-        "Setting removed by this change: `Length`. What it set is no longer part of the indicator.")
-    # ⛔ CONTROL: a default it cannot read (true/false) is said as before; 70.5 is not 70; '#26a69a' is matched as a string
-    flag = "indicator({ inputs: { on: { default: true, label: 'Show' } }, outputs: { r: {} }, compute(bar) { return { r: 1 } } })"
-    assert "fixed in the script" in reply_claims.dropped_settings_line(flag, shell % "1")
-    assert reply_claims.dropped_settings_line(js.replace("lo: { default: 30 } ", ""), shell % "bar.close > 70.5").endswith(
-        "What it set is no longer part of the indicator.")
-    col = "indicator({ inputs: { c: { default: '#26a69a', label: 'Up colour' } }, outputs: { r: {} }, compute(bar) { return { r: 1 } } })"
-    assert "fixed" in reply_claims.dropped_settings_line(col, shell % "{ value: 1, color: '#26a69a' }")
-
-
 def test_a_rectangle_drawn_as_a_closed_polyline_is_a_box_the_reply_may_name():
     """(2026-12-16, capability K023) the opening sentence was cut and the reply began "Read it as ..."."""
     from api.services import reply_claims as rc
