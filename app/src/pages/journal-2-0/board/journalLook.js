@@ -9,7 +9,7 @@ import usePreferences from '../../../hooks/usePreferences'
 import {
   resolveDensity, mergeDensity, savedLooksOf, saveLook, deleteLook, boardThemeOf, setBoardTheme, densityAttrs, gapFor,
 } from '../../charts/density/boardDensity'
-import { CHART_THEME_BY_ID } from '../../../components/chart/chartThemes'
+import { colourVars, themeColours } from './widgetColours'
 
 export const LOOK_FROM = Object.freeze([['charts', 'Same as my Charts board'], ['own', 'This Journal\'s own']])
 export const CHARTS_DENSITY_PREF = 'charts_density'
@@ -18,28 +18,13 @@ export const JOURNAL_DENSITY_PREF = 'journal_density'
 export const lookFromOf = settings => (settings?.lookFrom === 'own' ? 'own' : 'charts')
 export const prefKeyFor = from => (from === 'own' ? JOURNAL_DENSITY_PREF : CHARTS_DENSITY_PREF)
 
-const HEX = /^#[0-9a-f]{3,8}$/i
-// Ink that reads on a background (the themes' own rule: light ink on a dark card, dark ink on a light one).
-function inkFor(hex) {
-  const h = String(hex || '').replace('#', '')
-  if (h.length < 6) return '#ededed'
-  const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-  return lum > 0.55 ? '#16171a' : '#ededed'
-}
-
-/** CSS custom properties a UCT theme puts on the Journal board: the card's colour (or gradient), its ink, and the up and
- *  down colours every signed number and chart on a board reads. Null: no theme, the Signature look. */
+/** CSS custom properties a UCT theme puts on the Journal board (the same colours a widget's own theme writes,
+ *  widgetColours.js: one rule for both). Null: no theme, the Signature look. */
 export function themeVars(themeId) {
-  const t = themeId ? CHART_THEME_BY_ID[themeId] : null
-  if (!t) return null
-  const top = t.bgGradient ? t.bgGradient.top : t.bg
-  const card = t.bgGradient ? `linear-gradient(180deg, ${t.bgGradient.top}, ${t.bgGradient.bottom})` : t.bg
-  const ink = inkFor(top)
-  const vars = { '--jb-card': card, '--jb-ink': ink, '--text': ink, '--text-bright': ink, '--text-muted': `color-mix(in srgb, ${ink} 66%, transparent)` }
-  if (HEX.test(t.up || '')) Object.assign(vars, { '--info': t.up, '--success-ink': t.up, '--gain': t.up })
-  if (HEX.test(t.down || '')) Object.assign(vars, { '--ind-warn': t.down, '--danger-ink': t.down, '--loss': t.down })
-  return vars
+  const c = themeColours(themeId)
+  if (!c) return null
+  const vars = colourVars(c)
+  return Object.keys(vars).length ? vars : null
 }
 
 /**

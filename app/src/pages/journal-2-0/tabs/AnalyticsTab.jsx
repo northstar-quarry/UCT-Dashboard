@@ -96,7 +96,7 @@ export default function AnalyticsTab() {
     <div className={styles.wrap}>
       <div className={styles.header}>
         <div>
-          <h2 className={styles.title}>Analytics</h2>
+          <h2 className={styles.title}>Insights</h2>
           <p className={styles.subtitle}>
             Detailed performance analysis
             {data && ` across ${data.tradeCount} trade${data.tradeCount === 1 ? '' : 's'}`}

@@ -178,6 +178,20 @@ export const registerPush = () => done('native-push', 'push.register')
 export const onPushToken = (cb) => listen('native-push', 'push.onToken', cb)
 /** Called with { actionId, path, data } when a notification is tapped. */
 export const onPushTap = (cb) => listen('native-push', 'push.onTap', cb)
+/**
+ * The device's push registration, or null: { value, platform, environment, bundleId, appVersion }
+ * (bridge v3). `value` is '' until Apple answered. POST it to /api/app/push/register as is.
+ */
+export const getPushToken = () => ask('native-push', 'push.getToken')
+
+// "Stay signed in" (bridge v3, capability `session-keeper`; server: /api/app/device-login, iOS PR-10).
+// The secret lives in the Keychain and never reaches this page; these only ask the shell to act.
+/** Before the page's own logout, while the cookie is still valid: the shell revokes and wipes. */
+export const sessionSignOut = () => done('session-keeper', 'session.signOut')
+/** After a 401 inside the app: the shell re-signs in (Face ID first when the lock is on) and reloads. */
+export const sessionRecover = () => done('session-keeper', 'session.recover')
+/** { enrolled, available }, or null outside the app. */
+export const getSessionStatus = () => ask('session-keeper', 'session.status')
 
 // Face ID lock (the member's "Require Face ID to open UCT" switch)
 export const getBiometricAvailability = () => ask('biometric', 'biometric.isAvailable')

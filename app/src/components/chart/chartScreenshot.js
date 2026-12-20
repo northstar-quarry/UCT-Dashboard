@@ -1,6 +1,7 @@
 // app/src/components/chart/chartScreenshot.js
 import { formatCompact } from '../../lib/presentation/presentationPrimitives';
 import compassSrc from '../intro/assets/compass-mark.webp';
+import { saveFileOrSay } from '../../lib/saveFile';
 
 // Load the compass mark once (cached promise). Resolves null on failure so a
 // missing asset never blocks the screenshot.
@@ -332,14 +333,7 @@ export async function composeScreenshot(chart, opts = {}) {
  * Download a Blob as a file.
  */
 export function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveFileOrSay(blob, filename);   // the iOS app's share sheet, or the anchor download (lib/saveFile.js)
 }
 
 

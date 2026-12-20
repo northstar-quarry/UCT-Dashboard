@@ -39,6 +39,7 @@ import ConnectedAppsCard from './journal-2-0/components/connectors/ConnectedApps
 import IndicatorAlertManager from '../components/chart/IndicatorAlertManager'
 import FilingWatchesPanel from '../components/settings/FilingWatchesPanel'
 import PushNotificationsRow from '../components/settings/PushNotificationsRow'
+import BlockedMembersRow from '../components/settings/BlockedMembersRow'
 import StudySettingsCard from '../components/settings/StudySettingsCard'
 import IndicatorMemoryCard from '../components/settings/IndicatorMemoryCard'
 import AlertRoutingPanel from '../components/settings/AlertRoutingPanel'
@@ -67,6 +68,7 @@ import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
 import Textarea from '../components/ui/Textarea'
 import Radio from '../components/ui/Radio'
+import { saveFile, saveFileOrSay } from '../lib/saveFile'
 
 // Memoized {__html} object — the TOTP screen re-renders on every keystroke of
 // the 6-digit code, and React 19 diffs dangerouslySetInnerHTML by OBJECT
@@ -1039,11 +1041,7 @@ function TwoFactorPanel() {
     const blob = new Blob([
       `UCT Intelligence — two-factor backup codes\nEach code works once. Keep them somewhere safe.\n\n${(backupCodes || []).join('\n')}\n`,
     ], { type: 'text/plain' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'uct-backup-codes.txt'
-    a.click()
-    URL.revokeObjectURL(a.href)
+    saveFileOrSay(blob, 'uct-backup-codes.txt')
   }
 
   if (!st) return <div className={styles.section}><p className={styles.lede}>Loading…</p></div>
@@ -1423,12 +1421,7 @@ export function PreferencesBackupCard() {
         preferences: prefs || {},
       }
       const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `uct-preferences-${new Date().toISOString().slice(0, 10)}.json`
-      a.click()
-      URL.revokeObjectURL(url)
+      await saveFile(blob, `uct-preferences-${new Date().toISOString().slice(0, 10)}.json`)
       flash(setMsg, `Exported ${envelope.count} preference${envelope.count === 1 ? '' : 's'}`)
     } catch { flash(setErr, 'Export failed') }
     finally { setExportBusy(false) }
@@ -2045,6 +2038,7 @@ export default function Settings() {
               <span style={{ fontSize: 13.5, color: 'var(--set-bright)' }}>{since || '—'}</span>
               {since && <span className={styles.daysTag}>{memberDuration(user.created_at)}</span>}
             </SetRow>
+            <BlockedMembersRow />
           </div>
         </TileCard>
   )
@@ -2320,12 +2314,7 @@ export default function Settings() {
                   const res = await fetch('/api/auth/export-data')
                   if (!res.ok) throw new Error('export')
                   const blob = await res.blob()
-                  const url = URL.createObjectURL(blob)
-                  const a = document.createElement('a')
-                  a.href = url
-                  a.download = `uct-data-${new Date().toISOString().slice(0, 10)}.json`
-                  a.click()
-                  URL.revokeObjectURL(url)
+                  await saveFile(blob, `uct-data-${new Date().toISOString().slice(0, 10)}.json`)
                   setExportState({ busy: false, err: '' })
                 } catch { setExportState({ busy: false, err: 'The download did not start. Try again.' }) }
               }}>

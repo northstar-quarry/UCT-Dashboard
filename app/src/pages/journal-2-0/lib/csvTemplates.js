@@ -1,3 +1,4 @@
+import { saveFileOrSay } from '../../../lib/saveFile'
 /**
  * Client-side CSV template generators for the Import modal.
  * Spec §13.3: "⬇ Pre-matched template" and "⬇ Raw executions template"
@@ -48,15 +49,7 @@ export function toCsv(headers, rows) {
 /** Trigger a client-side download of a CSV file. */
 export function downloadCsv(filename, headers, rows) {
   const csv = toCsv(headers, rows)
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
+  return saveFileOrSay(new Blob([csv], { type: 'text/csv;charset=utf-8' }), filename)   // lib/saveFile.js
 }
 
 export function downloadPreMatchedTemplate() {

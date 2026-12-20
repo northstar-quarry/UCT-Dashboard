@@ -211,6 +211,31 @@ CREATE TABLE IF NOT EXISTS call_record_optin (
     updated_at  INTEGER NOT NULL
 );
 
+-- iOS app program PR-6 (App Store Guideline 1.2): a member hides another member's content
+-- from THEMSELVES. Only the blocker's reads change; the blocked member is never told.
+CREATE TABLE IF NOT EXISTS member_blocks (
+    blocker_id  TEXT NOT NULL,
+    blocked_id  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (blocker_id, blocked_id)
+);
+CREATE INDEX IF NOT EXISTS idx_member_blocks_blocked ON member_blocks(blocked_id);
+
+-- PR-6 content filter: what the filter matched, never the words. `hash_prefix` is 12 hex
+-- characters of the matched term's SHA-256 (the term list itself is hashes only: the repo
+-- is public). One row per hit, in log and enforce mode alike.
+CREATE TABLE IF NOT EXISTS ugc_filter_hits (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     TEXT NOT NULL,
+    surface     TEXT NOT NULL,
+    list        TEXT NOT NULL,
+    category    TEXT NOT NULL,
+    hash_prefix TEXT NOT NULL DEFAULT '',
+    mode        TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ugc_filter_hits_user ON ugc_filter_hits(user_id, created_at);
+
 -- ── The Floor redesign (forum v2) ───────────────────────────────────────────
 -- Additive overlay on threads/posts. A redesign POST = a threads row; a
 -- redesign COMMENT = a posts row. These tables add votes, free-form emoji
@@ -1769,7 +1794,7 @@ def search_threads(q, limit=10):
     like = "%" + q.replace("%", "\\%").replace("_", "\\_") + "%"
     with closing(get_connection()) as conn:
         rows = conn.execute(
-            """SELECT id, space, title, last_activity_at FROM threads
+            """SELECT id, space, author_id, title, last_activity_at FROM threads
                 WHERE deleted=0 AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')
                 ORDER BY last_activity_at DESC LIMIT ?""", (like, like, limit)).fetchall()
     return [dict(r) for r in rows]
@@ -1788,3 +1813,91 @@ def hot_tickers(limit=6, since_seconds=7200, scan=400):
         for t in (json.loads(r["ticker_tags"] or "[]") or []):
             counts[t] += 1
     return [{"ticker": t, "count": n} for t, n in counts.most_common(limit)]
+
+
+# ── Member blocks (iOS app program PR-6, App Store Guideline 1.2) ────────────
+
+#: The most members one member can block. A cap keeps every read's NOT IN list short.
+BLOCK_CAP = 500
+
+
+def block_member(blocker_id, blocked_id):
+    """Block. Idempotent; raises ValueError("self") / ValueError("cap")."""
+    if not blocker_id or not blocked_id or str(blocker_id) == str(blocked_id):
+        raise ValueError("self")
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        if conn.execute("SELECT 1 FROM member_blocks WHERE blocker_id=? AND blocked_id=?",
+                        (blocker_id, blocked_id)).fetchone():
+            return False
+        n = conn.execute("SELECT COUNT(*) FROM member_blocks WHERE blocker_id=?",
+                         (blocker_id,)).fetchone()[0]
+        if n >= BLOCK_CAP:
+            raise ValueError("cap")
+        conn.execute("INSERT INTO member_blocks (blocker_id, blocked_id, created_at) VALUES (?,?,?)",
+                     (blocker_id, blocked_id, _now()))
+        conn.commit()
+        return True
+
+
+def unblock_member(blocker_id, blocked_id):
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        cur = conn.execute("DELETE FROM member_blocks WHERE blocker_id=? AND blocked_id=?",
+                           (blocker_id, blocked_id))
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def list_blocks(blocker_id):
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            "SELECT blocked_id, created_at FROM member_blocks WHERE blocker_id=? ORDER BY created_at DESC",
+            (blocker_id,)).fetchall()
+    return [{"member_id": r["blocked_id"], "created_at": r["created_at"]} for r in rows]
+
+
+def blocked_ids(blocker_id):
+    """The set of members `blocker_id` has blocked (empty for a missing id)."""
+    if not blocker_id:
+        return set()
+    with closing(get_connection()) as conn:
+        return {r[0] for r in conn.execute(
+            "SELECT blocked_id FROM member_blocks WHERE blocker_id=?", (blocker_id,))}
+
+
+def has_blocked(blocker_id, blocked_id):
+    if not blocker_id or not blocked_id:
+        return False
+    with closing(get_connection()) as conn:
+        return conn.execute("SELECT 1 FROM member_blocks WHERE blocker_id=? AND blocked_id=?",
+                            (blocker_id, blocked_id)).fetchone() is not None
+
+
+def most_blocked(limit=50):
+    """Moderators' view: who members block most (a signal of an abusive account)."""
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            """SELECT blocked_id, COUNT(*) AS n, MAX(created_at) AS last_at FROM member_blocks
+               GROUP BY blocked_id ORDER BY n DESC, last_at DESC LIMIT ?""", (int(limit),)).fetchall()
+    return [{"member_id": r["blocked_id"], "blocks": r["n"], "last_at": r["last_at"]} for r in rows]
+
+
+# ── Content filter hits (PR-6) ───────────────────────────────────────────────
+
+def record_filter_hit(user_id, surface, list_name, category, hash_prefix, mode):
+    with _WRITE_LOCK, closing(get_connection()) as conn:
+        conn.execute(
+            """INSERT INTO ugc_filter_hits (user_id, surface, list, category, hash_prefix, mode, created_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (user_id or "", surface, list_name, category, (hash_prefix or "")[:12], mode, _now()))
+        conn.commit()
+
+
+def filter_hit_summary(since_s=7 * 86400, now=None):
+    now = int(now or _now())
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            """SELECT list, category, surface, mode, COUNT(*) AS n FROM ugc_filter_hits
+               WHERE created_at >= ? GROUP BY list, category, surface, mode ORDER BY n DESC""",
+            (now - int(since_s),)).fetchall()
+    return [dict(r) for r in rows]
+

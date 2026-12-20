@@ -20,6 +20,7 @@ from api.middleware.auth_middleware import (
     require_admin,
 )
 from api.services import community_store as store
+from api.services import ugc_filter
 from api import chat_stream as chat_hub
 
 router = APIRouter(prefix="/api/community", tags=["community"])
@@ -124,6 +125,68 @@ def _attach_authors(items):
     return items
 
 
+# ── Member blocks (iOS app program PR-6, App Store Guideline 1.2) ───────────────────────────
+# A block hides the blocked member's content from the BLOCKER only, on every read listed in
+# tests/test_ugc_block.py. Dark behind UGC_BLOCK_ENABLED: off, the routes answer 404 and every
+# read is unchanged (`_hidden_for` returns an empty set).
+
+def _blocks_on() -> bool:
+    return os.environ.get("UGC_BLOCK_ENABLED", "0").strip() == "1"
+
+
+def _hidden_for(user: dict) -> set:
+    if not _blocks_on():
+        return set()
+    try:
+        return store.blocked_ids(user["id"])
+    except Exception:
+        return set()
+
+
+def _drop_blocked(items, hidden, key="author_id"):
+    if not hidden:
+        return items
+    return [i for i in items if i.get(key) not in hidden]
+
+
+def _event_target(target, actor_id):
+    """No notification for a member who has blocked the actor."""
+    if target and _blocks_on() and store.has_blocked(target, actor_id):
+        return None
+    return target
+
+
+def _screen(user: dict, surface: str, *, title: str = "", body: str = ""):
+    """The content filter (ugc_filter). Raises the community-standards 400 on an enforced block
+    hit; returns the hit (or None) so a `review` hit can file a report once the item exists."""
+    hit = ugc_filter.screen(user, surface, title=title, body=body, is_mentor=_is_mentor(user))
+    if hit and hit["action"] == "refuse":
+        raise HTTPException(status_code=400, detail=ugc_filter.REFUSAL)
+    return hit
+
+
+#: The reporter id a filter-filed report carries (never a member id).
+FILTER_REPORTER = "system:ugc-filter"
+
+
+def _filter_report(hit, *, thread_id=None, post_id=None, message_id=None):
+    if not hit or hit.get("action") != "report":
+        return
+    from api.services import ugc_reports
+    reason = "Automatic: the content filter asked a moderator to look at this."
+    try:
+        if message_id is not None:
+            rid = store.create_chat_report(FILTER_REPORTER, message_id, reason, category=hit["category"])
+            ugc_reports.after_report("message", message_id, rid, hit["category"])
+        else:
+            rid = store.create_report(FILTER_REPORTER, reason, thread_id=thread_id,
+                                      post_id=post_id, category=hit["category"])
+            kind, item = ("thread", thread_id) if thread_id is not None else ("post", post_id)
+            ugc_reports.after_report(kind, item, rid, hit["category"])
+    except Exception:
+        pass
+
+
 @router.get("/status")
 def status(user: dict = Depends(get_current_user)):
     enabled = _enabled_for(user)   # admins preview while dark
@@ -155,6 +218,8 @@ def status(user: dict = Depends(get_current_user)):
         "mentions_unseen": mentions_unseen,
         # forum-v2 (The Floor redesign) notification badge
         "notifications_unseen": notifications_unseen,
+        # PR-6: the client shows Block (and "Also block this member") only while this is on
+        "block_enabled": _blocks_on(),
     }
 
 
@@ -179,7 +244,8 @@ def threads(space: str = Query(...), limit: int = Query(50, ge=1, le=100),
             user: dict = Depends(require_community)):
     if space not in store.SPACES:
         raise HTTPException(status_code=400, detail="Unknown space")
-    return {"threads": _attach_authors(store.list_threads(space, limit=limit, offset=offset))}
+    rows = _drop_blocked(store.list_threads(space, limit=limit, offset=offset), _hidden_for(user))
+    return {"threads": _attach_authors(rows)}
 
 
 @router.get("/desk-threads")
@@ -193,8 +259,14 @@ def thread_detail(thread_id: int, user: dict = Depends(require_community)):
     t = store.get_thread(thread_id)
     if not t:
         raise HTTPException(status_code=404, detail="Thread not found")
+    hidden = _hidden_for(user)
+    if t.get("author_id") in hidden:
+        raise HTTPException(status_code=404, detail="You blocked this member")
     _attach_authors([t])
     _attach_authors(t["posts"])
+    for p in t["posts"]:
+        if p.get("author_id") in hidden:
+            _collapse_blocked(p)
     return t
 
 
@@ -311,9 +383,12 @@ def create_thread(body: ThreadIn, user: dict = Depends(require_community)):
         raise HTTPException(status_code=400, detail="Title required (max 200 chars)")
     if not _is_mentor(user) and store.count_recent_threads(user["id"]) >= THREADS_PER_HOUR:
         raise HTTPException(status_code=429, detail="Thread rate limit — try again later")
+    clean = _validate_body(body.body)
+    hit = _screen(user, "board_thread", title=title, body=clean)
     tid = store.create_thread(
-        body.space, user["id"], title, body=_validate_body(body.body),
+        body.space, user["id"], title, body=clean,
         ticker_tags=[t.upper()[:8] for t in (body.ticker_tags or [])][:10])
+    _filter_report(hit, thread_id=tid)
     _broadcast_board(body.space, "thread_created", tid)
     return {"id": tid}
 
@@ -323,13 +398,15 @@ def create_post(thread_id: int, body: PostIn, user: dict = Depends(require_commu
     _writer(user)
     if not _is_mentor(user) and store.count_recent_posts(user["id"]) >= POSTS_PER_HOUR:
         raise HTTPException(status_code=429, detail="Post rate limit — try again later")
+    clean = _validate_body(body.body, require_content=True)
+    hit = _screen(user, "board_post", body=clean)
     try:
-        pid = store.create_post(thread_id, user["id"],
-                                _validate_body(body.body, require_content=True),
+        pid = store.create_post(thread_id, user["id"], clean,
                                 parent_post_id=body.parent_post_id)
     except ValueError as e:
         code = {"no-thread": 404, "locked": 409, "bad-parent": 400}.get(str(e), 400)
         raise HTTPException(status_code=code, detail=str(e))
+    _filter_report(hit, post_id=pid)
     _broadcast_board(store.thread_space(thread_id), "post_created", thread_id)
     return {"id": pid}
 
@@ -624,6 +701,17 @@ def _floor_post_item(p: dict) -> dict:
     }
 
 
+BLOCKED_TEXT = "Hidden — you blocked this member"
+
+
+def _collapse_blocked(item: dict) -> dict:
+    """A blocked member's reply keeps its place in the tree (others reply to it) with nothing of
+    theirs in it."""
+    item.update({"blocked": True, "body": "", "chart": None, "chart_json": None,
+                 "reactions": [], "author": None})
+    return item
+
+
 def _attach_event_authors(events):
     """floor_events carry actor_id; borrow _attach_authors by aliasing it."""
     for e in events:
@@ -642,7 +730,7 @@ def floor_feed(flair: str | None = Query(None), sort: str = Query("hot"),
                user: dict = Depends(require_community)):
     items = store.list_feed(flair=flair, sort=sort, viewer_id=user["id"],
                             filter=filter, limit=limit, offset=offset)
-    out = [_floor_thread_item(d) for d in items]
+    out = [_floor_thread_item(d) for d in _drop_blocked(items, _hidden_for(user))]
     _attach_authors(out)
     return {"threads": out}
 
@@ -652,10 +740,16 @@ def floor_thread_detail(thread_id: int, user: dict = Depends(require_community))
     t = store.get_floor_thread(thread_id, viewer_id=user["id"])
     if not t:
         raise HTTPException(status_code=404, detail="Thread not found")
+    hidden = _hidden_for(user)
+    if t.get("author_id") in hidden:
+        raise HTTPException(status_code=404, detail="You blocked this member")
     item = _floor_thread_item(t)
     posts = [_floor_post_item(p) for p in t["posts"]]
     _attach_authors([item])
     _attach_authors(posts)
+    for p in posts:
+        if p.get("author_id") in hidden:
+            _collapse_blocked(p)
     item["posts"] = posts
     return item
 
@@ -670,10 +764,13 @@ def floor_create_thread(body: FloorThreadIn, user: dict = Depends(require_commun
         raise HTTPException(status_code=400, detail="Unknown flair")
     if not _is_mentor(user) and store.count_recent_threads(user["id"]) >= THREADS_PER_HOUR:
         raise HTTPException(status_code=429, detail="Thread rate limit — try again later")
+    clean = _validate_body(body.body)
+    hit = _screen(user, "floor_thread", title=title, body=clean)
     tid = store.create_floor_thread(
-        user["id"], title, body=_validate_body(body.body), flair=body.flair,
+        user["id"], title, body=clean, flair=body.flair,
         ticker_tags=[t.upper()[:8] for t in (body.ticker_tags or [])][:10],
         chart_json=_clean_chart(body.chart))
+    _filter_report(hit, thread_id=tid)
     store.add_event("post", actor_id=user["id"], thread_id=tid)  # global activity
     _broadcast_board(store.FLOOR_SPACE, "floor_thread_created", tid)
     return {"id": tid}
@@ -685,13 +782,16 @@ def floor_create_post(thread_id: int, body: FloorPostIn,
     _writer(user)
     if not _is_mentor(user) and store.count_recent_posts(user["id"]) >= POSTS_PER_HOUR:
         raise HTTPException(status_code=429, detail="Post rate limit — try again later")
+    clean = _validate_body(body.body, require_content=True)
+    hit = _screen(user, "floor_post", body=clean)
     try:
         pid = store.create_floor_post(
-            thread_id, user["id"], _validate_body(body.body, require_content=True),
+            thread_id, user["id"], clean,
             parent_post_id=body.parent_post_id, chart_json=_clean_chart(body.chart))
     except ValueError as e:
         code = {"no-thread": 404, "locked": 409, "bad-parent": 400}.get(str(e), 400)
         raise HTTPException(status_code=code, detail=str(e))
+    _filter_report(hit, post_id=pid)
     # Notify the person being replied to (parent post author, else thread author).
     kind = "reply" if body.parent_post_id else "comment"
     target = None
@@ -702,7 +802,7 @@ def floor_create_post(thread_id: int, body: FloorPostIn,
     elif thread:
         target = thread.get("author_id")
     store.add_event(kind, actor_id=user["id"], thread_id=thread_id, post_id=pid,
-                    target_user_id=target)
+                    target_user_id=_event_target(target, user["id"]))
     _broadcast_board(store.FLOOR_SPACE, "floor_post_created", thread_id)
     return {"id": pid}
 
@@ -731,13 +831,14 @@ def floor_react(body: EmojiReactionIn, user: dict = Depends(require_community)):
             t = store.get_thread(body.target_id)
             target = t.get("author_id") if t else None
             store.add_event("reaction", actor_id=user["id"], thread_id=body.target_id,
-                            emoji=body.emoji, target_user_id=target)
+                            emoji=body.emoji, target_user_id=_event_target(target, user["id"]))
         else:
             p = store.get_post(body.target_id)
             if p:
                 store.add_event("reaction", actor_id=user["id"],
                                 thread_id=p.get("thread_id"), post_id=body.target_id,
-                                emoji=body.emoji, target_user_id=p.get("author_id"))
+                                emoji=body.emoji,
+                                target_user_id=_event_target(p.get("author_id"), user["id"]))
     return {"on": on}
 
 
@@ -770,7 +871,8 @@ def floor_set_answer(thread_id: int, body: AnswerIn,
         p = store.get_post(answer_id)
         if p:
             store.add_event("answer", actor_id=user["id"], thread_id=thread_id,
-                            post_id=answer_id, target_user_id=p.get("author_id"))
+                            post_id=answer_id,
+                            target_user_id=_event_target(p.get("author_id"), user["id"]))
     _broadcast_board(store.FLOOR_SPACE, "floor_answer", thread_id)
     return {"answer_post_id": answer_id}
 
@@ -802,8 +904,13 @@ def floor_delete_post(post_id: int, user: dict = Depends(require_community)):
 @router.get("/floor/notifications")
 def floor_notifications(user: dict = Depends(require_community)):
     items = store.list_notifications(user["id"])
+    hidden = _hidden_for(user)
+    unseen = store.unread_notifications(user["id"])
+    if hidden:
+        items = _drop_blocked(items, hidden, key="actor_id")
+        unseen = sum(1 for e in items if not e.get("seen"))
     _attach_event_authors(items)
-    return {"notifications": items, "unseen": store.unread_notifications(user["id"])}
+    return {"notifications": items, "unseen": unseen}
 
 
 @router.post("/floor/notifications/read")
@@ -815,7 +922,7 @@ def floor_notifications_read(user: dict = Depends(require_community)):
 @router.get("/floor/activity")
 def floor_activity(limit: int = Query(30, ge=1, le=100),
                    user: dict = Depends(require_community)):
-    items = store.list_activity(limit=limit)
+    items = _drop_blocked(store.list_activity(limit=limit), _hidden_for(user), key="actor_id")
     _attach_event_authors(items)
     return {"activity": items}
 
@@ -823,7 +930,7 @@ def floor_activity(limit: int = Query(30, ge=1, le=100),
 @router.get("/floor/search")
 def floor_search(q: str = Query("", max_length=120),
                  user: dict = Depends(require_community)):
-    items = store.search_floor(q, viewer_id=user["id"])
+    items = _drop_blocked(store.search_floor(q, viewer_id=user["id"]), _hidden_for(user))
     out = [_floor_thread_item(d) for d in items]
     _attach_authors(out)
     return {"threads": out}
@@ -1002,8 +1109,9 @@ def chat_messages(slug: str, before_id: int | None = Query(None),
                   user: dict = Depends(require_chat)):
     if not store.is_valid_channel(slug):
         raise HTTPException(status_code=404, detail="Unknown channel")
-    msgs = store.list_messages(slug, before_id=before_id, after_id=after_id,
-                               limit=limit, viewer_id=user["id"])
+    msgs = _drop_blocked(store.list_messages(slug, before_id=before_id, after_id=after_id,
+                                             limit=limit, viewer_id=user["id"]),
+                         _hidden_for(user))
     mmap = store.marks_for_messages([m["id"] for m in msgs])
     for m in msgs:
         _serialize_message(m)
@@ -1029,6 +1137,8 @@ def member_profile(member_id: str, user: dict = Depends(require_community)):
     amap = _author_map([member_id])
     if member_id not in amap:
         raise HTTPException(status_code=404, detail="Member not found")
+    if member_id in _hidden_for(user):
+        raise HTTPException(status_code=404, detail="This member is unavailable")
     info = amap[member_id]
     joined = None
     try:
@@ -1074,9 +1184,10 @@ def set_my_call_record(body: CallRecordIn, user: dict = Depends(require_communit
 @router.get("/chat/search")
 def chat_search(q: str = Query("", max_length=80), user: dict = Depends(require_chat)):
     """Search live-chat messages + forum threads (v1 LIKE search)."""
-    msgs = store.search_chat(q)
+    hidden = _hidden_for(user)
+    msgs = _drop_blocked(store.search_chat(q), hidden)
     _attach_authors(msgs)
-    return {"messages": msgs, "threads": store.search_threads(q)}
+    return {"messages": msgs, "threads": _drop_blocked(store.search_threads(q), hidden)}
 
 
 @router.post("/chat/messages/{message_id}/im-in")
@@ -1147,10 +1258,14 @@ def chat_send(slug: str, payload: ChatMessageIn, user: dict = Depends(require_ch
         card_ticker = card.get("ticker") or card.get("symbol")
 
     body = _validate_body(payload.body, require_content=(card_json is None))
+    hit = _screen(user, "chat_message", body=body)
 
     # Mentions parsed FROM the body (never a client array), validated against auth.db.
     parsed = store.parse_mentions_from_doc(body)
     valid_mentions = list(_author_map(parsed).keys()) if parsed else []
+    # PR-6: a member who blocked the sender gets no mention row and no mention email.
+    if valid_mentions and _blocks_on():
+        valid_mentions = [m for m in valid_mentions if not store.has_blocked(m, user["id"])]
 
     # A shared card's ticker should count toward The Tape's hot tickers too.
     tags = [t.upper()[:8] for t in (payload.ticker_tags or [])]
@@ -1175,6 +1290,7 @@ def chat_send(slug: str, payload: ChatMessageIn, user: dict = Depends(require_ch
         from api.services import community_marks
         marks = community_marks.capture(mid, tags[:10])
 
+    _filter_report(hit, message_id=mid)
     msg = _serialize_message(store.get_message(mid))
     msg["ticker_marks"] = marks
     if payload.client_msg_id:
@@ -1245,6 +1361,7 @@ def chat_react(message_id: int, body: ChatReactionIn, user: dict = Depends(requi
 def chat_edit(message_id: int, body: ChatEditIn, user: dict = Depends(require_chat)):
     _writer(user)
     new_body = _validate_body(body.body, require_content=True)
+    hit = _screen(user, "chat_edit", body=new_body)
     try:
         store.edit_message(message_id, user["id"], new_body,
                            ticker_tags=[t.upper()[:8] for t in (body.ticker_tags or [])][:10]
@@ -1252,6 +1369,7 @@ def chat_edit(message_id: int, body: ChatEditIn, user: dict = Depends(require_ch
     except ValueError as e:
         code = {"no-message": 404, "not-author": 403}.get(str(e), 400)
         raise HTTPException(status_code=code, detail=str(e))
+    _filter_report(hit, message_id=message_id)
     msg = _serialize_message(store.get_message(message_id))
     chat_hub.get_hub().broadcast(msg["channel_slug"], "message_edited", msg)
     return msg
@@ -1305,11 +1423,12 @@ def chat_members(q: str = Query("", max_length=40), user: dict = Depends(require
                     ORDER BY (role='admin') DESC, display_name
                     LIMIT 8""",
                 (like, like, user["id"])).fetchall()
+        hidden = _hidden_for(user)
         return {"members": [
             {"id": r["id"],
              "name": r["display_name"] or (r["email"] or "member").split("@")[0],
              "is_mentor": r["role"] == "admin"}
-            for r in rows]}
+            for r in rows if r["id"] not in hidden]}
     except Exception:
         return {"members": []}
 
@@ -1317,8 +1436,13 @@ def chat_members(q: str = Query("", max_length=40), user: dict = Depends(require
 @router.get("/chat/mentions")
 def chat_mentions(user: dict = Depends(require_chat)):
     items = store.list_mentions(user["id"])
+    hidden = _hidden_for(user)
+    unseen = store.count_unseen_mentions(user["id"])
+    if hidden:
+        items = _drop_blocked(items, hidden)
+        unseen = sum(1 for m in items if not m.get("seen"))
     _attach_authors(items)   # author of the mentioning message
-    return {"mentions": items, "unseen": store.count_unseen_mentions(user["id"])}
+    return {"mentions": items, "unseen": unseen}
 
 
 @router.post("/chat/mentions/read")
@@ -1486,3 +1610,66 @@ async def chat_stream_sse(request: Request, channels: str = Query(""),
             hub.unsubscribe(conn)
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+
+# ── Block routes (PR-6) ─────────────────────────────────────────────────────────────────────
+
+def _require_blocks():
+    if not _blocks_on():
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+@router.get("/blocks")
+def list_my_blocks(user: dict = Depends(require_community)):
+    _require_blocks()
+    rows = store.list_blocks(user["id"])
+    amap = _author_map([r["member_id"] for r in rows])
+    for r in rows:
+        r["name"] = (amap.get(r["member_id"]) or {}).get("name", "Former member")
+    return {"blocks": rows, "cap": store.BLOCK_CAP}
+
+
+@router.post("/blocks/{member_id}")
+def block_member(member_id: str, user: dict = Depends(require_community)):
+    _require_blocks()
+    if str(member_id) == str(user["id"]):
+        raise HTTPException(status_code=400, detail="You can't block yourself")
+    amap = _author_map([member_id])
+    if member_id not in amap:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if amap[member_id].get("is_mentor"):
+        # Moderators' notices must reach every member.
+        raise HTTPException(status_code=403, detail="Mentors can't be blocked")
+    try:
+        store.block_member(user["id"], member_id)
+    except ValueError as e:
+        if str(e) == "cap":
+            raise HTTPException(status_code=409,
+                                detail=f"You can block up to {store.BLOCK_CAP} members")
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"blocked": True, "member_id": member_id}
+
+
+@router.delete("/blocks/{member_id}")
+def unblock_member(member_id: str, user: dict = Depends(require_community)):
+    _require_blocks()
+    store.unblock_member(user["id"], member_id)
+    return {"blocked": False, "member_id": member_id}
+
+
+@router.get("/admin/blocks")
+def admin_most_blocked(admin: dict = Depends(require_admin)):
+    """Moderators: who members block most (a member blocked by many is worth a look)."""
+    rows = store.most_blocked()
+    amap = _author_map([r["member_id"] for r in rows])
+    for r in rows:
+        r["name"] = (amap.get(r["member_id"]) or {}).get("name", "Former member")
+    return {"members": rows}
+
+
+@router.get("/admin/filter-hits")
+def admin_filter_hits(admin: dict = Depends(require_admin)):
+    """The content filter's last 7 days: counts by list, category, surface and mode (no text)."""
+    return {"enabled": ugc_filter.enabled(), "mode": ugc_filter.mode(),
+            "hits": store.filter_hit_summary()}
+

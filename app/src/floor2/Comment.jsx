@@ -12,13 +12,15 @@ export default function Comment({ postId, comment, dispatch, me, depth = 0, isAn
   const v = comment.myVote
   const childCount = countComments(comment.replies)
 
-  if (comment.deleted) {
+  if (comment.deleted || comment.blocked) {
     return (
       <div className="comment">
         <div className="comment-inner">
           <div className="thread-rail"><div className="thread-line" /></div>
           <div style={{ minWidth: 0 }}>
-            <div className="c-body" style={{ color: 'var(--text-faint)', fontStyle: 'italic' }}>[deleted]</div>
+            <div className="c-body" style={{ color: 'var(--text-faint)', fontStyle: 'italic' }}>
+              {comment.blocked ? 'Hidden — you blocked this member' : '[deleted]'}
+            </div>
             {comment.replies.length > 0 && (
               <div className="replies">
                 {comment.replies.map((r) => (

@@ -5,6 +5,7 @@ import useDoorParam from '../hooks/useDoorParam'
 import { CATEGORIES } from './data'
 import ReportSheet from '../components/community/ReportSheet'
 import AckGate from '../pages/community/AckGate'
+import { refreshBlocks } from '../lib/chatStreamManager'
 import {
   useFeed, useSearch, useFloorThread, useNotifications, useActivity, useFloorStatus,
   vote, react, bookmark, createThread, createComment, setAnswer, deleteThread,
@@ -279,8 +280,14 @@ export default function Floor2({ embedded = false }) {
       )}
       <ReportSheet
         open={!!report} target={report?.target} authorId={report?.authorId}
+        canBlock={!!statusHook.data?.block_enabled}
         onClose={() => setReport(null)}
-        onDone={() => { listMutate(); threadHook.mutate() }}
+        onDone={({ blocked } = {}) => {
+          // Blocking the author of the open post: it is gone for this member, so go back.
+          if (blocked && report?.target?.kind === 'thread' && activePost?.id === report.target.id) goFeed()
+          if (blocked) refreshBlocks()
+          listMutate(); threadHook.mutate()
+        }}
       />
       <AckGate status={statusHook.data} onAcked={() => statusHook.mutate()} />
     </div>

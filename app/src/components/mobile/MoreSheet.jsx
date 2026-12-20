@@ -15,13 +15,15 @@ import { PurchaseSurface } from '../../lib/billingMode'
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
-// The single comprehensive mobile directory. Opened by both the bottom "More"
-// tab and the top-bar menu button — one menu, branded icons (never emoji).
+// The single comprehensive mobile directory. Opened by the tab bar's "More" tab (2026-12-19; the
+// top-bar menu button is gone) — one menu, branded icons (never emoji).
 const NAV_SECTIONS = [
   {
     label: 'Core',
     items: [
       // ⚰️ Dashboard hidden (owner 2026-11-11) — /dashboard redirects to /charts.
+      // ⭐ Today (2026-12-19): the member's own dashboard, the phone and tablet home (pages/today/Today.jsx).
+      { to: '/today', label: 'Today', icon: 'dashboard' },
       { to: '/morning-wire', label: 'Morning Wire', icon: 'wire' },
       { to: '/uct-20', label: 'UCT 20', icon: 'star' },
     ],
