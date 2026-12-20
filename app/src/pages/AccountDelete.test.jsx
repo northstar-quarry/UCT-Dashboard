@@ -41,7 +41,7 @@ describe('AccountDelete', () => {
     serve({ enabled: true, grace_days: 30, totp_enabled: false, request: null },
       { '/api/auth/delete-account': [200, { status: 'scheduled', scheduled_for: '2027-01-18T03:00:00Z' }] })
     render(<MemoryRouter><AccountDelete /></MemoryRouter>)
-    expect(await screen.findByText(/Nothing is erased for 30 days/)).toBeTruthy()
+    expect(await screen.findByText(/permanently deleted within 30 days\. Nothing is erased before then/)).toBeTruthy()
     const submit = screen.getByRole('button', { name: 'Delete my account' })
     expect(submit.disabled).toBe(true)
     fill()
@@ -78,7 +78,7 @@ describe('AccountDelete', () => {
       { '/api/auth/request-deletion': [200, { request_id: 'r', ticket_id: 't' }] })
     render(<MemoryRouter><AccountDelete /></MemoryRouter>)
     await screen.findByText('Delete your account')
-    expect(screen.queryByText(/Nothing is erased for/)).toBeNull()
+    expect(screen.queryByText(/deleted within/)).toBeNull()
     fill()
     fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }))
     expect(await screen.findByText(/Deletion requested/)).toBeTruthy()

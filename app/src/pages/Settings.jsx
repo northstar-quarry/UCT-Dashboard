@@ -1239,7 +1239,7 @@ function DangerZonePanel() {
           <SetRow
             label="Delete your account"
             hint={`Erases your journal, notes, watchlists, alerts and broker connections and cancels your subscription${
-              selfServe.grace_days > 0 ? `, after ${selfServe.grace_days} days in which you can cancel` : ''}.`}
+              selfServe.grace_days > 0 ? `. Deleted within ${selfServe.grace_days} days; you can cancel until then` : ''}.`}
           >
             <Link to="/account/delete" className={styles.btnDanger}>Delete account…</Link>
           </SetRow>

@@ -110,7 +110,7 @@ export default function AccountDelete() {
         This erases your journal, notes, watchlists, alerts, settings and broker connections, and cancels your
         subscription with no refund. Posts on The Floor stay, shown as from a former member.
         {selfServe && (days > 0
-          ? ` Nothing is erased for ${days} days: sign in before then to cancel.`
+          ? ` Your account and data are permanently deleted within ${days} days. Nothing is erased before then: sign in and press Cancel deletion to keep your account.`
           : ' It happens at once and can\u2019t be undone.')}
         {' '}If you pay through Whop, cancel that billing on Whop.
       </p>
