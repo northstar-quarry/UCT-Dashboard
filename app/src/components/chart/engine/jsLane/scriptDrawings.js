@@ -81,6 +81,15 @@ const KIND_NAMES = Object.freeze({ fill: 'Fill', background: 'Background', marke
   hline: 'Level', step: 'Step line', area: 'Area', barcolor: 'Bar colour', candles: 'Candles', arrow: 'Arrows', line: 'Line' })
 const BUILTIN_NAMES = Object.freeze({ open: 'Open', high: 'High', low: 'Low', close: 'Close', hl2: 'HL2', hlc3: 'HLC3', ohlc4: 'OHLC4' })
 
+/** ⭐ (2026-12-20, set N N213 x3: "a row of dots along the top of the chart" drawn on each bar's high) A MARKER AT THE PANE'S
+ *  EDGE (`position: 'top'` / `'bottom'`): one row along that edge whatever the bars do, as Pine's `location.top` draws
+ *  (`markerPrimitive.js::edgeRowY`, reached by `positionApprox`). Any other position: its own style, else below. */
+function edgeOr(marker, position) {
+  if (position === 'top') return { ...(marker.above || {}), positionApprox: true }
+  if (position === 'bottom') return { ...(marker.below || {}), positionApprox: true }
+  return marker[position] || marker.below || {}
+}
+
 export function plotsFromScriptMeta(meta, marker = {}) {
   const outputs = Object.entries((meta && meta.outputs) || {})
   const plots = []
@@ -190,7 +199,7 @@ export function plotsFromScriptMeta(meta, marker = {}) {
         : Number.isFinite(marker.size) && !at.at && !char.text && !words.text && !from.textFrom ? { size: marker.size } : {}
       // (2026-12-15) a marker coloured bar by bar (`barColor: true`): its colour column, as a line's (`binder` colours each glyph)
       const byBar = o.barColor === true ? packed(`${key}__color`) : {}
-      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...words, ...from, ...at, ...size } })
+      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...edgeOr(marker, o.position), ...shape, ...char, ...words, ...from, ...at, ...size } })
       if (at.at) plots.push(hidden(at.at, `${label} price`))
       if (o.barColor === true) plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'value') {
