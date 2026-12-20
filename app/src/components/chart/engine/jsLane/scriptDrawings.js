@@ -120,7 +120,9 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     const label = o.label && o.label !== key ? o.label : unnamed(key, o)   // (the run reports an unnamed output by its key)
     const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o),
       // ⭐⭐ (2026-12-19, plan T3) its value tag on the price axis, where the script says (`axisLabel`, `pool` honours it)
-      ...(typeof o.axisLabel === 'boolean' ? { lastValueVisible: o.axisLabel } : {}) }
+      ...(typeof o.axisLabel === 'boolean' ? { lastValueVisible: o.axisLabel } : {}),
+      // (2026-12-20, OUT-36) drawn only while its true/false setting is on: the chart's own setting test
+      ...(typeof o.showWhen === 'string' && o.showWhen ? { hiddenWhen: { type: 'op', name: '!', args: [{ type: 'series', name: o.showWhen }] } } : {}) }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)

@@ -170,6 +170,12 @@ function __checkOutputs(outs, inputs, home) {
   for (var q = 0; q < keys.length; q++) {
     var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
     if (k.indexOf("__") >= 0) __refuse("script:output", who + ": an output's name may not contain '__' (UCT names its own columns with it)");
+    // (2026-12-20, OUT-36) drawn only while a true/false setting is on (a line the member switches on in the settings)
+    if (od.showWhen !== undefined) {
+      var sw = inputs && typeof od.showWhen === "string" ? inputs[od.showWhen] : null;
+      if (!sw || sw.type !== "bool") __refuse("script:output", who + ".showWhen names a true/false setting of this indicator, not " + JSON.stringify(od.showWhen));
+      if (["line", "step", "histogram", "area", "marker"].indexOf(t) < 0) __refuse("script:output", who + ".showWhen is for a line, step, histogram, area or marker; this output is a " + t);
+    }
     if (od.pane !== undefined && __PANES.indexOf(od.pane) < 0) __refuse("script:output", who + ".pane is one of " + __PANES.join(", ") + " (the pane it draws in), not " + JSON.stringify(od.pane));
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
@@ -234,10 +240,25 @@ var __TEXT_INPUT_MAX = 64;   // defSchema: a string setting's maxLength is 1 to 
 function __choiceOptions(d) {
   return Array.isArray(d.options) ? d.options : null;
 }
+// (2026-12-20, PAR-17) a setting the panel greys out unless another setting has a value:
+// activeWhen: { key: 'showLine', equals: true } | { key: 'mode', notEquals: 'Off' } | { key: 'mode', in: ['A', 'B'] }
+var __AW_IN_MAX = 12;
+function __awValue(v) { return typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && isFinite(v)); }
+function __checkActiveWhen(decl, k, aw) {
+  var who = "inputs." + k + ".activeWhen";
+  if (!aw || typeof aw !== "object" || Array.isArray(aw)) throw new Error(who + " is { key, equals } / { key, notEquals } / { key, in: [...] }");
+  if (typeof aw.key !== "string" || !decl[aw.key] || aw.key === k) throw new Error(who + ".key names another setting of this indicator, not " + JSON.stringify(aw.key));
+  var forms = ["equals", "notEquals", "in"].filter(function (f) { return Object.prototype.hasOwnProperty.call(aw, f); });
+  if (forms.length !== 1) throw new Error(who + " has exactly one of equals, notEquals or in");
+  if (forms[0] === "in" ? !(Array.isArray(aw["in"]) && aw["in"].length >= 1 && aw["in"].length <= __AW_IN_MAX && aw["in"].every(__awValue)) : !__awValue(aw[forms[0]])) {
+    throw new Error(who + "." + forms[0] + " is " + (forms[0] === "in" ? "a list of 1 to " + __AW_IN_MAX + " values" : "a text, number or true/false"));
+  }
+}
 function __checkInputs(decl) {
   for (var k in decl || {}) {
     var d = decl[k], who = "inputs." + k;
     if (!d || typeof d !== "object") continue;
+    if (d.activeWhen !== undefined) __checkActiveWhen(decl, k, d.activeWhen);
     if (d.type === "choice") {
       var o = __choiceOptions(d);
       if (!o || o.length < 2 || o.length > __CHOICE_MAX || !o.every(function (x) { return typeof x === "string" && x.trim() && x.length <= __CHOICE_CHARS; })) {
@@ -294,7 +315,15 @@ function indicator(def) {
 // bar.tf(alias) for each resolve() requirement as an accessor with .index, .open .. .volume and .ta.<helper> (that
 // timeframe's helpers, bar.tfTa). Its 'chars' outputs (text, and a <key>_y price when location is 'absolute') are drawn
 // as labels on the bar they are returned on. Everything else of its result is read as the JavaScript lane reads outputs.
-var __DV_TF = { "1D": "D", "D": "D", "DAILY": "D", "1W": "W", "W": "W", "WEEKLY": "W", "1M": "M", "M": "M", "MONTHLY": "M" };
+var __DV_TF_CHOICES = ["1D", "1W", "1M"];
+// ⛔ (2026-12-20) DEEPVUE'S TIMEFRAMES ARE CASE-SENSITIVE: 'm' is a MINUTE and 'M' a MONTH ('1m' upper-cased read as a month)
+function __dvTfCode(v) {
+  var s = String(v === undefined || v === null ? "" : v).trim();
+  var w = { daily: "D", weekly: "W", monthly: "M" }[s.toLowerCase()];
+  if (w) return w;
+  var m = /^(1)?([DdWwM])$/.exec(s);
+  return m ? m[2].toUpperCase() : null;
+}
 var __DV_TA_SRC = ["sma", "ema", "rma", "wma", "hma", "rsi", "highest", "lowest", "stdev", "percentrank"];
 var __DV_TA_LEN = ["atr", "adx", "cci", "mfi"];
 // a Deepvue text size in pixels as this chart's size in points (6 to 40), drawn at that size
@@ -349,21 +378,38 @@ function __dvAccessor(bar, q) {
   __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : bar.tfTa(code, n, src === undefined ? "close" : src, len); }; });
   ta.smma = ta.rma;
   __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return sym ? null : bar.tfTa(code, n, len); }; });
-  // TA on ANOTHER symbol at the chart's timeframe: its column is a private series here, and the lane's own helpers run
-  // on it (ATR on its own true range)
-  if (sym && !code && __readsSupplied !== null) {
+  // TA on ANOTHER symbol at the chart's timeframe (named or not): its column is a private series here, and the lane's
+  // own helpers run on it (ATR on its own true range)
+  var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
+  if (sym && (!code || ownTf) && __readsSupplied !== null) {
     __DV_TA_SRC.concat(["smma"]).forEach(function (n) {
       ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](__dvSymSeries(sym, src === undefined ? "close" : src), len); };
     });
     ta.atr = function (len) { return bar.ta.rma(__dvSymSeries(sym, "__tr"), len); };
+  } else if (sym && code) {
+    // ⭐ (2026-12-20, SEC-08 at a timeframe) another symbol at a COARSER timeframe: the helper computed on that symbol's
+    // closed periods (bar.tfTa's own read, for that symbol: 'SPY|W|ema(close,10)')
+    var symTa = function (name, a, b) {
+      var f = __tfOf(code, "bar.symbol");
+      var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
+      if (!f || !kind) return null;
+      var src = kind === "src" ? (a === undefined ? "close" : a) : null, len = kind === "src" ? b : a;
+      if (src !== null && __BUILTIN.indexOf(src) < 0) return null;
+      if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) return null;
+      if (__readsSupplied === null) return null;
+      return __num(__readCol(sym, f, name + "(" + (src !== null ? src + "," : "") + len + ")", 0)[__i]);
+    };
+    __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return symTa(n, src, len); }; });
+    ta.smma = function (src, len) { return symTa("rma", src, len); };
+    __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return symTa(n, len); }; });
   }
   var close = at("close");
   var acc = { index: close === null ? -1 : 0, open: at("open"), high: at("high"), low: at("low"), close: close,
     volume: at("volume"), time: bar.time, ta: ta };
   // another symbol at the chart's own timeframe, or this symbol at it: its bars ARE the chart's bars, so its raw series is its column, by the
   // chart's bar index (a coarser timeframe's column repeats each period's value: no raw series is given for it)
-  var own = { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
-  if ((sym && !code || code && !sym && own) && __readsSupplied !== null) {
+  var own = ownTf;
+  if ((sym && (!code || own) || code && !sym && own) && __readsSupplied !== null) {
     acc.index = close === null ? -1 : __i;
     var cols = null;
     Object.defineProperty(acc, "series", { enumerable: true, get: function () {
@@ -778,9 +824,17 @@ function deepvue(dvOf, h) {
 function __dvHeaderOf(dv) {
   var notes = [];
   var h = { name: String(dv.name || dv.shortName || "Indicator"), pane: dv.panel === "overlay" || dv.panel === "price" ? "price" : "own",
-    timeframes: [], symbols: [], inputs: {}, outputs: {}, chars: {}, tables: {}, markers: {}, palettes: {}, fillPairs: {}, columns: {}, drawOuts: {}, bands: {}, reqs: {}, consts: {}, choiceValues: {} };
+    timeframes: [], symbols: [], inputs: {}, outputs: {}, chars: {}, tables: {}, markers: {}, palettes: {}, fillPairs: {}, columns: {}, drawOuts: {}, bands: {}, reqs: {}, consts: {}, choiceValues: {}, unread: [] };
   var params = dv.params && typeof dv.params === "object" ? dv.params : {};
   var defaults = {};
+  // (SEC-06, open) a program that walks ANOTHER read's own bars (ref.series.time, not bar.series) is given those only at
+  // the chart's own timeframe, so a timeframe setting it has stays at its default rather than offering a choice that stops
+  var walksRaw = false;
+  Object.keys(dv).forEach(function (fk) {
+    if (typeof dv[fk] !== "function") return;
+    var text = String(dv[fk]), rx = /([A-Za-z_$][\w$]*)\s*\.\s*series\b/g, mm;
+    while ((mm = rx.exec(text))) if (mm[1] !== "bar") walksRaw = true;
+  });
   Object.keys(params).forEach(function (k) {
     var q = params[k] || {}, d = q["default"], label = q.label === undefined ? k : String(q.label);
     defaults[k] = d;
@@ -818,10 +872,44 @@ function __dvHeaderOf(dv) {
       h.inputs[k] = { type: "source", "default": __BUILTIN.indexOf(d) >= 0 ? d : "close", label: label };
     } else if (t === "symbol") {
       h.inputs[k] = { type: "symbol", "default": typeof d === "string" ? d : "SPY", label: label };
+    } else if (t === "timeframe" && __dvTfCode(d) && walksRaw) {
+      h.consts[k] = d;
+      notes.push("the setting '" + label + "' stays at " + JSON.stringify(d) + ": the indicator walks that timeframe's own bars one by one, which this chart gives only at the chart's own timeframe");
+    } else if (t === "timeframe" && __dvTfCode(d)) {
+      // ⭐ (2026-12-20, PAR-09) a timeframe setting is a choice of the timeframes a read here can be at, keeping Deepvue's
+      // own strings as the values the program reads; each is tried by resolve() below, so all of them are declared
+      var tmap = {};
+      __DV_TF_CHOICES.forEach(function (c) { tmap[c] = c; });
+      h.inputs[k] = { type: "choice", options: __DV_TF_CHOICES.slice(), "default": "1" + __dvTfCode(d), label: label };
+      h.choiceValues[k] = tmap;
+      notes.push("the setting '" + label + "' offers 1D, 1W and 1M (the timeframes a read here can be at)");
     } else {
       h.consts[k] = d;
       notes.push("the setting '" + label + "' (" + (t || "untyped") + ") is fixed at its default here");
     }
+  });
+  // ⭐ (2026-12-20, PAR-17) Deepvue's visibleWhen { param, equals | notEquals | includesAny } and enabledWhen 'flag' as
+  // the panel's activeWhen (a setting greyed while its condition is off); a choice's values become its option texts
+  Object.keys(params).forEach(function (k) {
+    var q = params[k] || {}, inp = h.inputs[k], aw = null;
+    if (!inp) return;
+    var vw = q.visibleWhen, ew = q.enabledWhen;
+    var asText = function (key, v) {
+      var m = h.choiceValues[key];
+      if (!m) return v;
+      for (var t in m) if (m[t] === v || t === v) return t;
+      return undefined;
+    };
+    if (vw && typeof vw === "object" && typeof vw.param === "string" && h.inputs[vw.param] && vw.param !== k) {
+      if (vw.equals !== undefined) aw = { key: vw.param, equals: asText(vw.param, vw.equals) };
+      else if (vw.notEquals !== undefined) aw = { key: vw.param, notEquals: asText(vw.param, vw.notEquals) };
+      else if (Array.isArray(vw.includesAny)) aw = { key: vw.param, "in": vw.includesAny.map(function (v) { return asText(vw.param, v); }).filter(function (v) { return v !== undefined; }).slice(0, 12) };
+      else if (h.inputs[vw.param].type === "bool") aw = { key: vw.param, equals: true };
+    } else if (typeof (vw || ew) === "string" && h.inputs[vw || ew] && h.inputs[vw || ew].type === "bool" && (vw || ew) !== k) {
+      aw = { key: vw || ew, equals: true };
+    }
+    if (aw && (aw.equals === undefined && aw.notEquals === undefined && !(aw["in"] && aw["in"].length))) aw = null;
+    if (aw) inp.activeWhen = aw;
   });
   var outs = dv.outputs && typeof dv.outputs === "object" ? dv.outputs : {};
   Object.keys(outs).forEach(function (k) {
@@ -888,9 +976,13 @@ function __dvHeaderOf(dv) {
     } else { m = { type: "value", label: m.label }; notes.push("the output '" + (o.label || k) + "' (" + t + ") is computed but not drawn yet"); }
     if (o.precision !== undefined && m.decimals === undefined && typeof o.precision === "number") m.decimals = o.precision;
     // hidden until the member shows it, in Deepvue: computed here and not drawn (its default look), and said
+    // ⭐ (2026-12-20, OUT-36) ...and a switch of its own, off, so the member can show it as in Deepvue
     if (o.visible === false && (m.type === "line" || m.type === "step" || m.type === "histogram" || m.type === "area")) {
-      m = { type: "value", label: m.label };
-      notes.push("the output '" + (o.label || k) + "' is hidden, as Deepvue starts it, and cannot be switched on here yet");
+      var swKey = "show" + k.charAt(0).toUpperCase() + k.slice(1), shown = String(o.label || k);
+      while (h.inputs[swKey] || params[swKey]) swKey += "_";
+      h.inputs[swKey] = { type: "bool", "default": false, label: ("Show " + shown).slice(0, 60) };
+      m.showWhen = swKey;
+      notes.push("the output '" + shown + "' starts hidden, as in Deepvue: 'Show " + shown + "' in its settings draws it");
     }
     // Deepvue colours any of these bar by bar with <key>_color (a colour or a palette key)
     if (m.type === "line" || m.type === "step" || m.type === "histogram" || m.type === "marker") m.barColor = true;
@@ -904,8 +996,10 @@ function __dvHeaderOf(dv) {
     var tries = [defaults], seenNote = {};
     Object.keys(params).forEach(function (k) {
       var q = params[k] || {};
-      if (q.type !== "select" || !Array.isArray(q.options)) return;
-      q.options.slice(0, 12).forEach(function (op) {
+      var choices = q.type === "select" && Array.isArray(q.options) ? q.options
+        : q.type === "timeframe" && h.choiceValues[k] ? __DV_TF_CHOICES : null;
+      if (!choices) return;
+      choices.slice(0, 12).forEach(function (op) {
         var v = op && typeof op === "object" ? op.value : op, alt = {};
         for (var dk in defaults) alt[dk] = defaults[dk];
         alt[k] = v;
@@ -917,6 +1011,8 @@ function __dvHeaderOf(dv) {
       try { got = __dvReqsOf(dv.resolve(pp)); } catch (e) { if (ti === 0) notes.push("its resolve() could not be read: " + String(e && e.message || e).slice(0, 120)); return; }
       if (!got) return;
       got.notes.forEach(function (n) { if (ti === 0 && !seenNote[n]) { seenNote[n] = 1; notes.push(n); } });
+      // a requirement at a timeframe not read here is still the program's own name: reading it refuses at run time, by name
+      (got.unread || []).forEach(function (a) { if (h.unread.indexOf(a) < 0 && !Object.prototype.hasOwnProperty.call(h.reqs, a)) h.unread.push(a); });
       Object.keys(got.reqs).forEach(function (alias) {
         var q = got.reqs[alias];
         if (q.tf && h.timeframes.indexOf(q.tf) < 0) h.timeframes.push(q.tf);
@@ -935,14 +1031,14 @@ function __dvHeaderOf(dv) {
 // a resolve() result as this lane's requirements: alias -> { tf: code or "", sym }, and notes for what it cannot read
 function __dvReqsOf(got) {
   if (!got || typeof got !== "object") return { reqs: {}, notes: [] };
-  var out = {}, notes = [];
+  var out = {}, notes = [], unread = [];
   Object.keys(got).forEach(function (alias) {
-    var r = got[alias] || {}, code = __DV_TF[String(r.timeframe || "").toUpperCase()] || null;
+    var r = got[alias] || {}, code = __dvTfCode(r.timeframe);
     var sym = typeof r.symbol === "string" && r.symbol.trim() ? r.symbol.trim().toUpperCase() : null;
-    if (r.timeframe !== undefined && !code) { notes.push("its read '" + alias + "' at " + JSON.stringify(r.timeframe) + " is not a timeframe this chart reads yet"); return; }
+    if (r.timeframe !== undefined && !code) { unread.push(alias); notes.push("its read '" + alias + "' at " + JSON.stringify(r.timeframe) + " is not a timeframe this chart reads yet"); return; }
     out[alias] = { tf: code || "", sym: sym };
   });
-  return { reqs: out, notes: notes };
+  return { reqs: out, notes: notes, unread: unread };
 }
 // the header as source text: bare keys where a key is a name, so 'timeframes: [', 'pane: ' and 'name: ' read as written
 function __dvLiteral(v) {
@@ -958,7 +1054,9 @@ function __dvLiteral(v) {
 // names its requirements are read by). Its settings and outputs are read off the program itself when it runs (deepvue)
 function __dvHeaderText(dv) {
   var r = __dvHeaderOf(dv), h = r.header;
-  return JSON.stringify({ text: __dvLiteral({ name: h.name, pane: h.pane, timeframes: h.timeframes, symbols: h.symbols, reqs: h.reqs }),
+  var head = { name: h.name, pane: h.pane, timeframes: h.timeframes, symbols: h.symbols, reqs: h.reqs };
+  if (h.unread.length) head.unread = h.unread;
+  return JSON.stringify({ text: __dvLiteral(head),
     notes: r.notes });
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
@@ -1388,7 +1486,9 @@ var __draw = {
       border_width: __owidth(o.width, who + "'s width"), border_style: __oone(o.style, __LINE_STYLES, who + "'s style"),
       extend: __oone(o.extend, __EXTENDS, who + "'s extend"), text: text || undefined,
       text_color: text ? (__colour(o.textColor, who + ".textColor") || undefined) : undefined,
-      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who) }), who);
+      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who),
+      // ⭐ (2026-12-20, N154) a box from a bar to the SAME bar is that bar: drawn one bar wide, centred on it (Pine's is not)
+      bar_wide: x1 === x2 ? true : undefined }), who);
   },
   line: function (id, x1, y1, x2, y2, opts) {
     var who = "bar.line(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
@@ -3482,6 +3582,7 @@ function __run(IN) {
     // (true) or off (false); unsaid, the chart's own rule. Deepvue's name for it, showPriceAxisLabel, is read the same
     var ax3 = typeof od.axisLabel === "boolean" ? od.axisLabel : (typeof od.showPriceAxisLabel === "boolean" ? od.showPriceAxisLabel : null);
     if (ax3 !== null && (t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area")) m3.axisLabel = ax3;
+    if (typeof od.showWhen === "string") m3.showWhen = od.showWhen;
     // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
     if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;

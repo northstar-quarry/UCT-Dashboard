@@ -440,6 +440,7 @@ def is_deepvue_program(source: Any) -> bool:
 _DV_HEADER_LINE_RX = re.compile(r"^var __dvH = (.*);$", re.M)
 #: every other place the program names its own container (``globalThis.indicator.compute(...)``)
 _DV_SELF_RX = re.compile(r"\bglobalThis\s*\.\s*indicator\b")
+_DV_UNREAD_RX = re.compile(r"\bunread:\s*\[([^\]]*)\]")
 _DV_ALIAS_RX = re.compile(r"([A-Za-z_$][\w$]*|\"[^\"]+\")\s*:\s*\{\s*tf:\s*\"")
 
 
@@ -451,7 +452,13 @@ def dv_aliases(source: Any) -> List[str]:
     m = _DV_HEADER_LINE_RX.search(source)
     if not m:
         return []
-    return [a.strip('"').upper() for a in _DV_ALIAS_RX.findall(m.group(1))]
+    names = [a.strip('"').upper() for a in _DV_ALIAS_RX.findall(m.group(1))]
+    # (2026-12-20) a requirement at a timeframe this chart does not read is still the program's name (`unread: [...]`):
+    # its read is refused at run time by name, not counted as an undeclared timeframe
+    u = _DV_UNREAD_RX.search(m.group(1))
+    if u:
+        names += [a.upper() for a in re.findall(r'"([^"]+)"', u.group(1))]
+    return names
 
 
 def port_deepvue(source: str) -> Dict[str, Any]:

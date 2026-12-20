@@ -586,6 +586,7 @@ export function toRenderState(live, opts = {}) {
         top: Math.max(top, bottom),
         bottom: Math.min(top, bottom),
         extend: p.extend,
+        ...(p.bar_wide === true ? { bar_wide: true } : {}),
         border_color: p.border_color,
         border_width: p.border_width,
         border_style: p.border_style,

@@ -531,6 +531,12 @@ export function paintObjects(ctx, state, m) {
     if (b.extend !== 'right' && b.extend !== 'both') reachesAhead(c.x, b.bright)
     if (b.extend === 'right' || b.extend === 'both') x2 = RIGHT
     if (b.extend === 'left' || b.extend === 'both') x1 = LEFT
+    // ⭐ (2026-12-20, N154) a JavaScript box on ONE bar is that bar's width, centred on it (a Pine box keeps zero width)
+    if (b.bar_wide === true && x1 === x2) {
+      const sp = fr ? spacing(fr.prev, fr.last) || spacing(fr.first, fr.second) : null
+      const half = sp ? sp.dx / 2 : 3
+      x1 -= half; x2 += half
+    }
     place(x1, x2, a.y, c.y)
     ctx.save()
     if (b.bgcolor) {

@@ -370,7 +370,7 @@ TWO = """globalThis.indicator = {
 """
 
 
-def test_a_two_colour_fill_follows_which_edge_is_on_top_and_a_hidden_output_is_not_drawn():
+def test_a_two_colour_fill_follows_which_edge_is_on_top_and_a_hidden_output_starts_switched_off():
     ported = ssl.port_deepvue(TWO)
     out = ssl.run(ported["source"], DAILY)
     cols, meta = out["columns"], out["meta"]["outputs"]
@@ -382,7 +382,8 @@ def test_a_two_colour_fill_follows_which_edge_is_on_top_and_a_hidden_output_is_n
         seen.add(f >= s)
         assert cols["band__color"][i] == _pack("#26A69A33" if f >= s else "#EF535033")
     assert seen == {True, False}                                          # both colours are exercised
-    assert meta["hid"]["type"] == "value" and any("'Raw' is hidden" in n for n in ported["notes"])
+    # hidden as Deepvue starts it, behind a switch of its own (2026-12-20, was: computed and never drawable)
+    assert meta["hid"]["showWhen"] == "showHid" and any("'Raw' starts hidden" in n for n in ported["notes"])
 
 
 LEVELS = """globalThis.indicator = {
@@ -477,3 +478,181 @@ def test_a_label_nudge_and_style_reach_the_drawing_and_a_zero_table_border_is_no
     bad = "indicator({ outputs: { v: { type: 'line' } }, compute(bar) { if (bar.isLast) bar.line('l', 0, 1, 1, 1, { width: 0 }); return { v: 1 } } })"
     with pytest.raises(ssl.ScriptRefused):
         ssl.run(bad, DAILY)
+
+
+TFSET = """globalThis.indicator = {
+  name: 'Timeframe setting', panel: 'pane',
+  params: { res: { type: 'timeframe', default: 'DEFAULT', label: 'Resolution' } },
+  outputs: { v: { type: 'line' } },
+  resolve: (params) => ({ src: { timeframe: params.res, gaps: 'raw' } }),
+  compute(bar) { const s = bar.tf('src'); return { v: s.close }; },
+};
+"""
+
+
+def test_a_timeframe_setting_is_a_choice_of_the_readable_timeframes_and_each_choice_reads_its_own():
+    src = ssl.port_deepvue(TFSET.replace("DEFAULT", "1D"))["source"]
+    assert sorted(sjs.declared_timeframes(src)) == ["D", "M", "W"] and sjs.shape_problem(src) is None
+    d = {"id": "u_dvl", "compute": {"kind": "script", "symbols": [], "timeframes": ["D", "W", "M"], "data": []}}
+    reads = aus._script_reads_supply(d, aus._script_read_fns("u_dvl", d), DAILY, "D")
+    out = ssl.run(src, DAILY, reads=reads)
+    assert out["meta"]["inputs"]["res"] == {**out["meta"]["inputs"]["res"], "type": "choice", "options": ["1D", "1W", "1M"], "default": "1D"}
+    weekly = ssl.run(src, DAILY, inputs={"res": "1W"}, reads=reads)["columns"]["v"]
+    # the same weekly read through a select setting (the path the live-resolve test pins) is the reference
+    ref_src = ssl.port_deepvue(LIVE)["source"]
+    ref = ssl.run(ref_src, DAILY, inputs={"per": "Weekly"}, reads=reads)["columns"]["v"]
+    assert weekly == ref and any(v is not None for v in weekly)
+    assert weekly != out["columns"]["v"]                                 # 1W is not the 1D read
+    # CONTROL: a default this chart cannot read stays fixed at it, and the reply says so
+    port = ssl.port_deepvue(TFSET.replace("DEFAULT", "15m"))
+    assert any("Resolution" in n and "fixed" in n for n in port["notes"])
+
+
+SYM_TF = """globalThis.indicator = {
+  name: 'ETF regime', panel: 'pane',
+  params: { res: { type: 'timeframe', default: '1W', label: 'Calculation timeframe' } },
+  outputs: { e: { type: 'line' }, c: { type: 'line' } },
+  resolve: (params) => ({ spy: { symbol: 'SPY', timeframe: params.res, gaps: 'raw' } }),
+  compute(bar) { const s = bar.symbol('spy'); return { e: s.ta.ema('close', 10), c: s.close }; },
+};
+"""
+
+
+def _ema(xs, n):
+    out, k, e = [], 2 / (n + 1), None
+    for i, x in enumerate(xs):
+        e = (sum(xs[:n]) / n if i == n - 1 else None) if e is None else x * k + e * (1 - k)
+        out.append(e)
+    return out
+
+
+def test_ta_on_another_symbol_at_a_timeframe_reads_that_symbols_helper_or_its_own_bars():
+    src = ssl.port_deepvue(SYM_TF)["source"]
+    assert sjs.declared_symbols(src) == ["SPY"] and sjs.shape_problem(src) is None
+    closes = [400 + 0.5 * i + 3 * math.sin(i / 5) for i in range(len(DAILY))]
+    asked = []
+
+    def read(k):
+        asked.append(k)
+        sym, tf, field = k.split("|")[:3]
+        if field.startswith("ema("):
+            return {"v": [1000.0 + i for i in range(len(DAILY))]}       # the helper column, recognisable
+        return {"v": list(closes)}
+
+    reads = {"symbols": ["SPY"], "timeframes": sjs.declared_timeframes(src), "read": read}
+    # a COARSER timeframe: the helper computed on SPY's weekly periods, by its own read key
+    weekly = ssl.run(src, DAILY, reads=reads)["columns"]
+    assert "SPY|W|ema(close,10)" in asked
+    assert weekly["e"][-1] == 1000.0 + len(DAILY) - 1
+    # the CHART'S OWN timeframe named: SPY's own bars, the EMA computed here on them (no helper read)
+    asked.clear()
+    daily = ssl.run(src, DAILY, inputs={"res": "1D"}, reads=reads)["columns"]
+    assert not any("ema(" in k for k in asked)
+    ref = _ema(closes, 10)
+    for i in range(30, len(DAILY)):
+        assert abs(daily["e"][i] - ref[i]) < 1e-6
+    # CONTROL: the price read itself is unchanged by any of this
+    assert daily["c"][-1] == closes[-1]
+
+
+CONDS = """globalThis.indicator = {
+  name: 'Conditional settings', panel: 'pane',
+  params: {
+    showLine: { type: 'boolean', default: true, label: 'Show line' },
+    lineColor: { type: 'color', default: '#2962FF', visibleWhen: { param: 'showLine' } },
+    mode: { type: 'select', default: 'both', options: [{ label: 'Both', value: 'both' }, { label: 'Fast', value: 'fast' }, { label: 'Slow', value: 'slow' }] },
+    fastLen: { type: 'number', default: 10, visibleWhen: { param: 'mode', includesAny: ['both', 'fast'] } },
+    slowLen: { type: 'number', default: 30, visibleWhen: { param: 'mode', equals: 'slow' } },
+    strict: { type: 'boolean', default: false, enabledWhen: 'showLine' },
+    caption: { type: 'number', default: 1, visibleWhen: { param: 'nowhere', equals: 1 } },
+  },
+  outputs: { v: { type: 'line' } },
+  compute(bar) { return { v: bar.close }; },
+};
+"""
+
+
+def test_deepvue_conditional_settings_become_the_panels_greyed_conditions():
+    inputs = ssl.run(ssl.port_deepvue(CONDS)["source"], DAILY)["meta"]["inputs"]
+    assert inputs["lineColor"]["activeWhen"] == {"key": "showLine", "equals": True}
+    assert inputs["fastLen"]["activeWhen"] == {"key": "mode", "in": ["Both", "Fast"]}       # option TEXTS, as the panel stores
+    assert inputs["slowLen"]["activeWhen"] == {"key": "mode", "equals": "Slow"}
+    assert inputs["strict"]["activeWhen"] == {"key": "showLine", "equals": True}
+    assert "activeWhen" not in inputs["caption"]                                          # CONTROL: names no setting
+    assert "activeWhen" not in inputs["showLine"]
+
+
+@pytest.mark.parametrize("aw, says", [
+    ("{ key: 'b', equals: [1] }", "equals is a text"),
+    ("{ key: 'nope', equals: 1 }", "names another setting"),
+    ("{ key: 'b', equals: 1, notEquals: 2 }", "exactly one of"),
+])
+def test_a_malformed_activewhen_is_refused_by_name(aw, says):
+    src = ("indicator({ inputs: { b: { type: 'bool', default: true }, n: { type: 'int', default: 1, activeWhen: " + aw +
+           " } }, outputs: { v: { type: 'line' } }, compute(bar) { return { v: bar.close } } })")
+    with pytest.raises(ssl.ScriptRefused) as e:
+        ssl.run(src, DAILY)
+    assert says in str(e.value)
+
+
+def test_a_minute_is_not_a_month_deepvues_timeframes_are_case_sensitive():
+    minute = TFSET.replace("DEFAULT", "1D").replace("timeframe: params.res", "timeframe: '1m'")
+    port = ssl.port_deepvue(minute)
+    assert sjs.declared_timeframes(port["source"]) == []               # '1m' is NOT read as monthly
+    assert any("'src' at \"1m\" is not a timeframe" in n for n in port["notes"])
+    # a timeframe setting defaulting to a minute is fixed at it (said), never offered as 1M
+    port = ssl.port_deepvue(TFSET.replace("DEFAULT", "1m"))
+    assert any("Resolution" in n and "fixed" in n for n in port["notes"])
+    # CONTROL: the month and the other spellings still read
+    for spelt, code in (("1M", "M"), ("M", "M"), ("monthly", "M"), ("1W", "W"), ("w", "W"), ("D", "D"), ("Daily", "D")):
+        src = ssl.port_deepvue(TFSET.replace("DEFAULT", "1D").replace("timeframe: params.res", f"timeframe: '{spelt}'"))["source"]
+        assert sjs.declared_timeframes(src) == [code], spelt
+
+
+def test_a_program_walking_another_reads_own_bars_keeps_its_timeframe_setting_fixed():
+    walks = TFSET.replace("DEFAULT", "1D").replace("return { v: s.close };", "return { v: s.series ? s.series.close[s.index] : null };")
+    port = ssl.port_deepvue(walks)
+    assert any("Resolution" in n and "walks that timeframe's own bars" in n for n in port["notes"])
+    assert "res" not in ssl.run(port["source"], DAILY, reads=_reads(DAILY))["meta"]["inputs"]
+    # CONTROL: the chart's own bars (bar.series) are not another read's, so the choice stays
+    own = TFSET.replace("DEFAULT", "1D").replace("return { v: s.close };", "return { v: bar.series.close[bar.index] };")
+    d = {"id": "u_dvl", "compute": {"kind": "script", "symbols": [], "timeframes": ["D", "W", "M"], "data": []}}
+    reads = aus._script_reads_supply(d, aus._script_read_fns("u_dvl", d), DAILY, "D")
+    assert ssl.run(ssl.port_deepvue(own)["source"], DAILY, reads=reads)["meta"]["inputs"]["res"]["type"] == "choice"
+
+
+def test_a_hidden_deepvue_output_gets_a_switch_of_its_own_that_starts_off():
+    src = ssl.port_deepvue(TWO)["source"]
+    meta = ssl.run(src, DAILY)["meta"]
+    sw = meta["inputs"]["showHid"]
+    assert sw == {**sw, "type": "bool", "default": False, "label": "Show Raw"}
+    assert meta["outputs"]["hid"]["showWhen"] == "showHid" and meta["outputs"]["hid"]["type"] == "line"
+    # CONTROL: an output that is not hidden gets no switch
+    assert "showF" not in meta["inputs"] and "showWhen" not in meta["outputs"]["f"]
+
+
+def test_showwhen_must_name_a_true_false_setting():
+    bad = ("indicator({ inputs: { n: { type: 'int', default: 1 } }, outputs: { v: { type: 'line', showWhen: 'n' } }, "
+           "compute(bar) { return { v: bar.close } } })")
+    with pytest.raises(ssl.ScriptRefused) as e:
+        ssl.run(bad, DAILY)
+    assert "names a true/false setting" in str(e.value)
+
+
+def test_a_requirement_at_a_timeframe_not_read_here_is_still_the_programs_name():
+    src = """globalThis.indicator = {
+  name: 'Latest minute', panel: 'pane', params: {},
+  outputs: { v: { type: 'line' } },
+  resolve: () => ({ ext: { timeframe: '1m', gaps: 'raw' } }),
+  compute(bar) {
+    let c = bar.close;
+    try { const e = bar.tf('ext'); if (e && Number.isFinite(e.close)) c = e.close; } catch (err) { c = -bar.close; }
+    return { v: c };
+  },
+};
+"""
+    port = ssl.port_deepvue(src)
+    assert ssl.dv_aliases(port["source"]) == ["EXT"] and sjs.shape_problem(port["source"]) is None
+    assert sjs.declared_timeframes(port["source"]) == []
+    # its read is refused at run time, by name: the program's own catch takes over
+    assert ssl.run(port["source"], DAILY)["columns"]["v"][-1] == -DAILY[-1]["c"]

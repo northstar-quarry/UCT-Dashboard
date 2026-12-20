@@ -47,6 +47,15 @@ export function isCalendarDay(v) {
  * `bar.symbol(bar.input.<key>)`: a text box, upper-cased, held to the store's spelling, and a read the chart fetches,
  * `scriptRead: 'symbol'`, `engine/jsLane/scriptReads.js::scriptDocumentAt`).
  */
+const AW_VALUE = (v) => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))
+function activeWhenOf(aw) {
+  if (!aw || typeof aw !== 'object' || typeof aw.key !== 'string' || !aw.key) return null
+  if ('equals' in aw && AW_VALUE(aw.equals)) return { key: aw.key, equals: aw.equals }
+  if ('notEquals' in aw && AW_VALUE(aw.notEquals)) return { key: aw.key, notEquals: aw.notEquals }
+  if (Array.isArray(aw.in) && aw.in.length && aw.in.length <= 12 && aw.in.every(AW_VALUE)) return { key: aw.key, in: [...aw.in] }
+  return null
+}
+
 export function storedInputOf(key, s) {
   const type = s && INPUT_KINDS[s.type]
   if (!type) return null
@@ -56,7 +65,10 @@ export function storedInputOf(key, s) {
   const words = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '')
   const group = words(s.group, 40)
   const tooltip = words(s.tooltip, 200)
-  const base = { key, label: s.label || key, type, default: s.default, ...(group ? { group } : {}), ...(tooltip ? { tooltip } : {}) }
+  // (2026-12-20, PAR-17) greyed unless another setting has a value (`prelude.js::__checkActiveWhen` checked its shape)
+  const aw = activeWhenOf(s.activeWhen)
+  const base = { key, label: s.label || key, type, default: s.default, ...(group ? { group } : {}), ...(tooltip ? { tooltip } : {}),
+    ...(aw ? { activeWhen: aw } : {}) }
   if (s.type === 'symbol') {
     const v = typeof s.default === 'string' ? s.default.trim().toUpperCase() : ''
     if (!new RegExp(CROSS.tickerPattern).test(v)) return null
@@ -108,7 +120,10 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
   // ⭐⭐ (2026-11-30, gap #2) every output as the row the chart already draws: colour by bar, fills, backgrounds, levels and
   // candles included (`engine/jsLane/scriptDrawings.js::plotsFromScriptMeta`, the one mapping)
   const { plots, paints } = plotsFromScriptMeta(meta, MARKER)
-  const inputs = Object.entries((meta && meta.inputs) || {}).map(([key, s]) => storedInputOf(key, s)).filter(Boolean)
+  const stored = Object.entries((meta && meta.inputs) || {}).map(([key, s]) => storedInputOf(key, s)).filter(Boolean)
+  // a condition on a setting the panel could not hold is dropped, never stored to fail the definition's check
+  const kept = new Set(stored.map((i) => i.key))
+  const inputs = stored.map((i) => (i.activeWhen && !kept.has(i.activeWhen.key) ? (({ activeWhen, ...rest }) => rest)(i) : i))
   const title = String(name || (meta && meta.name) || 'Indicator').slice(0, 60)
   // ⭐⭐ (2026-11-30, gap #1) the other symbols and higher timeframes the program declares, as the SANDBOX read its
   // declaration (never a regex of the source): stored so the chart knows what to fetch before any run
