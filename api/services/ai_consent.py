@@ -111,13 +111,9 @@ def _ensure(conn) -> None:
     if _ready:
         return
     with _ready_lock:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS ai_consent ("
-            " user_id TEXT PRIMARY KEY,"
-            " granted INTEGER NOT NULL,"
-            " version TEXT NOT NULL,"
-            " decided_at INTEGER NOT NULL,"
-            " client TEXT)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS ai_consent (
+            user_id TEXT PRIMARY KEY, granted INTEGER NOT NULL, version TEXT NOT NULL,
+            decided_at INTEGER NOT NULL, client TEXT)""")
         conn.commit()
         _ready = True
 

@@ -142,6 +142,10 @@ def add_insight(
     return insight_id
 
 
+# Scanner states that mean "nothing to report": never a card's headline.
+_NO_SIGNAL = frozenset({"NO_DATA", "NONE", "N/A", "NA", "UNKNOWN"})
+
+
 def _plain(code) -> str:
     """An engine code as words: `bull_correction` -> `bull correction`."""
     return str(code or "").replace("_", " ").strip()
@@ -353,7 +357,11 @@ def scan_for_opportunities(user_id: str) -> int:
                 continue
             score = r.get("candle_score") or r.get("score") or 0
             alert = (r.get("alert_state") or r.get("alert") or "").upper()
+            if alert in _NO_SIGNAL:
+                alert = ""  # the scanner's "nothing to report" is not a signal
             pattern = (r.get("pattern_type") or "").lower()
+            if not alert and not pattern:
+                continue  # a card would only say the symbol's name
 
             # Importance scoring
             importance = 5

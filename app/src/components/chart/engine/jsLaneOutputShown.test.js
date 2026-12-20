@@ -17,7 +17,7 @@ const BARS = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/js_drawi
 let Q
 beforeAll(async () => { Q = await loadSandbox() })
 
-const src = (extra) => `indicator({ pane: 'own', outputs: { n: { type: 'line'${extra} } }, compute(bar) { return { n: 3 } } })`
+const src = (extra) => `indicator({ pane: 'own', outputs: { n: { type: 'line'${extra} } }, compute(bar) { return { n: 3.25 } } })`
 const plotOf = (extra) => {
   const r = runScript(Q, src(extra), { bars: BARS })
   const def = definitionFromScript({ source: src(extra) }, r.meta, { id: 'u_jsshown00001' })
@@ -57,5 +57,19 @@ describe('a JavaScript output says how its number is shown', () => {
   it('the decimals offered are the settings panel\'s own', () => {
     for (const d of PLOT_PRECISION_CHOICES) expect(plotOf(`, decimals: ${d}`).plot.precision).toBe(d)
     for (const d of [7, 9]) expect(plotOf(`, decimals: ${d}`).plot.precision).toBeUndefined()
+  })
+})
+
+// ⭐ (2026-12-20, set M M005 x2, relative_strength-D003) an output LABELLED as a percent reads as one when no format is given
+describe('an output labelled as a percent reads as one', () => {
+  it.each(["% from 50 SMA", 'Percent from high', 'Daily change pct', 'RS %'])('%s', (label) => {
+    const { plot, def } = plotOf(`, label: '${label}'`)
+    expect(plot.legend.percent).toBe(true)
+    expect(plot.valueFormat).toBe('percent')
+    expect(validateDefinition(def).errors || []).toEqual([])
+  })
+  it('CONTROL: a named indicator with a % sign, a plain label, and a format the script chose stay as they are', () => {
+    for (const label of ['%B', 'Stoch %K', 'Williams %R', 'RSI']) expect(plotOf(`, label: '${label}'`).plot.valueFormat).toBeUndefined()
+    expect(plotOf(", label: 'Volume %', format: 'volume'").plot.valueFormat).toBe('volume')
   })
 })

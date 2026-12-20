@@ -137,6 +137,8 @@ SPARSE_MIN_VALUES = 5
 #: the repair then took the shaded band away. A level is judged against a pane series, and an event's silence counted,
 #: only with at least this many defined values; fewer is the warm-up's tail, and nothing is said.
 MIN_RANGE_VALUES = 60
+#: a marker silent while its build's other markers fire at least this many times is a part that is not working
+SIBLING_FIRES_MIN = 10
 
 LINE_TYPES = ("line", "histogram", "value", "area")
 EVENT_TYPES = ("marker", "background")
@@ -770,6 +772,15 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
         names = ", ".join(f"`{_label(k, s)}`" for k, s in events.items())
         out.append(Finding("never-fires", next(iter(events)), f"{names} never fired"))
+    elif total >= SIBLING_FIRES_MIN:
+        # ⭐⭐ (2026-12-20, headline set d strategy-D004: entries and exits marked 95 times, and the "stop-out" diamond the
+        # reply described never drawn: its stop was checked only on trades open at the bar's start) ONE MARKER SILENT
+        # BESIDE MARKERS THAT FIRE is a part that is not working, said by its name (`confirmed`, on the longer history).
+        # A background is a regime, legitimately off for a whole history, and is not judged here.
+        for key, spec in events.items():
+            col = columns.get(key) or []
+            if spec.get("type") != "background" and len(col) >= MIN_RANGE_VALUES and not _fired(col):
+                out.append(Finding("never-fires", key, f"`{_label(key, spec)}` never fired"))
     return out
 
 
@@ -2440,7 +2451,10 @@ _RESULT_ROW = re.compile(r"\b(?:trades?|wins?|win(?:ning)?\s*(?:rate|%)|loss(?:e
                          r"best|worst|pay\s*off|sharpe|net)\b", re.I)
 RESULT_ROWS_SAID = 6
 #: its lead is `reply_claims.DOOR_LINE`'s "On the chart:"
-RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over all the history the chart has loaded."
+#: ⛔ (2026-12-20, drive DV5502: strategy-D001/D004, session_seasonal-D003/D006) it said "over all the history the chart
+#: has loaded" while the chart's own note said "calculated from Jan 30, 2007: the newest 5,000 bars". The JS lane runs on
+#: at most the newest 5,000 bars: this says what is true on every chart, and the chart's note gives the start date.
+RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over every bar the indicator is calculated on."
 
 
 def drawn_fact(drawings: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -2617,7 +2631,8 @@ def js_daily_supply(sym: str, tf: str) -> Any:
         def read(key: str) -> Dict[str, Any]:
             # (2026-12-13) a daily read k days back (``|D|<field>|<k>``) is the formula lane's ``tf(field[k], 'D')``
             k = ssl.parse_read_key(key)
-            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"]) if k and k["base"] in trees else None)
+            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"], k.get("inside") is True)
+                                      if k and k["base"] in trees else None)
             if tree is None:
                 return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
             return {"v": ast_interpret.interpret(tree, [dict(b) for b in rows], opts={"tf": tf, "frames": {"D": frame}})}

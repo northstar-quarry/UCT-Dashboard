@@ -64,7 +64,7 @@ def test_the_script_timeframes_are_the_formula_lanes_codes_from_the_one_bounds_f
     assert ssl.read_tree("SPY", "60", "close") == {"type": "sym", "value": "SPY", "args": [
         {"type": "tf", "value": "60", "args": [CLOSE]}]}
     js = (ROOT / "app/src/components/chart/engine/jsLane/scriptReads.js").read_text("utf-8")
-    assert "if (tf === SCRIPT_DAILY_READ) {" in js and "return { type: 'tf', value: tf, args: [node] }" in js
+    assert "if (tf === SCRIPT_DAILY_READ) {" in js and ": { type: 'tf', value: tf, args: [node] }" in js
     assert ssl.read_refusal(_doc(timeframes=["D", "60"])) is None
     why = ssl.read_refusal(_doc(timeframes=["45"]))
     assert why is not None and why.guard == ssl.GUARD_TIMEFRAME
