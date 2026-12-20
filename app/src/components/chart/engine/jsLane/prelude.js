@@ -64,9 +64,32 @@ function __refuse(guard, msg) {
 }
 // a colour is '#RGB', '#RRGGBB' or '#RRGGBBAA' (AA the OPACITY: 00 clear, FF solid), normalised to upper-case '#RRGGBB[AA]'
 var __HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+// ⭐⭐ (2026-12-19, gap census OUT-46) CSS COLOURS AS A BROWSER READS THEM: rgb(r, g, b) and rgba(r, g, b, a) (a from 0 to 1,
+// or a percent), and the common names, are the '#RRGGBB' / '#RRGGBBAA' they mean. A Deepvue paste (every cloud is an
+// rgba) and many a written program stopped the whole run on its first rgba colour.
+var __NAMED = { black: "000000", white: "FFFFFF", red: "FF0000", green: "008000", lime: "00FF00", blue: "0000FF",
+  yellow: "FFFF00", orange: "FFA500", purple: "800080", fuchsia: "FF00FF", magenta: "FF00FF", aqua: "00FFFF",
+  cyan: "00FFFF", teal: "008080", navy: "000080", maroon: "800000", olive: "808000", silver: "C0C0C0", gray: "808080",
+  grey: "808080", pink: "FFC0CB", gold: "FFD700", transparent: "00000000" };
+var __RGB_RX = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)(%?)\s*)?\)$/i;
+function __cssHex(s) {
+  var low = s.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(__NAMED, low)) return "#" + __NAMED[low];
+  var m = __RGB_RX.exec(s);
+  if (!m) return null;
+  var ch = [m[1], m[2], m[3]].map(function (x) { return Number(x); });
+  if (ch.some(function (x) { return !(x >= 0 && x <= 255); })) return null;
+  var hex = "#" + ch.map(function (x) { var h = Math.round(x).toString(16).toUpperCase(); return h.length < 2 ? "0" + h : h; }).join("");
+  if (m[4] === undefined) return hex;
+  var a = Number(m[4]) / (m[5] ? 100 : 1);
+  if (!(a >= 0 && a <= 1)) return null;
+  var aa = Math.round(a * 255).toString(16).toUpperCase();
+  return a === 1 ? hex : hex + (aa.length < 2 ? "0" + aa : aa);
+}
 function __colour(c, who) {
   if (c === undefined || c === null) return null;
   var s = typeof c === "string" ? c.trim() : "";
+  if (!__HEX.test(s) && __cssHex(s) !== null) s = __cssHex(s);
   if (!__HEX.test(s)) __refuse("script:colour", who + ": " + JSON.stringify(c) + " is not a colour; write '#RRGGBB', or '#RRGGBBAA' where AA is the opacity (00 clear, FF solid)");
   s = s.slice(1).toUpperCase();
   if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
@@ -2635,6 +2658,8 @@ function __run(IN) {
       // there. A session shade returned only on the bars it covers ('{ lunch: inLunch || undefined }', '{}' outside) painted
       // every other bar with its colour too. 'true' or a colour still shades
       var unset = val === undefined && t === "background";
+      // ⭐ (2026-12-19, gap census OUT-27) { color } is that colour (Deepvue's per-bar fill result, and an easy slip here)
+      if (val !== null && typeof val === "object" && !Array.isArray(val) && Object.prototype.hasOwnProperty.call(val, "color")) val = val.color === undefined ? null : val.color;
       var paint = unset ? null : val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
       // ⭐ (2026-12-13, set d style_heavy-D006 "hide the chart's candles") a CLEAR bar colour ('#RRGGBB00') hides the candle: here
       // null is "no colour", so a clear one is never the chart's 'na' (transparent black, which keeps the candle's own)
@@ -2698,6 +2723,9 @@ function __run(IN) {
     if (off3 !== null && (typeof off3 === "string" || off3 < 0)) m3.offset = off3;
     // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
     var ls3 = od.style !== undefined ? od.style : od.lineStyle;
+    // ⭐ (2026-12-19, gap census OUT-02) a dash PATTERN [on, off] (Deepvue's, the canvas's) is the nearest style the chart
+    // draws: dots for a short dash (2 px or less), else dashes. It was ignored and the line drawn solid
+    if (ls3 === undefined && Array.isArray(od.dash) && od.dash.length >= 2 && typeof od.dash[0] === "number" && od.dash[0] > 0) ls3 = od.dash[0] <= 2 ? "dotted" : "dashed";
     // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)
     if (__LINE_STYLES.indexOf(String(ls3)) > (t3 === "hline" ? -1 : 0) && (t3 === "line" || t3 === "step" || t3 === "hline")) m3.lineStyle = String(ls3);
     // (2026-12-13) Pine's plot.style_circles: a line drawn as a dot on each bar (a SAR, a trailing stop), never joined

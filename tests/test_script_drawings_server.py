@@ -91,7 +91,7 @@ def test_a_drawing_is_never_a_column_and_an_alert_on_a_drawing_script_says_so(qj
      "script:object-future"),
     ("indicator({ outputs: { c: {} }, compute(bar) { if (bar.isLast) for (let i = 0; i <= %d; i++) bar.label('l' + i, bar.index, 1, ''); return { c: 1 } } })"
      % BOUNDS["maxDrawings"], "script:object-cap"),
-    ("indicator({ outputs: { c: { type: 'background' } }, compute(bar) { return { c: 'red' } } })", "script:colour"),
+    ("indicator({ outputs: { c: { type: 'background' } }, compute(bar) { return { c: 'reddish' } } })", "script:colour"),
     ("indicator({ outputs: { c: {} }, compute(bar) { return { c: { value: 1, color: '#fff' } } } })", "script:output"),
 ])
 def test_every_drawing_refusal_is_raised_by_its_name_on_the_server(qjs, source, guard):

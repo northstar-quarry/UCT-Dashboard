@@ -52,7 +52,8 @@ the number as returned: a series whose unit is millions or billions (its unit in
 label names (`* 1e6` for millions to dollars) before it is a marker's text, so $1.5T never reads as 1.5K.
 
 Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
-teal. Never a colour name (`'red'`), never `rgba(...)`.
+teal. Write colours in hex; a pasted program's `rgba(r, g, b, a)` and common names are read as the hex they mean, but hex is the form to write.
+A `fill` or `background` may return `{ color }` on a bar as well as the colour itself; a line's `dash: [on, off]` draws dotted (2 px or less) or dashed.
 A shade the member calls "light" or "very light" must still be SEEN on a dark chart: `33` (20%) for light, `26` (15%) for very light, never below `1A` (10%), which disappears.
 
 More output types, each drawn by the chart:
