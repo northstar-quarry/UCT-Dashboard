@@ -90,6 +90,8 @@ const DeskUsageReporter = plainLazy(() => import('./components/DeskUsageReporter
 const DesktopBridgeSync = plainLazy(() => import('./components/DesktopBridgeSync').catch(() => ({ default: () => null })))
 // The phone app's minimum-version prompt: fetched only inside the iOS / Android app.
 const PhoneAppUpdate = plainLazy(() => import('./components/PhoneAppUpdate').catch(() => ({ default: () => null })))
+// Lane X2: what changed on the member's other devices, re-read on focus / resume / every 60 s (lib/memberSync.js)
+const MemberSync = plainLazy(() => import('./components/MemberSync').catch(() => ({ default: () => null })))
 const Landing = lazy(() => import('./pages/Landing'))
 const ComingSoon = lazy(() => import('./pages/ComingSoon'))
 const Login = lazy(() => import('./pages/Login'))
@@ -481,6 +483,7 @@ export default function App() {
         <ShortcutRemapGate />
         {/* Desktop-plan G2 measurement: one coarse usage report per member per day. Null render. */}
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
+        <Suspense fallback={null}><MemberSync /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
         {isMobileApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}
         {/* Persistent Desk video player — one instance, survives all routing. */}

@@ -3037,6 +3037,12 @@
       ],
       "note": "Armed 2026-09-02 on web. Decided rather than left pending: the surface was complete and its safety property was verified against real data before the flip, not assumed. Measured read-only over C:/data/bars.db: 30 symbols x 2024-01-01..2026-06-30 returned a closed coverage receipt (18750 bars in window, 18750 answered, 0 not computable) and reported NO EDGE for close > sma(close,50) - 53.7% strategy against a 53.9% baseline - which is the behaviour of a backtester that is not flattering itself. The lookahead refusal fires by name on every screen reading a scalar we hold no history of (rs_rank, market_cap, pe_ttm), including a bar formula ANDed with one. Bounded and gated: require_paid, INLINE_MAX_SYMBOLS=50 above which it queues off the request thread, and a 1.2M-cell ceiling. The auth rail (tests/test_screener_auth_surface.py) SKIPS while the flag is off, so it was run with the flag on before arming: 213 backtest tests pass in both states, 0 skipped when on. Rollback is this variable alone."
     },
+    "MEMBER_SYNC_PROBE_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-20",
+      "where": [],
+      "note": "Lane X2 freshness (api/services/member_sync.py, GET /api/auth/preferences/version): ON by default, set on no service. Every open page (browser, desktop app, iPhone/iPad/Android app) asks what changed in the member's account on focus, app resume and every 60 s while visible, then re-reads only those preference keys / watchlists / flags (app/src/lib/memberSync.js). 0 / false / no / off = the probe answers 404 and each page stops asking until its next load (kill switch, read per request). Rollback = set 0."
+    },
     "SESSION_SHARING_GUARD_ENABLED": {
       "status": "armed",
       "since": "2026-10-12",
@@ -4330,6 +4336,14 @@
       "status": "armed",
       "default": "1",
       "note": "2026-11-14: the two rating reads a chart's RS answer makes (rs_history.read_fields for one ticker and rs_history.rating_series) run on a per-thread, read-only (query_only, autocommit) connection to screener.db that is opened once and kept (snapshot_db.read_on_reader), instead of a connection opened for each read. Production's own Server-Timing on a fast scan of the Nasdaq 100 showed the rating stage at a median 185 ms of a 408 ms computed RS answer; measured with the web pod's switch interval beside 30 busy threads an open and its two PRAGMAs cost 17 ms and each statement 6 to 14 ms however little it reads, because the thread waits to get the GIL back after every one. The same change makes the narrow ask one statement instead of four (that half is not behind this knob). Nothing is remembered by the connection: every statement reads the newest committed data. The file's identity is checked once a minute, so a database replaced by hand reopens the reader. Off under pytest. Rollback: set SCREENER_KEPT_READER=0 and redeploy; no data is involved."
+    },
+    "MEMBER_SYNC_TRIGGERS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/member_sync.py::triggers_wanted (read once at start-up by auth_db.init_db -> ensure_schema)",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "Lane X2: the SQLite triggers on user_preferences / watchlists / watchlist_items that count a member's changes for the freshness probe. 1 (default, set on no service) creates them; 0 DROPS them at the next start (the tables stay, the probe then reports nothing new). The recovery path and the re-enable path are this one switch plus a restart."
     },
     "SESSION_DEVICE_LIMIT": {
       "repo": "uct-dashboard",
