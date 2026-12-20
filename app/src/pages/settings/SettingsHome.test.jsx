@@ -95,3 +95,43 @@ describe('<SettingsHome> changed from default', () => {
     expect(onGo).toHaveBeenCalledWith('charts', 'chartSettings')
   })
 })
+
+// QA pass 1 (2026-12-20): a long address broke mid-word on a phone ('appreview@uctintelligence.interna' / 'l').
+// It is one line with an ellipsis, and the whole address stays readable in its title.
+describe('the identity card email', () => {
+  it('is one ellipsised line that carries the full address', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const user = { ...base.user, email: 'appreview@uctintelligence.internal' }
+    render(<SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={[]} user={user} planLine="Pro" onGo={() => {}} />)
+    expect(screen.getByText(user.email)).toHaveAttribute('title', user.email)
+    const css = readFileSync(join(process.cwd(), 'src/pages/settings/SettingsHome.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.email \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/)
+    expect(screen.getByText(user.email).className).toMatch(/email/)
+  })
+
+  // The nowrap line must not widen its card: a bare `fr` track floors at min-content, so at 390 px the card grew to
+  // 413 px and <main> panned 42 px sideways. Every hero track needs a zero floor, at every width.
+  it('cannot widen the hero card past the screen', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const css = readFileSync(join(process.cwd(), 'src/pages/settings/SettingsHome.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const heroRules = [...css.matchAll(/\.hero \{[^}]*grid-template-columns:([^;]*);/g)].map((m) => m[1].trim())
+    expect(heroRules.length).toBeGreaterThanOrEqual(2)
+    for (const cols of heroRules) {
+      for (const track of cols.split(/\s+(?![^(]*\))/)) expect(track).toMatch(/^minmax\(0,/)
+    }
+  })
+})
+
+// QA pass 1 (2026-12-20): account deletion is one tap from the Settings home (More, Settings, Delete account in the app).
+describe('the Delete account door', () => {
+  it('is a link to /account/delete at the foot of the home, with or without a router', async () => {
+    const { MemoryRouter } = await import('react-router-dom')
+    const { unmount } = render(<SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={[]} user={base.user} planLine="Pro" onGo={() => {}} />)
+    expect(screen.getByRole('link', { name: 'Delete account' })).toHaveAttribute('href', '/account/delete')
+    unmount()
+    render(<MemoryRouter><SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={[]} user={base.user} planLine="Pro" onGo={() => {}} /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: 'Delete account' })).toHaveAttribute('href', '/account/delete')
+  })
+})

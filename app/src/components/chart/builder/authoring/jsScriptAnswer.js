@@ -71,7 +71,10 @@ export function storedInputOf(key, s) {
     ...(aw ? { activeWhen: aw } : {}) }
   if (s.type === 'symbol') {
     const v = typeof s.default === 'string' ? s.default.trim().toUpperCase() : ''
-    if (!new RegExp(CROSS.tickerPattern).test(v)) return null
+    // ⭐ (2026-12-20) an EMPTY default is "not set yet" (a trade planner's eight ticker boxes): the box stays, for the member
+    // to type into, and nothing is read until they do (`scriptDocumentAt` skips an empty value; the schema allows it).
+    // ⚰️ Dropped here, the boxes never reached the panel and the build could never draw (P5564n capability-N044).
+    if (v !== '' && !new RegExp(CROSS.tickerPattern).test(v)) return null
     return { ...base, default: v, pattern: CROSS.tickerPattern, case: 'upper', maxLength: 7, placeholder: 'SPY',
       hint: 'A US ticker such as SPY or BRK.B', scriptRead: 'symbol' }
   }

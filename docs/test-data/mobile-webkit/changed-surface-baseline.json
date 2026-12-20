@@ -24,22 +24,22 @@
     "/live-massive|ipadApp": {
       "overlapTaps": 0,
       "clippedControls": 0,
-      "pageScrollX": 354
+      "pageScrollX": 0
     },
     "/live-massive|ipadAppLandscape": {
       "overlapTaps": 0,
       "clippedControls": 0,
-      "pageScrollX": 354
+      "pageScrollX": 0
     },
     "/options-flow|ipadApp": {
       "overlapTaps": 0,
       "clippedControls": 0,
-      "pageScrollX": 148
+      "pageScrollX": 0
     },
     "/options-flow|ipadAppLandscape": {
       "overlapTaps": 0,
       "clippedControls": 0,
-      "pageScrollX": 148
+      "pageScrollX": 0
     },
     "/screener|phone390": {
       "overlapTaps": 0,
