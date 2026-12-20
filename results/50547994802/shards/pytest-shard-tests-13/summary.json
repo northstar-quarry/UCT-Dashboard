@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 4663,
+  "passed": 4612,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 49,
+  "wall_s": 995.9,
+  "failed_files": [
+    "tests/test_hub_sandbox_model_keys.py",
+    "tests/test_indicator_alert_service.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 4612 passed, 49 skipped, 3744 warnings in 995.90s (0:16:35)",
+  "ok": true
+}

@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 5032,
+  "passed": 5029,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 513.17,
+  "failed_files": [
+    "tests/test_ticker_resolver.py",
+    "tests/test_two_engines_do_not_agree.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 5029 passed, 1 xfailed, 19 warnings in 513.17s (0:08:33)",
+  "ok": true
+}

@@ -1,0 +1,171 @@
+{
+  "verdict": "NEW_FAILURES",
+  "counts": {
+    "new": 4,
+    "fixed": 12,
+    "unchanged": 90,
+    "missing": 0,
+    "baseline": 102,
+    "current": 94,
+    "current_ran": 288049,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 0,
+    "new_ours": 0,
+    "new_others": 0,
+    "new_unattributed": 4
+  },
+  "arithmetic": "baseline 102 = unchanged 90 + fixed 12 + missing 0  |  current 94 = unchanged 90 + new 4 + new-but-flaky 0",
+  "invalid_because": [],
+  "baseline_run_id": "50406423195",
+  "current_run_id": "50547994802",
+  "baseline_sha": "ba033bfe403507eb955ff18fc9ec9ec85a82b7ff",
+  "current_sha": "485c001f76fbff92785818cc7dd15037d626e961",
+  "commit_range": "ba033bfe403507eb955ff18fc9ec9ec85a82b7ff..485c001f76fbff92785818cc7dd15037d626e961",
+  "first_run": false,
+  "new": [
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family",
+    "pytest|tests.test_perf_beacon|test_a_report_arriving_during_the_rebuild_is_dropped_at_once_never_parked_behind_it",
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once",
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process"
+  ],
+  "missing": [],
+  "fixed": [
+    "pytest|tests.test_breadth_us_import|test_b_it_imports_exactly_the_artifact_and_uct_does_not_move",
+    "pytest|tests.test_calendar_week_contract|test_every_reader_outside_the_owner_calls_the_shared_assertion",
+    "pytest|tests.test_calendar_week_signature|test_default_card_pixels_pinned",
+    "pytest|tests.test_index_bars_depth|test_D4_the_env_override_still_decides_the_span_for_the_fallback",
+    "pytest|tests.test_scan_gainers|test_maps_class_share_symbology",
+    "pytest|tests.test_scan_gainers|test_ranks_by_change_and_keeps_top_5pct",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_excludes_etfs",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_returns_recent_ipos_newest_first",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_skips_names_not_in_snapshot",
+    "pytest|tests.test_screener_live_read_path|test_a_STALE_overlay_row_serves_nightly__the_dead_sweeper_contract",
+    "pytest|tests.test_trade_exchange_news_explain|test_concurrent_requests_for_one_headline_join_a_single_generation",
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [],
+  "missing_buckets": {},
+  "attribution": {
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_breadth_library_serve.py or anything it imports"
+    },
+    "pytest|tests.test_perf_beacon|test_a_report_arriving_during_the_rebuild_is_dropped_at_once_never_parked_behind_it": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_perf_beacon.py or anything it imports"
+    },
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_shared_rate_store.py or anything it imports"
+    },
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_shared_rate_store.py or anything it imports"
+    },
+    "pytest|tests.test_breadth_us_import|test_b_it_imports_exactly_the_artifact_and_uct_does_not_move": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_breadth_us_import.py or anything it imports"
+    },
+    "pytest|tests.test_calendar_week_contract|test_every_reader_outside_the_owner_calls_the_shared_assertion": {
+      "class": "test-file-change",
+      "commits": [
+        "3ce23f20d"
+      ],
+      "workstreams": [
+        {
+          "commit": "3ce23f20d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_calendar_week_signature|test_default_card_pixels_pinned": {
+      "class": "test-file-change",
+      "commits": [
+        "3ce23f20d"
+      ],
+      "workstreams": [
+        {
+          "commit": "3ce23f20d",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_index_bars_depth|test_D4_the_env_override_still_decides_the_span_for_the_fallback": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_index_bars_depth.py or anything it imports"
+    },
+    "pytest|tests.test_scan_gainers|test_maps_class_share_symbology": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_scan_gainers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_gainers|test_ranks_by_change_and_keeps_top_5pct": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_scan_gainers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_excludes_etfs": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_returns_recent_ipos_newest_first": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_skips_names_not_in_snapshot": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_screener_live_read_path|test_a_STALE_overlay_row_serves_nightly__the_dead_sweeper_contract": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_screener_live_read_path.py or anything it imports"
+    },
+    "pytest|tests.test_trade_exchange_news_explain|test_concurrent_requests_for_one_headline_join_a_single_generation": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_trade_exchange_news_explain.py or anything it imports"
+    },
+    "pytest|tests.test_workspace_prune_background|test_the_prune_still_keeps_the_bound": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in ba033bfe4..485c001f7 touched tests/test_workspace_prune_background.py or anything it imports"
+    }
+  },
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

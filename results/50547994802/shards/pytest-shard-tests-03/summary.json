@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 4647,
+  "passed": 4630,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 13,
+  "wall_s": 563.08,
+  "failed_files": [
+    "tests/test_audit_sandbox_env.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 4630 passed, 13 skipped, 160 warnings in 563.08s (0:09:23)",
+  "ok": true
+}

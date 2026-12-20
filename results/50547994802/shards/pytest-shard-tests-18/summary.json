@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 3963,
+  "passed": 3957,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 2,
+  "wall_s": 637.62,
+  "failed_files": [
+    "tests/test_ocr_build_isolation.py",
+    "tests/test_pattern_scan_depth_and_sym.py",
+    "tests/test_perf_beacon.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 3957 passed, 2 skipped, 26 warnings in 637.62s (0:10:37)",
+  "ok": true
+}
