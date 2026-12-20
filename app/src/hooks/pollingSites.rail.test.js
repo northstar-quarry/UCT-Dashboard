@@ -214,7 +214,11 @@ const BARE_POLL_SITES = {
   'app/src/components/chart/useLegacyChartBars.js': 2,
   'app/src/components/admin/AiSearchInsightsPanel.jsx': 2,
   'app/src/components/admin/CatalystRulesPanel.jsx': 1,
-  'app/src/components/admin/CommunityReportsPanel.jsx': 1,
+  // 1 -> 3 (iOS PR-6, 0e7e3a4f81, block + content filter): the moderation panel grew the blocks list and the
+  // filter-hit log, each a 5-minute tick. Kept bare for the admin-panel reason recorded at the 2026-09-25 sweep below:
+  // an admin-only page a phone effectively never renders, so the touch halving buys nothing, and the wrapper's
+  // per-call-site market clock would be pure cost; SWR already skips every tick while the tab is hidden.
+  'app/src/components/admin/CommunityReportsPanel.jsx': 3,
   'app/src/components/admin/TwitterAccountsPanel.jsx': 2,
   // G11 (#3374) / H15 (2026-11-30): indicator cells on the newest CLOSED daily bar, re-read every 10 minutes. Bare
   // useSWR on purpose: a closed bar changes once a session, so a phone gains nothing from a faster tick, and the app's
