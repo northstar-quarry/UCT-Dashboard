@@ -727,14 +727,73 @@ def setting_names(source: Any) -> Dict[str, str]:
     return out
 
 
+#: ⭐ (2026-12-20, drives DV5502 + HL1220: state_machine-D003, edit_followup-D003, four grader notes) "Their values are now
+#: fixed in the script" was said when the follow-up removed the RULE the setting drove: no value of it is left. Said only
+#: where the setting's default still stands in the edited program as a literal; where none does, the rule went with it.
+DROPPED_RULE_GONE = "Settings removed by this change: {names}. What {they} set is no longer part of the indicator."
+#: one setting removed: the same lines in the singular
+DROPPED_ONE_FIXED = "Setting removed by this change: {names}. Its value is now fixed in the script; ask and it comes back as a setting."
+DROPPED_SOME_FIXED = ("Settings removed by this change: {names}. {fixed} now {verb} a fixed value in the script; ask and "
+                      "{pron} back as {noun}.")
+_PINE_DEFAULT = re.compile(r"\binput(?:\.\w+)?\s*\(\s*(?:defval\s*=\s*)?([^,)\n]+)")
+
+
+def setting_defaults(source: Any) -> Dict[str, Optional[str]]:
+    """``{key: default as written}`` for each setting a script declares (a JavaScript `default:`, a Pine input's first
+    argument or `defval=`); None where it is not a number or a quoted string. {} when unreadable."""
+    if not isinstance(source, str):
+        return {}
+    code = re.sub(r"//[^\n]*", "", source)
+    out: Dict[str, Optional[str]] = {}
+    for m in _PINE_INPUT_NAME.finditer(code):
+        d = _PINE_DEFAULT.search(code[m.start():m.start() + 240].split("\n")[0])
+        out[m.group(1)] = d.group(1).strip() if d else None
+    m = re.search(r"\binputs\s*:\s*\{", code)
+    if m:
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            i += 1
+        for key, body in re.findall(r"([A-Za-z_$][\w$]*)\s*:\s*\{([^{}]*)\}", code[m.end():i]):
+            d = re.search(r"\bdefault\s*:\s*([^,}\n]+)", body)
+            out[key] = d.group(1).strip() if d else None
+    return {k: (v if v is not None and re.fullmatch(r"-?\d+(?:\.\d+)?|(['\"`]).{1,40}\1", v) else None)
+            for k, v in out.items()}
+
+
+def _literal_in(value: str, code: str) -> bool:
+    if value[:1] in "'\"`":
+        inner = value[1:-1]
+        return any(q + inner + q in code for q in "'\"`")
+    return re.search(r"(?<![\w.])" + re.escape(value) + r"(?![\w.])", code) is not None
+
+
 def dropped_settings_line(prior_source: Any, source: Any) -> str:
     """UCT's line naming each setting the working script had and the edited one no longer declares, or "" (none
-    dropped). Read off the two programs, never the reply."""
+    dropped). Read off the two programs, never the reply. Whether a removed setting's value is "now fixed in the
+    script" is read off the edited program too: its default written there as a literal."""
     before, after = setting_names(prior_source), setting_names(source)
     if not before or not isinstance(source, str) or not source.strip():
         return ""
-    gone = [name for key, name in before.items() if key not in after and name not in after.values()]
-    return DROPPED_SETTINGS_LINE.format(names=", ".join(f"`{n}`" for n in gone[:6])) if gone else ""
+    gone = [(key, name) for key, name in before.items() if key not in after and name not in after.values()]
+    if not gone:
+        return ""
+    gone = gone[:6]
+    names = ", ".join(f"`{n}`" for _, n in gone)
+    defaults = setting_defaults(prior_source)
+    code = re.sub(r"//[^\n]*", "", source)
+    one = len(gone) == 1
+    all_fixed = DROPPED_ONE_FIXED.format(names=names) if one else DROPPED_SETTINGS_LINE.format(names=names)
+    if any(defaults.get(k) is None for k, _ in gone):
+        return all_fixed                                          # a default it cannot read: said as before
+    fixed = [n for k, n in gone if _literal_in(str(defaults[k]), code)]
+    if len(fixed) == len(gone):
+        return all_fixed
+    if not fixed:
+        return DROPPED_RULE_GONE.format(names=names, they="it" if one else "they").replace("Settings removed", "Setting removed" if one else "Settings removed")
+    one = len(fixed) == 1
+    return DROPPED_SOME_FIXED.format(names=names, fixed=", ".join(f"`{n}`" for n in fixed), verb="holds" if one else "hold",
+                                     pron="it comes" if one else "they come", noun="a setting" if one else "settings")
 #: A purpose the model gives a hidden plot: "so the script can be used in alerts", "there for alerts".
 _ALERT_PURPOSE = re.compile(
     r",?\s*(?:(?:so|in\s+order)\s+(?:that\s+)?(?:the\s+script|the\s+indicator|it|this|they|you)\s+can\s+"
@@ -765,6 +824,38 @@ def hidden_plot_reasons_cut(reply: Any, source: Any) -> str:
             out.append(s)
         return "".join(out)
     except Exception:                              # noqa: BLE001
+        return reply
+
+
+#: ⭐ (2026-12-20, drives DV5502 + HL1220: pine_edit-D003/D004, three grader notes) "labels show the close to two decimals"
+#: over `str.tostring(close, '#.##')`: a `#` decimal is dropped when it is zero, so a round close reads "340", not "340.00".
+_OPTIONAL_DECIMALS = re.compile(r"""['"]#[#,]*\.(#+)['"]""")
+_FIXED_DECIMALS = re.compile(r"""['"][#0,]*\.0+['"]|format\.mintick""")
+_DECIMALS_SAID = re.compile(r"\b(?:to|with|at|in)\s+(two|2|three|3|one|1)\s+decimal(?:\s+places|s)\b", re.I)
+_NUM_WORD = {"one": 1, "two": 2, "three": 3, "1": 1, "2": 2, "3": 3}
+
+
+def decimals_said_truly(reply: Any, source: Any) -> Any:
+    """The reply with "to two decimals" said as "with up to two decimals (a round price reads 340)" where the script
+    formats its numbers with optional `#` decimals of that count and nowhere with fixed ones. Never raises."""
+    if not isinstance(reply, str) or not reply or not isinstance(source, str):
+        return reply
+    try:
+        code = re.sub(r"//[^\n]*", "", source)
+        if _FIXED_DECIMALS.search(code):
+            return reply
+        counts = {len(m.group(1)) for m in _OPTIONAL_DECIMALS.finditer(code)}
+        if not counts:
+            return reply
+
+        def said(m: "re.Match[str]") -> str:
+            n = _NUM_WORD[m.group(1).lower()]
+            if n not in counts or re.search(r"\bup(?:\s+to)?\s*$", reply[:m.start()], re.I):
+                return m.group(0)
+            word = {1: "one decimal", 2: "two decimals", 3: "three decimals"}[n]
+            return f"with up to {word} (a round price reads 340)"
+        return _DECIMALS_SAID.sub(said, reply)
+    except Exception:                                  # noqa: BLE001
         return reply
 
 

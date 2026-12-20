@@ -288,6 +288,36 @@ def test_an_edit_that_drops_settings_says_so():
     assert "`Length`" in reply_claims.dropped_settings_line(pine_before, "plot(ta.rsi(close, 14))")
 
 
+def test_a_removed_setting_is_fixed_in_the_script_only_where_its_value_still_stands():
+    """(2026-12-20, drives DV5502 + HL1220: state_machine-D003, edit_followup-D003) "Their values are now fixed in the
+    script" was said when the follow-up removed the rule itself: no value of it was left."""
+    js = ("indicator({ inputs: { hi: { default: 70, label: 'Upper' }, lo: { default: 30 } }, outputs: { r: {} }, "
+          "compute(bar) { return { r: bar.close } } })")
+    shell = "indicator({ inputs: {}, outputs: { r: {} }, compute(bar) { return { r: %s } } })"
+    # ⭐ the rule is gone: no default stands in the edited program
+    assert reply_claims.dropped_settings_line(js, shell % "bar.close") == (
+        "Settings removed by this change: `Upper`, `lo`. What they set is no longer part of the indicator.")
+    # one of the two stands as a literal: that one is fixed, and only it is said so
+    assert reply_claims.dropped_settings_line(js, shell % "bar.close > 70 ? 1 : 0").endswith(
+        "`Upper` now holds a fixed value in the script; ask and it comes back as a setting.")
+    # both stand: the old line, unchanged
+    assert reply_claims.dropped_settings_line(js, shell % "bar.close > 70 && bar.close < 30 ? 1 : 0").endswith(
+        "Their values are now fixed in the script; ask and they come back as settings.")
+    # one setting, in the singular, both ways (Pine)
+    pine = 'len = input.int(14, title="Length")\nplot(ta.rsi(close, len))'
+    assert reply_claims.dropped_settings_line(pine, "plot(ta.rsi(close, 14))") == (
+        "Setting removed by this change: `Length`. Its value is now fixed in the script; ask and it comes back as a setting.")
+    assert reply_claims.dropped_settings_line(pine, "plot(close)") == (
+        "Setting removed by this change: `Length`. What it set is no longer part of the indicator.")
+    # ⛔ CONTROL: a default it cannot read (true/false) is said as before; 70.5 is not 70; '#26a69a' is matched as a string
+    flag = "indicator({ inputs: { on: { default: true, label: 'Show' } }, outputs: { r: {} }, compute(bar) { return { r: 1 } } })"
+    assert "fixed in the script" in reply_claims.dropped_settings_line(flag, shell % "1")
+    assert reply_claims.dropped_settings_line(js.replace("lo: { default: 30 } ", ""), shell % "bar.close > 70.5").endswith(
+        "What it set is no longer part of the indicator.")
+    col = "indicator({ inputs: { c: { default: '#26a69a', label: 'Up colour' } }, outputs: { r: {} }, compute(bar) { return { r: 1 } } })"
+    assert "fixed" in reply_claims.dropped_settings_line(col, shell % "{ value: 1, color: '#26a69a' }")
+
+
 def test_a_rectangle_drawn_as_a_closed_polyline_is_a_box_the_reply_may_name():
     """(2026-12-16, capability K023) the opening sentence was cut and the reply began "Read it as ..."."""
     from api.services import reply_claims as rc
@@ -348,3 +378,25 @@ def test_a_piece_cut_mid_clause_or_inside_brackets_is_never_called_missing():
     parts = output_budget.unbuilt_parts(ask2, src2)
     assert not any(p.endswith(" that") or "gives" in p for p in parts)
     assert "keltner channel" in parts and "supertrend" in parts            # a whole missing part is still listed
+
+
+def test_two_decimals_over_an_optional_format_is_said_as_up_to_two():
+    """(2026-12-20, drives DV5502 + HL1220: pine_edit-D003/D004) "labels show the close to two decimals" over
+    `str.tostring(close, '#.##')`, where a round close reads "340"."""
+    src = "label.new(bar_index, high, str.tostring(close, '#.##'))"
+    assert reply_claims.decimals_said_truly("Each label shows the close to two decimals.", src) == (
+        "Each label shows the close with up to two decimals (a round price reads 340).")
+    assert reply_claims.decimals_said_truly("Prices show to 2 decimal places.", src).endswith("with up to two decimals (a round price reads 340).")
+    # ⛔ CONTROL: fixed decimals, mintick, a count it does not use, a reply already saying "up to", no format: unchanged
+    for said, code in (("Each label shows the close to two decimals.", "str.tostring(close, '#.00')"),
+                       ("Each label shows the close to two decimals.", "str.tostring(close, format.mintick)"),
+                       ("Each label shows the close to three decimals.", src),
+                       ("Each label shows the close with up to two decimals.", src),
+                       ("Each label shows the close to two decimals.", "plot(close)"),
+                       # a script that formats one number with '#.##' and another with '#.00': which one is meant is unknown
+                       ("Each label shows the close to two decimals.", src + "\nlabel.new(bar_index, low, str.tostring(low, '#.00'))")):
+        assert reply_claims.decimals_said_truly(said, code) == said
+    # wired into the reply pass every built answer goes through
+    import inspect
+    from api.services import definition_conversation as dc
+    assert "reply_claims.decimals_said_truly(said, source)" in inspect.getsource(dc)
