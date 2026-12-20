@@ -45577,6 +45577,56 @@
     "NHC",
     "PFLT"
    ]
+  },
+  {
+   "id": "cloud/50669121118-1/COV-def-dd-arrows",
+   "at": "2026-12-20T19:23:13+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AIG",
+    "SSD",
+    "UPS",
+    "FCHL",
+    "AMX",
+    "EEFT",
+    "SBSW",
+    "SUPX",
+    "ERNA",
+    "MAAS",
+    "OC",
+    "DK",
+    "WMG"
+   ],
+   "reused": [
+    "AIG",
+    "SSD",
+    "UPS",
+    "FCHL",
+    "AMX",
+    "EEFT",
+    "SBSW",
+    "SUPX",
+    "ERNA",
+    "MAAS",
+    "OC",
+    "DK",
+    "WMG"
+   ]
+  },
+  {
+   "id": "cloud/50669121118-1/COV-def-tabs",
+   "at": "2026-12-20T19:23:13+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PSN",
+    "TIGR",
+    "MHO"
+   ],
+   "reused": [
+    "PSN",
+    "TIGR",
+    "MHO"
+   ]
   }
  ]
 }
