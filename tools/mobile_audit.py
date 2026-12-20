@@ -413,10 +413,15 @@ GATE_JS = r"""
     if (oseen.has(key)) return;
     oseen.add(key);
     let left = r.left, right = r.right, top = r.top, bottom = r.bottom, xOpen = true, yOpen = true, hScroll = false;
-    for (let p = el.parentElement; p && p !== document.documentElement && (xOpen || yOpen); p = p.parentElement) {
+    // inView: the control is wholly inside EVERY overflow ancestor, scrollers included (what overlap needs: a
+    // control scrolled below <main>'s fold sits under the in-flow AppTabBar and is reached by scrolling, not hidden)
+    let inView = true;
+    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
       const cs = getComputedStyle(p);
       if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
       const pr = p.getBoundingClientRect();
+      if (r.left < pr.left - 1 || r.right > pr.right + 1 || r.top < pr.top - 1 || r.bottom > pr.bottom + 1) inView = false;
+      if (!xOpen && !yOpen) continue;
       if (xOpen) {
         // overflow-x computes to auto when only overflow-y was set: it scrolls sideways only if there is something to
         if (scrollsAxis(cs.overflowX) && p.scrollWidth > p.clientWidth + 1) { xOpen = false; hScroll = true; }
@@ -435,7 +440,7 @@ GATE_JS = r"""
     // overlap: only for a control fully on the first screen (no scrolling needed to test it), that takes taps at
     // all (pointer-events: none = a face drawn over a real touch surface, e.g. the joystick knob over its pad), and
     // that is not behind an open modal
-    if (r.top < 0 || r.left < 0 || r.bottom > vh || r.right > vw) return;
+    if (r.top < 0 || r.left < 0 || r.bottom > vh || r.right > vw || !inView) return;
     if (getComputedStyle(el).pointerEvents === 'none') return;
     if (modal && !modal.contains(el)) return;
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
