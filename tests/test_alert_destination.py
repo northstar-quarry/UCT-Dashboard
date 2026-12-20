@@ -116,6 +116,10 @@ CONVERTED = {
     # report and the once-only 20-hour "still open" reminder. Born on the OPS resolver
     # (`ops_webhook(producer="ugc_reports")`, imported lazily), never a literal read.
     "api/services/ugc_reports.py",
+    # 2026-12-19 -- self-serve account deletion (iOS app PR-7b): one ping when a scheduled
+    # deletion fails (it retries every tick). Born on the OPS resolver
+    # (`ops_webhook(producer="account_deletion")`, imported lazily), never a literal read.
+    "api/services/account_deletion.py",
     # TERM-011 step 5, 2026-09-27 — the OPS member of D7's nine, converted to the shared
     # resolver rather than its own dedicated variable because it is the OUTAGE ORACLE and
     # must not fail closed. `_post_discord` and the `start_liveflow_monitor` gate both ask

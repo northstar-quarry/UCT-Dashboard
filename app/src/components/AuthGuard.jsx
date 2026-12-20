@@ -222,6 +222,11 @@ export default function AuthGuard() {
     return isPaid ? <Outlet /> : <Navigate to={FREE_HOME} replace />
   }
 
+  // iOS PR-7b (App Store Guideline 5.1.1(v)): deleting your account must not need a paid plan.
+  if (location.pathname === '/account/delete') {
+    return <Outlet />
+  }
+
   const isFreePage = FREE_PAGES.some(p => location.pathname.startsWith(p))
 
   // isPaid = admin OR pro/premium/lifetime (single source of truth in AuthContext)
