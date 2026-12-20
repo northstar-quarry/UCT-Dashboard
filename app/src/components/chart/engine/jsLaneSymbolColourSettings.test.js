@@ -110,7 +110,7 @@ describe('rank 4 — symbol and colour settings of a JavaScript indicator', () =
   it('CONTROL: a default the panel cannot hold is not stored (a bad ticker, a colour name)', () => {
     expect(storedInputOf('vs', { type: 'symbol', default: '^VIX' })).toBe(null)
     expect(storedInputOf('c', { type: 'color', default: 'red' })).toBe(null)
-    expect(storedInputOf('x', { type: 'text', default: 'a' })).toBe(null)
+    expect(storedInputOf('x', { type: 'timeframe', default: '1D' })).toBe(null)   // (a 'text' setting is a text box since 2026-12-19)
     expect(storedInputOf('c', { type: 'colour', default: '#26a69a33' })).toMatchObject({ type: 'color', default: '#26a69a33' })
   })
 })

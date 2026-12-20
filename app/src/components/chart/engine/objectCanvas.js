@@ -718,8 +718,11 @@ export function paintObjects(ctx, state, m) {
     return inFromLeft(align === 'right' ? x - tw : x - tw / 2, x)
   }
   for (const lb of state.labels || []) {
-    const p = xy(lb.x, lb.y, lb.bx)
-    if (!p) { skipped.label += 1; continue }
+    const p0 = xy(lb.x, lb.y, lb.bx)
+    if (!p0) { skipped.label += 1; continue }
+    // ⭐ (2026-12-19, DRW-07) the program's pixel nudge moves the point the label is drawn at (absent: the same object)
+    const p = (lb.offset_x || lb.offset_y)
+      ? { ...p0, x: p0.x + (lb.offset_x || 0), y: p0.y === null ? null : p0.y + (lb.offset_y || 0) } : p0
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
     const moved = (lifts && lifts.get(lb)) || null
     const standsAtBar = p.y === null && atBar(lb) !== null

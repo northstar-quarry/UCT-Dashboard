@@ -25,7 +25,8 @@ export const MAX_JS_ROUNDS = 2
 export const MARKER_SIZE = 1.5
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' }, size: MARKER_SIZE })
 const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool',
-  color: 'color', colour: 'color', symbol: 'string', choice: 'enum', source: 'enum', session: 'string', date: 'string' })
+  color: 'color', colour: 'color', symbol: 'string', choice: 'enum', source: 'enum', session: 'string', date: 'string',
+  text: 'string' })
 const SESSION = /^\d{4}-\d{4}(?::[1-7]{1,7})?$/
 //: (2026-12-13) a source setting's list: the series a JavaScript run reads by name (`prelude.js::__BUILTIN`)
 export const SOURCE_OPTIONS = Object.freeze([['close', 'Close'], ['open', 'Open'], ['high', 'High'], ['low', 'Low'],
@@ -78,6 +79,10 @@ export function storedInputOf(key, s) {
     // ⭐⭐ (2026-12-13) a calendar day the member picks (a start date, an anchor): stored as its text, shown as a date picker
     const v = typeof s.default === 'string' ? s.default.trim() : ''
     return isCalendarDay(v) ? { ...base, default: v, pattern: DATE_INPUT_PATTERN, maxLength: 10, placeholder: 'YYYY-MM-DD' } : null
+  }
+  if (s.type === 'text') {
+    // ⭐⭐ (2026-12-19) words the member types (a caption, a title): a text box of at most 64 characters (`prelude.js::__TEXT_INPUT_MAX`, the schema's string cap)
+    return typeof s.default === 'string' && s.default.length <= 64 ? { ...base, maxLength: 64 } : null
   }
   if (s.type === 'source') {
     return SOURCE_OPTIONS.some(([v]) => v === s.default) ? { ...base, options: SOURCE_OPTIONS.map((o) => [...o]) } : null

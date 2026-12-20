@@ -112,6 +112,18 @@ DEEPVUE_JS_TASK = (
     "that is the chart's own bars, below a day the last finished day, so the port reads daily values on every chart; "
     "another timeframe is its own code the same way. Name in `reply` anything with no correspondence, never "
     "dropping it silently, and never add anything the paste does not draw.")
+#: ⭐⭐⭐ (2026-12-19) what the member reads beside a pasted Deepvue program the Deepvue layer runs as written
+DV_PORT_REPLY = ("This is your Deepvue indicator, running as written: its own code, settings, colours and styles, with "
+                 "nothing rewritten. Its values are computed on UCT's data.")
+
+
+def dv_port_reply(notes: Any) -> str:
+    """`DV_PORT_REPLY`, and each place it can differ from Deepvue (no counterpart yet, or a read that is not Deepvue's),
+    named (never dropped silently)."""
+    named = [str(n).strip() for n in (notes or []) if str(n).strip()][:6]
+    return DV_PORT_REPLY + (" Where it can differ from Deepvue: " + "; ".join(named) + "." if named else "")
+
+
 #: what the member reads beside a pasted UCT program opened as written
 JS_PASTE_REPLY = ("This is your JavaScript indicator, opened as you pasted it. The chart's own check decides whether it "
                   "runs, and says what to fix if it does not.")
