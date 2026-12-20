@@ -762,9 +762,10 @@ function ChartPane({
   // The header scope's paint off /charts: the chart canvas's chrome (WidgetHost sets these on a board widget's frame) and
   // the header scale, so the row is drawn exactly as the board's chart header is.
   const ownHeadStyle = useMemo(() => (ownHeadScope ? {
-    ...(chartHeaderStyleVars(chartTypeCanvasEntry(chartCs, resolvedTheme)) || {}),
+    // (the canvas the chart DRAWS: canvasCs, the blob over the seed)
+    ...(chartHeaderStyleVars(chartTypeCanvasEntry(canvasCs, resolvedTheme)) || {}),
     '--uhd-s': String(headScale),
-  } : null), [ownHeadScope, chartCs, resolvedTheme, headScale])
+  } : null), [ownHeadScope, canvasCs, resolvedTheme, headScale])
   const visibleTfs = (() => {
     if (Array.isArray(effTfCodes)) return effTfCodes.map(c => [c, tfLabel(c)])
     const fav = Array.isArray(hdr.timeframes) ? hdr.timeframes : []

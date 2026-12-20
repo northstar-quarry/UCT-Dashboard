@@ -126,12 +126,15 @@ def test_the_fixture_is_not_vacuous():
     assert any(c["stale"] for c in cases) and any(not c["stale"] for c in cases)
     assert {c["chartTf"] for c in cases} >= {"5", "15", "30", "60"}
     assert any(c["newestFinal"] is False for c in cases)
+    # (2026-12-20) the inside placement: at least one forming day and one missing day among its cases
+    inside = [c for c in cases if c.get("inside")]
+    assert len(inside) >= 4 and any(c["newestFinal"] is False for c in inside) and any(c["stale"] for c in inside)
 
 
 @pytest.mark.parametrize("case", _fixture()["cases"], ids=[c["name"] for c in _fixture()["cases"]])
 def test_THE_PYTHON_PLACEMENT_IS_THE_JS_ONE(case):
     at, stale = ai.daily_read_placement([{"t": t} for t in case["frameTimes"]], [{"t": t} for t in case["chartTimes"]],
-                                        case["chartTf"], case["newestFinal"])
+                                        case["chartTf"], case["newestFinal"], inside=case.get("inside") is True)
     assert at == case["at"], case["why"]
     assert stale == case["stale"], case["why"]
 

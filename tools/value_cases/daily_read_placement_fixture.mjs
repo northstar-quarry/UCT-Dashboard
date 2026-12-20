@@ -59,13 +59,14 @@ function chartOf(days, tf, { halfDays = {}, spell = (t) => t } = {}) {
 
 const ymd = (iso) => Number(iso.replace(/-/g, ''))
 
-function place(name, why, chartTf, chartTimes, frameTimes, newestFinal) {
+// (2026-12-20, SEC-15) `inside`: the day each chart bar is INSIDE (a Deepvue daily read), the forming one included
+function place(name, why, chartTf, chartTimes, frameTimes, newestFinal, inside = false) {
   const chartBars = chartTimes.map((t) => ({ t }))
   const frameBars = frameTimes.map((t) => ({ t }))
   const idx = Float64Array.from(frameBars, (_b, j) => j)
-  const p = projectFrameColumns(frameBars, { v: idx }, 'D', chartBars, chartTf, { newestFinal })
+  const p = projectFrameColumns(frameBars, { v: idx }, 'D', chartBars, chartTf, { newestFinal, ...(inside ? { inside } : {}) })
   const at = Array.from(p.columns.v, (v) => (Number.isFinite(v) ? v : -1))
-  return { name, why, chartTf, newestFinal, chartTimes, frameTimes, at, stale: p.stale }
+  return { name, why, chartTf, newestFinal, ...(inside ? { inside } : {}), chartTimes, frameTimes, at, stale: p.stale }
 }
 
 export function buildFixture() {
@@ -95,6 +96,16 @@ export function buildFixture() {
     place('the newest daily bar is yesterday\'s, not proven final', 'today\'s bars would show the newest daily bar, which '
       + 'is not proven finished: nothing is shown, and stale is said', '5', chartOf(jan.slice(-3), 5),
       before.slice(0, -1), false),
+    // ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) the day the bar is INSIDE
+    place('inside: five-minute, a holiday', 'each bar of a day shows THAT day (Deepvue\'s daily accessor on an intraday '
+      + 'chart); the Tuesday after the holiday shows the Tuesday', '5', chartOf(jan, 5), before, true, true),
+    place('inside: the clock change, milliseconds', 'the New York date decides, whatever the offset or the spelling', '60',
+      chartOf(dst, 60, { spell: (t) => t * 1000 }), weekdays('2026-02-02', '2026-03-12'), true, true),
+    place('inside: the newest daily bar forming', 'today\'s bars show today\'s forming bar, its values so far', '5',
+      chartOf(jan.slice(-3), 5), before, false, true),
+    place('inside: the daily bars skip a day the chart has', 'the missing day\'s bars show nothing (never the day before), '
+      + 'and stale is said; the days around it show themselves', '30', chartOf(jan, 30),
+      before.filter((d) => d !== '2026-01-15'), true, true),
   ]
   return {
     schema: 'uct.daily-read-placement/v1',

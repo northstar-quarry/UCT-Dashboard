@@ -385,11 +385,17 @@ function __dvSymSeries(sym, src) {
 }
 function __dvAccessor(bar, q) {
   var code = q.tf, sym = q.sym;
-  var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : bar.tf(code, src); };
+  // ⭐⭐⭐ (2026-12-20, SEC-15 MEASURED on Deepvue: AMD, 5 minute vs daily, the ATR% cloud's seven levels backed out to its
+  // SMA and ATR) ON AN INTRADAY CHART DEEPVUE'S DAILY ACCESSOR HOLDS THE DAY THE BAR IS INSIDE: the line steps at each
+  // day's open and a past day carries that day's final values (12:50 on Dec 17 read the SMA 496.20, the day's final
+  // 496.19; the morning's own close would have given 495.98). So a daily read here is the day the bar is inside
+  // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
+  var inside = code === "D" && !sym && __dvResolution().isintraday === true;
+  var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src); };
   var ta = {};
-  __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : bar.tfTa(code, n, src === undefined ? "close" : src, len); }; });
+  __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : __tfTa(code, n, src === undefined ? "close" : src, len, inside); }; });
   ta.smma = ta.rma;
-  __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return sym ? null : bar.tfTa(code, n, len); }; });
+  __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return sym ? null : __tfTa(code, n, len, undefined, inside); }; });
   // TA on ANOTHER symbol at the chart's timeframe (named or not): its column is a private series here, and the lane's
   // own helpers run on it (ATR on its own true range)
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
@@ -1032,11 +1038,13 @@ function __dvHeaderOf(dv) {
         if (ti === 0 || !Object.prototype.hasOwnProperty.call(h.reqs, alias)) h.reqs[alias] = q;
       });
     });
-    // (SEC-15, open until Deepvue's own values are read) on an intraday chart a higher-timeframe read here is the last
-    // COMPLETED period: said, never hidden
-    var tfs = Object.keys(h.reqs).filter(function (a) { return h.reqs[a].tf; });
-    if (tfs.length) notes.push("on an intraday chart its " + tfs.map(function (a) { return "'" + a + "'"; }).join(", ") +
-      " read" + (tfs.length > 1 ? "s use" : " uses") + " the last completed period, not the one still forming");
+    // ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) on an intraday chart a DAILY read of the chart's symbol is the day the
+    // bar is inside, exactly as Deepvue draws it (__dvAccessor): no difference, so no note (the reply lists differences).
+    // A weekly or monthly read, or another symbol's, is the last completed period (Deepvue's not yet measured): said
+    var closedIn = [];
+    Object.keys(h.reqs).forEach(function (a) { var q = h.reqs[a]; if (q.tf && !(q.tf === "D" && !q.sym)) closedIn.push("'" + a + "'"); });
+    if (closedIn.length) notes.push("on an intraday chart its " + closedIn.join(", ") + " read" + (closedIn.length > 1 ? "s use" : " uses") +
+      " the last completed period, not the one still forming");
   }
   return { header: h, notes: notes };
 }
@@ -1314,7 +1322,8 @@ var __readCols = Object.create(null);
 var __readsPending = false;
 var __readsSupplied = null;   // {symbols, timeframes} the host supplies this run, or null (a check run: every read is null)
 function __readCol(sym, tf, field, back) {
-  var key = sym + "|" + tf + "|" + field + (back > 0 ? "|" + back : "");
+  // (2026-12-20) back "now": the day the bar is inside (a Deepvue daily read on an intraday chart, scriptReads.js::READ_INSIDE)
+  var key = sym + "|" + tf + "|" + field + (back === "now" ? "|now" : back > 0 ? "|" + back : "");
   if (key in __readCols) return __readCols[key];
   var r = JSON.parse(__hostRead(key));
   // (2026-12-13) a read the host has not computed yet: this bar asks for every read it needs, then the run stops
@@ -1331,7 +1340,7 @@ var __READ_BACK_MAX = 200;   // crossContext.json::scriptReadBackMax (held equal
 var __READ_HELPERS = { sma: "src", ema: "src", rma: "src", wma: "src", hma: "src", rsi: "src", highest: "src", lowest: "src",
   stdev: "src", percentrank: "src", atr: "len", adx: "len", cci: "len", mfi: "len" };
 var __READ_HELPER_LEN_MAX = 500;
-function __tfTa(code, name, a, b) {
+function __tfTa(code, name, a, b, inside) {
   var f = __tfOf(code, "bar.tfTa");
   if (!f) throw new Error("bar.tfTa needs a timeframe from the indicator's timeframes list");
   var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
@@ -1341,7 +1350,7 @@ function __tfTa(code, name, a, b) {
   if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
   if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
   if (__readsSupplied === null) return null;
-  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", 0)[__i]);
+  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && f === "D" ? "now" : 0)[__i]);
 }
 function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;

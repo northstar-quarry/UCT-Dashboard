@@ -215,5 +215,5 @@ export const saveFileNative = ({ name, mime, base64 } = {}) => done('saveFile', 
 export const openExternal = (url) => done('openExternal', 'openExternal', [String(url)])
 /** 'DARK' | 'LIGHT' status bar text. */
 export const setStatusBarStyle = (style) => fire('status-bar', 'statusBar.setStyle', [style])
-/** The App Store page for an app update. */
+/** The store page for an app update (App Store on iOS, Google Play on Android). */
 export const openAppStore = () => fire('app-update', 'openAppStore')

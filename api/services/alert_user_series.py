@@ -1821,13 +1821,13 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     return out
 
 
-def _script_read_fn(def_id: str, key: str, sym: str, tf: str, field: str, back: int = 0) -> Any:
+def _script_read_fn(def_id: str, key: str, sym: str, tf: str, field: str, back: int = 0, inside: bool = False) -> Any:
     """One declared read's value function (``_script_read_fns``); ``back`` (2026-12-13) closed periods before the last one,
     the formula lane's ``tf(field[back], code)``."""
     from api.services import script_server_lane as ssl
     synth = {"id": def_id, "name": key, "version": 1, "meta": {"semantics": 2},
              "plots": [{"key": "v", "style": "line"}],
-             "compute": {"kind": "ast", "fn": f"script-read:{key}", "source": key, "ast": ssl.read_tree(sym, tf, field, back)}}
+             "compute": {"kind": "ast", "fn": f"script-read:{key}", "source": key, "ast": ssl.read_tree(sym, tf, field, back, inside)}}
     try:
         return _make_value_fn(f"{def_id}[{key}]", "v", synth)
     except AdmissionRefused as exc:
@@ -1890,10 +1890,11 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
         if f is None:
             # (2026-12-13) a declared read k closed periods back (``|k``): its own value function, made when first asked
             k = ssl.parse_read_key(key)
-            if not k or (k["back"] <= 0 and not k.get("helper")) or k["base"] not in read_fns:
+            if not k or (k["back"] <= 0 and not k.get("helper") and not k.get("inside")) or k["base"] not in read_fns:
                 return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
             try:
-                f = later[key] = _script_read_fn(str(definition.get("id") or "script"), key, k["sym"], k["tf"], k["field"], k["back"])
+                f = later[key] = _script_read_fn(str(definition.get("id") or "script"), key, k["sym"], k["tf"], k["field"], k["back"],
+                                                 k.get("inside") is True)
             except AdmissionRefused as exc:
                 return {"guard": exc.gate, "message": str(exc)[:300]}
         if f.reads_daily is not None:

@@ -2078,17 +2078,51 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict is None or not verdict.ran or not verdict.disclosures:
         return None
     notes: List[str] = []
+    alerts: List[str] = []
+    named = _alert_condition_rx()
     for d in verdict.disclosures:
         note = d["note"].rstrip(". ")
+        hit = named.match(note) if named is not None else None
+        if hit:                                       # (2026-12-20) where the condition lives, never "not reproduced"
+            if hit.group(1) not in alerts:
+                alerts.append(hit.group(1))
+            continue
         if note and note not in notes and member_safe(note):
             notes.append(note)
-    if not notes:
+    said = []
+    if notes:
+        what = "; ".join(n if len(n) <= DROPPED_NOTE_CHARS else n[:DROPPED_NOTE_CHARS - 1].rstrip() + "…"
+                         for n in notes[:DROPPED_MAX])
+        if len(notes) > DROPPED_MAX:
+            what += f"; and {len(notes) - DROPPED_MAX} more"
+        said.append(DROPPED_LINE.format(what=what))
+    if alerts:
+        names = ", ".join(f"'{a}'" for a in alerts[:DROPPED_MAX]) + (f" and {len(alerts) - DROPPED_MAX} more"
+                                                                    if len(alerts) > DROPPED_MAX else "")
+        said.append(ALERT_CONDITIONS_LINE.format(names=names))
+    return " ".join(said) or None
+
+
+#: ⭐ (2026-12-20, headline HL1220 pine_edit-D001: "repeats an engine notice that each alert 'is not drawn on the chart',
+#: which reads as a limitation when alerts never draw anyway") a Pine `alertcondition` draws nothing on TradingView either:
+#: it is said once, as where it lives, never under "Not reproduced". The engine's sentence is read from its one author
+#: (`closedTable.json::_alertconditions`, `ast_table.alert_notes`), never restated here.
+ALERT_CONDITIONS_LINE = "Its alert conditions ({names}) are under Alerts, as on TradingView."
+
+
+def _alert_condition_rx() -> Optional["re.Pattern[str]"]:
+    try:
+        from api.services import ast_table
+        spec = ast_table.alert_notes()
+    except Exception:                                  # noqa: BLE001 -- no sentence known: every note is said as before
         return None
-    what = "; ".join(n if len(n) <= DROPPED_NOTE_CHARS else n[:DROPPED_NOTE_CHARS - 1].rstrip() + "…"
-                     for n in notes[:DROPPED_MAX])
-    if len(notes) > DROPPED_MAX:
-        what += f"; and {len(notes) - DROPPED_MAX} more"
-    return DROPPED_LINE.format(what=what)
+    if not spec:
+        return None
+    note, slot = str(spec["memberNote"]).rstrip(". "), str(spec["namePlaceholder"])
+    if slot not in note:
+        return None
+    head, tail = note.split(slot, 1)
+    return re.compile("^" + re.escape(head) + "(.+?)" + re.escape(tail) + "$")
 
 
 #: ⭐⭐ (2026-12-13, failure study M5: state_machine-031, style_heavy-005, ambiguous_clarify-013) advice a member never reads:
@@ -2406,7 +2440,10 @@ _RESULT_ROW = re.compile(r"\b(?:trades?|wins?|win(?:ning)?\s*(?:rate|%)|loss(?:e
                          r"best|worst|pay\s*off|sharpe|net)\b", re.I)
 RESULT_ROWS_SAID = 6
 #: its lead is `reply_claims.DOOR_LINE`'s "On the chart:"
-RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over all the history the chart has loaded."
+#: ⛔ (2026-12-20, drive DV5502: strategy-D001/D004, session_seasonal-D003/D006) it said "over all the history the chart
+#: has loaded" while the chart's own note said "calculated from Jan 30, 2007: the newest 5,000 bars". The JS lane runs on
+#: at most the newest 5,000 bars: this says what is true on every chart, and the chart's note gives the start date.
+RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over every bar the indicator is calculated on."
 
 
 def drawn_fact(drawings: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -2472,6 +2509,95 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             "lookahead_checked": lookahead_checked}
 
 
+#: ⭐⭐ (2026-12-19, dev asks M034, M036) the most plotted outputs whose newest value a question's run facts carry
+LAST_VALUES_MAX = 12
+
+
+def _fact_number(v: float) -> str:
+    """A run fact's number as a member reads it: whole above 10,000, two places from 1, four figures below."""
+    if v == 0 or not math.isfinite(v):
+        return "0" if v == 0 else str(v)
+    if abs(v) >= 1e4:
+        return f"{v:,.0f}"
+    if abs(v) >= 1:
+        return f"{v:,.2f}"
+    return plain_number(v)
+
+
+def last_values(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-19, dev ask M034: "what is it right now?" was answered with no number, the run's columns never
+    reaching the answer) THE NEWEST VALUE OF EACH PLOTTED OUTPUT: ``{"last_values": [{label, value[, on]}], "last_on"}``,
+    at most `LAST_VALUES_MAX` of them; ``on`` (a date) only where an output's newest value is before the last bar. {}
+    when no plotted output holds a value. Never raises."""
+    try:
+        out: List[Dict[str, Any]] = []
+        for key, spec in _outputs(meta).items():
+            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+                continue
+            col = list(columns.get(key) or [])[:len(bars)]
+            at = next((i for i in range(len(col) - 1, -1, -1) if isinstance(col[i], (int, float))
+                       and not isinstance(col[i], bool) and math.isfinite(col[i])), None)
+            if at is None:
+                continue
+            row: Dict[str, Any] = {"label": _label(key, spec), "value": float(f"{float(col[at]):.6g}")}
+            if at < len(bars) - 1:
+                row["on"] = str(bar_date(bars[at].get("t")) or "")
+            out.append(row)
+            if len(out) >= LAST_VALUES_MAX:
+                break
+        return {"last_values": out, "last_on": str(bar_date(bars[-1].get("t")) or "")} if out else {}
+    except Exception:                                  # noqa: BLE001 -- a fact that cannot be read is not said
+        return {}
+
+
+def _fact_day(iso: Any) -> str:
+    try:
+        d = _dt.date.fromisoformat(str(iso or ""))
+    except ValueError:
+        return ""
+    return f"{_day(d)} {d.year}"
+
+
+def _fact_name(label: Any) -> str:
+    return re.sub(r"[\s<>]+", " ", str(label or "")).strip()[:60]
+
+
+def run_facts_text(facts: Any) -> str:
+    """⭐⭐ (2026-12-19, dev asks M034, M036) A RUN'S FACTS AS PLAIN LINES, for a question about the working build
+    (`script_js_conversation.run_facts_block`): the bars read, each plotted output's newest value, each signal's count
+    and newest day, and a results table's rows. A line with nothing to say is left out; "" when no run is behind the
+    facts. Never raises."""
+    try:
+        if not isinstance(facts, Mapping) or not facts.get("bars") or not facts.get("sym") or not facts.get("tf"):
+            return ""
+        to = _fact_day(facts.get("to"))
+        lines = [f"Checked on {facts['sym']} {tf_word(str(facts['tf']))}, {int(facts['bars']):,} bars"
+                 + (f" to {to}" if to else "") + "."]
+        vals = []
+        for row in (facts.get("last_values") or [])[:LAST_VALUES_MAX]:
+            on = _fact_day(row.get("on")) if row.get("on") else ""
+            vals.append(f"{_fact_name(row.get('label'))} {_fact_number(float(row['value']))}" + (f" (on {on})" if on else ""))
+        if vals:
+            lines.append("Last values: " + "; ".join(vals) + ".")
+        said = []
+        for e in (facts.get("events") or [])[:LAST_VALUES_MAX]:
+            name, count = _fact_name(e.get("label")), int(e.get("count") or 0)
+            if not count or not e.get("last"):
+                said.append(f"{name} has not fired")
+                continue
+            back = e.get("back")
+            said.append(f"{name} {'once' if count == 1 else f'{count:,} times'}, newest {e['last']}"
+                        + (f" ({back:,} bars back)" if isinstance(back, int) and back > 0 else ""))
+        if said:
+            lines.append("Signals: " + "; ".join(said) + ".")
+        rows = [f"{_fact_name(a)} {_fact_name(b)}" for a, b in (facts.get("results") or [])]
+        if rows:
+            lines.append("Table: " + "; ".join(rows) + ".")
+        return "\n".join(lines)
+    except Exception:                                  # noqa: BLE001 -- nothing is said
+        return ""
+
+
 def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
     """`_verify_js`, with the build's lint findings (`with_lints`)."""
     return with_lints(_bounded(_verify_js, source, message, chart, bars), "js", source, message)
@@ -2494,7 +2620,8 @@ def js_daily_supply(sym: str, tf: str) -> Any:
         def read(key: str) -> Dict[str, Any]:
             # (2026-12-13) a daily read k days back (``|D|<field>|<k>``) is the formula lane's ``tf(field[k], 'D')``
             k = ssl.parse_read_key(key)
-            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"]) if k and k["base"] in trees else None)
+            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"], k.get("inside") is True)
+                                      if k and k["base"] in trees else None)
             if tree is None:
                 return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
             return {"v": ast_interpret.interpret(tree, [dict(b) for b in rows], opts={"tf": tf, "frames": {"D": frame}})}
@@ -2899,6 +3026,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}
+        v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
@@ -2915,6 +3043,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
+                    v.facts.update(last_values(meta2, cols2, longer))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                     reached = (meta2, cols2)
                 except ssl.ScriptRefused:

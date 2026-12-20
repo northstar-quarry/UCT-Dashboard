@@ -510,8 +510,8 @@ def test_a_results_table_over_a_capped_run_is_pointed_to_and_its_numbers_are_not
     rows = [["Trades", "29"], ["Win rate", "34.8%"], ["Profit factor", "1.76"]]
     ev = [{"label": "Entry", "count": 9, "last": "3 Dec"}]
     capped = dsv.verified_line({"sym": "A", "tf": "D", "bars": dsv.CONFIRM_CAP["D"] - 1, "events": ev, "results": rows})
-    assert capped == ("On the chart: the table gives Trades, Win rate and Profit factor, counted over all the history the chart "
-                      "has loaded. On the last 1499 daily bars, the newest `Entry` is on 3 Dec.")
+    assert capped == ("On the chart: the table gives Trades, Win rate and Profit factor, counted over every bar the indicator is "
+                      "calculated on. On the last 1499 daily bars, the newest `Entry` is on 3 Dec.")
     # (2026-12-17) beside the table's totals, this run's own count is not a second total
     assert "fired 9 times" not in capped
     assert "29" not in capped and "34.8" not in capped
