@@ -24,6 +24,7 @@ import useRovingTabIndex from '../../hooks/useRovingTabIndex'
 import { NOTEBOOK_PATH } from './lib/journalRoutes'
 import { useJournalWorkspace, withBoards } from './board/workspaceFlag'
 import styles from './JournalMobileNav.module.css'
+import { canSellOnWeb, NOT_IN_PLAN } from '../../lib/billingMode'
 
 // Same 6 surfaces + icons as JournalLayout's PRIMARY_NAV. Kept as its own list
 // (not imported) so the mobile treatment can diverge (icon-over-label) without
@@ -69,7 +70,7 @@ export default function JournalMobileNav({ compact = false } = {}) {
               disabled
               className={`${styles.item} ${styles.itemLocked}`}
               data-locked="true"
-              title="Compass — upgrade to unlock AI coaching"
+              title={canSellOnWeb() ? 'Compass — upgrade to unlock AI coaching' : `Compass — ${NOT_IN_PLAN}`}
               {...mobileNavItemProps(item.to, { disabled: true })}
             >
               <span className={styles.icon} aria-hidden="true">

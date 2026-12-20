@@ -49,3 +49,36 @@ describe('a JavaScript marker draws the shape it declares', () => {
       { above: { position: 'aboveBar', shape: 'arrowDown' } }).plots[0].marker.shape).toBe('square')
   })
 })
+
+// ⭐ (2026-12-20, set N N213 x3) "a row of dots along the top of the chart": `position: 'top'` / `'bottom'` is ONE row at the
+// pane's edge (Pine's location.top, drawn by markerPrimitive's edge row), never a mark on each bar's high
+describe('a JavaScript marker at the pane edge', () => {
+  const at = (position) => {
+    const s = `indicator({ pane: 'own', outputs: { sq: { type: 'marker', position: '${position}', shape: 'circle', color: '#ef4444' } }, compute(bar) { return { sq: bar.close > bar.open } } })`
+    const r = runScript(Q, s, { bars: BARS })
+    const def = definitionFromScript({ source: s }, r.meta, { id: 'u_jsedge00001' })
+    return { plot: def.plots.find((p) => p.key === 'sq'), def }
+  }
+  it('THE CASE: top is a row along the top edge, bottom along the bottom, both valid definitions', () => {
+    const top = at('top'), bottom = at('bottom')
+    expect(top.plot.marker).toMatchObject({ position: 'aboveBar', positionApprox: true, shape: 'circle' })
+    expect(bottom.plot.marker).toMatchObject({ position: 'belowBar', positionApprox: true, shape: 'circle' })
+    expect(validateDefinition(top.def).errors || []).toEqual([])
+  })
+  it('CONTROL: above and below still stand on their bar', () => {
+    expect(at('above').plot.marker.positionApprox).toBeUndefined()
+    expect(at('below').plot.marker.positionApprox).toBeUndefined()
+  })
+  it("a ported Deepvue program's location 'top' is the same row along the top edge", () => {
+    const dv = `var __dvH = { name: "Squeeze", pane: "own", timeframes: [], symbols: [], reqs: {  } };
+globalThis.__dvDef = { name: 'Squeeze', panel: 'separate', params: {},
+  outputs: { sq: { type: 'marker', location: 'top', shape: 'circle', color: '#ef4444' }, lo: { type: 'marker', location: 'bottom' } },
+  compute(bar) { return { sq: bar.close > bar.open ? 1 : null, lo: bar.close < bar.open ? 1 : null } } };
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));`
+    const r = runScript(Q, dv, { bars: BARS })
+    const def = definitionFromScript({ source: dv }, r.meta, { id: 'u_jsedge00002' })
+    expect(def.plots.find((p) => p.key === 'sq').marker).toMatchObject({ position: 'aboveBar', positionApprox: true })
+    expect(def.plots.find((p) => p.key === 'lo').marker).toMatchObject({ position: 'belowBar', positionApprox: true })
+    expect(JSON.stringify(r.meta)).not.toMatch(/pane's (top|bottom) edge/)
+  })
+})

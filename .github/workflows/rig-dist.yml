@@ -1,0 +1,103 @@
+# promotion-gate: no — a BUILD for the owner PC's chart-speed rig. It never holds, refuses or deploys anything.
+#
+# THE RIG'S FRONT ENDS FROM CI (2026-12-20). Every PC A/B needs two app dists (the branch and production's commit). The PC
+# built them itself (C:/uct-runs/builders/typed-enter5/build2.sh: vite build with vite_env.py's constants), each build
+# queued in the box's ONE heavy lock behind 40-minute timing runs: hours per A/B for a few minutes of CPU. This builds the
+# same dist here and the PC downloads it (typed-enter5/fetch-dist.sh <TAG> <SHA>), taking no lock.
+#   SAME BUILD AS THE PC: the commit's app/ with scripts/proofs/speed-rig/vite-env.json's constants laid over Dockerfile.web's
+#   ARGs (vite_env.build_env, the speed rig's and build2.sh's one source), `npx vite build`, the repo's one heap cap. Hidden
+#   .map files STAY (build2.sh keeps them; the PC reads CPU profiles by name). Plus build-meta.json (provenance + the
+#   parity check against production's entry; a mismatch is a warning here). Built in the speed rig's pinned
+#   node:20.18.0 container (Dockerfile.web's frontend stage), not as the runner user: the #3010 audit's rule, which is also
+#   why there is NO actions/cache (npm ci runs uncached, ~1 min).
+#   ⚠️ Two builds of one commit are never byte-identical: vite.config's uctBuiltAt() inlines the build time
+#   (`__UCT_BUILT_AT__` + .vite/uct-built-at.json), so content-hashed names differ. The equivalence check normalizes
+#   that one value (PR body: the proof).
+#
+# RUN IT (the PC script does this for you, and reuses an artifact that already exists):
+#   gh workflow run rig-dist.yml -R northstar-quarry/UCT-Dashboard -f sha=<40-hex> [-f branch=<branch holding it>]
+#   On a pull request: add the label `rig-dist` (every later push to it is then built too). The artifact is
+#   dist-<sha> (dist-<sha>.tar + .sha256), kept 7 days.
+#
+# ⛔ COST AND THE MERGE QUEUE: standard ubuntu-latest only (never the paid larger runner), one job, ~5 min. NOT a
+# required check and never on merge_group or push, so the queue never waits on it. A pull request builds ONLY with the
+# `rig-dist` label (74 of the last 100 merged PRs touched app/src: building them all would be ~75 runs a day nobody reads),
+# and only when app/ (or this build) changed. A newer push cancels the PR's older run.
+# ⛔ PUBLIC REPO: no secret reaches this job (contents: read, no `secrets.*`, persist-credentials false); the container
+# gets only the VITE_* flags vite_env.py allows (never a credential-named one, never a value longer than a flag), and
+# the build is scanned for credential shapes before it is uploaded. A fork's PR is never built (the script refuses it,
+# and the PC script only takes an artifact whose run's head repository is this one).
+
+name: rig dist
+# the PC script finds its dispatched run by this title
+run-name: rig dist ${{ inputs.sha || github.event.pull_request.head.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "the commit to build (40 hex): on master, or on `branch`"
+        required: true
+      branch:
+        description: "a branch of this repository that holds sha (empty = sha is on master)"
+        required: false
+        default: ''
+  pull_request:
+    types: [labeled, synchronize, reopened]
+    paths:
+      - 'app/**'
+      - '!app/**/__tests__/**'
+      - '!app/**/*.test.*'
+      - 'Dockerfile.web'
+      - 'scripts/proofs/speed-rig/build_candidate.py'
+      - 'scripts/proofs/speed-rig/vite_env.py'
+      - 'scripts/proofs/speed-rig/vite-env.json'
+      - '.github/workflows/rig-dist.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  dist:
+    name: build the rig dist
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'rig-dist') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          # build_candidate.py + vite_env.py, and the repo's one frontend heap cap (tools/build_heap.py and the files it
+          # reads): the same list as speed-rig.yml's build job
+          sparse-checkout: |
+            scripts/proofs/speed-rig/
+            tools/build_heap.py
+            tools/__init__.py
+            Dockerfile.web
+            services/pine_runtime/Dockerfile
+            nixpacks.toml
+            railway.json
+            railway.econ.json
+            .github/workflows/notebook-bytes.yml
+      - name: Build the commit inside the pinned node container
+        id: build
+        # the commit and branch are read by the script from the event payload, never through an env: block
+        run: python3 scripts/proofs/speed-rig/build_candidate.py dist --out "$RUNNER_TEMP/rig-dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ steps.build.outputs.commit }}
+          path: |
+            ${{ runner.temp }}/rig-dist/dist-*.tar
+            ${{ runner.temp }}/rig-dist/dist-*.tar.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1

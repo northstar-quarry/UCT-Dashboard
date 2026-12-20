@@ -1,5 +1,6 @@
 """Watchlist alerts API — per-symbol price / line / trendline alerts."""
 
+import math
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -90,6 +91,28 @@ def resync_bound(drawing_id: str, body: BoundGeometry, user: dict = Depends(get_
 def delete_bound(drawing_id: str, user: dict = Depends(get_current_user)):
     """The drawing is gone — take its still-armed alerts with it."""
     return {"ok": True, "deleted": watchlist_alert_service.delete_bound_alerts(user["id"], drawing_id)}
+
+
+class AlertEdit(BaseModel):
+    """X1: a new level and side for an ARMED alert (the chart's alert card, the bell)."""
+    target_price: float
+    direction: str
+
+
+# ⛔ DECLARED AFTER `/bound/{drawing_id}` (first match wins, see above).
+@router.patch("/api/watchlist-alerts/{alert_id}")
+def edit_alert(alert_id: str, body: AlertEdit, user: dict = Depends(get_current_user)):
+    if body.direction not in ("above", "below"):
+        raise HTTPException(status_code=400, detail="direction must be 'above' or 'below'")
+    if not math.isfinite(body.target_price) or body.target_price <= 0:
+        raise HTTPException(status_code=400, detail="target_price must be a positive number")
+    out = watchlist_alert_service.edit_alert(
+        user["id"], alert_id, target_price=body.target_price, direction=body.direction)
+    if out is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    if isinstance(out, str):
+        raise HTTPException(status_code=409, detail=out)
+    return out
 
 
 @router.delete("/api/watchlist-alerts/{alert_id}")

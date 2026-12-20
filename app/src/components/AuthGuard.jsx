@@ -6,6 +6,7 @@ import BrandSplash from './BrandSplash'
 // than a second, drifting regex.
 import { normalizeSym } from '../pages/calendar/useEarningsModalRoute'
 import { FREE_PAGES, UPGRADE_PATH } from '../constants/freePages'
+import { quickActionLoginPath } from '../lib/quickActionsEntry'
 import { takeBootMaintenance, MAINTENANCE_URL, MAINTENANCE_TIMEOUT_MS } from '../lib/bootFetch'
 
 function MaintenancePage() {
@@ -153,7 +154,8 @@ export default function AuthGuard() {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />
+    // A home-screen quick action of the phone app (lib/quickActions.js): sign in first, then the target.
+    return <Navigate to={quickActionLoginPath(location) || '/login'} replace />
   }
 
   // Require email verification (admins exempt)

@@ -99,7 +99,7 @@ export default function CompassReview({ review, onFeedback, onRegenerate, onForg
             pageHint={`Weekly Review · week of ${
               review.week_start || review.metadata?.week_start || 'unknown'
             }`}
-            label="🎙️ Discuss"
+            label={<><UIcon name="mic" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Discuss</>}
           />
         </div>
       </header>

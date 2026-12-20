@@ -22,6 +22,7 @@ import useMediaQuery from '../../hooks/useMediaQuery'
 import useChartLayouts from '../../hooks/useChartLayouts'
 import { useAuth } from '../../context/AuthContext'
 import UIcon from '../../components/ui/UIcon'
+import { REMOTE_FOCUS_EVENT, remoteFocusLabel } from '../../lib/remoteFocus'
 import useIndicatorDoors from '../../components/indicatorKit/useIndicatorDoors'
 import { WorkspaceContext } from './WorkspaceContext'
 import { flushSync } from 'react-dom'
@@ -34,7 +35,7 @@ import { isAppVisible } from '../../lib/deskVisibility'
 import { useAgentAccess, AGENT_OPEN_EVENT, AGENT_OPEN_KEY, readLocal, writeLocal } from '../../agent/agentFlag'
 import AgentDock from '../../agent/AgentDock'
 import { buildWorkspaceHost } from '../../agent/host'
-import { useInRouterContext } from 'react-router-dom'
+import { useInRouterContext, useLocation } from 'react-router-dom'
 import AgentNavBridge from '../../agent/AgentNavBridge'
 import { useAgentPageHost } from '../../agent/agentApp'
 import { setIndicatorAgentRoute, resolveAgentChart } from '../../agent/indicatorEntry'
@@ -84,6 +85,8 @@ import { useJournalToast, JournalToast } from '../journal-2-0/lib/useJournalToas
 import CreateIndicatorTopBarButton from './CreateIndicatorTopBarButton'
 import { chartForCreateIndicator, openCreateIndicatorOn } from './createIndicatorEntry'
 import { readChartsLink, stripChartsLink } from '../../lib/chartDeepLink'
+import { setAlertSpotlight } from '../../lib/alertSpotlight'
+import AlertSpotlightCard from './AlertSpotlightCard'
 import useDoorParam from '../../hooks/useDoorParam'
 import PoppedLayout from './popout/PoppedLayout'
 import { saveRecord, listOrphans, confirmRestored, holdOwnerLock, boardWindowName, widgetWindowName, planDeskRepop } from './popout/deskStore'
@@ -1077,6 +1080,15 @@ const SAVE_STATE_TIPS = {
   saving: 'Saving…',
   dirty: 'Unsaved changes — this layout doesn’t save automatically',
   failed: 'Couldn’t save the latest changes. Click retry.',
+}
+
+/** X1: reports the router's location key while the board is shown, so a link followed WHILE ALREADY ON /charts (a bell
+ *  row, a push tap) is read too — the deep-link door otherwise reads once per show. Rendered only inside a router and
+ *  only while shown (never re-renders a board that is away). */
+function LocationKeyReporter({ onKey }) {
+  const { key } = useLocation()
+  useEffect(() => { onKey(key) }, [key, onKey])
+  return null
 }
 
 function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeLayer = false, disposeRef = null }) {
@@ -2773,21 +2785,27 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // instruction fighting whatever the user changed since.
   // ⛔ Declared AFTER applyTfToCharts on purpose (it reads it).
   const deepLinkAppliedRef = useRef(false)
+  // ⭐ X1: a link followed while ALREADY on /charts (a bell row, a push tap) is a new navigation: read the door again.
+  const [linkNavKey, setLinkNavKey] = useState(null)
+  const linkNavKeyRef = useRef(null)
   useEffect(() => {
     if (boardHidden || awayLive) { deepLinkAppliedRef.current = false; return }
+    if (linkNavKey !== linkNavKeyRef.current) { linkNavKeyRef.current = linkNavKey; deepLinkAppliedRef.current = false }
     if (deepLinkAppliedRef.current || prefsLoading) return
     const link = readChartsLink(typeof window !== 'undefined' ? window.location.search : '')
     deepLinkAppliedRef.current = true
     if (!link) return
     if (link.symbol) setGroupSym('A', link.symbol)
     if (link.tf) applyTfToCharts(link.tf)
+    // ⭐ X1 / D3 (owner, 2026-12-20): a price-alert notification — highlight that alert's line and open its card.
+    if (link.alert) setAlertSpotlight({ id: link.alert, sym: link.symbol })
     try {
       const rest = stripChartsLink(window.location.search)
       // ⭐ A1.3 (R4): keep `history.state` (the router's key/index) — `{}` wiped it.
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest}`)
     } catch { /* history unavailable — lingering params are harmless */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefsLoading, boardHidden, awayLive])
+  }, [prefsLoading, boardHidden, awayLive, linkNavKey])
 
   // Replace a whole widget object in place — used by the widget-level tab system,
   // which routes every tab add/close/select and per-active-tab color/opts edit
@@ -4018,6 +4036,33 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (!persistent) noticeTimerRef.current = setTimeout(() => setWorkspaceNotice(null), 12000)
   }, [])
   workspaceNoticeRef.current = showWorkspaceNotice
+  // ⭐ (Lane X2, owner decision D1, 2026-12-20) THE MAIN CHART NEVER MOVES BY ITSELF. When another device changes the
+  // linked symbol while this board is open, lib/memberSync.js lands it in the preferences cache (the board on screen
+  // hydrated once and does not follow the cache) and tells us here; the board offers it as a chip, "On your iPhone:
+  // AAPL · Switch". Switch is the same press as picking the symbol here (setGroupSym: the swap, then the save). The
+  // chip goes when the board shows that symbol by any route, on dismiss, or when a newer remote symbol replaces it.
+  const [remoteFocus, setRemoteFocus] = useState(null)   // { sym, src } | null
+  useEffect(() => {
+    const on = (e) => {
+      const sym = typeof e?.detail?.sym === 'string' ? e.detail.sym.toUpperCase() : ''
+      if (!sym) return
+      const showing = String(groupSymsStore.get()?.A || '').toUpperCase()
+      setRemoteFocus(sym === showing ? null : { sym, src: e.detail.src || null })
+    }
+    window.addEventListener(REMOTE_FOCUS_EVENT, on)
+    return () => window.removeEventListener(REMOTE_FOCUS_EVENT, on)
+  }, [groupSymsStore])
+  useEffect(() => {
+    if (!remoteFocus) return undefined
+    return groupSymsStore.subscribe(() => {
+      if (String(groupSymsStore.get()?.A || '').toUpperCase() === remoteFocus.sym) setRemoteFocus(null)
+    })
+  }, [remoteFocus, groupSymsStore])
+  const switchToRemoteFocus = useCallback(() => {
+    if (!remoteFocus) return
+    setRemoteFocus(null)
+    setGroupSym('A', remoteFocus.sym)
+  }, [remoteFocus, setGroupSym])
   // ⛔ REVISION SAFETY: a save refused because the workspace changed in another window or
   // device. Nothing here was saved (the server refused it whole), what is on screen is KEPT, and
   // nothing reloads by itself — the member decides. It stays up until dismissed.
@@ -4823,6 +4868,18 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           </button>
         </div>
       )}
+      {remoteFocus && (
+        <div className={vhStyles.notice} data-testid="remote-focus-chip">
+          <UIcon name="info" size={16} gold={false} />
+          <span className={vhStyles.noticeText}>{remoteFocusLabel(remoteFocus.src)}: <strong>{remoteFocus.sym}</strong></span>
+          <button type="button" className={vhStyles.noticeDismiss} data-testid="remote-focus-switch" onClick={switchToRemoteFocus}>
+            Switch
+          </button>
+          <button type="button" className={vhStyles.noticeDismiss} aria-label="Dismiss" onClick={() => setRemoteFocus(null)}>
+            <UIcon name="x" size={14} gold={false} />
+          </button>
+        </div>
+      )}
       {workspaceNotice && (
         <div className={vhStyles.notice} data-testid="workspace-notice">
           <UIcon name="info" size={16} gold={false} />
@@ -5249,6 +5306,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           />
         )}
         {noticeHost}
+        {!boardHidden && !awayLive && <AlertSpotlightCard setGroupSym={setGroupSym} />}
+        {!boardHidden && !awayLive && inRouter && <LocationKeyReporter onKey={setLinkNavKey} />}
       </WorkspaceContext.Provider>
       </ContextChannelsProvider>
     )
@@ -5989,6 +6048,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           </AgentDock>
         )}
         {agentAllowed && agentOpen && inRouter && <AgentNavBridge navRef={agentNavRef} />}
+        {!boardHidden && !awayLive && <AlertSpotlightCard setGroupSym={setGroupSym} />}
+        {!boardHidden && !awayLive && inRouter && <LocationKeyReporter onKey={setLinkNavKey} />}
         </div>
         </>)}
 

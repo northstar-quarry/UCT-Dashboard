@@ -1,6 +1,5 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, lazy } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
-import DeletionBanner from './DeletionBanner'
 import NavBar from './NavBar'
 import MobileNav from './MobileNav'
 import CommandPaletteGate from './CommandPaletteGate'
@@ -36,11 +35,18 @@ import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
 import { syncStatusBar } from '../lib/statusBar'
+import { hasNativeCapability } from '../lib/nativeBridge'
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
 const AccountHours = lazy(() => import('./AccountHours').catch(() => ({ default: () => null })))
 const UpdateReadyToast = lazy(() => import('./UpdateReadyToast').catch(() => ({ default: () => null })))
+// The phone app's home-screen quick actions and in-place links (lib/quickActions.js). Off first load like the two above:
+// it costs the Notebook's byte budget nothing, and it mounts only in a shell with the `quick-actions` capability.
+// The scheduled-deletion notice renders nothing for nearly every member, so it is off first load too (it made room in
+// the Notebook's byte budget for the quick actions above: first open read 1,233 B under master on a local build).
+const DeletionBanner = lazy(() => import('./DeletionBanner').catch(() => ({ default: () => null })))
+const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
   const location = useLocation()
@@ -271,7 +277,7 @@ export default function Layout({ children }) {
                   components/firstRun/firstRunStage.js; rail Layout.firstRunSlot.test.jsx. */}
               <div ref={registerFirstRunSlot} data-first-run-slot="" />
               {/* iOS PR-7b: "Your account will be deleted on ..." + Cancel deletion, only while scheduled. */}
-              <DeletionBanner />
+              <Suspense fallback={null}><DeletionBanner /></Suspense>
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
               <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>
@@ -332,6 +338,7 @@ export default function Layout({ children }) {
           <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubSheet />
           <CommandPaletteGate ref={paletteRef} />
+          {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

@@ -63,6 +63,9 @@ ALLOWED = frozenset({
     # The journal change counter (journal_two/data_version.py): one row, written by the trigger on
     # `j2_accounts` when the seed makes the sample account. It holds a count, never a trade.
     "j2_data_version",
+    # The member change counter (member_sync.py, Lane X2): the trigger on `user_preferences` bumps it when the seed
+    # writes its preference. A counter and a key name per member, never a trade.
+    "member_sync_head", "member_sync_scope",
 })
 #: A table whose name says it holds trading activity. Checked independently of ALLOWED, so
 #: widening the allowlist by mistake still cannot let a trade-side table through.

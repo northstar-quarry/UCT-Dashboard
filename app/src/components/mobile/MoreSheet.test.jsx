@@ -144,3 +144,35 @@ test('every desktop rail destination is in the menu', async () => {
   expect(screen.getByText('Catalysts History')).toBeInTheDocument()
   expect(screen.getByText('Portfolio Risk')).toBeInTheDocument()
 })
+
+// QA pass 2 (2026-12-21), owner decision 3: in the phone apps (billing mode 'none') a locked row says
+// "Not included in your current plan" and goes nowhere: no upgrade link, no call to action. The web keeps its copy.
+describe('locked rows where the client may not sell', () => {
+  afterEach(() => { delete window.uctNative })
+  const inApp = () => { window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' } }
+
+  test('the phone app: neutral copy, aria-disabled, and a tap does not navigate', () => {
+    inApp()
+    mockPlan = 'free'
+    const onClose = vi.fn()
+    renderSheet({ onClose })
+    const wire = screen.getByRole('button', { name: 'Morning Wire — Not included in your current plan' })
+    expect(wire).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(wire)
+    expect(onClose).not.toHaveBeenCalled()
+    const settings = screen.getByRole('button', { name: 'Settings — Not included in your current plan' })
+    fireEvent.click(settings)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /unlock with pro/i })).toBeNull()
+  })
+
+  test('the website keeps "unlock with Pro" and the upgrade route', () => {
+    mockPlan = 'free'
+    const onClose = vi.fn()
+    renderSheet({ onClose })
+    const wire = screen.getByRole('button', { name: 'Morning Wire — unlock with Pro' })
+    expect(wire).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(wire)
+    expect(onClose).toHaveBeenCalled()
+  })
+})

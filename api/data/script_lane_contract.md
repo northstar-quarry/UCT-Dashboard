@@ -36,7 +36,7 @@ indicator({
 ```
 
 Output types: `line`, `histogram` (a number per bar), `marker` (true/false per bar: a marker is drawn on the true bars,
-`position` `'above'` or `'below'`; `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'`, `'triangleUp'`, `'triangleDown'`,
+`position` `'above'` or `'below'` (on its bar), or `'top'` / `'bottom'` (one row along the pane's top or bottom edge whatever the bars do: "dots along the top of the chart"); `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'`, `'triangleUp'`, `'triangleDown'`,
 `'diamond'`, `'cross'`, `'xcross'`, `'flag'`, `'labelUp'`, `'labelDown'` (the twelve the chart draws; with no shape, an
 arrow pointing at the bar);
 `text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and

@@ -38,7 +38,8 @@ import { useVersionHistoryAvailable } from '../VersionHistory'
 // inside the row so the sheet stays the only thing that mounts the manager.
 import useTracings from '../../../components/chart/useTracings'
 import { tracingLabel } from '../../../components/chart/drawingsStore'
-import { pushRecent } from './mobileRecents'
+import { listRecents, pushRecent } from './mobileRecents'
+import { setQuickActionSymbols } from '../../../lib/nativeBridge'
 import { isInstanceTombstone } from '../../../components/chart/instanceShape'
 import { CARVED_OUT_ROWS } from '../../../components/chart/indicatorCatalog'
 import { liveOverlayList } from '../../../components/chart/chartDefaults'
@@ -342,9 +343,13 @@ export default function MobileChartsApp({
     // uppercase only real symbols. (pushRecent refuses synthetics itself.)
     const t = raw.startsWith('$') ? raw : raw.toUpperCase()
     setGroupSym(color, t)
-    pushRecent(t)
+    // The phone app's long-press icon menu shows the last 2 viewed symbols (owner decision D4; the shell keeps real
+    // tickers only, at most 2). A no-op in a browser.
+    setQuickActionSymbols(pushRecent(t))
     setSheet(null)
   }, [color, setGroupSym])
+  // ...and on arrival, so an app whose menu was emptied (a sign-out) gets this member's recents back.
+  useEffect(() => { setQuickActionSymbols(listRecents()) }, [])
 
   // ChartPane's openSettings reads its opener off an event's `currentTarget`
   // (the gear hands it the click); give it the sheet's toolbar door the same way.

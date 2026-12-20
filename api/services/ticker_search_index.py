@@ -257,7 +257,17 @@ def follower_sync(force: bool = False) -> None:
         logger.debug("[ticker_search_index] follower sync failed: %s", e)
 
 
+
+# Lane Q 2026-12-20: the web lifespan sets this to boot_pace's member hold (off unless BOOT_HOLD_WARMERS), so
+# this module never imports boot_pace and bars-api, which runs it too, keeps it unset.
+_before_start = None
+
 def _liquidity_loop(sleep=time.sleep) -> None:
+    if _before_start is not None:
+        try:
+            _before_start()
+        except Exception:  # noqa: BLE001
+            pass
     while True:
         try:
             n = refresh_liquidity()

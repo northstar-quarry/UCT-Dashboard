@@ -332,6 +332,36 @@ def _ensure_sampler() -> None:
             _sampler_task = None
 
 
+# ── who is waiting right now (lane Q, 2026-12-20) ─────────────────────────────
+# HTTP requests in this process that have not yet sent their first response byte, and when the last one did.
+# `boot_pace.hold_for_members` reads it to start non-member boot warmers only while no member is waiting. Counted up
+# to the FIRST response message, never to the end of the body, so a long-lived stream (SSE) is not "waiting".
+# Counted whether or not the timing ledger is enabled.
+_waiting_lock = threading.Lock()
+_waiting = {"n": 0, "last_done": 0.0}
+
+
+def requests_waiting() -> int:
+    return _waiting["n"]
+
+
+def seconds_since_last_answer(now: float | None = None) -> float:
+    """Seconds since a request in this process last got its first byte (inf when none has yet)."""
+    last = _waiting["last_done"]
+    if not last:
+        return float("inf")
+    return (time.monotonic() if now is None else now) - last
+
+
+def _waiting_done(flag: list) -> None:
+    if flag[0]:
+        return
+    flag[0] = True
+    with _waiting_lock:
+        _waiting["n"] = max(0, _waiting["n"] - 1)
+        _waiting["last_done"] = time.monotonic()
+
+
 # ── the ASGI layer ────────────────────────────────────────────────────────────
 
 class RequestTimingMiddleware:
@@ -341,7 +371,24 @@ class RequestTimingMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http" or not enabled():
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        done = [False]
+        with _waiting_lock:
+            _waiting["n"] += 1
+
+        async def counted_send(message):
+            if message.get("type") == "http.response.start":
+                _waiting_done(done)
+            await send(message)
+        try:
+            await self._timed(scope, receive, counted_send)
+        finally:
+            _waiting_done(done)
+
+    async def _timed(self, scope, receive, send):
+        if not enabled():
             await self.app(scope, receive, send)
             return
         _ensure_sampler()
