@@ -2221,3 +2221,18 @@
   margin: 6px 8px;
   overflow-wrap: anywhere;
 }
+
+/* TOUCH TIER (<=1024px), QA pass 2 (2026-12-21): the column header row's sort targets were 18 px tall, the Columns (+)
+   button 22x20 and "‹ Lists" 50x22. The header spans clip (overflow: hidden, for the ellipsis), so a pseudo-element
+   cannot reach past them: on touch the header row is a 44 px row and each sort cell fills it. The two buttons keep
+   their drawn size and get a 44x44 hit area from a pseudo-element (their rows are 44 px tall here, so it fits). */
+@media (max-width: 1024px) {
+  .gridHead { min-height: var(--tap-min); }
+  .gridHead > .hSym, .gridHead > .hCol { align-self: stretch; min-height: var(--tap-min); }
+  .pickHeader { min-height: var(--tap-min); }
+  .hAddCol, .pickBackBtn { position: relative; }
+  .hAddCol::after, .pickBackBtn::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%);
+  }
+}
