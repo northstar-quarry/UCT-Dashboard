@@ -10,6 +10,7 @@ import { TYPES, widgetDef, widgetIcon, widgetTitle, rangeLabel, RANGE_KEYS } fro
 import UIcon from '../../../components/ui/UIcon'
 import EngineWidget from './EngineWidget'
 import { lookOf } from './widgetLook'
+import { frameLook } from './widgetColours'
 import PartWidget from './PartWidget'
 import s from './Board.module.css'
 
@@ -31,6 +32,8 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
   // The frame's own look (widgetLook.js). While customizing, the title bar is always there: it is the drag handle.
   const frame = lookOf(def?.part ? 'part' : 'number', w.opts)
   const bare = frame.head === false && !edit
+  // Its own colours and layout (widgetColours.js): CSS variables on the card, data-dn-* for the shared look sheet.
+  const ownLook = frameLook(w.opts)
   const onBarKey = (e) => {
     const dir = KEY_DIRS[e.key]
     if (!dir || e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return
@@ -40,7 +43,8 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
   }
   return (
     <section className={`${s.w} uct-frame`} aria-label={title} data-widget={w.type} data-testid="board-widget"
-      data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined}>
+      data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined}
+      style={ownLook.style} data-own-colours={ownLook.style ? '' : undefined} {...ownLook.attrs}>
       <header className={`${s.wHead} ${edit && !phone ? s.wBar : ''}`} data-uct-header=""
         {...(edit && !phone ? { tabIndex: 0, role: 'group', onKeyDown: onBarKey, 'aria-label': `${title} widget. Arrow keys move it, Shift and an arrow key resize it.` } : {})}>
         {edit && !phone && <span className={s.wGrip} aria-hidden="true">⋮⋮</span>}
