@@ -18012,9 +18012,52 @@ def _it_is_the_script(words: str, chart: Any = None, can_add: Any = frozenset())
         return False
 
 
+#: ⭐⭐ (2026-12-19, an audit of every saved dev follow-up: 6 of 65 were read as a NEW indicator, and each was a change of
+#: the script on screen. Read as new, the working script is dropped and written again from the conversation: J005 lost
+#: an output, M001 two settings, M027 a setting, M032 a setting, M038 its firing logic.) WORDS THAT POINT AT THE PARTS
+#: THE SCRIPT ALREADY HAS, with nothing in the sentence for them to stand for: "the others", "each one", "make that a
+#: setting", "the signal", and "each / every / that / those / these" before one of the script's own words ("each
+#: squeeze", "that day's low"). They are read before `_whole_request`, which counted only shared names.
+_ITS_PARTS = re.compile(
+    r"\b(?:the\s+others?|the\s+rest|each\s+one|every\s+one|(?:all|both)\s+of\s+them|all\s+(?:two|three|four|five)|"
+    r"the\s+(?:first|second|third|last|other|same)\s+one|make\s+that|the\s+signals?)\b", re.I)
+_ITS_OWN_AFTER = re.compile(r"\b(?:each|every|that|those|these)\s+([A-Za-z][\w-]*)", re.I)
+#: "a second line", "another new marker": one more PART of this script, never an indicator of its own (`_NEW_CUE`)
+_A_SECOND_PART = re.compile(
+    r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\s+(?:lines?|plots?|markers?|labels?|arrows?|levels?|"
+    r"bands?|rows?|columns?|colou?rs?|dots?|box(?:es)?|outputs?|settings?|inputs?|alerts?|shades?|zones?|triangles?)\b", re.I)
+
+
+#: "let me change the step and the maximum" (dev ask K025, read as new in every run): the member asks for SETTINGS of what
+#: is on screen; nothing new is named for them to be settings of
+_LET_ME_CHANGE = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+)*(?:let|allow)\s+me\s+(?:to\s+)?"
+                            r"(?:change|set|adjust|pick|choose|edit|tweak|control|tune|configure|turn|toggle|hide|switch)\b", re.I)
+
+
+def _points_at_its_parts(words: str, its_words: Any) -> bool:
+    """Do the words point at parts the working script already has (`_ITS_PARTS`, or a pointing word before one of the
+    script's own words)? False for words that ask for an indicator by that word. Never raises (False)."""
+    try:
+        if _AN_INDICATOR.search(words or ""):
+            return False
+        if _ITS_PARTS.search(words) or _MAKES_MEAN.match(words) or _LET_ME_CHANGE.match(words):
+            return True
+        own = set(its_words or ())
+        return any(_vocab_words(m.group(1)) & own for m in _ITS_OWN_AFTER.finditer(words))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 #: "make <word> ..." (also let / have / keep / set): the word the verb acts on
 _MAKES_WORD = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
                          r"(?:make|let|have|keep|set)\s+(?:(?:the|its|my|that|this|each|every)\s+)?([A-Za-z][\w'-]*)", re.I)
+
+
+#: ⭐⭐ (2026-12-19, the paired run of the rule below: one of three builds named its states "uptrend" and never said
+#: "rising", so the same follow-up was still read as new) "MAKE <words> MEAN / COUNT AS ..." REDEFINES SOMETHING THAT IS
+#: ALREADY THERE, whatever the script calls it: there is nothing for the words to mean in an indicator not yet built.
+_MAKES_MEAN = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+                         r"(?:make|let|have)\s+(?!an?\s)(?:[\w'%-]+\s+){1,4}?(?:mean|count\s+as|be\s+defined\s+as)\b", re.I)
 
 
 def _makes_its_own_word(words: str, its_words: Any) -> bool:
@@ -18046,7 +18089,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
         words = message.strip()
-        if _NEW_CUE.search(words):
+        if _NEW_CUE.search(words) and not _A_SECOND_PART.search(words):
             return CARRIED_NEW
         said = _vocab_words(words)
         its_names, its_words = _script_vocabulary(prior)
@@ -18058,6 +18101,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if _RECREATES.match(words):
             return CARRIED_NEW
         if _it_is_the_script(words, chart, can_add):
+            return CARRIED_EDIT
+        if _points_at_its_parts(words, its_words | its_names):
             return CARRIED_EDIT
         if _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
             return CARRIED_NEW

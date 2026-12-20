@@ -24,7 +24,7 @@
 // the columns, the legend and the scan are untouched.
 import { paintObjects, layoutTables, TABLE_ANCHORS, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
 import { splitOverlay } from './objectPriceMap.js'
-import { AUTO_POSITION, BESIDE, cornerFor } from './objectTableCorner.js'
+import { AUTO_POSITION, BESIDE, cornerFor, nudgeClear } from './objectTableCorner.js'
 import { anchorStyle, nameTable, tightenTable, renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
 import { publishTableRead } from './tableReads.js'
@@ -187,6 +187,58 @@ export function createObjectLayer(host) {
       t.setAttribute('data-uct-table-position', corner)
     }
   }
+  // ⭐⭐ (2026-12-19, dev asks M031, J028, M017: "a bottom-left table is drawn over the chart's own range buttons, so the label
+  // of its last row is overlapped") A TABLE AT A NAMED POSITION KEEPS ITS CORNER AND STEPS CLEAR OF THE CHART'S OWN CONTROLS
+  // (`objectTableCorner.js::nudgeClear`): above the lookback buttons, below the legend. ⛔ Never to another corner, and never
+  // a table nobody placed (that one chooses its corner, above). Every table of this layer at one position moves by the
+  // same distance, so a stack stays a stack. The distance is a MARGIN: `top` / `bottom` are the stack's
+  // (`objectTableStack.js`) and `transform` is the phone fit's (`applyFit`), and a margin composes with both.
+  // ⛔ Worked out when the tables are rebuilt or the plot changes size or pane, never on the frames in between.
+  let nudgeKey = null
+  const nudges = new Map()
+  const namedTables = () => {
+    const at = new Map()
+    if (typeof tableRoot.querySelectorAll !== 'function') return at
+    for (const t of tableRoot.querySelectorAll('[data-uct-object-table]')) {
+      if (!t.getAttribute || t.getAttribute('data-uct-table-auto') !== null) continue
+      const p = t.getAttribute('data-uct-table-position') || 'top_right'
+      at.set(p, [...(at.get(p) || []), t])
+    }
+    return at
+  }
+  /** Writes the distance each named position has. A table just rebuilt has none, and takes back the one its position had. */
+  const nudgeNamed = (at) => {
+    for (const [p, group] of at) {
+      const dy = nudges.get(p) || 0
+      for (const t of group) {
+        if (!t.style || !t.setAttribute) continue
+        const want = { marginTop: `${Math.max(0, dy)}px`, marginBottom: `${Math.max(0, -dy)}px` }
+        for (const k of Object.keys(want)) if (t.style[k] !== want[k]) t.style[k] = want[k]
+        if (dy) t.setAttribute('data-uct-table-nudged', String(dy))
+        else if (t.removeAttribute) t.removeAttribute('data-uct-table-nudged')
+      }
+    }
+  }
+  const placeNamed = (map, pane, w, h, key) => {
+    if (key === nudgeKey || typeof map.tableRoom !== 'function') return
+    const at = namedTables()
+    if (!at.size) { nudgeKey = key; return }
+    const top = pane ? Math.max(pane.top, Number(ins.top) || 0) : Number(ins.top) || 0
+    const area = { left: Number(ins.left) || 0, top, right: w - (lastRightInset || 0), bottom: pane ? pane.top + pane.height : h }
+    let avoid = null
+    try { avoid = (map.tableRoom(pane === map.pane) || {}).avoid || [] } catch { return }
+    let measured = true
+    for (const [p, group] of at) {
+      const size = { w: Math.max(...group.map((t) => Number(t.offsetWidth) || 0)), h: Number(group[0].offsetHeight) || 0 }
+      if (!size.w || !size.h) measured = false
+      // one not measured keeps the distance it had
+      if (size.w && size.h) nudges.set(p, nudgeClear({ place: p, size, area, avoid, margin: TABLE_MARGIN_EDGE }).dy)
+    }
+    for (const p of [...nudges.keys()]) if (!at.has(p)) nudges.delete(p)
+    nudgeNamed(at)
+    // a table with no size yet (not laid out) is asked again on the next paint
+    if (measured) nudgeKey = key
+  }
 
   const draw = () => {
     frame = 0
@@ -295,6 +347,7 @@ export function createObjectLayer(host) {
       }
     }
     if (tables.length) restackTables(container)
+    if (tables.some((t) => !t.auto)) placeNamed(map, pane, w, h, `${w}x${h}|${nextPane}|${wantRight}`)
     const ctx = canvas.getContext ? canvas.getContext('2d') : null
     if (!ctx) return
     if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -364,6 +417,9 @@ export function createObjectLayer(host) {
       publishTableRead(host.defId, tables)      // (2026-12-17) what the results table reads here, for the reply
       if (corner === BESIDE && tableRoot.querySelectorAll) for (const t of tableRoot.querySelectorAll('[data-uct-table-auto]')) Object.assign(t.style, placeStyle(corner))
       lastFit = null
+      // the tables were rebuilt: a named one keeps the step it had, and is measured again at the next paint
+      if (nudges.size) nudgeNamed(namedTables())
+      nudgeKey = null
       restackTables(container)
       if (tableRoot.setAttribute) {
         tableRoot.setAttribute('data-uct-tables-drawn', JSON.stringify(tableStats))

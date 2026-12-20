@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // (2026-12-12, lane V) Where a table goes when nobody placed it, its edge, and a cell whose value does not exist yet.
 import { describe, it, expect } from 'vitest'
-import { cornerFor, boxAt } from '../objectTableCorner.js'
+import { cornerFor, boxAt, nudgeClear } from '../objectTableCorner.js'
 import { tableMarksOf } from '../objectTableMarks.js'
 import { withTableLook, tablePositionOf, tableRoomPx } from '../objectTableLook.js'
 import { buildTable, nameTable, tightenTable } from '../objectTableDom.js'
@@ -54,6 +54,51 @@ describe('the corner nobody chose', () => {
   })
   it('the box it measures is the box it takes', () => {
     expect(boxAt('bottom_right', size, area, 8)).toEqual({ left: 592, top: 292, right: 792, bottom: 392 })
+  })
+})
+
+// ⭐⭐ (2026-12-19, dev asks M031, J028, M017) a table at a NAMED position keeps its corner and steps clear of the chart's own controls
+describe('a named table and the chart\'s own controls', () => {
+  const rangeBar = { left: 8, top: 366, right: 260, bottom: 392 }      // 3M / 6M / YTD ...
+  const legend = { left: 8, top: 4, right: 300, bottom: 44 }
+  const at = (place, avoid, more = {}) => nudgeClear({ place, size, area, avoid, margin: 8, ...more })
+  it('bottom left sits just above the lookback buttons, in its own corner', () => {
+    // its box is 292..392; the buttons start at 366: up 26 and the 4 px between them
+    expect(at('bottom_left', [rangeBar, legend])).toEqual({ dx: 0, dy: -30 })
+    const b = boxAt('bottom_left', size, area, 8)
+    expect(b.bottom - 30).toBeLessThanOrEqual(rangeBar.top - 4)
+  })
+  it('top left sits just below the legend', () => {
+    expect(at('top_left', [rangeBar, legend])).toEqual({ dx: 0, dy: 40 })      // 8..108 -> 48..148
+  })
+  it('a corner with none of them in it is left exactly where it was', () => {
+    expect(at('top_right', [rangeBar, legend])).toEqual({ dx: 0, dy: 0 })
+    expect(at('bottom_right', [rangeBar, legend])).toEqual({ dx: 0, dy: 0 })
+    expect(at('bottom_left', [])).toEqual({ dx: 0, dy: 0 })
+    expect(at('bottom_left', [{ ...rangeBar, left: 300, right: 500 }])).toEqual({ dx: 0, dy: 0 })
+  })
+  it('clears a second control the first step put it on', () => {
+    const second = { left: 8, top: 50, right: 120, bottom: 70 }
+    expect(at('top_left', [legend, second])).toEqual({ dx: 0, dy: 66 })
+  })
+  it('never leaves its pane', () => {
+    const thin = { left: 0, top: 0, right: 800, bottom: 130 }           // 14 px of room under a 100 px table
+    expect(at('top_left', [legend], { area: thin })).toEqual({ dx: 0, dy: 14 })
+    expect(at('top_left', [legend], { area: { ...thin, bottom: 110 } })).toEqual({ dx: 0, dy: 0 })
+  })
+  it('never moves further than the control is tall, and the margin', () => {
+    expect(at('bottom_left', [{ left: 0, top: 380, right: 100, bottom: 398 }])).toEqual({ dx: 0, dy: -16 })
+    const wall = { left: 0, top: 386, right: 100, bottom: 390 }         // 4 px tall, 10 px into the table: 4 + 8 at most
+    expect(at('bottom_left', [wall])).toEqual({ dx: 0, dy: -10 })
+    // not an edge control: a 20 px bar 372 px inside a 400 px table. It moves 20 + 8 and no further
+    expect(at('bottom_left', [{ left: 0, top: 500, right: 100, bottom: 520 }], { area: { ...area, bottom: 900 }, size: { w: 200, h: 400 } })).toEqual({ dx: 0, dy: -28 })
+  })
+  it('a table in the middle of an edge, or one not measured yet, is not nudged', () => {
+    expect(at('middle_left', [{ left: 0, top: 100, right: 300, bottom: 300 }])).toEqual({ dx: 0, dy: 0 })
+    expect(at('bottom_left', [rangeBar], { size: { w: 0, h: 0 } })).toEqual({ dx: 0, dy: 0 })
+  })
+  it('the corner nobody chose is still chosen the same way', () => {
+    expect(cornerFor({ size, area, marks: marks((i) => 380 - i * 4.6), avoid: [rangeBar, legend] })).toBe('bottom_right')
   })
 })
 

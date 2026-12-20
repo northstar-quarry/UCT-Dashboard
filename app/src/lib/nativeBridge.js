@@ -29,6 +29,7 @@ const NATIVE_FEATURE_METHODS = {
   'status-bar': ['statusBar.setStyle'],
   'app-update': ['openAppStore'],
   'billing-mode': [],
+  'site-events': ['reportEvent'],
 }
 
 const noop = () => {}
@@ -142,10 +143,13 @@ function listen(feature, path, cb) {
 
 /**
  * Telemetry for an event only the website sees ('signed_in', ...). Desktop: the desktop shell's
- * reportEvent. The phone shells post their own telemetry (/api/app/event), so this is a no-op there.
+ * reportEvent. Phones (iOS bridge v2+, capability `site-events`): uctNative.reportEvent; the shell
+ * keeps its own allowlist ('signed_in' -> first_signin once per install) and posts /api/app/event
+ * itself. A no-op in a browser and on an older phone shell.
  */
 export function reportAppEvent(name) {
   if (isDesktopApp()) reportDesktopEvent(name)
+  else fire('site-events', 'reportEvent', [String(name)])
 }
 
 /** { platform, appVersion, bridgeVersion } of the shell, or null in a browser / on any failure. */

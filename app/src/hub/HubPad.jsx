@@ -12,7 +12,7 @@ import { PAD_PX, EDGE_OFFSET_PX, BOTTOM_OFFSET_PX } from './constants'
  * no gesture state of its own.
  *
  * Position is the spec's one true offset (§2c), on every page:
- * `right: 24px; bottom: calc(env(safe-area-inset-bottom) + 68px)`, mirrored
+ * `right: 24px; bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px)`, mirrored
  * to `left` for left-handed mode. The compass ring is `aria-hidden` — it is
  * the brand signature, not a control (§C2: "the pad and compass ring are
  * aria-hidden").
@@ -50,7 +50,7 @@ const HubPad = forwardRef(function HubPad({
       className={`${styles.pad} ${className}`.trim()}
       style={{
         ...sideStyle,
-        bottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_OFFSET_PX}px)`,
+        bottom: `calc(var(--m-hub-base, env(safe-area-inset-bottom)) + ${BOTTOM_OFFSET_PX}px)`,
         width: PAD_PX,
         height: PAD_PX,
       }}
