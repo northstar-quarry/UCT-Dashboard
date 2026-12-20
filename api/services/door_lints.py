@@ -307,6 +307,12 @@ def inert_settings(lane: str, source: Any) -> List[str]:
     return []
 
 
+def _js_reset(source: str, name: str) -> bool:
+    """Is state field ``name`` ever set back (false, null, undefined, 0, or deleted)? Then it is not a latch."""
+    n = re.escape(name)
+    return bool(re.search(rf"\.\s*{n}\s*=\s*(?:false|null|undefined|0)\b|\bdelete\s+[\w.]*\.{n}\b", source))
+
+
 def js_set_once(source: str) -> bool:
     """(2026-12-11, gallery rerun) the other spelling of a first-event latch: an anchor set only while it is UNSET
     (`if (ev !== null && s.a === undefined) { s.a = bar.index ... }`), through `bar.state` or any alias of it."""
@@ -319,7 +325,7 @@ def js_set_once(source: str) -> bool:
             continue                                   # a plain "first time" initialisation, not an event's anchor
         for u in unset.finditer(cond):
             name = u.group(1) or u.group(2)
-            if re.search(rf"(?:{own})\s*\.\s*{re.escape(name)}\s*=(?!=)", block):
+            if re.search(rf"(?:{own})\s*\.\s*{re.escape(name)}\s*=(?!=)", block) and not _js_reset(source, name):
                 return True
     return False
 
@@ -457,7 +463,10 @@ def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
         if _LATEST.search(said) and isinstance(built, str) and not reads_latest_only(built):
             latched = False
             if lane == "js":
-                latched = bool(_JS_LATCH.search(built)) or js_set_once(built)
+                # ⭐⭐ (2026-12-20, set N N155) a flag the program sets back (a trade that closes: `s.inTrade = false` on the
+                # exit) is a state machine that takes every event, never a first-event latch
+                latched = ((any(not _js_reset(built, m.group(2)) for m in _JS_LATCH.finditer(built)))
+                           or js_set_once(built))
             elif lane == "pine":
                 for m in _PINE_VAR_FLAG.finditer(built):
                     flag = re.escape(m.group(1))

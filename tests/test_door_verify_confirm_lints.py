@@ -185,3 +185,18 @@ def test_the_length_slot_of_a_helper_is_read_from_the_table_the_writer_is_shown(
     assert "vwap" not in dl._LEN_AT and "obv" not in dl._LEN_AT
     src = "indicator({name:'x',inputs:{},outputs:{a:{type:'line'}},compute(bar){return {a: bar.ta.correlation('close','volume', 30)}}})"
     assert dl.hardcoded_lengths("js", src) == ["`bar.ta.correlation('close','volume', 30)`"]
+
+
+def test_a_flag_the_program_sets_back_is_not_a_first_event_latch():
+    """(2026-12-20, set N N155) a breakout trade opened `if (brk && !s.inTrade) { s.inTrade = true }` and closed on its stop
+    (`s.inTrade = false`) takes every trade: the self-check called it a first-event latch. A flag never set back still is."""
+    from api.services import door_lints
+    ask = "mark the latest breakout with an entry, a stop at the last swing low and a target"
+    trade = ("compute(bar) { const s = bar.state; const brk = bar.close > bar.ta.highest('high', 20);\n"
+             "  if (brk && !s.inTrade) { s.inTrade = true; s.entry = bar.close }\n"
+             "  if (s.inTrade && bar.low < s.stop) { s.inTrade = false } }")
+    assert not any(x.code == "first-event-latch" for x in door_lints.lints("js", trade, ask))
+    latch = trade.replace("s.inTrade = false", "s.done = 1")
+    assert any(x.code == "first-event-latch" for x in door_lints.lints("js", latch, ask))
+    once = "compute(bar) { const s = bar.state; if (brk && s.a === undefined) { s.a = bar.index } }"
+    assert door_lints.js_set_once(once) and not door_lints.js_set_once(once + " if (x) { s.a = undefined }")
