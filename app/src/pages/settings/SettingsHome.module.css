@@ -3,7 +3,10 @@
    a matching home. Sentence case, two greys, hairlines, gold nowhere (nothing on this page is "chosen"). */
 .home { display: flex; flex-direction: column; gap: 4px; }
 
-.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; margin-bottom: 6px; }
+/* minmax(0, …): a bare `fr` track is never narrower than its content's min-content, so the one-line email
+   (.email, nowrap) widened the card to 413 px in a 390 px phone and <main> panned 42 px sideways (QA pass 1
+   after-shoot, changed-surface gate). A zero floor lets the email's ellipsis do its job. */
+.hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; margin-bottom: 6px; }
 .card { background: var(--set-card); border: 1px solid var(--set-edge); border-radius: 12px; padding: 18px 20px; }
 
 .me { display: flex; align-items: center; gap: 15px; }
@@ -85,7 +88,7 @@
   .btn { min-height: var(--tap-min, 44px); }
 }
 @media (max-width: 640px) {
-  .hero { grid-template-columns: 1fr; }
+  .hero { grid-template-columns: minmax(0, 1fr); }
   .grid { grid-template-columns: 1fr; gap: 8px; }
   .tile { min-height: 0; display: grid; grid-template-columns: 30px 1fr 14px; grid-template-areas: 'ic title go' 'ic lines go'; column-gap: 12px; row-gap: 1px; align-items: center; padding: 13px 14px; }
   .tileHead { display: contents; }
