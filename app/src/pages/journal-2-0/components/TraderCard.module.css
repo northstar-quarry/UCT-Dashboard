@@ -75,10 +75,8 @@
   padding: 1px 6px;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--ut-gold);
-  background: var(--ut-gold-dim);
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   border: 1px solid var(--ut-gold-glow);
   border-radius: var(--radius-sm);
 }
@@ -108,8 +106,6 @@
 .metricLabel {
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
