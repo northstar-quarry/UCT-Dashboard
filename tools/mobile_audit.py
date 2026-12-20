@@ -389,6 +389,8 @@ GATE_JS = r"""
   //     entirely outside its clipping box is not counted (an off-screen carousel slide), only a partly visible one.
   const overlapTaps = [], clippedControls = [];
   const oseen = new Set();
+  // An open modal covers the page on purpose: then only the controls INSIDE it are tested for overlap.
+  const modal = [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].find((d) => visible(d)) || null;
   const scrollable = (cs) => /(auto|scroll)/.test(cs.overflowX + ' ' + cs.overflowY);
   document.querySelectorAll('button, a[href], [role=button], [role=tab], [role=menuitem], input:not([type=hidden]), select, textarea, summary').forEach((el) => {
     const r = visible(el);
@@ -410,8 +412,12 @@ GATE_JS = r"""
     if (!scrolls && vwid > 0 && vhgt > 0 && (vwid < r.width - 2 || vhgt < r.height * 0.5)) {
       clippedControls.push({ el: key, shown: Math.round(vwid) + 'x' + Math.round(vhgt), w: Math.round(r.width), h: Math.round(r.height) });
     }
-    // overlap: only for a control fully on the first screen (no scrolling needed to test it)
+    // overlap: only for a control fully on the first screen (no scrolling needed to test it), that takes taps at
+    // all (pointer-events: none = a face drawn over a real touch surface, e.g. the joystick knob over its pad), and
+    // that is not behind an open modal
     if (r.top < 0 || r.left < 0 || r.bottom > vh || r.right > vw || scrolls) return;
+    if (getComputedStyle(el).pointerEvents === 'none') return;
+    if (modal && !modal.contains(el)) return;
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     const hit = document.elementFromPoint(cx, cy);
     if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return;
@@ -732,6 +738,11 @@ def main():
                 reduced_motion="reduce",  # shortens the cinematic intro overlay
                 storage_state=args.storage_state or None,
             )
+            if vp.get("app"):
+                # The iPad app sizes audit what the APP draws: the shell's bridge before any page script (as
+                # tools/visual_regression.py does). Until 2026-12-20 this was declared above and never installed,
+                # so ipadApp rows measured the iPad BROWSER's desktop UI.
+                c.add_init_script(NATIVE_APP_MOCK)
             return c
 
         def new_page(c):
