@@ -24,6 +24,7 @@ import AuthGuard from './components/AuthGuard'
 import Layout from './components/Layout'
 import RouteErrorBoundary from './components/RouteErrorBoundary'
 import IntroAnimation from './components/intro/IntroAnimation'
+import AiConsentSheet from './components/AiConsentSheet'
 import LogoPrewarm from './components/LogoPrewarm'
 import { isDesktopApp } from './lib/desktopBridge'
 import VideoLayerGate from './components/video/VideoLayerGate'
@@ -459,6 +460,9 @@ export default function App() {
           && !INTRO_SKIP_PREFIXES.some((prefix) => window.location.pathname.startsWith(prefix)) && (
           <IntroAnimation />
         )}
+        {/* App Store 5.1.2(i): the one-time AI consent sheet, opened by lib/aiConsent.js on a 428
+            `ai_consent_required`. Renders nothing until then. */}
+        <AiConsentSheet />
         {/* Global right-click → "+ Add to Portfolio" on every StockChart.
             Skips silently when logged out; only mounts once at app root. */}
         <Suspense fallback={null}>
