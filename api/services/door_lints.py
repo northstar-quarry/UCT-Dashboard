@@ -375,6 +375,60 @@ def day_from_one_bar(lane: str, built: Any, words: str, tf: Any = None) -> bool:
     return bool(_ONE_BAR[lane].search(text)) and not _FOLLOWS_DAY[lane].search(text)
 
 
+#: ⭐ (2026-12-20, set m M037 / M035: 142 grade notes "the legend shows the phase as a number ('Phase 1') rather than its
+#: name") the contract says a state is read by its NAME (`names` on the output) and builds still printed the code
+STATE_NAMES_REPAIR = (
+    "A STATE IS READ BY ITS NAME: give that output `names` for every value it returns, for example `names: { 1: 'Initial "
+    "stop', 2: 'Breakeven', 3: 'Trailing' }`, so the legend prints the name. The script still returns the number. Change "
+    "nothing else.")
+_STATE_LABEL = re.compile(r"\b(phase|stage|state|regime|mode|status|condition)\b", re.I)
+_OUTPUT_KEY = re.compile(r"([A-Za-z_$][\w$]*)\s*:\s*\{")
+
+
+def _outputs_block(source: str) -> str:
+    """The text of a JavaScript build's `outputs: { ... }` object ('' when none)."""
+    m = re.search(r"\boutputs\s*:\s*\{", source)
+    if not m:
+        return ""
+    depth, i = 1, m.end()
+    while i < len(source) and depth:
+        depth += {"{": 1, "}": -1}.get(source[i], 0)
+        i += 1
+    return source[m.end():i - 1]
+
+
+def _top_entries(block: str) -> List[tuple]:
+    """The `key: { ... }` entries at the top level of an object's text, each body whole (nested objects included)."""
+    out, i = [], 0
+    while True:
+        m = _OUTPUT_KEY.search(block, i)
+        if not m:
+            return out
+        depth, j = 1, m.end()
+        while j < len(block) and depth:
+            depth += {"{": 1, "}": -1}.get(block[j], 0)
+            j += 1
+        out.append((m.group(1), block[m.end():j - 1]))
+        i = j
+
+
+def unnamed_states(lane: str, source: Any) -> List[str]:
+    """The outputs of a JavaScript build that print a state in the legend as a number: a `value` with `legend: true`, or
+    a `line` / `step`, labelled as a phase, stage, state or regime, with no `names`. Their labels, in order."""
+    if lane != "js" or not isinstance(source, str):
+        return []
+    found = []
+    for key, body in _top_entries(_outputs_block(_no_comments(source))):
+        kind = re.search(r"\btype\s*:\s*['\"](\w+)['\"]", body)
+        kind = kind.group(1) if kind else "line"
+        shown = (kind == "value" and re.search(r"\blegend\s*:\s*true\b", body)) or kind in ("line", "step")
+        label = re.search(r"\blabel\s*:\s*['\"]([^'\"]*)['\"]", body)
+        named = label.group(1) if label else key
+        if shown and _STATE_LABEL.search(named) and not re.search(r"\bnames\s*:", body):
+            found.append(named)
+    return found
+
+
 #: every lint's repair, by code: the ONE list `door_self_verify.repair_note` reads (a lint whose repair the repair note
 #: never carried, `fallback-early` / `inert-setting`, reached the model as a bare finding)
 REPAIRS: Dict[str, str] = {
@@ -387,6 +441,7 @@ REPAIRS: Dict[str, str] = {
     "hardcoded-length": HARDCODED_REPAIR,
     "day-from-one-bar": DAY_EXTREME_REPAIR,
     "candle-handwritten": CANDLE_CATALOGUE_REPAIR,
+    "state-as-number": STATE_NAMES_REPAIR,
 }
 
 
@@ -518,6 +573,10 @@ def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
             out.append(Lint("inert-setting", "its settings " + ", ".join(named) + " change nothing on the chart"
                             if len(inert) > 1 else f"its setting {named[0]} changes nothing on the chart",
                             INERT_SETTING_REPAIR))
+        states = unnamed_states(lane, built)
+        if states:
+            out.append(Lint("state-as-number", "its " + ", ".join(f"'{x}'" for x in states[:3]) + " shows in the legend as a "
+                            "number, not the state's name", STATE_NAMES_REPAIR))
         return out
     except Exception:                                  # noqa: BLE001 -- a lint never breaks a turn
         return []
