@@ -40,6 +40,8 @@
     ["rsi(src, len)", "number", ""],
     ["tr()", "number", ""],
     ["atr(len)", "number", "Wilder's, TradingView's seed"],
+    ["adr(len = 20)", "number", "average daily range percent: 100 * (mean of high / low over the last len bars, this one included, - 1); null until len bars"],
+    ["rvol(len)", "number", "relative volume: daily or longer, this bar's volume / the mean of the len bars BEFORE it (len 50); intraday, the regular session's volume so far / the mean of that same time of day's volume so far on the len sessions before (len 20; from 5 sessions), null outside the regular session"],
     ["supertrend(factor = 3, atrLen = 10)", "{value, dir}", "dir 1 up, -1 down"],
     ["dmi(diLen = 14, adxSmooth = 14)", "{plus, minus, adx}", ""],
     ["macd(src, fast = 12, slow = 26, signal = 9)", "{macd, signal, hist}", ""],
