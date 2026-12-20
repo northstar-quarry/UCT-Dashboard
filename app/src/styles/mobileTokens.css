@@ -22,6 +22,12 @@
      reserves exactly this, and a viewport-locked route subtracts exactly this. Set non-zero only under TOUCH below. */
   --m-tabbar-h: 0px;
   --m-tabbar-row: 56px;
+  /* What a fixed, bottom-anchored control must clear: the tab bar where it shows, else the home indicator. */
+  --m-float-base: env(safe-area-inset-bottom, 0px);
+  /* The joystick hub's anchor (every hub piece is `calc(var(--m-hub-base) + Npx)`, hub/constants.js). Its lowest piece,
+     the feedback bubble, sits 16 px above the anchor and the admin Report button 12 px: with the bar showing, the
+     anchor rises to the bar's top less 4 px, so both clear the bar and the pad keeps its own spacing above them. */
+  --m-hub-base: env(safe-area-inset-bottom, 0px);
   --m-gutter: 16px;
   --m-glass: color-mix(in srgb, var(--bg) 72%, transparent);
 }
@@ -30,6 +36,8 @@
 @media (max-width: 1024px) {
   :root {
     --m-tabbar-h: calc(var(--m-tabbar-row) + env(safe-area-inset-bottom, 0px));
+    --m-float-base: max(var(--m-tabbar-h), env(safe-area-inset-bottom, 0px));
+    --m-hub-base: max(calc(var(--m-tabbar-h) - 4px), env(safe-area-inset-bottom, 0px));
   }
   /* WebKit draws native <select>, date and time controls LIGHT unless the page declares a dark scheme: on iPhone the
      Open Flow filters and the box beside the Terminal clock rendered as unreadable white boxes (mobile UX audit
@@ -40,6 +48,11 @@
 
 /* The full-screen phone chart owns the whole viewport: no tab bar there (owner decision), so nothing is reserved. */
 @media (max-width: 1024px) {
-  :root[data-mobile-chart-shell] { --m-tabbar-h: 0px; }
+  :root[data-mobile-chart-shell] { --m-tabbar-h: 0px; --m-float-base: env(safe-area-inset-bottom, 0px);
+    --m-hub-base: env(safe-area-inset-bottom, 0px); }
+}
+/* A rotated phone outside the chart: a compact bar. */
+@media (max-width: 1024px) and (orientation: landscape) and (max-height: 500px) {
+  :root { --m-tabbar-row: 44px; }
 }
 /* An iPad in landscape at >= 1025 px with a touch screen keeps the desktop rail, so it gets no tab bar either. */

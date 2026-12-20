@@ -9,6 +9,7 @@ import { FREE_PAGES } from '../../constants/freePages'
 import { useTerminalNavPath } from '../../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
 import useSupportUnread from '../../hooks/useSupportUnread'
+import { openFeedback, feedbackMenuMounted } from '../feedbackDoor'
 import { PurchaseSurface } from '../../lib/billingMode'
 
 const fetcher = (url) =>
@@ -171,6 +172,24 @@ export default function MoreSheet({ open, onClose }) {
             </div>
           )
         })}
+
+        {/* 2026-12-19 (one floating control per screen): the corner "?" is not drawn on touch; this row is its door. */}
+        <div className={styles.section}>
+          <button
+            type="button"
+            className={styles.item}
+            data-more-help=""
+            onClick={() => {
+              onClose?.()
+              if (feedbackMenuMounted()) openFeedback('menu')
+              else navigate('/support')
+            }}
+          >
+            <span className={styles.icon} aria-hidden="true"><UIcon name="info" size={20} /></span>
+            <span className={styles.itemLabel}>Help &amp; feedback</span>
+            <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
+          </button>
+        </div>
 
         {/* Account / footer */}
         <div className={styles.section}>

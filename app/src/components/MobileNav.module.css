@@ -353,3 +353,25 @@
 @media (pointer: coarse) and (max-width: 640px) {
   :global(html[data-mobile-chart-shell]) .topBar { display: none; }
 }
+
+/* ── Back chevron (2026-12-19, replaces the hamburger; the menu is the tab bar's "More") ── */
+.backBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  margin-left: -8px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--ut-gold);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.backBtn:active { background: var(--bg-hover); }
+.backBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+/* With no chevron the title starts at the gutter, the iOS inline-title position. */
+.topBar { padding-left: 16px; }
