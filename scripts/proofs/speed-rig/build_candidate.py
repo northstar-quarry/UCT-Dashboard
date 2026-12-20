@@ -294,8 +294,10 @@ def build_side(side: str, ref: str, sha: str, extra: str, out_root: str, tmp: st
     uid, gid = os.getuid(), os.getgid()
     cmd = ["docker", "run", "--rm", "--user", f"{uid}:{gid}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
            "--pids-limit", "4096", "-e", "HOME=/tmp", "-e", "npm_config_cache=/tmp/.npm", "-e", f"NODE_OPTIONS=--max-old-space-size={heap_mb()}",
-           "--env-file", env_file, "-v", f"{os.path.join(src, 'app')}:/app", "-v", f"{dist}:/out", "-w", "/app", IMAGE,
-           "sh", "-c", "npm ci --no-audit --no-fund && npx vite build --outDir /out --emptyOutDir --logLevel warn"]
+           "--env-file", env_file, "-v", f"{os.path.join(src, 'app')}:/app", "-v", f"{dist}:/app/dist", "-w", "/app", IMAGE,
+           "sh", "-c", "npm ci --no-audit --no-fund && npx vite build --outDir dist --emptyOutDir --logLevel warn"]
+    # (2026-12-20) the output is mounted at app/dist, where vite writes it in production (Dockerfile.web) and on the PC
+    # (build2.sh): a hidden map's `sources` then read ../../src/... as theirs do (an /out mount made them ../../app/src/...)
     import secrets
     import time
     t0 = time.time()
