@@ -122,6 +122,9 @@ export const MANIFEST = [
   r("/journal-2-0/wrapped/:year", "J2WrappedSurface", "detail"),
   r("/support", "Support", "surface"),
   r("/settings", "Settings", "surface", 11),
+  // iOS app program PR-7b: self-serve account deletion, reached from Settings, the subscribe page and the
+  // in-app no-access screen; not a sidebar entry.
+  r("/account/delete", "AccountDelete", "surface"),
   r("/admin", "Admin", "admin"),
   r("/catalysts/history", "CatalystsHistory", "surface"),
   r("/admin/chart-health", "ChartHealth", "admin"),

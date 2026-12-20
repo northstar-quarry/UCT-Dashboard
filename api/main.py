@@ -12018,6 +12018,16 @@ async def lifespan(app: FastAPI):
                 print("[startup] account tombstone sweep registered (every 6h, first in 10 min)")
         except Exception as e:
             print(f"[startup] account tombstone sweep registration failed (non-fatal): {e}")
+        # iOS PR-7b: the self-serve deletion executor (every 15 min, one at a time). Registered
+        # always: with ACCOUNT_SELF_DELETE_ENABLED off no row is ever 'scheduled', so a tick is one
+        # SELECT that finds nothing; a request made while it was on still completes after a
+        # switch-off, because the member was told the date.
+        try:
+            from api.services import account_deletion as _account_deletion
+            _account_deletion.register_jobs(_scheduler)
+            print("[startup] account deletion executor registered (every 15 min)")
+        except Exception as e:
+            print(f"[startup] account deletion executor registration failed (non-fatal): {e}")
         # Community reports (iOS app program PR-5, App Store Guideline 1.2): members are told a
         # moderator reviews every report within 24 hours. Hourly, an open report older than
         # 20 hours pings the ops channel ONCE (claimed per report, so a restart never re-pings).
