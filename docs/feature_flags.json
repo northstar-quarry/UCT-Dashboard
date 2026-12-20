@@ -4351,7 +4351,7 @@
       "kind": "config",
       "status": "armed",
       "default": "class",
-      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_PER_CLASS_LIMIT each, instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
+      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_CLASS_LIMITS each (app:2,desktop:1,web:1), instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
     },
     "SESSION_PER_CLASS_LIMIT": {
       "repo": "uct-dashboard",
@@ -4359,7 +4359,15 @@
       "kind": "config",
       "status": "armed",
       "default": "1",
-      "note": "Lane X12: how many sessions of ONE device class (desktop app / web browser / phone or tablet app) an account keeps in SESSION_LIMIT_MODE=class. 1 (default, set on no service) is owner decision D2: an iPhone and an iPad are the same class, so signing in on one signs the other out; 2 would keep both."
+      "note": "Lane X12: the FALLBACK count for a device class SESSION_CLASS_LIMITS does not name (today only the App Review probe), and for a malformed entry there. 1 (default, set on no service). The named classes (app, desktop, web) take their counts from SESSION_CLASS_LIMITS, so this knob no longer decides whether an iPhone and an iPad coexist."
+    },
+    "SESSION_CLASS_LIMITS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::class_limit (read per call at sign-in; comma list of class:count, classes app / desktop / web; a count below 1 is 1; an unnamed class or an unparseable count falls back to SESSION_PER_CLASS_LIMIT)",
+      "kind": "config",
+      "status": "armed",
+      "default": "app:2,desktop:1,web:1",
+      "note": "Lane X12b, owner decision 2026-12-20: in SESSION_LIMIT_MODE=class each device class keeps its own count. app (the iPhone/iPad/Android app) = 2, because an iPhone + an iPad together is a normal member setup and must not sign each other out; a third app sign-in replaces the oldest app session and revokes its phone credential. desktop (the desktop app) = 1 and web (a browser) = 1 stay as strict as D2. The default IS the decision, set on no service. Settings -> Active sessions labels the two apart ('UCT iPhone app' / 'UCT iPad app', from the WebView's User-Agent) but they stay one class. Recovery: 'app:1,desktop:1,web:1' puts back one app session."
     },
     "SESSION_DEVICE_LIMIT": {
       "repo": "uct-dashboard",
