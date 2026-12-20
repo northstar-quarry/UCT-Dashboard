@@ -2349,6 +2349,80 @@ var __lib = (function () {
     });
     return r ? r.map(copy) : [];
   }
+  // ⭐⭐ (2026-12-20, set N N145 x3: "a flat base is any 25-bar window under 15%", "cup with handle left out", "a daily
+  // chart sized in weeks") BASES AS A GROWTH TRADER READS THEM, in WEEKS (5 bars a week on a daily chart, 1 on a weekly),
+  // each starting at its own peak after a prior advance of at least priorGain percent, measured on the bars before this
+  // one (never repainting):
+  //   flat          at least flatWeeks long, at most flatDepth percent deep; pivot = the peak
+  //   cup-handle    at least cupWeeks long, cupDepth[0]..cupDepth[1] percent deep; after the low the right side's high, then
+  //                 a handle of at least handleWeeks, at most handleDepth percent deep, its low in the cup's upper half;
+  //                 pivot = the handle's high
+  //   double-bottom at least cupWeeks long, the same depth; a second low undercutting the first by at most 5 percent, with
+  //                 a middle peak at least 40 percent back up the first decline; pivot = the middle peak
+  // { kind (null when no base), start, end, pivot, depth, length, weeks, low, lowIndex, mid (handle start or middle peak),
+  //   breakout (this bar closes above the pivot of the base that stood on the bar before), last (the newest breakout's base) }
+  function bases(opts) {
+    opts = opts || {};
+    function num(v, d, who) { v = v === undefined ? d : v; if (typeof v !== "number" || !(v > 0)) throw new Error("bar.ta.bases(opts): " + who + " is a number above 0, got " + JSON.stringify(v)); return v; }
+    var flatWeeks = num(opts.flatWeeks, 5, "flatWeeks"), flatDepth = num(opts.flatDepth, 15, "flatDepth"),
+      cupWeeks = num(opts.cupWeeks, 7, "cupWeeks"), handleWeeks = num(opts.handleWeeks, 1, "handleWeeks"),
+      handleDepth = num(opts.handleDepth, 12, "handleDepth"), priorGain = num(opts.priorGain, 20, "priorGain"),
+      priorWeeks = num(opts.priorWeeks, 12, "priorWeeks"), maxWeeks = num(opts.maxWeeks, 40, "maxWeeks");
+    var cupDepth = opts.cupDepth === undefined ? [12, 35] : opts.cupDepth;
+    if (!Array.isArray(cupDepth) || cupDepth.length !== 2 || !(cupDepth[0] >= 0) || !(cupDepth[1] > cupDepth[0])) throw new Error("bar.ta.bases(opts): cupDepth is [min, max] percent, got " + JSON.stringify(cupDepth));
+    var key = "__bases|" + [flatWeeks, flatDepth, cupWeeks, cupDepth[0], cupDepth[1], handleWeeks, handleDepth, priorGain, priorWeeks, maxWeeks].join("|");
+    var none = function (last) { return { kind: null, start: null, end: null, pivot: null, depth: null, length: null, weeks: null, low: null, lowIndex: null, mid: null, breakout: false, last: last }; };
+    var r = walk(key, __i, function () { return { last: null, wk: null }; }, function (st, t) {
+      if (st.wk === null) { var res0 = __dvResolution(); st.wk = res0.isweekly ? 1 : res0.ismonthly ? 0.25 : 5; }
+      var wk = st.wk, e = t - 1, maxLen = Math.round(maxWeeks * wk);
+      if (e < 1) return none(st.last);
+      var H = null, P = -1;
+      for (var q = e; q >= Math.max(0, e - maxLen + 1); q--) { var hq = __at("high", q); if (hq !== null && (H === null || hq > H)) { H = hq; P = q; } }
+      if (P < 0) return none(st.last);
+      var len = e - P + 1;
+      if (len < Math.round(Math.min(flatWeeks, cupWeeks) * wk)) return none(st.last);
+      var L = null, Li = -1;
+      for (q = P + 1; q <= e; q++) { var lq = __at("low", q); if (lq !== null && (L === null || lq < L)) { L = lq; Li = q; } }
+      if (L === null) return none(st.last);
+      var pl = null;
+      for (q = Math.max(0, P - Math.round(priorWeeks * wk)); q < P; q++) { var x = __at("low", q); if (x !== null && (pl === null || x < pl)) pl = x; }
+      if (pl === null || !(H / pl - 1 >= priorGain / 100)) return none(st.last);
+      var depth = (H - L) / H * 100, out = null;
+      if (depth >= cupDepth[0] && depth <= cupDepth[1] && len >= Math.round(cupWeeks * wk)) {
+        var R = null, Ri = -1;
+        for (q = Li + 1; q <= e; q++) { var hr = __at("high", q); if (hr !== null && (R === null || hr >= R)) { R = hr; Ri = q; } }
+        if (R !== null && e - Ri + 1 >= Math.round(handleWeeks * wk)) {
+          var hl = null;
+          for (q = Ri + 1; q <= e; q++) { var lh = __at("low", q); if (lh !== null && (hl === null || lh < hl)) hl = lh; }
+          if (hl !== null && (R - hl) / R * 100 <= handleDepth && hl >= L + (H - L) / 2)
+            out = { kind: "cup-handle", pivot: R, mid: Ri };
+        }
+        if (!out && Li - P > Math.round(wk)) {
+          var L1 = null, L1i = -1;
+          for (q = P + 1; q <= Li - Math.max(1, Math.round(wk)); q++) { var l1 = __at("low", q); if (l1 !== null && (L1 === null || l1 < L1)) { L1 = l1; L1i = q; } }
+          if (L1 !== null && L <= L1 && L >= L1 * 0.95) {
+            var M = null, Mi = -1;
+            for (q = L1i + 1; q < Li; q++) { var hm = __at("high", q); if (hm !== null && (M === null || hm > M)) { M = hm; Mi = q; } }
+            if (M !== null && (M - L1) / (H - L1) >= 0.4) {
+              var above = false;
+              for (q = Mi + 1; q <= e; q++) { var hx = __at("high", q); if (hx !== null && hx > M) { above = true; break; } }
+              if (!above) out = { kind: "double-bottom", pivot: M, mid: Mi };
+            }
+          }
+        }
+      }
+      if (!out && depth <= flatDepth && len >= Math.round(flatWeeks * wk)) out = { kind: "flat", pivot: H, mid: null };
+      if (!out) return none(st.last);
+      var c = __at("close", t);
+      var res = { kind: out.kind, start: P, end: e, pivot: out.pivot, depth: depth, length: len, weeks: len / wk, low: L, lowIndex: Li,
+        mid: out.mid, breakout: c !== null && c > out.pivot, last: st.last };
+      if (res.breakout) { st.last = copy(res); st.last.last = null; st.last.bar = t; res.last = st.last; }
+      return res;
+    });
+    if (!r) return none(null);
+    var o = copy(r); o.last = r.last ? copy(r.last) : null;
+    return o;
+  }
   // ⭐⭐ (2026-12-16, JS capability: chart patterns) THE CLASSIC SHAPES, read off confirmed swings so nothing repaints: a
   // swing is known 'right' bars after it forms, and a pattern is CONFIRMED only by a close through its line.
   //   two tops / bottoms within 'tol' percent, the dip between them at least 'tol' deep, come from beyond the neckline
@@ -3025,7 +3099,7 @@ var __lib = (function () {
   }
   var TA = {
     candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, bases: bases, structure: structure, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
