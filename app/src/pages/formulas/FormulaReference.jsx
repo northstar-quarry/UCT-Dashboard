@@ -92,7 +92,7 @@ export default function FormulaReference() {
     // the whole formula vocabulary rather than failing outright.
     try { pine = (await import('./referencePineData')).pineForDownload() } catch { pine = {} }
     const text = buildReferenceText(vocab, { plain: withoutGuardIds, ...pine })
-    setDownload(saveTextFile(text) ? 'done' : 'failed')
+    setDownload((await saveTextFile(text)) ? 'done' : 'failed')
   }, [vocab])
   const result = useMemo(() => searchVocabulary(query, vocab), [query, vocab])
 

@@ -1,3 +1,4 @@
+import { dataUrlToBlob, saveFileOrSay } from "../lib/saveFile";
 import { useState, useEffect, useMemo, useCallback, useRef, Fragment, lazy, Suspense } from "react";
 import TickerPopup from "../components/TickerPopup";
 import useLongPress from "../components/mobile/useLongPress";
@@ -2060,11 +2061,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       setTimeout(() => setStatus(""), 2000);
     } catch(e) {
       // Fallback to download if clipboard fails
-      const link = document.createElement("a");
       const side = wlViewFilter === "both" ? "Full" : wlViewFilter === "bull" ? "Bull" : "Bear";
-      link.download = `UCT_Watchlist_${side}_${wlDate}.png`;
-      link.href = canvas.toDataURL();
-      link.click();
+      saveFileOrSay(dataUrlToBlob(canvas.toDataURL()), `UCT_Watchlist_${side}_${wlDate}.png`);
     }
   };
 

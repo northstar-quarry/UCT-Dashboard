@@ -12,18 +12,10 @@ const DOOR = './saveFile.js'
 const PATTERN = /\.download\s?=|download=/
 
 const ALLOWLIST = {
-  '../components/StockChart.jsx': 'chart PNG from a data: URL inside the 11k-line chart; next pass',
   '../components/voice/VoiceSessionsPanel.jsx': 'admin voice-session trace (admin only)',
   '../pages/Admin.jsx': 'admin only (spec: exempt)',
-  '../pages/ModelBook.jsx': 'chart PNG from a data: URL; next pass',
-  '../pages/OptionsFlow.jsx': 'partner-owned file (rebase-safe edits only); watchlist PNG; next pass with the partner',
   '../pages/OptionsFlow_admin.jsx': 'admin only (spec: exempt)',
-  '../pages/breadth/v2/BreadthChartsV2.jsx': 'chart PNG from a data: URL; next pass',
-  '../pages/charts/mobile/MobileChartsApp.jsx': 'a File the member picked, handed back; next pass',
-  '../pages/formulas/referenceDownload.js': 'injected-environment helper with its own tests; next pass',
-  '../pages/journal-2-0/components/notebook/DocumentPreviewSheet.jsx': 'an attachment link (server URL); next pass via saveUrl',
   '../pages/journal-2-0/components/notebook/NoteEditorPage.jsx': 'comments only: TipTap emits download= on attachment links (the shell opens them)',
-  '../pages/journal-2-0/lib/exportNote.js': 'note image export; next pass',
 }
 
 const offenders = () => Object.entries(SOURCES)
