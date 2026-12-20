@@ -2376,17 +2376,16 @@ var __lib = (function () {
       if (st.wk === null) { var res0 = __dvResolution(); st.wk = res0.isweekly ? 1 : res0.ismonthly ? 0.25 : 5; }
       var wk = st.wk, e = t - 1, maxLen = Math.round(maxWeeks * wk);
       if (e < 1) return none(st.last);
-      var H = null, P = -1;
-      for (var q = e; q >= Math.max(0, e - maxLen + 1); q--) { var hq = __at("high", q); if (hq !== null && (H === null || hq > H)) { H = hq; P = q; } }
-      if (P < 0) return none(st.last);
+      function baseFrom(P) {
+      var H = __at("high", P), q;
       var len = e - P + 1;
-      if (len < Math.round(Math.min(flatWeeks, cupWeeks) * wk)) return none(st.last);
+      if (len < Math.round(Math.min(flatWeeks, cupWeeks) * wk)) return null;
       var L = null, Li = -1;
       for (q = P + 1; q <= e; q++) { var lq = __at("low", q); if (lq !== null && (L === null || lq < L)) { L = lq; Li = q; } }
-      if (L === null) return none(st.last);
+      if (L === null) return null;
       var pl = null;
       for (q = Math.max(0, P - Math.round(priorWeeks * wk)); q < P; q++) { var x = __at("low", q); if (x !== null && (pl === null || x < pl)) pl = x; }
-      if (pl === null || !(H / pl - 1 >= priorGain / 100)) return none(st.last);
+      if (pl === null || !(H / pl - 1 >= priorGain / 100)) return null;
       var depth = (H - L) / H * 100, out = null;
       if (depth >= cupDepth[0] && depth <= cupDepth[1] && len >= Math.round(cupWeeks * wk)) {
         var R = null, Ri = -1;
@@ -2412,7 +2411,27 @@ var __lib = (function () {
         }
       }
       if (!out && depth <= flatDepth && len >= Math.round(flatWeeks * wk)) out = { kind: "flat", pivot: H, mid: null };
-      if (!out) return none(st.last);
+      if (!out) return null;
+      return { P: P, len: len, L: L, Li: Li, depth: depth, out: out };
+      }
+      // the window's highest high (tried first, as before), and the TOPS no later bar (up to e) has exceeded, newest first:
+      // a bar of a decline (lower than the bar before) is no top, or a crash's own bars would fill the tries
+      var top = -1, run = null, tops = [];
+      for (var q = e; q >= Math.max(0, e - maxLen + 1); q--) {
+        var hq = __at("high", q);
+        if (hq === null || (run !== null && !(hq > run))) continue;
+        run = hq; top = q;
+        var hb = q > 0 ? __at("high", q - 1) : null;
+        if (hb === null || hq >= hb) tops.push(q);
+      }
+      if (top < 0) return none(st.last);
+      // ⭐ (2026-12-20, P5599: "no arrow where price visibly closed above the drawn pivot", 6 breakouts in 1500 bars) a base
+      // that forms under an older, higher peak (a stock rebuilding after a deep correction) is measured from its OWN peak:
+      // the window's highest high first, then up to six newer tops, oldest first
+      var tries = [top].concat(tops.filter(function (x) { return x !== top; }).reverse().slice(0, 6)), found = null;
+      for (var ti = 0; ti < tries.length && !found; ti++) found = baseFrom(tries[ti]);
+      if (!found) return none(st.last);
+      var P = found.P, len = found.len, L = found.L, Li = found.Li, depth = found.depth, out = found.out;
       var c = __at("close", t);
       var res = { kind: out.kind, start: P, end: e, pivot: out.pivot, depth: depth, length: len, weeks: len / wk, low: L, lowIndex: Li,
         mid: out.mid, breakout: c !== null && c > out.pivot, last: st.last };

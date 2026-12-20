@@ -44,6 +44,13 @@ describe('bar.ta.bases on hand-built paths', () => {
     const flatOnly = Array.from({ length: 80 }, (_, k) => 95 + 3 * Math.sin(k / 3))
     expect(run(mk(flatOnly)).k.every((x) => x === 0)).toBe(true)
   })
+  it('a base under an older, higher peak is measured from its own peak (P5599: a rebuild after a deep correction)', () => {
+    // peak 100 (bar 40), a crash to 50 (bars 41-60), a rally to 80 (61-80), then six weeks quiet under 80.5 and a close above
+    const rebuild = [...ramp(100, 50, 20), ...ramp(50, 80, 20), ...Array.from({ length: 30 }, (_, k) => 76 + 2 * Math.sin(k / 3))]
+    const b = run(mk([...UP, ...rebuild, 82]))
+    expect([b.k[111], b.s[111], b.p[111], b.br[111]]).toEqual([KIND.flat, 80, 80.5, 1])
+    expect(b.br.slice(0, 111).every((x) => x === 0)).toBe(true)
+  })
   it('weeks are weeks on a weekly chart', () => {
     const base = Array.from({ length: 6 }, (_, k) => 95 + 3 * Math.sin(k))
     const b = run(mk([...ramp(50, 100, 15), ...base, 102], 7 * 86400))
