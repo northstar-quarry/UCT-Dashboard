@@ -129,3 +129,27 @@ def test_the_ledger_records_every_knob():
                         .read_text(encoding="utf-8"))
     for name in ("APPLE_TEAM_ID", "IOS_BUNDLE_ID", "ANDROID_PACKAGE_NAME", "ANDROID_CERT_SHA256"):
         assert name in ledger["knobs"], name
+
+
+def test_assetlinks_answers_directly_with_head_and_a_cache_header(client, monkeypatch):
+    """Google's verifier (and Android 12+ at install) fetches it with no redirect allowed."""
+    monkeypatch.setenv("ANDROID_PACKAGE_NAME", "com.uctintelligence.app")
+    monkeypatch.setenv("ANDROID_CERT_SHA256", CERT)
+    r = client.get(ASSETLINKS)
+    assert r.status_code == 200 and not r.is_redirect and "location" not in r.headers
+    assert r.headers["content-type"] == "application/json"
+    assert r.headers["cache-control"] == "public, max-age=3600"
+    assert isinstance(r.json(), list)
+    head = client.head(ASSETLINKS)
+    assert head.status_code == 200 and head.headers["content-type"] == "application/json"
+
+
+def test_assetlinks_unset_is_a_clean_uncached_404_never_the_spa_shell(client, monkeypatch):
+    for env in ({}, {"ANDROID_PACKAGE_NAME": "com.uctintelligence.app"}, {"ANDROID_CERT_SHA256": CERT}):
+        for k in ("ANDROID_PACKAGE_NAME", "ANDROID_CERT_SHA256"):
+            monkeypatch.delenv(k, raising=False)
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        r = client.get(ASSETLINKS)
+        assert r.status_code == 404 and r.content == b"", env
+        assert r.headers["cache-control"] == "no-store"      # a cached 404 would outlive the fix

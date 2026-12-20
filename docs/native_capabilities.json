@@ -25,18 +25,20 @@
     "site-events": {
       "platforms": [
         "desktop",
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "Nothing is sent: shell telemetry only exists inside an app.",
-      "added": "before 2026-12-19 (ledger start); ios 2026-12-19 (bridge v2: reportEvent, 'signed_in' -> first_signin)"
+      "added": "before 2026-12-19 (ledger start); ios 2026-12-19 (bridge v2: reportEvent, 'signed_in' -> first_signin); android 2026-12-20 (Android shell, bridge v3)"
     },
     "app-update": {
       "platforms": [
         "desktop",
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "A browser reload picks up the new deploy; no restart or App Store prompt.",
-      "added": "2026-12-19 (ios); desktop before 2026-12-19"
+      "added": "2026-12-19 (ios); desktop before 2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "disk-space": {
       "platforms": [
@@ -47,73 +49,82 @@
     },
     "native-push": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "Web Push (utils/webPush.js) where the browser supports it; in-app and email alerts otherwise.",
-      "added": "2026-12-19; push.getToken 2026-12-19 (ios bridge v3)"
+      "added": "2026-12-19; push.getToken 2026-12-19 (ios bridge v3); android 2026-12-20 CONDITIONAL (bridge.android.json `conditional`: only a build with google-services.json reports it; server sender api/services/fcm.py, inert until FCM_SERVICE_ACCOUNT_JSON + FCM_PROJECT_ID)"
     },
     "biometric": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "Normal password sign-in and the browser's own saved-password autofill.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "haptics": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "No haptic feedback (iOS Safari has no navigator.vibrate).",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "share": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "navigator.share where available, else copy-link.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "status-bar": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "theme-color meta tag colors the browser chrome.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "saveFile": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "A normal <a download> blob download.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "openExternal": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "window.open in a new tab.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "billing-mode": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "Browsers and the desktop app always sell as today (billingMode 'web'); a shell value can only RESTRICT, the server knob decides.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "badge": {
       "platforms": [
         "ios"
       ],
       "web_fallback": "No icon badge: a browser tab has none (the bell count shows in the page).",
-      "added": "2026-12-19 (ios bridge v3)"
+      "added": "2026-12-19 (ios bridge v3); android: UNSUPPORTED (bridge.android.json `unsupported`), so hasNativeCapability('badge') is false there and any badge control hides"
     },
     "session-keeper": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "web_fallback": "The 30-day uct_session cookie only: after it lapses the member signs in again.",
-      "added": "2026-12-19 (ios bridge v3)"
+      "added": "2026-12-19 (ios bridge v3); android 2026-12-20 (Android shell, bridge v3)"
     }
   }
 }
