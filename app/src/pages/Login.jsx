@@ -7,6 +7,7 @@ import AuthShell, { prefersReducedMotion } from '../components/auth/AuthShell'
 import { holdSignIn, releaseSignIn } from '../components/auth/signInHold'
 import PasswordField from './PasswordField'
 import styles from './AuthForm.module.css'
+import { memberHome } from '../lib/memberHome'
 
 /** How long the mark's success flare plays before the app opens (owner's pick, 2026-12-05). None for reduced motion. */
 export const CELEBRATE_MS = 350
@@ -67,7 +68,8 @@ export default function Login() {
     // the same chokepoint isPaid mirrors) straight off THIS response — never
     // re-derived, and never read from context, which would still be the
     // PRE-login value at this point in the render.
-    go(data?.paid_equiv ? '/charts' : UPGRADE_PATH)
+    // iOS app program (2026-12-19): the member's home is Today on a phone, tablet or in the app, Charts on desktop.
+    go(data?.paid_equiv ? memberHome() : UPGRADE_PATH)
   }
 
   const handleSubmit = async (e) => {

@@ -22,6 +22,7 @@ from api import chart_edge_token
 from api.limiter import limiter
 from api.routers.waitlist import coming_soon_mode
 from api.services import totp_service
+from api.services import app_config
 # Wave 8 seam S8-1: the ONE parse for every Notebook capability flag. The truthy /
 # falsy sets live there now; `_breadth_dc_flags` below reads the same two sets.
 from api.services.notebook_flags import FALSY as _FALSY, TRUTHY as _TRUTHY, flag_on
@@ -852,6 +853,25 @@ def _feature_status(payload: dict) -> dict:
         return {"measured": False, "features": []}
 
 
+def _billing_app_modes() -> dict:
+    """The phone apps' billing modes (api/services/billing_mode.py). Never raises: this payload is the
+    universal auth path, so a failure here reads as `none` everywhere (sell nothing in an app)."""
+    try:
+        from api.services import billing_mode
+        return billing_mode.app_modes()
+    except Exception:
+        return {"ios": "none", "android": "none"}
+
+
+def _refuse_in_app_purchase(request: Request) -> None:
+    """403 when a phone app (UCTApp/<platform>/<semver> UA) asks for a checkout or the billing portal
+    while its billing mode does not sell there. Defence in depth behind the client gate
+    (app/src/lib/billingMode.js); the UA is spoofable, so this only ever REFUSES, never grants."""
+    from api.services import billing_mode
+    if not billing_mode.checkout_allowed(request):
+        raise HTTPException(status_code=403, detail=billing_mode.REFUSAL)
+
+
 def _access_payload(user: dict, plan: str) -> dict:
     """Shared access fields for every auth response (signup/login/me).
 
@@ -875,7 +895,7 @@ def _access_payload(user: dict, plan: str) -> dict:
             "days_left": ts["days_left"] if trial_active else 0,
         },
         "paid_equiv": bool(is_paid_plan or trial_active),
-        "billing": {"annual_available": annual_available()},
+        "billing": {"annual_available": annual_available(), "app_modes": _billing_app_modes()},
         # ── S12 rollout cohorts (TERM-068 / RM-N11 rung zero) ───────────────
         # ⭐ THE ONE THING THE CLIENT COULD NOT KNOW. The cohort store has
         # shipped since 2026-09-12 and every gate over it was server-side, so a
@@ -1343,6 +1363,9 @@ def me(response: Response, user: dict = Depends(get_current_user)):
             "current_period_end": sub["current_period_end"] if sub else None,
         } if sub else None,
         **_access_payload(user, plan),
+        # the phone app's minimum supported version + store links (api/services/app_config.py;
+        # lib/appUpdate.js compares it with the shell's version, `app-update` capability)
+        "app": app_config.public_config(),
     }
 
 
@@ -3190,18 +3213,22 @@ class CheckoutRequest(BaseModel):
 
 
 @router.post("/checkout")
-def checkout(user: dict = Depends(get_current_user), body: Optional[CheckoutRequest] = None):
+def checkout(request: Request, user: dict = Depends(get_current_user), body: Optional[CheckoutRequest] = None):
     """Redirect user to Stripe Checkout to subscribe. Optional body {plan}.
 
-    First-ever subscribers get the 7-day card-required free trial
-    (subscription_data.trial_period_days — the landing/Terms promise); anyone
-    who has held a subscription before pays from day one."""
+    No free trial (owner decision 2026-12-19: web and the iOS app match): a new
+    checkout is charged from day one. `stripe_service.trial_period_days()`
+    (knob STRIPE_TRIAL_DAYS, default 0) can bring a first-subscriber trial back
+    without a deploy; anyone who has held a subscription before never gets one.
+    Members already trialing in Stripe are not touched here."""
+    _refuse_in_app_purchase(request)
     # Pre-launch: nobody is billed while the public site says COMING SOON.
     if coming_soon_mode():
         raise HTTPException(status_code=403, detail="Subscriptions open at launch.")
-    from api.services.stripe_service import TRIAL_PERIOD_DAYS, is_trial_eligible
+    from api.services.stripe_service import is_trial_eligible, trial_period_days
     billing = body.plan if (body and body.plan in ("monthly", "annual")) else "monthly"
-    trial_days = TRIAL_PERIOD_DAYS if is_trial_eligible(user["id"]) else None
+    offered = trial_period_days()
+    trial_days = offered if (offered and is_trial_eligible(user["id"])) else None
     try:
         url = create_checkout_session(
             user_id=user["id"],
@@ -3218,8 +3245,9 @@ def checkout(user: dict = Depends(get_current_user), body: Optional[CheckoutRequ
 
 
 @router.post("/portal")
-def portal(user: dict = Depends(get_current_user)):
+def portal(request: Request, user: dict = Depends(get_current_user)):
     """Redirect user to Stripe Customer Portal to manage subscription."""
+    _refuse_in_app_purchase(request)
     try:
         url = create_portal_session(
             user_id=user["id"],
@@ -3323,6 +3351,10 @@ _PREFERENCE_KEYS = {
     # SHAPE and the sizes are checked (`_validate_journal_boards`), never the widget types.
     "journal_boards": "journal_boards",
     "journal_boards_tablet": "journal_boards",
+    # Journal parity (2026-12-19): the Journal board's OWN look, when the member picks "This Journal's own" instead
+    # of following the Charts board's `charts_density`. Same shape as `charts_density` (charts/density/boardDensity.js:
+    # the look's settings that differ from standard, the saved looks, the UCT theme), written by the same updaters.
+    "journal_density": _PREF_OPAQUE,
     "joystick_hub": "joystick_hub",
     "multichart_state": _PREF_OPAQUE,
     "news_widget_settings": _PREF_OPAQUE,
@@ -3446,6 +3478,7 @@ _PREFERENCE_KEYS = {
     # by derivation, which was not run before that push. Run it.
     "watchlist_perf_cols": _PREF_OPAQUE,
     "theme_tracker_settings": _PREF_OPAQUE,
+    "today_layout": _PREF_OPAQUE,  # iOS app program 2026-12-19: Today's widget order + hidden set (pages/today/todayLayout.js)
     "tracings_doc": _PREF_OPAQUE,
     "volume_scan_lists": _PREF_OPAQUE,
     # TERM-021 read-new: the Charts board's Watchlist column layout, folded into the versioned

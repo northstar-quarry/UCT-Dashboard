@@ -6,7 +6,7 @@ export default function Terms() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Terms of Service</h1>
-      <p className={styles.subheading}>Last updated: October 12, 2026</p>
+      <p className={styles.subheading}>Last updated: December 19, 2026</p>
 
       <div className={styles.prose}>
         <h2>1. Acceptance of Terms</h2>
@@ -55,11 +55,9 @@ export default function Terms() {
           your account settings; cancellation takes effect at the end of the current billing period.
         </p>
         <p>
-          New subscriptions include a 7-day free trial. A valid payment method is required to
-          start the trial; your card is not charged until the trial ends. Cancel at any time
-          before the trial ends and you will not be charged. All charges are final and
-          non-refundable — the trial period is provided so you can evaluate the full Service
-          before any charge occurs.
+          There is no free trial. Your payment method is charged when you subscribe and at the
+          start of each renewal period. Cancel at any time before your renewal date and you will
+          not be charged again. All charges are final and non-refundable.
         </p>
 
         <h2>5. Intellectual Property</h2>
@@ -139,6 +137,22 @@ export default function Terms() {
           <li>Share your account credentials or redistribute Service content (other than Your Content)</li>
           <li>Use automated tools to access the Service without authorization</li>
         </ul>
+
+        <h3>Community standards: zero tolerance</h3>
+        <p>
+          The Floor, its chat and every other place members post (in the browser, the desktop
+          app and the phone app) have zero tolerance for objectionable content and abusive
+          members. Do not post harassment, hate speech, threats, sexual content, content that
+          encourages violence or self-harm, spam, scams or stock promotion (pump schemes), or
+          content that impersonates another person. We remove content that breaks these
+          standards, and members who post it are muted or removed from the community, or lose
+          their account.
+        </p>
+        <p>
+          Every post and comment has a Report button. A moderator reviews every report within
+          24 hours. To reach us about community content, write to{' '}
+          <a href="mailto:support@uctintelligence.com">support@uctintelligence.com</a>.
+        </p>
 
         <h2>9. Termination</h2>
         <p>

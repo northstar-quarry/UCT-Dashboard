@@ -13,6 +13,12 @@ IS what the server answers, for every completed period, by construction:
     a split for in the last 130 days is proven only where the two stores AGREE (every bar of bars-api's is in this
     worker's daily, within SPLIT_TOL): a split mended as a chart is served moves no history_rev, so rows on the wrong
     scale would stay on the device. No split list tonight: no packs.
+    ⭐ (2026-12-19) "Every bar" is every bar a split in the list's span can rescale ON ITS OWN BASIS: the bars from the
+    newest one wholly before that span onward (`split_window`). A split rescales EVERY bar before it by one ratio, so
+    a store on the wrong side of it disagrees on that bar too; an older bar that disagrees alone is a vendor value
+    the server serves (the 2010-05-07 week, a listing week), shipped as an exception like any other ticker's. Build
+    20261219T1041Z: 239 W refusals, MNST / SOXX / RUSHA on one 2010 or 2007 week each, CAN / SITM on their listing
+    week; ENVX (279 weeks at 0.8) and CBSH (its 2026-11-27 week) still refused.
 
 A ticker with no exception carries its newest completed bar (so it is named).
 
@@ -37,7 +43,7 @@ import hashlib
 import json
 import logging
 import time
-from datetime import date
+from datetime import date, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -102,12 +108,25 @@ def older_rows(sym: str, tf: str, first: int) -> Optional[List[dict]]:
     return [b for b in rows if b["t"] <= iso]
 
 
+def split_window(served: Dict[int, tuple], tf: str, span_from: Optional[int]) -> int:
+    """The first label the split check compares (see the header): the newest served bar wholly before the period holding
+    `span_from` (unix s, the split list's first day), so one bar no listed split can have touched is always compared.
+    Every bar (the oldest's label) when there is none, or no span is given."""
+    first = min(served)
+    if span_from is None:
+        return first
+    lo = _label(tf, fmt.iso_of_day_seconds(int(span_from)))
+    return max((t for t in served if t < lo), default=first)
+
+
 def exceptions(sym: str, tf: str, daily: dict, tail: dict, bound: int, *, older=older_rows,
-               split: bool = False, ended: Optional[int] = None) -> Tuple[Optional[list], str]:
+               split: bool = False, ended: Optional[int] = None,
+               span_from: Optional[int] = None) -> Tuple[Optional[list], str]:
     """(the bars to ship, "ok") or (None, why the ticker is not proven). `daily`, `tail`: D pack and bars-api columns;
     `bound`: the first label that is not compared (the period in progress at bars-api's session); `split`: the vendor
-    lists one, so the two stores must agree; `ended`: bars-api's mark (unix s of the series' last session): every period
-    through the one holding it is compared instead (see the header)."""
+    lists one, so the two stores must agree from `split_window` on (`span_from`: unix s of the split list's first day;
+    None: every bar); `ended`: bars-api's mark (unix s of the series' last session): every period through the one
+    holding it is compared instead (see the header)."""
     if daily["vscale"] != 1 or tail["vscale"] != 1:
         return None, "volume"
     if ended is not None:
@@ -132,9 +151,11 @@ def exceptions(sym: str, tf: str, daily: dict, tail: dict, bound: int, *, older=
     built = {t: r for t, r in derive(daily, tf).items() if t < bound}
     if any(t not in served for t in built):
         return None, "server-lacks"                       # a device would draw a bar the server does not
-    if split and any(t not in built or any(abs(a / b - 1.0) > SPLIT_TOL for a, b in zip(served[t][:4], built[t][:4]))
-                     for t in served):
-        return None, "split"
+    if split:
+        since = split_window(served, tf, span_from)
+        if any(t not in built or any(abs(a / b - 1.0) > SPLIT_TOL for a, b in zip(served[t][:4], built[t][:4]))
+               for t in served if t >= since):
+            return None, "split"
     out = [t for t in sorted(served) if built.get(t) != served[t]]
     if len(out) > MAX_ROWS:
         return None, "too-many"
@@ -160,6 +181,7 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
     from api.services.massive import to_polygon_symbol
     pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf)) for tf in ffseed.WM_TFS}
     bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
+    span_from = fmt._day_seconds((date.fromisoformat(m["asof"]) - timedelta(days=ffseed.WM_SPLIT_SPAN_DAYS)).isoformat())
     stats = {tf: {"tickers": 0, "bars": 0, "why": {}, "named": {}} for tf in pbs}
     for data in dailies():
         tr = fmt.read_trailer(data)
@@ -175,7 +197,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                         daily = daily or fmt.decode_symbol_fast(data, tr, sym)
                         end = (ttr.get("ended") or {}).get(sym)
                         rows, why = exceptions(sym, tf, daily, fmt.decode_symbol_fast(blob, ttr, sym), bound[tf], older=older,
-                                               split=to_polygon_symbol(sym).upper() in splits, ended=end)
+                                               split=to_polygon_symbol(sym).upper() in splits, ended=end,
+                                               span_from=span_from)
                         if rows:
                             if end is not None:
                                 pb.mark_ended(sym, end)

@@ -312,7 +312,10 @@ function fakeBind(def, column = GAP_LOW) {
     applyData: (series, data) => series.setData(data),
     resolvePlacement: () => ({ paneIndex: 0, scaleId: 'right', scaleOptions: null, autoscale: 'exclude' }),
   })
+  // (2026-12-19) less the series that draws nothing and only fits the price scale to a script's lines (`binder.syncPriceFits`:
+  // a 0 on every bar)
   const sets = fake.calls.filter((c) => c.method === 'setData').map((c) => c.args[0])
+    .filter((d) => !(d.length === bars.length && d.every((p) => p.value === 0)))
   return { sets }
 }
 

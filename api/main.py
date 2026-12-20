@@ -12018,6 +12018,15 @@ async def lifespan(app: FastAPI):
                 print("[startup] account tombstone sweep registered (every 6h, first in 10 min)")
         except Exception as e:
             print(f"[startup] account tombstone sweep registration failed (non-fatal): {e}")
+        # Community reports (iOS app program PR-5, App Store Guideline 1.2): members are told a
+        # moderator reviews every report within 24 hours. Hourly, an open report older than
+        # 20 hours pings the ops channel ONCE (claimed per report, so a restart never re-pings).
+        try:
+            from api.services import ugc_reports
+            if ugc_reports.register_jobs(_scheduler):
+                print("[startup] community report 24h reminder registered (hourly)")
+        except Exception as e:
+            print(f"[startup] community report reminder registration failed (non-fatal): {e}")
         # Wave 6 (controller wiring, lane F) — Notebook task reminders: one
         # in-app bell per member per ET day for tasks due today/overdue. The
         # registrar wires all three jobs itself (07:00 ET, a 09:00 ET second
@@ -12105,6 +12114,21 @@ async def lifespan(app: FastAPI):
                     _desktop_events.alert_tick()
                 except Exception as _e:  # noqa: BLE001
                     print(f"[desktop-event] alert tick failed: {_e}")
+                # iOS app lane E (2026-12): two DARK checks ride this hourly tick instead of adding leader jobs
+                # (docs/web-scheduled-jobs.txt ceiling). Each is gated inside on its own flag and its own clock:
+                # the weekly browser / desktop / iOS scorecard (CLIENT_SCORECARD_ENABLED, Mondays from 08:00 ET,
+                # once per ISO week) and the App Review demo-account check (APP_REVIEW_CHECK_ENABLED, from 06:00
+                # ET until it passes once that day; a failure alerts OPS once a day).
+                try:
+                    from api.services import client_scorecard as _client_scorecard
+                    _client_scorecard.weekly_tick()
+                except Exception as _e:  # noqa: BLE001
+                    print(f"[scorecard] tick failed: {_e}")
+                try:
+                    from api.services import app_review_check as _app_review_check
+                    _app_review_check.daily_tick()
+                except Exception as _e:  # noqa: BLE001
+                    print(f"[app-review-check] tick failed: {_e}")
             _scheduler.add_job(_desktop_events_tick,
                                trigger=CronTrigger(minute=23, timezone=_ET),
                                id="desktop_events_alerts", max_instances=1, coalesce=True,
@@ -13112,6 +13136,10 @@ app.include_router(notebook_insights_router.router)
 app.include_router(client_errors_router.router)
 # Desktop plan 5.1: the desktop shell's enum-only telemetry door (session optional) + admin read.
 app.include_router(desktop_events_router.router)
+# Imported here, not with the routers at the top, so it shifts no line number above it (the web jobs
+# census keys an id-less job by its line).
+from api.routers import app_config as app_config_router  # noqa: E402
+app.include_router(app_config_router.router)  # phone app minimum version (lane E, 2026-12)
 app.include_router(perf_beacon_router.router)
 # Speed and reliability plan item 1: admin read of the per-request and thread-pool timing record.
 app.include_router(request_timing_router.router)
@@ -13388,6 +13416,8 @@ from api.routers import filing_blackline as filing_blackline_router  # noqa: E40
 app.include_router(filing_blackline_router.router)
 from api.routers import web_push as web_push_router  # noqa: E402  (BRK-04, dark)
 app.include_router(web_push_router.router)
+from api.routers import app_push as app_push_router  # noqa: E402  (iOS app PR-8, dark)
+app.include_router(app_push_router.router)
 from api.routers import data_exports as data_exports_router  # noqa: E402  (FT-041/042/043, dark)
 app.include_router(data_exports_router.router)
 from api.routers import skill_file as skill_file_router  # noqa: E402  (TERM-061/BRK-06/FT-040, T-16: public skill file + whitelist)

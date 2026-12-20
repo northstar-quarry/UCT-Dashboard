@@ -145,3 +145,24 @@ describe('a pasted script is recognised', () => {
     expect(looksLikeScript('show me when it breaks out on big volume')).toBe(false)
   })
 })
+
+// (2026-12-19, dev asks L028, L032, M011, M013, M016) a decline that offers the nearest build is accepted in one press
+describe('a decline that offers a build', () => {
+  const news = 'UCT does not hold Reddit or any other social-media posts, so there is no daily mention count to plot. '
+    + 'The closest series is the daily count of company news stories. Want a pane under the chart plotting the daily company news count instead?'
+  it('offers the build as the first button, as a request that stands on its own', async () => {
+    const { friendlyRefusal, offeredBuild } = await import('./plainWords.js')
+    const r = friendlyRefusal({ gate: 'unsupported:js-declined', reason: news, kind: 'unsupported', words: 'reddit mentions' })
+    expect(r.steps[0]).toEqual({ label: 'Yes, build that', message: 'Yes, build a pane under the chart plotting the daily company news count instead' })
+    expect(r.steps.length).toBe(3)
+    expect(offeredBuild('No order book here. Want me to build that close-location volume split?')).toBe('Yes, build that close-location volume split')
+    expect(offeredBuild('UCT has no such data. Would you like me to shade the sessions instead?')).toBe('Yes, shade the sessions instead')
+  })
+  it('adds nothing when the decline ends on no offer', async () => {
+    const { friendlyRefusal, offeredBuild } = await import('./plainWords.js')
+    const r = friendlyRefusal({ gate: 'unsupported:js-declined', reason: 'UCT does not hold order book data, so nothing was built.', kind: 'unsupported' })
+    expect(r.steps.map(s => s.label)).toEqual(['Describe it a different way', 'Browse UCT’s built-in indicators'])
+    expect(offeredBuild('Want it? Here is why not.')).toBe('')
+    expect(offeredBuild('')).toBe('')
+  })
+})

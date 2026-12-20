@@ -9,17 +9,21 @@ import { FREE_PAGES } from '../../constants/freePages'
 import { useTerminalNavPath } from '../../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
 import useSupportUnread from '../../hooks/useSupportUnread'
+import { openFeedback, feedbackMenuMounted } from '../feedbackDoor'
+import { PurchaseSurface } from '../../lib/billingMode'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
-// The single comprehensive mobile directory. Opened by both the bottom "More"
-// tab and the top-bar menu button — one menu, branded icons (never emoji).
+// The single comprehensive mobile directory. Opened by the tab bar's "More" tab (2026-12-19; the
+// top-bar menu button is gone) — one menu, branded icons (never emoji).
 const NAV_SECTIONS = [
   {
     label: 'Core',
     items: [
       // ⚰️ Dashboard hidden (owner 2026-11-11) — /dashboard redirects to /charts.
+      // ⭐ Today (2026-12-19): the member's own dashboard, the phone and tablet home (pages/today/Today.jsx).
+      { to: '/today', label: 'Today', icon: 'dashboard' },
       { to: '/morning-wire', label: 'Morning Wire', icon: 'wire' },
       { to: '/uct-20', label: 'UCT 20', icon: 'star' },
     ],
@@ -171,6 +175,24 @@ export default function MoreSheet({ open, onClose }) {
           )
         })}
 
+        {/* 2026-12-19 (one floating control per screen): the corner "?" is not drawn on touch; this row is its door. */}
+        <div className={styles.section}>
+          <button
+            type="button"
+            className={styles.item}
+            data-more-help=""
+            onClick={() => {
+              onClose?.()
+              if (feedbackMenuMounted()) openFeedback('menu')
+              else navigate('/support')
+            }}
+          >
+            <span className={styles.icon} aria-hidden="true"><UIcon name="info" size={20} /></span>
+            <span className={styles.itemLabel}>Help &amp; feedback</span>
+            <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
+          </button>
+        </div>
+
         {/* Account / footer */}
         <div className={styles.section}>
           <div className={styles.sectionLabel}>Account</div>
@@ -195,17 +217,20 @@ export default function MoreSheet({ open, onClose }) {
             <span className={styles.itemLabel}>Settings</span>
             <span className={styles.chev} aria-hidden="true"><UIcon name={showAll ? 'chevronRight' : 'lock'} size={16} /></span>
           </button>
-          <a
-            href={WEBSITE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.item}
-            onClick={() => onClose?.()}
-          >
-            <span className={styles.icon} aria-hidden="true"><UIcon name="globe" size={20} /></span>
-            <span className={styles.itemLabel}>Website</span>
-            <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
-          </a>
+          {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
+          <PurchaseSurface>
+            <a
+              href={WEBSITE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.item}
+              onClick={() => onClose?.()}
+            >
+              <span className={styles.icon} aria-hidden="true"><UIcon name="globe" size={20} /></span>
+              <span className={styles.itemLabel}>Website</span>
+              <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
+            </a>
+          </PurchaseSurface>
         </div>
       </div>
     </Sheet>

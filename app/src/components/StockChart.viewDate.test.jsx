@@ -410,4 +410,32 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
       shown.unmount()
     } finally { spy.mockRestore() }
   })
+  // 🔬 (2026-12-19, class D of the date sweeps: rows handed, the view never at the date) WHERE THE DATED CHART FRAMED goes to
+  // the page's date-window log (chart/dateFrameDiag), only with the device diagnostics on
+  it('V11 each date-box framing decision is logged (diag on): framed at the date, the member view kept', async () => {
+    const frames = () => (window.__uctDateWindow?.log || []).filter((r) => r.kind === 'frame')
+    delete window.__uctDateWindow
+    const off = render(<Chart sym="AAA" bars={AAA} />)
+    await framedAt(AAA, '2006-01-03', 120)
+    expect(frames(), 'off: nothing kept').toEqual([])
+    off.unmount()
+    localStorage.setItem('uct.deviceStore.diag', '1')
+    try {
+      const view = render(<Chart sym="AAA" bars={AAA} />)
+      await framedAt(AAA, '2006-01-03', 120)
+      view.rerender(<Chart sym="AAA" bars={AAA} date="2006-02-15" width={220} />)
+      await framedAt(AAA, '2006-02-15', 220)
+      const at = idxOn(AAA, '2006-02-15')
+      const f = frames().filter((r) => r.anchor === '2006-02-15|220' && r.outcome === 'framed')
+      expect(f.length).toBeGreaterThan(0)
+      expect(f[0]).toMatchObject({ sym: 'AAA', tf: 'D', key: 'frame', anchorIdx: at, earliest: false, rows: AAA.length, first: AAA[0].t, last: AAA.at(-1).t })
+      expect(f[0].to).toBeCloseTo(at + 0.5, 6)
+      expect(f.some((r) => r.where === 'anchor'), 'the anchor change itself framed').toBe(true)
+      // the member zooms, then the date moves to the view (fromView): kept, and said so
+      fireEvent.wheel(document.querySelector('[data-guide="chart.plot"]'))
+      view.rerender(<Chart sym="AAA" bars={AAA} date="2006-03-01" width={220} fromView />)
+      await waitFor(() => { expect(frames().some((r) => r.anchor === '2006-03-01|220' && r.outcome === 'kept')).toBe(true) })
+      view.unmount()
+    } finally { localStorage.removeItem('uct.deviceStore.diag'); delete window.__uctDateWindow }
+  })
 })

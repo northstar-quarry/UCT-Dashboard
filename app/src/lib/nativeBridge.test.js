@@ -1,0 +1,158 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isDesktopApp } from './desktopBridge'
+import {
+  getNativeInfo, hasNativeCapability, haptic, isMobileApp, isNativeApp, nativeBridgeInfo, nativePlatform,
+  onPushToken, openExternal, reportAppEvent, share, shellBillingMode,
+} from './nativeBridge'
+
+const desktop = () => ({
+  bridgeVersion: 1,
+  capabilities: ['site-events'],
+  reportEvent: vi.fn(),
+  getInfo: async () => ({ appVersion: '1.4.0', platform: 'win32' }),
+})
+// the shape of uct-ios bridge/uctNative.js (tests/fixtures/ios_bridge.json): namespaced methods
+const ios = (over = {}) => ({
+  platform: 'ios',
+  bridgeVersion: 1,
+  shellVersion: '0.1.0',
+  billingMode: 'none',
+  capabilities: ['haptics', 'share', 'native-push', 'openExternal', 'billing-mode'],
+  getAppInfo: vi.fn(async () => ({ version: '1.0.0', build: '7' })),
+  haptics: { impact: vi.fn(), notify: vi.fn(), select: vi.fn() },
+  share: vi.fn(async () => {}),
+  openExternal: vi.fn(async () => {}),
+  push: {
+    getPermission: vi.fn(), requestPermission: vi.fn(), register: vi.fn(), onToken: vi.fn(() => () => {}),
+    onRegistrationError: vi.fn(), onTap: vi.fn(), onForeground: vi.fn(), clearDelivered: vi.fn(), getToken: vi.fn(),
+  },
+  ...over,
+})
+
+afterEach(() => {
+  delete window.uctDesktop
+  delete window.uctNative
+})
+
+describe('nativeBridge in a browser', () => {
+  it('answers no and does nothing', async () => {
+    expect(nativePlatform()).toBe(null)
+    expect(isNativeApp()).toBe(false)
+    expect(isMobileApp()).toBe(false)
+    expect(nativeBridgeInfo()).toBe(null)
+    expect(shellBillingMode()).toBe(null)
+    expect(hasNativeCapability('haptics')).toBe(false)
+    expect(() => haptic('light')).not.toThrow()
+    expect(await share({ url: 'x' })).toBe(false)
+    expect(await openExternal('https://example.com')).toBe(false)
+    expect(await getNativeInfo()).toBe(null)
+    expect(typeof onPushToken(() => {})).toBe('function')
+  })
+
+  it('treats a half-built phone bridge as absent', () => {
+    window.uctNative = { platform: 'ios', capabilities: ['haptics'] }  // no bridgeVersion
+    expect(nativePlatform()).toBe(null)
+    window.uctNative = { platform: 'windows-phone', bridgeVersion: 1, capabilities: [] }
+    expect(isNativeApp()).toBe(false)
+  })
+})
+
+describe('nativeBridge in the desktop app', () => {
+  it('reports desktop and is not a mobile app', async () => {
+    window.uctDesktop = desktop()
+    expect(nativePlatform()).toBe('desktop')
+    expect(isNativeApp()).toBe(true)
+    expect(isMobileApp()).toBe(false)
+    expect(nativeBridgeInfo()).toEqual({ platform: 'desktop', bridgeVersion: 1, capabilities: ['site-events'] })
+    expect(hasNativeCapability('site-events')).toBe(true)
+    expect(hasNativeCapability('haptics')).toBe(false)
+    reportAppEvent('signed_in')
+    expect(window.uctDesktop.reportEvent).toHaveBeenCalledWith('signed_in')
+    expect(await getNativeInfo()).toEqual({ platform: 'desktop', appVersion: '1.4.0', bridgeVersion: 1 })
+  })
+})
+
+describe('nativeBridge in the iOS app', () => {
+  it('reports ios, and isDesktopApp() stays FALSE (phones never get desktop speed paths)', () => {
+    window.uctNative = ios()
+    expect(isDesktopApp()).toBe(false)
+    expect(nativePlatform()).toBe('ios')
+    expect(isNativeApp()).toBe(true)
+    expect(isMobileApp()).toBe(true)
+    expect(shellBillingMode()).toBe('none')
+  })
+
+  it('needs both the capability and every (dotted) method behind it', () => {
+    window.uctNative = ios({ haptics: { impact: vi.fn(), notify: vi.fn() } })
+    expect(hasNativeCapability('haptics')).toBe(false)        // haptics.select missing
+    expect(hasNativeCapability('native-push')).toBe(true)
+    expect(hasNativeCapability('share')).toBe(true)
+    expect(hasNativeCapability('biometric')).toBe(false)      // not declared
+    expect(hasNativeCapability('teleport')).toBe(false)       // unknown
+    expect(hasNativeCapability('billing-mode')).toBe(true)    // a capability with no methods
+  })
+
+  it('calls through, maps haptic kinds, and a throwing shell never breaks the page', async () => {
+    window.uctNative = ios()
+    haptic('success')
+    haptic('heavy')
+    haptic('selection')
+    expect(window.uctNative.haptics.notify).toHaveBeenCalledWith('SUCCESS')
+    expect(window.uctNative.haptics.impact).toHaveBeenCalledWith('HEAVY')
+    expect(window.uctNative.haptics.select).toHaveBeenCalled()
+    expect(await share({ url: 'https://x.test' })).toBe(true)
+    expect(await openExternal('https://x.test')).toBe(true)
+    const cb = () => {}
+    onPushToken(cb)
+    expect(window.uctNative.push.onToken).toHaveBeenCalledWith(cb)
+    reportAppEvent('signed_in')                                // a v1 phone shell has no site-events: a no-op
+    expect(await getNativeInfo()).toEqual({ platform: 'ios', appVersion: '1.0.0', bridgeVersion: 1 })
+    window.uctNative = ios({
+      share: vi.fn(async () => { throw new Error('cancelled') }),
+      haptics: { impact: () => { throw new Error('x') }, notify: vi.fn(), select: vi.fn() },
+    })
+    expect(await share({ url: 'u' })).toBe(false)
+    expect(() => haptic()).not.toThrow()
+  })
+})
+
+describe('site-events on a phone shell (iOS bridge v2)', () => {
+  afterEach(() => { delete window.uctNative })
+  it('forwards reportAppEvent to uctNative.reportEvent only when the shell declares site-events', () => {
+    const reportEvent = vi.fn(async () => true)
+    window.uctNative = ios({ bridgeVersion: 2, capabilities: ['site-events'], reportEvent })
+    reportAppEvent('signed_in')
+    expect(reportEvent).toHaveBeenCalledWith('signed_in')
+    window.uctNative = ios({ bridgeVersion: 2, capabilities: [], reportEvent })
+    reportAppEvent('signed_in')
+    expect(reportEvent).toHaveBeenCalledTimes(1)
+  })
+  it('a rejecting or throwing shell never breaks the page', () => {
+    window.uctNative = ios({ bridgeVersion: 2, capabilities: ['site-events'], reportEvent: vi.fn(async () => { throw new Error('x') }) })
+    expect(() => reportAppEvent('signed_in')).not.toThrow()
+    window.uctNative = ios({ bridgeVersion: 2, capabilities: ['site-events'], reportEvent: () => { throw new Error('x') } })
+    expect(() => reportAppEvent('signed_in')).not.toThrow()
+  })
+})
+
+describe('iOS bridge v3 capabilities (badge, session-keeper, push.getToken)', () => {
+  afterEach(() => { delete window.uctNative })
+  const v3 = (over = {}) => ios({
+    bridgeVersion: 3,
+    capabilities: ['native-push', 'badge', 'session-keeper'],
+    badge: { set: vi.fn(async () => {}), clear: vi.fn(async () => {}) },
+    session: { enroll: vi.fn(), recover: vi.fn(), signOut: vi.fn(), status: vi.fn() },
+    ...over,
+  })
+  it('counts a capability only when every method is there', () => {
+    window.uctNative = v3()
+    expect(hasNativeCapability('badge')).toBe(true)
+    expect(hasNativeCapability('session-keeper')).toBe(true)
+    expect(hasNativeCapability('native-push')).toBe(true)
+    const v2Push = { ...ios().push }
+    delete v2Push.getToken
+    window.uctNative = v3({ session: { enroll: vi.fn() }, push: v2Push })
+    expect(hasNativeCapability('session-keeper')).toBe(false)
+    expect(hasNativeCapability('native-push')).toBe(false) // a shell without push.getToken
+  })
+})

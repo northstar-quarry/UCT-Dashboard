@@ -31,6 +31,13 @@ export function isDesktopApp() {
   return !!b && Number.isFinite(b.bridgeVersion) && Array.isArray(b.capabilities)
 }
 
+/** { bridgeVersion, capabilities } of the desktop shell, or null outside it (read by lib/nativeBridge.js). */
+export function getDesktopBridgeInfo() {
+  if (!isDesktopApp()) return null
+  const b = getBridge()
+  return { bridgeVersion: b.bridgeVersion, capabilities: [...b.capabilities] }
+}
+
 /** True only when the shell lists the capability and has every method behind it. */
 export function hasDesktopFeature(name) {
   const b = getBridge()

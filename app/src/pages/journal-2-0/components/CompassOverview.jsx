@@ -14,6 +14,7 @@
  */
 
 import UIcon from '../../../components/ui/UIcon'
+import { renderInlineMarkdown } from '../../../lib/inlineMarkdown'
 
 export default function CompassOverview({ overview, onScrollToProfile }) {
   if (!overview) return null
@@ -77,7 +78,7 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
             Profile {!onboarded && <span style={{ color: 'var(--ut-gold, #c9a84c)' }}>· not onboarded yet</span>}
           </div>
           <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)', maxHeight: 60, overflow: 'hidden' }}>
-            {profile_excerpt || <em style={{ color: 'var(--text-muted)' }}>No profile yet — Compass will build one as you interact.</em>}
+            {renderInlineMarkdown(profile_excerpt) || <em style={{ color: 'var(--text-muted)' }}>No profile yet — Compass will build one as you interact.</em>}
           </div>
           {onScrollToProfile && (
             <button
@@ -99,7 +100,7 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
           </div>
           {this_weeks_focus ? (
             <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)' }}>
-              {this_weeks_focus}
+              {renderInlineMarkdown(this_weeks_focus)}
             </div>
           ) : (
             <em style={{ fontSize: 11, color: 'var(--text-muted)' }}>

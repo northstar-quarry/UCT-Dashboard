@@ -16,6 +16,7 @@ import { isDiscordLaunch } from './utils/discordLaunch'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import PublicOnly from './components/auth/PublicOnly'
+import NoSaleInApp from './components/auth/NoSaleInApp'
 import { VoiceProvider } from './context/VoiceContext'
 // ⭐ W2-C1: UCT Agent's app-level host (admin + per-browser switch; dark otherwise) — the panel on pages that register a host
 import AgentProvider from './agent/AgentProvider'
@@ -90,8 +91,12 @@ const ComingSoon = lazy(() => import('./pages/ComingSoon'))
 const Login = lazy(() => import('./pages/Login'))
 const Signup = lazy(() => import('./pages/Signup'))
 const Subscribe = lazy(() => import('./pages/Subscribe'))
+// the phone app's answer to /subscribe (lib/billingMode.js): no price, no link; Sign out + Delete account
+const NoAccessInApp = lazy(() => import('./pages/NoAccessInApp'))
 const Dashboard = lazyPage('/dashboard', () => import('./pages/Dashboard'))
 const MorningWire = lazyPage('/morning-wire', () => import('./pages/MorningWire'))
+// iOS app program (2026-12-19): the phone and tablet home, the member's own dashboard (lib/memberHome.js).
+const Today = lazyPage('/today', () => import('./pages/today/Today'))
 const ResearchPage = lazyPage('/research', () => import('./pages/research/ResearchPage'))
 // Plain lazy(), not lazyPage() -- lazyPage's `path` is a Map KEY used to
 // prefetch the CURRENT boot route's chunk; reusing '/research' here would
@@ -484,12 +489,12 @@ export default function App() {
               path="/"
               element={DISCORD_LAUNCH
                 ? <DiscordActivity />
-                : <PublicOnly>{COMING_SOON ? <ComingSoon /> : <Landing />}</PublicOnly>}
+                : <NoSaleInApp passSignedIn><PublicOnly>{COMING_SOON ? <ComingSoon /> : <Landing />}</PublicOnly></NoSaleInApp>}
             />
             {/* Always-public marketing landing page — reachable from the
                 in-app logo even while logged in (unlike "/", which redirects
                 authenticated users to their home). */}
-            <Route path="/landing" element={<PreLaunchGate><Landing /></PreLaunchGate>} />
+            <Route path="/landing" element={<NoSaleInApp><PreLaunchGate><Landing /></PreLaunchGate></NoSaleInApp>} />
             {/* ⛔ OUTSIDE <AuthGuard/> DELIBERATELY, and it is not a hole.
                 AuthGuard redirects an unauthenticated visitor to /login with no
                 way back, which for the Browser Capture handshake means the
@@ -513,7 +518,7 @@ export default function App() {
             <Route path="/journal/share" element={<ShareTargetPage />} />
             <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
             <Route path="/signup" element={<PreLaunchGate><Signup /></PreLaunchGate>} />
-            <Route path="/subscribe" element={<PreLaunchGate><Subscribe /></PreLaunchGate>} />
+            <Route path="/subscribe" element={<NoSaleInApp inApp={<NoAccessInApp />}><PreLaunchGate><Subscribe /></PreLaunchGate></NoSaleInApp>} />
             <Route path="/forgot-password" element={<PublicOnly><ForgotPassword /></PublicOnly>} />
             <Route path="/reset-password" element={<ResetPassword />} />
             {/* Admin-issued single-use login link for the synthetic device-test account.
@@ -540,14 +545,14 @@ export default function App() {
             {/* Public marketing comparison page (UCT vs. TradeZella/TraderSync/
                 Tradervue). Not in FREE_PAGES — that gates logged-in nav; this is
                 a fully public page reachable while logged out or in. */}
-            <Route path="/compare" element={<PreLaunchGate><Compare /></PreLaunchGate>} />
+            <Route path="/compare" element={<NoSaleInApp><PreLaunchGate><Compare /></PreLaunchGate></NoSaleInApp>} />
             {/* Public "Verified Sync" marketing page — the broker-trust surface.
                 Static content only (no user data), so it is safe to serve
                 logged-out, outside AuthGuard. */}
-            <Route path="/brokers" element={<PreLaunchGate><BrokersPage /></PreLaunchGate>} />
-            {/* Public pricing page — the ONE plan, 7-day
-                no-card trial, honest scope. Adapts CTA to auth state. */}
-            <Route path="/pricing" element={<PreLaunchGate><Pricing /></PreLaunchGate>} />
+            <Route path="/brokers" element={<NoSaleInApp><PreLaunchGate><BrokersPage /></PreLaunchGate></NoSaleInApp>} />
+            {/* Public pricing page — the ONE plan, no free
+                trial (2026-12-19), honest scope. Adapts CTA to auth state. */}
+            <Route path="/pricing" element={<NoSaleInApp><PreLaunchGate><Pricing /></PreLaunchGate></NoSaleInApp>} />
 
             {/* 🔴 THE FAR END OF A SCREENER SHARE LINK.
                 `GET /api/screener/shared/{share_token}` has been served all
@@ -649,6 +654,7 @@ export default function App() {
                 {/* ⚰️ Dashboard HIDDEN (owner 2026-11-11): Charts is the home now. The page is
                     kept (the `Dashboard` lazy import above) — restore by rendering it here again. */}
                 <Route path="/dashboard" element={<Navigate to="/charts" replace />} />
+                <Route path="/today" element={<Today />} />
                 <Route path="/morning-wire" element={<MorningWire />} />
                 <Route path="/uct-20" element={<UCT20 />} />
                 <Route path="/breadth" element={<Breadth />} />

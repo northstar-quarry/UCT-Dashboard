@@ -304,10 +304,19 @@ REGISTER: dict[tuple, tuple] = {
                      "store's one basis) WRITES the vendor's adjusted daily bars into the store, digest-gated and "
                      "vendor-proven; the rows then carry that basis unlabelled, the same label debt as bars_fetch. "
                      "CP7's label."),
+    ("api/services/bars_d_basis_repair.py", VENDOR_ADJUSTED): (
+        OUTSTANDING, "the reviewed daily basis repair (2026-12-19) reads the vendor's ADJUSTED daily (and its grouped "
+                     "adjusted closes of sample sessions) as the PROOF of a stored run at one ratio, then WRITES the stored "
+                     "rows moved by that ratio onto the vendor's split-only basis, REVIEWED tickers only; the rows then "
+                     "carry that basis unlabelled, the same label debt as bars_fetch. CP7's label."),
     ("api/services/bars_daily_holes.py", VENDOR_ADJUSTED): (
         OUTSTANDING, "the daily-hole repair WRITES the vendor's adjusted daily bars of the sessions the store lacks, only "
                      "where our closes and the vendor's agree on both sides of the hole (one basis), any other ticker refused "
                      "by name; the rows then carry that basis unlabelled, the same label debt as bars_fetch. CP7's label."),
+    ("api/services/ffseed_daily_quiet.py", VENDOR_ADJUSTED): (
+        OUTSIDE, "the D pack's no-trade proof reads the vendor's ADJUSTED daily only for WHICH SESSIONS have a bar (none "
+                 "after the stored daily's last day = no trade since); no price of the vendor's is written, packed or "
+                 "shown."),
     ("api/services/ffseed_preopen.py", VENDOR_ADJUSTED): (
         OUTSTANDING, "the pre-open re-read reads the vendor's ADJUSTED whole-market daily only to find which stored "
                      "daily bars of the as-of session differ, then WRITES the vendor's adjusted daily bar of that session "

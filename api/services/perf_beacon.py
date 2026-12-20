@@ -14,7 +14,9 @@ REFUSES the report (counted `invalid`), never cleans it:
 
   * `page`     `/` + the first path segment only (`/charts`, `/options-flow`);
                never a ticker, id or query string
-  * `client`   `browser` or `desktop`
+  * `client`   `browser`, `desktop`, `ios` or `android` (the app shells, 2026-12-19)
+  * `form`     optional, `phone`, `tablet` or `desktop` (the device, not the viewport;
+               absent from older pages, stored as '')
   * timings    `ttfb`, `fcp`, `lcp`, `dom_ready`, `load`, `long_task_ms`
                (0..MAX_MS), `long_tasks` (count)
   * `api`      up to MAX_API entries of `{route, ms, ok}`: `route` is
@@ -178,7 +180,9 @@ from api.services import bg_lane
 KILL_SWITCH = "PERF_BEACON_ENABLED"
 _OFF_VALUES = frozenset({"0", "false", "no", "off"})
 
-CLIENTS = frozenset({"browser", "desktop"})
+CLIENTS = frozenset({"browser", "desktop", "ios", "android"})
+#: the device class of a page-load report (app/src/lib/perfBeacon.js formFactor); optional, '' when absent
+FORMS = frozenset({"phone", "tablet", "desktop"})
 # `candles` = when the page's first chart had its bars (the `uct:first-chart-paint` mark); absent on
 # pages without a chart. Added after the first deploy: `_connect` adds the column to an older store.
 TIMINGS = ("ttfb", "fcp", "lcp", "dom_ready", "load", "long_task_ms", "candles")
@@ -338,7 +342,8 @@ CREATE TABLE IF NOT EXISTS perf_loads (
     country      TEXT NOT NULL DEFAULT '',
     ttfb         INTEGER, fcp INTEGER, lcp INTEGER, dom_ready INTEGER, load INTEGER,
     long_task_ms INTEGER, long_tasks INTEGER, candles INTEGER,
-    rate_key     TEXT NOT NULL
+    rate_key     TEXT NOT NULL,
+    form         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_perf_loads_created ON perf_loads(created_at);
 CREATE TABLE IF NOT EXISTS perf_load_sends (
@@ -506,6 +511,8 @@ def _connect() -> sqlite3.Connection:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(perf_loads)")}
         if "candles" not in cols:
             conn.execute("ALTER TABLE perf_loads ADD COLUMN candles INTEGER")
+        if "form" not in cols:
+            conn.execute("ALTER TABLE perf_loads ADD COLUMN form TEXT NOT NULL DEFAULT ''")
         _migrated.add(path)
     return conn
 
@@ -532,6 +539,10 @@ def validate(report: Any) -> dict[str, Any]:
     if client not in CLIENTS:
         raise ValueError("client")
     out: dict[str, Any] = {"page": page, "client": client}
+    form = report.get("form")
+    if form is not None and form not in FORMS:
+        raise ValueError("form")
+    out["form"] = form or ""
     for k in TIMINGS:
         out[k] = _ms(report.get(k))
     out["long_tasks"] = _ms(report.get("long_tasks"), MAX_LONG_TASKS)
@@ -1363,10 +1374,10 @@ def record(report: Any, *, ip: str | None, country_header: str | None, now: floa
                 # ⛔ the page-load row itself holds NO key: `rate_key` stays in the table only because older stores
                 # have the column (NOT NULL), and it is always written empty
                 cur = conn.execute(
-                    f"INSERT INTO perf_loads (created_at,page,client,country,{','.join(TIMINGS)},long_tasks,rate_key)"
-                    f" VALUES (?,?,?,?,{','.join('?' * len(TIMINGS))},?,'')",
+                    f"INSERT INTO perf_loads (created_at,page,client,country,{','.join(TIMINGS)},long_tasks,rate_key,form)"
+                    f" VALUES (?,?,?,?,{','.join('?' * len(TIMINGS))},?,'',?)",
                     (now, row["page"], row["client"], country_from(country_header), *(row[k] for k in TIMINGS),
-                     row["long_tasks"]))
+                     row["long_tasks"], row.get("form", "")))
                 load_id = cur.lastrowid
                 conn.executemany("INSERT INTO perf_api (load_id,route,ms,ok) VALUES (?,?,?,?)",
                                  [(load_id, r, ms, ok) for r, ms, ok in row["api"]])
@@ -1397,7 +1408,7 @@ def summary(hours: int = 24, now: float | None = None) -> dict[str, Any]:
     conn = _connect()
     try:
         loads = conn.execute(
-            f"SELECT page, client, country, {', '.join(TIMINGS)} FROM perf_loads WHERE created_at > ?",
+            f"SELECT page, client, country, form, {', '.join(TIMINGS)} FROM perf_loads WHERE created_at > ?",
             (since,)).fetchall()
         api = conn.execute(
             "SELECT a.route, a.ms, a.ok FROM perf_api a JOIN perf_loads l ON l.id = a.load_id WHERE l.created_at > ?",
@@ -1406,9 +1417,11 @@ def summary(hours: int = 24, now: float | None = None) -> dict[str, Any]:
         conn.close()
     pages: dict[tuple[str, str], list] = {}
     countries: dict[str, list] = {}
-    for page, client, country, *t in loads:
+    forms: dict[tuple[str, str], list] = {}
+    for page, client, country, form, *t in loads:
         pages.setdefault((page, client), []).append(t)
         countries.setdefault(country or "??", []).append(t[2])
+        forms.setdefault((client, form or "unknown"), []).append(t[2])
     page_rows = []
     for (page, client), rows in sorted(pages.items(), key=lambda kv: -len(kv[1])):
         entry: dict[str, Any] = {"page": page, "client": client, "loads": len(rows)}
@@ -1425,7 +1438,10 @@ def summary(hours: int = 24, now: float | None = None) -> dict[str, Any]:
         key=lambda x: -(x["p95"] or 0))
     country_rows = sorted(({"country": c, "loads": len(v), "lcp_p75": _pct(v, 75)} for c, v in countries.items()),
                           key=lambda x: -x["loads"])
-    return {"hours": hours, "loads": len(loads), "pages": page_rows, "api": api_rows, "countries": country_rows}
+    form_rows = sorted(({"client": c, "form": f, "loads": len(v), "lcp_p75": _pct(v, 75)} for (c, f), v in forms.items()),
+                       key=lambda x: -x["loads"])
+    return {"hours": hours, "loads": len(loads), "pages": page_rows, "api": api_rows, "countries": country_rows,
+            "forms": form_rows}
 
 
 #: What the read's names mean, and what it does NOT hold. Fixed text: nothing here comes from a report.
