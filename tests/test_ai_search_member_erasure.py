@@ -10,7 +10,28 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 GONE, STAYS = "member-gone-0001", "member-stays-0002"
+
+
+def _reset_stores():
+    from api.services import ai_search_briefings, ai_search_deep, ai_search_member as mem
+    mem._reset_for_tests()
+    for mod in (ai_search_deep, ai_search_briefings):
+        if hasattr(mod, "_reset_for_tests"):
+            mod._reset_for_tests()
+        elif hasattr(mod, "_INIT_DONE"):
+            mod._INIT_DONE = False
+
+
+@pytest.fixture(autouse=True)
+def _fresh_store_state():
+    # The stores remember "schema made" per process. Leaving that set after this test's temp file is gone makes the
+    # NEXT test's store (on its own path) skip its schema: "no such table". Reset on both sides.
+    _reset_stores()
+    yield
+    _reset_stores()
 
 
 def _seed(tmp_path, monkeypatch) -> str:

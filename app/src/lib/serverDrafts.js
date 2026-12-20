@@ -25,6 +25,7 @@ const NOTE_DRAFT_PREFIX = 'uct.j2.notedraft.'
 const BASE = '/api/me/drafts'
 
 let off = false                          // the server said 404 to the whole door: stop until the page reloads
+let failures = 0                         // mirror writes that failed in this page (the local draft still holds the words)
 const revs = new Map()                   // `${kind}:${key}` -> the rev this device's last write got
 const inflight = new Map()               // `${kind}:${key}` -> the write promise (a settle waits for it)
 
@@ -60,20 +61,32 @@ export function pushDraft(uid, kind, key, payload, clientAt = Date.now()) {
   const device = deviceId()
   if (!device || !body || typeof body !== 'object') return Promise.resolve(null)
   const k = `${kind}:${key}`
-  const p = Promise.resolve().then(() => fetch(url(kind, key), {
-    method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ device, payload: body, clientAt }),
-  })).then(async (r) => {
-    if (!r || !r.ok) {
-      // The kill switch answers a bare 404 ("Not found"); a note that is not the member's says so in words.
-      if (r && r.status === 404) { const e = await r.json().catch(() => null); if (!e || e.detail === 'Not found') off = true }
+  // A failed mirror is not an error to show: the local crash draft is still the record on this device, and the next
+  // keystroke mirrors again. So a failure resolves null (counted in `failures` for tests and debugging), never throws.
+  const p = (async () => {
+    try {
+      const r = await fetch(url(kind, key), {
+        method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device, payload: body, clientAt }),
+      })
+      if (!r || !r.ok) {
+        // The kill switch answers a bare 404 ("Not found"); a note that is not the member's says so in words.
+        if (r && r.status === 404) {
+          let e = null
+          try { e = await r.json() } catch { e = null }
+          if (!e || e.detail === 'Not found') off = true
+        }
+        return null
+      }
+      const d = await r.json()
+      if (d && Number.isInteger(d.rev)) revs.set(k, d.rev)
+      else revs.delete(k)
+      return d
+    } catch {
+      failures += 1
       return null
     }
-    const d = await r.json().catch(() => null)
-    if (d && Number.isInteger(d.rev)) revs.set(k, d.rev)
-    else revs.delete(k)
-    return d
-  }).catch(() => null)
+  })()
   inflight.set(k, p)
   p.finally(() => { if (inflight.get(k) === p) inflight.delete(k) })
   return p
@@ -149,4 +162,5 @@ export async function migrateLocalNoteDrafts(uid) {
 }
 
 /** Tests only. */
-export function __resetServerDrafts() { off = false; revs.clear(); inflight.clear() }
+export function __resetServerDrafts() { off = false; failures = 0; revs.clear(); inflight.clear() }
+export const __serverDraftFailures = () => failures

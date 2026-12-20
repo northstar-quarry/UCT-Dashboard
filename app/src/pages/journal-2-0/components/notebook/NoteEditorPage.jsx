@@ -1703,7 +1703,9 @@ export default function NoteEditorPage({
       offeredRemoteRef.current = null
       const draftUid = draftUidRef.current
       if (draftUid != null && ownerIs(draftUid)) {
-        const remote = await loadServerDrafts().then((m) => m.readDraft(draftUid, 'note', note.id)).catch(() => null)
+        // readDraft never rejects; only a chunk that cannot load lands here, and then there is simply nothing to offer
+        let remote = null
+        try { remote = await (await loadServerDrafts()).readDraft(draftUid, 'note', note.id) } catch { remote = null }
         if (cancelled) return
         const p = remote && !remote.mine ? remote.payload : null
         if (p && typeof p === 'object' && (!lsDraft || (Number(p.savedAt) || 0) > (Number(lsDraft.savedAt) || 0))) {

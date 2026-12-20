@@ -22,7 +22,8 @@ are untouched: this store never writes a note).
     nothing is ever evicted, so no member's words are dropped to make room.
   * Rows go when their words settle (the note saved them, the member restored or discarded the draft) and with the
     account: `user_id` REFERENCES users(id), so `auth._cascade_delete_user`'s foreign-key walk deletes them in the
-    account's own transaction (`tests/test_member_drafts.py` proves it).
+    account's own transaction (`tests/test_member_drafts.py` proves it). The table lives in auth.db: `auth_db.init_db`
+    creates it (`ensure_schema`) and the router hands every call an `auth_db.get_connection()`.
 
 Kill switch `MEMBER_DRAFTS_ENABLED` (default 1, read per request): 0 = every route answers 404, pages stop mirroring
 until their next load; every row is KEPT (a stop is never a delete: feedback_kill_switch_never_a_delete).
