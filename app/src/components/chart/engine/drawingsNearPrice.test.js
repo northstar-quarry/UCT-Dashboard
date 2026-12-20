@@ -78,6 +78,15 @@ describe('a drawing must come close to price to count (2026-12-17, K012 and K020
 
 // (2026-12-19) the lines a script plots on the price chart, near price
 describe('linesRangeNearPrice', () => {
+  it('⭐ (2026-12-20, HL1220 multi_timeframe-D005) on a 5-minute view, yesterday\'s S1 2.5% under price is near', async () => {
+    const { linesRangeNearPrice } = await import('./drawingAnchor.js')
+    const intraday = { min: 636, max: 645 }               // ~9 points in view: S1 is 1.8 of those ranges below
+    const s1 = Array.from({ length: 101 }, (_, i) => (i < 60 ? 621.2 : 623.7))   // flat, one daily step
+    expect(linesRangeNearPrice([s1], 0, 100, intraday)).toEqual({ min: 621.2, max: 623.7 })
+    // ⛔ CONTROL: 5% and 30% under price are still far on the same view
+    expect(linesRangeNearPrice([Array(101).fill(607)], 0, 100, intraday)).toBeNull()
+    expect(linesRangeNearPrice([Array(101).fill(450)], 0, 100, intraday)).toBeNull()
+  })
   const c = { min: 100, max: 200 }                       // reach is half the range: the band is 50..250
   const col = (v, n = 101) => Array.from({ length: n }, () => v)
   it('a level a little outside the candles widens the scale to itself', async () => {

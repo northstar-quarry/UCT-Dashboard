@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import useSWR, { preload, mutate } from 'swr'
 import StockChart from '../components/StockChart'
+import useOwnChartLook from '../components/chart/pane/useOwnChartLook'
 import CompanyLogo from '../components/CompanyLogo'
 import IntradayDayPopover from '../components/IntradayDayPopover'
 import { prefetchBars, prefetchBarsToIDB } from '../utils/barsWarm'
@@ -717,6 +718,8 @@ function AddCatalystForm({ stockId, year, onAdded }) {
 
 // ── Stock detail: chart with setups labeled + the setup list ──────────────────
 function StockDetail({ stockId, isAdmin, catNavRef }) {
+  // (owner 2026-12-20) the member's main chart look, indicators and settings; the lesson keeps its framing
+  const ownLook = useOwnChartLook()
   // GLOBAL ^IXIC index-pane annotations (measure marks for Nasdaq corrections) —
   // one shared set drawn once by an admin, shown read-only on every stock.
   const { data: indexDrawingsData, mutate: mutateIndexDrawings } = useSWR(
@@ -1383,6 +1386,7 @@ function StockDetail({ stockId, isAdmin, catNavRef }) {
       <div className={styles.dvBody}>
         <div className={styles.chartWrap} ref={chartWrapRef}>
           <StockChart
+            {...ownLook.look}
             sym={stock.symbol}
             tf={chartTf}
             height="100%"
@@ -1393,13 +1397,10 @@ function StockDetail({ stockId, isAdmin, catNavRef }) {
             exitDate={`${stock.year}-12-31`}
             exactDateRange
             forceLogScale
-            boldCandles
             hideLastValue
             showVolume
             volumeSeparatePane
-            markVolumeExtremes
             volumePaneHeightPct={10}
-            volumeMa={50}
             indexPaneSymbol="^IXIC"
             indexPaneLabel="IXIC (Nasdaq Composite)"
             indexPaneHeightPct={15}
@@ -1410,9 +1411,9 @@ function StockDetail({ stockId, isAdmin, catNavRef }) {
             onIndexAnnotationsChange={setAnnotationDraft}
             priceScaleTopMargin={0.12}
             priceScaleBottomMargin={0.07}
-            watermarkOpacity={0.34}
-            watermarkX={0.2}
-            watermarkY={0.2}
+            settingsOverride={ownLook.settingsOverride}
+            onSettingsPersist={ownLook.onSettingsPersist}
+            viewLockKey={null}
             watermarkName={stock.company || null}
             watermarkSector={stock.sector || null}
             watermarkIndustry={stock.industry || null}

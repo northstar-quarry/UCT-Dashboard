@@ -3646,10 +3646,10 @@ export default function ChartSettingsIndicators({
       const panel = tablePanelOn(def, inst)
       rows.push(
         <div className={styles.insField} data-field="__tablePanel__" data-measure="compact" key="table-panel">
-          <span className={styles.insFieldLabel}>Table background</span>
+          <span className={styles.insFieldLabel}>Shade behind table</span>
           <span className={styles.insFieldCtl}>
             <Switch
-              checked={panel} aria-label={`${row.label} table background`}
+              checked={panel} aria-label={`${row.label} shade behind table`}
               className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
               onClick={() => {
                 const next = setInstanceTablePanel(settings, row.instanceId, !panel)

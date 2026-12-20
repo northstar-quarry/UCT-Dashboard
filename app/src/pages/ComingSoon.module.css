@@ -700,6 +700,21 @@
 
 .copy { letter-spacing: 0.2px; }
 
+/* The plain-facts line about the product. Its own full-width row above the
+   copyright line; the small-copy scale of the founder note, in muted ink, so it
+   reads as a colophon rather than competing with the waitlist above. */
+.about {
+  flex: 1 1 100%;
+  margin: 0;
+  max-width: 132ch;
+  font-size: clamp(12px, 1.1vw, 13px);
+  line-height: 1.6;
+  color: var(--text-muted, #8c8674);
+  /* The course line runs through the bottom of the sheet; a ground-colour halo
+     knocks it out behind the letters, the way a chart clears a label. */
+  text-shadow: 0 0 3px #060706, 0 0 6px #060706, 0 0 10px #060706;
+}
+
 /* ── Shared ─────────────────────────────────────────────────────────────── */
 
 .srOnly {
@@ -883,6 +898,8 @@
     justify-content: center;
     text-align: center;
   }
+
+  .about { text-align: left; }
 }
 
 @media (max-width: 640px) and (max-height: 720px) {

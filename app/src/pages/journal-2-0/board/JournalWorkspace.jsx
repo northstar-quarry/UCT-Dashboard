@@ -28,7 +28,7 @@ import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
-import JournalBoard from './JournalBoard'
+import JournalBoard, { EXAMPLE_HINT } from './JournalBoard'
 import { groupsFor, lookOf as lookOfWidget, storedLook, kindOf, RESET_LOOK } from './widgetLook'
 import UIcon from '../../../components/ui/UIcon'
 import ColorPicker from '../../../components/chart/ColorPicker'
@@ -40,6 +40,7 @@ import s from './Board.module.css'
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
 const SIDE_OPTIONS = SIDES.map(([value, label]) => ({ value, label }))
 const FOLLOW = 'follow'
+export const EXAMPLE_NOTE = 'Example numbers until you log trades'
 export const FOLLOW_LABEL = 'Follow the board'
 
 async function vocabulary(url) {
@@ -687,6 +688,8 @@ export default function JournalWorkspace() {
     return n
   }, [desktop, popped, declined, board.widgets])
   const data = useBoardData(board.widgets, view)
+  // Example numbers stand in until the member has enough trades: said once, on the board's bar, not on every card.
+  const sample = Object.values(data.cards || {}).some(c => c?.payload?.sample === true)
   const [symbol, setSymbol] = useState(boards.settings.symbol || '')
   const close = () => setOpen(null)
   const show = (kind, e, id) => setOpen(o => (o && o.kind === kind && o.id === id ? null : { kind, id, opener: e?.currentTarget || null }))
@@ -745,6 +748,22 @@ export default function JournalWorkspace() {
               }}>{b.name}</button>
           )))}
         </div>
+        <div className={s.bar} role="group" title="Every widget on this board follows these filters" aria-label="Filters for every widget on this board">
+          <ChoiceMenu ariaLabel="Date range for this board" value={view.range} options={RANGE_OPTIONS} onChange={v => api.setSetting('range', v)} />
+          <ChoiceMenu ariaLabel="Side" value={boards.settings.side === 'Long' || boards.settings.side === 'Short' ? boards.settings.side : 'all'} options={SIDE_OPTIONS}
+            onChange={v => api.setSetting('side', v === 'all' ? undefined : v)} />
+          {LISTS.map((l) => {
+            const n = Array.isArray(boards.settings[l.key]) ? boards.settings[l.key].length : 0
+            return <button key={l.key} type="button" className={s.btn} aria-expanded={open?.kind === 'list' && open.id === l.key} aria-pressed={n > 0}
+              onClick={e => show('list', e, l.key)}>{n ? `${l.label} · ${n}` : l.label}<UIcon name="chevronDown" size={12} gold={false} /></button>
+          })}
+          <input className={s.input} value={symbol} placeholder="Symbol" aria-label="Symbol" maxLength={12}
+            onChange={e => setSymbol(e.target.value)} onBlur={commitSymbol} onKeyDown={(e) => { if (e.key === 'Enter') commitSymbol() }} />
+          {filters > 0 && <button type="button" className={s.quiet} onClick={() => { setSymbol(''); Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v)) }}>Clear filters</button>}
+        </div>
+        <span className={s.barNote} role="status" title={sample ? EXAMPLE_HINT : filters ? 'Every widget on this board follows these filters' : undefined}>
+          {built ? built : data.error ? data.error.message : data.loading ? 'Loading' : sample ? EXAMPLE_NOTE : filters ? `${filters} ${filters === 1 ? 'filter' : 'filters'} on` : ''}
+        </span>
         <div className={s.actions}>
           {/* The Charts board's top bar: a quiet glyph before each word (the glyphs are decoration; the words name them). */}
           <button type="button" className={s.btn} aria-expanded={open?.kind === 'boards'} onClick={e => show('boards', e)}><UIcon name="board" size={14} gold={false} />Boards</button>
@@ -755,24 +774,6 @@ export default function JournalWorkspace() {
           {/* The Charts board's own screenshot: copy or download the board as a picture. */}
           {!phone && <span className={s.shot}><WorkspaceShotButton getBoard={() => boardRef.current} layoutName={board.name} /></span>}
         </div>
-      </div>
-
-      <div className={s.bar} role="group" aria-label="Filters for every widget on this board">
-        <span className={s.barLabel}>Range</span>
-        <ChoiceMenu ariaLabel="Date range for this board" value={view.range} options={RANGE_OPTIONS} onChange={v => api.setSetting('range', v)} />
-        <ChoiceMenu ariaLabel="Side" value={boards.settings.side === 'Long' || boards.settings.side === 'Short' ? boards.settings.side : 'all'} options={SIDE_OPTIONS}
-          onChange={v => api.setSetting('side', v === 'all' ? undefined : v)} />
-        {LISTS.map((l) => {
-          const n = Array.isArray(boards.settings[l.key]) ? boards.settings[l.key].length : 0
-          return <button key={l.key} type="button" className={s.btn} aria-expanded={open?.kind === 'list' && open.id === l.key} aria-pressed={n > 0}
-            onClick={e => show('list', e, l.key)}>{n ? `${l.label} · ${n}` : l.label}</button>
-        })}
-        <input className={s.input} value={symbol} placeholder="Symbol" aria-label="Symbol" maxLength={12}
-          onChange={e => setSymbol(e.target.value)} onBlur={commitSymbol} onKeyDown={(e) => { if (e.key === 'Enter') commitSymbol() }} />
-        {filters > 0 && <button type="button" className={s.quiet} onClick={() => { setSymbol(''); Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v)) }}>Clear filters</button>}
-        <span className={s.barNote} role="status">
-          {built ? built : data.error ? data.error.message : data.loading ? 'Loading' : filters ? `${filters} ${filters === 1 ? 'filter' : 'filters'} · every widget follows these` : 'Every widget follows these'}
-        </span>
       </div>
 
       <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
