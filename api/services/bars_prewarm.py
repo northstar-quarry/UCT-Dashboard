@@ -297,9 +297,49 @@ def _last_completed_session(now=None) -> int:
 
 _BOOT_SETTLED_TFS = ("D", "W", "M")
 _BOOT_INTRADAY_TFS = ("1", "5", "15", "30", "60")
+#: (2026-12-20) the timeframes the seed's intraday fill pass proves complete (ffseed_intraday, ffseed.GATED_TFS)
+_PROVEN_TFS = ("5", "15", "30", "60")
+_proof_cache: dict = {}
+_proof_lock = threading.Lock()
 
 
-def _boot_can_skip(last_ts, tf) -> bool:
+def _proven_quiet(sym, tf) -> bool:
+    """True when the night's intraday fill pass PROVED (sym, tf) complete through the session `_is_cold_stale_intraday`
+    expects, and nothing has written the series since (`ffseed_intraday.known_complete`: the ledger entry's revision
+    is still the store's). Such a series only LOOKS cold-stale: the symbol did not trade that session (a quiet or thin
+    day), the provider already said so, and a boot fetch has nothing to add.
+
+    WHY (2026-12-20, the network-cold misses of the 12-17 and 12-18 RTH sweeps). Every worker deploy re-fetched the
+    15m / 30m / 60m of each quiet symbol in the boot pass (its newest bar is an earlier session's, so it reads
+    cold-stale) and wrote the same rows back: the write moves the series' revision, which voids the pass's proof, so
+    the pre-open rebuild (ffseed_preopen) left those symbols out of 15 / 30 / 60 (incomplete) and members held those
+    packs ALL DAY. Measured: x15 9527 -> 9217 (12-17, deploys 22:37 / 22:52 CT) and 9545 -> 9180 (12-18, deploy 00:19
+    CT) between the night build and the pre-open rebuild; 30 of 30 sampled dropped symbols had no 15m bar on the
+    as-of session (27 of 30 kept ones did). Nights with no deploy in between lost none (12-16: 9512 -> 9512, 12-19:
+    9578 -> 9580). 5m kept them (the boot warms 5m only for the top of the list; the thin-day rule packs it).
+    Any doubt (no ledger for that session, an unreadable store, an error): False, the job runs as before."""
+    if tf not in _PROVEN_TFS or not sym:
+        return False
+    try:
+        from datetime import datetime as _dt
+        from api.services import ffseed_intraday as _fi
+        asof = _dt.strptime(str(_expected_session()), "%Y%m%d").date()
+        try:
+            mtime = os.path.getmtime(_fi._ledger_path())
+        except OSError:
+            return False
+        key = (asof, mtime)
+        with _proof_lock:
+            fn = _proof_cache.get(key)
+            if fn is None:
+                _proof_cache.clear()
+                fn = _proof_cache[key] = _fi.known_complete(asof)
+        return bool(fn(str(sym).upper(), str(tf)))
+    except Exception:  # noqa: BLE001 - never fail closed into "skip"
+        return False
+
+
+def _boot_can_skip(last_ts, tf, sym=None) -> bool:
     """True when a boot-pass D/W/M job is provably a no-op fetch.
 
     ⭐ WHY THE BOOT PASS TOOK 3 HOURS. `_needs_fresh` answers `last_ts <= today`
@@ -342,9 +382,18 @@ def _boot_can_skip(last_ts, tf) -> bool:
     if tf in _BOOT_INTRADAY_TFS:
         try:
             from api.services.bars_fetch import _is_cold_stale_intraday
-            return not _is_cold_stale_intraday(tf, int(last_ts))
+            if not _is_cold_stale_intraday(tf, int(last_ts)):
+                return True
         except Exception:
             return False          # never fail closed into "skip"
+        # a quiet session the seed's fill pass already PROVED: re-writing it voids that proof (`_proven_quiet`). Only
+        # outside the data window (the seed's own hours): inside it a new session's bars may be landing.
+        try:
+            if _in_active_data_window():
+                return False
+        except Exception:
+            return False
+        return _proven_quiet(sym, tf)
     if tf not in _BOOT_SETTLED_TFS:
         return False
     try:
@@ -515,7 +564,7 @@ def _warm_job(args, *, get_last_ts, needs_fresh, fetch, _set_background_caller):
     try:
         last_ts = get_last_ts(sym.upper(), tf)
         # Settled D/W/M outside the data window: provably nothing to fetch.
-        if _boot_can_skip(last_ts, tf):
+        if _boot_can_skip(last_ts, tf, sym.upper()):
             return ('skipped', sym, tf)
         if not needs_fresh(last_ts, tf):
             return ('skipped', sym, tf)
