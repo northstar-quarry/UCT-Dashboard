@@ -85,14 +85,14 @@ def _run(store, vendor, **kw):
 
 
 def test_no_vendor_bar_after_the_stored_last_day_is_a_mark_and_a_bar_after_it_is_behind():
-    store = {"PHAN": 20261209, "ETH": 20261216, "BEH": 20261211, "ERR": 20261210}
-    vendor = {"PHAN": [20261204, 20261208], "ETH": [20261215, 20261216], "BEH": [20261211, 20261215],
+    store = {"PHAN": 20261209, "EXH": 20261216, "BEH": 20261211, "ERR": 20261210}
+    vendor = {"PHAN": [20261204, 20261208], "EXH": [20261215, 20261216], "BEH": [20261211, 20261215],
               "ERR": RuntimeError("503")}
-    stored = {"PHAN": [20261204, 20261208, 20261209], "ETH": [20261215, 20261216]}
+    stored = {"PHAN": [20261204, 20261208, 20261209], "EXH": [20261215, 20261216]}
     rec, reads = _run(store, vendor, stored=stored)
     assert rec["marks"] == {
         "PHAN": {"last": 20261209, "through": 20261218, "vendor_last": 20261208, "phantom": [20261209]},
-        "ETH": {"last": 20261216, "through": 20261218, "vendor_last": 20261216, "phantom": []}}
+        "EXH": {"last": 20261216, "through": 20261218, "vendor_last": 20261216, "phantom": []}}
     n = rec["count"]
     assert (n["candidates"], n["read"], n["proven"], n["behind"], n["failed"], n["phantom"]) == (4, 4, 2, 1, 1, 1)
     assert rec["names"]["behind"] == ["BEH"] and rec["names"]["phantom"] == ["PHAN"]

@@ -37,7 +37,7 @@ day the proof was made for). `phantom` is named, never changed here: those rows 
 holds the server's answer; their removal is another repair's.
 
 WHEN / WHO. `ffseed._nightly`, after the night's passes, before the packs (the session's quiet gap the build runs in),
-on the leader only (`bars_api_roles.leader_only`). Bounds: FFSEED_DAILY_QUIET_MAX reads (default 1500) and
+on the leader only (`bars_api_roles.role`: never a follower). Bounds: FFSEED_DAILY_QUIET_MAX reads (default 1500) and
 FFSEED_DAILY_QUIET_S seconds (default 900), newest stored first; vendor calls paced by the settle's shared bucket
 (`reseal_backfill._take`). NEVER RAISES: the packs are built whatever happened here.
 COST: one vendor read per candidate per night (measured candidates: some hundreds); with "1", the proven symbols join
@@ -253,7 +253,8 @@ def before_build(asof: date, *, symbols: Optional[Iterable[str]] = None,
         return None
     try:
         from api.services import bars_api_roles, ffseed, ffseed_intraday
-        bars_api_roles.leader_only("vendor daily no-trade proof")
+        if bars_api_roles.role() == "follower":          # (the leader's work: never raise `LeaderOnly` into the night)
+            return None
         if symbols is None:
             symbols = ffseed.fill_universe()
         if last_ts is None:
@@ -286,14 +287,13 @@ def extend(base: Callable[[str], Optional[date]], asof: date,
     if mode() != "on":
         return base
     rec = _load() if rec is None else rec
-    asof_ymd = _ymd(asof)
-    if int(rec.get("asof") or 0) != asof_ymd or rec.get("mode") != "on":
+    if int(rec.get("asof") or 0) != _ymd(asof) or rec.get("mode") != "on":
         return base
-    marks = rec.get("marks") or {}
+    marks = rec.get("marks") or {}               # every one proven through `asof`, its `last` before it (`run`)
 
     def day(sym: str) -> Optional[date]:
         m = marks.get(str(sym).upper())
-        if m and int(m.get("through") or 0) == asof_ymd and int(m["last"]) < asof_ymd:
+        if m:
             return _date(int(m["last"]))
         return base(sym)
 
