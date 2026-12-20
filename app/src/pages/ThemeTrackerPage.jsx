@@ -10,6 +10,7 @@ import useMobileSWR from '../hooks/useMobileSWR'
 import { SkeletonTileContent } from '../components/Skeleton'
 import styles from './ThemeTrackerPage.module.css'
 import StockChart from '../components/StockChart'
+import useOwnChartLook from '../components/chart/pane/useOwnChartLook'
 import CompanyLogo from '../components/CompanyLogo'
 import uctMark from '../components/intro/assets/compass-mark.webp'
 import useThemeIndexBars from '../hooks/useThemeIndexBars'
@@ -613,6 +614,8 @@ function AddThemePicker({ palette, inSet, onAdd, onCreateCustom, up = false, boa
 export default function ThemeTrackerPage({ embedded = false, activeRef = null, widgetKey = null, opts = null, onOptsChange = null, onOpenThemeChange = null }) {
   // the layer keep-alive's handle of this tracker's board, or null (boardVisibility.js); stable for its life
   const layerBoard = useLayerBoard()
+  // The theme-index chart draws the member's main chart: settings, indicators, look (owner 2026-12-19).
+  const ownLook = useOwnChartLook()
   // Per-widget persistence (opts) — the Close/Open basis and the chosen theme set stick
   // per widget instance via the workspace's debounced layout save.
   const patchOpts = useCallback((patch) => {
@@ -1860,7 +1863,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
                   ))}
                 </div>
               </div>
-              <StockChart
+              <StockChart {...ownLook.look} settingsOverride={ownLook.settingsOverride} onSettingsPersist={ownLook.onSettingsPersist} viewLockKey={null}
                 sym={selectedSym}
                 tf={indexTf}
                 barsOverride={themeIdx.bars}

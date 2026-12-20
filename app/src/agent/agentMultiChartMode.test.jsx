@@ -693,7 +693,8 @@ describe('Multi Chart: walkthroughs', () => {
     await say('show me where to change the timeframe')
     await waitFor(() => expect(guideState()?.chartRef).toBe('c2'))
     expect(transcript()).toMatch(/highlighted it on Bottom-left chart \(TSLA\)/)
-    expect(guideState().steps.map(s => s.target)).toEqual(['chart.timeframe'])   // a cell has no "more timeframes" menu
+    // (2026-12-19) a cell's timeframe row is the main chart's, with its "more timeframes" menu: the same two steps
+    expect(guideState().steps.map(s => s.target)).toEqual(['chart.timeframe', 'chart.timeframeMore'])
     expect(tfs()).toBe('DDDD')
   }, 30000)
   it('a control a cell does not have is said plainly, and the feature is still explained', async () => {

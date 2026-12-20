@@ -144,10 +144,6 @@
 @container (max-width: 900px) {
   .gridSession { display: none; }
 }
-/* Narrow cells (3x3, 4x4): tighter timeframe buttons, so the member's first stat keeps its room. */
-@container (max-width: 520px) {
-  .cellTf { padding: 2px 5px; letter-spacing: 0.2px; }
-}
 
 .cellError {
   padding: 12px;

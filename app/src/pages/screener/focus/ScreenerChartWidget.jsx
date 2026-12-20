@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import usePreferences from '../../../hooks/usePreferences'
-import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
+import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import { widgetOwnChrome, chartTypeCanvasEntry } from '../../charts/widgetChrome'
 import WidgetHost from '../../charts/WidgetHost'
@@ -21,6 +21,14 @@ import {
 // hosts"). Every timeframe, drawing tool, indicator, chart tab, hotkey, compare, replay, settings
 // gear and theme is the one /charts has, and any change to that widget reaches the screener.
 //
+// ⭐⭐ ITS SETTINGS ARE THE MAIN CHART'S, LIVE (owner 2026-12-19: "even the screener page and the
+// multicharts page have different visuals and headers ... they need to always be synchronized").
+// Until then the main chart's settings were COPIED into `screener_chart_widget` once, on the first
+// visit, and the two drifted apart from that moment. Now the chart's main-tab `opts.settings` is
+// always the member's main /charts chart's (useChartSurfaceSettings' own-chart read), and a settings
+// edit made here is written THERE (mainChartWriter.js). What stays the screener's own: timeframe,
+// chart tabs, dock, watermark, the phone extras and the News widget.
+//
 // The selected row drives colour group A, as a watchlist drives a chart on /charts. The screener
 // adds the row's setup pivot, through ChartHostOverlayContext.
 //
@@ -38,13 +46,15 @@ const noop = () => {}
 export default function ScreenerChartWidget({ sym, priceLines = null, phone = false, newsMode = 'under', newsTarget = null }) {
   const { prefs, setPrefMerged, loading } = usePreferences()
   const chartsTheme = prefs?.charts_theme || 'default'
-  // The member's own /charts chart (named default chart widget, else the first with settings,
-  // else the chart_settings seed): what a member who has never opened this chart starts from.
-  const { ownChartSource } = useChartSurfaceSettings()
-  const seedOf = (p, own) => parseScreenerWidgets(p?.[SCREENER_CHART_PREF], own ? { settings: own } : {})
-  // [chart, ...extras]: the chart, plus any widget the phone chart's toolbar added.
-  const [board, setBoard] = useState(() => seedOf(prefs, ownChartSource))
-  const widget = board[0]
+  // The member's own /charts chart: what this chart DRAWS, always, and where its settings edits go.
+  const { withMain, splitOpts: splitChartOpts } = useFollowMainChart()
+  const seedOf = (p) => parseScreenerWidgets(p?.[SCREENER_CHART_PREF], {})
+  // [chart, ...extras]: the chart, plus any widget the phone chart's toolbar added. Stored WITHOUT
+  // main-tab settings (a copy saved before 12-19 is ignored: withMain replaces it).
+  const [board, setBoard] = useState(() => seedOf(prefs))
+  const shownChart = useMemo(() => withMain(board[0]), [withMain, board])
+  const widget = shownChart
+  const shownBoard = useMemo(() => [shownChart, ...board.slice(1)], [shownChart, board])
   const [news, setNews] = useState(() => parseScreenerNews(prefs?.[SCREENER_CHART_PREF]))
 
   const widgetCanvasById = useMemo(() => {
@@ -73,12 +83,17 @@ export default function ScreenerChartWidget({ sym, priceLines = null, phone = fa
     [sym, priceLines],
   )
 
-  const onOptsChange = useCallback((opts) => setBoard(b => [{ ...b[0], opts }, ...b.slice(1)]), [])
+  const onOptsChange = useCallback((opts) => {
+    const own = splitChartOpts(opts)
+    setBoard(b => [{ ...b[0], opts: own }, ...b.slice(1)])
+  }, [splitChartOpts])
   // The slot is the screener's chart: a header action that swaps the widget keeps it a chart and
   // keeps only what this host persists (its opts).
   const onReplaceWidget = useCallback((_id, next) => {
-    if (next?.type === 'chart' && next.opts) setBoard(b => [{ ...b[0], opts: next.opts }, ...b.slice(1)])
-  }, [])
+    if (next?.type !== 'chart' || !next.opts) return
+    const own = splitChartOpts(next.opts)
+    setBoard(b => [{ ...b[0], opts: own }, ...b.slice(1)])
+  }, [splitChartOpts])
   const onNewsOptsChange = useCallback((opts) => setNews(n => ({ ...n, opts })), [])
   const onReplaceNews = useCallback((_id, next) => {
     if (next?.type === 'news' && next.opts) setNews(n => ({ ...n, opts: next.opts }))
@@ -111,7 +126,7 @@ export default function ScreenerChartWidget({ sym, priceLines = null, phone = fa
     if (seededLoaded.current || loading) return
     seededLoaded.current = true
     if (dirty.current) return
-    const next = seedOf(prefs, ownChartSource)
+    const next = seedOf(prefs)
     const nextNews = parseScreenerNews(prefs?.[SCREENER_CHART_PREF])
     boardRef.current = next
     newsRef.current = nextNews
@@ -128,7 +143,10 @@ export default function ScreenerChartWidget({ sym, priceLines = null, phone = fa
 
   // The phone shell's widget doors, as /charts wires them: ★ adds a watchlist and opens it as a
   // page over the chart, Tools ▸ add opens what was added, a page's trash removes it.
-  const onPhoneOptsChange = useCallback((id, opts) => setBoard(b => b.map(w => (w.id === id ? { ...w, opts } : w))), [])
+  const onPhoneOptsChange = useCallback((id, opts) => setBoard(b => b.map((w, i) => {
+    if (w.id !== id) return w
+    return { ...w, opts: i === 0 ? splitChartOpts(opts) : opts }
+  })), [splitChartOpts])
   const onAddWidget = useCallback((type) => {
     if (!type || type === 'chart') return
     setBoard(b => (b.length > 12 ? b : [...b, { id: `screener-${type}-${Date.now().toString(36)}`, type, color: SCREENER_CHART_GROUP, opts: {} }]))
@@ -139,7 +157,7 @@ export default function ScreenerChartWidget({ sym, priceLines = null, phone = fa
       <ChartHostOverlayContext.Provider value={overlay}>
         {phone ? (
           <div className={styles.phoneChartHost}>
-            <MobileChartsApp widgets={board} onOptsChange={onPhoneOptsChange}
+            <MobileChartsApp widgets={shownBoard} onOptsChange={onPhoneOptsChange}
               onColorChange={noop} onRemove={onRemoveWidget} onAddWidget={onAddWidget} />
           </div>
         ) : (

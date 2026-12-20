@@ -1,10 +1,11 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
 const SURFACE_PREF_KEYS = ['chart_settings', 'charts_theme']
 const OWN_SURFACE_PREF_KEYS = ['chart_settings', 'charts_theme', 'charts_workspace_layout', 'charts_default_chart_widget']
 import { mergeChartSettings } from '../chartDefaults'
 import { mergeSettingsOverride } from '../instanceShape'
 import { resolveOwnChartSettingsSource } from './ownChartSettings'
+import { writeMainChartSettings } from './mainChartWriter'
 import { menuThemeVars } from '../../../utils/dividerColor'
 
 // The resolution itself lives in ownChartSettings.js (hooks-free) so
@@ -17,10 +18,11 @@ export { resolveOwnChartSettingsSource, resolveOwnChartMergedSettings } from './
 // write sink.
 //
 //   stored = null, no onStore  -> the user's ONE chart ("your chart,
-//                     everywhere"): read from the first /charts chart widget's
+//                     everywhere"): read from the main /charts chart widget's
 //                     settings (falling back to the chart_settings seed), and
-//                     WRITE to the global chart_settings pref. This is what
-//                     every non-workspace surface passes.
+//                     WRITE to that same place (mainChartWriter.js), so an edit
+//                     made on any surface is the main chart's edit (owner
+//                     2026-12-19). This is what every non-workspace surface passes.
 //   stored = blob, or onStore  -> a surface that owns its own settings (a
 //                     /charts widget or tab, identified by ALWAYS passing
 //                     onStore even before its first edit, when stored is still
@@ -31,7 +33,7 @@ export default function useChartSurfaceSettings({ stored = null, onStore = null,
   const isOwnChartSurface = stored === null && !onStore
   // (2026-11-28) a KEYED preferences reader: it re-renders only when one of these keys changes (usePreferences.js)
   // (a surface that owns its settings never reads the workspace layout: it is not re-rendered by a board switch)
-  const { prefs, setPref } = usePreferences(true, { keys: isOwnChartSurface ? OWN_SURFACE_PREF_KEYS : SURFACE_PREF_KEYS })
+  const { prefs, setPref, setPrefMerged } = usePreferences(true, { keys: isOwnChartSurface ? OWN_SURFACE_PREF_KEYS : SURFACE_PREF_KEYS })
   // The workspace's light/dark chart theme is a SEPARATE mechanism from
   // chart_settings: it lives in the `charts_theme` pref and ChartsWorkspace hands
   // it to its widgets through context. A popup is not inside that context, so it
@@ -47,12 +49,29 @@ export default function useChartSurfaceSettings({ stored = null, onStore = null,
   // stay identity-stable across renders with unchanged inputs — ChartPane hands
   // this straight to StockChart's `settingsOverride`, documented there as a
   // memo dep that must not thrash.
-  const ownChartSource = useMemo(
+  const storedOwnSource = useMemo(
     () => (isOwnChartSurface
       ? resolveOwnChartSettingsSource(prefs.charts_workspace_layout, prefs.charts_default_chart_widget)
       : null),
     [isOwnChartSurface, prefs.charts_workspace_layout, prefs.charts_default_chart_widget],
   )
+  // ⭐ AN EDIT MADE HERE SHOWS AT ONCE. While /charts is mounted the write goes through the
+  // workspace, which saves the board ~500 ms later; until the stored settings move, this surface
+  // draws its own edit instead of snapping back to the old blob. Dropped the moment the stored
+  // source changes (the save landed, or another surface wrote).
+  const [pendingOwn, setPendingOwn] = useState(null)   // { basis, seed, settings }
+  const ownChartSource = (pendingOwn && pendingOwn.basis === storedOwnSource && pendingOwn.seed === prefs.chart_settings)
+    ? pendingOwn.settings
+    : storedOwnSource
+  // The write reads these through a ref so `write` keeps ONE identity (StockChart keys effects on it).
+  const writeCtxRef = useRef(null)
+  // (only the keys the writer reads: the keyed-reader rail forbids handing the prefs object itself on)
+  const keyedForWriter = {
+    chart_settings: prefs.chart_settings,
+    charts_workspace_layout: prefs.charts_workspace_layout,
+    charts_default_chart_widget: prefs.charts_default_chart_widget,
+  }
+  writeCtxRef.current = { keyed: keyedForWriter, setPref, setPrefMerged, basis: storedOwnSource }
   const globalCs = useMemo(() => mergeChartSettings(
     isOwnChartSurface
       ? (ownChartSource || prefs.chart_settings)
@@ -74,9 +93,16 @@ export default function useChartSurfaceSettings({ stored = null, onStore = null,
   }, [prefs.chart_settings, stored, ownChartSource])
 
   const write = useCallback((nextFull) => {
-    if (stored || onStore) onStore?.(nextFull)
-    else setPref('chart_settings', nextFull)
-  }, [stored, onStore, setPref])
+    if (stored || onStore) {
+      onStore?.(nextFull)
+      return
+    }
+    const ctx = writeCtxRef.current
+    setPendingOwn(nextFull && typeof nextFull === 'object'
+      ? { basis: ctx.basis, seed: ctx.keyed.chart_settings, settings: nextFull }
+      : null)
+    writeMainChartSettings(nextFull, ctx)
+  }, [stored, onStore])
 
   const patchHeader = useCallback((patch) => {
     write({ ...cs, header: { ...cs.header, ...patch }, preset: 'custom' })
