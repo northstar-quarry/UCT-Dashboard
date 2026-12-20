@@ -3,6 +3,9 @@ import './styles.css'
 import { useAuth } from '../context/AuthContext'
 import useDoorParam from '../hooks/useDoorParam'
 import { CATEGORIES } from './data'
+import ReportSheet from '../components/community/LazyReportSheet'
+import AckGate from '../pages/community/AckGate'
+import { refreshBlocks } from '../lib/chatStreamManager'
 import {
   useFeed, useSearch, useFloorThread, useNotifications, useActivity, useFloorStatus,
   vote, react, bookmark, createThread, createComment, setAnswer, deleteThread,
@@ -16,14 +19,9 @@ import RightRail from './RightRail'
 import Notifications from './Notifications'
 import TickerHover from './TickerHover'
 
-// ⛔ NOT ON FIRST PAINT (phone budget, docs/test-data/phone-perf-budgets.json `/community`). The report sheet (and
-// its form controls) loads on the first Report tap and then stays mounted so its close animation runs; the post
-// composer loads on New post; the agreement gate only for a member who has not agreed; the block refresh when a
-// block happens. Statically imported they took the route to 23,843 B gz against its 21,023 B line (#5497).
-const ReportSheet = lazy(() => import('../components/community/ReportSheet'))
-const AckGate = lazy(() => import('../pages/community/AckGate'))
+// The post composer arrives when a member opens it, not with every visit to /community (phone bytes budget,
+// docs/test-data/phone-perf-budgets.json; App Store lane I4).
 const Composer = lazy(() => import('./Composer'))
-const refreshBlocks = () => import('../lib/chatStreamManager').then(m => m.refreshBlocks()).catch(() => {})
 
 // ---- raw-cache mutators (SWR caches hold the raw API JSON) -------------------
 function rawVote(node, dir) {
@@ -89,8 +87,6 @@ export default function Floor2({ embedded = false }) {
   const [composerOpen, setComposerOpen] = useState(false)
   // iOS PR-5 (App Store Guideline 1.2): the Report sheet, opened by any card's Report action.
   const [report, setReport] = useState(null)   // { target: {kind, id}, authorId } | null
-  const [reportMounted, setReportMounted] = useState(false)   // the lazy sheet stays mounted after its first open
-  if (report && !reportMounted) setReportMounted(true)
   // The community standards gate: nothing is written before a member agrees to the CURRENT
   // version (community_store.ACK_VERSION; the server refuses writes with 403 until then).
   const statusHook = useFloorStatus()
@@ -287,26 +283,18 @@ export default function Floor2({ embedded = false }) {
           <Composer onClose={() => setComposerOpen(false)} onSubmit={submitPost} />
         </Suspense>
       )}
-      {reportMounted && (
-        <Suspense fallback={null}>
-          <ReportSheet
-            open={!!report} target={report?.target} authorId={report?.authorId}
-            canBlock={!!statusHook.data?.block_enabled}
-            onClose={() => setReport(null)}
-            onDone={({ blocked } = {}) => {
-              // Blocking the author of the open post: it is gone for this member, so go back.
-              if (blocked && report?.target?.kind === 'thread' && activePost?.id === report.target.id) goFeed()
-              if (blocked) refreshBlocks()
-              listMutate(); threadHook.mutate()
-            }}
-          />
-        </Suspense>
-      )}
-      {statusHook.data && !statusHook.data.acked && (
-        <Suspense fallback={null}>
-          <AckGate status={statusHook.data} onAcked={() => statusHook.mutate()} />
-        </Suspense>
-      )}
+      <ReportSheet
+        open={!!report} target={report?.target} authorId={report?.authorId}
+        canBlock={!!statusHook.data?.block_enabled}
+        onClose={() => setReport(null)}
+        onDone={({ blocked } = {}) => {
+          // Blocking the author of the open post: it is gone for this member, so go back.
+          if (blocked && report?.target?.kind === 'thread' && activePost?.id === report.target.id) goFeed()
+          if (blocked) refreshBlocks()
+          listMutate(); threadHook.mutate()
+        }}
+      />
+      <AckGate status={statusHook.data} onAcked={() => statusHook.mutate()} />
     </div>
   )
 }
