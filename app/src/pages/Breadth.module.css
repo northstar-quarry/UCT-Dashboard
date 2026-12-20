@@ -632,6 +632,16 @@ tbody tr { cursor: pointer; }
      `documentElement.scrollWidth` overflow before this line existed. */
   .page { padding: 14px 12px 12px; overflow: visible; height: auto; --page-pad-top: 14px; --page-pad-x: 12px; }
   .tableWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* ⛔ The page is `height: auto` here, so without a cap the card grows to every row (210,013 px, 4,775 rows on the
+     13" iPad app, 2026-12-20): the virtualizer then "sees" the whole history, renders every row and asks for all
+     ~32 history blocks at once, and the main thread stays busy 4-6.5 s. Capped at the visible content area (the
+     Charts workspace's formula), the card scrolls itself and only the rows on screen load. */
+  .tableWrap {
+    max-height: calc(100vh - var(--mobile-topbar-h)
+                - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px)));
+    max-height: calc(100dvh - var(--mobile-topbar-h)
+                - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px)));
+  }
 }
 
 @media (max-width: 640px) {
