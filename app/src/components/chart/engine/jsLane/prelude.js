@@ -2685,6 +2685,10 @@ function __run(IN) {
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     // (2026-12-14, set d picture-D005) a histogram's own base: its bars grow from this value (50 for one centred on 50)
     if (t3 === "histogram" && typeof od.base === "number" && isFinite(od.base)) m3.base = od.base;
+    // ⭐⭐ (2026-12-19, plan T3: Deepvue's per-line price tag) the output's current value as a tag on the price axis, on
+    // (true) or off (false); unsaid, the chart's own rule. Deepvue's name for it, showPriceAxisLabel, is read the same
+    var ax3 = typeof od.axisLabel === "boolean" ? od.axisLabel : (typeof od.showPriceAxisLabel === "boolean" ? od.showPriceAxisLabel : null);
+    if (ax3 !== null && (t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area")) m3.axisLabel = ax3;
     // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
     if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;
