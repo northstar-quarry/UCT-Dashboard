@@ -537,7 +537,7 @@ function HubShell({ setToastMsg }) {
         // its first run by asserting the PROPERTY over every edge-anchored element rather
         // than checking the three the sentence happens to name.
         ...(mirrored ? { left: `${EDGE_OFFSET_PX}px` } : { right: `${EDGE_OFFSET_PX}px` }),
-        bottom: 'calc(env(safe-area-inset-bottom) + 68px)',
+        bottom: 'calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px)',
         width: '84px',
         height: '84px',
         // ⛔ THE Z-INDEX BELONGS ON THIS ELEMENT, AND WITHOUT IT THE WHOLE SCALE IS INERT.
@@ -705,7 +705,7 @@ function HubToastHost({ msg, mirrored }) {
       style={{
         position: 'fixed',
         top: 'auto',
-        bottom: 'calc(env(safe-area-inset-bottom) + 68px + 84px + 8px)',
+        bottom: 'calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px + 84px + 8px)',
         right: mirrored ? 'auto' : '16px',
         left: mirrored ? '16px' : 'auto',
         // Above the open fan and its scrim: a confirmation the member cannot read is not a

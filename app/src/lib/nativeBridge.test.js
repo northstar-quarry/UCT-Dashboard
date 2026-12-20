@@ -105,7 +105,7 @@ describe('nativeBridge in the iOS app', () => {
     const cb = () => {}
     onPushToken(cb)
     expect(window.uctNative.push.onToken).toHaveBeenCalledWith(cb)
-    reportAppEvent('signed_in')                                // phones post their own telemetry: a no-op
+    reportAppEvent('signed_in')                                // a v1 phone shell has no site-events: a no-op
     expect(await getNativeInfo()).toEqual({ platform: 'ios', appVersion: '1.0.0', bridgeVersion: 1 })
     window.uctNative = ios({
       share: vi.fn(async () => { throw new Error('cancelled') }),
@@ -113,5 +113,24 @@ describe('nativeBridge in the iOS app', () => {
     })
     expect(await share({ url: 'u' })).toBe(false)
     expect(() => haptic()).not.toThrow()
+  })
+})
+
+describe('site-events on a phone shell (iOS bridge v2)', () => {
+  afterEach(() => { delete window.uctNative })
+  it('forwards reportAppEvent to uctNative.reportEvent only when the shell declares site-events', () => {
+    const reportEvent = vi.fn(async () => true)
+    window.uctNative = ios({ bridgeVersion: 2, capabilities: ['site-events'], reportEvent })
+    reportAppEvent('signed_in')
+    expect(reportEvent).toHaveBeenCalledWith('signed_in')
+    window.uctNative = ios({ bridgeVersion: 2, capabilities: [], reportEvent })
+    reportAppEvent('signed_in')
+    expect(reportEvent).toHaveBeenCalledTimes(1)
+  })
+  it('a rejecting or throwing shell never breaks the page', () => {
+    window.uctNative = ios({ bridgeVersion: 2, capabilities: ['site-events'], reportEvent: vi.fn(async () => { throw new Error('x') }) })
+    expect(() => reportAppEvent('signed_in')).not.toThrow()
+    window.uctNative = ios({ bridgeVersion: 2, capabilities: ['site-events'], reportEvent: () => { throw new Error('x') } })
+    expect(() => reportAppEvent('signed_in')).not.toThrow()
   })
 })

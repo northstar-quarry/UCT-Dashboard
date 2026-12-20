@@ -96,6 +96,7 @@
       "api/services/bars_fillers.py",
       "api/services/bars_hot_tier.py",
       "api/services/bars_identity.py",
+      "api/services/bars_junk_remove.py",
       "api/services/bars_late_volume.py",
       "api/services/bars_live_store.py",
       "api/services/bars_liveness.py",

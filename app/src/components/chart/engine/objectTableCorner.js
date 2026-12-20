@@ -52,3 +52,34 @@ export function cornerFor({ size, area, marks = [], avoid = [], beside = null, c
   const clear = best[1] === 0 && now && now[1] > 0
   return now && !clear && now[1] - best[1] < WORTH_MOVING ? current : best[0]
 }
+
+// ⭐⭐ (2026-12-19, dev asks M031, J028, M017: "a bottom-left table is drawn over the chart's own range buttons (3M/6M/YTD),
+// so the label of its last row is overlapped") A NAMED TABLE KEEPS ITS CORNER AND STEPS CLEAR OF THE CHART'S OWN CONTROLS.
+// ⛔ The rule above stands: it is never moved to another corner. It moves along the vertical axis only, away from its
+// edge, just far enough to clear each of the chrome's boxes it would cover (a bottom table sits above the lookback
+// buttons, a top one below the legend): never out of its pane, never more than that control's height and the margin.
+/** px between a nudged table and the control it stepped clear of. */
+const NUDGE_GAP = 4
+
+/** @param place  the named position (`top_*` / `bottom_*`; a `middle_*` table is on no edge and is not nudged)
+ *  @param avoid  the chrome's boxes, as `cornerFor` takes them
+ *  @returns {{dx: 0, dy: number}} whole px; `dy` > 0 is down (a top table), < 0 is up (a bottom table) */
+export function nudgeClear({ place, size, area, avoid = [], margin = 8, gap = NUDGE_GAP }) {
+  const down = String(place || '').startsWith('top')
+  const up = String(place || '').startsWith('bottom')
+  if ((!down && !up) || !size || !(size.w > 0) || !(size.h > 0) || !area) return { dx: 0, dy: 0 }
+  const at = boxAt(place, size, area, margin)
+  const room = Math.max(0, down ? area.bottom - margin - at.bottom : at.top - area.top - margin)
+  let far = 0
+  for (let pass = 0; pass < avoid.length && far < room; pass += 1) {
+    const now = { ...at, top: at.top + (down ? far : -far), bottom: at.bottom + (down ? far : -far) }
+    const hit = avoid.find((r) => r && meets(now, r))
+    if (!hit) break
+    const need = down ? hit.bottom + gap - now.top : now.bottom - hit.top + gap
+    const most = hit.bottom - hit.top + margin
+    far += Math.min(need, most)
+    if (need > most) break
+  }
+  const dy = Math.round(Math.min(far, room))
+  return { dx: 0, dy: dy === 0 ? 0 : down ? dy : -dy }
+}
