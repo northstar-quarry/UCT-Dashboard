@@ -3566,6 +3566,15 @@ function __run(IN) {
   if (__refused) throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
   var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData,
     symbols: __syms, timeframes: __tfs };
+  // ⭐⭐ (2026-12-20, headline HL1220 relative_strength-D005, long_conversation-D001, lane_specific-D004: a 0-100 reading
+  // auto-scaled to 40-60, or ran to 120) 'scale: { min, max }' frames the indicator's own pane to that range, as the chart's
+  // own RSI is ('placement.scale'): it widens for a value outside it, never clips. Refused by name on the price pane.
+  if (__def.scale !== undefined && __def.scale !== null) {
+    var sc = __def.scale, smin = sc && Number(sc.min), smax = sc && Number(sc.max);
+    if (typeof sc !== "object" || !isFinite(smin) || !isFinite(smax) || !(smax > smin)) __refuse("script:output", "scale is { min, max } with two numbers, max above min (scale: { min: 0, max: 100 })");
+    else if (meta.pane === "price") __refuse("script:output", "scale frames the indicator's own pane; an indicator on the price pane uses the candles' scale");
+    else meta.scale = { min: smin, max: smax };
+  }
   for (var k3 = 0; k3 < keys.length; k3++) {
     var od = __def.outputs[keys[k3]] || {}, t3 = typeOf[keys[k3]];
     var m3 = { type: t3, label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : (__cssHex(String(od.color).trim()) || String(od.color)), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) };

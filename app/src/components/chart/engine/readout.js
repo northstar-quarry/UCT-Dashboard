@@ -634,6 +634,9 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // that throws is treated as "no fallback": this runs on the rAF flush, and a
     // throw here would take the whole legend down mid-hover.
     let value = point ? point.value : undefined
+    // ⭐ (2026-12-20) the colour of the bar the value is read on, when the line is coloured bar by bar (`binder` sets it
+    // per point): the chip wears the colour the member sees there, not the declared one
+    let barColour = point && typeof point.color === 'string' && point.color ? point.color : null
     // ⛔⛔ A FUNDAMENTAL LINE IS DRAWN AS SEVERAL RENDER SERIES (one per valid run,
     // `gapRuns.js`), so the primary has no row on an EARLIER run and the
     // developing-bar fallback below would print TODAY's value there -- and on a
@@ -652,6 +655,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       const fb = e.lastValue
       if (typeof fb === 'function') { try { value = fb() } catch { value = undefined } }
       else value = fb
+      barColour = typeof e.lastColor === 'string' && e.lastColor ? e.lastColor : null
     }
     if (!Number.isFinite(value)) continue
 
@@ -692,7 +696,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       plotKey: plot.key,
       instanceId: e.instanceId || null,
       label,
-      color: resolved,
+      color: barColour || resolved,
       decimals,
       compact,
       ...(percent ? { percent: true } : {}),

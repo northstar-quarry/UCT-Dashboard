@@ -715,6 +715,12 @@ function lastPointValue(points) {
   const last = points[points.length - 1]
   return last ? last.value : undefined
 }
+/** (2026-12-20) the colour the newest point is drawn in, when the plot is coloured bar by bar: the legend's chip wears it */
+function lastPointColor(points) {
+  if (!Array.isArray(points) || points.length === 0) return undefined
+  const last = points[points.length - 1]
+  return last && typeof last.color === 'string' && last.color ? last.color : undefined
+}
 
 // ─── ⭐⭐ A HEAVY PASS'S INDICATOR DATA, HANDED TO THE RENDERER OVER SEVERAL TASKS (switch smoothness) ───
 //
@@ -3858,6 +3864,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // the series are both in hand; `readout.js` is pure and gets no other
         // route to the value legacy reads off `indicatorData`.
         lastValue: isOhlcPayload(columns.get(b.key)) ? lastOhlcClose(columns.get(b.key)) : lastPointValue(points),
+        // ⭐ (2026-12-20, drive DV5502 lane_specific-D006: "the legend swatch stays purple while the line itself draws teal or
+        // red") a line coloured bar by bar: the newest point's colour, for the chip when no hovered point says one
+        ...(isOhlcPayload(columns.get(b.key)) || !lastPointColor(points) ? {} : { lastColor: lastPointColor(points) }),
         // ⭐ …AND THE ONE BEFORE IT, for the one live writer that steps a
         // recurrence: an average's EMA on the developing bar is
         // `c·k + prev·(1-k)`, and on a same-bucket tick `prev` is THIS value, not

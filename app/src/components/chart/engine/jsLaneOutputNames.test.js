@@ -15,6 +15,11 @@ describe('an unnamed output gets a name a member reads', () => {
     expect(got).toContainEqual(['F1', 'Line to line fill'])
     expect(got).toContainEqual(['l0', 'Line'])
   })
+  it('(2026-12-20, picture-D003) a fill between two-letter mixed-case codes never shows the code', () => {
+    const got = labels({ Zt: { type: 'line' }, mid: { type: 'line', label: 'Basis' }, F: { type: 'fill', between: ['Zt', 'mid'] } })
+    expect(got).toContainEqual(['F', 'Line to basis fill'])
+    expect(got).toContainEqual(['Zt', 'Line'])
+  })
   it('CONTROL: a named output keeps its name, and a short word stays a word', () => {
     const got = labels({ rsi: { type: 'line' }, obv: { type: 'line', label: 'On balance volume' }, upLine: { type: 'line' } })
     expect(got).toEqual([['rsi', 'Rsi'], ['obv', 'On balance volume'], ['upLine', 'Up line']])
