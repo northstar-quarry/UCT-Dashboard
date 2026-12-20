@@ -1210,6 +1210,11 @@ function ContactCard({ onNew, promise = RESPONSE_TIME }) {
         <UIcon name="chat" size={14} gold={false} />
         <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
       </div>
+      {/* iOS PR-5 (App Store Guideline 1.2): the published contact for community content. */}
+      <div className={styles.contactRow}>
+        <UIcon name="flag" size={14} gold={false} />
+        <span>Something wrong on The Floor? Use Report on the post, or email us. A moderator reviews every report within 24 hours.</span>
+      </div>
       <button type="button" className={`${styles.btnPrimary} ${styles.btnWide}`} onClick={onNew}>Write to support</button>
     </section>
   )

@@ -12,6 +12,7 @@
 import useSWR from 'swr'
 import adminStyles from '../../pages/Admin.module.css'
 import { apiCall, fetcher } from '../../pages/community/hooks/useCommunity'
+import { ReportMeta } from './CommunityReportsPanel'
 
 export default function ChatModerationPanel() {
   const { data, mutate } = useSWR('/api/community/chat/admin/reports', fetcher,
@@ -33,8 +34,9 @@ export default function ChatModerationPanel() {
                                  padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden',
                          textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <ReportMeta r={r} />
             <strong>#{r.channel_slug || 'chat'}</strong> — {r.preview}
-            <em style={{ opacity: 0.6 }}> · "{r.reason}" by {r.reporter_id}</em>
+            <em style={{ opacity: 0.6 }}>{r.reason ? ` · "${r.reason}"` : ''} by {r.reporter_id || 'a former member'}</em>
           </span>
           <button onClick={() => act(r.id, 'hide')}>Hide</button>
           <button onClick={() => act(r.id, 'dismiss')}>Dismiss</button>

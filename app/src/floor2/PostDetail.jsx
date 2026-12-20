@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { FLAIR } from './data'
 import { Avatar, Author, RenderDoc, timeAgo, isOld, countComments } from './util'
-import { IconBack, IconUp, IconDown, IconBookmark, IconShare, IconPin, IconCheck } from './icons'
+import { IconBack, IconUp, IconDown, IconBookmark, IconShare, IconPin, IconCheck, IconFlag } from './icons'
 import Reactions from './Reactions'
 import ReplyBox from './ReplyBox'
 import Comment from './Comment'
@@ -70,6 +70,12 @@ export default function PostDetail({ post, dispatch, onBack, me, canAnswer }) {
               <IconBookmark size={16} /> {post.saved ? 'Bookmarked' : 'Bookmark'}
             </button>
             <button className="act-btn"><IconShare size={16} /> Share</button>
+            {post.author !== me?.id && (
+              <button className="act-btn" aria-label="Report this post"
+                onClick={() => dispatch({ type: 'REPORT', target: { kind: 'thread', id: post.id }, authorId: post.author })}>
+                <IconFlag size={16} /> Report
+              </button>
+            )}
           </div>
         </div>
       </article>

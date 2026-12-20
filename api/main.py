@@ -12018,6 +12018,15 @@ async def lifespan(app: FastAPI):
                 print("[startup] account tombstone sweep registered (every 6h, first in 10 min)")
         except Exception as e:
             print(f"[startup] account tombstone sweep registration failed (non-fatal): {e}")
+        # Community reports (iOS app program PR-5, App Store Guideline 1.2): members are told a
+        # moderator reviews every report within 24 hours. Hourly, an open report older than
+        # 20 hours pings the ops channel ONCE (claimed per report, so a restart never re-pings).
+        try:
+            from api.services import ugc_reports
+            if ugc_reports.register_jobs(_scheduler):
+                print("[startup] community report 24h reminder registered (hourly)")
+        except Exception as e:
+            print(f"[startup] community report reminder registration failed (non-fatal): {e}")
         # Wave 6 (controller wiring, lane F) — Notebook task reminders: one
         # in-app bell per member per ET day for tasks due today/overdue. The
         # registrar wires all three jobs itself (07:00 ET, a 09:00 ET second
