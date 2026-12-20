@@ -163,6 +163,36 @@ describe('saving the linked ticker', () => {
     expect(saved()).toEqual(['AAA', 'BBB'])
   })
 
+  // Lane M1 (2026-12-20): the iOS app / mobile Safari report an app switch with `visibilitychange`, often with no
+  // `pagehide` ever after (the process is killed in the background). The pick must leave the device at the switch.
+  test('the page going HIDDEN (app switch on a phone) saves the pick still waiting, once', () => {
+    renderWS()
+    pick('CCC')
+    pass(100)
+    expect(saved()).toEqual([])
+    const vs = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState')
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    try {
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(saved()).toEqual(['CCC'])
+      pass(10_000)
+      expect(saved()).toEqual(['CCC'])
+    } finally {
+      delete document.visibilityState
+      if (vs) Object.defineProperty(Document.prototype, 'visibilityState', vs)
+    }
+  })
+
+  test('CONTROL: the page becoming VISIBLE does not cut a pick\'s wait short', () => {
+    renderWS()
+    pick('CCC')
+    pass(100)
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })   // jsdom: visible
+    expect(saved()).toEqual([])
+    pass(GROUP_SAVE_MS)
+    expect(saved()).toEqual(['CCC'])
+  })
+
   test('a scan pending when another member signs in is dropped, never written into their account', () => {
     renderWS()
     pick('AAA'); pass(700); pick('BBB')

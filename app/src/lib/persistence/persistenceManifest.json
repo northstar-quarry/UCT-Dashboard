@@ -1654,6 +1654,28 @@
       ]
     },
     {
+      "key": "uct_flagged_owner",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Watchlists",
+      "kind": "internal",
+      "label": "Which account the local flagged copy belongs to",
+      "files": [
+        "app/src/hooks/flaggedStore.js"
+      ]
+    },
+    {
+      "key": "uct_flagged_pending",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Watchlists",
+      "kind": "internal",
+      "label": "Flag changes made on this device that have not reached your account yet",
+      "files": [
+        "app/src/hooks/flaggedStore.js"
+      ]
+    },
+    {
       "key": "uct_intro_last_et_day",
       "store": "localStorage",
       "scope": "device-local",
