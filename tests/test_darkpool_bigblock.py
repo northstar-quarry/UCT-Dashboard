@@ -456,3 +456,37 @@ def test_rows_fit_one_line_in_discord():
 
 def test_dashboard_link_lands_on_the_dark_pool_tab():
     assert bb._dashboard_url().endswith("/options-flow?view=darkpool")
+
+
+# ── the card is a PNG, so the TEXT has to carry the tickers ────────────────
+# Discord search indexes message content and never the pixels of an attachment.
+# Moving from a monospace embed to a rendered card silently cost ticker search;
+# these guard the line that buys it back.
+def test_search_line_dedupes_and_skips_blanks():
+    from api.darkpool_eod import ticker_search_line
+    assert ticker_search_line([]) == ""
+    assert ticker_search_line([None, "  ", ""]) == ""
+    assert ticker_search_line(["hlt", "HLT", None, " gm "]) == "-# HLT GM"
+
+
+def test_search_line_trims_to_budget_and_discloses_the_tail():
+    from api.darkpool_eod import ticker_search_line
+    line = ticker_search_line([f"T{i:03d}" for i in range(300)])
+    assert len(line) < 1100                      # fits Discord's content cap
+    assert "+120 more, searchable on the dashboard" in line
+    assert "T000" in line and "T299" not in line  # rank order, head kept
+
+
+def test_card_caption_carries_every_ticker_for_search():
+    events = [_ev("VOO", 1.05e9, 700.65, 19, is_etf=True),
+              _ev("IQMM", 320e6, 100.10, 174),
+              _ev("MCHP", 977e6, 63.60, 94),
+              _ev("TINY", 1e6, 5.00, 3)]
+    _png, caption = bb.build_card(events, {})
+    for t in ("VOO", "IQMM", "MCHP", "TINY"):
+        assert t in caption, f"{t} is unsearchable: not in the message text"
+
+
+def test_card_renders_a_real_png():
+    _png, _ = bb.build_card([_ev("IQMM", 320e6, 100.10, 174)], {})
+    assert _png[:8] == b"\x89PNG\r\n\x1a\n"

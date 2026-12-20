@@ -628,6 +628,35 @@ def build_sections(days: int = 1, top_n: int = 10, min_notional: float = 5e6,
 
 
 # ── Discord post (hand-rolled multipart over stdlib urllib) ────────────────
+def ticker_search_line(tickers, budget: int = 900) -> str:
+    """⚠️ Discord search indexes MESSAGE TEXT and never the pixels of an attachment.
+    These cards are PNGs, so WITHOUT this line a member searching their ticker gets
+    nothing back, which the old monospace embed gave away for free.
+
+    Emits every alerted name in rank order as Discord subtext (`-# `, small and
+    grey, still fully indexed), trims to `budget` characters and SAYS how many it
+    dropped rather than silently losing the tail."""
+    uniq, seen = [], set()
+    for x in tickers:
+        t = (x or "").strip().upper()
+        if t and t not in seen:
+            seen.add(t)
+            uniq.append(t)
+    out, used = [], 0
+    for t in uniq:
+        if used + len(t) + 1 > budget:
+            break
+        out.append(t)
+        used += len(t) + 1
+    if not out:
+        return ""
+    line = "-# " + " ".join(out)
+    extra = len(uniq) - len(out)
+    if extra > 0:
+        line += f"  +{extra} more, searchable on the dashboard"
+    return line
+
+
 def _post_discord_image(webhook: str, png: bytes, content: str,
                         filename: str = "dark_pool.png") -> tuple[bool, str]:
     boundary = "----uctDarkPool7f3b9c1e"

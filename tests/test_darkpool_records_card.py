@@ -154,3 +154,14 @@ def test_rows_fit_one_line_in_discord():
 def test_dashboard_link_lands_on_the_dark_pool_tab():
     """The site root dropped the reader on Stocks; the cards link to the tab."""
     assert dr._dashboard_url().endswith("/options-flow?view=darkpool")
+
+
+def test_records_card_caption_carries_every_ticker_for_search():
+    """Same regression as the blocks card: a PNG is invisible to Discord search."""
+    events = [_ev("LNG", 1.02e9, 84.7e6), _ev("GM", 1.91e9, 165e6),
+              _ev("MDLN", 977e6, 86.7e6)]
+    ranked, marginal, resets = dr.rank_records(events, 100e6, 1.15)
+    _png, caption = dr.build_card(ranked, marginal, resets, {}, "12/18/2026")
+    assert _png[:8] == b"\x89PNG\r\n\x1a\n"
+    for t in ("LNG", "GM", "MDLN"):
+        assert t in caption, f"{t} is unsearchable: not in the message text"

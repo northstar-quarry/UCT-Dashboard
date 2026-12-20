@@ -451,6 +451,12 @@ def build_card(events: list[dict], records: dict) -> tuple:
             caption += f", {len(flat)} at a single price"
         caption += ". Index rebalance, not accumulation."
     caption += f"\n{_dashboard_url()}"
+    # Keeps the card searchable now that it is an image, not text: Discord
+    # search never sees inside a PNG.
+    from api.darkpool_eod import ticker_search_line
+    _line = ticker_search_line([e["ticker"] for e in (exc + heavy + etfs + notable)])
+    if _line:
+        caption += "\n" + _line
 
     # Subtitle kept SHORT: title + subtitle + date share one line, and
     # "Dark Pool · Intraday blocks" pushed the date off the right edge.

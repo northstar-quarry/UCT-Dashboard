@@ -302,6 +302,12 @@ def build_card(ranked: list[dict], marginal: list[dict], resets: list[dict],
         caption += (f" {top['ticker']} leads at {top['multiple']:.1f}x its own prior"
                     f" ({_fmt_n(top['notional'])} against {_fmt_n(top['prev_notional'])}).")
     caption += f"\n{_dashboard_url()}"
+    # Keeps the card searchable now that it is an image, not text: Discord
+    # search never sees inside a PNG.
+    from api.darkpool_eod import ticker_search_line
+    _line = ticker_search_line([e.get("ticker") for e in ranked])
+    if _line:
+        caption += "\n" + _line
     return png, caption
 
 
