@@ -198,6 +198,13 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
     if (sh && sh.key === key && fwdRef.current?.deferring?.()) return sh.snap
     return base ? s.getBaseSnapshot(key) : s.getSnapshot(key)
   }, [s, key, base, layer])
+  // ⚡ (2026-12-20) a key this hook has not rendered yet is read as its subscribe will leave it (index.js `primeRender`):
+  // one render per switch, never a second one the subscribe's hydrate forced before the paint
+  const primedRef = useRef(null)
+  if (key && primedRef.current !== key) {
+    primedRef.current = key
+    try { s.primeRender?.(key) } catch { /* the subscribe hydrates */ }
+  }
   const snap = useSyncExternalStore(sub, get, get)
   useLayoutEffect(() => { shownRef.current = { key, snap } })
   useLayoutEffect(() => {
