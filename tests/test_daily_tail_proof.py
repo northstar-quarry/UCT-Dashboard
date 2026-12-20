@@ -22,6 +22,7 @@ import pytest
 from api.services import bars_fetch as bf, daily_tail_proof as tp
 
 _REAL_READ = tp._read                                       # (tests/conftest.py refuses it for every other test)
+_REAL_IDENTITY = tp.read_identity                           # (the same)
 
 
 @pytest.fixture(autouse=True)
@@ -42,6 +43,8 @@ def weekday(d: date) -> bool:
 
 
 G = {20261216: {"ZZZ": (1.0, 2.0, 0.5, 1.5, 300)}, 20261217: {}, 20261218: None}     # 12-18: not published
+GONE = {"state": "inactive", "delisted": 20261216, "heirs": []}      # delisted, no successor: Yahoo's rows refused
+LIVE = {"state": "active", "delisted": None, "heirs": []}             # AES-like: a live name the grouped daily lacks a day of
 
 
 def look(d):
@@ -61,18 +64,20 @@ def test_the_tail_takes_the_grouped_bar_and_yahoo_only_for_the_open_newest_sessi
     yahoo = [{"t": "2026-12-16", "o": 9, "h": 9, "l": 9, "c": 9, "v": 5},          # a lag day: the grouped bar wins
              {"t": "2026-12-17", "o": 3, "h": 4, "l": 2, "c": 3, "v": 7},          # no trade bar: refused
              {"t": "2026-12-18", "o": 5, "h": 6, "l": 4, "c": 5, "v": 9}]          # open: Yahoo's
-    out, counts = tp.tail("ZZZ", 20261215, 20261218, lambda: yahoo, bf._no_trade, is_session=weekday, look=look)
+    out, counts = tp.tail("ZZZ", 20261215, 20261218, lambda: yahoo, bf._no_trade, is_session=weekday, look=look,
+                          ident=lambda s: GONE)
     assert sorted(out) == ["2026-12-16", "2026-12-18"]
     assert out["2026-12-16"]["c"] == 1.5 and out["2026-12-18"]["c"] == 5
-    assert counts == {"lag": 1, "none": 1, "open": 1}
+    assert counts == {"lag": 1, "none": 1, "open": 1, "gone": 1}
     flat = [{"t": "2026-12-18", "o": 5, "h": 5, "l": 5, "c": 5, "v": 0}]
-    out, _c = tp.tail("ZZZ", 20261215, 20261218, lambda: flat, bf._no_trade, is_session=weekday, look=look)
+    out, _c = tp.tail("ZZZ", 20261215, 20261218, lambda: flat, bf._no_trade, is_session=weekday, look=look,
+                      ident=lambda s: GONE)
     assert "2026-12-18" not in out
 
 
 def test_yahoo_is_not_asked_when_no_session_is_open():
     asked = []
-    out, _c = tp.tail("ZZZ", 20261215, 20261217, lambda: asked.append(1) or [], bf._no_trade, is_session=weekday,
+    out, _c = tp.tail("ZZZ", 20261215, 20261216, lambda: asked.append(1) or [], bf._no_trade, is_session=weekday,
                       look=look)
     assert asked == [] and sorted(out) == ["2026-12-16"]
 
@@ -140,6 +145,7 @@ def fill(monkeypatch):
     monkeypatch.setattr(bf, "_fetch_daily_yf", lambda t, timeout=20.0: list(YAHOO))
     monkeypatch.setattr(bf, "_is_trading_day_ymd", weekday)
     monkeypatch.setattr(tp, "grouped", look)
+    monkeypatch.setattr(tp, "identity", lambda s: GONE)
 
 
 def test_on_by_default_the_fill_lays_only_proven_sessions(fill):
@@ -188,3 +194,102 @@ def test_the_background_read_is_not_paced_by_the_settles_bucket(monkeypatch):
     assert _REAL_READ(20261216)["ZZZ"][3] == 1.5 and took == []
     dh.read_session(20261216)
     assert took == [1]
+
+
+# ---- a live name is never cut (review of the 32 replay symbols, 2026-12-20) ---------------------------------------
+
+YAHOO_TAIL = [{"t": "2026-12-16", "o": 9, "h": 9.5, "l": 8.5, "c": 9.2, "v": 5000},
+              {"t": "2026-12-17", "o": 3, "h": 4, "l": 2, "c": 3, "v": 7000},
+              {"t": "2026-12-18", "o": 5, "h": 6, "l": 4, "c": 5, "v": 9000}]
+
+
+def published(extra=None):
+    """Every session published, the ticker in none of them; `extra` {session: {ticker: bar}} adds other tickers."""
+    return lambda d: {"OTHER": (1, 1, 1, 1, 1), **((extra or {}).get(d) or {})}
+
+
+def lay(ident, look=None, massive_max=20261215):
+    out, counts = tp.tail("AES", massive_max, 20261218, lambda: list(YAHOO_TAIL), bf._no_trade, is_session=weekday,
+                          look=look or published(), ident=lambda s: ident)
+    return sorted(out), counts
+
+
+def test_an_active_name_keeps_yahoos_rows_where_the_grouped_daily_lacks_it():
+    assert lay(LIVE) == (["2026-12-16", "2026-12-17", "2026-12-18"], {"none": 3, "live": 1})
+    assert lay(GONE)[0] == []
+
+
+def test_no_reference_and_a_reference_not_read_yet_keep_them():
+    assert lay({"state": "unknown", "delisted": None, "heirs": []})[0] == ["2026-12-16", "2026-12-17", "2026-12-18"]
+    assert lay(None) == (["2026-12-16", "2026-12-17", "2026-12-18"], {"none": 3, "pending": 1})
+
+
+def test_a_delisting_long_before_massives_newest_bar_is_another_listing_of_the_ticker():
+    old = {"state": "inactive", "delisted": 20250101, "heirs": []}
+    assert lay(old)[1].get("live") == 1
+
+
+def test_a_renamed_ticker_whose_bars_the_vendor_carries_under_its_new_ticker_keeps_them(caplog):
+    new = {d: {"MSGK": (y["o"], y["h"], y["l"], y["c"], y["v"])} for d, y in zip((20261216, 20261217, 20261218),
+                                                                                   YAHOO_TAIL)}
+    got, counts = lay(GONE, look=published(new))
+    assert got == ["2026-12-16", "2026-12-17", "2026-12-18"] and counts.get("renamed") == 1
+    assert "renamed AES -> MSGK" in caplog.text
+
+
+def test_one_coincidence_is_no_successor_but_an_heir_of_the_issuer_is():
+    y = YAHOO_TAIL[0]
+    one = {20261216: {"CUBWU": (y["o"], y["h"], y["l"], y["c"], y["v"])}}
+    out, counts = tp.tail("AES", 20261215, 20261216, lambda: [y], bf._no_trade, is_session=weekday, look=published(one),
+                          ident=lambda s: GONE)
+    assert out == {} and counts.get("gone") == 1
+    heir = {**GONE, "heirs": ["CUBWU"]}
+    out, counts = tp.tail("AES", 20261215, 20261216, lambda: [y], bf._no_trade, is_session=weekday, look=published(one),
+                          ident=lambda s: heir)
+    assert sorted(out) == ["2026-12-16"] and counts.get("renamed") == 1
+
+
+def test_a_bar_off_by_more_than_the_match_is_not_the_successor():
+    shifted = {d: {"MSGK": (y["o"], y["h"], y["l"], y["c"] * 1.02, y["v"])} for d, y in
+               zip((20261216, 20261217, 20261218), YAHOO_TAIL)}
+    assert lay(GONE, look=published(shifted))[0] == []
+
+
+def test_the_reference_read_names_the_state_the_delisting_and_the_heirs():
+    def get(path, **q):
+        if path == "/v3/reference/tickers/AES":
+            return {}
+        if q.get("ticker") == "AES":
+            return {"results": [{"delisted_utc": "2026-12-03T00:00:00Z", "cik": "0000874761"},
+                                {"delisted_utc": "2019-01-02T00:00:00Z", "cik": "1"}]}
+        if q.get("cik") == "0000874761":
+            return {"results": [{"ticker": "AESN"}, {"ticker": "AES"}, {"ticker": "TXCPpB"}]}
+        raise AssertionError(path)
+    assert _REAL_IDENTITY("AES", get) == {"state": "inactive", "delisted": 20261203, "heirs": ["AESN"]}
+    assert _REAL_IDENTITY("AES", lambda p, **q: {"results": {"active": True}}) == LIVE
+    assert _REAL_IDENTITY("AES", lambda p, **q: {})["state"] == "unknown"
+
+
+def test_one_background_reference_read_per_ticker_then_the_cache():
+    jobs, reads = [], []
+    assert tp.identity("aes", read=lambda s: reads.append(s) or LIVE, spawn=jobs.append) is None
+    assert tp.identity("AES", read=lambda s: reads.append(s) or LIVE, spawn=jobs.append) is None
+    jobs[0]()
+    assert len(jobs) == 1 and reads == ["AES"] and tp.identity("AES", spawn=jobs.append) == LIVE
+
+
+def test_two_tickers_equal_to_every_row_name_no_successor_and_cut_nothing():
+    twin = {d: {"T1": (y["o"], y["h"], y["l"], y["c"], y["v"]), "T2": (y["o"], y["h"], y["l"], y["c"], y["v"])}
+            for d, y in zip((20261216, 20261217, 20261218), YAHOO_TAIL)}
+    got, counts = lay(GONE, look=published(twin))
+    assert got == ["2026-12-16", "2026-12-17", "2026-12-18"] and counts.get("live") == 1 and "renamed" not in counts
+
+
+def test_a_live_names_sessions_beyond_the_window_keep_yahoos_rows_too():
+    far = [{"t": "2026-12-01", "o": 7, "h": 8, "l": 6, "c": 7, "v": 100}]
+    out, counts = tp.tail("AES", 20261130, 20261218, lambda: far + list(YAHOO_TAIL), bf._no_trade, is_session=weekday,
+                          look=published(), ident=lambda s: LIVE)
+    assert "2026-12-01" in out and counts["far"] >= 1
+    out, _c = tp.tail("AES", 20261130, 20261218, lambda: far + list(YAHOO_TAIL), bf._no_trade, is_session=weekday,
+                      look=published(), ident=lambda s: GONE)
+    assert out == {}

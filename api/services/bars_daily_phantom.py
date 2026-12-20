@@ -16,7 +16,14 @@ THE RULE. A stored D row of session S of ticker T is REMOVED only when ALL hold:
   3. the vendor's PER-TICKER adjusted daily of T (one read, from LOOKBACK days before the window through today) is
      NON-EMPTY (the vendor carries T under this name: a preferred series the vendor writes with a lowercase marker, an
      index, an error, all read empty and are never touched) and LACKS S too;
-  4. T is not an index or a Yahoo-only symbol, its days are NYSE sessions, its daily is not being served rebuilt.
+  4. T is not an index or a Yahoo-only symbol, its days are NYSE sessions, its daily is not being served rebuilt;
+  5. the row is a FLAT no-trade row (no volume, o = h = l = c: Yahoo's own "it did not trade"), OR T is GONE
+     (`daily_tail_proof.decide`, the tail fill's own rule): the vendor's reference says T is inactive, delisted no more
+     than DELISTED_SLACK_DAYS before its per-ticker daily ends, and no ticker of the grouped answers equals T's priced
+     rows (o, h, l, c within 0.5%, volume within 2x) as an heir of the issuer by CIK or, over 3 rows or more, uniquely.
+     (2026-12-20, review of the replay's 32 symbols: 21 had a priced Yahoo tail that IS a live security under the
+     vendor's new ticker, MSGS->MSGK, ARKB->TBIT, BBBY->NXH, BKH->HZN ...; their rows are kept, `kept_renamed`, and an
+     active / unreferenced ticker's priced rows are kept too, `kept_live`.)
 WEEKS AND MONTHS of a removed session: a stored W / M row equal to the period resampled from the daily WITH the row
 (`bars_fetch._wm_differs`) is rewritten to the period WITHOUT it (removed when nothing is left); one that is not is left
 alone and counted (`wm_left`).
@@ -104,6 +111,14 @@ def window(today: date, n: Optional[int] = None) -> List[int]:
     return out
 
 
+def identity(sym: str) -> dict:
+    """The vendor's reference identity of `sym` (daily_tail_proof.read_identity), paced by the settle's bucket."""
+    from api.services import daily_tail_proof as dtp
+    from api.services.bars_live_store import _settle_take
+    _settle_take()
+    return dtp.read_identity(sym)
+
+
 def stored_day(ymd: int) -> Dict[str, tuple]:
     """{ticker: (ts, o, h, l, c, v)} of every stored D row of session `ymd` (this store)."""
     from api.services import bars_sqlite
@@ -120,11 +135,28 @@ def vendor_days(sym: str, lo: date, hi: date) -> List[int]:
                    for r in get_agg_bars(sym, lo.isoformat(), hi.isoformat()) or [] if r.get("t") is not None})
 
 
+def flat(row: tuple) -> bool:
+    """A stored (ts, o, h, l, c, v) row is a no-trade row: no volume and one price."""
+    try:
+        return not float(row[5] or 0) and float(row[1]) == float(row[2]) == float(row[3]) == float(row[4])
+    except (TypeError, ValueError, IndexError):
+        return False
+
+
+def _equals(a: Dict[str, tuple], row: tuple) -> frozenset:
+    """The tickers of grouped answer `a` whose bar equals the stored row (daily_tail_proof.same_bar)."""
+    from api.services import daily_tail_proof as dtp
+    y = dict(zip("ohlcv", row[1:6]))
+    return frozenset(t for t, b in a.items() if dtp.same_bar(b, y))
+
+
 def find(sessions: Sequence[int], *, grouped: Callable[[int], Dict[str, tuple]], stored: Callable[[int], Dict[str, tuple]],
-         ask: Callable[[str], bool] = askable, go: Callable[[], bool] = lambda: True) -> Tuple[Dict[str, Dict[int, tuple]], dict]:
-    """({ticker: {session: its stored row}} of the rows whose session's PROVEN grouped answer lacks the ticker, the counts).
-    A session whose answer failed, or is short of MARKET_SHARE of the median of those read, is not judged."""
-    sizes, miss, n = {}, {}, {"sessions": 0, "unread": 0, "short": 0}
+         ask: Callable[[str], bool] = askable, go: Callable[[], bool] = lambda: True
+         ) -> Tuple[Dict[str, Dict[int, tuple]], dict, Dict[str, Dict[int, frozenset]]]:
+    """({ticker: {session: its stored row}} of the rows whose session's PROVEN grouped answer lacks the ticker, the counts,
+    {ticker: {session: the tickers whose grouped bar equals that PRICED row}}). A session whose answer failed, or is
+    short of MARKET_SHARE of the median of those read, is not judged."""
+    sizes, miss, eq, n = {}, {}, {}, {"sessions": 0, "unread": 0, "short": 0}
     for d in sessions:                                   # one answer held at a time: only what it lacks is kept
         if not go():
             break
@@ -136,10 +168,12 @@ def find(sessions: Sequence[int], *, grouped: Callable[[int], Dict[str, tuple]],
             continue
         sizes[d] = len(a)
         miss[d] = {sym: row for sym, row in stored(d).items() if sym not in a and ask(sym)}
+        eq[d] = {sym: _equals(a, row) for sym, row in miss[d].items() if not flat(row)}
         del a
     ordered = sorted(sizes.values())
     least = MARKET_SHARE * ordered[len(ordered) // 2] if ordered else 0
     out: Dict[str, Dict[int, tuple]] = {}
+    same: Dict[str, Dict[int, frozenset]] = {}
     for d, rows in miss.items():
         if sizes[d] < least:
             n["short"] += 1
@@ -147,7 +181,9 @@ def find(sessions: Sequence[int], *, grouped: Callable[[int], Dict[str, tuple]],
         n["sessions"] += 1
         for sym, row in rows.items():
             out.setdefault(sym, {})[d] = row
-    return out, n
+            if sym in eq[d]:
+                same.setdefault(sym, {})[d] = eq[d][sym]
+    return out, n, same
 
 
 # ---- one ticker ----------------------------------------------------------------------------------------------------
@@ -346,15 +382,18 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
         write: Optional[Callable[[str, int, Dict[int, tuple], Dict[str, list]], bool]] = None,
         plan: Optional[Callable[[str, Sequence[int]], Tuple[Dict[str, list], int]]] = None,
         busy: Callable[[str], bool] = lambda s: False, ask: Optional[Callable[[str], bool]] = None,
-        skip: Sequence[str] = ()) -> dict:
+        skip: Sequence[str] = (), ident: Optional[Callable[[str], dict]] = None) -> dict:
     """One day's pass. Returns the record (counts, the tickers and the sessions removed or to remove)."""
+    from api.services import daily_tail_proof as dtp
     stored, vendor, write = stored or stored_day, vendor or vendor_days, write or remove
-    plan, ask = plan or periods, ask or askable
+    plan, ask, ident = plan or periods, ask or askable, ident or identity
     night = _ymd(today)
     sessions = window(today)
-    cands, n = find(sessions, grouped=grouped, stored=stored, ask=ask, go=go)
+    cands, n, same = find(sessions, grouped=grouped, stored=stored, ask=ask, go=go)
     n.update(tickers=len(cands), rows=sum(len(v) for v in cands.values()), read=0, unconfirmed=0, vendor_has=0,
-             removed=0, to_remove=0, raced=0, failed=0, wm_rewritten=0, wm_left=0, rebuilt=0, ended="done")
+             removed=0, to_remove=0, raced=0, failed=0, wm_rewritten=0, wm_left=0, rebuilt=0, kept_live=0,
+             kept_renamed=0, kept_pending=0, ended="done")
+    renamed: Dict[str, str] = {}
     lo = date(min(sessions) // 10000, min(sessions) // 100 % 100, min(sessions) % 100) - timedelta(days=LOOKBACK_DAYS)
     listed: Dict[str, List[str]] = {}
     empty: List[str] = []
@@ -377,6 +416,20 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
                 continue
             rows = {d: r for d, r in cands[sym].items() if d not in have}
             n["vendor_has"] += len(cands[sym]) - len(rows)
+            priced = sorted(d for d, r in rows.items() if not flat(r))
+            if priced:
+                try:
+                    who = ident(sym)
+                except Exception as e:  # noqa: BLE001 - not known: its priced rows are kept
+                    who = None
+                    _log.info("[daily-phantom] reference of %s not read: %s", sym, type(e).__name__)
+                how_ = dtp.decide(sym, max(have), who, [set(same.get(sym, {}).get(d, ())) for d in priced])
+                if how_ != "gone":
+                    kind = how_.split(":")[0]
+                    n[f"kept_{kind}"] += len(priced)
+                    if kind == "renamed":
+                        renamed[sym] = how_[8:]
+                    rows = {d: r for d, r in rows.items() if d not in set(priced)}
             if not rows:
                 continue
             p, left = plan(sym, sorted(rows))
@@ -394,7 +447,7 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
             n["failed"] += 1
             _log.warning("[daily-phantom] %s: %s", sym, type(e).__name__)
     n["skipped"] = len(set(cands) & set(skip))
-    return {"day": today.isoformat(), "mode": how, "count": n, "tickers": listed, "empty": empty}
+    return {"day": today.isoformat(), "mode": how, "count": n, "tickers": listed, "empty": empty, "renamed": renamed}
 
 
 def tick(now: datetime) -> Optional[dict]:
@@ -420,12 +473,14 @@ def tick(now: datetime) -> Optional[dict]:
         n = rec["count"]
         _log.warning("[daily-phantom] %s %s on %s: %d sessions judged (%d unread, %d short); %d stored D rows of %d tickers "
                      "the vendor's grouped daily lacks; %d per-ticker reads: %d %s, %d the per-ticker daily has, %d "
-                     "tickers the vendor answers nothing for (left; %d more not asked again), %d raced, %d failed, %d W/M rewritten, %d W/M left; "
-                     "%s; e.g. %s", today, how, rec["server"], n["sessions"], n["unread"], n["short"], n["rows"],
+                     "tickers the vendor answers nothing for (left; %d more not asked again), priced rows kept: %d live, %d renamed, "
+                     "%d not known; %d raced, %d failed, %d W/M rewritten, %d W/M left; %s; e.g. %s; renamed %s", today, how, rec["server"], n["sessions"], n["unread"], n["short"], n["rows"],
                      n["tickers"], n["read"], n["removed"] if how == "on" else n["to_remove"],
-                     "removed" if how == "on" else "to remove", n["vendor_has"], n["unconfirmed"], n["skipped"], n["raced"],
+                     "removed" if how == "on" else "to remove", n["vendor_has"], n["unconfirmed"], n["skipped"], n["kept_live"],
+                     n["kept_renamed"], n["kept_pending"], n["raced"],
                      n["failed"], n["wm_rewritten"], n["wm_left"], n["ended"],
-                     "; ".join(f"{s} {','.join(v[-3:])}" for s, v in list(rec["tickers"].items())[:SHOWN]))
+                     "; ".join(f"{s} {','.join(v[-3:])}" for s, v in list(rec["tickers"].items())[:SHOWN]),
+                     ", ".join(f"{s}->{t}" for s, t in list(rec["renamed"].items())[:SHOWN]) or "none")
         _status.update(running=False, ended=n["ended"])
         return rec
     except Exception as e:  # noqa: BLE001 - the loop goes on

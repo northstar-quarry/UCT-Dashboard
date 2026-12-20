@@ -50,11 +50,13 @@ def env(tmp_path, monkeypatch):
     served = bf._fmt_sqlite_bars([(d, *bar(d)) for d in days], "D")
     sq.put_bars("XLP", "W", bf._resample_weekly_iso(served), date_tf=True)
     sq.put_bars("XLP", "M", bf._resample_monthly_iso(served), date_tf=True)
-    v = {"lacks": set(PHANTOM), "per": [d for d in days if d not in PHANTOM], "reads": [], "grouped": []}
+    v = {"lacks": set(PHANTOM), "per": [d for d in days if d not in PHANTOM], "reads": [], "grouped": [],
+         "ident": {"state": "inactive", "delisted": 20261203, "heirs": []}}
 
     def grouped(d):
         v["grouped"].append(d)
-        return {**({"XLP": bar(d)} if d not in v["lacks"] else {}), **{f"OTHER{i}": bar(d) for i in range(40)}}
+        return {**({"XLP": bar(d)} if d not in v["lacks"] else {}),
+                **{f"OTHER{i}": tuple(x * (2 + i) for x in bar(d)[:4]) + (1000,) for i in range(40)}}
 
     def vendor(sym, lo, hi):
         v["reads"].append(sym)
@@ -71,7 +73,7 @@ def rows(sq, tf, sym="XLP") -> dict:
 
 
 def go(v, how="on", **kw):
-    return ph.run(TODAY, how, grouped=v["grouped_fn"], vendor=v["vendor_fn"], **kw)
+    return ph.run(TODAY, how, grouped=v["grouped_fn"], vendor=v["vendor_fn"], ident=lambda s: v["ident"], **kw)
 
 
 def test_the_window_is_full_settled_sessions_newest_first():
@@ -151,7 +153,7 @@ def test_a_short_or_unread_session_judges_nothing(env):
         if d == 20261203:
             return {"XLP": bar(d)} if False else {f"OTHER{i}": bar(d) for i in range(10)}    # a quarter of a market
         return real(d)
-    rec = ph.run(TODAY, "on", grouped=grouped, vendor=v["vendor_fn"])
+    rec = ph.run(TODAY, "on", grouped=grouped, vendor=v["vendor_fn"], ident=lambda s: v["ident"])
     assert rec["count"]["unread"] == 1 and rec["count"]["short"] == 1 and rec["count"]["rows"] == 0
     assert set(PHANTOM) <= set(rows(sq, "D"))
 
@@ -206,3 +208,37 @@ def test_the_day_runs_once_and_a_ticker_the_vendor_answers_nothing_for_is_not_as
     rec = ph.tick(datetime(2026, 12, 11, 18, 0, tzinfo=ET))
     assert v["reads"] == ["XLP"] and rec["count"]["skipped"] == 1     # not asked again
     assert ph._load()["empty_since"] == {"XLP": "2026-12-10"}
+
+
+# ---- a live name's rows are kept (review of the 32 replay symbols, 2026-12-20) --------------------------------------
+
+@pytest.mark.parametrize("ident, kept", [
+    ({"state": "active", "delisted": None, "heirs": []}, "kept_live"),           # AES-like: live, the vendor lacks a day
+    ({"state": "unknown", "delisted": None, "heirs": []}, "kept_live"),
+    (None, "kept_pending"),                                                        # the reference read failed
+])
+def test_a_live_tickers_priced_rows_are_kept(env, ident, kept):
+    sq, v = env
+    v["ident"] = ident
+    before = rows(sq, "D")
+    rec = ph.run(TODAY, "on", grouped=v["grouped_fn"], vendor=v["vendor_fn"],
+                 ident=lambda s: (_ for _ in ()).throw(RuntimeError("503")) if ident is None else ident)
+    assert rec["count"][kept] == 2 and rec["count"]["removed"] == 0 and rows(sq, "D") == before
+
+
+def test_a_renamed_tickers_rows_are_kept_and_its_successor_named(env):
+    sq, v = env
+    real = v["grouped_fn"]
+    v["grouped_fn"] = lambda d: {**real(d), **({"XLPN": bar(d)} if d in PHANTOM else {})}
+    v["ident"] = {"state": "inactive", "delisted": 20261203, "heirs": ["XLPN"]}
+    rec = go(v)
+    assert rec["count"]["kept_renamed"] == 2 and rec["renamed"] == {"XLP": "XLPN"} and set(PHANTOM) <= set(rows(sq, "D"))
+
+
+def test_a_flat_no_trade_row_goes_whatever_the_reference_says(env):
+    sq, v = env
+    sq.put_bars("XLP", "D", [{"t": dh._iso(20261204), "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 0}], date_tf=True)
+    v["ident"] = {"state": "active", "delisted": None, "heirs": []}
+    rec = go(v)
+    assert rec["tickers"] == {"XLP": ["2026-12-04"]} and rec["count"]["kept_live"] == 1
+    assert 20261204 not in rows(sq, "D") and 20261203 in rows(sq, "D")
