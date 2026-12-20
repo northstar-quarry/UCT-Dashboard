@@ -16,6 +16,8 @@ import { readResearchNotices } from '../pages/research/notices/researchNoticeFla
 import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
 import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
+import { sessionRecover, sessionSignOut } from '../lib/nativeBridge'
+import { unregisterThisDevice } from '../lib/appPush'
 import { BillingUnavailableError, billingMode, setBillingModes } from '../lib/billingMode'
 
 export const AuthContext = createContext(null)
@@ -346,6 +348,9 @@ export function AuthProvider({ children }) {
         // Definitive rejection — 401/403 (and every other 4xx, unchanged
         // from today's behavior): logged out, and any transient flag clears.
         if (fromBoot) noteBootUser(null)
+        // (iOS PR-10) inside the phone app a dropped cookie is not a sign-out: the shell re-signs in with its device
+        // credential and reloads the page (at most once a minute; a no-op in a browser and when the feature is dark)
+        if (res.status === 401) sessionRecover()
         publishPrefsUser(null)
         setSignedInHint(false)
         // ⛔ a seeded member is never left on screen once auth has said no
@@ -551,6 +556,12 @@ export function AuthProvider({ children }) {
     setSignedInHint(false)
     provisionalRef.current = false
     setAuthProvisional(false)
+    // (iOS PR-10) inside the phone app the shell revokes its "stay signed in" credential BEFORE the logout request, while
+    // the cookie still works, then wipes its Keychain; a no-op in a browser. After the synchronous forgetting above (AS10:
+    // the device forgets the member before anything is awaited). Bounded: a shell that never answers cannot hold it.
+    await Promise.race([sessionSignOut(), new Promise((r) => setTimeout(r, 2000))])
+    // (iOS PR-9) ...and this iPhone stops receiving the member's alerts (a shared phone). Same bound, same no-op rules.
+    await Promise.race([unregisterThisDevice(), new Promise((r) => setTimeout(r, 2000))])
     await fetchRiding503('/api/auth/logout', { method: 'POST' })
     // (review of #3733) ...and AGAIN here: while the request was out the member was still the list's owner
     // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)

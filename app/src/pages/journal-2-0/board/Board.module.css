@@ -57,7 +57,7 @@
 .empty p { margin: 0 0 4px; }
 
 .w {
-  height: 100%; display: flex; flex-direction: column; min-width: 0; background: #1a1b1f; border: 1px solid rgba(248, 247, 243, 0.05);
+  height: 100%; display: flex; flex-direction: column; min-width: 0; background: var(--jb-card, #1a1b1f); border: 1px solid rgba(248, 247, 243, 0.05);
   /* The Charts board's widget frame (ChartsWorkspace.module.css .widgetUct): 10px corners and the same soft shadow,
      so a Journal board, a Charts board and the Breadth page read as one family of cards. */
   border-radius: 10px; overflow: hidden; transition: border-color 0.15s ease;
@@ -67,25 +67,25 @@
 .board[data-edit] .w { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); }
 .wHead { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; min-width: 0; height: 36px; min-height: 36px; flex: 0 0 36px; box-sizing: border-box; }
 /* The widget's glyph, in the title's white (the Charts header's .uctIdent). */
-.wIcon { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; color: #f8f7f3; opacity: 0.9; }
+.wIcon { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; color: var(--jb-ink, #f8f7f3); opacity: 0.9; }
 .wBar { cursor: grab; }
 .wBar:active { cursor: grabbing; }
 .wGrip { color: #7d7a72; font-size: 12px; letter-spacing: -2px; }
-.wTitle { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.1px; line-height: 1; color: #f8f7f3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wTitle { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.1px; line-height: 1; color: var(--jb-ink, #f8f7f3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* The window controls, behind one hairline (the Charts header's .uctCtrl). Nothing in it: no hairline either. */
-.wCtrl { display: inline-flex; align-items: center; gap: 2px; padding-left: 6px; margin-left: 2px; border-left: 1px solid #26282c; flex: none; }
+.wCtrl { display: inline-flex; align-items: center; gap: 2px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--jb-line, #26282c); flex: none; }
 .wCtrl:empty { display: none; }
-.wTag { color: #93939a; font-size: 11.5px; white-space: nowrap; padding: 1px 7px; border-radius: 5px; background: rgba(248, 247, 243, 0.06); }
+.wTag { color: var(--jb-muted, #93939a); font-size: 11.5px; white-space: nowrap; padding: 1px 7px; border-radius: 5px; background: rgba(248, 247, 243, 0.06); }
 /* Example numbers: a plain notice, never gold (gold means chosen), with a dotted edge so it reads as "not yours yet". */
-.wSample { color: #c9c6be; border: 1px dashed rgba(248, 247, 243, 0.22); background: transparent; }
+.wSample { color: var(--jb-soft, #c9c6be); border: 1px dashed var(--jb-line, rgba(248, 247, 243, 0.22)); background: transparent; }
 .wSpace { flex: 1; }
 .wBtn {
-  appearance: none; border: 0; background: none; color: #cfcac0; font: inherit; font-size: 14px; line-height: 1;
+  appearance: none; border: 0; background: none; color: var(--jb-soft, #cfcac0); font: inherit; font-size: 14px; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center;
   width: 24px; height: 22px; border-radius: 6px; cursor: pointer; opacity: 0.85; flex: none; padding: 0;
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
-.wBtn:hover { opacity: 1; background: rgba(248, 247, 243, 0.07); color: #f8f7f3; }
+.wBtn:hover { opacity: 1; background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 8%, transparent); color: var(--jb-ink, #f8f7f3); }
 .wBtn[aria-label^='Remove']:hover { color: #e8665a; background: rgba(232, 102, 90, 0.14); }
 .wBody { flex: 1; min-height: 0; overflow: auto; padding: 2px 12px 12px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
 /* A market widget (the Charts board's own) draws its own padding and rows: the card only frames it. */
@@ -126,18 +126,18 @@
 .part :global(.btn) { border-radius: 7px; }
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
-.wNote { margin: 0; color: #a9a59b; font-size: 13px; line-height: 1.45; padding: 8px 0; }
-.wSmall { margin: 0; color: #93939a; font-size: 11.5px; line-height: 1.5; }
-.wLink { color: #ededed; text-decoration: underline; }
+.wNote { margin: 0; color: var(--jb-muted, #a9a59b); font-size: 13px; line-height: 1.45; padding: 8px 0; }
+.wSmall { margin: 0; color: var(--jb-muted, #93939a); font-size: 11.5px; line-height: 1.5; }
+.wLink { color: var(--jb-ink, #ededed); text-decoration: underline; }
 /* Links inside a widget ("Add stops to see R for more trades") are quiet text links, never gold. */
-.wInner a { margin-left: 0; color: #c9c6be; text-decoration: underline; text-decoration-color: rgba(248, 247, 243, 0.3); text-underline-offset: 2px; }
-.wInner a:hover { color: #f8f7f3; text-decoration-color: currentColor; }
+.wInner a { margin-left: 0; color: var(--jb-soft, #c9c6be); text-decoration: underline; text-decoration-color: rgba(248, 247, 243, 0.3); text-underline-offset: 2px; }
+.wInner a:hover { color: var(--jb-ink, #f8f7f3); text-decoration-color: currentColor; }
 /* A widget's table: hairline rows on the card, a faint sentence-case header, no boxes. */
-.wInner table { font-size: 12.5px; color: #ededed; }
-.wInner th { padding: 4px 8px 7px; border-bottom: 1px solid #26282c; color: #93939a; font-size: 11.5px; font-weight: 600; }
+.wInner table { font-size: 12.5px; color: var(--jb-ink, #ededed); }
+.wInner th { padding: 4px 8px 7px; border-bottom: 1px solid var(--jb-line, #26282c); color: var(--jb-muted, #93939a); font-size: 11.5px; font-weight: 600; }
 /* No colour on a cell itself: a signed figure keeps its up or down tone, the rest inherit the table's. */
-.wInner td { padding: 7px 8px; border-bottom: 1px solid #26282c; transition: background 0.12s ease; }
-.wInner td:first-child { color: #c9c6be; font-weight: 500; }
+.wInner td { padding: 7px 8px; border-bottom: 1px solid var(--jb-line, #26282c); transition: background 0.12s ease; }
+.wInner td:first-child { color: var(--jb-soft, #c9c6be); font-weight: 500; }
 .wInner tbody tr:last-child td { border-bottom: 0; }
 .wInner tbody tr:hover td { background: rgba(248, 247, 243, 0.04); }
 .wInner th:first-child, .wInner td:first-child { padding-left: 2px; }
@@ -153,6 +153,7 @@
 /* The Charts board's look page, inside the Journal settings window (its own card styles come with it). */
 .lookPage { display: flex; flex-direction: column; gap: 10px; }
 .shot { display: inline-flex; }
+.colourCtl { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .panelHead { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
 .panelTitle { margin: 0; font-size: 15px; font-weight: 700; color: #f8f7f3; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panelBody { overflow: auto; min-height: 0; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
@@ -241,8 +242,9 @@
    (charts/density/boardDensity.css), reading the data-dn-* the page carries and the frame's uct-frame / data-uct-header /
    data-chrome hooks. ⚰️ data-spacing and data-style (the Journal's own two settings) were retired 2026-12-19. */
 /* A UCT theme (journalLook.js themeVars): the card wears the theme's colour and ink. */
-.page[data-themed] .w:not([data-card='outlined']):not([data-card='bare']) { background: var(--jb-card); }
-.page[data-themed] .wTitle, .page[data-themed] .wIcon { color: var(--jb-ink); }
+/* (.w, .wTitle and .wIcon read --jb-card / --jb-ink themselves: a board theme sets them on the page, a widget's own
+   colours on its card, and the nearer one wins.) A widget given its own card colour wears it even when outlined. */
+.w[data-own-colours][data-card='outlined'] { background: var(--jb-card, transparent); }
 
 /* ── One widget's own frame (widgetLook.js: "Show the title", "Card") ── */
 /* No title: the content starts at the top of the card; the menu floats in the corner and shows on hover or focus.
@@ -288,3 +290,14 @@
 
 /* The search box's own clear button is the browser's (blue in Chrome): drawn light grey to match the window. */
 .search::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.9); cursor: pointer; }
+
+/* The board look's row settings (charts/density/boardDensity.css reads [data-chrome-row]; the Journal's shared table
+   and list views carry no such hook, so the same settings are applied to their rows here). A widget's own value wins
+   over the board's, as on Charts. */
+:is([data-dn-rows='relaxed'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='relaxed']) .wInner td { padding-top: 10px; padding-bottom: 10px; }
+:is([data-dn-rows='compact'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='compact']) .wInner td { padding-top: 4px; padding-bottom: 4px; }
+:is([data-dn-rows='dense'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='dense']) .wInner td { padding-top: 2px; padding-bottom: 2px; }
+:is([data-dn-rows='relaxed'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='relaxed']) .wInner li { padding-top: 6px; padding-bottom: 6px; }
+:is([data-dn-rows='dense'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='dense']) .wInner li { padding-top: 0; padding-bottom: 0; min-height: 0; }
+:is([data-dn-dividers='none'] :global(.uct-frame):not([data-dn-dividers]), :global(.uct-frame)[data-dn-dividers='none']) .wInner :is(td, th, li) { border-bottom-color: transparent; border-top-color: transparent; }
+:is([data-dn-stripes='on'] :global(.uct-frame):not([data-dn-stripes]), :global(.uct-frame)[data-dn-stripes='on']) .wInner :is(tbody tr:nth-child(even) td, li:nth-child(even)) { background-color: color-mix(in srgb, var(--jb-ink, #f8f7f3) 3.5%, transparent); }

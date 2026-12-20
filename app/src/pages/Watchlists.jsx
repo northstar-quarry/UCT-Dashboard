@@ -284,6 +284,7 @@ import { chordById, matchesChord } from './command/chords.js'
 import fetcher from '../utils/jsonFetcher'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
+import { saveFileOrSay } from '../lib/saveFile'
 // (review of #3024) the warmers this list's urgent rows go through, as THIS list (listUrgentWarm: an owner per list)
 const URGENT_WARM = { prefetchBars, abortUrgentFamily }
 
@@ -1624,13 +1625,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const items = wl.items || []
     const rows = [['Symbol', 'Notes'], ...items.map(i => [i.sym, (i.notes || '').replace(/"/g, '""')])]
     const csv = rows.map(r => r.map(c => `"${c}"`).join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${wl.name.replace(/[^a-zA-Z0-9]/g, '_')}-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+    saveFileOrSay(new Blob([csv], { type: 'text/csv' }),
+      `${wl.name.replace(/[^a-zA-Z0-9]/g, '_')}-${new Date().toISOString().slice(0, 10)}.csv`)
     setCtxMenu(null)
   }
 

@@ -13418,6 +13418,8 @@ from api.routers import web_push as web_push_router  # noqa: E402  (BRK-04, dark
 app.include_router(web_push_router.router)
 from api.routers import app_push as app_push_router  # noqa: E402  (iOS app PR-8, dark)
 app.include_router(app_push_router.router)
+from api.routers import device_login as device_login_router  # noqa: E402  (iOS app PR-10, dark)
+app.include_router(device_login_router.router)
 from api.routers import data_exports as data_exports_router  # noqa: E402  (FT-041/042/043, dark)
 app.include_router(data_exports_router.router)
 from api.routers import skill_file as skill_file_router  # noqa: E402  (TERM-061/BRK-06/FT-040, T-16: public skill file + whitelist)

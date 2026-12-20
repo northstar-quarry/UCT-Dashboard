@@ -61,6 +61,47 @@ export default function CommunityReportsPanel() {
           <button onClick={() => mute(r.target_author_id)}>Mute author</button>
         </div>
       ))}
+      <ModerationSignals />
     </section>
+  )
+}
+
+/** iOS PR-6: who members block most, and what the content filter caught this week (no text). */
+export function ModerationSignals() {
+  const { data: blocks } = useSWR('/api/community/admin/blocks', fetcher, { refreshInterval: 300_000 })
+  const { data: hits } = useSWR('/api/community/admin/filter-hits', fetcher, { refreshInterval: 300_000 })
+  const members = blocks?.members || []
+  const rows = hits?.hits || []
+  return (
+    <>
+      {members.length > 0 && (
+        <>
+          <div className={adminStyles.sectionTitle} style={{ marginTop: 16 }}>Most blocked members</div>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {members.slice(0, 10).map((m) => (
+              <li key={m.member_id}>{m.name} ({m.member_id}): blocked by {m.blocks}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {hits?.enabled && (
+        <>
+          <div className={adminStyles.sectionTitle} style={{ marginTop: 16 }}>
+            Content filter, last 7 days ({hits.mode === 'enforce' ? 'enforcing' : 'logging only'})
+          </div>
+          {rows.length === 0
+            ? <p className={adminStyles.queueClear}>Nothing caught.</p>
+            : (
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {rows.map((h) => (
+                  <li key={`${h.list}-${h.category}-${h.surface}-${h.mode}`}>
+                    {h.n} × {h.list === 'block' ? 'blocked' : 'review'} · {REASON_LABEL[h.category] || h.category} · {h.surface}
+                  </li>
+                ))}
+              </ul>
+            )}
+        </>
+      )}
+    </>
   )
 }
