@@ -25,6 +25,7 @@ import { TROPHIES } from './studyBadges'
 import { weekDots, WEEKDAY_LETTERS } from './studyMap'
 import brandMarkUrl from '../../components/intro/assets/compass-mark.webp'
 import s from './StudyLanding.module.css'
+import { showUnfinished } from '../../lib/unfinished'
 
 
 const STATION_ICON = { REG: 'compass', SCN: 'eye', SET: 'star', ENT: 'play', SIZ: 'shield', MAN: 'flame', REV: 'refresh', CAL: 'bolt', OVL: 'info' }
@@ -100,6 +101,9 @@ function TodayRing({ profile, today }) {
     </div>
   )
 }
+
+/** In the phone apps a track with no lessons yet (drawn locked, "coming soon") is left out (lib/unfinished.js). */
+const builtOnly = (tracks, byId) => (showUnfinished() ? tracks || [] : (tracks || []).filter((t) => trackSummary(t, byId).units > 0))
 
 /** The course path: each station a coin on a winding road, the recommended one carrying the logo. */
 function CoursePath({ tracks, byId, recommendedTrackId, onOpenTrack, label, small = false }) {
@@ -279,7 +283,7 @@ export default function StudyLanding({ curricula = [], byId = {}, badges = [], p
             <StationBanner method={method} rec={rec} byId={byId} onContinue={() => openTrack(method, rec.track.id)} />
           ) : null}
           {method ? (
-            <CoursePath tracks={method.tracks || []} byId={byId} recommendedTrackId={recTrackId} onOpenTrack={(id) => openTrack(method, id)} label="The UCT Method stations" />
+            <CoursePath tracks={builtOnly(method.tracks, byId)} byId={byId} recommendedTrackId={recTrackId} onOpenTrack={(id) => openTrack(method, id)} label="The UCT Method stations" />
           ) : <div className={s.pathSkeleton} aria-hidden="true" />}
         </div>
         <aside className={s.side}>
@@ -307,7 +311,7 @@ export default function StudyLanding({ curricula = [], byId = {}, badges = [], p
                 <h3 className={s.deckTitle}>Foundations</h3>
                 <span className={s.deckSub}>What a trader should know before the method. Any order.</span>
               </div>
-              <CoinGrid tracks={foundations.tracks || []} byId={byId} onOpenTrack={(id) => openTrack(foundations, id)} label="Foundations tracks" />
+              <CoinGrid tracks={builtOnly(foundations.tracks, byId)} byId={byId} onOpenTrack={(id) => openTrack(foundations, id)} label="Foundations tracks" />
             </div>
           ) : null}
           <TrophyShelf badges={earned} />

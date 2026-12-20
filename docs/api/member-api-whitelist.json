@@ -113,6 +113,14 @@
       "tier": "paid"
     },
     {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/ai-consent",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
       "limit": "120/minute",
       "method": "GET",
       "params": "",
@@ -270,6 +278,30 @@
       "params": "{sym}, debug=0",
       "path": "/api/analyst/{sym}",
       "rate_limit_family": "research",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/app/device-login",
+      "rate_limit_family": "auth",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/app/push/config",
+      "rate_limit_family": "auth",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/app/push/prefs",
+      "rate_limit_family": "auth",
       "tier": "paid"
     },
     {
@@ -918,6 +950,14 @@
       "params": "{theme_id}",
       "path": "/api/charts/list-sources/theme/{theme_id}",
       "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/community/blocks",
+      "rate_limit_family": "community-content",
       "tier": "member"
     },
     {
@@ -1819,7 +1859,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "{ticker}",
+      "params": "{ticker}, period",
       "path": "/api/filings/{ticker}/primary",
       "rate_limit_family": "research",
       "tier": "paid"
@@ -4401,6 +4441,14 @@
       "tier": "paid"
     },
     {
+      "limit": "1200/minute",
+      "method": "GET",
+      "params": "{ticker}, tf=5, sessions=0, since=0",
+      "path": "/api/overnight-bars/{ticker}",
+      "rate_limit_family": "market-data",
+      "tier": "member"
+    },
+    {
       "limit": "600/minute",
       "method": "GET",
       "params": "{sym}, debug=0",
@@ -6777,9 +6825,7 @@
       "tier": "member"
     }
   ],
-  "excluded_no_rate_family": [
-    "/api/overnight-bars/{ticker}"
-  ],
+  "excluded_no_rate_family": [],
   "personal_token": [
     {
       "method": "POST",

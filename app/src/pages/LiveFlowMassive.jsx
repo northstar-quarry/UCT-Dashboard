@@ -3234,6 +3234,12 @@ export default function LiveFlowMassive() {
   // sticky group would de-register from the columns the moment the tape
   // scrolls). Media-change-listening hook, so rotation re-places them.
   const isPhone = useIsPhone();
+  // QA pass 1 (2026-12-20): wider than the phone, the 17-column tape is still wider than <main> in the iPad app
+  // (1032 portrait; 1376 landscape leaves main 1024 beside the rail), so the whole PAGE panned 354 px sideways. On a
+  // device without hover the tape is its own sideways scroller (LiveFlowMassive.mobile.css `lfm-tape`), and the
+  // column headers, which stay in the sticky group, follow its scrollLeft so they keep labelling their columns.
+  const headPanRef = useRef(null);
+  const syncHeadPan = (e) => { if (headPanRef.current) headPanRef.current.scrollLeft = e.currentTarget.scrollLeft; };
   // Date picker driven via ?date= URL param so views are bookmarkable
   // and the page can deep-link to historical days (matches the existing
   // history-mode convention used in LiveFlow.jsx for /live-flow).
@@ -4823,9 +4829,9 @@ export default function LiveFlowMassive() {
 
         {/* Phone: headers render inside the lfm-tape scroller below instead,
             so they pan with the columns they label. */}
-        {!isPhone && (viewMode === "print"
+        {!isPhone && (<div className="lfm-headpan" ref={headPanRef}>{viewMode === "print"
           ? <ColumnHeaders sortCol={sortCol} sortDir={sortDir} onSort={handleSortColumn} isAdmin={isTuneMode} />
-          : <ContractColumnHeaders isAdmin={isTuneMode} sortCol={cSortCol} sortDir={cSortDir} onSort={onContractSort} />)}
+          : <ContractColumnHeaders isAdmin={isTuneMode} sortCol={cSortCol} sortDir={cSortDir} onSort={onContractSort} />}</div>)}
       </div>
 
       {/* TuningPanel — admin-only, shown when ?tune=1 in URL. Sits below the
@@ -4877,7 +4883,7 @@ export default function LiveFlowMassive() {
           overflow-x:auto, holding the column headers AND the rows so they
           share one width and pan together; banners/empty/footer stay
           outside at viewport width. */}
-      <div className="lfm-tape">
+      <div className="lfm-tape" onScroll={syncHeadPan}>
       {isPhone && <ColumnHeaders sortCol={sortCol} sortDir={sortDir} onSort={handleSortColumn} isAdmin={isTuneMode} />}
       {visibleAlerts.map(a => {
         const ck = (a.cp && a.strike != null && a.exp)
@@ -4948,7 +4954,7 @@ export default function LiveFlowMassive() {
 
       {viewMode === "contract" && (<>
         {/* Same lfm-tape contract as print mode above. */}
-        <div className="lfm-tape">
+        <div className="lfm-tape" onScroll={syncHeadPan}>
         {isPhone && <ContractColumnHeaders isAdmin={isTuneMode} sortCol={cSortCol} sortDir={cSortDir} onSort={onContractSort} />}
         {visibleContracts.map(c => (
           <ContractRow

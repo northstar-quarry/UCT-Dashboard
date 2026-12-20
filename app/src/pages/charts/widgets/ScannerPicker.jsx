@@ -20,6 +20,7 @@ import {
 import { menuThemeVars } from '../../../utils/dividerColor'
 import styles from './WatchlistPicker.module.css'
 import { PRESET_SCANS } from './presetScans'
+import { showUnfinished } from '../../../lib/unfinished'
 
 // Same three tabs as the Watchlist picker so the two are laid out identically. The
 // scan builder + shared scans aren't live yet, so Community / My Scans show a
@@ -107,13 +108,13 @@ export default function ScannerPicker({ onPick, settingsOverride = null, onSetti
         />
       )}
       <PickerHeader
-        tabs={SCANNER_TABS}
+        tabs={showUnfinished() ? SCANNER_TABS : SCANNER_TABS.filter((t) => t.key === 'prebuilt')}
         tab={tab}
         onTab={setTab}
         query={q}
         onQuery={setQ}
         searchPlaceholder="Search scans…"
-        onNew={() => {}}
+        onNew={showUnfinished() ? () => {} : undefined}
         newTitle="Custom scan builder — coming soon"
         newDisabled
         newHint="Soon"
