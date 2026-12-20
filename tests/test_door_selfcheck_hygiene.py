@@ -349,3 +349,25 @@ def test_a_piece_cut_mid_clause_or_inside_brackets_is_never_called_missing():
     parts = output_budget.unbuilt_parts(ask2, src2)
     assert not any(p.endswith(" that") or "gives" in p for p in parts)
     assert "keltner channel" in parts and "supertrend" in parts            # a whole missing part is still listed
+
+
+def test_two_decimals_over_an_optional_format_is_said_as_up_to_two():
+    """(2026-12-20, drives DV5502 + HL1220: pine_edit-D003/D004) "labels show the close to two decimals" over
+    `str.tostring(close, '#.##')`, where a round close reads "340"."""
+    src = "label.new(bar_index, high, str.tostring(close, '#.##'))"
+    assert reply_claims.decimals_said_truly("Each label shows the close to two decimals.", src) == (
+        "Each label shows the close with up to two decimals (a round price reads 340).")
+    assert reply_claims.decimals_said_truly("Prices show to 2 decimal places.", src).endswith("with up to two decimals (a round price reads 340).")
+    # ⛔ CONTROL: fixed decimals, mintick, a count it does not use, a reply already saying "up to", no format: unchanged
+    for said, code in (("Each label shows the close to two decimals.", "str.tostring(close, '#.00')"),
+                       ("Each label shows the close to two decimals.", "str.tostring(close, format.mintick)"),
+                       ("Each label shows the close to three decimals.", src),
+                       ("Each label shows the close with up to two decimals.", src),
+                       ("Each label shows the close to two decimals.", "plot(close)"),
+                       # a script that formats one number with '#.##' and another with '#.00': which one is meant is unknown
+                       ("Each label shows the close to two decimals.", src + "\nlabel.new(bar_index, low, str.tostring(low, '#.00'))")):
+        assert reply_claims.decimals_said_truly(said, code) == said
+    # wired into the reply pass every built answer goes through
+    import inspect
+    from api.services import definition_conversation as dc
+    assert "reply_claims.decimals_said_truly(said, source)" in inspect.getsource(dc)
