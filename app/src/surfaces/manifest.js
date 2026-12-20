@@ -51,6 +51,8 @@ const r = (path, element, kind, order = null, pathKind = 'literal') => ({ path, 
 export const MANIFEST = [
   r("/dashboard", "Dashboard", "surface", 1),
   r("/morning-wire", "MorningWire", "surface", 8),
+  // 2026-12-19: the phone, tablet and app home (pages/today, iOS app plan v2 §14). No telemetry yet, so `order` is null.
+  r("/today", "Today", "surface"),
   r("/uct-20", "UCT20", "surface"),
   r("/charts", "ChartsWorkspace", "surface", 5),
   r("/theme-tracker", "LegacyRedirect", "redirect"),

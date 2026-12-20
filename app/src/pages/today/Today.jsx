@@ -220,7 +220,7 @@ function CustomizeSheet({ open, onClose, layout, onChange }) {
 
 export default function Today() {
   const auth = useContext(AuthContext)
-  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
+  const { prefs, setPrefMerged } = usePreferences(true, { keys: PREF_KEYS })
   const [local, setLocal] = useState(null)
   const layout = local || normalizeTodayLayout(prefs?.[TODAY_LAYOUT_KEY])
   const [editing, setEditing] = useState(false)
@@ -229,8 +229,10 @@ export default function Today() {
 
   const change = useCallback((next) => {
     setLocal(next)
-    setPref(TODAY_LAYOUT_KEY, JSON.stringify(next))
-  }, [setPref])
+    // A structured document, so the merge door (usePreferences.additionsOnly: setPref is last-write-wins over the
+    // whole blob). Literal key, the same string as TODAY_LAYOUT_KEY (todayLayout.test.js pins the two).
+    setPrefMerged('today_layout', () => next)
+  }, [setPrefMerged])
 
   const refresh = useCallback(() => Promise.all(
     ['/api/rundown', '/api/leadership', '/api/breadth', '/api/movers'].map((k) => mutate(k)),
