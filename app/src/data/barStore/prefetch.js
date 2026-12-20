@@ -4364,7 +4364,13 @@ export function createPrefetch(o = {}) {
       const signal = ctl.signal
       Promise.resolve().then(async () => {
         if (signal.aborted) return
-        await _hydrate(k)                                  // the device's copy, into memory
+        // ⭐ (2026-12-19, perf/typed-stale-prefix) A WARM READ, HELD FOR INPUT QUIET (persist.hydrate `warm`): the candidates are
+        // re-ranked on every key, so their IndexedDB reads, rows built ahead and dispatches landed between the keys, in front
+        // of the reply to the member's own device read of the text's top name (its ~100 ms page-queue wait, client.opTimes
+        // `dl`). Held, they read once typing pauses, and a candidate the next text drops (`signal`) reads nothing at all. The
+        // name the text stands on is not held: the typed slot (warmTypedSymbol) and its hidden layer's subscribe read it now
+        // and wake its held read.
+        await _hydrate(k, { warm: true, signal })          // the device's copy, into memory
         if (signal.aborted) return
         if (p.window) {                                    // a date's window: no edge copy, the background warm lane
           const h = S().peek(k)

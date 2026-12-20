@@ -1195,7 +1195,7 @@ export function createPersist({
     })
   }
   /** `hydrate`'s reads. `holdable`: a warm read no chart shows (its IndexedDB reads wait for input quiet). */
-  async function _hydrate(key, { urgent = false, holdable = false, onRead = null, background = false } = {}) {
+  async function _hydrate(key, { urgent = false, holdable = false, onRead = null, background = false, signal = null } = {}) {
     const p = parseKey(key)
     if (!p || p.window) { _told(onRead); return registry.getSnapshot(key) }
     const gen = registry.getSnapshot(key).gen
@@ -1219,7 +1219,10 @@ export function createPersist({
     // (`_deviceMay` is the whole rule: a mem record that makes no claim is joined, any other shuts the read out)
     const dtf = _devTf(p, key)
     const dev = dtf != null && _deviceMay(registry.peek(key))
-      ? Promise.resolve().then(() => _devRead(p, dtf, urgent)).then((got) => _deviceHitAhead(key, p, gen, got)).catch(() => false)
+      ? Promise.resolve().then(() => _devRead(p, dtf, urgent))
+        // (2026-12-19) a HELD warm's copy is applied once its hold ends, and never once its caller gave it up (`signal`): the
+        // read itself still leaves now (the worker answers in ~1 ms; its copy waits in the device client's cache)
+        .then(async (got) => { if (held) await held; return signal?.aborted ? false : _deviceHitAhead(key, p, gen, got) }).catch(() => false)
       : null
     // Woken by a hydrate something waits on, a held read JOINS that one (the same two records, read once) and reads
     // nothing itself; woken any other way, or released, it reads now. `ticket.done()` when its IndexedDB reads have
@@ -1228,6 +1231,10 @@ export function createPersist({
     let ticket = null
     if (held) {
       ticket = await held
+      // ⭐ (2026-12-19, perf/typed-stale-prefix) A HELD WARM ITS CALLER GAVE UP (`signal`: a typed candidate the text no longer
+      // makes) READS NOTHING when its turn comes: no IndexedDB read, no rows built, no dispatch, and the gate's next held work
+      // goes at once. Nothing else waits on a held read (a waiter wakes it: it then reads as any other).
+      if (signal?.aborted) { ticket.done(); return registry.getSnapshot(key) }
       _told(onRead)
       const others = awaitedReads.get(key)
       if (others && others.size) { await Promise.allSettled([...others]); joined = true }
@@ -1505,12 +1512,13 @@ export function createPersist({
      * for a held one. A caller that pins the key while it reads pins THERE (review of #3721, F2: a pin held through the
      * wait read as "something holds this key" to network.js for up to 2 s, on every row a scan passed).
      */
-    hydrate(key, { urgent = false, warm = false, onRead = null } = {}) {
+    hydrate(key, { urgent = false, warm = false, onRead = null, signal = null } = {}) {
       let shown = false
       try { shown = onScreen?.(key) === true } catch { shown = false }
       const holdable = warm === true && !shown
       // (review of #4777) the mem and device rows are built ahead only for a held warm read: nothing waits on it in its call
-      const run = _hydrate(key, { urgent, holdable, onRead, background: holdable })
+      // (`signal`, 2026-12-19: only a held warm read honours it, see _hydrate)
+      const run = _hydrate(key, { urgent, holdable, onRead, background: holdable, signal: holdable ? signal : null })
       if (!holdable) {
         let set = awaitedReads.get(key)
         if (!set) { set = new Set(); awaitedReads.set(key, set) }
