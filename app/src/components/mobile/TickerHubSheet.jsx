@@ -280,7 +280,7 @@ function TickerHubBody({ sym, onClose }) {
         <div className={styles.compassRow}>
           {/* ariaLabel = the visible words (WCAG 2.5.3 label in name); the
               default "Talk to Compass about chart of X" did not contain them. */}
-          <CompassAssistButton pageHint={`chart of ${sym}`} label={<><UIcon name="compass" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask Compass about {sym}</>} ariaLabel={`Ask Compass about ${sym}`} />
+          <CompassAssistButton pageHint={`chart of ${sym}`} label={`🧭 Ask Compass about ${sym}`} ariaLabel={`Ask Compass about ${sym}`} />
         </div>
 
         {/* Why it's moving — recent tweets */}
