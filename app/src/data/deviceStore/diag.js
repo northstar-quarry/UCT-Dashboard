@@ -10,7 +10,7 @@
 //     painted  what the chart's first frame is built from: 'device' | 'server' | another store source | 'none'
 //     reason   the device rule's verdict (barStore/prefetch.deviceVerdict): 'paints', or the rule that refused
 //     why      when the device copy was not the paint, the WORKER's rule (engine.why, asynchronously):
-//              'ok' | 'seed-only:<overlay rule>' | seed-short | no-file | missing | split | bad | no-engine | no-client
+//              'ok' (also the seed alone while nothing newer exists: engine._seedOnlyWhy) | 'seed-only:<overlay rule>' | seed-short | no-file | missing | split | bad | no-engine | no-client
 //              | no-ext-file; a symbol the EXT pack holds reads the same rule behind 'ext:' ('ext:seed-only:minute')
 //     pack     which file holds the symbol (packOfWhy, from the worker's rule; asked for a device paint too):
 //              'main' | 'ext' | 'missing' (a main pack is held, the symbol is in neither) | 'no-ext-file' (not in the

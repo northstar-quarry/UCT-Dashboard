@@ -817,7 +817,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     read: (sym, tf, o) => _lookup(sym, tf, o).out,
 
     /**
-     * Diagnostics: why read(sym, tf) answers what it does. 'ok' (seed and today's overlay), 'seed-only:<rule>'
+     * Diagnostics: why read(sym, tf) answers what it does. 'ok' (seed and today's overlay, or the seed alone while it holds
+     * every bar there is: complete through the last closed session, _seedOnlyWhy), 'seed-only:<rule>'
      * (the seed alone: the overlay is absent or refused, live.js why()), 'seed-short' (the seed alone and not
      * complete through its as-of session, _shortOfClose: without its last row when it stops mid-session, null when
      * that was its only row), or the rule that made it null:
