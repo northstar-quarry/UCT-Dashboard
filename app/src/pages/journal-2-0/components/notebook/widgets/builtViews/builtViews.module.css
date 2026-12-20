@@ -476,7 +476,7 @@
 .drillChartTop {
   align-self: flex-start;
   margin-bottom: 4px;
-  font-size: 12.5px;
+  font-size: var(--jb-fs-12_5, 12px);
   font-weight: 600;
 }
 .howMade {

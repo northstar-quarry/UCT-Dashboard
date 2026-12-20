@@ -149,3 +149,37 @@ function LegacyChecklist({ onImport, onLogTrade }) {
     </section>
   )
 }
+
+// ── Compact onboarding (touch tiers, Lane L3 / D25, 2026-12-20) ───────────────
+// On a phone or tablet (and in the iPhone / iPad app) the three-card funnel above filled the whole first screen of
+// the Journal for a member with no trades, even one who already writes notes. Here it is ONE short card: a line,
+// the same three doors as buttons, and a close button. Closing it writes ONBOARDING_DISMISSED_PREF (a server
+// preference, so it stays closed on every device) and it never shows again; the Journal's notes stay in view.
+
+/** The server preference that remembers the member closed the getting-started card ('1' once closed). */
+export const ONBOARDING_DISMISSED_PREF = 'journal_onboarding_dismissed'
+
+/** True when the preferences say the member closed the getting-started card. */
+export function onboardingDismissed(prefs) {
+  const v = prefs?.[ONBOARDING_DISMISSED_PREF]
+  return v === '1' || v === 1 || v === true || v === 'true'
+}
+
+export function TodayZeroCompact({ onImport, onLogTrade, onDismiss }) {
+  return (
+    <section className={`${styles.card} ${styles.zeroCompact}`} data-testid="today-zero-compact" aria-label="Get started">
+      <div className={styles.zeroCompactHead}>
+        <h2 className={styles.zeroCompactTitle}>Bring your trades in to see your edge</h2>
+        <button type="button" className={styles.zeroCompactClose} onClick={onDismiss}
+          aria-label="Close getting started" title="Close">
+          <UIcon name="x" size={16} gold={false} />
+        </button>
+      </div>
+      <div className={styles.zeroCompactActions}>
+        <NavLink to="/journal/accounts" className={styles.pathBtn}>Connect broker</NavLink>
+        <button type="button" className={styles.pathBtn} onClick={onImport}>Import CSV</button>
+        <button type="button" className={styles.pathBtnPrimary} onClick={onLogTrade}>Log a trade</button>
+      </div>
+    </section>
+  )
+}

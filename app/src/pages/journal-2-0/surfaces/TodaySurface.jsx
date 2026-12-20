@@ -35,6 +35,8 @@ import AddTradeModal from '../components/AddTradeModal'
 import AddPositionModal from '../components/AddPositionModal'
 import GoalProgress from '../components/accounts/GoalProgress'
 import TodayZeroData from './today/TodayZeroData'
+import { TodayZeroCompact, ONBOARDING_DISMISSED_PREF, onboardingDismissed } from './today/TodayZeroData'
+import { useIsTouch } from '../../../hooks/useBreakpoint'
 import FirstEdgeReport from '../components/onboarding/FirstEdgeReport'
 import TodayAllAccountsLead from './today/TodayAllAccountsLead'
 import TodayPremarketLead from './today/TodayPremarketLead'
@@ -87,7 +89,8 @@ export default function TodaySurface() {
   const { accountId, account, accounts } = useJ2SelectedAccount()
   const { overview } = useCompassOverview(accountId)
   const { isActive: scopeActive } = useScope()
-  const { prefs } = usePreferences()
+  const { prefs, setPref } = usePreferences()
+  const isTouch = useIsTouch()
   const { refresh: refreshPositions } = useJ2Positions()
   const { mutate } = useSWRConfig()
 
@@ -185,8 +188,17 @@ export default function TodaySurface() {
 
   // ── the ONE lead module ────────────────────────────────────────────────────
   let lead
+  // D25 (Lane L3, 2026-12-20): on the touch tiers the funnel is one compact card the member can close, and the
+  // note panels show under it (below), so the Journal is not hidden behind a first-screen-high funnel. Closed once
+  // (a server preference), it never shows again on any device. The desktop tier keeps the full funnel.
+  const zeroDismissed = zeroData && onboardingDismissed(prefs)
+  const zeroCompact = zeroData && (isTouch || zeroDismissed)
   if (zeroData) {
-    lead = <TodayZeroData onImport={openImport} onLogTrade={openTrade} />
+    if (zeroDismissed) lead = null
+    else if (isTouch) {
+      lead = <TodayZeroCompact onImport={openImport} onLogTrade={openTrade}
+        onDismiss={() => setPref(ONBOARDING_DISMISSED_PREF, '1')} />
+    } else lead = <TodayZeroData onImport={openImport} onLogTrade={openTrade} />
   } else if (allAccounts) {
     lead = <TodayAllAccountsLead overview={overview} />
   } else if (session === 'premarket') {
@@ -242,9 +254,9 @@ export default function TodaySurface() {
       <ChecklistTodayPanel key="checklistToday" account={account} accountId={accountId} />
     ),
     myRules: () => !zeroData && <MyRulesPanel key="myRules" account={account} accountId={accountId} />,
-    regime: () => !zeroData && <RegimePanel key="regime" />,
-    todayNote: () => !zeroData && <TodayNotePanel key="todayNote" />,
-    notices: () => !zeroData && <NoticesPanel key="notices" />,
+    regime: () => (!zeroData || zeroCompact) && <RegimePanel key="regime" />,
+    todayNote: () => (!zeroData || zeroCompact) && <TodayNotePanel key="todayNote" />,
+    notices: () => (!zeroData || zeroCompact) && <NoticesPanel key="notices" />,
   }
 
   // Customize sits in the header area beside the scope note, and only while the layouts switch is on. With
@@ -265,6 +277,10 @@ export default function TodaySurface() {
       {header}
 
       {lead}
+
+      {/* D25: with no trades on a touch tier (or once the getting-started card is closed) today's note sits right
+          under the card even when the layout leaves it off, so the Journal opens on something the member can use. */}
+      {zeroCompact && !panels.some((p) => p.id === 'todayNote') && <TodayNotePanel key="todayNote-zero" />}
 
       {!coachStripShown && <DisciplineLockStrip accountId={accountId} />}
 
