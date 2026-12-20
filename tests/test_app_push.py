@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from api.services import apns, app_push as ap, auth_db
 
 TOKEN = "a1" * 32           # 64 hex chars, an APNs device token
+_REAL_UNREAD = ap.unread_alert_count   # before the autouse fixture stubs it
 TOKEN2 = "b2" * 32
 BUNDLE = "com.uctintelligence.app"
 
@@ -25,8 +26,10 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_db, "_DB_PATH", str(tmp_path / "auth.db"))
     monkeypatch.setattr(ap, "_ensured", set())
     monkeypatch.setattr(apns, "_inert_logged", False)
+    # The badge reads the member's bell (api/services/alerts.py); never the box's real alert stores here.
+    monkeypatch.setattr(ap, "unread_alert_count", lambda user_id: None)
     for k in ("APP_PUSH_ENABLED", "APNS_KEY_ID", "APNS_TEAM_ID", "APPLE_TEAM_ID", "APNS_PRIVATE_KEY",
-              "APNS_TOPIC", "IOS_BUNDLE_ID", "APNS_ENV", "APP_PUSH_DEDUPE_DAYS"):
+              "APNS_TOPIC", "IOS_BUNDLE_ID", "APNS_ENV", "APP_PUSH_DEDUPE_DAYS", "APP_PUSH_BADGE"):
         monkeypatch.delenv(k, raising=False)
     apns._reset_token_cache_for_tests()
     yield
@@ -290,6 +293,36 @@ class TestSend:
         assert h["apns-topic"] == BUNDLE and h["apns-push-type"] == "alert" and h["apns-priority"] == "10"
         assert h["apns-collapse-id"] == "price-1" and h["authorization"].startswith("bearer ")
         assert body["aps"]["interruption-level"] == "time-sensitive"
+
+    def test_badge_is_the_unread_bell_count(self, apple, monkeypatch):
+        # Owner decision D4 (2026-12-20): the app icon shows the member's unread alerts.
+        self._reg()
+        asked = []
+        monkeypatch.setattr(ap, "unread_alert_count", lambda uid: asked.append(uid) or 3)
+        ap.send_to_user("u1", "T", "B", category="price_alerts")
+        assert apple.calls[0][2]["aps"]["badge"] == 3 and asked == ["u1"]
+
+    def test_no_badge_when_the_count_is_unreadable_or_switched_off(self, apple, monkeypatch):
+        self._reg()
+        ap.send_to_user("u1", "T", "B", category="price_alerts")          # fixture: unreadable (None)
+        assert "badge" not in apple.calls[-1][2]["aps"]
+        monkeypatch.setattr(ap, "unread_alert_count", lambda uid: 5)
+        monkeypatch.setenv("APP_PUSH_BADGE", "0")
+        ap.send_to_user("u1", "T", "B", category="price_alerts")
+        assert "badge" not in apple.calls[-1][2]["aps"]
+
+    def test_unread_count_reads_the_bells_window_and_never_raises(self, monkeypatch):
+        from api.services import alerts
+        seen = {}
+
+        def fake(limit, user_id=None):
+            seen.update(limit=limit, user_id=user_id)
+            return [{"read": False}, {"read": True}, {"read": False}, "junk"]
+        monkeypatch.setattr(alerts, "get_alerts", fake)
+        # the fixture stubs ap.unread_alert_count; the real one was kept before it ran
+        assert _REAL_UNREAD("u9") == 2 and seen == {"limit": ap.BADGE_WINDOW, "user_id": "u9"}
+        monkeypatch.setattr(alerts, "get_alerts", lambda *a, **k: 1 / 0)
+        assert _REAL_UNREAD("u9") is None
 
     def test_collapse_id_is_capped_at_64_bytes(self, apple):
         self._reg()

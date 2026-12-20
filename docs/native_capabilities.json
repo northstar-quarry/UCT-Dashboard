@@ -162,7 +162,7 @@
         "desktop": "A Windows taskbar overlay badge for the unread count is possible (BrowserWindow.setOverlayIcon) and not built."
       },
       "web_fallback": "No icon badge: a browser tab has none (the bell count shows in the page).",
-      "added": "2026-12-19 (ios bridge v3); android: UNSUPPORTED (bridge.android.json `unsupported`), so hasNativeCapability('badge') is false there and any badge control hides"
+      "added": "2026-12-19 (ios bridge v3); android: UNSUPPORTED (bridge.android.json `unsupported`), so hasNativeCapability('badge') is false there and any badge control hides; 2026-12-20 the count is the bell's unread alerts: APNs aps.badge from api/services/app_push.py, and the site's AlertBell calls badge.set on every change (ios app keeps it once the site has set it)"
     },
     "session-keeper": {
       "platforms": [
@@ -196,6 +196,17 @@
       },
       "web_fallback": "The symbol's lake index is fetched from the server.",
       "added": "2026-12 (uct-desktop DT1 step 3, shipped OFF; the site does not call it yet)"
+    },
+    "quick-actions": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "gap": {
+        "desktop": "A Windows Jump List (Electron app.setUserTasks) with the same quick actions (Search, Alerts, Today, Charts, last symbols) is possible and not built; queued in the mobile continuity analysis section 4 'Desktop parity gaps' (Jump List, post-launch)."
+      },
+      "web_fallback": "No icon menu: a browser has none. The same screens are one tap away in the page (tab bar, search, the alert bell).",
+      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0)"
     }
   }
 }

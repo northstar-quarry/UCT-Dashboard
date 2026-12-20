@@ -32,6 +32,7 @@ const NATIVE_FEATURE_METHODS = {
   'site-events': ['reportEvent'],
   'badge': ['badge.set', 'badge.clear'],
   'session-keeper': ['session.enroll', 'session.recover', 'session.signOut', 'session.status'],
+  'quick-actions': ['quickActions.setRecent'],
 }
 
 const noop = () => {}
@@ -217,3 +218,36 @@ export const openExternal = (url) => done('openExternal', 'openExternal', [Strin
 export const setStatusBarStyle = (style) => fire('status-bar', 'statusBar.setStyle', [style])
 /** The store page for an app update (App Store on iOS, Google Play on Android). */
 export const openAppStore = () => fire('app-update', 'openAppStore')
+
+// The app icon's unread badge (bridge v3, capability `badge`; iOS only, Android launchers draw a dot). The count is
+// the bell's unread alerts: APNs sets it with each alert (api/services/app_push.py), the page keeps it current.
+/** Show `count` (0-9999) on the app icon; 0 clears it. A no-op outside a shell with the capability. */
+export function setAppBadge(count) {
+  const n = Math.max(0, Math.min(9999, Math.floor(Number(count) || 0)))
+  fire('badge', 'badge.set', [n])
+}
+export const clearAppBadge = () => fire('badge', 'badge.clear')
+
+// Home-screen quick actions (bridge v4, capability `quick-actions`): the shell owns the menu (Search, Alerts, Today,
+// Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out).
+export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickActions.setRecent', [Array.isArray(symbols) ? symbols : []])
+
+/**
+ * A link the phone app was opened with while it was running (a universal link / App Link, or a home-screen quick
+ * action): called with the same-origin path ({ path }), so the page can route in place instead of the shell's
+ * fallback full-page load. Core on every phone shell (no capability). Returns an unsubscribe; a no-op elsewhere.
+ */
+export function onNativeRoute(cb) {
+  if (isDesktopApp() || typeof cb !== 'function') return noop
+  const n = getMobileBridge()
+  const sub = n ? method(n, 'onRoute') : null
+  if (!sub) return noop
+  let off
+  try {
+    off = sub((e) => {
+      const path = e && typeof e.path === 'string' && e.path.startsWith('/') && !e.path.startsWith('//') ? e.path : null
+      if (path) { try { cb({ path }) } catch { /* a page handler never breaks the bridge */ } }
+    })
+  } catch { return noop }
+  return typeof off === 'function' ? () => { try { off() } catch { /* gone */ } } : noop
+}
