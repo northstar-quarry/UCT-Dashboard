@@ -13,6 +13,7 @@ import styles from './NavBar.module.css'
 import Mark3D from './brand/Mark3D'
 import useRailOpenTurn from './brand/useRailOpenTurn'
 import useSupportUnread from '../hooks/useSupportUnread'
+import { PurchaseSurface } from '../lib/billingMode'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -316,17 +317,20 @@ export default function NavBar({ onOpenPalette }) {
           </Link>
         )}
         {renderItem(NAV_ITEMS.find((i) => i.to === '/support'))}
-        <a
-          href={WEBSITE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={styles.item}
-          title="UCT Website"
-          aria-label="UCT Website"
-        >
-          <span className={styles.icon} aria-hidden="true"><UIcon name="globe" gold={false} /></span>
-          <span className={styles.label}>Website</span>
-        </a>
+        {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
+        <PurchaseSurface>
+          <a
+            href={WEBSITE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.item}
+            title="UCT Website"
+            aria-label="UCT Website"
+          >
+            <span className={styles.icon} aria-hidden="true"><UIcon name="globe" gold={false} /></span>
+            <span className={styles.label}>Website</span>
+          </a>
+        </PurchaseSurface>
       </div>
     </nav>
   )

@@ -60,6 +60,7 @@ import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
 import { parseServerTime } from '../lib/serverTime'
+import { useBillingMode } from '../lib/billingMode'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
@@ -1733,6 +1734,8 @@ function InlineField({ label, value, placeholder, ariaLabel, onSave, hint }) {
 // ── Main Settings Page ──
 export default function Settings() {
   const { user, plan, subscription, trial, logout, startCheckout, openPortal, refetch } = useAuth()
+  // ⛔ inside the phone app (lib/billingMode.js) nothing here may show a price, a billing portal or a referral reward
+  const sellsHere = useBillingMode() === 'web'
   const { prefs, setPref: setPrefRaw, setPrefMerged } = usePreferences()
   const toast = useSaveToast()
   // Every preference write saves at once and flashes "Saved"; when there was an earlier value the toast offers
@@ -2025,7 +2028,7 @@ export default function Settings() {
                 <div className={styles.planHeader}>
                   <span className={styles.activeDot} />
                   <span className={styles.planTitle}>{isComped ? 'Pro, complimentary' : 'Pro'}</span>
-                  {!isComped && <span className={styles.planPrice}>$200 a month</span>}
+                  {!isComped && sellsHere && <span className={styles.planPrice}>$200 a month</span>}
                   <span className={`${styles.statusPill} ${
                     isCanceling ? styles.statusCanceling :
                     isComped ? styles.statusComped :
@@ -2043,12 +2046,16 @@ export default function Settings() {
                         <span className={styles.daysTag}>{renewalDays === 0 ? 'today' : `in ${renewalDays} day${renewalDays === 1 ? '' : 's'}`}</span>
                       )}
                     </SetRow>}
-                    <SetRow label="Payment and invoices" hint="Change your card, download invoices or cancel, on Stripe.">
-                      <button type="button" className={styles.btn} onClick={handleManageBilling} disabled={billingLoading}>
-                        {billingLoading ? 'Opening…' : 'Manage billing'}
-                        {!billingLoading && <UIcon name="popOut" size={12} gold={false} />}
-                      </button>
-                    </SetRow>
+                    {sellsHere ? (
+                      <SetRow label="Payment and invoices" hint="Change your card, download invoices or cancel, on Stripe.">
+                        <button type="button" className={styles.btn} onClick={handleManageBilling} disabled={billingLoading}>
+                          {billingLoading ? 'Opening…' : 'Manage billing'}
+                          {!billingLoading && <UIcon name="popOut" size={12} gold={false} />}
+                        </button>
+                      </SetRow>
+                    ) : (
+                      <SetRow label="Payment and invoices" hint="Plan changes aren't available in the app." />
+                    )}
                   </div>
                 )}
               </>
@@ -2402,7 +2409,7 @@ export default function Settings() {
     billing: [
       card('subscription', subscriptionCard),
       card('aiMeters', <AiMetersCard />),
-      card('referral', <ReferralSection />),
+      card('referral', sellsHere ? <ReferralSection /> : null),
     ],
     notifications: [
       card('notifications', notificationsCard),

@@ -10,6 +10,7 @@ import { useTerminalNavPath } from '../../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
 import useSupportUnread from '../../hooks/useSupportUnread'
 import { openFeedback, feedbackMenuMounted } from '../feedbackDoor'
+import { PurchaseSurface } from '../../lib/billingMode'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -214,17 +215,20 @@ export default function MoreSheet({ open, onClose }) {
             <span className={styles.itemLabel}>Settings</span>
             <span className={styles.chev} aria-hidden="true"><UIcon name={showAll ? 'chevronRight' : 'lock'} size={16} /></span>
           </button>
-          <a
-            href={WEBSITE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.item}
-            onClick={() => onClose?.()}
-          >
-            <span className={styles.icon} aria-hidden="true"><UIcon name="globe" size={20} /></span>
-            <span className={styles.itemLabel}>Website</span>
-            <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
-          </a>
+          {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
+          <PurchaseSurface>
+            <a
+              href={WEBSITE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.item}
+              onClick={() => onClose?.()}
+            >
+              <span className={styles.icon} aria-hidden="true"><UIcon name="globe" size={20} /></span>
+              <span className={styles.itemLabel}>Website</span>
+              <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
+            </a>
+          </PurchaseSurface>
         </div>
       </div>
     </Sheet>
