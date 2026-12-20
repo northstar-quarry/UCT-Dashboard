@@ -93,6 +93,7 @@ const Signup = lazy(() => import('./pages/Signup'))
 const Subscribe = lazy(() => import('./pages/Subscribe'))
 // the phone app's answer to /subscribe (lib/billingMode.js): no price, no link; Sign out + Delete account
 const NoAccessInApp = lazy(() => import('./pages/NoAccessInApp'))
+const AccountDelete = lazy(() => import('./pages/AccountDelete'))
 const Dashboard = lazyPage('/dashboard', () => import('./pages/Dashboard'))
 const MorningWire = lazyPage('/morning-wire', () => import('./pages/MorningWire'))
 // iOS app program (2026-12-19): the phone and tablet home, the member's own dashboard (lib/memberHome.js).
@@ -237,6 +238,7 @@ const RarePreview = lazy(() => import('./pages/admin/RarePreview'))
 const WisdomAdmin = lazy(() => import('./pages/admin/wisdom/WisdomAdmin'))
 const Terms = lazy(() => import('./pages/Terms'))
 const Privacy = lazy(() => import('./pages/Privacy'))
+const Help = lazy(() => import('./pages/Help'))
 const Methodology = lazy(() => import('./pages/Methodology'))
 const MeasuredEdgeMethod = lazy(() => import('./pages/MeasuredEdgeMethod'))
 const RsGlossary = lazy(() => import('./pages/RsGlossary'))
@@ -529,6 +531,10 @@ export default function App() {
             <Route path="/verify-pending" element={<VerifyPending />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            {/* The public help page = App Store Connect's Support URL (guideline 1.5): contact, account deletion,
+                reporting, legal. Same class as /terms and /privacy: static, no member data, nothing for sale, so it
+                sits outside <AuthGuard/> and <NoSaleInApp/> and renders signed out, in a browser and in the iOS app. */}
+            <Route path="/help" element={<Help />} />
             <Route path="/methodology" element={<Methodology />} />
             {/* The "Measured edge" chip's Method link (owner decision 2): how the outcome replay works. Public,
                 same class as /methodology; the path is api/services/measured_edge.METHOD_URL. */}
@@ -806,6 +812,8 @@ export default function App() {
                 <Route path="/journal-2-0/wrapped/:year" element={<><J2RouteFocus /><J2WrappedSurface /></>} />
                 <Route path="/support" element={<Support />} />
                 <Route path="/settings" element={<Settings />} />
+                {/* iOS PR-7b: every signed-in member, paid or not (AuthGuard lets it through) */}
+                <Route path="/account/delete" element={<AccountDelete />} />
                 <Route path="/admin" element={<Admin />} />
                 <Route path="/catalysts/history" element={<CatalystsHistory />} />
                 <Route path="/admin/chart-health" element={<AdminSubpage title="Chart health"><ChartHealth /></AdminSubpage>} />

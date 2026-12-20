@@ -57,6 +57,7 @@ export default function AuthShell({ children, celebrating = false }) {
         <nav className={s.below} aria-label="Legal">
           <Link to="/terms">Terms</Link>
           <Link to="/privacy">Privacy</Link>
+          <Link to="/help">Help</Link>
         </nav>
       </div>
     </div>

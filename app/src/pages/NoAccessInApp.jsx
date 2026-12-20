@@ -11,6 +11,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import AuthShell from '../components/auth/AuthShell'
 import styles from './AuthForm.module.css'
+import { scheduledCopy } from '../lib/accountDeletion'
 
 const SENTENCE = 'delete my account'
 
@@ -45,9 +46,12 @@ export default function NoAccessInApp() {
       })
       if (!r.ok) {
         const err = await r.json().catch(() => ({}))
-        setError(err.detail || 'Could not send the request. Nothing was deleted.')
+        const detail = typeof err.detail === 'string' ? err.detail : err.detail?.message
+        setError(detail || 'Could not send the request. Nothing was deleted.')
       } else {
-        setRequested(true)
+        // iOS PR-7b: with self-serve deletion on, the same request schedules it (or deletes now).
+        const body = await r.json().catch(() => ({}))
+        setRequested(body.scheduled_for ? { at: body.scheduled_for, status: body.status } : true)
         setPassword('')
         setConfirmation('')
       }
@@ -68,7 +72,10 @@ export default function NoAccessInApp() {
 
       {requested ? (
         <p className={styles.success} role="status">
-          Deletion requested. We&apos;ll email you when it&apos;s done.
+          {requested?.status === 'completed'
+            ? 'Your account and its data have been deleted.'
+            : requested?.at ? scheduledCopy(requested.at)
+              : <>Deletion requested. We&apos;ll email you when it&apos;s done.</>}
         </p>
       ) : deleting ? (
         <form className={styles.form} onSubmit={requestDeletion} data-testid="no-access-delete-form">
@@ -92,6 +99,8 @@ export default function NoAccessInApp() {
           >
             {busy ? 'Sending…' : 'Delete account'}
           </button>
+          {/* Two-factor members confirm with a code: the full page asks for it. */}
+          <a href="/account/delete" className={styles.linkButton}>Use two-factor? Delete from the full page</a>
           <button type="button" className={styles.linkButton} onClick={() => { setDeleting(false); setError('') }}>
             Cancel
           </button>

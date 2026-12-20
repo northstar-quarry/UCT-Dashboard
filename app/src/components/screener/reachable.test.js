@@ -704,8 +704,6 @@ const AWAITING_A_DECISION = {
     'COMMUNITY SURFACE — orphaned by inheritance from CommunityPage. Kept.',
   'app/src/pages/community/Composer.jsx':
     'COMMUNITY SURFACE — orphaned by inheritance from CommunityPage. Kept.',
-  'app/src/pages/community/AckGate.jsx':
-    'COMMUNITY SURFACE — orphaned by inheritance from CommunityPage. Kept.',
   'app/src/pages/community/components/CardRenderer.jsx':
     'COMMUNITY SURFACE — orphaned by inheritance from ChatView. Kept.',
   'app/src/pages/community/components/FloorAvatar.jsx':
