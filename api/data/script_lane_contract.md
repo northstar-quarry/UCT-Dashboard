@@ -16,7 +16,7 @@ indicator({
     level:  { type: 'float', default: 70, label: 'Overbought' },
     show:   { type: 'bool', default: true, label: 'Show signals' },
   },
-  data: [],                           // UCT data reads this script uses (ids from the list in the request), or []
+  data: [],                           // UCT data reads this script uses (ids from the list in the request), or []: every list here is WRITTEN OUT, quoted ids, never a name or a list built in code
   symbols: [],                        // other symbols this script reads with bar.symbol (at most {{MAX_OTHER_SYMBOLS}}), or []
   timeframes: [],                     // higher timeframes it reads with bar.tf ({{SCRIPT_TIMEFRAMES}}), 'D' for bar.intrabars, or []
   outputs: {                          // every key compute() returns, declared here
