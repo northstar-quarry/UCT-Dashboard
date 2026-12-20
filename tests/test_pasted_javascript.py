@@ -105,3 +105,17 @@ def test_the_port_task_names_the_correspondences_the_owner_s_cloud_needed():
     for words in ("'#RRGGBBAA'", "`params` is `inputs`", "`bar.params.<key>` is `bar.input.<key>`", "`pane: 'price'`",
                   "`style: 'dashed'`", "`between`", "bar.label(", "never add anything the paste does not draw"):
         assert words in task, words
+
+
+def test_a_paste_is_never_a_big_ask_and_its_port_is_whole():
+    """(2026-12-19, measured on the local door: the port shipped 7 lines and offered the six clouds, the labels and two
+    settings as "Add the rest", because the paste's separators read as ~140 parts)"""
+    from api.services import ask_parts, output_budget
+    big = open(__file__.replace("test_pasted_javascript.py", "fixtures/authoring/deepvue_atr_cloud.js"), encoding="utf-8").read()
+    assert output_budget.parts_asked(big) > output_budget.BIG_ASK_PARTS          # CONTROL: it would read as a big ask
+    assert code_paste.kind_of(big) == code_paste.DEEPVUE
+    assert output_budget.big_ask(big) is False and ask_parts.checklist(big) == []
+    note = output_budget.budget_text(big)
+    assert "PORT EVERY PART" in note and "Build the CORE only" not in note and "Build AT MOST" not in note
+    # a member's words that list parts are still a big ask
+    assert output_budget.big_ask(", ".join(f"part {i}" for i in range(12))) is True

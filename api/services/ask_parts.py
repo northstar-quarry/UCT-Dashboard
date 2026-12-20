@@ -72,7 +72,7 @@ def _words(text: str) -> List[str]:
 def checklist(message: Any, prior: Any = None, picture: Any = None) -> List[str]:
     """The ask's parts in the member's own words, oldest first; [] when this ask has no checklist (see the module)."""
     try:
-        if not on() or prior or picture or output_budget.big_ask(message):
+        if not on() or prior or picture or output_budget.big_ask(message) or output_budget.pasted_code(message):
             return []
         parts: List[str] = []
         for piece in output_budget._PART_SPLIT.split(str(message or "")):
