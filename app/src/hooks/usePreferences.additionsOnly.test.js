@@ -234,7 +234,6 @@ const BASELINE_OPAQUE = {
   // literal one hop from both sites (save, delete). Not computed. Declared with
   // its literal so the census knows which preference these two sites write.
   'pages/screener/hooks/useColumnPresets.js': 2,
-  'pages/watchlist/watchlistTemplates.js': 2,
   'testing/device/authHarness.js': 4,
 }
 

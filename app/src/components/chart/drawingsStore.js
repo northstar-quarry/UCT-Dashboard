@@ -655,6 +655,14 @@ export function importTracings(blob) {
   _tracingSubs.forEach((cb) => { try { cb() } catch { /* */ } })
 }
 
+/** Re-read every sheet from storage (Lane O1: a server-verified claim moved sheets into the live keys). Like an
+ *  import, it does NOT bump the change signal: what was read in is not a local edit to push. */
+export function reloadFromStorage() {
+  _tracingsSnapshot = null
+  _reloadAllEntriesFrom(loadAll())
+  _tracingSubs.forEach((cb) => { try { cb() } catch { /* */ } })
+}
+
 // ── Test/debug helpers (mirrors realtimeCandle.js) ──────────────────────────
 export function _reset() {
   _entries.clear()

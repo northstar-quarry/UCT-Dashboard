@@ -1099,6 +1099,7 @@
       "kind": "state",
       "label": "Which scan-deck names you have already reviewed",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/breadth/drill/scan/scanDeckModel.js"
       ]
     },
@@ -1166,6 +1167,7 @@
       "label": "Last symbol on the phone chart",
       "files": [
         "app/src/components/mobile/TickerHubSheet.jsx",
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/AiSearchPage.jsx"
       ]
     },
@@ -1268,6 +1270,7 @@
       "kind": "state",
       "label": "Where you left off in each video",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/desk/videoProgress.js"
       ]
     },
@@ -1390,7 +1393,8 @@
       "label": "Where read-aloud left off",
       "pattern": true,
       "files": [
-        "app/src/components/voice/AudioPlayerBar.jsx"
+        "app/src/components/voice/AudioPlayerBar.jsx",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1402,6 +1406,18 @@
       "label": "Read-aloud speed",
       "files": [
         "app/src/components/voice/AudioPlayerBar.jsx"
+      ]
+    },
+    {
+      "key": "study.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "state",
+      "label": "Study progress on this device (kept with the account it belongs to)",
+      "pattern": true,
+      "files": [
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1650,7 +1666,8 @@
       "kind": "cache",
       "label": "Local copy of your flagged list (the list is saved to your account)",
       "files": [
-        "app/src/hooks/flaggedStore.js"
+        "app/src/hooks/flaggedStore.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1661,7 +1678,8 @@
       "kind": "internal",
       "label": "Which account the local flagged copy belongs to",
       "files": [
-        "app/src/hooks/flaggedStore.js"
+        "app/src/hooks/flaggedStore.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1672,7 +1690,8 @@
       "kind": "internal",
       "label": "Flag changes made on this device that have not reached your account yet",
       "files": [
-        "app/src/hooks/flaggedStore.js"
+        "app/src/hooks/flaggedStore.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1716,6 +1735,7 @@
       "kind": "work",
       "label": "Leaders list",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/OptionsFlow.jsx",
         "app/src/pages/OptionsFlow_admin.jsx"
       ]
@@ -1917,7 +1937,8 @@
       "label": "Chart drawings",
       "files": [
         "app/src/components/chart/drawingsPeek.js",
-        "app/src/components/chart/drawingsStore.js"
+        "app/src/components/chart/drawingsStore.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1929,7 +1950,8 @@
       "label": "Tracing sheets (this browser's working copy)",
       "files": [
         "app/src/agent/qa/capabilityRegression/testing/harness.jsx",
-        "app/src/components/chart/drawingsStore.js"
+        "app/src/components/chart/drawingsStore.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1963,7 +1985,8 @@
       "kind": "internal",
       "label": "Tracing sync bookkeeping",
       "files": [
-        "app/src/components/chart/useTracingsSync.js"
+        "app/src/components/chart/useTracingsSync.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1974,7 +1997,8 @@
       "kind": "internal",
       "label": "Tracing sync bookkeeping",
       "files": [
-        "app/src/components/chart/useTracingsSync.js"
+        "app/src/components/chart/useTracingsSync.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1985,6 +2009,7 @@
       "kind": "state",
       "label": "Last symbol in the Discord activity",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/DiscordActivity.jsx"
       ]
     },
@@ -1996,7 +2021,8 @@
       "kind": "work",
       "label": "UCT Agent conversation in this browser",
       "files": [
-        "app/src/agent/agentFlag.js"
+        "app/src/agent/agentFlag.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2087,7 +2113,8 @@
       "kind": "setting",
       "label": "Layouts the UCT Agent may not change",
       "files": [
-        "app/src/agent/protectedLayouts.js"
+        "app/src/agent/protectedLayouts.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2189,6 +2216,7 @@
       "kind": "state",
       "label": "Question carried over into AI Search",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/AiSearchPage.jsx",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
       ]
@@ -2212,6 +2240,7 @@
       "kind": "work",
       "label": "Saved searches",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
       ]
     },
@@ -2432,7 +2461,8 @@
       "kind": "cache",
       "label": "Your Charts board as this device last saw it saved, so a return visit opens on it at once (only for you, deleted when you sign out)",
       "files": [
-        "app/src/lib/boardSnapshot.js"
+        "app/src/lib/boardSnapshot.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2553,6 +2583,7 @@
       "kind": "setting",
       "label": "Today: saved chart layouts",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/breadth/today/todayLayouts.js"
       ]
     },
@@ -2751,7 +2782,8 @@
       "kind": "setting",
       "label": "Chart IQ plan: risk percent",
       "files": [
-        "app/src/components/chart/chartIq/chartIqPlan.js"
+        "app/src/components/chart/chartIq/chartIqPlan.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2795,6 +2827,7 @@
       "kind": "state",
       "label": "Recent symbols on the phone chart",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/mobile/mobileRecents.js"
       ]
     },
@@ -2864,6 +2897,7 @@
       "kind": "state",
       "label": "Last list opened in the chart watchlist widget",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/widgets/watchlistLibrary.js"
       ]
     },
@@ -3044,6 +3078,7 @@
       "kind": "state",
       "label": "Article reading progress",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/desk/articleProgress.js"
       ]
     },
@@ -3459,6 +3494,7 @@
       "kind": "state",
       "label": "Recent symbol groups",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/grid/groupRecents.js"
       ]
     },
@@ -3650,6 +3686,7 @@
       "kind": "state",
       "label": "First report seen",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/hooks/useFirstReport.js"
       ]
     },
@@ -3706,6 +3743,7 @@
       "label": "Unsaved note drafts",
       "pattern": true,
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx"
       ]
     },
@@ -3775,6 +3813,7 @@
       "kind": "state",
       "label": "Dismissed revenge-trading warning",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/components/insights/PsychologySection.jsx"
       ]
     },
@@ -3787,6 +3826,7 @@
       "label": "Selected account",
       "files": [
         "app/src/hooks/useRealtimeSession.js",
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/hooks/useJ2SelectedAccount.js",
         "app/src/pages/terminal/panels/MyHistoryPanel.jsx",
         "app/src/pages/terminal/panels/PerformancePanel.jsx"
@@ -3833,6 +3873,7 @@
       "kind": "state",
       "label": "Last note used for quick capture",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx",
         "app/src/pages/journal-2-0/lib/captureFinancialFact.js",
         "app/src/pages/journal-2-0/lib/captureTargets.js"
@@ -3950,6 +3991,43 @@
       ]
     },
     {
+      "key": "uct.memberScope.owner",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "internal",
+      "label": "Which account the member data on this device belongs to",
+      "files": [
+        "app/src/components/chart/useTracingsSync.js",
+        "app/src/lib/persistence/memberOwner.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.memberVault:*:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "work",
+      "label": "A signed-out account's data on this device, kept for it and shown to no other account",
+      "pattern": true,
+      "files": [
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.memberVault:~unclaimed:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "work",
+      "label": "Data from before accounts were kept apart on this device, shown to no account until the server confirms whose it is",
+      "pattern": true,
+      "files": [
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
       "key": "uct.meSnapshot.v1",
       "store": "localStorage",
       "scope": "device-local",
@@ -3957,7 +4035,8 @@
       "kind": "cache",
       "label": "Your account summary, for a fast first paint",
       "files": [
-        "app/src/lib/authSnapshot.js"
+        "app/src/lib/authSnapshot.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -4013,6 +4092,7 @@
       "label": "Ticker suggestions you dismissed",
       "pattern": true,
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/components/notebook/TickerSuggestion.jsx"
       ]
     },
@@ -4361,6 +4441,7 @@
       "kind": "setting",
       "label": "Pinned screens",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/screener/focus/FocusScreener.jsx"
       ]
     },
@@ -4395,6 +4476,7 @@
       "kind": "setting",
       "label": "Watchlist the Watch button adds to",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/screener/focus/useWatchlistTarget.js"
       ]
     },
@@ -4575,6 +4657,7 @@
       "kind": "state",
       "label": "Terminal command history",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/commandHistory.js"
       ]
     },
@@ -4586,6 +4669,7 @@
       "kind": "state",
       "label": "Terminal functions you used recently",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/recents.js"
       ]
     },
@@ -4597,6 +4681,7 @@
       "kind": "setting",
       "label": "Terminal sizing: account size and risk %",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/panels/SizePanel.jsx"
       ]
     },
@@ -4608,7 +4693,8 @@
       "kind": "state",
       "label": "Timeframes you use most",
       "files": [
-        "app/src/components/chart/tfHabit.js"
+        "app/src/components/chart/tfHabit.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -4663,6 +4749,7 @@
       "kind": "state",
       "label": "Tickers you typed recently",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/lib/typedHistory.js"
       ]
     },
@@ -4926,7 +5013,8 @@
       "kind": "work",
       "label": "Indicator the assistant is drafting (this tab)",
       "files": [
-        "app/src/agent/capabilities/indicatorAuthoring.js"
+        "app/src/agent/capabilities/indicatorAuthoring.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -4937,7 +5025,8 @@
       "kind": "state",
       "label": "Last indicator the assistant saved (this tab)",
       "files": [
-        "app/src/agent/capabilities/indicatorAuthoring.js"
+        "app/src/agent/capabilities/indicatorAuthoring.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -4960,7 +5049,8 @@
       "label": "Formula authoring drafts in this tab",
       "files": [
         "app/src/agent/testing/panelHarness.jsx",
-        "app/src/components/chart/builder/authoring/conversationSessions.js"
+        "app/src/components/chart/builder/authoring/conversationSessions.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -5050,6 +5140,7 @@
       "kind": "state",
       "label": "Ask answer waiting to be inserted",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/lib/askInsert.js"
       ]
     },
@@ -5130,6 +5221,7 @@
       "kind": "state",
       "label": "Chart review session",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/review/reviewSession.js"
       ]
     },
@@ -5141,6 +5233,7 @@
       "kind": "state",
       "label": "Which named screen the current filters came from",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/screener/focus/FocusScreener.jsx"
       ]
     },
@@ -5163,6 +5256,7 @@
       "kind": "state",
       "label": "Terminal layout to return to after opening a shared board",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
       ]
     }

@@ -42,7 +42,7 @@ function genId() {
  * Returns { templates, saveTemplate({name, settings, cols}) → id, removeTemplate(id) }.
  */
 export function useWatchlistTemplates() {
-  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
+  const { prefs, setPrefMerged } = usePreferences(true, { keys: PREF_KEYS })
 
   const templates = useMemo(() => {
     const raw = parsePref(prefs?.[WATCHLIST_TEMPLATES_KEY], [])
@@ -63,14 +63,18 @@ export function useWatchlistTemplates() {
       settings: mergeWatchlistSettings(settings),
     }
     // Upsert by case-insensitive name so re-saving under an existing name replaces it.
-    const rest = templates.filter(t => t.name.toLowerCase() !== clean.toLowerCase())
-    setPref(WATCHLIST_TEMPLATES_KEY, JSON.stringify([...rest, tpl]))
+    // ⛔ (Lane O2, 2026-12-20) MERGED onto the account's list as the server holds it, never written from this render's
+    // copy: a save clicked before the first read answered wrote `[tpl]` over every template the account had (#5557).
+    setPrefMerged(WATCHLIST_TEMPLATES_KEY, (cur) => {
+      const list = Array.isArray(cur) ? cur.filter(t => t && t.id && t.name) : []
+      return [...list.filter(t => t.name.toLowerCase() !== clean.toLowerCase()), tpl]
+    })
     return id
-  }, [templates, setPref])
+  }, [setPrefMerged])
 
   const removeTemplate = useCallback((id) => {
-    setPref(WATCHLIST_TEMPLATES_KEY, JSON.stringify(templates.filter(t => t.id !== id)))
-  }, [templates, setPref])
+    setPrefMerged(WATCHLIST_TEMPLATES_KEY, (cur) => (Array.isArray(cur) ? cur.filter(t => t && t.id !== id) : undefined))
+  }, [setPrefMerged])
 
   return { templates, saveTemplate, removeTemplate }
 }
