@@ -258,6 +258,11 @@ def follower_sync(force: bool = False) -> None:
 
 
 def _liquidity_loop(sleep=time.sleep) -> None:
+    try:
+        from api.services import boot_pace as _bp
+        _bp.hold_for_members("ticker-search-liquidity")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
+    except Exception:  # noqa: BLE001
+        pass
     while True:
         try:
             n = refresh_liquidity()

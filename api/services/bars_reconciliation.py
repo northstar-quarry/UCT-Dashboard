@@ -481,6 +481,11 @@ def _run_forever():
         _logger.info("[reconcile] disabled (RECONCILE_ENABLED=0)")
         return
 
+    try:
+        from api.services import boot_pace as _bp
+        _bp.hold_for_members("bars-reconciliation")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
+    except Exception:  # noqa: BLE001
+        pass
     with _state_lock:
         _state["running"] = True
         _state["started_at"] = datetime.utcnow().isoformat() + "Z"

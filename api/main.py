@@ -1938,6 +1938,11 @@ def _start_scanner_warm_background(delay_seconds: int = 30) -> None:
     def _delayed():
         import time
         time.sleep(delay_seconds)
+        try:
+            from api.services import boot_pace as _bp
+            _bp.hold_for_members("scanner-warmer")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
+        except Exception:  # noqa: BLE001
+            pass
         from api.services import scan_volume, scan_ipo, scan_gainers
         scans = [
             ("highest-volume-1y", scan_volume.get_highest_volume_1y),
@@ -4411,7 +4416,7 @@ def _ymd_to_iso(ymd) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 else s
 
 
-def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None) -> list[str]:
+def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None, cancel=None) -> list[str]:
     """Active set for the vision judge: the curated leader_universe (same active
     set the pattern scan prioritizes), falling back to the head of cap_universe.
     Kept small + curated so the Opus judge never runs the full ~3,700 universe.
@@ -4499,6 +4504,9 @@ def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None) -> list
         return _fail_open("no_session_floor")
     kept, dropped, no_bars = [], [], []
     for u in out:
+        # `cancel` (a threading.Event): the boot log line's 3 s budget ran out, stop reading (lane Q 2026-12-20)
+        if cancel is not None and cancel.is_set():
+            return _fail_open("cancelled")
         try:
             last = bars_sqlite.get_last_ts(u, "D")
         except Exception:
@@ -4543,10 +4551,14 @@ def _bounded_active_set_count(timeout_s: float) -> str:
     'unresolved(<reason>)'. Never blocks longer than timeout_s; never raises."""
     import threading
     box: dict = {}
+    # ⚰️ 2026-12-20 (lane Q): on timeout the count only stopped being WAITED for; its thread went on reading the last
+    # daily bar of every symbol for ~40 s, at up to 60% of the leader's CPU in the minute members reconnect after a
+    # deploy, for a number nobody would print. Now the timeout also stops the reading.
+    stop = threading.Event()
 
     def _run():
         try:
-            box["n"] = len(_resolve_active_set_for_patterns())
+            box["n"] = len(_resolve_active_set_for_patterns(cancel=stop))
         except Exception as e:  # noqa: BLE001
             box["err"] = type(e).__name__
 
@@ -4554,6 +4566,7 @@ def _bounded_active_set_count(timeout_s: float) -> str:
     t.start()
     t.join(timeout_s)
     if t.is_alive():
+        stop.set()
         return "unresolved(timeout)"
     if "err" in box:
         return f"unresolved({box['err']})"

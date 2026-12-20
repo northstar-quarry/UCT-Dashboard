@@ -1900,6 +1900,11 @@ def start_breadth_warm(interval_seconds: int = 90) -> None:
                       ex_ok, t2 - t1, "" if ex_ok else f", {ex_why}", t3 - t2)
         except Exception:
             _log.warning("[breadth_symbols] authority warm-up failed (requests will verify)")
+        try:
+            from api.services import boot_pace as _bp
+            _bp.hold_for_members("breadth-bars-warm")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
+        except Exception:  # noqa: BLE001
+            pass
         while True:
             try:
                 warm_breadth()
