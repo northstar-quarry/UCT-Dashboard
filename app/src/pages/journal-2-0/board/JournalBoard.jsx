@@ -127,7 +127,7 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
           {edit && !phone && !floating && <button type="button" className={s.wBtn} aria-label={`Float ${title} over the board`} onClick={float}><UIcon name="pin" size={13} gold={false} /></button>}
           {floating && <button type="button" className={s.wBtn} aria-label={`Put ${title} back on the board`} onClick={() => api.dropFloat(w.id)}><UIcon name="collapse" size={13} gold={false} /></button>}
           {onPop && !phone && !popped && <button type="button" className={s.wBtn} aria-label={`Open ${title} in its own window`} onClick={() => onPop(w.id)}><UIcon name="popOut" size={13} gold={false} /></button>}
-          {def && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={14} gold={false} /></button>}
+          {def && onSettings && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={14} gold={false} /></button>}
           {edit && <button type="button" className={s.wBtn} aria-label={`Remove ${title}`} onClick={() => api.removeWidget(w.id)}><UIcon name="x" size={13} gold={false} /></button>}
         </span>
       </header>
@@ -239,7 +239,8 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
       <PopoutWindow key={id} title={widgetTitle(w)} width={Math.max(480, w.w * 90)} height={Math.max(360, w.h * ROW_H + 80)}
         windowName={`uct-journal-${id}`} onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
         <div className={`${s.page} ${s.popPage}`} data-jboard="" {...(pageLook?.attrs || {})} style={pageLook?.style || undefined}>
-          <WidgetFrame w={w} card={cards[w.id]} view={view} edit={false} api={api} onSettings={() => {}} onSaid={() => {}} phone={false} drill={drill} />
+          {/* No settings in the window: they live on the board, where the window's changes show too. */}
+          <WidgetFrame w={w} card={cards[w.id]} view={view} edit={false} api={api} onSettings={null} onSaid={() => {}} phone={false} drill={drill} />
         </div>
       </PopoutWindow>
     )
