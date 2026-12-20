@@ -41,7 +41,7 @@ test('renders the "Supported via SnapTrade" section with the honest framing', ()
 test('offers a request-verification affordance (mailto + support link)', () => {
   renderPage()
   const mailto = screen.getByRole('link', { name: /Request verification/i })
-  expect(mailto).toHaveAttribute('href', expect.stringContaining('mailto:contact@uctintelligence.com'))
+  expect(mailto).toHaveAttribute('href', expect.stringContaining('mailto:patrick@uctintelligence.com'))
   expect(mailto.getAttribute('href')).toContain('subject=')
   const support = screen.getByRole('link', { name: /Contact support/i })
   expect(support).toHaveAttribute('href', '/support')

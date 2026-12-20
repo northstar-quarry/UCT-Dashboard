@@ -1351,7 +1351,7 @@ export default function Landing() {
             <Link to="/terms">Terms</Link>
             <Link to="/privacy">Privacy</Link>
             <Link to="/settings?section=privacy&card=disclaimers">Disclaimers</Link>
-            <a href="mailto:contact@uctintelligence.com">Contact</a>
+            <a href="mailto:patrick@uctintelligence.com">Contact</a>
           </div>
         </div>
         <div className={styles.footAttr}>

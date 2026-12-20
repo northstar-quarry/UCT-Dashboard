@@ -18,7 +18,7 @@ import UIcon from '../components/ui/UIcon'
 import { VERIFIED_BROKERS } from './journal-2-0/lib/verifiedBrokers'
 import styles from './BrokersPage.module.css'
 
-const SUPPORT_EMAIL = 'contact@uctintelligence.com'
+const SUPPORT_EMAIL = 'patrick@uctintelligence.com'
 const REQUEST_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
   'Broker verification request',
 )}&body=${encodeURIComponent(
