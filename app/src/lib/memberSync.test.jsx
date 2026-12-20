@@ -159,14 +159,20 @@ describe('memberSync: another device changed something', () => {
     expect(calls.filter((c) => String(c).startsWith(PROBE_URL)).length).toBe(1)
   })
 
-  it('M7 nothing lands before the page\'s own first read (and the counter waits for it)', async () => {
+  it('M7 nothing lands before the page\'s own first read, and the counter waits for it', async () => {
     const stop = startMemberSync({ cache: swrCache, origin: Date.now() })
+    await waitFor(() => expect(calls.some((c) => c.startsWith(`GET ${PROBE_URL}?at=`))).toBe(true))
+    await act(async () => { await stop.probe() })                       // nothing changed: the counter is 1
+    server.today_layout = '{"order":["late"]}'
     probe = { v: 4, changed: ['today_layout'] }
-    await act(async () => { await stop.probe() })
+    await act(async () => { await stop.probe() })                       // the page has not read its preferences yet
     expect(calls.some((c) => c.startsWith('GET /api/auth/preferences?keys='))).toBe(false)
     await loaded()
     await act(async () => { await stop.probe() })
-    expect(calls.filter((c) => c.startsWith(`GET ${PROBE_URL}`)).pop()).toMatch(/\?at=/)   // still the first question
+    const probes = calls.filter((c) => c.startsWith(`GET ${PROBE_URL}`))
+    expect(probes.slice(-2)).toEqual([`GET ${PROBE_URL}?since=1`, `GET ${PROBE_URL}?since=1`])  // asked again, not skipped
+    expect(calls).toContain('GET /api/auth/preferences?keys=today_layout')
+    expect(cached('today_layout')).toBe('{"order":["late"]}')
     stop()
   })
 })

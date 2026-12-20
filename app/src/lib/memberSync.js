@@ -47,7 +47,6 @@ const same = (a, b) => {
 
 /** Re-read `keys` and land each one whose cached value did not change meanwhile. true = done, false = try again. */
 async function landPrefs(cache, keys, src, op) {
-  if (preferenceWritesOpen()) return false
   const before = cache?.get?.(PREFS_URL)?.data
   if (!before || typeof before !== 'object') return false   // the page's own first read is not in yet
   const snap = {}
@@ -62,6 +61,8 @@ async function landPrefs(cache, keys, src, op) {
     return false
   }
   if (!ans || typeof ans !== 'object') return false
+  // ⛔ ONE guard, after the read: a write of this page open now (begun before the read or while it was on the wire) is
+  // newer than anything the read brought; the round is not landed and the counter stays, so the next probe asks again
   if (preferenceWritesOpen()) return false
   for (const k of keys) {
     if (!Object.hasOwn(ans, k)) continue          // gone on the server: the next full read says so
