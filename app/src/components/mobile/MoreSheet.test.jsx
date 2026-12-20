@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { vi } from 'vitest'
 
@@ -111,27 +111,24 @@ test.each([true, false])('Trader Archive: no menu row (archive on: %s)', (on) =>
   expect(screen.queryByText('Trader Archive')).toBeNull()
 })
 
-// QA pass 1 (2026-12-20): the identity circle reads the photo the way Settings does (pages/settings/useAvatar.js).
-// The avatar route answers a transparent non-webp placeholder when there is no photo; the menu drew that (an empty
-// circle) instead of the member's initials.
+// QA pass 1 (2026-12-20): with no upload the avatar route answers a transparent placeholder (never an error), so the
+// old onError swap never fired and the menu showed an empty circle. The initial is always drawn, visible, and the
+// photo sits on it (absolutely positioned), so a real photo covers it and a placeholder shows it.
 describe('the identity circle', () => {
-  afterEach(() => { vi.restoreAllMocks() })
-
-  test('no photo (the placeholder answer): initials, never an empty <img>', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('x', { status: 200, headers: { 'content-type': 'image/png' } }))
-    const { container } = renderSheet()
-    expect((await screen.findByTestId('more-avatar-initials')).textContent).toBe('P')
-    expect(container.querySelector('img[src^="/api/auth/avatar"]')).toBeNull()
+  test('the initial is drawn and visible even while the photo element is present', () => {
+    renderSheet()
+    const ini = document.querySelector('[class*="avatarInitials"]')
+    expect(ini.textContent).toBe('P')
+    expect(ini.style.display).not.toBe('none')
+    expect(document.querySelector('img[src="/api/auth/avatar/1"]')).not.toBeNull()
   })
 
-  test('a real photo: the photo is drawn, and an upload elsewhere shows at once', async () => {
-    renderSheet()
-    await screen.findByTestId('more-avatar-initials')
-    // Settings broadcasts an upload (useAvatar announceAvatar); the menu follows without a refetch
-    const { announceAvatar } = await import('../../pages/settings/useAvatar')
-    act(() => announceAvatar(1, '/api/auth/avatar/1?t=1'))
-    expect(document.querySelector('img[src="/api/auth/avatar/1?t=1"]')).not.toBeNull()
-    expect(screen.queryByTestId('more-avatar-initials')).toBeNull()
+  test('the photo is laid over the initial, not beside it', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const css = readFileSync(join(process.cwd(), 'src/components/mobile/MoreSheet.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.avatar \{\s*position: relative;/)
+    expect(css).toMatch(/\.avatarImg \{ position: absolute; inset: 0;/)
   })
 })
 

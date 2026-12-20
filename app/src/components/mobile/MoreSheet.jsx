@@ -11,7 +11,6 @@ import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
 import useSupportUnread from '../../hooks/useSupportUnread'
 import { openFeedback, feedbackMenuMounted } from '../feedbackDoor'
 import { PurchaseSurface } from '../../lib/billingMode'
-import { useAvatarUrl, initialsOf } from '../../pages/settings/useAvatar'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -80,6 +79,10 @@ export const NAV_SECTIONS = [
 
 const WEBSITE_URL = 'https://whop.com/uncharted/uncharted'
 
+// Every row draws the same leading icon and trailing chevron: one helper each (the menu ships in the first-open bundle).
+const lead = (name) => <span className={styles.icon} aria-hidden="true"><UIcon name={name} size={20} /></span>
+const trail = (name = 'chevronRight') => <span className={styles.chev} aria-hidden="true"><UIcon name={name} size={16} /></span>
+
 export default function MoreSheet({ open, onClose }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -94,10 +97,6 @@ export default function MoreSheet({ open, onClose }) {
   )
   const compassUnread = pending?.insights?.length || 0
   const supportUnread = useSupportUnread(Boolean(open && user))
-  // QA pass 1 (2026-12-20): the photo is read the ONE way Settings reads it (pages/settings/useAvatar.js). The raw
-  // <img src=/api/auth/avatar/{id}> drew the route's transparent placeholder for a member with no photo, so the menu
-  // showed an empty circle where Settings shows initials.
-  const [avatarUrl] = useAvatarUrl(user?.id)
 
   // Dark launch: hide the Community item until COMMUNITY_ENABLED is on
   // (mirrors the NavBar gate).
@@ -122,13 +121,13 @@ export default function MoreSheet({ open, onClose }) {
       {/* Identity header */}
       <div className={styles.profile}>
         <div className={styles.avatar}>
-          {avatarUrl ? (
-            <img src={avatarUrl} alt="" className={styles.avatarImg} />
-          ) : (
-            <span className={styles.avatarInitials} data-testid="more-avatar-initials">
-              {initialsOf(user?.display_name || user?.email)}
-            </span>
-          )}
+          {/* QA pass 1 (2026-12-20): the initial is always drawn and the photo sits ON it. With no upload
+              /api/auth/avatar/{id} answers a transparent placeholder (never an error), so the old onError swap never
+              fired and the menu showed an empty circle. A real photo covers the initial. */}
+          <span className={styles.avatarInitials}>
+            {(user?.display_name || user?.email || '?')[0].toUpperCase()}
+          </span>
+          {user?.id ? <img src={`/api/auth/avatar/${user.id}`} alt="" className={styles.avatarImg} /> : null}
         </div>
         <div className={styles.profileText}>
           <span className={styles.profileName}>{user?.display_name || user?.email || 'Guest'}</span>
@@ -159,7 +158,7 @@ export default function MoreSheet({ open, onClose }) {
                     aria-label={locked ? `${l.label} — unlock with Pro` : undefined}
                     onClick={() => go(locked ? '/subscribe' : l.to === TERMINAL_PATH ? terminalNavPath : `${l.to}${l.search || ''}`)}
                   >
-                    <span className={styles.icon} aria-hidden="true"><UIcon name={l.icon} size={20} /></span>
+                    {lead(l.icon)}
                     <span className={styles.itemLabel}>{l.label}</span>
                     {!locked && l.to === '/journal' && compassUnread > 0 && (
                       <span className={styles.badge}>{compassUnread > 9 ? '9+' : compassUnread}</span>
@@ -167,9 +166,7 @@ export default function MoreSheet({ open, onClose }) {
                     {l.to === '/support' && supportUnread > 0 && (
                       <span className={styles.badge} aria-label={`${supportUnread} new from support`}>{supportUnread > 9 ? '9+' : supportUnread}</span>
                     )}
-                    <span className={styles.chev} aria-hidden="true">
-                      <UIcon name={locked ? 'lock' : 'chevronRight'} size={16} />
-                    </span>
+                    {trail(locked ? 'lock' : 'chevronRight')}
                   </button>
                 )
               })}
@@ -189,9 +186,9 @@ export default function MoreSheet({ open, onClose }) {
               else navigate('/support')
             }}
           >
-            <span className={styles.icon} aria-hidden="true"><UIcon name="info" size={20} /></span>
+            {lead("info")}
             <span className={styles.itemLabel}>Help &amp; feedback</span>
-            <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
+            {trail()}
           </button>
         </div>
 
@@ -204,9 +201,9 @@ export default function MoreSheet({ open, onClose }) {
               className={`${styles.item} ${isActive('/admin') ? styles.active : ''}`}
               onClick={() => go('/admin')}
             >
-              <span className={styles.icon} aria-hidden="true"><UIcon name="shield" size={20} /></span>
+              {lead("shield")}
               <span className={styles.itemLabel}>Admin</span>
-              <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
+              {trail()}
             </button>
           )}
           <button
@@ -215,9 +212,9 @@ export default function MoreSheet({ open, onClose }) {
             aria-label={!showAll ? 'Settings — unlock with Pro' : undefined}
             onClick={() => go(showAll ? '/settings' : '/subscribe')}
           >
-            <span className={styles.icon} aria-hidden="true"><UIcon name="gear" size={20} /></span>
+            {lead("gear")}
             <span className={styles.itemLabel}>Settings</span>
-            <span className={styles.chev} aria-hidden="true"><UIcon name={showAll ? 'chevronRight' : 'lock'} size={16} /></span>
+            {trail(showAll ? 'chevronRight' : 'lock')}
           </button>
           {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
           <PurchaseSurface>
@@ -228,9 +225,9 @@ export default function MoreSheet({ open, onClose }) {
               className={styles.item}
               onClick={() => onClose?.()}
             >
-              <span className={styles.icon} aria-hidden="true"><UIcon name="globe" size={20} /></span>
+              {lead("globe")}
               <span className={styles.itemLabel}>Website</span>
-              <span className={styles.chev} aria-hidden="true"><UIcon name="chevronRight" size={16} /></span>
+              {trail()}
             </a>
           </PurchaseSurface>
         </div>
