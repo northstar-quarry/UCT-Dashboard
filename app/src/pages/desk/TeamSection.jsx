@@ -3,6 +3,7 @@
 // (photo, name, role, years trading, one-line style) opens a full profile sheet
 // with the trader's bio, trading style, and teaching focus. Photos upload
 // server-side (Pillow→WebP).
+import { showUnfinished } from '../../lib/unfinished'
 import { useState, useRef, useCallback } from 'react'
 import DeskSectionSkeleton from './DeskSectionSkeleton'
 import useSWR from 'swr'
@@ -97,11 +98,12 @@ export default function TeamSection() {
       {!isLoading && team.length === 0 && (
         <div className={styles.empty}>
           <span className={styles.emptyIcon} aria-hidden="true"><TeamIcon size={30} /></span>
-          <div className={styles.emptyTitle}>The team page is coming together</div>
+          {/* In the phone apps a member sees a plain empty state, never "coming soon" (lib/unfinished.js). */}
+          <div className={styles.emptyTitle}>{isAdmin || showUnfinished() ? 'The team page is coming together' : 'Meet the team'}</div>
           <div className={styles.emptyText}>
             {isAdmin
               ? 'Add your first team member — name, role, a short bio, and a photo.'
-              : 'Meet the team — coming soon.'}
+              : showUnfinished() ? 'Meet the team — coming soon.' : 'No team profiles are posted yet.'}
           </div>
           {isAdmin && (
             <button className="btn btn-primary" onClick={() => setEditing({})}>

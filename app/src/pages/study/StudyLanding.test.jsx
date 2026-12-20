@@ -87,3 +87,21 @@ describe('StudyLanding', () => {
     expect(screen.queryByText('Your first trophy comes with your first set.')).toBeNull()
   })
 })
+
+// QA pass 1 (2026-12-20): a track with no lessons yet is drawn locked with "coming soon". In the phone apps it is
+// left out (App Store 2.1); the web keeps it.
+describe('StudyLanding inside the phone app', () => {
+  it('a track with no lessons is not drawn and nothing says coming soon', () => {
+    const { unmount } = render(<StudyLanding curricula={curricula} byId={byId} badges={[]} />)
+    expect(screen.getByText('Chart reading')).toBeTruthy()
+    expect(screen.getAllByText('coming soon').length).toBeGreaterThan(0)
+    unmount()
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    try {
+      render(<StudyLanding curricula={curricula} byId={byId} badges={[]} />)
+      expect(screen.queryByText('Chart reading')).toBeNull()
+      expect(screen.queryByText(/coming soon/i)).toBeNull()
+      expect(screen.getByText('Market basics')).toBeTruthy()
+    } finally { delete window.uctNative }
+  })
+})

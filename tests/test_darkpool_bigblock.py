@@ -1,4 +1,5 @@
 """Dark Pool %ADV big-block alerts — pct math, absolute + %ADV floors, per-day dedup."""
+import re
 import sqlite3
 
 import pytest
@@ -140,7 +141,9 @@ def test_embed_ranks_tiers_and_splits_etfs():
     # ETF is bucketed out of the single-stock tiers into its own section.
     assert "Broad ETF / index" in d
     assert d.index("IQMM") < d.index("Broad ETF")  # stocks before the ETF block
-    assert embed["color"] == bb._GOLD
+    # Stripe carries the TOP TIER present (IQMM at 174% ADV → Exceptional), not a
+    # fixed gold on every post.
+    assert embed["color"] == bb._RED
 
 
 def test_embed_star_marks_record_prints_only():
@@ -148,20 +151,50 @@ def test_embed_star_marks_record_prints_only():
     # IQMM at/above its stored record → ★; BZ below its record → no ★.
     embed = bb._build_embed(events, {"IQMM": 300e6, "BZ": 50e6},
                             "2026-08-20T19:12:00+00:00")
-    lines = embed["description"].splitlines()
-    iqmm = next(l for l in lines if l.startswith("IQMM"))
-    bz = next(l for l in lines if l.startswith("BZ"))
+    # Match the TABLE ROW (leads with %ADV), not the headline that also names the
+    # standout ticker.
+    rows = [l for l in embed["description"].splitlines()
+            if re.match(r"\s*\d+%\s", l)]
+    iqmm = next(l for l in rows if " IQMM " in l)
+    bz = next(l for l in rows if " BZ " in l)
     assert iqmm.rstrip().endswith("★")
     assert not bz.rstrip().endswith("★")
 
 
-def test_embed_caps_notable_and_reports_overflow():
+def test_embed_rolls_notable_up_instead_of_tabling_it():
     events = [_ev(f"T{i:02d}", 5e6, 40.0, 20 - (i % 10)) for i in range(20)]
     embed = bb._build_embed(events, {}, "2026-08-20T19:12:00+00:00")
     d = embed["description"]
-    # Notable tier is capped; the remainder is disclosed, never silently dropped.
-    assert f"more below" in d and "[open the dashboard" in d
+    # 20 sub-25% blocks are reference, not signal: one summary line, no table.
+    assert "20 blocks" in d and "[open the dashboard" in d
+    assert "```" not in d          # no code block at all when only Notable fired
+    assert embed["color"] == bb._GREY
     assert len(d) <= 4096
+
+
+def test_embed_caps_exceptional_and_heavy_and_reports_overflow():
+    """The old builder capped Notable and ETF but left Exceptional and Heavy
+    UNCAPPED, then hard-sliced the description at [:4096] — a silent mid-table
+    chop on a heavy tape. Both are capped now and the remainder is disclosed."""
+    events = ([_ev(f"X{i:02d}", 50e6, 40.0, 150 + i) for i in range(14)]
+              + [_ev(f"H{i:02d}", 20e6, 40.0, 30 + i) for i in range(15)])
+    d = bb._build_embed(events, {}, "2026-08-20T19:12:00+00:00")["description"]
+    assert "+4 more Exceptional" in d          # 14 - cap 10
+    assert "+7 more Heavy" in d                # 15 - cap 8
+    assert len(d) <= 4096
+
+
+def test_embed_header_row_aligns_with_data_rows():
+    """Each column is floored at its header label, so HEADER and data stay in
+    step even when every value is shorter than its title."""
+    d = bb._build_embed([_ev("BZ", 14.7e6, 15.78, 26)], {},
+                        "2026-08-20T19:12:00+00:00")["description"]
+    rows = [l for l in d.splitlines() if l and not l.startswith(("`", "*", "\u26a0", "\U0001f534",
+                                                                "\U0001f7e0", "\u26aa", "\U0001f535"))]
+    head = next(l for l in rows if "TICKER" in l)
+    data = next(l for l in rows if " BZ " in l)
+    assert head.index("TICKER") == data.index("BZ")
+    assert head.index("WHERE") == data.index("15.78")
 
 
 def test_embed_all_etf_headline_falls_back():
@@ -270,3 +303,119 @@ def test_coalesce_zero_posts_every_poll(temp_db, monkeypatch):
     _queue(monkeypatch, "BBB")
     assert bb._flush_due() == 1          # window=0 → each poll posts immediately
     assert len(posts) == 2
+
+
+# ── where a block printed: clock parsing, context, formatting ─────────────
+def test_parse_clock_handles_12_hour_text_and_rejects_junk():
+    assert bb.parse_clock("4:00:01 PM") == 16 * 60
+    assert bb.parse_clock("9:30:23 AM") == 9 * 60 + 30
+    assert bb.parse_clock("12:00:00 AM") == 0          # midnight, not noon
+    assert bb.parse_clock("12:00:00 PM") == 12 * 60    # noon, not midnight
+    assert bb.parse_clock("16:00:01") == 16 * 60       # 24-hour fallback
+    assert bb.parse_clock("") is None
+    assert bb.parse_clock(None) is None
+    assert bb.parse_clock("not a time") is None
+
+
+def test_parse_clock_beats_the_lexicographic_trap():
+    """SQL MIN()/MAX() on the raw 12-hour text column is WRONG: as strings,
+    "10:09:36 AM" > "9:30:23 AM", so MIN returns the later time. Parsed, the
+    order is right. This is why no window figure may aggregate the raw column."""
+    a, b = "10:09:36 AM", "9:30:23 AM"
+    assert min(a, b) == a                               # the string trap
+    assert bb.parse_clock(b) < bb.parse_clock(a)        # the truth
+
+
+def _ctx_db(tmp_path, monkeypatch, rows):
+    db = str(tmp_path / "ctx.db")
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE darkpool_today (ticker TEXT, price REAL, "
+              "timestamp TEXT, notional REAL, date TEXT)")
+    c.executemany("INSERT INTO darkpool_today VALUES (?,?,?,?,?)", rows)
+    c.commit()
+    c.close()
+    monkeypatch.setattr(bb, "_conn", lambda: sqlite3.connect(db))
+    return db
+
+
+def test_print_context_price_range_window_and_close_share(tmp_path, monkeypatch):
+    _ctx_db(tmp_path, monkeypatch, [
+        # ODFL: 3 prints, ONE price, all at/after the close → rebalance fingerprint.
+        ("ODFL", 168.94, "4:00:00 PM", 500e6, "12/18/2026"),
+        ("ODFL", 168.94, "4:16:00 PM", 300e6, "12/18/2026"),
+        ("ODFL", 168.94, "4:32:00 PM", 177e6, "12/18/2026"),
+        # CVS: spread through the session, only a slice at the close.
+        ("CVS", 78.35, "11:24:00 AM", 150e6, "12/18/2026"),
+        ("CVS", 79.01, "4:29:00 PM", 50e6, "12/18/2026"),
+    ])
+    ctx = bb.print_context("darkpool_today", "12/18/2026")
+    o = ctx["ODFL"]
+    assert (o["lo"], o["hi"], o["prints"]) == (168.94, 168.94, 3)
+    assert (o["t0"], o["t1"]) == (16 * 60, 16 * 60 + 32)
+    assert o["close_pct"] == 100.0
+    c = ctx["CVS"]
+    assert (c["lo"], c["hi"]) == (78.35, 79.01)
+    assert c["t0"] == 11 * 60 + 24
+    assert c["close_pct"] == 25.0          # 50 of 200
+
+
+def test_print_context_filters_to_requested_tickers(tmp_path, monkeypatch):
+    _ctx_db(tmp_path, monkeypatch, [
+        ("AAA", 10.0, "4:00:00 PM", 1e6, "12/18/2026"),
+        ("BBB", 20.0, "4:00:00 PM", 1e6, "12/18/2026"),
+    ])
+    assert set(bb.print_context("darkpool_today", "12/18/2026", ["aaa"])) == {"AAA"}
+
+
+def test_fmt_where_single_range_and_flat_cross():
+    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 18}) == "168.94 x18"
+    assert bb._fmt_where({"lo": 168.94, "hi": 168.94, "prints": 1}) == "168.94"
+    assert bb._fmt_where({"lo": 350.57, "hi": 352.90, "prints": 42}) == "350.57-352.90"
+    # no context → fall back to the single stored print price
+    assert bb._fmt_where({"price": 20.30}) == "20.30"
+    assert bb._fmt_where({}) == ""
+
+
+def test_fmt_window():
+    assert bb._fmt_window({"t0": 16 * 60, "t1": 16 * 60 + 32}) == "16:00-16:32"
+    assert bb._fmt_window({}) == ""
+
+
+def test_embed_tags_close_prints_and_calls_the_rebalance():
+    """When most of the tape crossed at/after the close the card has to say so:
+    that is mechanics, not a footprint."""
+    events = [_ev(f"R{i:02d}", 50e6, 40.0, 150) for i in range(5)]
+    for e in events:
+        e.update(lo=40.0, hi=40.0, prints=9, t0=16 * 60, t1=16 * 60 + 30,
+                 close_pct=100.0)
+    d = bb._build_embed(events, {}, "2026-08-20T19:12:00+00:00")["description"]
+    assert "at/after the 16:00 close" in d
+    assert "Index rebalance, not accumulation." in d
+    assert "5 at a single price" in d
+    assert " close" in d                 # the per-row tag
+
+
+def test_embed_does_not_cry_rebalance_on_ordinary_intraday_tape():
+    events = [_ev(f"R{i:02d}", 50e6, 40.0, 150) for i in range(5)]
+    for e in events:
+        e.update(lo=39.0, hi=41.0, prints=9, t0=10 * 60, t1=15 * 60, close_pct=4.0)
+    d = bb._build_embed(events, {}, "2026-08-20T19:12:00+00:00")["description"]
+    assert "Index rebalance" not in d
+    assert "close" not in d
+
+
+def test_embed_colour_walks_down_the_tiers():
+    mk = lambda pct, etf=False: _ev("AA", 50e6, 40.0, pct, is_etf=etf)  # noqa: E731
+    col = lambda ev: bb._build_embed([ev], {}, "2026-08-20T19:12:00+00:00")["color"]
+    assert col(mk(150)) == bb._RED
+    assert col(mk(50)) == bb._ORANGE
+    assert col(mk(10)) == bb._GREY
+    assert col(mk(150, etf=True)) == bb._BLUE
+
+
+def test_embed_footer_no_longer_reprints_the_legend():
+    """The ≥5%-of-ADV / ★ legend reprinted on every post; it is pinned now."""
+    emb = bb._build_embed([_ev("BZ", 14.7e6, 15.78, 26)], {},
+                          "2026-08-20T19:12:00+00:00")
+    assert emb["footer"]["text"] == "UCT Intelligence \u00b7 Dark Pool"
+    assert "50-day" not in emb["footer"]["text"]

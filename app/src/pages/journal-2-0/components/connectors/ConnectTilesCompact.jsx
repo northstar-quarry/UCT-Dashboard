@@ -37,6 +37,7 @@ import ConnectConsentPanel from './ConnectConsentPanel'
 import ConnectTokenModal from './ConnectTokenModal'
 import ObsidianConnectModal from './ObsidianConnectModal'
 import styles from './ConnectTilesCompact.module.css'
+import { showUnfinished } from '../../../../lib/unfinished'
 
 export default function ConnectTilesCompact() {
   const {
@@ -61,7 +62,7 @@ export default function ConnectTilesCompact() {
   if (configured.length === 0) {
     return (
       <p className={styles.label}>
-        Connecting an app for automatic sync is coming soon — for now, import a file below.
+        {showUnfinished() ? 'Connecting an app for automatic sync is coming soon — for now, import a file below.' : 'Import a file below.'}
       </p>
     )
   }

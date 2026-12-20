@@ -914,10 +914,12 @@ function ActiveSessionsPanel() {
       <p className={styles.lede}>Every device signed in to your account right now. Sign out anything you don't recognize.</p>
       <div className={styles.sessionList}>
         {sessions.map(s => {
-          const label = deviceLabelFromUA(s.user_agent)
+          // phone-app sessions carry the server's label (api/services/client_platform.py), e.g.
+          // 'UCT Android app 1.0.0'; a browser session is described from its user agent here
+          const label = s.app_label || deviceLabelFromUA(s.user_agent)
           return (
             <div key={s.short_id} className={`${styles.sessionRow} ${s.is_current ? styles.sessionRowCurrent : ''}`}>
-              <span className={styles.sessionIcon}><UIcon name={/iOS|Android/.test(label) ? 'pill' : 'columns'} size={15} gold={false} /></span>
+              <span className={styles.sessionIcon}><UIcon name={s.app_label || /iOS|Android/.test(label) ? 'pill' : 'columns'} size={15} gold={false} /></span>
               <div className={styles.sessionInfo}>
                 <div className={styles.sessionLabel}>
                   {label}

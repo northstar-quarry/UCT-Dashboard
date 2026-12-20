@@ -6,7 +6,7 @@
       "id": "NB-1",
       "mutant": "a long chart is refused again",
       "file": "app/src/components/chart/engine/scriptColumns.js",
-      "from": "  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : SCRIPT_PAGE_BARS)\n",
+      "from": "  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : pageBars())\n",
       "to": "  const win = all\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneNewestBars.test.js",
       "expectRed": "draws on the newest bars"

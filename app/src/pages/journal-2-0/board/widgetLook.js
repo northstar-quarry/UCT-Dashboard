@@ -4,7 +4,7 @@
 // changes cannot disagree. Values live in the widget's flat `opts` bag (boardModel.setWidget) under these keys, so
 // they are saved, undone, duplicated and carried between devices with the widget. Only settings that change
 // something are here: a switch that does nothing is worse than no switch.
-const tick = (key, group, name, hint, on) => Object.freeze({ key, group, name, hint, kind: 'tick', def: true, on })
+const tick = (key, group, name, hint, on, def = true) => Object.freeze({ key, group, name, hint, kind: 'tick', def, on })
 const choice = (key, group, name, hint, options, on) => Object.freeze({ key, group, name, hint, kind: 'choice', def: options[0][0], options: Object.freeze(options), on })
 
 /** Every kind of thing a board widget can be: the engine's views, a bar payload drawn its own way (`columns`, the
@@ -39,7 +39,8 @@ export const LOOK_OPTIONS = Object.freeze([
   choice('tone', 'Bars', 'Bar colour', 'One colour still grows a loss to the left of the zero line.',
     [['sign', 'Gains and losses'], ['plain', 'One colour']], ['bar']),
   // lines
-  tick('dots', 'Line', 'Mark each period', 'Off, a point still shows under the pointer and on the keyboard.', ['line']),
+  // Off by default: a dot on every day reads as a toy; the line alone is the Charts board's look.
+  tick('dots', 'Line', 'Mark each period', 'Off, a point still shows under the pointer and on the keyboard.', ['line'], false),
   tick('fill', 'Line', 'Fill under the line', 'A single series only.', ['line']),
   tick('dd', 'Line', 'Shade drawdowns', 'On a running total, the gap below its high.', ['line']),
   // every engine widget

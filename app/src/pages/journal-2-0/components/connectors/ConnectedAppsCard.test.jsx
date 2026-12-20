@@ -110,6 +110,19 @@ describe('ConnectedAppsCard — provider matrix', () => {
     vi.restoreAllMocks()
   })
 
+  // QA pass 1 (2026-12-20): in the phone apps a provider that cannot connect yet has no tile (App Store 2.1).
+  it('inside the phone app an unconfigured provider has no "Coming soon" tile; the live ones stay', async () => {
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    try {
+      mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_MIXED }]])
+      render(<ConnectedAppsCard />)
+      expect(await screen.findByText(/Connected · 1 source/)).toBeInTheDocument()
+      expect(screen.getByTestId('connector-tile-craft')).toHaveTextContent('Connect')
+      expect(screen.queryByTestId('connector-tile-notion')).toBeNull()
+      expect(screen.queryByText('Coming soon')).toBeNull()
+    } finally { delete window.uctNative }
+  })
+
   it('renders the provider matrix from mocked status: connected / connect / coming soon', async () => {
     mockFetch([['/api/j2/notes/connectors/status', { body: STATUS_MIXED }]])
     render(<ConnectedAppsCard />)

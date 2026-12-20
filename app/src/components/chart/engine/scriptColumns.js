@@ -47,6 +47,12 @@ let _install = null             // {load} -> a promise of {Q, run, ScriptLaneErr
  *  chart loads and never freezes it. Without one (a test, a browser that cannot start it) a run is the page's. */
 const workerClient = () => (_install && _install.client && _install.client.usable() ? _install.client : null)
 export function installScriptSandbox(install) { _install = install && typeof install.load === 'function' ? install : null }
+/** The bars a run on the page reads. ⭐ (2026-12-20) a host with no frame to keep (the rig's node oracle) installs
+ *  `maxBars` and reads as deep as the worker does; the member's page keeps `SCRIPT_PAGE_BARS`.
+ *  ⚰️ The oracle ran a backtest on the newest 5,000 bars (124 trades) while the member's chart, in the worker, ran all
+ *  11,781 (287): the graders were told of a gap no member saw. */
+const pageBars = () => (_install && Number.isInteger(_install.maxBars) && _install.maxBars > 0
+  ? Math.min(_install.maxBars, SCRIPT_MAX_BARS) : SCRIPT_PAGE_BARS)
 
 function hashText(s) {
   let h = 2166136261
@@ -233,7 +239,7 @@ export function readSupply(def, bars, ctx, computeFor) {
       const v = intrabarColumn(bars, ctx && ctx.intrabarDays, ctx && ctx.tf, k.field)
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
     }
-    const { sym, tf, field, back } = k
+    const { sym, tf, field, back, inside } = k
     if (missing.includes(sym)) return { v: new Array(bars.length).fill(null) }
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
       const v = dailyBack(field, back)
@@ -244,7 +250,7 @@ export function readSupply(def, bars, ctx, computeFor) {
     // daily chart): `bar.tfTa('D', 'atr', 14)` on a daily chart is that chart's 14-day ATR, never a refusal. One program
     // then reads daily values on every chart, its own timeframe included (`ownTimeframeRead`).
     const own = ownTimeframeRead(tf, ctx && ctx.tf)
-    const cols = computeFor(readDefinition(def, sym, own ? '' : tf, field, back), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    const cols = computeFor(readDefinition(def, sym, own ? '' : tf, field, back, !own && inside === true), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${key} could not be computed` }
     const c = cols.v
@@ -329,7 +335,7 @@ function errorColumns(def, code, message) {
  */
 export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const all = Array.isArray(bars) ? bars : []
-  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : SCRIPT_PAGE_BARS)
+  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : pageBars())
   if (win === all) return windowColumns(def, all, inputs, ctx, computeFor)
   // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
   // are computed on those bars too, which no longer start at the symbol's first bar.

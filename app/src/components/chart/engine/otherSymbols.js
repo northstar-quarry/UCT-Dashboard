@@ -2154,8 +2154,9 @@ export function financialDecision(ticker, ctx = {}) {
       + `figures and share counts, ${notComputed}` }
   }
   if (field.state === 'missing' || field.state === 'none') {
-    return { code: R.FINANCIAL_NONE, reason: `${who}'s company filings do not yield \`${read.field}\` (\`${read.period}\`) in UCT's `
-      + `store, ${notComputed}` }
+    // ⛔ (2026-12-20, drive DV5502 impossible_refuse-D002) not every field is a filing figure: UCT's own GEX call wall read
+    // "META's company filings do not yield UCT_GEX_CALL_WALL". Said of the store, it is true of every field.
+    return { code: R.FINANCIAL_NONE, reason: `UCT's store holds no \`${read.field}\` (\`${read.period}\`) for ${who}, ${notComputed}` }
   }
   if (field.state !== 'ok' || !Array.isArray(field.points)) {
     return { code: R.FINANCIAL_UNAVAILABLE, reason: `UCT could not refresh ${who}'s figures just now, ${notComputed}` }

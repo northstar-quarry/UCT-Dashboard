@@ -6,7 +6,7 @@ export default function Terms() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Terms of Service</h1>
-      <p className={styles.subheading}>Last updated: December 19, 2026</p>
+      <p className={styles.subheading}>Last updated: December 20, 2026</p>
 
       <div className={styles.prose}>
         <h2>1. Acceptance of Terms</h2>
@@ -171,9 +171,10 @@ export default function Terms() {
 
         <h2>11. Governing Law</h2>
         <p>
-          These terms are governed by the laws of the State of Texas, without regard to
-          conflict of law principles. Any disputes shall be resolved in the courts located
-          in Texas.
+          These terms are governed by the laws of the State of Minnesota, without regard to
+          conflict of law principles. Any disputes shall be resolved in the state courts located
+          in Stearns County, Minnesota, or the United States District Court for the District of
+          Minnesota.
         </p>
 
         <h2>12. Contact</h2>

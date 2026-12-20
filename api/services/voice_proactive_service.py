@@ -142,6 +142,15 @@ def add_insight(
     return insight_id
 
 
+# Scanner states that mean "nothing to report": never a card's headline.
+_NO_SIGNAL = frozenset({"NO_DATA", "NONE", "N/A", "NA", "UNKNOWN"})
+
+
+def _plain(code) -> str:
+    """An engine code as words: `bull_correction` -> `bull correction`."""
+    return str(code or "").replace("_", " ").strip()
+
+
 def _post_insight_to_compass_thread(
     *, user_id: str, kind: str, headline: str,
     body: str | None, symbol: str | None, importance: int,
@@ -161,17 +170,11 @@ def _post_insight_to_compass_thread(
     sym = (symbol or "").strip().upper()
     head = (headline or "").strip()
     bod = (body or "").strip()
-    # Emoji by kind so the chat surface reads at a glance
-    emoji = {
-        "regime_shift": "🌐",
-        "watchlist_alert": "⚑",
-        "scanner_match": "🔭",
-        "mistake_pattern": "🧠",
-        "drift_warning": "📉",
-    }.get(kind, "🧭")
-    sym_tag = f" — {sym}" if sym else ""
+    # No emoji (the app's icons are its own; a chat card is identified by its title), and the symbol is named once:
+    # a headline that already leads with it is not followed by it again.
+    sym_tag = f" — {sym}" if sym and not head.upper().startswith(sym) else ""
 
-    content_lines = [f"{emoji} **{head}**{sym_tag}"]
+    content_lines = [f"**{head}**{sym_tag}"]
     if bod:
         content_lines.append("")
         content_lines.append(bod)
@@ -354,7 +357,11 @@ def scan_for_opportunities(user_id: str) -> int:
                 continue
             score = r.get("candle_score") or r.get("score") or 0
             alert = (r.get("alert_state") or r.get("alert") or "").upper()
+            if alert in _NO_SIGNAL:
+                alert = ""  # the scanner's "nothing to report" is not a signal
             pattern = (r.get("pattern_type") or "").lower()
+            if not alert and not pattern:
+                continue  # a card would only say the symbol's name
 
             # Importance scoring
             importance = 5
@@ -374,20 +381,18 @@ def scan_for_opportunities(user_id: str) -> int:
             if importance < MIN_IMPORTANCE_TO_QUEUE:
                 continue
 
-            headline_bits = [sym]
-            if alert:
-                headline_bits.append(alert)
-            if pattern:
-                headline_bits.append(pattern)
-            headline = " — ".join(headline_bits)
+            # Plain words, never the engine's codes: "CRWD: wedge, ready" and "Candle score 65. Market: bull correction."
+            what = ", ".join(x for x in (_plain(pattern), alert.lower() if alert else "") if x)
+            headline = f"{sym}: {what}" if what else sym
 
             body_parts = []
             if score:
-                body_parts.append(f"candle score {score}")
+                body_parts.append(f"Candle score {score}")
             if sym in flagged:
-                body_parts.append("on your flagged list")
-            body_parts.append(f"regime: {regime.get('regime')}")
-            body = "; ".join(body_parts)
+                body_parts.append("On your flagged list")
+            if regime.get("regime"):
+                body_parts.append(f"Market: {_plain(regime.get('regime'))}")
+            body = ". ".join(body_parts) + ("." if body_parts else "")
 
             rid = add_insight(
                 user_id,
