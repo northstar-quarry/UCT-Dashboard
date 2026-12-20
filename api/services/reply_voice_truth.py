@@ -146,6 +146,11 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             if colours:
                 notes["colour_claims"] = [c["word"] + "->" + c["near"] for c in colours]
                 said = reply_claims.colours_corrected(said, colours)
+            # (2026-12-20, set N N086/N473) a formula's numbers are its settings: never "fixed in the formula"
+            corrected = reply_claims.formula_fixed_corrected(said, lane, built)
+            if corrected != said:
+                notes["formula_fixed"] = True
+                said = corrected
             fixed = reply_claims.settings_claims(said, lane, built)
             if fixed:
                 notes["settings_claims"] = len(fixed)
