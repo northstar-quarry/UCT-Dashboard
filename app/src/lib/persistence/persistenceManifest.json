@@ -437,6 +437,18 @@
       ]
     },
     {
+      "key": "journal_onboarding_dismissed",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "state",
+      "label": "Getting-started card closed",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/surfaces/TodaySurface.jsx"
+      ]
+    },
+    {
       "key": "journal_page_layout",
       "store": "server-preference",
       "scope": "cross-device",
