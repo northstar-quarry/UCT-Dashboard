@@ -254,6 +254,23 @@ function __at(src, j) {
   var a = __src(src);
   return j >= 0 && j < a.length ? __num(a[j]) : null;
 }
+// ⭐⭐ (2026-12-19, gap census TA-45) [a now, b now, a before, b before] for a cross, or null. Two NAMES (or a name and a
+// level) read the series. Two NUMBERS, the values this bar (Pine's ta.crossover(fast, slow), Deepvue's scalar form), were
+// read as two constants and the cross was silently never true: each such call now remembers its own previous pair, by its
+// id when one is given, else by its place among this bar's cross calls (the same call on every bar, as Pine counts them).
+var __xs = {}, __xn = 0;
+function __crossPair(a, b, id) {
+  var scalar = (a === null || typeof a === "number") && (b === null || typeof b === "number");
+  if (!scalar) {
+    var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1);
+    return a0 !== null && b0 !== null && a1 !== null && b1 !== null ? [a0, b0, a1, b1] : null;
+  }
+  var key = id !== undefined && id !== null ? "id:" + String(id) : "#" + (__xn++);
+  var na = __num(a), nb = __num(b), was = __xs[key];
+  __xs[key] = { i: __i, a: na, b: nb };
+  if (!was || was.i !== __i - 1 || was.a === null || was.b === null || na === null || nb === null) return null;
+  return [na, nb, was.a, was.b];
+}
 function __window(src, len, j) {
   len = Math.floor(len);
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
@@ -317,8 +334,8 @@ var __ta = {
   },
   tr: function () { var h = __at("high", __i), l = __at("low", __i), pc = __at("close", __i - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); },
   atr: function (len) { __series("__tr", function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }); return __recursive("rma", "__tr", len, 1 / len, __i); },
-  crossover: function (a, b) { var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1); return a0 !== null && b0 !== null && a1 !== null && b1 !== null && a0 > b0 && a1 <= b1; },
-  crossunder: function (a, b) { var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1); return a0 !== null && b0 !== null && a1 !== null && b1 !== null && a0 < b0 && a1 >= b1; },
+  crossover: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && p[0] > p[1] && p[2] <= p[3]; },
+  crossunder: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && p[0] < p[1] && p[2] >= p[3]; },
   macd: function (src, fast, slow, sig) {
     fast = fast || 12; slow = slow || 26; sig = sig || 9;
     var key = "__macd|" + src + "|" + fast + "|" + slow;
@@ -2144,7 +2161,8 @@ var __lib = (function () {
     highestSince: function (cond, src) { return since("max", needName(cond, "highestSince"), src === undefined ? "high" : src, __i); },
     lowestSince: function (cond, src) { return since("min", needName(cond, "lowestSince"), src === undefined ? "low" : src, __i); },
     valuewhen: valuewhen,
-    cross: function (a, b) { return __ta.crossover(a, b) || __ta.crossunder(a, b); },
+    // one pair read once (__crossPair): two calls would each take a scalar slot, the second only on some bars
+    cross: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && ((p[0] > p[1] && p[2] <= p[3]) || (p[0] < p[1] && p[2] >= p[3])); },
     supertrend: supertrend, dmi: dmi, percentrank: percentrank, percentile: percentile, median: median, linreg: linreg,
     correlation: correlation, roc: roc, vwma: vwma, hma: hma, mfi: mfi, pivotPoints: pivotPoints, zigzag: zigzag,
     alma: alma, mom: mom, dev: dev, variance: variance, cmo: cmo, tsi: tsi, rising: rising, falling: falling, swma: swma,
@@ -2478,7 +2496,9 @@ function __run(IN) {
   __lib.add(bar);
   __running = true;
   __trades.reset();
+  __xs = {};
   for (__i = 0; __i < n; __i++) {
+    __xn = 0;                     // (2026-12-19) each bar counts its scalar cross calls from the first (__crossPair)
     __trades.step();              // (2026-12-15) the open trade's stop and target, on this bar's own prices, before compute
     var r = __def.compute(bar);
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
