@@ -4345,13 +4345,29 @@
       "default": "1",
       "note": "Lane X2: the SQLite triggers on user_preferences / watchlists / watchlist_items that count a member's changes for the freshness probe. 1 (default, set on no service) creates them; 0 DROPS them at the next start (the tables stay, the probe then reports nothing new). The recovery path and the re-enable path are this one switch plus a restart."
     },
+    "SESSION_LIMIT_MODE": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::limit_mode (read per call at sign-in; 'class' or 'flat'; anything else means the default)",
+      "kind": "config",
+      "status": "armed",
+      "default": "class",
+      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_PER_CLASS_LIMIT each, instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
+    },
+    "SESSION_PER_CLASS_LIMIT": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::per_class_limit (read per call at sign-in; integer >= 1; blank or unparseable means the default)",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "Lane X12: how many sessions of ONE device class (desktop app / web browser / phone or tablet app) an account keeps in SESSION_LIMIT_MODE=class. 1 (default, set on no service) is owner decision D2: an iPhone and an iPad are the same class, so signing in on one signs the other out; 2 would keep both."
+    },
     "SESSION_DEVICE_LIMIT": {
       "repo": "uct-dashboard",
       "read_at": "api/services/session_guard.py::device_limit (read per call at sign-in from auth_service; integer >= 0; blank or unparseable means the default)",
       "kind": "config",
       "status": "armed",
       "default": "2",
-      "note": "OD-SEAT (2026-10-12 audit): how many signed-in devices one member account keeps. The default IS the decision: 2, set on no service. A sign-in beyond the limit signs the account's oldest other sessions out (enforce_device_limit); accounts on @uctintelligence.internal are exempt. 0 turns the limit off (kill switch, read per call). The Terms say an account 'may be suspended' for sharing; the code never suspends, it signs devices out and alerts."
+      "note": "Since Lane X12 (2026-12-20) the size of the FLAT pool, used only with SESSION_LIMIT_MODE=flat; in the default per-class mode only its 0 (off) is read. OD-SEAT (2026-10-12 audit): how many signed-in devices one member account keeps. The default IS the decision: 2, set on no service. A sign-in beyond the limit signs the account's oldest other sessions out (enforce_device_limit); accounts on @uctintelligence.internal are exempt. 0 turns the limit off (kill switch, read per call). The Terms say an account 'may be suspended' for sharing; the code never suspends, it signs devices out and alerts."
     },
     "SOCIAL_TEXT_RETENTION_DAYS": {
       "repo": "uct-dashboard",
@@ -4676,11 +4692,11 @@
       "since": "2026-12-20",
       "read_at": "api/services/boot_pace.py::hold_for_members, read at each warmer start (web only; boot_pace is activated by the web lifespan)",
       "kind": "config",
-      "status": "dark",
+      "status": "armed",
       "where": [
         "web"
       ],
-      "default": "unset = off (no hold, the behaviour before 2026-12-20); 1 = non-member boot warmers (scanner, period presets, bars reconciliation, volume-scan references, ticker liquidity, breadth bars, and every boot_pace.wait_quiet start; index bars are member-facing and bars-api runs them, so they are not held) wait until the process has served BOOT_HOLD_MIN_SERVED_S and no request is waiting, capped at BOOT_HOLD_CAP_S after process start",
+      "default": "unset = on (since lane Q's before/after production run); 0 = no hold, the behaviour before 2026-12-20. On, non-member boot warmers (scanner, period presets, bars reconciliation, volume-scan references, ticker liquidity, breadth bars, and the breadth-series + positioning warm thread; the member-facing warmers (hot tier, research panels, RS rankings and history, market indicators, index bars) are never held) wait until the process has served BOOT_HOLD_MIN_SERVED_S and no request is waiting, capped at BOOT_HOLD_CAP_S after process start",
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-20, tools/post_deploy_timing.py on three production boots (857f84ef, b164e67d, 435a271f): the first ~60 s after every web swap answered 10-20 of the iOS app's 55 tab endpoints in over 2 s (leadership 37-39 s, calendar 25 s, Breadth brief up to 40 s), mostly cache hits, while non-member boot warmers held the interpreter; after ~60 s every round was under 1.2 s. Turned on by default only after a before/after run with the harness shows the round-0 and swap-round p95 improve with nothing else regressing. A request is 'waiting' from arrival to its first response byte (api/services/request_timing.py::requests_waiting), so a stream never pins it. Rails: tests/test_boot_member_hold.py."
     },

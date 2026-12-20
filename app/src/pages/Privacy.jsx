@@ -6,7 +6,7 @@ export default function Privacy() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Privacy Policy</h1>
-      <p className={styles.subheading}>Last updated: December 19, 2026</p>
+      <p className={styles.subheading}>Last updated: December 21, 2026</p>
 
       <div className={styles.prose}>
         <h2>Who we are</h2>
@@ -69,15 +69,16 @@ export default function Privacy() {
 
         <h3>Payment Information</h3>
         <p>
-          Payment processing is handled entirely by Stripe. We do not store your
-          credit card number, bank account, or other payment credentials on our
-          servers. We receive only a Stripe customer ID and subscription status.
+          Payments for website plans are processed by our payment provider on the website; the
+          iPhone, iPad and Android apps do not sell plans or take payments. We do not store your
+          card number, bank account or other payment credentials on our servers; we receive only
+          a customer reference and the status of your plan.
         </p>
 
         <h2>2. How We Use Your Information</h2>
         <ul>
           <li>To provide and maintain the Service</li>
-          <li>To manage your account and subscription</li>
+          <li>To manage your account and plan</li>
           <li>To run the AI features you choose to use, such as asking questions of your notes or getting coaching on your trades</li>
           <li>To send transactional emails (account verification, password resets, billing receipts, service notices) and the alerts and digests you turn on</li>
           <li>To improve the Service</li>
@@ -93,7 +94,7 @@ export default function Privacy() {
         <h2>3. Service Providers</h2>
         <p>We use the following service providers to operate the Service:</p>
         <ul>
-          <li><strong>Stripe</strong> — payment processing and subscription management</li>
+          <li><strong>Stripe</strong> — payment processing for plans bought on the website</li>
           <li><strong>Resend</strong> — email delivery (verification, password resets, alerts and digests you turn on)</li>
           <li><strong>Railway</strong> — application hosting; our databases run on Railway</li>
           <li><strong>Cloudflare</strong> — network delivery and security for our website, storage for backups of our account database (Cloudflare R2), and, if you use your Notebook email address, receiving those emails and passing them to us (Cloudflare Email Routing and Workers)</li>
@@ -118,6 +119,7 @@ export default function Privacy() {
           </li>
           <li><strong>SnapTrade</strong> — brokerage connections, only if you connect a broker</li>
           <li><strong>Apple</strong> — delivers push notifications to the iPhone and iPad app (Apple Push Notification service), only if you allow notifications</li>
+          <li><strong>Google</strong> — delivers push notifications to the Android app (Firebase Cloud Messaging), only if you allow notifications; it receives a device token and the notification itself</li>
           <li><strong>Sentry</strong> — error monitoring and crash reports from the iPhone and iPad app, set not to store IP addresses</li>
         </ul>
         <p>
@@ -243,7 +245,7 @@ export default function Privacy() {
           <li>Request deletion of your account and associated data</li>
           <li>Export your notes, trade journal, and watchlist data</li>
           <li>Disconnect a brokerage account at any time</li>
-          <li>Cancel your subscription at any time</li>
+          <li>Cancel a website plan at any time</li>
         </ul>
         <p>
           You can delete your account in Settings &gt; Account &amp; security &gt; Delete account, on the

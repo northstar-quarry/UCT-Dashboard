@@ -9,6 +9,7 @@ import PasswordField from './PasswordField'
 import styles from './AuthForm.module.css'
 import { memberHome } from '../lib/memberHome'
 import { isMobileApp } from '../lib/nativeBridge'
+import { takeSignedOutReason } from '../lib/signedOutReason'
 
 /** How long the mark's success flare plays before the app opens (owner's pick, 2026-12-05). None for reduced motion. */
 export const CELEBRATE_MS = 350
@@ -41,6 +42,8 @@ export default function Login() {
   const [challengeToken, setChallengeToken] = useState(null)
   const [code, setCode] = useState('')
   const [celebrating, setCelebrating] = useState(false)
+  // (Lane X12) why this device was signed out, when the server said: read once
+  const [signedOutWhy] = useState(() => takeSignedOutReason())
 
   // A correct log in: the mark flares for a moment, then the app opens.
   // ⛔ login()/verifyTotp() set the user before they return, and /login sits in PublicOnly: the submit HOLDS the sign-in
@@ -168,6 +171,7 @@ export default function Login() {
       <h1 className={styles.title}>Welcome back</h1>
       <p className={styles.subtitle}>Log in to UCT Intelligence.</p>
 
+      {signedOutWhy && !error && <div className={styles.error} role="status" data-testid="signed-out-why">{signedOutWhy}</div>}
       {error && <div className={styles.error} role="alert">{error}</div>}
 
       <form onSubmit={handleSubmit} className={styles.form}>

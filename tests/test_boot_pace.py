@@ -17,6 +17,7 @@ def _fresh(monkeypatch):
     boot_probe.LAG_SAMPLES.clear()
     for env in (bp.ENV_ENABLED, bp.ENV_WINDOW, bp.ENV_YIELD, bp.ENV_QUIET_LAG, bp.ENV_QUIET_MAX):
         monkeypatch.delenv(env, raising=False)
+    monkeypatch.setenv(bp.ENV_HOLD, "0")   # the member hold has its own rails (tests/test_boot_member_hold.py)
     yield
     bp._reset_for_tests()
     boot_probe.LAG_SAMPLES.clear()

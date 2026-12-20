@@ -13,7 +13,8 @@
 import { render, act, cleanup } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { getAlertSpotlight, setAlertSpotlight } from '../../lib/alertSpotlight'
 
 // every WidgetHost INSTANCE: a state initialiser runs once per mount, and not again at an <Activity> show
 const hosts = vi.hoisted(() => ({ created: {}, renders: [], disposed: {}, cleanupState: {}, connects: {}, vis: {} }))
@@ -252,4 +253,36 @@ test('RL5 (red first) the return puts the widgets\' data-widget-id back', async 
   expect(ids(), 'a hidden board kept its widget attributes').toEqual([])
   await hide(false)
   expect(ids(), 'the return left the widgets without their data-widget-id').toEqual(before)
+})
+
+// ⭐ X1 / owner decision D3 (2026-12-20): a price-alert notification opens `/charts?sym=SYM&alert=<id>`. The door applies
+// the symbol, hands the alert to the spotlight (the line + the card) and strips the params; and a SECOND link followed
+// while already on /charts (a bell row, a push tap: a router navigation, no remount) is read too.
+test('RL6 X1 an alert link spotlights the alert, strips the params, and a link followed while ON /charts is read again', async () => {
+  setAlertSpotlight(null)
+  const navRef = { current: null }
+  function Nav() { navRef.current = useNavigate(); return null }
+  localStorage.setItem('uct.boardKeepAlive', '1')
+  prefStore.set({
+    charts_workspace_layout: JSON.stringify(MAIN.layout),
+    charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
+    charts_workspace_groups: JSON.stringify({ A: 'AAPL', B: 'MSFT', C: null, D: null }),
+  })
+  window.history.replaceState(window.history.state, '', '/charts?sym=NVDA&alert=a1b2c3d4e5f6&keep=1')
+  render(<MemoryRouter><Nav /><ChartsWorkspace /></MemoryRouter>)
+  await settle()
+  await settle()
+  expect(getAlertSpotlight()?.id, 'the alert link did not reach the spotlight').toBe('a1b2c3d4e5f6')
+  expect(getAlertSpotlight()?.sym).toBe('NVDA')
+  expect(window.location.search, 'the instruction outlived its one use').toBe('?keep=1')
+  expect(document.querySelector('[data-testid="alert-spotlight-card"]'), 'no alert card').not.toBeNull()
+
+  // the bell row / push tap while already here: the URL changes and the router navigates, nothing remounts
+  window.history.replaceState(window.history.state, '', '/charts?sym=AMD&alert=zz9')
+  await act(async () => { navRef.current('/charts?sym=AMD&alert=zz9') })
+  await settle()
+  expect(getAlertSpotlight()?.id, 'a link followed while on /charts was not read').toBe('zz9')
+  expect(window.location.search).toBe('')
+  setAlertSpotlight(null)
+  window.history.replaceState(window.history.state, '', '/')
 })

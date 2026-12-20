@@ -352,8 +352,8 @@ function __dvSize(px) {
 var __DV_SHAPES = { arrow_up: "arrowUp", arrow_down: "arrowDown", triangle_up: "triangleUp", triangle_down: "triangleDown",
   label_up: "labelUp", label_down: "labelDown", circle: "circle", cross: "cross", xcross: "xcross", square: "square",
   diamond: "diamond", flag: "flag" };
-var __DV_LOCS = { above_bar: "above", abovebar: "above", above: "above", top: "above", below_bar: "below", belowbar: "below",
-  below: "below", bottom: "below", absolute: "value" };
+var __DV_LOCS = { above_bar: "above", abovebar: "above", above: "above", top: "top", below_bar: "below", belowbar: "below",
+  below: "below", bottom: "bottom", absolute: "value" };
 // a palette ({ key: { value, label } } or { key: '#hex' }) as key -> colour
 function __dvPalette(cs) {
   var out = {};
@@ -943,7 +943,6 @@ function __dvHeaderOf(dv) {
     else if (t === "stepline" || t === "step") m.type = "step";
     else if (t === "marker") {
       var locName = String(o.location || "above_bar").toLowerCase(), loc = __DV_LOCS[locName] || "above";
-      if (locName === "top" || locName === "bottom") notes.push("the marker '" + (o.label || k) + "' sits " + (locName === "top" ? "above" : "below") + " each bar, not at the pane's " + locName + " edge");
       m.type = "marker"; m.position = loc;
       if (o.shape !== undefined) m.shape = __DV_SHAPES[String(o.shape)] || "circle";
       if (o.size !== undefined) m.size = __dvSize(o.size);
@@ -2375,6 +2374,62 @@ var __lib = (function () {
     });
     return r ? r.map(copy) : [];
   }
+  // ⭐⭐ (2026-12-20, set N N148 x3: "divergence fires once in 1500 bars") DIVERGENCE between price and an oscillator, from
+  // swings confirmed 'right' bars later (never repainting). on 'price' (the default) the swings are price's lows / highs and
+  // the oscillator is read on those bars; on 'osc' the swings are the oscillator's own and price is read on its bars
+  // (TradingView's built-in Divergence Indicator). Each swing is compared with the one before of its kind, from 'minBars'
+  // to 'maxBars' bars earlier:
+  //   regular bull: price a lower low, the oscillator a higher low   hidden bull: price a higher low, oscillator a lower low
+  //   regular bear: price a higher high, oscillator a lower high     hidden bear: price a lower high, oscillator a higher high
+  // { bull, bear, hiddenBull, hiddenBear, low, high }: true on the bar the newer swing is confirmed; low / high is
+  // { from: {index, price, osc}, to: {index, price, osc} } for a swing confirmed on this bar (to draw the pair), else null
+  function divergence(osc, opts) {
+    if (typeof osc !== "string" || !osc) throw new Error("bar.ta.divergence(osc, opts): osc is the name of a series set with bar.set, as 'rsi'");
+    opts = opts || {};
+    var left = whole(opts.left === undefined ? 5 : opts.left, "divergence", 1), right = whole(opts.right === undefined ? left : opts.right, "divergence", 1);
+    var minBars = whole(opts.minBars === undefined ? 5 : opts.minBars, "divergence", 1), maxBars = whole(opts.maxBars === undefined ? 60 : opts.maxBars, "divergence", 1);
+    var on = opts.on === undefined ? "price" : opts.on;
+    if (on !== "price" && on !== "osc") throw new Error("bar.ta.divergence(osc, opts): on is 'price' or 'osc', got " + JSON.stringify(on));
+    function pivotOn(src, j, up) {
+      var own = __at(src, j);
+      if (own === null || j - left < 0) return null;
+      for (var q = j - left; q <= j + right; q++) {
+        if (q === j) continue;
+        var x = __at(src, q);
+        if (x === null) { if (q < j) continue; return null; }
+        if (!((up ? own > x : own < x) || (q < j && own === x))) return null;
+      }
+      return own;
+    }
+    var r = walk("__div|" + osc + "|" + left + "|" + right + "|" + minBars + "|" + maxBars + "|" + on, __i, function () { return { lo: null, hi: null }; }, function (st, t) {
+      var res = { bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null };
+      var j = t - right;
+      if (j < 0) return res;
+      [false, true].forEach(function (up) {
+        var hit = on === "price" ? pivotOn(up ? "high" : "low", j, up) : pivotOn(osc, j, up);
+        if (hit === null) return;
+        var pt = { index: j, price: __at(up ? "high" : "low", j), osc: __at(osc, j) };
+        if (pt.price === null || pt.osc === null) return;
+        var prev = up ? st.hi : st.lo;
+        if (up) st.hi = pt; else st.lo = pt;
+        if (!prev || j - prev.index < minBars || j - prev.index > maxBars) return;
+        var pair = { from: copy(prev), to: copy(pt) };
+        if (up) {
+          res.high = pair;
+          if (pt.price > prev.price && pt.osc < prev.osc) res.bear = true;
+          if (pt.price < prev.price && pt.osc > prev.osc) res.hiddenBear = true;
+        } else {
+          res.low = pair;
+          if (pt.price < prev.price && pt.osc > prev.osc) res.bull = true;
+          if (pt.price > prev.price && pt.osc < prev.osc) res.hiddenBull = true;
+        }
+      });
+      return res;
+    });
+    if (!r) return { bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null };
+    return { bull: r.bull, bear: r.bear, hiddenBull: r.hiddenBull, hiddenBear: r.hiddenBear,
+      low: r.low ? { from: copy(r.low.from), to: copy(r.low.to) } : null, high: r.high ? { from: copy(r.high.from), to: copy(r.high.to) } : null };
+  }
   // ⭐⭐ (2026-12-16, JS capability: chart patterns) THE CLASSIC SHAPES, read off confirmed swings so nothing repaints: a
   // swing is known 'right' bars after it forms, and a pattern is CONFIRMED only by a close through its line.
   //   two tops / bottoms within 'tol' percent, the dip between them at least 'tol' deep, come from beyond the neckline
@@ -3051,7 +3106,7 @@ var __lib = (function () {
   }
   var TA = {
     candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, divergence: divergence, structure: structure, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
