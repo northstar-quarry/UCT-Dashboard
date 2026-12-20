@@ -74,7 +74,9 @@ const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 
  */
 /** A key that does not read as words: one letter ('x'), or letters run into digits ('Fu1', 'f2', 'l0'). Short words a
  *  trader reads ('rsi', 'ema', 'obv', 'up') are words. */
-const coded = (k) => /^[A-Za-z]$/.test(String(k)) || /^[A-Za-z]{1,4}\d+$/.test(String(k))
+// (2026-12-20, headline HL1220 picture-D003: settings rows 'Zt to line fill', 'Zb to line fill') two letters in mixed
+// case ('Zt', 'Zb', 'uB') are a code, as one letter or letters run into digits are; a short word ('rsi', 'up') stays a word
+const coded = (k) => /^[A-Za-z]$/.test(String(k)) || /^[A-Za-z]{1,4}\d+$/.test(String(k)) || /^(?:[A-Z][a-z]|[a-z][A-Z])$/.test(String(k))
 const KIND_NAMES = Object.freeze({ fill: 'Fill', background: 'Background', marker: 'Marker', histogram: 'Histogram',
   hline: 'Level', step: 'Step line', area: 'Area', barcolor: 'Bar colour', candles: 'Candles', arrow: 'Arrows', line: 'Line' })
 const BUILTIN_NAMES = Object.freeze({ open: 'Open', high: 'High', low: 'Low', close: 'Close', hl2: 'HL2', hlc3: 'HLC3', ohlc4: 'OHLC4' })

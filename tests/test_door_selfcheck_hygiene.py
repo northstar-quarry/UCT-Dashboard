@@ -282,6 +282,7 @@ def test_an_edit_that_drops_settings_says_so():
     after = "indicator({ inputs: {}, outputs: { r: {} }, compute(bar) { return { r: bar.close > 70 ? 1 : 0 } } })"
     line = reply_claims.dropped_settings_line(before, after)
     assert line.startswith("Settings removed by this change: `Upper`, `lo`.")
+    assert "fixed" not in line and line.endswith("Ask if you want any of them back.")   # (2026-12-20) never says frozen
     assert line in sc.with_kept_line("Done.", {"source": before}, after)
     assert reply_claims.dropped_settings_line(before, before) == ""
     pine_before = 'len = input.int(14, title="Length")\nplot(ta.rsi(close, len))'

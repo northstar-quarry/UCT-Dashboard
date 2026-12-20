@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import StockChart from '../../components/StockChart'
+import useOwnChartLook from '../../components/chart/pane/useOwnChartLook'
 import CompanyLogo from '../../components/CompanyLogo'
 import UIcon from '../../components/ui/UIcon'
 import useTickerMeta from '../../hooks/useTickerMeta'
@@ -565,6 +566,8 @@ function ExampleForm({ setupName, initial, onSaved, onCancel }) {
 // white setup candle, entry/stop/target lines, and admin drawing annotations
 // saved per example.
 function ExampleBlock({ ex, isAdmin, onChanged }) {
+  // (owner 2026-12-20) the member's main chart look, indicators and settings; the lesson keeps its framing
+  const ownLook = useOwnChartLook()
   // Show the company name beside the ticker for every example. Prefer the
   // curated `ex.company`; when it's missing, fall back to the live ticker-meta
   // name (same source the watermark uses) so the header is never ticker-only.
@@ -790,6 +793,7 @@ function ExampleBlock({ ex, isAdmin, onChanged }) {
       )}
       <div className={styles.exChart}>
         <StockChart
+          {...ownLook.look}
           sym={ex.symbol}
           tf={ex.timeframe || 'D'}
           height="100%"
@@ -807,16 +811,16 @@ function ExampleBlock({ ex, isAdmin, onChanged }) {
           hideCrosshair={!annotating}
           hideLegend={!annotating}
           forceScaleMode={ex.scale_mode === 'log' ? 'log' : 'arith'}
-          boldCandles
           hideLastValue
           showVolume
           volumeSeparatePane
-          markVolumeExtremes
           volumePaneHeightPct={12}
-          volumeMa={50}
           priceScaleTopMargin={0.07}
           priceScaleBottomMargin={0.07}
-          watermarkOpacity={0.82}
+          centerWatermarkOnPlot={false}
+          settingsOverride={ownLook.settingsOverride}
+          onSettingsPersist={ownLook.onSettingsPersist}
+          viewLockKey={null}
           watermarkX={0}
           watermarkY={0}
           watermarkPad={24}

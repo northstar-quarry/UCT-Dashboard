@@ -84,6 +84,9 @@
 # example it ranks eight symbols with).
 # 2026-12-16 (wave 9): + jsLaneChartPatterns.test.js, which now reads the same file (the pattern example must name
 # every kind the helper returns).
+# 2026-12-20: + jsLaneAxisLabel, jsLaneCssColours, jsLaneLabelNudge, jsLaneOneBarBox and jsLaneScalarCross .test.js, which
+# read tests/fixtures/js_drawings_parity.json (and jsLaneAxisLabel api/data/script_lane_contract.md); they landed
+# unlisted and the equivalence rail went red on master.
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -152,10 +155,13 @@ src/components/chart/engine/heldSpanFollowsChart.test.js
 src/components/chart/engine/heldWithholds.savedCopies.test.js
 src/components/chart/engine/hostKnownDivergence.test.js
 src/components/chart/engine/inputActive.test.js
+src/components/chart/engine/jsLaneAxisLabel.test.js
 src/components/chart/engine/jsLaneBarcolorChar.test.js
 src/components/chart/engine/jsLaneChartPatterns.test.js
+src/components/chart/engine/jsLaneCssColours.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
 src/components/chart/engine/jsLaneHistogramBase.test.js
+src/components/chart/engine/jsLaneLabelNudge.test.js
 src/components/chart/engine/jsLaneLevelSetting.test.js
 src/components/chart/engine/jsLaneLineStyle.test.js
 src/components/chart/engine/jsLaneLinefillPolyline.test.js
@@ -163,10 +169,12 @@ src/components/chart/engine/jsLaneLinefillWedge.test.js
 src/components/chart/engine/jsLaneMarkerShape.test.js
 src/components/chart/engine/jsLaneNumberFormat.test.js
 src/components/chart/engine/jsLaneOffsetMarkerAt.test.js
+src/components/chart/engine/jsLaneOneBarBox.test.js
 src/components/chart/engine/jsLaneOutputShown.test.js
 src/components/chart/engine/jsLaneParts.test.js
 src/components/chart/engine/jsLanePlotarrow.test.js
 src/components/chart/engine/jsLaneRankedTable.test.js
+src/components/chart/engine/jsLaneScalarCross.test.js
 src/components/chart/engine/jsLaneStepColour.test.js
 src/components/chart/engine/jsLaneTimeParity.test.js
 src/components/chart/engine/nativeRegistry.test.js
