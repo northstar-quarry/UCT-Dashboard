@@ -67,7 +67,7 @@ import {
 import {
   usePriceAlertRows, activeAlertLevels, alertPriceLines, syncAlertPriceLines,
 } from './chart/priceAlertLines'
-import { useAlertSpotlight, spotlightFor, mountSpotlightLine } from '../lib/alertSpotlight'
+import { useAlertSpotlight, spotlightFor, mountSpotlightLine, includeLevelInAutoscale, spotlightOffScreen } from '../lib/alertSpotlight'
 import {
   useMyTradeFills, buildMyTradeMarkers, sameMyTrades, withMyTradeMarkers, EMPTY_MY_TRADES,
 } from './chart/myTradeMarkers'
@@ -17032,6 +17032,25 @@ function StockChartBody({
     try { forgetAppliedData(s); s.setData(__heavy._big.fadedVolData) } catch { /* range can be out of bounds mid-load */ }
   }, [fadedVolData, candleFrameFade, chartReady, updateChart])
 
+  // The candle series' ONE autoscale provider (it was written out three times, below, identically). In order:
+  //   1. a manual price-axis drag wins (the member's own vertical range survives setData's re-fit);
+  //   2. a focus-zoom glide's interpolated range (Model Book);
+  //   3. the chart's default fit, widened to include the alert a notification opened this chart on (Lane Y4,
+  //      2026-12-20: `spotLevelRef`, alertSpotlight.js `includeLevelInAutoscale`), so its line is never off-screen.
+  // Reads refs only, so one identity serves every install.
+  const spotLevelRef = useRef(null)
+  const candleAutoscaleProvider = useCallback((orig) => {
+    const pm = priceManualRef.current ? priceManualRangeRef.current : null
+    if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
+      return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
+    }
+    const r = focusPriceRangeRef.current
+    if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
+      return { priceRange: { minValue: r.lo, maxValue: r.hi } }
+    }
+    return includeLevelInAutoscale(orig ? orig() : null, spotLevelRef.current)
+  }, [])
+
   // Install the candle autoscale provider as soon as the chart is ready — on
   // EVERY chart, not just glide-capable (Setup Library) ones.
   //
@@ -17052,19 +17071,7 @@ function StockChartBody({
     if (!series || focusProviderInstalledRef.current) return
     try {
       series.applyOptions({
-        autoscaleInfoProvider: (orig) => {
-          // Manual price-scale pin wins — preserve the user's dragged vertical
-          // range across setData()'s re-autofit (the live-hours "keeps shrinking").
-          const pm = priceManualRef.current ? priceManualRangeRef.current : null
-          if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
-            return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
-          }
-          const r = focusPriceRangeRef.current
-          if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
-            return { priceRange: { minValue: r.lo, maxValue: r.hi } }
-          }
-          return orig ? orig() : null
-        },
+        autoscaleInfoProvider: candleAutoscaleProvider,
       })
       focusProviderInstalledRef.current = true
     } catch { /* provider optional */ }
@@ -17203,17 +17210,7 @@ function StockChartBody({
       if (series && !focusProviderInstalledRef.current) {
         try {
           series.applyOptions({
-            autoscaleInfoProvider: (orig) => {
-              const pm = priceManualRef.current ? priceManualRangeRef.current : null
-              if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
-                return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
-              }
-              const r = focusPriceRangeRef.current
-              if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
-                return { priceRange: { minValue: r.lo, maxValue: r.hi } }
-              }
-              return orig ? orig() : null
-            },
+            autoscaleInfoProvider: candleAutoscaleProvider,
           })
           focusProviderInstalledRef.current = true
         } catch { /* provider optional */ }
@@ -17364,17 +17361,7 @@ function StockChartBody({
     if (series && !focusProviderInstalledRef.current) {
       try {
         series.applyOptions({
-          autoscaleInfoProvider: (orig) => {
-            const pm = priceManualRef.current ? priceManualRangeRef.current : null
-            if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
-              return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
-            }
-            const r = focusPriceRangeRef.current
-            if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
-              return { priceRange: { minValue: r.lo, maxValue: r.hi } }
-            }
-            return orig ? orig() : null
-          },
+          autoscaleInfoProvider: candleAutoscaleProvider,
         })
         focusProviderInstalledRef.current = true
       } catch { /* provider optional */ }
@@ -20724,6 +20711,21 @@ function StockChartBody({
   // draws on whichever chart shows that symbol, independent of the Price alerts setting, and nothing is saved.
   const _spot = spotlightFor(useAlertSpotlight(), sym)
   useEffect(() => mountSpotlightLine(candleSeriesRef.current, _spot), [_spot, chartReady, chartGen])
+  // Lane Y4 (2026-12-20): an alert whose level is OFF the visible price range is fitted into view. The default
+  // fit includes the level while the spotlight holds (`candleAutoscaleProvider`); a manual axis drag would keep it
+  // out, so a level off-screen releases that drag (the member asked to see this alert) and the scale re-fits.
+  // Nothing persists: the spotlight ends and the next fit is the member's own again.
+  spotLevelRef.current = _spot ? _spot.price : null
+  useEffect(() => {
+    if (!_spot || !chartReady) return
+    const series = candleSeriesRef.current
+    if (!series || !spotlightOffScreen(series, _spot.price)) return
+    try {
+      priceManualRef.current = false
+      priceManualRangeRef.current = null
+      mainPriceScale()?.applyOptions({ autoScale: true })
+    } catch { /* series gone */ }
+  }, [_spot, chartReady, chartGen])
 
   // Chart Settings → My trades: new fills, a new bar range, a symbol switch or the switch itself re-hands the ONE markers
   // controller the whole list (the chart's markers + these) — without re-running updateChart. No controller yet: the

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   getAlertSpotlight, setAlertSpotlight, updateAlertSpotlight, subscribeAlertSpotlight,
   spotlightFor, spotlightLineOptions, mountSpotlightLine, PULSE_MS, PULSE_STEP_MS, SPOTLIGHT_COLOR,
+  includeLevelInAutoscale, spotlightOffScreen, SPOTLIGHT_FIT_PAD,
 } from './alertSpotlight'
 
 afterEach(() => setAlertSpotlight(null))
@@ -90,5 +91,58 @@ describe('the line', () => {
     const s = fakeSeries()
     mountSpotlightLine(s, { id: 'a', sym: 'X', price: null })()
     expect(s.createPriceLine).not.toHaveBeenCalled()
+  })
+})
+
+// Lane Y4 (2026-12-20): an alert level off the visible range is fitted into view.
+describe('includeLevelInAutoscale', () => {
+  const fit = (lo, hi) => ({ priceRange: { minValue: lo, maxValue: hi }, margins: { above: 4, below: 4 } })
+
+  it('a level above the range raises the top past it (with room for the label); the bottom stays', () => {
+    const out = includeLevelInAutoscale(fit(100, 120), 150)
+    expect(out.priceRange.minValue).toBe(100)
+    expect(out.priceRange.maxValue).toBeCloseTo(150 + 50 * SPOTLIGHT_FIT_PAD)
+    expect(out.margins, 'the rest of the answer is kept').toEqual({ above: 4, below: 4 })
+  })
+
+  it('a level below the range lowers the bottom past it; the top stays', () => {
+    const out = includeLevelInAutoscale(fit(100, 120), 80)
+    expect(out.priceRange.maxValue).toBe(120)
+    expect(out.priceRange.minValue).toBeCloseTo(80 - 40 * SPOTLIGHT_FIT_PAD)
+  })
+
+  it('a level already inside, no level, or no range: the same answer, untouched', () => {
+    const inside = fit(100, 120)
+    expect(includeLevelInAutoscale(inside, 110)).toBe(inside)
+    expect(includeLevelInAutoscale(inside, 100)).toBe(inside)
+    expect(includeLevelInAutoscale(inside, null)).toBe(inside)
+    expect(includeLevelInAutoscale(inside, 'x')).toBe(inside)
+    expect(includeLevelInAutoscale(inside, -5)).toBe(inside)
+    expect(includeLevelInAutoscale(null, 150)).toBe(null)
+    const empty = { priceRange: null }
+    expect(includeLevelInAutoscale(empty, 150)).toBe(empty)
+  })
+})
+
+describe('spotlightOffScreen', () => {
+  const series = (yOf, h = 400) => ({ priceToCoordinate: yOf, getPane: () => ({ getHeight: () => h }) })
+
+  it('above the pane (negative y) or below it (y past the height) is off-screen', () => {
+    expect(spotlightOffScreen(series(() => -12), 150)).toBe(true)
+    expect(spotlightOffScreen(series(() => 412), 80)).toBe(true)
+  })
+
+  it('inside the pane is on-screen', () => {
+    expect(spotlightOffScreen(series(() => 0), 1)).toBe(false)
+    expect(spotlightOffScreen(series(() => 200), 1)).toBe(false)
+    expect(spotlightOffScreen(series(() => 400), 1)).toBe(false)
+  })
+
+  it('a chart that cannot place it yet (no bars, no pane, a throwing series) is not acted on', () => {
+    expect(spotlightOffScreen(series(() => null), 1)).toBe(false)
+    expect(spotlightOffScreen(series(() => -5, 0), 1)).toBe(false)
+    expect(spotlightOffScreen(series(() => { throw new Error('gone') }), 1)).toBe(false)
+    expect(spotlightOffScreen(null, 1)).toBe(false)
+    expect(spotlightOffScreen(series(() => -5), null)).toBe(false)
   })
 })

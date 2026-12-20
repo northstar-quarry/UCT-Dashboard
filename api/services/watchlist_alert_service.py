@@ -855,6 +855,10 @@ def deliver_alert_payload(
     # that chart at that timeframe (view_urls.py); every other source keeps /research/SYM.
     if source == "indicator_alert" and view_urls.chart_url(sym):
         data.setdefault("research_url", view_urls.chart_url(sym, tf=data.get("tf")))
+    # ⭐ Lane Y4 (2026-12-20): a catalyst, news or filing alert opens the ticker hub over the member's page
+    # (`/today?hub=SYM`, view_urls.HUB_SOURCES), never a trip to /research/SYM.
+    if source in view_urls.HUB_SOURCES and view_urls.hub_url(sym):
+        data.setdefault("research_url", view_urls.hub_url(sym))
     if sym and sym.upper() != "MARKET":
         data.setdefault("research_url", f"/research/{sym.upper()}")
 
