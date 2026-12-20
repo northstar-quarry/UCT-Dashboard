@@ -30,6 +30,10 @@ import useBoardData from './useBoardData'
 import JournalBoard from './JournalBoard'
 import { groupsFor, lookOf as lookOfWidget, storedLook, kindOf, RESET_LOOK } from './widgetLook'
 import UIcon from '../../../components/ui/UIcon'
+import ColorPicker from '../../../components/chart/ColorPicker'
+import ChartThemesModal from '../../../components/chart/ChartThemesModal'
+import { CHART_THEME_BY_ID } from '../../../components/chart/chartThemes'
+import { LAYOUT_SETTINGS, RESET_COLOURS, colourPatch, coloursOf, layoutOf, layoutPatch, themePatch } from './widgetColours'
 import s from './Board.module.css'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
@@ -95,6 +99,55 @@ function Choice({ name, hint, value, options, onChange }) {
     </div>
   )
 }
+// One colour of a widget: its swatch (the Charts colour picker), and "Board" to go back to following the board.
+function ColourRow({ name, hint, value, fallback, onChange }) {
+  return (
+    <div className={s.row} data-colour={name}>
+      <span className={s.rowText}><span className={s.rowName}>{name}</span><span className={s.rowHint}>{value ? hint : 'Follows the board.'}</span></span>
+      <span className={s.colourCtl}>
+        {value && <button type="button" className={s.quiet} aria-label={`${name}: follow the board`} onClick={() => onChange(null)}>Board</button>}
+        <ColorPicker value={value || fallback} title={`${name}: ${value || 'follows the board'}`} onChange={onChange} />
+      </span>
+    </div>
+  )
+}
+const FOLLOW_BOARD = '__board'
+// A widget's own colours and layout (widgetColours.js), the Charts widget settings page's Colors and Layout: a UCT
+// theme for this widget alone, its card, text and up and down colours, and every board look setting it may override.
+function OwnLook({ widget, api }) {
+  const [gallery, setGallery] = useState(false)
+  const c = coloursOf(widget.opts)
+  const layout = layoutOf(widget.opts)
+  const set = patch => api.setWidget(widget.id, { opts: patch })
+  const theme = c.theme ? CHART_THEME_BY_ID[c.theme] : null
+  return (
+    <>
+      <p className={s.group}>Colours</p>
+      <div className={s.card} data-testid="widget-colours">
+        <div className={s.row}>
+          <span className={s.rowText}><span className={s.rowName}>UCT theme</span>
+            <span className={s.rowHint}>{theme ? `This widget wears ${theme.name}.` : 'One of the Charts themes, for this widget alone.'}</span></span>
+          <button type="button" className={s.quiet} onClick={() => setGallery(true)}>{theme ? 'Change' : 'Pick a theme'}</button>
+        </div>
+        <ColourRow name="Card colour" hint="This widget's own background." value={c.bg} fallback="#1a1b1f" onChange={v => set({ ...colourPatch('bg', v), ...(v ? {} : { 'c.bg2': undefined }) })} />
+        {c.bg && <ColourRow name="Fade to" hint="The card runs from its colour at the top to this one." value={c.bg2} fallback={c.bg} onChange={v => set(colourPatch('bg2', v))} />}
+        <ColourRow name="Text" hint="Its name, figures and labels." value={c.ink} fallback="#ededed" onChange={v => set(colourPatch('ink', v))} />
+        <ColourRow name="Up" hint="Gains: figures, bars and lines above zero." value={c.up} fallback="#3cb371" onChange={v => set(colourPatch('up', v))} />
+        <ColourRow name="Down" hint="Losses. A loss is also hatched or points down, never colour alone." value={c.down} fallback="#e5534b" onChange={v => set(colourPatch('down', v))} />
+      </div>
+      <p className={s.group}>Layout</p>
+      <div className={s.card} data-testid="widget-layout">
+        {LAYOUT_SETTINGS.map(st => (
+          <Choice key={st.id} name={st.label} hint={st.hint} value={layout[st.id] || FOLLOW_BOARD}
+            options={[[FOLLOW_BOARD, 'Follow the board'], ...st.options]}
+            onChange={v => set(layoutPatch(st.id, v === FOLLOW_BOARD ? null : v))} />
+        ))}
+      </div>
+      <ChartThemesModal open={gallery} variant="widget" onClose={() => setGallery(false)} onApply={t => set(themePatch(t))} />
+    </>
+  )
+}
+
 // The Journal settings window. Each row writes one key of the boards' settings bag (workspaceSettings.js);
 // the page reads them back through lookOf, so a row and what it changes cannot disagree.
 // The board's look is the Charts board's own settings page (charts/density/BoardPage: Colors, the ready looks, your saved
@@ -388,7 +441,7 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
   return (
     <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
       foot={<>
-        <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined, ...RESET_LOOK } }) }}>Reset</button>
+        <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined, ...RESET_LOOK, ...RESET_COLOURS } }) }}>Reset</button>
         <span>
           <button type="button" className={s.quiet} onClick={() => api.duplicateWidget(widget.id)}>Duplicate</button>
           <button type="button" className={s.quiet} onClick={() => { api.removeWidget(widget.id); onClose() }}>Remove</button>
@@ -427,6 +480,7 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
           </div>
         </div>
       ))}
+      <OwnLook widget={widget} api={api} />
       <p className={s.group}>Behaviour</p>
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}

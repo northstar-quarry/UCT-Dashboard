@@ -16,8 +16,6 @@
 
 .periodLabel {
   font-size: 10px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
   font-weight: 700;
 }
@@ -49,8 +47,8 @@
 }
 
 .periodPillActive {
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  color: var(--text);
 }
 
 .periodCount {
@@ -113,7 +111,7 @@
   margin-left: 6px;
   padding: 1px 7px;
   min-width: 18px;
-  background: var(--ut-gold);
+  background: var(--text-muted);
   color: var(--bg);
   font-size: 11px;
   font-weight: 700;
@@ -151,11 +149,11 @@
 }
 
 .primaryBtn {
-  background: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   border: none;
   border-radius: var(--radius-lg);
   padding: 8px 16px;
-  color: var(--bg);
+  color: var(--text);
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 600;
@@ -163,7 +161,7 @@
 }
 
 .primaryBtn:hover:not(:disabled) {
-  background: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
 }
 
 .dangerBtn {
