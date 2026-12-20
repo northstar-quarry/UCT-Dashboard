@@ -12727,6 +12727,11 @@ function StockChartBody({
         { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars, memberGapBars: c.memberGapBars,
           visibleBarsOverride: c.visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
     anchorRangeRef.current = { from, to }
+    // ⚡ (2026-12-20, GO TO A DATE) a date-box frame with no bar inside the render window re-places the window for it (one
+    // re-set of a few screens), never extends it: an extension re-set every series with every row from the date to the
+    // window's end, 34-75 ms before the chart's draw (chart/windowedChart.js replaceFor). A window that holds the frame
+    // already (this pass cut it there: the render window decision above) is left alone.
+    if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to) } catch { /* the window's own */ } }
     try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
     scheduleAnchorReassert()
     return true

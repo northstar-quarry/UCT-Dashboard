@@ -4,13 +4,16 @@
 // Traced on production (rig-coverage de-trace, held and origin date jumps): the anchor frame's setVisibleLogicalRange
 // reached left of the window the load had cut around the present, and the extension (ensureFrom -> extendTo) re-set
 // EVERY series with every row from the date to the window's end, in the Enter's task or the scheduler task right after
-// it. A frame that has no bar inside the window now gets the window a new load would cut for it.
+// it. The anchor frame now asks the window to re-place itself (control.placeFor) before it sets the range: a frame with no
+// bar inside the window gets the window a new load would cut for it. (Only the date box's frame asks: a pan, a zoom and the
+// range buttons keep extending, as realLwc and netChangePaint.window pin.)
 //   J1 a jump years back: the library holds a few screens around the view, cut on the right too (CONTROL: the same jump
 //      as an extension held everything from the date to the present)
 //   J2 the same picture as a load opened at that view (range in full indices, times, x of the edge bars, prices)
 //   J3 a jump forward from a dated view to the present: no cut, the newest bar in the library
-//   J4 a view that overlaps the window (a pan, a zoom out) still EXTENDS: the window's end stays where it was
+//   J4 a frame that overlaps the window is not re-placed (it extends, as before: the window's end stays where it was)
 //   J5 the window off (every bar): nothing is re-placed
+//   J6 a range set WITHOUT the anchor frame's ask (a range button, a pan) still extends, as before
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
 import { createWindowedChart, rawOf, renderWindowRows, RENDER_WINDOW_OFF_KEY } from './windowedChart'
@@ -42,6 +45,8 @@ const frame = () => new Promise((r) => setTimeout(r, 60))
 const SPAN = 200
 const DATE_TO = 3000.5                       // the date's last bar at the right edge (+0.5), as the anchor frame sets it
 const AT_DATE = { from: DATE_TO - SPAN, to: DATE_TO }
+/** what StockChart's applyAnchorFrame does: ask the window to re-place for the frame, then set the range */
+const anchorFrame = (b, r) => { const moved = b.chart.window.placeFor(r.from, r.to); b.ts.setVisibleLogicalRange(r); return moved }
 
 function board() {
   const el = document.createElement('div')
@@ -81,7 +86,7 @@ describe('a view clear of the render window re-places it', () => {
   it('J1 a jump years back: a few screens around the view, cut on the right too; CONTROL the extension held it all', async () => {
     const b = board(); await open(b)
     expect(b.chart.window.windowStart(), 'NON-VACUITY: the present load is windowed').toBeGreaterThan(DATE_TO)
-    b.ts.setVisibleLogicalRange(AT_DATE)
+    expect(anchorFrame(b, AT_DATE), 're-placed').toBe(true)
     await frame()
     const held = rawOf(b.candles).data()
     expect(held.length, 'the library holds a few screens').toBeLessThanOrEqual(1500)
@@ -99,7 +104,7 @@ describe('a view clear of the render window re-places it', () => {
   it('J2 the same picture as a load opened at that view', async () => {
     const a = board(); await open(a, AT_DATE)
     const b = board(); await open(b)
-    b.ts.setVisibleLogicalRange(AT_DATE)
+    anchorFrame(b, AT_DATE)
     await frame()
     expect(picture(b)).toEqual(picture(a))
     expect(b.chart.window.windowStart()).toBe(a.chart.window.windowStart())
@@ -110,7 +115,7 @@ describe('a view clear of the render window re-places it', () => {
   it('J3 a jump forward from a dated view to the present: no cut, the newest bar in the library', async () => {
     const b = board(); await open(b, AT_DATE)
     expect(b.chart.window.windowEnd(), 'NON-VACUITY: the dated view is cut').not.toBeNull()
-    b.ts.setVisibleLogicalRange({ from: N - 1 - SPAN, to: N - 1 })
+    anchorFrame(b, { from: N - 1 - SPAN, to: N - 1 })
     await frame()
     expect(b.chart.window.windowEnd()).toBeNull()
     expect(rawOf(b.candles).data().at(-1).time).toBe(T(N - 1))
@@ -123,8 +128,8 @@ describe('a view clear of the render window re-places it', () => {
     const b = board(); await open(b, AT_DATE)
     const we = b.chart.window.windowEnd()
     const ws = b.chart.window.windowStart()
-    // a zoom out to the left that still shows the date's bars
-    b.ts.setVisibleLogicalRange({ from: ws - 900, to: AT_DATE.to })
+    // a wider frame to the left that still shows the date's bars
+    expect(anchorFrame(b, { from: ws - 900, to: AT_DATE.to })).toBe(false)
     await frame()
     expect(b.chart.window.windowStart(), 'NON-VACUITY: the window moved').toBeLessThan(ws)
     expect(b.chart.window.windowEnd(), 'an extension: the end where it was').toBe(we)
@@ -134,10 +139,19 @@ describe('a view clear of the render window re-places it', () => {
     const b = board(); await open(b)
     b.chart.window.setWindow(null)
     await frame()
-    b.ts.setVisibleLogicalRange(AT_DATE)
+    expect(anchorFrame(b, AT_DATE)).toBe(false)
     await frame()
     expect(b.chart.window.windowStart()).toBe(0)
     expect(b.chart.window.windowEnd()).toBeNull()
     expect(rawOf(b.candles).data().length).toBe(N)
+  })
+
+  it('J6 a range set without the anchor frame\'s ask still extends: the window end stays', async () => {
+    const b = board(); await open(b)
+    b.ts.setVisibleLogicalRange(AT_DATE)
+    await frame()
+    expect(b.chart.window.windowStart()).toBeLessThanOrEqual(AT_DATE.from)
+    expect(b.chart.window.windowEnd(), 'an extension: no right cut').toBeNull()
+    expect(rawOf(b.candles).data().length).toBeGreaterThan(N - 1 - AT_DATE.to)
   })
 })

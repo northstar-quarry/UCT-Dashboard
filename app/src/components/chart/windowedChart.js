@@ -178,7 +178,7 @@ export function rawOf(x) { return (x && x[RAW]) || x }
 function passThrough(chart) {
   const inert = {
     setWindow() {}, windowStart: () => 0, windowStartTime: () => null, windowEnd: () => null, windowEndTime: () => null,
-    ensureFrom() {}, raw: () => chart,
+    ensureFrom() {}, placeFor: () => false, raw: () => chart,
     onChange: () => () => {}, setPrimary() {},
   }
   try { Object.defineProperty(chart, 'window', { value: inert, configurable: true }) } catch { /* frozen double */ }
@@ -386,8 +386,10 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
    * for that view (its rows, and the right cut of a dated view), one re-set of every series with a few screens of rows.
    * An extension keeps the window's other end, so a jump years back handed the library every bar from there to the
    * present (or to the old cut). Only a view with NO bar inside the window (its right edge left of the start, or its left
-   * edge at or past the end): a pan or a zoom always overlaps what it moved from, and keeps extending as before.
-   * Returns whether it re-placed.
+   * edge at or past the end). Asked by the date box's anchor frame only (control.placeFor, StockChart applyAnchorFrame),
+   * right before it sets the range: a pan, a zoom and the range buttons keep extending, as their rails pin (realLwc,
+   * netChangePaint.window: the rows an extension adds, the press that brings the first bar in). Returns whether it
+   * re-placed.
    */
   function replaceFor(from, to) {
     if (st.extending || !on() || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return false
@@ -507,7 +509,6 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         case RAW: return raw
         case 'getVisibleLogicalRange': return () => plus(raw.getVisibleLogicalRange())
         case 'setVisibleLogicalRange': return (r) => {
-          if (r) replaceFor(r.from, r.to)
           if (r && Number.isFinite(r.from)) ensureFrom(r.from, Number.isFinite(r.to) ? r.to - r.from : st.span)
           if (r && Number.isFinite(r.to)) ensureTo(r.to, Number.isFinite(r.from) ? r.to - r.from : st.span)
           return raw.setVisibleLogicalRange(r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
@@ -842,6 +843,9 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     windowEndTime: () => st.weTime,
     /** Extend the window so full index `from` (and a screen before it) is inside it. */
     ensureFrom,
+    /** (the date box's anchor frame) Re-place the window for the view `from`..`to` (full indices) when no bar of that view
+     *  is inside it: a new load's cut, right cut included. Returns whether it re-placed. */
+    placeFor: (from, to) => replaceFor(from, to),
     /** The library chart. */
     raw: chart,
     /** Call `cb` whenever the window start moves; returns the unsubscribe. */
