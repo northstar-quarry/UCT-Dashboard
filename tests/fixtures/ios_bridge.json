@@ -2,23 +2,25 @@
   "platform": "ios",
   "global": "uctNative",
   "origin": "https://uctintelligence.com",
-  "bridgeVersion": 2,
+  "bridgeVersion": 3,
   "properties": ["platform", "bridgeVersion", "shellVersion", "capabilities", "billingMode"],
   "methods": [
     "ready", "getAppInfo", "onRoute", "onResume", "onPause",
     "push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError",
-    "push.onTap", "push.onForeground", "push.clearDelivered",
+    "push.onTap", "push.onForeground", "push.clearDelivered", "push.getToken",
     "biometric.isAvailable", "biometric.getLock", "biometric.setLock",
     "haptics.impact", "haptics.notify", "haptics.select",
     "share", "saveFile", "openExternal",
     "statusBar.setStyle",
     "openAppStore",
-    "reportEvent"
+    "reportEvent",
+    "badge.set", "badge.clear",
+    "session.enroll", "session.recover", "session.signOut", "session.status"
   ],
-  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events"],
+  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode", "site-events", "badge", "session-keeper"],
   "features": {
     "core": ["ready", "getAppInfo", "onRoute", "onResume", "onPause"],
-    "native-push": ["push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError", "push.onTap", "push.onForeground", "push.clearDelivered"],
+    "native-push": ["push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError", "push.onTap", "push.onForeground", "push.clearDelivered", "push.getToken"],
     "biometric": ["biometric.isAvailable", "biometric.getLock", "biometric.setLock"],
     "haptics": ["haptics.impact", "haptics.notify", "haptics.select"],
     "share": ["share"],
@@ -27,7 +29,9 @@
     "status-bar": ["statusBar.setStyle"],
     "app-update": ["openAppStore"],
     "billing-mode": [],
-    "site-events": ["reportEvent"]
+    "site-events": ["reportEvent"],
+    "badge": ["badge.set", "badge.clear"],
+    "session-keeper": ["session.enroll", "session.recover", "session.signOut", "session.status"]
   },
   "values": {
     "platform": "ios",
