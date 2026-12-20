@@ -1885,11 +1885,8 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
                                                          k_own["field"], k_own["back"])
                 except AdmissionRefused as exc:
                     return {"guard": exc.gate, "message": str(exc)[:300]}
-            col = call_series(f.column, bars, {}, tf=tf, sym=sym)
-            if len(col) != len(bars):
-                return {"guard": ssl.GUARD_RUN, "message": f"the read {key} is {len(col)} long for {len(bars)} bars"}
-            return {"v": [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]}
-        f = read_fns.get(key) or later.get(key)
+        else:
+            f = read_fns.get(key) or later.get(key)
         if f is None:
             # (2026-12-13) a declared read k closed periods back (``|k``): its own value function, made when first asked
             k = ssl.parse_read_key(key)
