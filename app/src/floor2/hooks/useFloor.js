@@ -35,6 +35,8 @@ function adaptComment(p) {
     reactions: (p.reactions || []).map((r) => ({ ...r })),
     mentorHighlight: !!p.mentor_highlight,
     deleted: !!p.deleted,
+    // iOS PR-6: a reply by a member the viewer blocked (the server sends it empty)
+    blocked: !!p.blocked,
     createdAt: (p.created_at || 0) * 1000,
     replies: [],
   }
