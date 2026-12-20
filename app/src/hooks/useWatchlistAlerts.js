@@ -8,8 +8,8 @@ const fetcher = url => fetch(url).then(r => r.ok ? r.json() : [])
 // chart menus, TickerActions) reads '/api/watchlist-alerts'. A create/delete from ANY
 // caller must refresh EVERY watchlist-alerts cache — otherwise the Alerts widget won't
 // show a chart-menu-created alert until a manual refresh. Revalidate by key prefix.
-const ALERTS_WIDGET_KEY = '/api/watchlist-alerts?active_only=false'
-const revalidateAllAlerts = () =>
+export const ALERTS_WIDGET_KEY = '/api/watchlist-alerts?active_only=false'
+export const revalidateAllAlerts = () =>
   globalMutate(k => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
 
 /**
@@ -43,43 +43,6 @@ export async function createPriceAlert(body) {
   if (alert) globalMutate(ALERTS_WIDGET_KEY, (cur) => (Array.isArray(cur) ? [alert, ...cur] : cur), { revalidate: true })
   revalidateAllAlerts()
   return { ok: true, alert }
-}
-
-/**
- * X1 (2026-12-20): change an ARMED alert's level and side (`PATCH /api/watchlist-alerts/{id}`) — the chart's
- * alert card. Same answer shape as `createPriceAlert`. The server refuses (409, its sentence comes back as `error`)
- * an alert that already went off (a record: set it again instead) and one bound to a drawing (move the line).
- * @returns {Promise<{ok: true, alert: object|null} | {ok: false, error: string}>} never throws
- */
-export async function editPriceAlert(alertId, { target_price, direction }) {
-  let res
-  try {
-    res = await fetch(`/api/watchlist-alerts/${encodeURIComponent(alertId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target_price, direction }),
-    })
-  } catch {
-    return { ok: false, error: 'Not saved: could not reach the server. Check your connection and try again.' }
-  }
-  if (!res?.ok) {
-    const detail = res ? await failureDetail(res) : null
-    return { ok: false, error: detail || `Not saved: the server refused it (${res?.status ?? 'no answer'}).` }
-  }
-  const read = await readSuccessBody(res)
-  revalidateAllAlerts()
-  return { ok: true, alert: read.ok && read.body?.id ? read.body : null }
-}
-
-/** Delete one alert (any state). `true` when the server removed it. Never throws. */
-export async function deletePriceAlert(alertId) {
-  try {
-    const res = await fetch(`/api/watchlist-alerts/${encodeURIComponent(alertId)}`, { method: 'DELETE' })
-    globalMutate(ALERTS_WIDGET_KEY,
-      cur => (Array.isArray(cur) ? cur.filter(a => a.id !== alertId) : cur), { revalidate: true })
-    revalidateAllAlerts()
-    return !!res?.ok
-  } catch { return false }
 }
 
 export default function useWatchlistAlerts() {

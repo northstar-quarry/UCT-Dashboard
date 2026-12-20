@@ -89,7 +89,8 @@ const DeskUsageReporter = plainLazy(() => import('./components/DeskUsageReporter
 // The desktop shell's messages. Only ever fetched inside the app (see the mount), so browsers pay nothing.
 const DesktopBridgeSync = plainLazy(() => import('./components/DesktopBridgeSync').catch(() => ({ default: () => null })))
 // X1: a tapped notification navigates in the running page (a few lines; capability-gated inside).
-import NativePushTapRouter from './components/NativePushTapRouter'
+// lazy: first paint does not wait for it (the phone shell holds a tap until the page subscribes)
+const NativePushTapRouter = plainLazy(() => import('./components/NativePushTapRouter').catch(() => ({ default: () => null })))
 // The phone app's minimum-version prompt: fetched only inside the iOS / Android app.
 const PhoneAppUpdate = plainLazy(() => import('./components/PhoneAppUpdate').catch(() => ({ default: () => null })))
 const Landing = lazy(() => import('./pages/Landing'))
@@ -486,7 +487,7 @@ export default function App() {
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
         {isMobileApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}
         {/* X1: a tapped notification navigates in this page (capability-gated inside; a no-op without native-push). */}
-        <NativePushTapRouter />
+        <Suspense fallback={null}><NativePushTapRouter /></Suspense>
         {/* Persistent Desk video player — one instance, survives all routing. */}
         <VideoLayerGate />
         <AgentProvider>
