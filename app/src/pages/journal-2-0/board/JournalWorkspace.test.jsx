@@ -178,7 +178,7 @@ describe('the Journal workspace', () => {
     fireEvent.click(within(panel).getByRole('checkbox', { name: /Show the title/ }))
     expect(frame().getAttribute('data-head')).toBe('off')
     expect(frame().getAttribute('aria-label')).toBe('Net P&L')          // still named for a screen reader
-    fireEvent.click(within(panel).getByRole('button', { name: /^Card/ }))
+    fireEvent.click(within(panel).getByRole('button', { name: /^Card(?! colour)/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'No card' }))
     expect(frame().getAttribute('data-card')).toBe('bare')
     // While customizing, the title bar is back: it is the handle a widget is moved by.
@@ -566,6 +566,30 @@ describe('the Journal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     fireEvent.click(within(screen.getByTestId('board-looks')).getAllByRole('radio')[1])
     expect(prefs.setPrefMerged.mock.calls.at(-1)[0]).toBe('journal_density')
+  })
+
+  it('a widget wears its own colours and layout, and its settings window changes and resets them', async () => {
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'One',
+      widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3, opts: { 'c.bg': '#203040', 'c.up': '#00aaff', 'dn.header': 'compact' } }] }] }) }
+    draw()
+    const frame = screen.getAllByTestId('board-widget')[0]
+    expect(frame.style.getPropertyValue('--jb-card')).toBe('#203040')
+    expect(frame.style.getPropertyValue('--gain')).toBe('#00aaff')
+    expect(frame.dataset.dnHeader).toBe('compact')
+    fireEvent.click(within(frame).getByRole('button', { name: /^Settings for/ }))
+    const win = screen.getByTestId('widget-settings')
+    fireEvent.click(within(win).getByRole('button', { name: 'Card colour: follow the board' }))
+    const layout = within(win).getByTestId('widget-layout')
+    fireEvent.click(within(layout).getByRole('button', { name: /^Row height/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Dense' }))
+    await act(async () => { await new Promise(r => setTimeout(r, 600)) })
+    const saved = JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets[0].opts
+    expect(saved).toEqual({ 'c.up': '#00aaff', 'dn.header': 'compact', 'dn.rows': 'dense' })
+    expect(frame.style.getPropertyValue('--jb-card')).toBe('')
+    expect(frame.dataset.dnRows).toBe('dense')
+    fireEvent.click(within(win).getByRole('button', { name: 'Reset' }))
+    await act(async () => { await new Promise(r => setTimeout(r, 600)) })
+    expect(JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets[0].opts).toBeUndefined()
   })
 
   it('a card drawn from the engine\'s example numbers says so on its title bar', async () => {

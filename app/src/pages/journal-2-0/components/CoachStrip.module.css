@@ -40,8 +40,6 @@
 .label {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
   margin-bottom: 1px;
 }

@@ -278,9 +278,10 @@
   right: 0;
   z-index: 2;
 }
-@media (max-width: 640px) {
-  /* On a phone the timestamp + button can't share a line — drop the button
-     to its own right-aligned row above the brief instead of overlapping. */
+@media (max-width: 1024px) {
+  /* On touch (phone AND tablet) the timestamp + button can't share a line — drop the button
+     to its own right-aligned row above the brief instead of overlapping. ⚰️ Was phone-only: at 820 px the
+     absolute pill sat on THE TAPE segment's top-right (mobile-webkit-audit tablet/morning-wire). */
   .rundownReadAloud {
     position: static;
     display: flex;

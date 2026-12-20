@@ -215,6 +215,7 @@
       "api/services/etf_generation.py",
       "api/services/extended_session.py",
       "api/services/ffseed.py",
+      "api/services/ffseed_daily_quiet.py",
       "api/services/ffseed_eth.py",
       "api/services/ffseed_eth_child.py",
       "api/services/ffseed_format.py",

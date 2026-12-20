@@ -46,8 +46,6 @@
   margin: 0;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 

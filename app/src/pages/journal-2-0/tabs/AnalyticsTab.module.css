@@ -34,8 +34,6 @@
 
 .rangeLabel {
   font-size: 11px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
   font-weight: 700;
 }
@@ -67,8 +65,8 @@
 }
 
 .pillActive {
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  color: var(--text);
 }
 
 .customRange {
@@ -137,8 +135,6 @@
   margin: 0;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -152,8 +148,6 @@
   margin: 0;
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -183,8 +177,6 @@
 
 .kpiLabel {
   font-size: 10px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -244,9 +236,9 @@
 }
 
 .toggleOn {
-  background: var(--ut-gold-dim);
-  border-color: var(--ut-gold);
-  color: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  border-color: transparent;
+  color: var(--text);
 }
 
 .toggleGroup {
@@ -282,8 +274,6 @@
 .edgeLabel {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -331,8 +321,6 @@
 
 .edgeCompLabel {
   font-size: 9px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -352,15 +340,13 @@
 
 .trendLabel {
   font-size: 9px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
 .liveHint {
   margin: 0;
   padding: 6px 12px;
-  background: var(--ut-gold-dim);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
   border: 1px solid var(--ut-gold-glow);
   border-radius: var(--radius-md);
   color: var(--text-bright);
@@ -394,8 +380,8 @@
 }
 
 .miniPillActive {
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  color: var(--text);
 }
 
 .grid2 {
@@ -437,8 +423,6 @@
 
 .symbolCount {
   font-size: 9px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
