@@ -2406,7 +2406,10 @@ _RESULT_ROW = re.compile(r"\b(?:trades?|wins?|win(?:ning)?\s*(?:rate|%)|loss(?:e
                          r"best|worst|pay\s*off|sharpe|net)\b", re.I)
 RESULT_ROWS_SAID = 6
 #: its lead is `reply_claims.DOOR_LINE`'s "On the chart:"
-RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over all the history the chart has loaded."
+#: ⛔ (2026-12-20, drive DV5502: strategy-D001/D004, session_seasonal-D003/D006) it said "over all the history the chart
+#: has loaded" while the chart's own note said "calculated from Jan 30, 2007: the newest 5,000 bars". The JS lane runs on
+#: at most the newest 5,000 bars: this says what is true on every chart, and the chart's note gives the start date.
+RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over every bar the indicator is calculated on."
 
 
 def drawn_fact(drawings: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
