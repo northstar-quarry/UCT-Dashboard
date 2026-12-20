@@ -93,7 +93,7 @@ import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTrade
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, rangesTogether } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -4187,7 +4187,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           const candles = candlesInView(a.bars, view.from, view.to)
           const drawn = L && typeof L.state === 'function' ? drawingsRangeNearPrice(L.state(), view.from, view.to, candles) : null
           const cols = (a.lineKeys || []).map((k) => (pointMemo.get(k) || {}).column).filter(Boolean)
-          return rangesTogether(drawn, cols.length ? linesRangeNearPrice(cols, view.from, view.to, candles) : null)
+          return rangesTogether(drawn, cols.length
+            ? linesRangeNearPrice(cols, view.from, view.to, candles, NEAR_PRICE_REACH, { whole: a.whole === true }) : null)
         }
         const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
         if (!made.ok || !made.value) continue
@@ -4197,6 +4198,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       keep.add(id)
       a.bars = bars
       a.lineKeys = lineKeys
+      a.whole = fitsWholeLines(def)            // a Deepvue port fits every line, as Deepvue does
       const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
       if (times !== a.times) {
         a.times = times
