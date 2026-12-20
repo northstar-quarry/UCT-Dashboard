@@ -2207,6 +2207,10 @@
   color: var(--widget-text, var(--text-muted, #cfcac0)); opacity: 0.85;
 }
 .widgetIntegrated .headerTopRight > .chartSettingsBtn:hover { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
+/* (2026-12-19) The -10px above meets the window buttons that follow the gear on the board. Where the gear is the LAST
+   thing in the row (a chart pane off the board, a multi chart cell) it pulled the gear 10 px out of its cluster, and
+   the row's fit read that overflow as "clipped" at every width and shed everything. */
+.widgetIntegrated .headerTopRight > .chartSettingsBtn:last-child { margin-right: 0; }
 .widgetIntegrated .headerTopRight > .chartSettingsBtn + .ctrlGroup { border-left: none; padding-left: 0; margin-left: 0; }
 .widgetIntegrated .sessionToggle { flex-shrink: 0; }
 
@@ -2788,6 +2792,20 @@
 .widgetIntegrated .chartHeaderTop,
 .widgetIntegrated .chartHeaderTop.chartHeaderTopOneRow { zoom: var(--uhd-z); height: 36px; min-height: 36px; }
 .widgetIntegrated .chartWidget > .tfBar { zoom: var(--uhd-z); }
+
+/* ⭐⭐ (owner 2026-12-19) Every chart pane OFF the board draws the board chart's header: ChartPane wraps its one-row
+   header in `.widgetIntegrated.paneHeadScope` (ChartPane OwnHeadScope), so every `.widgetIntegrated …` header rule
+   above applies to it, at the same --uhd-z. `.widgetIntegrated` also styles a board widget's FRAME (radius, shadow,
+   border colour); this wrapper is only a header, so those are off, and it is not a drag handle. */
+.widgetIntegrated.paneHeadScope {
+  flex: 0 0 auto;
+  min-width: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+:global([data-theme='light']) .widgetIntegrated.paneHeadScope { box-shadow: none; }
+.widgetIntegrated.paneHeadScope .chartHeaderTop { cursor: auto; }
 
 /* ═══ Top-bar menus — Widgets · Layouts · Tools (owner 11-14) ═══════════════════════════
    The widgets' menu look (the Theme sets menu): a dark rounded panel, sentence-case group

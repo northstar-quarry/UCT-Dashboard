@@ -540,6 +540,7 @@ function GridChartCell({
               </button>
             </>
           )}
+          integratedHeaderLook
           styles={wsStyles}
         />
       </div>

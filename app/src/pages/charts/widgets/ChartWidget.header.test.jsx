@@ -75,6 +75,7 @@ function Wrap({ opts = {}, onOptsChange = () => {} }) {
 }
 
 // ── Meta row ───────────────────────────────────────────────────────────────
+// (2026-12-19) every chart's header is the main chart's one row: the short session labels (RTH | PRE / PM, RTH | EXT)
 test('meta row renders market cap and next earnings, and no UCT Rating (retired 11-17)', () => {
   render(<Wrap />)
   expect(screen.getByText('Market Cap')).toBeTruthy()
@@ -134,15 +135,15 @@ test('a theme index with a computed gain renders the inline formatted span, not 
 test('on a daily timeframe the session toggle offers Regular Hours + the post-market include', () => {
   render(<Wrap opts={{ tf: 'D' }} />)
   const group = screen.getByRole('group', { name: 'Chart session view' })
-  expect(within(group).getByText('Regular Hours')).toBeTruthy()
-  expect(within(group).getByText('Include post-market')).toBeTruthy()
+  expect(within(group).getByText('RTH')).toBeTruthy()
+  expect(within(group).getByText('PM')).toBeTruthy()
 })
 
 test('on an intraday timeframe the toggle switches to Regular / Extended Hours', () => {
   render(<Wrap opts={{ tf: '5' }} />)
   const group = screen.getByRole('group', { name: 'Chart extended hours' })
-  expect(within(group).getByText('Regular Hours')).toBeTruthy()
-  expect(within(group).getByText('Extended Hours')).toBeTruthy()
+  expect(within(group).getByText('RTH')).toBeTruthy()
+  expect(within(group).getByText('EXT')).toBeTruthy()
   expect(screen.queryByRole('group', { name: 'Chart session view' })).toBeNull()
 })
 
