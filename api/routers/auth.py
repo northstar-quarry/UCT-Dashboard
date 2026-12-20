@@ -3351,6 +3351,10 @@ _PREFERENCE_KEYS = {
     # SHAPE and the sizes are checked (`_validate_journal_boards`), never the widget types.
     "journal_boards": "journal_boards",
     "journal_boards_tablet": "journal_boards",
+    # Journal parity (2026-12-19): the Journal board's OWN look, when the member picks "This Journal's own" instead
+    # of following the Charts board's `charts_density`. Same shape as `charts_density` (charts/density/boardDensity.js:
+    # the look's settings that differ from standard, the saved looks, the UCT theme), written by the same updaters.
+    "journal_density": _PREF_OPAQUE,
     "joystick_hub": "joystick_hub",
     "multichart_state": _PREF_OPAQUE,
     "news_widget_settings": _PREF_OPAQUE,

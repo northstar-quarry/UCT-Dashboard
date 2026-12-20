@@ -260,7 +260,8 @@
       "label": "Board density",
       "serverAllowlisted": true,
       "files": [
-        "app/src/pages/charts/ChartsWorkspace.jsx"
+        "app/src/pages/charts/ChartsWorkspace.jsx",
+        "app/src/pages/journal-2-0/board/journalLook.js"
       ]
     },
     {
@@ -421,6 +422,18 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/pages/journal-2-0/board/useJournalBoards.js"
+      ]
+    },
+    {
+      "key": "journal_density",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "setting",
+      "label": "Journal board look (its own)",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/board/journalLook.js"
       ]
     },
     {
