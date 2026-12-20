@@ -11,6 +11,8 @@
 //   Y10 publishTypedNext names one symbol, never the centre
 //   Y12 (2026-12-17) a DECIDED name's re-target renders in a microtask of the publishing task (flushSync); an undecided one
 //       waits for React's scheduler (the CONTROL)
+//   Y14 (2026-12-19) an undecided name told while the member's own device reads wait for their replies (lib/urgentReplies)
+//       re-targets AFTER the replies, in a task of its own; a newer name replaces the waiting one (Y1: none waiting, at once)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import fs from 'node:fs'
@@ -26,6 +28,7 @@ const { useDoubleBuffer, RETARGET_PROMPT_MS, reportNamesRow, reportOfLeftRow, __
 const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
+const ur = await import('../../lib/urgentReplies')
 
 const SYMS = ['AAA', 'BBB', 'NVDA', 'NVAX']
 const keyOf = (sym) => chartKeyFor({ sym, resolvedTf: 'D', showExtended: false, replayCutoff: null, hasOverride: false })
@@ -280,5 +283,22 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
       await Promise.resolve(); await Promise.resolve()
       expect(h.result.current.syms[1], 'a decided name\'s re-target was left to React\'s scheduler').toBe('NVDA')
     } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = was }
+  })
+  it('Y14 an undecided name told while an urgent reply waits re-targets after it, in its own task; a newer name replaces it', async () => {
+    const h = await ready()
+    ur._resetUrgentReplies()
+    const release = ur.urgentReplySent()
+    try {
+      act(() => { nf.publishTypedNext('AAA', 'NVAX') })
+      expect(h.result.current.syms[1], 'held behind the reply').toBe('BBB')
+      act(() => { nf.publishTypedNext('AAA', 'NVDA') })
+      expect(h.result.current.syms[1]).toBe('BBB')
+      act(() => { release() })
+      expect(h.result.current.syms[1], 'not in the reply\'s own task').toBe('BBB')
+      await act(async () => { await new Promise((res) => setTimeout(res, 5)) })
+      expect(h.result.current.syms[1], 'the newest name, after the reply').toBe('NVDA')
+      const issued = db.doubleBufferStats().retargetLog.filter((x) => x.sym === 'NVAX').length
+      expect(issued, 'the replaced name was never re-targeted').toBe(0)
+    } finally { release(); ur._resetUrgentReplies() }
   })
 })

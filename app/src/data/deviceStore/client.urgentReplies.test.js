@@ -73,6 +73,7 @@ describe('the device client counts the member\'s own reads until their replies l
     await vi.advanceTimersByTimeAsync(URGENT_REPLY_WAIT_MAX_MS - 1)
     expect(b).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(0)                        // (then its own task)
     expect(b, 'the bound').toHaveBeenCalledTimes(1)
     const x = vi.fn()
     const cancel = afterUrgentReplies(x)

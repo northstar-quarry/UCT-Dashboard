@@ -29,7 +29,7 @@
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
-import { afterUrgentReplies } from '../../lib/urgentReplies'
+import { afterUrgentReplies, urgentRepliesWaiting } from '../../lib/urgentReplies'
 import { registerPressChart, pressPreRenderFits, enqueueRowPrep, dropRowPrep, stagedRowFor } from './pressBoard'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
@@ -1199,20 +1199,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         // keystroke's effect that found the copy in the device's cache) is rendered right after that work, never nested in it.
         if (typedWait) { typedWait(); typedWait = null }
         if (typedNextDecided(c)) { queueMicrotask(() => { if (alive && typedNextFor(c) === typed) flushSync(typedNow) }) }
-        else if (typedNextFromRow(c)) typedNow()   // (a row's name: the click that follows lands on exactly this layer, as before)
-        else {
-          // ⚡ (2026-12-19, perf/typed-stale-prefix; the dateenter traces #5524: this re-target's render, updateChart 55-115 ms,
-          // sat in the keystroke's task or the device reply's, in front of the reply to the member's own read of the name)
-          // AN UNDECIDED NAME's re-target RUNS BEHIND THE URGENT DEVICE REPLIES IN FLIGHT (lib/urgentReplies, bounded
-          // URGENT_REPLY_WAIT_MAX_MS), in a task of its own: never ahead of the reply its layer is about to draw. Looked at
-          // after this task (a 0 ms timer: the keystroke's own read is sent in its microtasks); a newer name cancels it.
-          const t = setTimeout(() => {
-            typedWait = null
-            if (!alive || typedNextFor(c) !== typed) return
-            typedWait = afterUrgentReplies(() => { typedWait = null; if (alive && typedNextFor(c) === typed) typedNow() })
-          }, 0)
-          typedWait = () => clearTimeout(t)
-        }
+        // ⚡ (2026-12-19, perf/typed-stale-prefix; the dateenter traces #5524: this re-target's render, updateChart 55-115 ms, sat
+        // in the keystroke's task or a device reply's, in front of the replies to the member's own reads) AN UNDECIDED NAME
+        // TOLD WHILE THE MEMBER'S OWN DEVICE READS STILL WAIT FOR THEIR REPLIES (lib/urgentReplies: an earlier key's name, the
+        // linked charts') IS RE-TARGETED BEHIND THEM, in a task of its own (bounded URGENT_REPLY_WAIT_MAX_MS); a newer name
+        // cancels it. None waiting: at once, in this task, as before. A row's name (the click lands on exactly this layer):
+        // at once, as before.
+        else if (typedNextFromRow(c) || urgentRepliesWaiting() === 0) typedNow()
+        else typedWait = afterUrgentReplies(() => { typedWait = null; if (alive && typedNextFor(c) === typed) typedNow() })
       } else { dropRowPrep(owner); schedule() }
     })
     return () => {
