@@ -657,7 +657,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // ⭐ C43 — `guardInputs: true`: an input only a `runtime.error` condition
       // reads is declared too, so a member's own value can reach the script's
       // validation as it does on TradingView — `builderInputs.withGuardInputs`.
-      t = memberInputTranslation(translatePine, source, {
+      const doorOpts = {
         paramManifest: true, strict: true, colourInputs: true, guardInputs: true,
         // ⭐⭐ E105 — an intraday higher timeframe a script requests (`"60"`), read on each chart above it
         // (`pine.js::chartAgnosticIntradayRead`), only while the capability is admitted (`intradayHtfGate.js`)
@@ -672,7 +672,20 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         // the runtime lane may draw it. Off, the option is absent and the
         // translation is byte-identical to before.
         ...(runtimePaneEnabled() ? { refusedPresentation: true } : {}),
-      })
+      }
+      // ⭐ (2026-12-20) `drawingInputs: true`: an input only the DRAWINGS read (`if array.size(lbls) > keep`)
+      // is declared too, as TradingView lists it — `builderInputs.withDrawingInputs`.
+      t = memberInputTranslation(translatePine, source, { ...doorOpts, drawingInputs: true })
+      // ⛔ …ONLY WHERE THE HOST PROGRAM DRAWS EVERY DRAWING. A program that lost one (`objectLoss` partial /
+      // removes) may have lost the very drawing the setting governs, and that document's drawing-only settings
+      // are the run half's (`runHalfInputs.js`, evidence-gated). Its object program at the defaults is the same
+      // either way (`withDrawingInputs` proves it), so the loss verdict is too; the door translates again without.
+      if (t && Array.isArray(t.drawingInputs) && t.drawingInputs.length) {
+        const loss = paneObjectsGate(t).loss
+        if (loss && (loss.verdict === 'partial' || loss.verdict === 'removes')) {
+          t = memberInputTranslation(translatePine, source, doorOpts)
+        }
+      }
     } catch (err) {
       // ⛔ A THROW IS A REASON, NOT A CRASH ON THE PAINT PATH. `PreviewPane`'s
       // header is explicit that a pane which dies reads as "correctly inert"
@@ -3836,6 +3849,11 @@ function withObjectInputs(specs, t) {
     for (const spec of (o.memberInputs || [])) {
       if (spec && read.has(spec.key) && !byKey.has(spec.key)) byKey.set(spec.key, spec)
     }
+  }
+  // ⭐ (2026-12-20) and an input ONLY the drawings read: no output annotates it, so its spec is the
+  // translation's own (`builderInputs.withDrawingInputs`), appended after every row's
+  for (const spec of (t.drawingInputs || [])) {
+    if (spec && read.has(spec.key) && !byKey.has(spec.key)) byKey.set(spec.key, spec)
   }
   return byKey.size ? [...byKey.values()] : specs
 }

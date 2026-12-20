@@ -779,9 +779,16 @@ export function memberInputTranslation(translate, source, opts = {}) {
     const { guardInputs: _dropGuard, ...rest } = opts
     opts = rest
   }
+  // ⭐ (2026-12-20) `drawingInputs: true`, the same kind of option: see `withDrawingInputs`. It asks the
+  // probe for the inputs its object program read (`pine.js`, `objectInputReads`); no other pass asks.
+  const wantDrawing = !!(opts && opts.drawingInputs === true)
+  if (opts && Object.prototype.hasOwnProperty.call(opts, 'drawingInputs')) {
+    const { drawingInputs: _dropDrawing, ...rest } = opts
+    opts = rest
+  }
   const usable = (t) => (t.outputs || []).filter((o) => !o.refusal && o.formula)
 
-  const first = translate(source, { ...opts, declareInputs: 'all' })
+  const first = translate(source, { ...opts, declareInputs: 'all', ...(wantDrawing ? { objectInputReads: true } : {}) })
   const probed = usable(first)
   // ⭐⭐ NOTHING TO DECLARE MEANS DECLARE NOTHING — AND THE TRANSLATION MUST SAY
   // SO IN ITS TREES, NOT ONLY IN `declared`.
@@ -956,6 +963,10 @@ export function memberInputTranslation(translate, source, opts = {}) {
     const guarded = withGuardInputs(first, out, final, withDeclarations, { windowBound, displacementBound })
     if (guarded) out = guarded
   }
+  if (wantDrawing) {
+    const drawn = withDrawingInputs(first, out, final, withDeclarations, { windowBound, displacementBound })
+    if (drawn) out = drawn
+  }
   // ⭐ e97 U8 — the settings withheld for their size, for the door to say (`memberPaneDefinition`)
   if (first.withheldKnobs && first.withheldKnobs.length) out = { ...out, withheldKnobs: first.withheldKnobs.map((w) => ({ ...w })) }
   return out
@@ -1073,6 +1084,71 @@ function withGuardInputs(first, base, final, withDeclarations, { windowBound, di
     names = keep
   }
   return null
+}
+
+/**
+ * ⭐⭐ (2026-12-20) AN INPUT ONLY A DRAWING READS IS STILL THE MEMBER'S CONTROL.
+ *
+ * ⚰️ pine_edit-D004 ("Big down days"): `keep = input.int(20, "Labels to keep")` is read only by
+ * `if array.size(lbls) > keep`, inside the label program. No output, colour or guard reads it, so no
+ * lane declared it: the object tree carried the literal 20, the document offered no Inputs section, and
+ * the member had been told "the 20 is a setting you can change". TradingView lists it, and turning it
+ * changes how many labels stay on the chart.
+ *
+ * ⭐ HOW: pass 1 (`declareInputs: 'all'`, `objectInputReads: true`) records the inputs the object pass
+ * resolved (`objects._inputsRead`, the `inputsFolded` entry shape). The ones some object tree of that
+ * pass reads BY NAME — so the drawing will evaluate the member's value (`objectColumns.objectReaderFor`
+ * reads the document's inputs) — and that no other lane declared are ADDED to the declarations.
+ *
+ * ⛔⛔ ADD, NEVER RENUMBER, AND NOTHING ELSE MAY MOVE: the parameter ids, every output's formula and
+ * refusal, and the presentation shape (`sameParamIds` / `sameValueOutputs` / `samePresentationShape`),
+ * and the object program must be the base program with each added name's literal turned into its name
+ * — no op, collection or other tree may move. Any difference returns `null` and the caller keeps what it had.
+ * ⛔ An input an object tree reads in a WINDOW or a displacement is not added (it is folded there, so a knob
+ * would move one coordinate and leave the window behind), nor one no spec backs.
+ *
+ * @returns the translation with `drawingInputs` (spec rows, `BUILDER_INPUTS` shape) and the added names
+ *   in `declared`, or `null` when nothing is added.
+ */
+function withDrawingInputs(first, base, final, withDeclarations, { windowBound, displacementBound }) {
+  const program = first && first.objects
+  const entries = (program && Array.isArray(program._inputsRead)) ? program._inputsRead : []
+  if (!entries.length || !base.objects) return null
+  const readByName = namesAnywhere(program.trees || [])
+  const withheld = new Set(((first.withheldKnobs) || []).map((w) => w && w.name).filter(Boolean))
+  const already = [...new Set(base.declaredNames || base.declared || [])]
+  const entryByName = new Map()
+  for (const e of entries) {
+    if (!e || !e.name || e.windowBound || entryByName.has(e.name)) continue
+    if (!memberInputKey(e.name) || !readByName.has(e.name) || windowBound.has(e.name)
+      || displacementBound.has(e.name) || withheld.has(e.name) || already.includes(e.name)) continue
+    entryByName.set(e.name, e)
+  }
+  if (!entryByName.size) return null
+  const { inputs: rows } = inputsFromFolded([...entryByName.values()], [...entryByName.keys()].join(' + '))
+  const specs = new Map(rows.map((r) => [r.key, r]))
+  const names = [...entryByName.keys()].filter((n) => specs.has(n) && typeof specs.get(n).default === 'number')
+  if (!names.length) return null
+  // the colour pass's `mintDeclared` rides along, or its ids would move here (as `withGuardInputs`)
+  const minted = new Set((final.inputParams || []).map((p) => p && p.sourceName).filter(Boolean))
+  const carriedMint = already.filter((n) => minted.has(n) && !(final.declaredNames || []).includes(n))
+  const t = withDeclarations([...already, ...names], carriedMint.length ? { mintDeclared: carriedMint } : null)
+  if (!sameParamIds(base, t) || !sameValueOutputs(base, t) || !samePresentationShape(base, t)) return null
+  // ⛔ THE PROGRAM IS THE BASE PROGRAM WITH EACH ADDED NAME WHERE ITS LITERAL WAS — and every added name is read
+  const added = new Set(names)
+  const readNow = namesAnywhere((t.objects && t.objects.trees) || [])
+  if (!names.every((n) => readNow.has(n))) return null
+  const atDefault = JSON.stringify(t.objects || null, (k, v) => (v && typeof v === 'object' && v.type === 'series'
+    && added.has(v.name) ? { type: 'num', value: specs.get(v.name).default } : v))
+  if (atDefault !== JSON.stringify(base.objects)) return null
+  return {
+    ...t,
+    outputs: t.outputs,
+    declared: t.declaredNames,
+    ...(base.colourInputs ? { colourInputs: base.colourInputs } : {}),
+    ...(base.guardInputs ? { guardInputs: base.guardInputs } : {}),
+    drawingInputs: names.map((n) => specs.get(n)),
+  }
 }
 
 /** Every `series` name anywhere in a subtree — objects and arrays alike (an
