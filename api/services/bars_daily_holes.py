@@ -188,13 +188,15 @@ def shared_session(ymd: int, today: str) -> dict:
     return got
 
 
-def read_session(ymd: int) -> dict:
-    """{ticker: (o, h, l, c, v)} of the whole market's adjusted daily bars of one session, or RAISES: not proven."""
+def read_session(ymd: int, take: bool = True) -> dict:
+    """{ticker: (o, h, l, c, v)} of the whole market's adjusted daily bars of one session, or RAISES: not proven.
+    `take` False: not paced by the settle's bucket (a request path's background read, `daily_tail_proof`)."""
     from api.services import bars_fetch as bf
     from api.services.bars_live_store import _settle_take
     from api.services.vendor_symbols import app_symbol
     bf._roles.leader_only("provider fetch")
-    _settle_take()
+    if take:
+        _settle_take()
     client = bf._get_client()
     data = client._get(f"{bf._REST_BASE}/v2/aggs/grouped/locale/us/market/stocks/{_iso(ymd)}"
                        f"?adjusted=true&include_otc=true&apiKey={client._api_key}")
@@ -819,6 +821,9 @@ def start(server: str = "bars-api", building: Optional[Callable[[], object]] = N
                 # (2026-12-11) late-reported volume, by the same shared read (bars_late_volume; off: nothing)
                 from api.services import bars_late_volume
                 bars_late_volume.tick(now)
+                # (2026-12-20) stored daily bars of sessions the vendor has none of (bars_daily_phantom; dry by default)
+                from api.services import bars_daily_phantom
+                bars_daily_phantom.tick(now)
             except Exception as e:  # noqa: BLE001
                 _status.update(running=False)
                 _log.warning("[daily-holes] loop error: %s", type(e).__name__)

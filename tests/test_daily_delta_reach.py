@@ -165,6 +165,8 @@ def thin(monkeypatch, store):
     monkeypatch.setattr(massive, "get_agg_bars", _aggs)
     monkeypatch.setattr(bars_fetch, "_fetch_daily_yf", lambda t, timeout=20.0: got["asked"].append(t) or got["y"])
     monkeypatch.setattr(bars_fetch, "_expected_latest_session_yyyymmdd", lambda now=None: 99999999)
+    # the Yahoo fill as it stands without the grouped proof (BARS_YF_TAIL_PROOF off / dry; the proof: test_daily_tail_proof.py)
+    monkeypatch.setenv("BARS_YF_TAIL_PROOF", "0")
     got["want"] = lambda back: [b["t"] for n, b in sorted(m.items(), reverse=True) if n <= back] + [
         y[n]["t"] for n in all_[-2:]]
     return got
