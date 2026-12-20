@@ -380,6 +380,38 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     fireChange()
     return true
   }
+  /**
+   * ⚡ (2026-12-20, GO TO A DATE: the anchor frame re-set every series with every row from the date to the window's end,
+   * 34-75 ms before the chart's draw) A VIEW THAT LANDS CLEAR OF THE WINDOW RE-PLACES IT: the window a new load would cut
+   * for that view (its rows, and the right cut of a dated view), one re-set of every series with a few screens of rows.
+   * An extension keeps the window's other end, so a jump years back handed the library every bar from there to the
+   * present (or to the old cut). Only a view with NO bar inside the window (its right edge left of the start, or its left
+   * edge at or past the end): a pan or a zoom always overlaps what it moved from, and keeps extending as before.
+   * Returns whether it re-placed.
+   */
+  function replaceFor(from, to) {
+    if (st.extending || !on() || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return false
+    const full = primary ? series.get(primary)?.full : null
+    if (!full || !full.length) return false
+    const clearLeft = st.ws > 0 && to < st.ws
+    const clearRight = st.we != null && from >= st.we
+    if (!clearLeft && !clearRight) return false
+    const n = full.length
+    const span = to - from
+    st.extending = true
+    try {
+      st.span = span
+      st.wanted = renderWindowRows(span, Math.max(0, n - 1 - from))
+      st.tailWanted = Math.max(0, n - 1 - Math.floor(to))
+      st.placePending = true
+      placeWindow()
+      if (primary) applyOne(primary)
+      for (const w of series.keys()) if (w !== primary) applyOne(w)
+    } finally { st.extending = false }
+    syncCutLabels()
+    fireChange()
+    return true
+  }
   /** Make sure full index `from` (and a screen before it) is inside the window. */
   function ensureFrom(from, span = st.span) {
     if (!(st.ws > 0)) return
@@ -475,6 +507,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         case RAW: return raw
         case 'getVisibleLogicalRange': return () => plus(raw.getVisibleLogicalRange())
         case 'setVisibleLogicalRange': return (r) => {
+          if (r) replaceFor(r.from, r.to)
           if (r && Number.isFinite(r.from)) ensureFrom(r.from, Number.isFinite(r.to) ? r.to - r.from : st.span)
           if (r && Number.isFinite(r.to)) ensureTo(r.to, Number.isFinite(r.from) ? r.to - r.from : st.span)
           return raw.setVisibleLogicalRange(r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
