@@ -4304,6 +4304,7 @@ function StockChartBody({
   watermarkAnchor = null,    // saved PIXEL anchor for that position ({ax,dx,ay,dy}) — pins the box's corner inset so a resize / a side panel opening can't slide the mark off the edge. Wins over the x/y fraction.
   onWatermarkAnchor = null,  // (anchor) => persist an anchor derived for a position saved before anchors existed (fires once)
   watermarkPad = null,       // px inset used for BOTH the left/right gutter and the top when corner-pinned (Setup Library — even top-left gap). null = default (14px sides, flush top).
+  watermarkFixed = false,    // the x/y props are a SURFACE'S fixed placement (Model Book lessons), not a hand-dragged mark: the box stays inside the pane at its gutter, so a member's large watermark can't hang off the edge (12-20).
   watermarkCenterX = null,   // px from the pane's left edge — when set, pins the watermark's horizontal CENTER here on every chart (no edge clamp) so it stays tucked in the top-left corner and never drifts by name width or pane width (Setup Library)
   watermarkPadTop = null,    // px top inset, independent of the side gutter (watermarkPad). Charts workspace uses this to drop the mark below the floating drawing toolbar. Falls back to watermarkPad when null.
   watermarkBrandMark = false, // UCT pseudo-tickers (breadth / theme indexes): the watermark "Logo" field uses the UCT compass brand mark, not a company-logo lookup on the synthetic symbol.
@@ -5992,7 +5993,8 @@ function StockChartBody({
   // per-chart position) — when so, DROP the hard-centering so the x-fraction can
   // move the mark HORIZONTALLY (otherwise x is pinned to the plot centre).
   const wmCustomRef = useRef(false)
-  wmCustomRef.current = watermarkAdjusting || wmPending != null || watermarkX != null
+  const wmCustom = watermarkAdjusting || wmPending != null || (watermarkX != null && !watermarkFixed)
+  wmCustomRef.current = wmCustom
   // The pixel anchor in force for that placement (pending drag wins over the saved
   // one), read by updateChart — which runs outside React's render scope.
   const wmAnchorRef = useRef(null)
@@ -6025,12 +6027,12 @@ function StockChartBody({
   useEffect(() => {
     const c = wmCtrlRef.current
     if (!c || !chartReady) return
-    const custom = watermarkAdjusting || wmPending != null || watermarkX != null
+    const custom = wmCustom
     const align = cs.watermark?.align || 'center'
     let hardCenterXPx = null
     // Hard-center whenever there's no custom drag position — alignment is text-only
     // and never changes the block's placement.
-    if (!custom && centerWatermarkOnPlot) {
+    if (!custom && !watermarkFixed && centerWatermarkOnPlot) {
       try {
         const chart = chartRef.current
         const tw = chart?.timeScale?.().width() || 0
@@ -6050,7 +6052,7 @@ function StockChartBody({
         ...(wmAnchor ? { anchor: wmAnchor } : {}),
       })
     } catch { /* noop */ }
-  }, [chartReady, watermarkAdjusting, wmPending, watermarkX, watermarkY, watermarkAnchor, cs.watermark?.align, cs.watermark.x, cs.watermark.y, centerWatermarkOnPlot])
+  }, [chartReady, wmCustom, watermarkFixed, wmPending, watermarkX, watermarkY, watermarkAnchor, cs.watermark?.align, cs.watermark.x, cs.watermark.y, centerWatermarkOnPlot])
   useWatermarkAnchorMigration({ chartReady, watermarkAdjusting, watermarkX, watermarkAnchor, onWatermarkAnchor, wmCtrlRef })
   // Load the company logo when the watermark's "Logo" field is on (default off).
   // Same-origin PNG proxy (/api/ticker-logo) → drawing it can't taint the canvas.
@@ -13719,7 +13721,7 @@ function StockChartBody({
         logoImg: wmLogoRef.current,
         logoScale: watermarkBrandMark ? 1.35 : 1,
         ...(watermarkPad != null ? { padX: watermarkPad, padTop: watermarkPadTop ?? watermarkPad } : {}),
-        hardCenterXPx: wmCustomRef.current ? null : _wmCenterX,
+        hardCenterXPx: (wmCustomRef.current || watermarkFixed) ? null : _wmCenterX,
       })
     }
 

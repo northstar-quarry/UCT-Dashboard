@@ -1411,9 +1411,6 @@ function StockDetail({ stockId, isAdmin, catNavRef }) {
             onIndexAnnotationsChange={setAnnotationDraft}
             priceScaleTopMargin={0.12}
             priceScaleBottomMargin={0.07}
-            watermarkX={0.2}
-            watermarkY={0.2}
-            centerWatermarkOnPlot={false}
             settingsOverride={ownLook.settingsOverride}
             onSettingsPersist={ownLook.onSettingsPersist}
             viewLockKey={null}

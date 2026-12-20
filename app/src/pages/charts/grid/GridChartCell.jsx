@@ -290,9 +290,11 @@ function GridChartCell({
     : titleMode === 'both' ? (companyName && companyName !== sym ? `${sym} (${companyName})` : sym)
     : (companyName || sym)
   const headScale = headerScaleFor(effectiveCs?.textSize ?? 11, 11)
+  // painted with the canvas the chart DRAWS (effectiveCs: the main blob over the seed), so the header never wears a
+  // default background the blob does not carry (12-20: #17181a over a #0f0f0f chart)
   const headChrome = useMemo(
-    () => chartTypeCanvasEntry(settingsOverride || prefs.chart_settings, canvasTheme === 'sunrise' ? 'sunrise' : 'default'),
-    [settingsOverride, prefs.chart_settings, canvasTheme])
+    () => chartTypeCanvasEntry(effectiveCs, canvasTheme === 'sunrise' ? 'sunrise' : 'default'),
+    [effectiveCs, canvasTheme])
   const headStyle = useMemo(() => ({
     ...(chartHeaderStyleVars(headChrome) || {}),
     '--uhd-s': String(headScale),
