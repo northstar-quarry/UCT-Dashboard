@@ -318,10 +318,11 @@ def claim(code: str, *, user_agent: str = "", ip: Optional[str] = None,
     t = int(now if now is not None else time.time())
     conn = _conn()
     try:
-        row = conn.execute("SELECT credential_id, user_id, expires_at, used_at FROM app_session_handoffs "
+        row = conn.execute("SELECT credential_id, user_id, expires_at FROM app_session_handoffs "
                            "WHERE code_hash=?", (_hash(code),)).fetchone()
-        if row is None or row["used_at"] is not None or int(row["expires_at"]) < t:
+        if row is None or int(row["expires_at"]) < t:
             raise DeviceLoginError(401, "invalid")
+        # ONE single-use guard, atomic: a code already used matches no row here (rowcount 0).
         cur = conn.execute("UPDATE app_session_handoffs SET used_at=? WHERE code_hash=? AND used_at IS NULL",
                            (t, _hash(code)))
         if cur.rowcount != 1:

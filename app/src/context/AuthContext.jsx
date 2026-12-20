@@ -547,14 +547,15 @@ export function AuthProvider({ children }) {
     // closed meanwhile must never leave the member seeded on a shared device
     clearAuthSnapshot()
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
-    // (iOS PR-10) inside the phone app the shell revokes its "stay signed in" credential FIRST, while the cookie still
-    // works, then wipes its Keychain; a no-op in a browser. Bounded: a shell that never answers cannot hold a sign-out.
-    await Promise.race([sessionSignOut(), new Promise((r) => setTimeout(r, 2000))])
     // (2026-12-02) ...nor the kept definitions list: only the 401 path forgot it; a pressed sign-out left it in storage
     clearCachedDefinitions()
     setSignedInHint(false)
     provisionalRef.current = false
     setAuthProvisional(false)
+    // (iOS PR-10) inside the phone app the shell revokes its "stay signed in" credential BEFORE the logout request, while
+    // the cookie still works, then wipes its Keychain; a no-op in a browser. After the synchronous forgetting above (AS10:
+    // the device forgets the member before anything is awaited). Bounded: a shell that never answers cannot hold it.
+    await Promise.race([sessionSignOut(), new Promise((r) => setTimeout(r, 2000))])
     await fetchRiding503('/api/auth/logout', { method: 'POST' })
     // (review of #3733) ...and AGAIN here: while the request was out the member was still the list's owner
     // (useUserDefinitions `_defsCacheOwner`), so a list read answering in that window (a mount, the 15 s poll, a mutate)

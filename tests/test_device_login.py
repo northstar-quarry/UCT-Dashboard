@@ -240,6 +240,16 @@ class TestClaim:
         acts = [r["action"] for r in _rows("SELECT action FROM activity_log WHERE user_id=?", (u["id"],))]
         assert "device_login" in acts and "login" not in acts
 
+    def test_a_credential_that_expires_inside_the_code_window_is_refused(self, monkeypatch):
+        monkeypatch.setenv("APP_DEVICE_LOGIN_DAYS", "1")
+        u = _member()
+        t = int(time.time())
+        cred = dl.enroll(u, _session(u["id"]), device_id=DEV, now=t - 86400 + 30)   # expires at t + 30
+        code = dl.login(cred["credential_id"], cred["secret"], device_id=DEV, now=t)["code"]
+        with pytest.raises(dl.DeviceLoginError) as e:
+            dl.claim(code, now=t + 40)                                              # the code still lives
+        assert e.value.reason == "revoked"
+
     def test_a_code_from_a_revoked_credential_is_refused(self):
         u, tok, cred = _enrolled()
         code = dl.login(cred["credential_id"], cred["secret"], device_id=DEV)["code"]
