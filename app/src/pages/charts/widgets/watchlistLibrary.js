@@ -64,7 +64,7 @@ export const flaggedPick = (label) => ({ key: 'flagged', name: label, tab: 'mine
  * real 8-name list (the same rule as Today's "My watchlist" card, #5547 `primaryWatchlist`). `null` = wait: the
  * member's lists have not loaded yet, and opening Flagged now would be the empty list this exists to avoid.
  */
-export function freshListPick({ last = null, flagged = [], myLists, flaggedLabel = 'Flagged' } = {}) {
+export function openingListPick({ last = null, flagged = [], myLists, flaggedLabel = 'Flagged' } = {}) {
   if (last && last.key && last.key !== 'flagged') return last
   if (Array.isArray(flagged) && flagged.length > 0) return flaggedPick(flaggedLabel)
   if (myLists === undefined) return null
