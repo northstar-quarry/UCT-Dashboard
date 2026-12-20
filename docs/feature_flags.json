@@ -4556,6 +4556,43 @@
       "owner_decision": "2026-12-08: owner approved the 500-member readiness work; built on by default (a duration, not a gate).",
       "note": "Seconds the rows for one (text, limit, chip, entitled, economic switch) are kept in the serving process. Measured before: 50-190 ms of server time per type-ahead request as a member. Entitlement is decided per request and is part of the key. In-process callers never use it. tests/conftest.py pins 0 for the suite; tests/test_ticker_search_cache.py sets it."
     },
+    "TICKER_SEARCH_HIDE_DEAD": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ticker_search_index.py::dead_mode, read per search, list build and index build",
+      "kind": "config",
+      "status": "pending",
+      "since": "2026-12-19",
+      "where": [
+        "web"
+      ],
+      "default": "unset = DRY (the dead set is decided at each index build and logged, nothing hidden); 1 = hidden from suggestions; 0 = not decided (no reference read)",
+      "owner": "chart search",
+      "note": "L9 audit 2026-12-19. A dead symbol: tonight's whole Massive reference (ticker_search_index.fresh_reference) lists it delisted, active in no market and as no index name, AND the grouped daily shows no print of it in the last TICKER_SEARCH_DEAD_SESSIONS (10) sessions. With 1 it leaves prefix/contains/name matches, /api/ticker-universe (its version changes), /common-stocks and /etfs; an exact-symbol search still answers it and contains()/the bars carried list keep it, so a saved or typed symbol opens. Offline replay over production's 13,358 search symbols on 12-19: 81 dead (EQR, KVUE, QRVO, WBD, AVB, PSKY...), 21 spot-checked delisted with no print. Arm after the web log line '[ticker_search_index] dead symbols: N of M' shows a sane N: railway variables --service web --set TICKER_SEARCH_HIDE_DEAD=1 and a redeploy. Rails: tests/test_ticker_search_dead_symbols.py."
+    },
+    "TICKER_SEARCH_DEAD_SESSIONS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ticker_search_index.py::dead_print_sessions, read at each index build",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 10 sessions (minimum 3)",
+      "owner": "chart search",
+      "note": "How many recent grouped-daily sessions must show no print of a delisted symbol before TICKER_SEARCH_HIDE_DEAD calls it dead. Fewer readable sessions than this decides nothing (nothing hidden). A built-in default, not a gate."
+    },
+    "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a vendor-marked listing, a lowercase-marked preferred series / structured product / right such as ABRpD, is no search index row); 0 = the old rows",
+      "owner": "chart search",
+      "note": "L9 audit 2026-12-19: 377 of the 389 searchable symbols with no current daily were live vendor-marked listings the app serves no bars for since 2026-11-18 (api/services/vendor_symbols.py), and the upper-cased BCpC / TpC overwrote Balchem's BCPC and Tutor Perini's TPC index rows. On by default (a rollback switch, not a gate). Rails: tests/test_ticker_search_dead_symbols.py."
+    },
     "APPLE_TEAM_ID": {
       "repo": "uct-dashboard",
       "read_at": "api/routers/well_known.py::ios_app_id, read per request to /.well-known/apple-app-site-association",
