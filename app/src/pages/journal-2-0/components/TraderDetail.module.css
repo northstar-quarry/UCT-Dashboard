@@ -72,10 +72,8 @@
   padding: 2px 7px;
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--ut-gold);
-  background: var(--ut-gold-dim);
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   border: 1px solid var(--ut-gold-glow);
   border-radius: var(--radius-sm);
 }
@@ -111,8 +109,6 @@
   margin: 0;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -150,8 +146,6 @@
   padding: 10px 12px;
   font-weight: 600;
   font-size: 11px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border);
   z-index: 1;

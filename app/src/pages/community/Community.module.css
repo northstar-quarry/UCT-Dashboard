@@ -157,6 +157,11 @@
   border-radius: var(--radius-xl); padding: 22px 24px; display: flex; flex-direction: column; gap: 12px;
 }
 .ackText { color: var(--text); font-size: 12.5px; line-height: 1.65; margin: 0; }
+.ackText a { color: var(--ut-gold); }
+.ackStandardsTitle { color: var(--ut-gold); font-size: 13px; font-weight: 700; margin: 4px 0 0; }
+/* A phone (and the iOS app) must reach the button: the card scrolls inside the safe area. */
+.ackCard { max-height: calc(100dvh - 40px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
+.ackCard .composerSubmit { min-height: var(--tap-min, 44px); }
 .modBtn {
   background: none; border: 1px solid var(--ut-gold-glow); color: var(--ut-gold);
   border-radius: var(--radius-md); font-size: 11px; padding: 3px 8px; cursor: pointer; min-height: 28px;

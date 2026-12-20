@@ -40,7 +40,7 @@ test('states the "no credits, ever" differentiator and the counter-position copy
 
 test('CTAs point at /signup and the switch line is present', () => {
   renderCompare()
-  const signupLinks = screen.getAllByRole('link', { name: /Start free/i })
+  const signupLinks = screen.getAllByRole('link', { name: /Get started/i })
   expect(signupLinks.length).toBeGreaterThan(0)
   signupLinks.forEach((l) => expect(l).toHaveAttribute('href', '/signup'))
   const switchLink = screen.getByRole('link', {

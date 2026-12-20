@@ -32,6 +32,7 @@ import {
 import { mutate as swrMutate } from 'swr'
 import { SUPPORT_UNREAD_KEY } from '../hooks/useSupportUnread'
 import styles from './Support.module.css'
+import { canSellOnWeb } from '../lib/billingMode'
 
 const CONTACT_EMAIL = 'contact@uctintelligence.com'
 const RESPONSE_TIME = 'We reply within one business day'
@@ -515,6 +516,8 @@ export const FAQS = [
     id: 'billing-manage',
     topic: 'billing',
     group: 'account',
+    // a billing-portal answer is a purchase surface: never inside the phone app (lib/billingMode.js)
+    when: canSellOnWeb,
     q: 'How do I manage my plan, billing, or cancel?',
     keywords: 'upgrade pro subscription plan cancel invoice payment card stripe billing renew',
     a: <>Everything lives in <Link to="/settings?section=billing">Settings → Plan &amp; billing</Link>.
@@ -1209,6 +1212,11 @@ function ContactCard({ onNew, promise = RESPONSE_TIME }) {
       <div className={styles.contactRow}>
         <UIcon name="chat" size={14} gold={false} />
         <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+      </div>
+      {/* iOS PR-5 (App Store Guideline 1.2): the published contact for community content. */}
+      <div className={styles.contactRow}>
+        <UIcon name="flag" size={14} gold={false} />
+        <span>Something wrong on The Floor? Use Report on the post, or email us. A moderator reviews every report within 24 hours.</span>
       </div>
       <button type="button" className={`${styles.btnPrimary} ${styles.btnWide}`} onClick={onNew}>Write to support</button>
     </section>

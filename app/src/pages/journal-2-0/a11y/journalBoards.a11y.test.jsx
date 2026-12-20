@@ -79,7 +79,8 @@ describe('the Journal workspace -- axe', () => {
     await board()
     press('Settings')
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
-    expect(screen.getByText(/Spacing/i)).toBeInTheDocument()
+    expect(screen.getByText(/Look comes from/i)).toBeInTheDocument()
+    expect(screen.getByTestId('board-looks')).toBeInTheDocument()
   })
 
   axeSurface('journal-board-widget-settings', async () => {

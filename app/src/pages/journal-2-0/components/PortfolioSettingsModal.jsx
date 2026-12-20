@@ -435,7 +435,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
         <div className={styles.body}>
           {/* 5.1 ACCOUNT */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>ACCOUNT</h3>
+            <h3 className={styles.sectionHeader}>Account</h3>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>Account Size</span>
               <div className={styles.prefixInput}>
@@ -460,7 +460,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* TRADE TYPES — show/hide options vs shares surfaces per account */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>TRADE TYPES</h3>
+            <h3 className={styles.sectionHeader}>Trade types</h3>
             <p className={styles.helper}>
               Choose what this account trades. Hides the inactive surface's
               tabs, forms, and Add buttons throughout Journal 2.0. Existing
@@ -496,7 +496,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* ENTRY DEFAULTS & GUARDS — Phase A */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>ENTRY DEFAULTS & GUARDS</h3>
+            <h3 className={styles.sectionHeader}>Entry defaults and guards</h3>
             <p className={styles.helper}>
               Auto-fill the Add Position form and warn when implied risk
               exceeds your cap. Leave any field blank to disable that guard.
@@ -555,7 +555,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* SESSION DISCIPLINE — Phase B */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>SESSION DISCIPLINE</h3>
+            <h3 className={styles.sectionHeader}>Session discipline</h3>
             <p className={styles.helper}>
               Lock new trade entries when you've hit a daily loss, just took
               a losing trade, or are inside a no-trade time window. Each
@@ -613,7 +613,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* SETUP-AWARE COACHING — Phase C */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>SETUP-AWARE COACHING</h3>
+            <h3 className={styles.sectionHeader}>Setup-aware coaching</h3>
             <p className={styles.helper}>
               Mark setups as <strong>A+</strong> to allow them to exceed your
               Max Risk Per Trade cap by the multiplier below. Forces you to
@@ -676,7 +676,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* REGIME-AWARE SIZING — Phase D */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>REGIME-AWARE SIZING</h3>
+            <h3 className={styles.sectionHeader}>Regime-aware sizing</h3>
             <p className={styles.helper}>
               Auto-scale Default Position Size based on UCT regime. Multiplier
               of <code>0.5</code> = 50% normal size, <code>0</code> = skip
@@ -713,7 +713,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* MISTAKES TAXONOMY — Phase E */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>MISTAKES TAXONOMY</h3>
+            <h3 className={styles.sectionHeader}>Mistakes taxonomy</h3>
             <p className={styles.helper}>
               Tag closed trades with the mistakes you made. Build your own
               list, or seed the standard 17 to start.
@@ -757,7 +757,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* EMOTIONS TAXONOMY — Phase E */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>EMOTIONS TAXONOMY</h3>
+            <h3 className={styles.sectionHeader}>Emotions taxonomy</h3>
             <p className={styles.helper}>
               Tag closed trades with the emotional state you traded in. Build
               your own list, or seed the standard 15 to start.
@@ -801,7 +801,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* NUDGES THRESHOLDS — Phase F */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>NUDGES THRESHOLDS</h3>
+            <h3 className={styles.sectionHeader}>Nudges thresholds</h3>
             <p className={styles.helper}>
               Tune when the advisory nudges appear at the top of Open
               Positions. Leave blank to use defaults (3 / 5 / 30).
@@ -852,7 +852,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* 5.2 DEFAULT STOP */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>DEFAULT STOP PLACEMENT</h3>
+            <h3 className={styles.sectionHeader}>Default stop placement</h3>
             <div className={styles.radioCards} role="radiogroup" aria-label="Default stop placement">
               {STOP_MODES.map((opt) => (
                 <label
@@ -941,7 +941,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* 5.4 BREAKEVEN RANGE */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>BREAKEVEN RANGE</h3>
+            <h3 className={styles.sectionHeader}>Breakeven range</h3>
             <p className={styles.helper}>
               Trades within this range are counted as <strong>BE</strong> instead of Win or
               Loss, and are excluded from Avg Win / Avg Loss stats. Set to 0 to disable.
@@ -988,7 +988,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* 5.5 TRADE SETUPS */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>TRADE SETUPS</h3>
+            <h3 className={styles.sectionHeader}>Trade setups</h3>
             <p className={styles.helper}>
               Define setup types for your trades (e.g. Breakout, Pullback, Gap-up).
               Expand a setup to add the checklist rules each trade of that setup
@@ -1136,7 +1136,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* COMMUNITY SHARING */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>COMMUNITY SHARING</h3>
+            <h3 className={styles.sectionHeader}>Community sharing</h3>
             <label
               className={styles.field}
               style={{
@@ -1173,7 +1173,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* POSITION CLOSING — kept at the bottom (advanced/rarely-changed) */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>POSITION CLOSING</h3>
+            <h3 className={styles.sectionHeader}>Position closing</h3>
             <div
               className={styles.pillToggle}
               role="radiogroup"
@@ -1200,7 +1200,7 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
 
           {/* COMPASS — Phase G toggle */}
           <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>COMPASS</h3>
+            <h3 className={styles.sectionHeader}>Compass</h3>
             <p className={styles.helper}>
               The AI trading coach for this account. When off, no new weekly
               reviews can be generated — but existing reviews and the Trader

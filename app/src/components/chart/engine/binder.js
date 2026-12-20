@@ -93,7 +93,7 @@ import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTrade
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -4121,17 +4121,32 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     if (a) attempt(() => chart.removeSeries(a.series))
     priceFits.delete(id)
   }
+  /** The binding keys of the lines a SCRIPT draws for this instance (never a built-in's or a Pine script's: their
+   *  place on the scale is their own, `placement`). Off with `window.__uctPriceFitLines === false`. */
+  const scriptLineKeys = (def, inst) => {
+    const id = inst.instanceId
+    if (!def || !def.compute || def.compute.kind !== 'script') return []
+    if (typeof window !== 'undefined' && window.__uctPriceFitLines === false) return []
+    const drawn = new Set((def.plots || []).filter((pl) => pl && !plotHiddenAt(pl, def, inst.inputs || {}) && pl.readingOnly !== true
+      && (pl.style === 'line' || pl.style === 'stepline' || pl.style === 'step' || pl.style === 'area')).map((pl) => pl.key))
+    return held.filter((b) => b.instanceId === id && drawn.has(b.plotKey)).map((b) => b.key)
+  }
   function syncPriceFits(ctx, instances, bars, adjustTime) {
     const keep = new Set()
     const price = ctx.paneLayout && ctx.paneLayout.priceIndex > 0 ? ctx.paneLayout.priceIndex : 0
     for (const inst of instances) {
       const id = inst && inst.instanceId
       const layer0 = objectLayers.get(id)
-      if (!id || inst.hidden === true || !layer0 || typeof layer0.state !== 'function') continue
+      if (!id || inst.hidden === true) continue
+      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      // ⭐⭐ (2026-12-19) ...AND THE LINES A SCRIPT PLOTS NEAR PRICE (`drawingAnchor.linesRangeNearPrice`): its drawn line
+      // outputs, by the keys of their bindings (a value read only in the legend, a marker and a hidden column are no line)
+      const lineKeys = scriptLineKeys(def, inst)
+      const hasLayer = !!layer0 && typeof layer0.state === 'function'
+      if (!hasLayer && !lineKeys.length) continue
       const had = priceFits.get(id)
       // a run in the worker, or a symbol switch: the picture is on its way, and the scale stays as it is meanwhile
-      if (!needsScale(layer0.state()) && !had) continue
-      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      if (!lineKeys.length && !needsScale(layer0.state()) && !had) continue
       const placed = def ? attempt(() => ctx.resolvePlacement(inst, def, ctx)).value : null
       if (!placed || placed.paneIndex !== price) continue
       let a = had
@@ -4141,8 +4156,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         a.rangeOf = () => {
           const L = objectLayers.get(id)
           const view = attempt(() => ts.getVisibleLogicalRange()).value
-          if (!L || typeof L.state !== 'function' || !view) return null
-          return drawingsRangeNearPrice(L.state(), view.from, view.to, candlesInView(a.bars, view.from, view.to))
+          if (!view) return null
+          const candles = candlesInView(a.bars, view.from, view.to)
+          const drawn = L && typeof L.state === 'function' ? drawingsRangeNearPrice(L.state(), view.from, view.to, candles) : null
+          const cols = (a.lineKeys || []).map((k) => (pointMemo.get(k) || {}).column).filter(Boolean)
+          return rangesTogether(drawn, cols.length ? linesRangeNearPrice(cols, view.from, view.to, candles) : null)
         }
         const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
         if (!made.ok || !made.value) continue
@@ -4151,6 +4169,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       }
       keep.add(id)
       a.bars = bars
+      a.lineKeys = lineKeys
       const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
       if (times !== a.times) {
         a.times = times

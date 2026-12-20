@@ -214,3 +214,26 @@ def test_DP5_the_w_m_exceptions_each_version_from_its_own_daily(monkeypatch, sto
 
 from tests.test_ffseed_wm import store  # noqa: E402,F401 -- fixture
 from tests.test_ffseed_wm_exceptions import r2  # noqa: E402,F401 -- fixture
+
+
+def test_DP6_the_split_check_runs_in_both_builds(monkeypatch, store, r2):  # noqa: F811
+    """The W / M split check (#5473: compared from the newest bar before the split span, `split_window`) holds for the
+    version 1 build and the version 2 build alike."""
+    from api.services import ffseed_wm_exceptions as wx
+    from tests import test_ffseed_wm_exceptions as E
+    monkeypatch.delenv("FFSEED_V1", raising=False)
+    E._seed("AAA", spoil=E._old)
+    E._export(["AAA"])
+    m, key = E._manifest(), f"{ffseed.PREFIX}/latest.json"
+    r2[key] = json.dumps(m).encode()
+    monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof, rows=None: frozenset({"AAA"}))
+    seen, real = [], wx.exceptions
+
+    def spy(*a, **k):
+        seen.append((k.get("floor"), k.get("split"), k.get("span_from")))
+        return real(*a, **k)
+    monkeypatch.setattr(wx, "exceptions", spy)
+    d1 = ffseed.build_tf("D", ["AAA"], E.WED, E.BUILD, comp="raw", quiet=E._quiet, v1=True)[0]
+    wx.after_publish(m, lambda: iter([d1]), lambda: iter([E._pack(["AAA"])]))
+    floors = {f for f, split, span in seen if split is True and span is not None}
+    assert floors == {ffseed.V1_FLOOR_ISO, None}, seen          # v1 (1970 floor) and v2 (the format's), both checked

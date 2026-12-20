@@ -1,0 +1,55 @@
+// app/src/pages/today/todayLayout.js — which Today widgets a member shows, and in what order (iOS app program, 2026-12-19).
+//
+// Stored as ONE server preference, `today_layout` = JSON `{ v: 1, order: [id...], hidden: [id...] }`, so the arrangement
+// follows the member from the app to the phone browser to the iPad. `normalizeTodayLayout` is the only reader: it drops
+// ids it does not know (a widget retired later), appends ids the stored value lacks (a widget added later shows up, at the
+// end, instead of being invisible until the member finds a Reset), and never throws on a bad value.
+
+export const TODAY_LAYOUT_KEY = 'today_layout'
+
+/** Every widget Today can show, in the default order. `to` is where the card's "Open" goes. */
+export const TODAY_WIDGETS = Object.freeze([
+  { id: 'wire', title: 'Morning Wire', icon: 'wire', to: '/morning-wire', open: 'Read the Wire' },
+  { id: 'alerts', title: 'My alerts', icon: 'bell' },
+  { id: 'breadth', title: 'Breadth and exposure', icon: 'breadth', to: '/breadth', open: 'Breadth' },
+  { id: 'watchlist', title: 'My watchlist', icon: 'flag', to: '/charts', open: 'Charts' },
+  { id: 'uct20', title: 'UCT 20', icon: 'star', to: '/uct-20', open: 'Full list' },
+  { id: 'movers', title: 'Movers', icon: 'flame' },
+  { id: 'catalysts', title: 'Catalysts', icon: 'calendar', to: '/calendar', open: 'Calendar' },
+])
+
+const IDS = TODAY_WIDGETS.map((w) => w.id)
+export const DEFAULT_TODAY_LAYOUT = Object.freeze({ v: 1, order: IDS, hidden: [] })
+
+export function normalizeTodayLayout(raw) {
+  let value = raw
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value) } catch { value = null }
+  }
+  if (!value || typeof value !== 'object' || !Array.isArray(value.order)) return DEFAULT_TODAY_LAYOUT
+  const order = []
+  for (const id of value.order) if (IDS.includes(id) && !order.includes(id)) order.push(id)
+  for (const id of IDS) if (!order.includes(id)) order.push(id)
+  const hidden = Array.isArray(value.hidden) ? value.hidden.filter((id, i, a) => IDS.includes(id) && a.indexOf(id) === i) : []
+  return { v: 1, order, hidden }
+}
+
+/** Move `id` one place up (`delta` -1) or down (+1). Out of range: unchanged. */
+export function moveWidget(layout, id, delta) {
+  const order = [...layout.order]
+  const i = order.indexOf(id)
+  const j = i + delta
+  if (i < 0 || j < 0 || j >= order.length) return layout
+  ;[order[i], order[j]] = [order[j], order[i]]
+  return { ...layout, order }
+}
+
+export function setWidgetShown(layout, id, shown) {
+  const hidden = layout.hidden.filter((h) => h !== id)
+  if (!shown) hidden.push(id)
+  return { ...layout, hidden }
+}
+
+export function visibleWidgets(layout) {
+  return layout.order.filter((id) => !layout.hidden.includes(id)).map((id) => TODAY_WIDGETS.find((w) => w.id === id))
+}

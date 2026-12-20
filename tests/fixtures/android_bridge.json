@@ -1,0 +1,15 @@
+{
+  "platform": "android",
+  "global": "uctNative",
+  "bridgeVersion": 1,
+  "properties": [
+    "platform",
+    "bridgeVersion",
+    "shellVersion",
+    "capabilities",
+    "billingMode"
+  ],
+  "methods": [],
+  "capabilities": [],
+  "features": {}
+}

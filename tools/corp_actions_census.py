@@ -304,6 +304,10 @@ REGISTER: dict[tuple, tuple] = {
         OUTSTANDING, "the daily-hole repair WRITES the vendor's adjusted daily bars of the sessions the store lacks, only "
                      "where our closes and the vendor's agree on both sides of the hole (one basis), any other ticker refused "
                      "by name; the rows then carry that basis unlabelled, the same label debt as bars_fetch. CP7's label."),
+    ("api/services/ffseed_daily_quiet.py", VENDOR_ADJUSTED): (
+        OUTSIDE, "the D pack's no-trade proof reads the vendor's ADJUSTED daily only for WHICH SESSIONS have a bar (none "
+                 "after the stored daily's last day = no trade since); no price of the vendor's is written, packed or "
+                 "shown."),
     ("api/services/ffseed_preopen.py", VENDOR_ADJUSTED): (
         OUTSTANDING, "the pre-open re-read reads the vendor's ADJUSTED whole-market daily only to find which stored "
                      "daily bars of the as-of session differ, then WRITES the vendor's adjusted daily bar of that session "
