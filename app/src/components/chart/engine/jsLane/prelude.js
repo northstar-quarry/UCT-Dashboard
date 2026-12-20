@@ -3303,7 +3303,7 @@ function __run(IN) {
     return __sess[i];
   }
   __sessionAt = __session;
-  var __alerts = Object.create(null);
+  var __alerts = Object.create(null), __chartTf = null;
   var bar = {
     trade: __trades.api,
     get index() { return __i; }, get count() { return n; },
@@ -3311,6 +3311,16 @@ function __run(IN) {
     get volume() { return v[__i]; }, get time() { return t[__i]; },
     get isFirst() { return __i === 0; }, get isLast() { return __i === n - 1; },
     get session() { return __session(__i); },
+    // ⭐ (2026-12-20, set N N145: "weekly-chart detection latches on after one calendar gap longer than 5 days, so a daily
+    // chart is treated as weekly") THE CHART'S OWN TIMEFRAME, read once off the smallest spacing of its first bars (a
+    // holiday or a halt never changes it): minutes as a string ('5', '60', '240'), else 'D', 'W' or 'M'
+    get chartTf() {
+      if (__chartTf === null) {
+        var r = __dvResolution();
+        __chartTf = r.isintraday ? String(/H$/.test(r.timeframe) ? r.interval * 60 : r.interval) : r.isweekly ? "W" : r.ismonthly ? "M" : "D";
+      }
+      return __chartTf;
+    },
     input: inputs, state: __state, ta: __ta,
     label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, linefill: __draw.linefill, polyline: __draw.polyline, remove: __draw.remove,
     // ⭐⭐ (coverage item 2, 2026-12-06) bar.alert(message): an alert event on THIS bar with a message built from this
