@@ -519,6 +519,55 @@ def sync_flagged_items(user_id: str, symbols: list[str]) -> dict:
         conn.close()
 
 
+def apply_flagged_ops(user_id: str, add: list[str], remove: list[str]) -> dict:
+    """Apply one device's CHANGES to the account's flags and return the full set.
+
+    ⛔ The server is the authority (P0 2026-12): a device never replaces the set, so a
+    new or cleared device cannot erase flags it never knew about. Idempotent: adding a
+    flagged symbol or removing an absent one is a no-op. A symbol in both lists is
+    treated as an add (the client sends one op per symbol, so it cannot happen there).
+    """
+    get_or_create_flagged_list(user_id)
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM watchlists WHERE user_id = ? AND is_flagged_list = 1", (user_id,)
+        ).fetchone()
+        if not row:
+            return {"items": []}
+        wl_id = row["id"]
+        add_syms = [s.strip().upper() for s in (add or []) if s and s.strip()]
+        add_set = set(add_syms)
+        remove_set = {s.strip().upper() for s in (remove or []) if s and s.strip()} - add_set
+        current_items = _get_items(conn, wl_id)
+        server_syms = {item["sym"] for item in current_items}
+        to_delete = [(item["id"],) for item in current_items if item["sym"] in remove_set]
+        if to_delete:
+            conn.executemany("DELETE FROM watchlist_items WHERE id = ?", to_delete)
+        seen = set()
+        to_add = []
+        for sym in add_syms:
+            if sym in server_syms or sym in seen:
+                continue
+            seen.add(sym)
+            to_add.append((str(uuid.uuid4())[:12], wl_id, sym, ""))
+        if to_add:
+            conn.executemany(
+                "INSERT INTO watchlist_items (id, watchlist_id, sym, notes) VALUES (?,?,?,?)", to_add
+            )
+        wl = dict(row)
+        if to_add or to_delete:
+            now = datetime.now(timezone.utc).isoformat()
+            conn.execute("UPDATE watchlists SET updated_at = ? WHERE id = ?", (now, wl_id))
+            wl["updated_at"] = now
+        conn.commit()
+        wl["items"] = _get_items(conn, wl_id)
+        wl["owner_name"] = _get_display_name(conn, user_id)
+        return wl
+    finally:
+        conn.close()
+
+
 def rename_flagged_list(user_id: str, name: str) -> dict | None:
     """Rename the user's flagged shadow watchlist."""
     conn = get_connection()
