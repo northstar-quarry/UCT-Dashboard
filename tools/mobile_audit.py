@@ -104,6 +104,10 @@ GATE_METRICS = {
     "h1Problems": "pages without exactly one visible h1 (0 or 1)",
     "pageErrors": "uncaught page errors",
     "axeViolations": "axe-core WCAG 2 A/AA violations (serious + critical)",
+    # 2026-12-20 (one change, every app): the two the blocking changed-surface gate ratchets
+    # (tools/mobile_changed_surface.py); on the advisory lane a metric its baseline lacks is recorded, never failed.
+    "overlapTaps": "on-screen controls whose centre another element covers (a tap lands on the wrong thing)",
+    "clippedControls": "controls cut off by the screen edge or an overflow-hidden box (half a button)",
 }
 # Counts that fail the run whatever the baseline says (a broken page, not a debt).
 HARD_FAIL = ("pageErrors",)
@@ -379,7 +383,46 @@ GATE_JS = r"""
     if (rules) walk(rules, false);
   }
 
+  // 11. OVERLAP: an on-screen control whose centre point is covered by something that is not part of it.
+  // 12. CLIPPED: a control whose box is cut, horizontally by the screen, or by an overflow hidden/clip ancestor that
+  //     cannot be scrolled to reveal it (a scroller is fine: the member can scroll; a chip row is meant to). A control
+  //     entirely outside its clipping box is not counted (an off-screen carousel slide), only a partly visible one.
+  const overlapTaps = [], clippedControls = [];
+  const oseen = new Set();
+  const scrollable = (cs) => /(auto|scroll)/.test(cs.overflowX + ' ' + cs.overflowY);
+  document.querySelectorAll('button, a[href], [role=button], [role=tab], [role=menuitem], input:not([type=hidden]), select, textarea, summary').forEach((el) => {
+    const r = visible(el);
+    if (!r || r.width < 2 || r.height < 2) return;
+    const key = name(el);
+    if (oseen.has(key)) return;
+    oseen.add(key);
+    // clipped: intersect with every clipping ancestor (and the viewport, horizontally)
+    let left = Math.max(r.left, 0), right = Math.min(r.right, vw), top = r.top, bottom = r.bottom, scrolls = false;
+    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+      if (scrollable(cs)) { scrolls = true; break; }
+      const pr = p.getBoundingClientRect();
+      if (cs.overflowX !== 'visible') { left = Math.max(left, pr.left); right = Math.min(right, pr.right); }
+      if (cs.overflowY !== 'visible') { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); }
+    }
+    const vwid = right - left, vhgt = bottom - top;
+    if (!scrolls && vwid > 0 && vhgt > 0 && (vwid < r.width - 2 || vhgt < r.height * 0.5)) {
+      clippedControls.push({ el: key, shown: Math.round(vwid) + 'x' + Math.round(vhgt), w: Math.round(r.width), h: Math.round(r.height) });
+    }
+    // overlap: only for a control fully on the first screen (no scrolling needed to test it)
+    if (r.top < 0 || r.left < 0 || r.bottom > vh || r.right > vw || scrolls) return;
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return;
+    const lbl = hit.closest('label');
+    if (lbl && (lbl.contains(el) || (el.id && lbl.htmlFor === el.id))) return;
+    overlapTaps.push({ el: key, under: name(hit) });
+  });
+
   return {
+    overlapTaps: overlapTaps.length, overlapTapsList: overlapTaps.slice(0, 10),
+    clippedControls: clippedControls.length, clippedControlsList: clippedControls.slice(0, 10),
     h1Count: h1s.length,
     h1Problems: h1s.length === 1 ? 0 : 1,
     tapLt44: tap44.length, tapLt44List: tap44.slice(0, 15),
