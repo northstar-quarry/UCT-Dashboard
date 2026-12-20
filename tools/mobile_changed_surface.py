@@ -14,7 +14,8 @@ and FAILS when a changed route, at any of the three:
   * has an uncaught page error;
   * did not measure (the page was not reached, or the touch emulation was lost): an unmeasured page is not a pass;
   * has MORE overlapped controls (`overlapTaps`: a control whose centre point another element covers) or clipped
-    controls (`clippedControls`: a control cut off by the screen edge or an overflow-hidden box) than
+    controls (`clippedControls`: a control cut off by the screen edge or an overflow-hidden box), or pans further
+    sideways inside its own scroller (`pageScrollX`: the app scrolls <main>, so `overflowX` alone reads 0 there), than
     docs/test-data/mobile-webkit/changed-surface-baseline.json records for that route and viewport. A route or
     viewport the baseline does not know (a NEW page) must have zero.
 
@@ -50,7 +51,7 @@ MAIN_JSX = SRC / "main.jsx"
 BASELINE = REPO / "docs" / "test-data" / "mobile-webkit" / "changed-surface-baseline.json"
 VIEWPORTS = ("phone390", "ipadApp", "ipadAppLandscape")
 OVERFLOW_PX = 2
-RATCHETED = ("overlapTaps", "clippedControls")
+RATCHETED = ("overlapTaps", "clippedControls", "pageScrollX")
 #: import() edges a route's file set may cross (see Graph.closure).
 LAZY_HOPS = 2
 

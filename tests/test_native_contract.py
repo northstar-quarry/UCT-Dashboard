@@ -156,8 +156,9 @@ _MIN_REASON = 15
 
 def shell_decision_errors(ledger: dict, fixtures: dict[str, dict]) -> set[str]:
     """Every capability row decides every shell exactly once, with a reason when the shell lacks it, and agrees
-    with the shell's own contract: a shell that declares the capability is in `platforms`; a shell whose contract
-    marks it `unsupported` / `conditional` is NOT (that shell said it lacks it)."""
+    with the shell's own contract: a shell whose contract marks it `unsupported` is NOT in `platforms` (that shell
+    said it lacks it). A `conditional` one (only some builds report it, e.g. Android native-push without
+    google-services.json) may be in `platforms` or `gap`: the site keeps its fallback either way."""
     errors: set[str] = set()
     for cap, row in ledger.items():
         for platform in PLATFORMS:
@@ -169,7 +170,7 @@ def shell_decision_errors(ledger: dict, fixtures: dict[str, dict]) -> set[str]:
                 if platform in (row.get(k) or {}) and len(str(reason or "").strip()) < _MIN_REASON:
                     errors.add(f"{cap}: {k}.{platform} needs a reason")
             f = fixtures.get(platform, {})
-            said_no = {**(f.get("unsupported") or {}), **(f.get("conditional") or {})}
+            said_no = f.get("unsupported") or {}
             if cap in said_no and platform in row.get("platforms", []):
                 errors.add(f"{cap}: {platform}'s contract says it lacks it ({said_no[cap][:60]}), but the row lists it")
     return errors
@@ -314,6 +315,9 @@ def test_rail_catches_an_undecided_shell():
     claims = {"platforms": ["ios", "android"], "not_applicable": {"desktop": "no haptic hardware on a PC"}}
     assert shell_decision_errors({"haptics": claims}, fixtures) == {
         "haptics: android's contract says it lacks it (no motor in this test phone), but the row lists it"}
+    # a CONDITIONAL capability (some builds report it) may be listed: the site keeps its fallback
+    cond = {"desktop": {}, "ios": _IOS, "android": {"conditional": {"haptics": "only builds with the motor plugin"}}}
+    assert shell_decision_errors({"haptics": claims}, cond) == set()
 
 
 def test_rail_catches_platform_string_branching():

@@ -62,7 +62,8 @@ def test_the_why_names_the_file(graph_sets):
 # --- the judge, against planted rows ---
 
 def row(route="/support", vp="phone390", **kw):
-    base = {"route": route, "viewport": vp, "overflowX": 0, "pageErrors": 0, "overlapTaps": 0, "clippedControls": 0}
+    base = {"route": route, "viewport": vp, "overflowX": 0, "pageErrors": 0, "overlapTaps": 0, "clippedControls": 0,
+            "pageScrollX": 0}
     base.update(kw)
     return base
 
@@ -119,4 +120,12 @@ def test_baseline_rows_record_only_measured_gate_viewports():
     rows = clean() + [row(vp="tablet", overlapTaps=5), row(vp="phone390", route="/x", measurementInvalid="404")]
     out = mcs.baseline_rows(rows)
     assert set(out) == {f"/support|{vp}" for vp in mcs.VIEWPORTS}
-    assert out["/support|phone390"] == {"overlapTaps": 0, "clippedControls": 0}
+    assert out["/support|phone390"] == {"overlapTaps": 0, "clippedControls": 0, "pageScrollX": 0}
+
+
+def test_judge_catches_a_page_that_pans_sideways_inside_main():
+    # the app scrolls <main>, so a too-wide element leaves the document's overflowX at 0 (run 50655528631)
+    rows = clean()
+    rows[0]["pageScrollX"] = 1210
+    assert mcs.judge(rows, ["/support"], {}) == ["/support @ phone390: pageScrollX 0 -> 1210 ()"]
+    assert mcs.judge(rows, ["/support"], {"/support|phone390": {"pageScrollX": 1210}}) == []
