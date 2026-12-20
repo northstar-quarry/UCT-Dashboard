@@ -326,7 +326,10 @@ def _ops_ping(text: str) -> None:
             urllib.request.urlopen(req, timeout=10).close()
         except Exception:
             pass
-    threading.Thread(target=_go, daemon=True).start()
+    # auth_db.init_db imports this module, which puts it in bars-api's import graph: every spawn there
+    # leaves the serving CPU (tools/bars_spawn_census.py). Unarmed, bg(fn) is fn itself.
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_go), daemon=True).start()
 
 
 def _discord(text: str) -> None:
