@@ -853,6 +853,25 @@ def _feature_status(payload: dict) -> dict:
         return {"measured": False, "features": []}
 
 
+def _billing_app_modes() -> dict:
+    """The phone apps' billing modes (api/services/billing_mode.py). Never raises: this payload is the
+    universal auth path, so a failure here reads as `none` everywhere (sell nothing in an app)."""
+    try:
+        from api.services import billing_mode
+        return billing_mode.app_modes()
+    except Exception:
+        return {"ios": "none", "android": "none"}
+
+
+def _refuse_in_app_purchase(request: Request) -> None:
+    """403 when a phone app (UCTApp/<platform>/<semver> UA) asks for a checkout or the billing portal
+    while its billing mode does not sell there. Defence in depth behind the client gate
+    (app/src/lib/billingMode.js); the UA is spoofable, so this only ever REFUSES, never grants."""
+    from api.services import billing_mode
+    if not billing_mode.checkout_allowed(request):
+        raise HTTPException(status_code=403, detail=billing_mode.REFUSAL)
+
+
 def _access_payload(user: dict, plan: str) -> dict:
     """Shared access fields for every auth response (signup/login/me).
 
@@ -876,7 +895,7 @@ def _access_payload(user: dict, plan: str) -> dict:
             "days_left": ts["days_left"] if trial_active else 0,
         },
         "paid_equiv": bool(is_paid_plan or trial_active),
-        "billing": {"annual_available": annual_available()},
+        "billing": {"annual_available": annual_available(), "app_modes": _billing_app_modes()},
         # ── S12 rollout cohorts (TERM-068 / RM-N11 rung zero) ───────────────
         # ⭐ THE ONE THING THE CLIENT COULD NOT KNOW. The cohort store has
         # shipped since 2026-09-12 and every gate over it was server-side, so a
@@ -3194,7 +3213,7 @@ class CheckoutRequest(BaseModel):
 
 
 @router.post("/checkout")
-def checkout(user: dict = Depends(get_current_user), body: Optional[CheckoutRequest] = None):
+def checkout(request: Request, user: dict = Depends(get_current_user), body: Optional[CheckoutRequest] = None):
     """Redirect user to Stripe Checkout to subscribe. Optional body {plan}.
 
     No free trial (owner decision 2026-12-19: web and the iOS app match): a new
@@ -3202,6 +3221,7 @@ def checkout(user: dict = Depends(get_current_user), body: Optional[CheckoutRequ
     (knob STRIPE_TRIAL_DAYS, default 0) can bring a first-subscriber trial back
     without a deploy; anyone who has held a subscription before never gets one.
     Members already trialing in Stripe are not touched here."""
+    _refuse_in_app_purchase(request)
     # Pre-launch: nobody is billed while the public site says COMING SOON.
     if coming_soon_mode():
         raise HTTPException(status_code=403, detail="Subscriptions open at launch.")
@@ -3225,8 +3245,9 @@ def checkout(user: dict = Depends(get_current_user), body: Optional[CheckoutRequ
 
 
 @router.post("/portal")
-def portal(user: dict = Depends(get_current_user)):
+def portal(request: Request, user: dict = Depends(get_current_user)):
     """Redirect user to Stripe Customer Portal to manage subscription."""
+    _refuse_in_app_purchase(request)
     try:
         url = create_portal_session(
             user_id=user["id"],
