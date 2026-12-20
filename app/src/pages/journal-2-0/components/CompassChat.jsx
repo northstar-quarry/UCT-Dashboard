@@ -16,6 +16,7 @@ import { VoiceContext } from '../../../context/VoiceContext'
 import useRealtimeSession from '../../../hooks/useRealtimeSession'
 import styles from './CompassChat.module.css'
 import Textarea from '../../../components/ui/Textarea'
+import { useHasNoHover } from '../../../hooks/useBreakpoint'
 
 const SUGGESTED_PROMPTS = [
   'How am I doing this week?',
@@ -41,6 +42,9 @@ export default function CompassChat({ accountId }) {
   const inVoiceSession = !!voice
     && voice.mode === 'c' && voice.status !== 'idle' && voice.status !== 'error'
   const [input, setInput] = useState('')
+  // QA pass 1 (2026-12-20): a phone or tablet has no Cmd key; the shortcut hint is for a keyboard and pointer only.
+  const noHover = useHasNoHover()
+  const composerHint = noHover ? 'Type to Compass…' : 'Type to Compass… (Cmd+Enter to send)'
   const scrollerRef = useRef(null)
   const [showMenu, setShowMenu] = useState(false)
   const [ttsEnabled, setTtsEnabled] = useState(() => {
@@ -322,7 +326,7 @@ export default function CompassChat({ accountId }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={limitHit ? 'Daily limit reached. Resets at midnight UTC.' : 'Type to Compass… (Cmd+Enter to send)'}
+          placeholder={limitHit ? 'Daily limit reached. Resets at midnight UTC.' : composerHint}
           disabled={composerDisabled}
           style={{
             width: '100%', boxSizing: 'border-box', padding: '8px 12px',
