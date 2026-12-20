@@ -204,3 +204,14 @@
 @media (max-width: 1024px) {
   .lfm-mroot .lf-chart-icon { display: none !important; }
 }
+
+/* NO-HOVER DEVICES WIDER THAN A PHONE (QA pass 1, 2026-12-20) ---------------------------------------------------------
+   The iPad app (1032 portrait; 1376 landscape leaves <main> 1024 beside the rail) is narrower than the 17-column tape,
+   so the whole page panned 354 px sideways (changed-surface gate: /live-massive pageScrollX). Here the tape pans in
+   its own box and the header row (still in the sticky group, so it stays on screen) mirrors its scrollLeft
+   (LiveFlowMassive.jsx syncHeadPan). A desktop with a mouse keeps the page scroller it always had. The phone block
+   above already moved the headers into the tape, so it is left alone. */
+@media (hover: none) and (min-width: 641px) {
+  .lfm-mroot .lfm-tape { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  .lfm-mroot .lfm-headpan { overflow: hidden; }
+}
