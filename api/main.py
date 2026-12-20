@@ -7467,9 +7467,14 @@ async def lifespan(app: FastAPI):
     if (os.environ.get("MARKET_INDICATORS_BOOT_JOBS", "1") != "0"
             and not _light_skip("market-indicator-jobs")):
         def _market_indicator_jobs():
+            _restored = [False]   # each pass = bg-lane turns after a restore (series.boot_lane_turn, 2026-12-20)
+            def _mi_turn(name):
+                from api.services.market_indicators import series as _msl
+                return _msl.boot_lane_turn(name, _restored[0])
             try:  # restore the last snapshot, then wait out the post-deploy window (series.py)
                 from api.services.market_indicators import series as _ms0
                 _r0 = _ms0.restore_availability()
+                _restored[0] = bool(_r0)
                 time.sleep(_ms0.boot_delay_s(_r0))
                 from api.services import boot_pace as _bp0
                 _bp0.wait_quiet("market-indicators")   # start into a quiet event loop (2026-12-08)
@@ -7479,7 +7484,8 @@ async def lifespan(app: FastAPI):
                 if os.environ.get("MARKET_INDICATORS_CBOE_REFRESH", "1") != "0":
                     try:
                         from api.services.market_indicators import cboe_store as _cs
-                        res = _cs.refresh()
+                        with _mi_turn("market-indicators-cboe"):
+                            res = _cs.refresh()
                         print(f"[startup] cboe refresh: ingested={res['ingested']} "
                               f"errors={res['errors']}")
                     except Exception as e:
@@ -7490,7 +7496,8 @@ async def lifespan(app: FastAPI):
                 # must never be the one who computes it.
                 try:
                     from api.services.market_indicators import series as _mseries
-                    _mseries.warm_availability()
+                    with _mi_turn("market-indicators-availability"):
+                        _mseries.warm_availability()
                 except Exception as e:
                     print(f"[startup] market-indicator availability warm failed: {e}")
                 time.sleep(int(os.environ.get("CBOE_REFRESH_SECS", "86400")))
