@@ -11,6 +11,7 @@ import {
 // the app shell" cards, and one of them already carries the 44px tap-target
 // floor Slice 2's phone certification established.
 import styles from './CaptureConnectPage.module.css'
+import { PurchaseSurface } from '../../../../lib/billingMode'
 
 /**
  * Where an Android/desktop share sheet lands (Wave L Slice 4 §5).
@@ -136,7 +137,7 @@ export default function ShareTargetPage() {
             was saved.
           </p>
           <div className={styles.actions}>
-            <a className={styles.primary} href="/subscribe">See plans</a>
+            <PurchaseSurface><a className={styles.primary} href="/subscribe">See plans</a></PurchaseSurface>
             <a className={styles.secondary} href="/morning-wire">Not now</a>
           </div>
         </div>
