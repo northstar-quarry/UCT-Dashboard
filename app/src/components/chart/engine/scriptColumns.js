@@ -47,6 +47,12 @@ let _install = null             // {load} -> a promise of {Q, run, ScriptLaneErr
  *  chart loads and never freezes it. Without one (a test, a browser that cannot start it) a run is the page's. */
 const workerClient = () => (_install && _install.client && _install.client.usable() ? _install.client : null)
 export function installScriptSandbox(install) { _install = install && typeof install.load === 'function' ? install : null }
+/** The bars a run on the page reads. ⭐ (2026-12-20) a host with no frame to keep (the rig's node oracle) installs
+ *  `maxBars` and reads as deep as the worker does; the member's page keeps `SCRIPT_PAGE_BARS`.
+ *  ⚰️ The oracle ran a backtest on the newest 5,000 bars (124 trades) while the member's chart, in the worker, ran all
+ *  11,781 (287): the graders were told of a gap no member saw. */
+const pageBars = () => (_install && Number.isInteger(_install.maxBars) && _install.maxBars > 0
+  ? Math.min(_install.maxBars, SCRIPT_MAX_BARS) : SCRIPT_PAGE_BARS)
 
 function hashText(s) {
   let h = 2166136261
@@ -329,7 +335,7 @@ function errorColumns(def, code, message) {
  */
 export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const all = Array.isArray(bars) ? bars : []
-  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : SCRIPT_PAGE_BARS)
+  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : pageBars())
   if (win === all) return windowColumns(def, all, inputs, ctx, computeFor)
   // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
   // are computed on those bars too, which no longer start at the symbol's first bar.
