@@ -20,6 +20,10 @@ os.environ.setdefault("TICKER_SEARCH_CACHE_S", "0")
 # tests set it (tests/test_bars_junk_remove.py).
 os.environ.setdefault("BARS_JUNK_REMOVE", "0")
 os.environ.setdefault("BARS_JUNK_REMOVE_WORKER", "0")
+# (2026-12-20) the daily settle (api/services/bars_daily_settle.py) defaults to DRY in production, which reads the
+# vendor's grouped daily: the worker's nightly build runs it first (`ffseed._nightly`). OFF in tests; its own tests
+# hand their reads in (tests/test_bars_daily_settle.py).
+os.environ.setdefault("BARS_DAILY_SETTLE", "0")
 
 import pytest
 

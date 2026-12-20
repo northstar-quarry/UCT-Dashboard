@@ -137,6 +137,8 @@ SPARSE_MIN_VALUES = 5
 #: the repair then took the shaded band away. A level is judged against a pane series, and an event's silence counted,
 #: only with at least this many defined values; fewer is the warm-up's tail, and nothing is said.
 MIN_RANGE_VALUES = 60
+#: a marker silent while its build's other markers fire at least this many times is a part that is not working
+SIBLING_FIRES_MIN = 10
 
 LINE_TYPES = ("line", "histogram", "value", "area")
 EVENT_TYPES = ("marker", "background")
@@ -770,6 +772,15 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
         names = ", ".join(f"`{_label(k, s)}`" for k, s in events.items())
         out.append(Finding("never-fires", next(iter(events)), f"{names} never fired"))
+    elif total >= SIBLING_FIRES_MIN:
+        # ⭐⭐ (2026-12-20, headline set d strategy-D004: entries and exits marked 95 times, and the "stop-out" diamond the
+        # reply described never drawn: its stop was checked only on trades open at the bar's start) ONE MARKER SILENT
+        # BESIDE MARKERS THAT FIRE is a part that is not working, said by its name (`confirmed`, on the longer history).
+        # A background is a regime, legitimately off for a whole history, and is not judged here.
+        for key, spec in events.items():
+            col = columns.get(key) or []
+            if spec.get("type") != "background" and len(col) >= MIN_RANGE_VALUES and not _fired(col):
+                out.append(Finding("never-fires", key, f"`{_label(key, spec)}` never fired"))
     return out
 
 
@@ -2078,17 +2089,51 @@ def dropped_line(verdict: Optional[Verdict]) -> Optional[str]:
     if verdict is None or not verdict.ran or not verdict.disclosures:
         return None
     notes: List[str] = []
+    alerts: List[str] = []
+    named = _alert_condition_rx()
     for d in verdict.disclosures:
         note = d["note"].rstrip(". ")
+        hit = named.match(note) if named is not None else None
+        if hit:                                       # (2026-12-20) where the condition lives, never "not reproduced"
+            if hit.group(1) not in alerts:
+                alerts.append(hit.group(1))
+            continue
         if note and note not in notes and member_safe(note):
             notes.append(note)
-    if not notes:
+    said = []
+    if notes:
+        what = "; ".join(n if len(n) <= DROPPED_NOTE_CHARS else n[:DROPPED_NOTE_CHARS - 1].rstrip() + "…"
+                         for n in notes[:DROPPED_MAX])
+        if len(notes) > DROPPED_MAX:
+            what += f"; and {len(notes) - DROPPED_MAX} more"
+        said.append(DROPPED_LINE.format(what=what))
+    if alerts:
+        names = ", ".join(f"'{a}'" for a in alerts[:DROPPED_MAX]) + (f" and {len(alerts) - DROPPED_MAX} more"
+                                                                    if len(alerts) > DROPPED_MAX else "")
+        said.append(ALERT_CONDITIONS_LINE.format(names=names))
+    return " ".join(said) or None
+
+
+#: ⭐ (2026-12-20, headline HL1220 pine_edit-D001: "repeats an engine notice that each alert 'is not drawn on the chart',
+#: which reads as a limitation when alerts never draw anyway") a Pine `alertcondition` draws nothing on TradingView either:
+#: it is said once, as where it lives, never under "Not reproduced". The engine's sentence is read from its one author
+#: (`closedTable.json::_alertconditions`, `ast_table.alert_notes`), never restated here.
+ALERT_CONDITIONS_LINE = "Its alert conditions ({names}) are under Alerts, as on TradingView."
+
+
+def _alert_condition_rx() -> Optional["re.Pattern[str]"]:
+    try:
+        from api.services import ast_table
+        spec = ast_table.alert_notes()
+    except Exception:                                  # noqa: BLE001 -- no sentence known: every note is said as before
         return None
-    what = "; ".join(n if len(n) <= DROPPED_NOTE_CHARS else n[:DROPPED_NOTE_CHARS - 1].rstrip() + "…"
-                     for n in notes[:DROPPED_MAX])
-    if len(notes) > DROPPED_MAX:
-        what += f"; and {len(notes) - DROPPED_MAX} more"
-    return DROPPED_LINE.format(what=what)
+    if not spec:
+        return None
+    note, slot = str(spec["memberNote"]).rstrip(". "), str(spec["namePlaceholder"])
+    if slot not in note:
+        return None
+    head, tail = note.split(slot, 1)
+    return re.compile("^" + re.escape(head) + "(.+?)" + re.escape(tail) + "$")
 
 
 #: ⭐⭐ (2026-12-13, failure study M5: state_machine-031, style_heavy-005, ambiguous_clarify-013) advice a member never reads:
@@ -2406,7 +2451,10 @@ _RESULT_ROW = re.compile(r"\b(?:trades?|wins?|win(?:ning)?\s*(?:rate|%)|loss(?:e
                          r"best|worst|pay\s*off|sharpe|net)\b", re.I)
 RESULT_ROWS_SAID = 6
 #: its lead is `reply_claims.DOOR_LINE`'s "On the chart:"
-RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over all the history the chart has loaded."
+#: ⛔ (2026-12-20, drive DV5502: strategy-D001/D004, session_seasonal-D003/D006) it said "over all the history the chart
+#: has loaded" while the chart's own note said "calculated from Jan 30, 2007: the newest 5,000 bars". The JS lane runs on
+#: at most the newest 5,000 bars: this says what is true on every chart, and the chart's note gives the start date.
+RESULTS_ON_CHART = "On the chart: the table gives {rows}, counted over every bar the indicator is calculated on."
 
 
 def drawn_fact(drawings: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -2583,7 +2631,8 @@ def js_daily_supply(sym: str, tf: str) -> Any:
         def read(key: str) -> Dict[str, Any]:
             # (2026-12-13) a daily read k days back (``|D|<field>|<k>``) is the formula lane's ``tf(field[k], 'D')``
             k = ssl.parse_read_key(key)
-            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"]) if k and k["base"] in trees else None)
+            tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"], k.get("inside") is True)
+                                      if k and k["base"] in trees else None)
             if tree is None:
                 return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
             return {"v": ast_interpret.interpret(tree, [dict(b) for b in rows], opts={"tf": tf, "frames": {"D": frame}})}
@@ -2596,7 +2645,8 @@ _READ_CONTRACT = "uct.authoring.patch/1"
 
 
 #: the families of `/api/bars` this server computes from its own stores (`routers.bars.held_series` reads them held)
-MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index")
+#: (2026-12-20) "econ" and "fred": an economic series, read off the same stored vintages its own doors serve
+MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index", "econ", "fred")
 
 
 #: the most outputs one patch may create (the patch contract's own bound is 16)

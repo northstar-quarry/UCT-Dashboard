@@ -2845,6 +2845,19 @@ def _off_session_count_once() -> bool:
     return os.environ.get("BARS_OFF_SESSION_COUNT_ONCE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
+def _off_session_checkpoint_s() -> float:
+    """`BARS_OFF_SESSION_CHECKPOINT_S` (default 60; 0 = off): how often a running pass records how far it got.
+    ⚰️ 2026-12-20: the cursor was written only when the pass ended (its budget or the last ticker). The pass starts
+    ~16 minutes after a web boot and runs up to 10 minutes, and web deployed every 15-20 minutes that day, so a pass
+    was usually stopped by the next deploy first and every boot began again at "A" (production 435a271f: A..EP, then
+    SIGTERM). A checkpoint keeps what a stopped pass finished."""
+    try:
+        v = float(os.environ.get("BARS_OFF_SESSION_CHECKPOINT_S", "") or 60.0)
+    except ValueError:
+        return 60.0
+    return v if v >= 0 else 60.0
+
+
 def purge_off_session_pass(budget_s: float | None = None, mode: str | None = None) -> dict:
     """One pass of the off-session purge over every ticker, RESUMABLE: it stops when `budget_s` is spent and records
     the last ticker it finished, and the next call (the next boot) carries on after it. The FULL history once (until a
@@ -2877,14 +2890,21 @@ def purge_off_session_pass(budget_s: float | None = None, mode: str | None = Non
         except Exception:  # noqa: BLE001 - an unreadable cursor: start over
             pass
     t0 = time.monotonic()
+    t_ck, ckpt_s = t0, _off_session_checkpoint_s()
     last = None
     stopped = False
     for tkr in iter_tickers(c):
         if after is not None and tkr <= after:
             continue
-        if budget_s is not None and time.monotonic() - t0 >= budget_s:
+        now = time.monotonic()
+        if budget_s is not None and now - t0 >= budget_s:
             stopped = True
             break
+        if ckpt_s > 0 and last is not None and now - t_ck >= ckpt_s:
+            # every ticker up to `last` is done: a pass stopped from here on (a deploy's SIGTERM) resumes after it
+            _cursor_set(c, json.dumps({"mode": mode, "full": full, "after": last,
+                                       "errors": prior_errors + out["errors"]}))
+            t_ck = now
         with _bg_lane.turn("off-session-purge"):
             try:
                 got = purge_off_session_intraday(tkr, c, since_ts=since, apply=(mode == "apply"))

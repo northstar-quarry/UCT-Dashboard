@@ -33,7 +33,20 @@ A "network" is the /24 (IPv4) or /48 (IPv6) the login came from, so a phone
 hopping between addresses inside one carrier block counts once.
 
 Exempt: synthetic ``@uctintelligence.internal`` accounts, which automation signs
-in to from fresh browser contexts on every run.
+in to from fresh browser contexts on every run, and the App Review demo account
+(``APP_REVIEW_EMAIL``): Apple's reviewers sign in to it on several devices from
+Apple's networks, and our own daily check of it (app_review_check) signs in too.
+
+**Per device class** (owner decision D2, 2026-12-20; ``SESSION_LIMIT_MODE``,
+default ``class``). The limit counts per KIND of device instead of in one flat
+pool: ``SESSION_PER_CLASS_LIMIT`` (default 1) sessions each for the desktop app,
+a web browser and the phone/tablet app. A member with all three never signs one
+of them out; a second browser signs out the first browser only. The class is
+read from the session's stored User-Agent (``session_class``). A sign-in from our
+own App Review check is a ``probe`` and only ever replaces another probe.
+``SESSION_LIMIT_MODE=flat`` puts back the single pool of ``SESSION_DEVICE_LIMIT``.
+A session this guard signs out leaves a note (``session_evictions``) so that
+device is TOLD why at its next request, never just dropped to sign-in.
 
 Kill switches (read per call, no redeploy needed beyond the variable flip):
 ``SESSION_DEVICE_LIMIT=0`` turns the limit off; ``SESSION_SHARING_GUARD_ENABLED=0``
@@ -73,6 +86,48 @@ def device_limit() -> int:
         return 2
 
 
+SESSION_CLASSES = ("desktop_app", "web", "phone_app")
+PROBE_UA_MARK = "UCT-AppReviewCheck/"
+
+
+def limit_mode() -> str:
+    """``class`` (default, owner decision D2) or ``flat``. Read per call."""
+    v = str(os.environ.get("SESSION_LIMIT_MODE", "class")).strip().lower()
+    return "flat" if v == "flat" else "class"
+
+
+def per_class_limit() -> int:
+    try:
+        return max(1, int(str(os.environ.get("SESSION_PER_CLASS_LIMIT", "1")).strip()))
+    except (TypeError, ValueError):
+        return 1
+
+
+def session_class(user_agent: str | None) -> str:
+    """desktop_app / phone_app / web / probe, from a session's stored User-Agent."""
+    ua = user_agent or ""
+    if PROBE_UA_MARK in ua:
+        return "probe"
+    from api.services.client_platform import platform_of_user_agent
+    plat = platform_of_user_agent(ua)
+    if plat in ("ios", "android"):
+        return "phone_app"
+    if plat == "desktop" or "Electron/" in ua:
+        return "desktop_app"
+    return "web"
+
+
+def is_exempt(email: str | None) -> bool:
+    """Accounts the guard never touches: synthetic automation, and the App Review demo account."""
+    e = (email or "").strip().lower()
+    if not e:
+        return False
+    if e.endswith(EXEMPT_DOMAIN):
+        return True
+    review = (os.environ.get("APP_REVIEW_EMAIL") or "").strip().lower()
+    return bool(review) and e == review
+
+
 def sharing_guard_enabled() -> bool:
     return str(os.environ.get("SESSION_SHARING_GUARD_ENABLED", "1")).strip().lower() not in (
         "0", "false", "no", "off")
@@ -98,7 +153,11 @@ def _email_of(conn, user_id: str) -> str:
 
 
 def _surplus_sessions(conn, user_id: str, keep_token: str, limit: int) -> list:
-    """(token, ip_address, user_agent) of every session beyond the newest ``limit``."""
+    """(token, ip_address, user_agent) of every session the new one replaces.
+
+    ``limit`` is the flat pool (``SESSION_DEVICE_LIMIT``); 0 turns the guard off in either mode. In class mode
+    only sessions of the new session's class compete, ``per_class_limit()`` of them kept (the new one included).
+    """
     if limit <= 0:
         return []
     rows = conn.execute(
@@ -106,7 +165,26 @@ def _surplus_sessions(conn, user_id: str, keep_token: str, limit: int) -> list:
         "ORDER BY COALESCE(last_seen_at, created_at) DESC, created_at DESC",
         (user_id, keep_token),
     ).fetchall()
-    return [tuple(r) for r in rows[limit - 1:]]
+    rows = [tuple(r) for r in rows]
+    if limit_mode() == "flat":
+        return rows[limit - 1:]
+    _ip, new_ua = _session_ip(conn, keep_token)
+    mine = session_class(new_ua)
+    same = [r for r in rows if session_class(r[2]) == mine]
+    return same[per_class_limit() - 1:]
+
+
+def note_evicted(conn, user_id: str, tokens: list, reason: str, by_class: str | None) -> None:
+    """Remember WHY these sessions ended (hashed token: the table never holds a usable credential), so the device
+    that held one is told at its next request. Notes older than 30 days (a session's life) are dropped."""
+    if not tokens:
+        return
+    from api.services.auth_db import ensure_session_evictions, session_token_hash
+    ensure_session_evictions(conn)
+    conn.execute("DELETE FROM session_evictions WHERE at < datetime('now', '-30 days')")
+    conn.executemany(
+        "INSERT OR REPLACE INTO session_evictions (token_hash, user_id, reason, by_class) VALUES (?, ?, ?, ?)",
+        [(session_token_hash(t), user_id, reason, by_class) for t in tokens])
 
 
 def enforce_device_limit(conn, user_id: str, keep_token: str, limit: int) -> int:
@@ -118,6 +196,9 @@ def enforce_device_limit(conn, user_id: str, keep_token: str, limit: int) -> int
     device_login.revoke_linked(conn, [tok for tok, _ip, _ua in surplus], "device_limit")
     for tok, _ip, _ua in surplus:
         conn.execute("DELETE FROM sessions WHERE token = ?", (tok,))
+    if surplus:
+        _ip, new_ua = _session_ip(conn, keep_token)
+        note_evicted(conn, user_id, [tok for tok, _ip, _ua in surplus], "device_limit", session_class(new_ua))
     return len(surplus)
 
 
@@ -219,6 +300,9 @@ def check_sharing(conn, user_id: str, email: str, keep_token: str) -> bool:
         return False
     from api.services import device_login
     device_login.revoke_all_for_user(user_id, "sharing_alarm", except_session=keep_token, conn=conn)
+    others = [r[0] for r in conn.execute(
+        "SELECT token FROM sessions WHERE user_id = ? AND token != ?", (user_id, keep_token)).fetchall()]
+    note_evicted(conn, user_id, others, "sharing_alarm", None)
     cur = conn.execute(
         "DELETE FROM sessions WHERE user_id = ? AND token != ?", (user_id, keep_token))
     signed_out = cur.rowcount
@@ -248,7 +332,7 @@ def after_session_created(user_id: str, token: str) -> None:
         return
     try:
         email = _email_of(conn, user_id)
-        if email.endswith(EXEMPT_DOMAIN):
+        if is_exempt(email):
             return
         kicked = _surplus_sessions(conn, user_id, token, device_limit())
         enforce_device_limit(conn, user_id, token, device_limit())

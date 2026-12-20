@@ -20114,6 +20114,7 @@ def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, 
         source = str(script.get("source") or script.get("pine") or "")
         reply = str(out.get("reply") or "")
         said = reply_claims.hidden_plot_reasons_cut(reply, source) if source else reply
+        said = reply_claims.decimals_said_truly(said, source) if source else said   # (2026-12-20) '#.##' is up to two
         lines = reply_claims.narrowed_condition_lines(said, envelope.get("ops") or [], source)
         said = " ".join([said.strip()] + lines).strip()
         if said != reply:

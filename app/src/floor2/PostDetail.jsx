@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react'
 import { FLAIR } from './data'
 import { Avatar, Author, RenderDoc, timeAgo, isOld, countComments } from './util'
-import { IconBack, IconUp, IconDown, IconBookmark, IconShare, IconPin, IconCheck, IconFlag } from './icons'
+import { IconBack, IconUp, IconDown, IconBookmark, IconPin, IconCheck, IconFlag } from './icons'
+import ShareButton from './ShareButton'
 import Reactions from './Reactions'
 import ReplyBox from './ReplyBox'
 import Comment from './Comment'
@@ -38,9 +39,9 @@ export default function PostDetail({ post, dispatch, onBack, me, canAnswer }) {
       <article className={`card detail accented ${post.pinned ? 'pinned' : ''}`}
         style={{ borderLeftColor: flair.color, borderLeftWidth: '3px' }}>
         <div className="votecol">
-          <button className={`vote-btn up ${v === 1 ? 'on' : ''}`} onClick={() => dispatch({ type: 'VOTE_POST', postId: post.id, dir: 1 })}><IconUp size={20} /></button>
+          <button className={`vote-btn up ${v === 1 ? 'on' : ''}`} aria-label="Upvote" aria-pressed={v === 1} onClick={() => dispatch({ type: 'VOTE_POST', postId: post.id, dir: 1 })}><IconUp size={20} /></button>
           <span className={`vote-score ${v === 1 ? 'up' : v === -1 ? 'down' : ''}`}>{post.votes}</span>
-          <button className={`vote-btn down ${v === -1 ? 'on' : ''}`} onClick={() => dispatch({ type: 'VOTE_POST', postId: post.id, dir: -1 })}><IconDown size={20} /></button>
+          <button className={`vote-btn down ${v === -1 ? 'on' : ''}`} aria-label="Downvote" aria-pressed={v === -1} onClick={() => dispatch({ type: 'VOTE_POST', postId: post.id, dir: -1 })}><IconDown size={20} /></button>
         </div>
         <div className="card-body">
           <div className="post-meta">
@@ -69,7 +70,7 @@ export default function PostDetail({ post, dispatch, onBack, me, canAnswer }) {
             <button className={`act-btn ${post.saved ? 'on' : ''}`} onClick={() => dispatch({ type: 'SAVE_POST', postId: post.id })}>
               <IconBookmark size={16} /> {post.saved ? 'Bookmarked' : 'Bookmark'}
             </button>
-            <button className="act-btn"><IconShare size={16} /> Share</button>
+            <ShareButton post={post} withLabel />
             {post.author !== me?.id && (
               <button className="act-btn" aria-label="Report this post"
                 onClick={() => dispatch({ type: 'REPORT', target: { kind: 'thread', id: post.id }, authorId: post.author })}>

@@ -1403,3 +1403,13 @@ fix keeps a per-symbol outbox in `hooks/flaggedStore.js` and merges the server's
 sit in the main chunk with every star. CI read 2,349,597 B on the PR's merge ref against the 2,348,033 B line (+1,564 B).
 Raised by the owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done",
 then "always"): max 2,348,033 -> 2,352,129 B (+4,096 B as ONE raise, about 2.5 KB of headroom), listed in `owner_raises`.
+
+## 2026-12-20: +4,096 B for the view-URL contract (#5646, X7), owner standing approval
+
+Every meaningful view now has a URL (lane Y1 / X7). The doors themselves load lazily (`TickerHubUrlDoor`,
+`AlertsCenter`), but their mounts and links sit in the main chunk: the bell's "Price alerts" link, the `?hub=` door's
+lazy mount in `Layout.jsx`, the `/alerts` route and the `?ticker=` read on `/options-flow` in `App.jsx`, and the chart
+link's `sheet` param in `lib/chartDeepLink.js`. CI read 2,352,622 B on the PR against the 2,352,129 B line (+493 B).
+X1 (#5640) already moved its own additions off first paint (the alert edit writers and the push-tap router).
+Raised by the owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done",
+then "always"): max 2,352,129 -> 2,356,225 B (+4,096 B as ONE raise, about 3.5 KB of headroom), listed in `owner_raises`.

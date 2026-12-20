@@ -58,6 +58,18 @@ try { delete globalThis.__uctHostRead; } catch (e) { /* a host that defined it u
 // ⭐⭐ (2026-11-30, gap #2) A REFUSAL BY NAME: latched before it is thrown, so a script that catches the error still stops
 // ('__run' throws the latched one again at its end). The host reads 'UCT-REFUSED[<guard>] <sentence>' off the message.
 var __refused = null;
+// a column with at least one value, every value a whole number (a count): shown without decimals
+function __wholeColumn(col) {
+  if (!col) return false;
+  var seen = 0;
+  for (var q = 0; q < col.length; q++) {
+    var v = col[q];
+    if (v === null || v === undefined || typeof v !== "number" || !isFinite(v)) continue;
+    if (Math.floor(v) !== v) return false;
+    seen++;
+  }
+  return seen > 0;
+}
 function __refuse(guard, msg) {
   if (!__refused) __refused = { guard: guard, message: msg };
   throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
@@ -340,8 +352,8 @@ function __dvSize(px) {
 var __DV_SHAPES = { arrow_up: "arrowUp", arrow_down: "arrowDown", triangle_up: "triangleUp", triangle_down: "triangleDown",
   label_up: "labelUp", label_down: "labelDown", circle: "circle", cross: "cross", xcross: "xcross", square: "square",
   diamond: "diamond", flag: "flag" };
-var __DV_LOCS = { above_bar: "above", abovebar: "above", above: "above", top: "above", below_bar: "below", belowbar: "below",
-  below: "below", bottom: "below", absolute: "value" };
+var __DV_LOCS = { above_bar: "above", abovebar: "above", above: "above", top: "top", below_bar: "below", belowbar: "below",
+  below: "below", bottom: "bottom", absolute: "value" };
 // a palette ({ key: { value, label } } or { key: '#hex' }) as key -> colour
 function __dvPalette(cs) {
   var out = {};
@@ -373,11 +385,17 @@ function __dvSymSeries(sym, src) {
 }
 function __dvAccessor(bar, q) {
   var code = q.tf, sym = q.sym;
-  var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : bar.tf(code, src); };
+  // ⭐⭐⭐ (2026-12-20, SEC-15 MEASURED on Deepvue: AMD, 5 minute vs daily, the ATR% cloud's seven levels backed out to its
+  // SMA and ATR) ON AN INTRADAY CHART DEEPVUE'S DAILY ACCESSOR HOLDS THE DAY THE BAR IS INSIDE: the line steps at each
+  // day's open and a past day carries that day's final values (12:50 on Dec 17 read the SMA 496.20, the day's final
+  // 496.19; the morning's own close would have given 495.98). So a daily read here is the day the bar is inside
+  // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
+  var inside = code === "D" && !sym && __dvResolution().isintraday === true;
+  var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src); };
   var ta = {};
-  __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : bar.tfTa(code, n, src === undefined ? "close" : src, len); }; });
+  __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : __tfTa(code, n, src === undefined ? "close" : src, len, inside); }; });
   ta.smma = ta.rma;
-  __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return sym ? null : bar.tfTa(code, n, len); }; });
+  __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return sym ? null : __tfTa(code, n, len, undefined, inside); }; });
   // TA on ANOTHER symbol at the chart's timeframe (named or not): its column is a private series here, and the lane's
   // own helpers run on it (ATR on its own true range)
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
@@ -925,7 +943,6 @@ function __dvHeaderOf(dv) {
     else if (t === "stepline" || t === "step") m.type = "step";
     else if (t === "marker") {
       var locName = String(o.location || "above_bar").toLowerCase(), loc = __DV_LOCS[locName] || "above";
-      if (locName === "top" || locName === "bottom") notes.push("the marker '" + (o.label || k) + "' sits " + (locName === "top" ? "above" : "below") + " each bar, not at the pane's " + locName + " edge");
       m.type = "marker"; m.position = loc;
       if (o.shape !== undefined) m.shape = __DV_SHAPES[String(o.shape)] || "circle";
       if (o.size !== undefined) m.size = __dvSize(o.size);
@@ -1020,11 +1037,13 @@ function __dvHeaderOf(dv) {
         if (ti === 0 || !Object.prototype.hasOwnProperty.call(h.reqs, alias)) h.reqs[alias] = q;
       });
     });
-    // (SEC-15, open until Deepvue's own values are read) on an intraday chart a higher-timeframe read here is the last
-    // COMPLETED period: said, never hidden
-    var tfs = Object.keys(h.reqs).filter(function (a) { return h.reqs[a].tf; });
-    if (tfs.length) notes.push("on an intraday chart its " + tfs.map(function (a) { return "'" + a + "'"; }).join(", ") +
-      " read" + (tfs.length > 1 ? "s use" : " uses") + " the last completed period, not the one still forming");
+    // ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) on an intraday chart a DAILY read of the chart's symbol is the day the
+    // bar is inside, exactly as Deepvue draws it (__dvAccessor): no difference, so no note (the reply lists differences).
+    // A weekly or monthly read, or another symbol's, is the last completed period (Deepvue's not yet measured): said
+    var closedIn = [];
+    Object.keys(h.reqs).forEach(function (a) { var q = h.reqs[a]; if (q.tf && !(q.tf === "D" && !q.sym)) closedIn.push("'" + a + "'"); });
+    if (closedIn.length) notes.push("on an intraday chart its " + closedIn.join(", ") + " read" + (closedIn.length > 1 ? "s use" : " uses") +
+      " the last completed period, not the one still forming");
   }
   return { header: h, notes: notes };
 }
@@ -1063,6 +1082,7 @@ function __dvHeaderText(dv) {
 // averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
 // time: only bar.set names were series. Read-only, and never in place of a built-in or a bar.set name (__src).
 var __dataSeries = null;
+var __declaredData = [];   // this run's 'data' list as declared, supplied or not
 var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
 var __running = false, __pending = Object.create(null);
 var __memo = Object.create(null);   // recursive helper memo: key -> {i, v, ...}
@@ -1302,7 +1322,8 @@ var __readCols = Object.create(null);
 var __readsPending = false;
 var __readsSupplied = null;   // {symbols, timeframes} the host supplies this run, or null (a check run: every read is null)
 function __readCol(sym, tf, field, back) {
-  var key = sym + "|" + tf + "|" + field + (back > 0 ? "|" + back : "");
+  // (2026-12-20) back "now": the day the bar is inside (a Deepvue daily read on an intraday chart, scriptReads.js::READ_INSIDE)
+  var key = sym + "|" + tf + "|" + field + (back === "now" ? "|now" : back > 0 ? "|" + back : "");
   if (key in __readCols) return __readCols[key];
   var r = JSON.parse(__hostRead(key));
   // (2026-12-13) a read the host has not computed yet: this bar asks for every read it needs, then the run stops
@@ -1319,7 +1340,7 @@ var __READ_BACK_MAX = 200;   // crossContext.json::scriptReadBackMax (held equal
 var __READ_HELPERS = { sma: "src", ema: "src", rma: "src", wma: "src", hma: "src", rsi: "src", highest: "src", lowest: "src",
   stdev: "src", percentrank: "src", atr: "len", adx: "len", cci: "len", mfi: "len" };
 var __READ_HELPER_LEN_MAX = 500;
-function __tfTa(code, name, a, b) {
+function __tfTa(code, name, a, b, inside) {
   var f = __tfOf(code, "bar.tfTa");
   if (!f) throw new Error("bar.tfTa needs a timeframe from the indicator's timeframes list");
   var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
@@ -1329,7 +1350,7 @@ function __tfTa(code, name, a, b) {
   if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
   if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
   if (__readsSupplied === null) return null;
-  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", 0)[__i]);
+  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && f === "D" ? "now" : 0)[__i]);
 }
 function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
@@ -1753,6 +1774,10 @@ var __parts = (function () {
   var EARN = "EV-FRD-D0", earnMemo = null;
   function earnings() {
     var d = __dataSeries && __dataSeries[EARN];
+    // ⭐ (2026-12-20, set N N109) LISTED BUT NOT SUPPLIED is a symbol with no reports (a fund, an index) or a chart the read
+    // does not reach: no report on any bar, never a stopped run. ⚰️ It threw "list it in the indicator's data" at a script
+    // that had listed it, and the whole indicator (its lines, its labels) drew nothing on SPY 5m.
+    if (!d && __declaredData.indexOf(EARN) >= 0) return { reported: false, barsSince: null, daysSince: null, gap: null };
     if (!d) throw new Error("bar.earnings() reads '" + EARN + "': list it in the indicator's data, data: ['" + EARN + "']");
     if (!earnMemo || earnMemo.col !== d) {
       var rep = [], since = [], gap = [], last = -1, lastGap = null;
@@ -2387,6 +2412,62 @@ var __lib = (function () {
       if (at.length > len) at.shift();
       return out;
     });
+  }
+  // ⭐⭐ (2026-12-20, set N N148 x3: "divergence fires once in 1500 bars") DIVERGENCE between price and an oscillator, from
+  // swings confirmed 'right' bars later (never repainting). on 'price' (the default) the swings are price's lows / highs and
+  // the oscillator is read on those bars; on 'osc' the swings are the oscillator's own and price is read on its bars
+  // (TradingView's built-in Divergence Indicator). Each swing is compared with the one before of its kind, from 'minBars'
+  // to 'maxBars' bars earlier:
+  //   regular bull: price a lower low, the oscillator a higher low   hidden bull: price a higher low, oscillator a lower low
+  //   regular bear: price a higher high, oscillator a lower high     hidden bear: price a lower high, oscillator a higher high
+  // { bull, bear, hiddenBull, hiddenBear, low, high }: true on the bar the newer swing is confirmed; low / high is
+  // { from: {index, price, osc}, to: {index, price, osc} } for a swing confirmed on this bar (to draw the pair), else null
+  function divergence(osc, opts) {
+    if (typeof osc !== "string" || !osc) throw new Error("bar.ta.divergence(osc, opts): osc is the name of a series set with bar.set, as 'rsi'");
+    opts = opts || {};
+    var left = whole(opts.left === undefined ? 5 : opts.left, "divergence", 1), right = whole(opts.right === undefined ? left : opts.right, "divergence", 1);
+    var minBars = whole(opts.minBars === undefined ? 5 : opts.minBars, "divergence", 1), maxBars = whole(opts.maxBars === undefined ? 60 : opts.maxBars, "divergence", 1);
+    var on = opts.on === undefined ? "price" : opts.on;
+    if (on !== "price" && on !== "osc") throw new Error("bar.ta.divergence(osc, opts): on is 'price' or 'osc', got " + JSON.stringify(on));
+    function pivotOn(src, j, up) {
+      var own = __at(src, j);
+      if (own === null || j - left < 0) return null;
+      for (var q = j - left; q <= j + right; q++) {
+        if (q === j) continue;
+        var x = __at(src, q);
+        if (x === null) { if (q < j) continue; return null; }
+        if (!((up ? own > x : own < x) || (q < j && own === x))) return null;
+      }
+      return own;
+    }
+    var r = walk("__div|" + osc + "|" + left + "|" + right + "|" + minBars + "|" + maxBars + "|" + on, __i, function () { return { lo: null, hi: null }; }, function (st, t) {
+      var res = { bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null };
+      var j = t - right;
+      if (j < 0) return res;
+      [false, true].forEach(function (up) {
+        var hit = on === "price" ? pivotOn(up ? "high" : "low", j, up) : pivotOn(osc, j, up);
+        if (hit === null) return;
+        var pt = { index: j, price: __at(up ? "high" : "low", j), osc: __at(osc, j) };
+        if (pt.price === null || pt.osc === null) return;
+        var prev = up ? st.hi : st.lo;
+        if (up) st.hi = pt; else st.lo = pt;
+        if (!prev || j - prev.index < minBars || j - prev.index > maxBars) return;
+        var pair = { from: copy(prev), to: copy(pt) };
+        if (up) {
+          res.high = pair;
+          if (pt.price > prev.price && pt.osc < prev.osc) res.bear = true;
+          if (pt.price < prev.price && pt.osc > prev.osc) res.hiddenBear = true;
+        } else {
+          res.low = pair;
+          if (pt.price < prev.price && pt.osc > prev.osc) res.bull = true;
+          if (pt.price > prev.price && pt.osc < prev.osc) res.hiddenBull = true;
+        }
+      });
+      return res;
+    });
+    if (!r) return { bull: false, bear: false, hiddenBull: false, hiddenBear: false, low: null, high: null };
+    return { bull: r.bull, bear: r.bear, hiddenBull: r.hiddenBull, hiddenBear: r.hiddenBear,
+      low: r.low ? { from: copy(r.low.from), to: copy(r.low.to) } : null, high: r.high ? { from: copy(r.high.from), to: copy(r.high.to) } : null };
   }
   // ⭐⭐ (2026-12-16, JS capability: chart patterns) THE CLASSIC SHAPES, read off confirmed swings so nothing repaints: a
   // swing is known 'right' bars after it forms, and a pattern is CONFIRMED only by a close through its line.
@@ -3064,7 +3145,7 @@ var __lib = (function () {
   }
   var TA = {
     candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, structure: structure, adr: adr, rvol: rvol, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, divergence: divergence, structure: structure, adr: adr, rvol: rvol, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
@@ -3317,6 +3398,7 @@ function __run(IN) {
   for (var name in decl) inputs[name] = __inputValue(decl[name], Object.prototype.hasOwnProperty.call(IN.inputs || {}, name), (IN.inputs || {})[name]);
   var data = IN.data || {};
   var declaredData = Array.isArray(__def.data) ? __def.data : [];
+  __declaredData = declaredData.map(String);
   var userSet = Object.create(null);
   __pending = Object.create(null); __running = false;
   __dataSeries = Object.create(null);
@@ -3637,6 +3719,10 @@ function __run(IN) {
     // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
     if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;
+    // ⭐ (2026-12-20, headline HL1220 breadth-D003: a count axis printed "20000.00") a line, step or histogram in a pane of
+    // its own whose every value is a whole number (a count, a streak, a stage) is shown without decimals, unless it says
+    else if (od.decimals === undefined && (t3 === "line" || t3 === "histogram" || t3 === "step")
+        && (od.pane === undefined ? meta.pane === "own" : String(od.pane).indexOf("own") === 0) && __wholeColumn(out[keys[k3]])) m3.decimals = 0;
     // (2026-12-17) a value the member READS in the legend and the chart does not draw: a rate, a count, a state's number
     if (t3 === "value" && od.legend === true) m3.legend = true;
     // ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number instead of its name") the NAMES of its

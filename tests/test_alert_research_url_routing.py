@@ -99,7 +99,9 @@ def test_an_empty_symbol_does_not_fabricate_a_destination():
 
 def test_indicator_alert_source_still_stamps_research_url(monkeypatch):
     """The one source value that also has to clear claim_delivery's fire-once
-    gate first — confirmed the new field survives that gate unrelated."""
+    gate first — confirmed the new field survives that gate unrelated.
+    ⭐ D3 (2026-12-20): an indicator alert's click-through is its CHART
+    (`tests/test_alert_opens_chart.py`); with no tf the chart keeps its own."""
     monkeypatch.setattr(
         "api.services.indicator_alert_service.claim_delivery",
         lambda alert_id: True,
@@ -109,7 +111,7 @@ def test_indicator_alert_source_still_stamps_research_url(monkeypatch):
         source="indicator_alert", extra_data={"alert_id": 1},
     )
     alerts = alerts_svc.get_alerts(user_id="u1")
-    assert alerts[0]["data"]["research_url"] == "/research/TSLA"
+    assert alerts[0]["data"]["research_url"] == "/charts?sym=TSLA"
 
 
 def test_an_already_supplied_research_url_wins_unchanged():
@@ -134,10 +136,11 @@ PRICE_ALERT = {"id": "a1", "user_id": "u2", "sym": "AKAM",
 
 
 def test_price_alert_gets_a_research_url(monkeypatch):
+    """⭐ D3 (2026-12-20): the price alert's click-through is the CHART on that alert."""
     monkeypatch.setattr(wls, "_get_user_email", lambda uid: None)  # skip email
     wls._deliver_alert(dict(PRICE_ALERT), 96.25)
     alerts = alerts_svc.get_alerts(user_id="u2")
-    assert alerts[0]["data"]["research_url"] == "/research/AKAM"
+    assert alerts[0]["data"]["research_url"] == "/charts?sym=AKAM&alert=a1"
 
 
 def test_price_alert_research_url_survives_alongside_existing_fields(monkeypatch):
@@ -148,7 +151,7 @@ def test_price_alert_research_url_survives_alongside_existing_fields(monkeypatch
     assert data["target_price"] == 95.0
     assert data["current_price"] == 96.25
     assert data["direction"] == "above"
-    assert data["research_url"] == "/research/AKAM"
+    assert data["research_url"] == "/charts?sym=AKAM&alert=a1"  # D3 (2026-12-20)
 
 
 # ─── non-security families must stay untouched ──────────────────────────────

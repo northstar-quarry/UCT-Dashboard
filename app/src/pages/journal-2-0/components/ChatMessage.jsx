@@ -10,6 +10,8 @@ import { renderMarkdown } from '../lib/coachMarkdown'
 import ChatToolChip from './ChatToolChip'
 import UIcon from '../../../components/ui/UIcon'
 
+import { cardText } from '../lib/compassCardText'
+
 export default function ChatMessage({ message, toolResults = {}, toolSummaries = {} }) {
   const role = message.role
   if (role === 'tool') return null   // tool rows render inside the assistant message via chips
@@ -45,7 +47,7 @@ export default function ChatMessage({ message, toolResults = {}, toolSummaries =
           </div>
         )}
         {message.content && (
-          <div>{renderMarkdown(message.content)}</div>
+          <div>{renderMarkdown(cardText(message))}</div>
         )}
         {Array.isArray(message.tool_calls) && message.tool_calls.length > 0 && (
           <div style={{ marginTop: 6 }}>

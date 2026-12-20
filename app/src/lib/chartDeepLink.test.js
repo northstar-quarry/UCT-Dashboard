@@ -39,8 +39,39 @@ describe('chart deep link', () => {
     expect(stripChartsLink(stripChartsLink('?sym=AMD&tf=15'))).toBe('')
   })
 
+  it('X1: the alert rides the link, both ways, and is stripped with the rest', () => {
+    const path = chartsLinkPath({ symbol: 'nvda', tf: 'D', alert: 'a1b2-c3' })
+    expect(path).toBe('/charts?sym=NVDA&tf=D&alert=a1b2-c3')
+    expect(readChartsLink(path.slice(path.indexOf('?')))).toEqual({ symbol: 'NVDA', tf: 'D', alert: 'a1b2-c3' })
+    expect(readChartsLink('?alert=a1')).toEqual({ symbol: null, tf: null, alert: 'a1' })
+    expect(stripChartsLink('?sym=NVDA&alert=a1&keep=1')).toBe('?keep=1')
+  })
+
+  it('X1: an alert id that is not an id is never handed on', () => {
+    expect(readChartsLink('?sym=NVDA&alert=%3Cscript%3E')).toEqual({ symbol: 'NVDA', tf: null })
+  })
+
+  it('X7: the contract spelling `symbol=` opens the chart too, and is stripped', () => {
+    expect(readChartsLink('?symbol=nvda&tf=D')).toEqual({ symbol: 'NVDA', tf: 'D' })
+    // `sym=` wins when both are present (it is what every link here writes)
+    expect(readChartsLink('?symbol=AAPL&sym=NVDA')).toEqual({ symbol: 'NVDA', tf: null })
+    expect(stripChartsLink('?symbol=NVDA&x=1')).toBe('?x=1')
+  })
+
   it('the absolute URL is the path on this origin', () => {
     expect(chartsLinkUrl({ symbol: 'AMD', tf: '15' }))
       .toBe(`${window.location.origin}/charts?sym=AMD&tf=15`)
+  })
+})
+
+// X7 (2026-12-20): `sheet=<tracingId>` opens the chart on that tracing sheet.
+describe('X7: a tracing sheet in the link', () => {
+  it('round-trips, is stripped with the rest, and refuses a hostile id', async () => {
+    const m = await import('./chartDeepLink')
+    expect(m.CHART_SHEET_PARAM).toBe('sheet')
+    expect(m.chartsLinkPath({ symbol: 'NVDA', sheet: 't-1' })).toBe('/charts?sym=NVDA&sheet=t-1')
+    expect(m.readChartsLink('?sheet=t-1')).toEqual({ symbol: null, tf: null, sheet: 't-1' })
+    expect(m.readChartsLink('?sym=NVDA&sheet=%3Cx%3E')).toEqual({ symbol: 'NVDA', tf: null })
+    expect(m.stripChartsLink('?sheet=t-1&keep=1')).toBe('?keep=1')
   })
 })

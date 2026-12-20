@@ -28,6 +28,7 @@ import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Positions from '../hooks/useJ2Positions'
 import useCompassOverview from '../hooks/useCompassOverview'
 import useScope from '../hooks/useScope'
+import { scopeFilterCount } from '../../../lib/journal-2-0/scope'
 import usePreferences from '../../../hooks/usePreferences'
 import UIcon from '../../../components/ui/UIcon'
 import ImportCsvModal from '../components/ImportCsvModal'
@@ -88,7 +89,9 @@ export default function TodaySurface() {
   const { show: showFirstReport, dismiss: dismissFirstReport } = useFirstReport()
   const { accountId, account, accounts } = useJ2SelectedAccount()
   const { overview } = useCompassOverview(accountId)
-  const { isActive: scopeActive } = useScope()
+  // A filter narrowing the other pages (never the account, which is always chosen) is what Today does not apply.
+  const { scope } = useScope()
+  const scopeActive = scopeFilterCount(scope) > 0
   const { prefs, setPref } = usePreferences()
   const isTouch = useIsTouch()
   const { refresh: refreshPositions } = useJ2Positions()
@@ -135,7 +138,7 @@ export default function TodaySurface() {
   const scopeNote = scopeActive ? (
     <div className={styles.scopeNote} role="note">
       <UIcon name="eye" size={13} style={{ verticalAlign: '-2px', marginRight: 6 }} />
-      Scope filter isn&apos;t applied on Today — it stays your live snapshot.
+      Your filters apply to the other pages. Today always shows everything, live.
     </div>
   ) : null
 

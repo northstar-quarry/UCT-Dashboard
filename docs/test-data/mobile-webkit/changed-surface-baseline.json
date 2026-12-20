@@ -1,0 +1,50 @@
+{
+  "_doc": "Debt the blocking `mobile changed-surface gate` (tools/mobile_changed_surface.py) allows per route|viewport: it fails only when a changed route has MORE than this (a row missing here, or a metric missing in a row, means 0). Lower a number when you fix the debt; never raise one to pass a PR (fix the page). Measured on run 50657637941 (2026-12-20, WebKit, sandbox, signed-in admin), with the AppTabBar overlaps the probe no longer counts removed.",
+  "rows": {
+    "/desk|ipadApp": {
+      "overlapTaps": 1,
+      "clippedControls": 0,
+      "pageScrollX": 0
+    },
+    "/desk|ipadAppLandscape": {
+      "overlapTaps": 1,
+      "clippedControls": 0,
+      "pageScrollX": 0
+    },
+    "/desk|phone390": {
+      "overlapTaps": 1,
+      "clippedControls": 0,
+      "pageScrollX": 0
+    },
+    "/journal/notebook|phone390": {
+      "overlapTaps": 6,
+      "clippedControls": 0,
+      "pageScrollX": 0
+    },
+    "/live-massive|ipadApp": {
+      "overlapTaps": 0,
+      "clippedControls": 0,
+      "pageScrollX": 0
+    },
+    "/live-massive|ipadAppLandscape": {
+      "overlapTaps": 0,
+      "clippedControls": 0,
+      "pageScrollX": 0
+    },
+    "/options-flow|ipadApp": {
+      "overlapTaps": 0,
+      "clippedControls": 0,
+      "pageScrollX": 0
+    },
+    "/options-flow|ipadAppLandscape": {
+      "overlapTaps": 0,
+      "clippedControls": 0,
+      "pageScrollX": 0
+    },
+    "/screener|phone390": {
+      "overlapTaps": 0,
+      "clippedControls": 5,
+      "pageScrollX": 0
+    }
+  }
+}

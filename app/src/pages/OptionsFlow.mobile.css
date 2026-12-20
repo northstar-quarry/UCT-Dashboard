@@ -484,3 +484,24 @@
 @media (max-width: 1024px) {
   .of-mroot .of-modes > button { min-height: var(--tap-min, 44px); }
 }
+
+/* NO-HOVER DEVICES (QA pass 1, 2026-12-20) -----------------------------------------------------------------------------
+   The root's inline zoom:1.18 made the flow rows (position notes, "N hits — sustained accumulation") about 1,170 px wide,
+   wider than <main> in the iPad app (1032 portrait; 1376 landscape leaves main 1024 beside the rail), so the whole page
+   panned 148 px sideways (changed-surface gate: /options-flow pageScrollX). A touch screen gets the 1:1 size the
+   phone block above already uses; a desktop with a mouse keeps its magnified dashboard. */
+@media (hover: none) {
+  .of-mroot { zoom: 1 !important; }
+}
+
+/* TOUCH TIER (<=1024px), QA pass 2 (2026-12-21), owner decision 8: once a touch screen dropped the root's zoom:1.18
+   (QA pass 1, the iPad app panned sideways), the lookback / top-N / side segments were 44 px tall but 34-43 px wide.
+   A width floor too. Measured on production in WebKit iPad-app emulation with this rule injected: 12 controls under
+   44 -> 0 at 1376 and 9 -> 0 at 1032, and <main> still pans 0 px. */
+@media (max-width: 1024px) {
+  .of-mroot .of-chiprow > button,
+  .of-mroot .of-chiprow-wrap > button,
+  .of-mroot .of-chiprow-seg > button {
+    min-width: var(--tap-min, 44px);
+  }
+}

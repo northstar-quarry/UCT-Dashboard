@@ -67,6 +67,7 @@ import {
 import {
   usePriceAlertRows, activeAlertLevels, alertPriceLines, syncAlertPriceLines,
 } from './chart/priceAlertLines'
+import { useAlertSpotlight, spotlightFor, mountSpotlightLine } from '../lib/alertSpotlight'
 import {
   useMyTradeFills, buildMyTradeMarkers, sameMyTrades, withMyTradeMarkers, EMPTY_MY_TRADES,
 } from './chart/myTradeMarkers'
@@ -20717,6 +20718,12 @@ function StockChartBody({
   useEffect(() => {
     syncAlertPriceLines(alertLinesRef.current, candleSeriesRef.current, alertLineOpts)
   }, [alertLineOpts, chartReady])
+
+  // ⭐ X1 / D3 (owner, 2026-12-20): the alert a notification opened this chart on (`/charts?sym=…&alert=<id>`,
+  // alertSpotlight.js) — a gold line at its level that pulses for 2 s, then holds while its card is open. A VIEW: it
+  // draws on whichever chart shows that symbol, independent of the Price alerts setting, and nothing is saved.
+  const _spot = spotlightFor(useAlertSpotlight(), sym)
+  useEffect(() => mountSpotlightLine(candleSeriesRef.current, _spot), [_spot, chartReady, chartGen])
 
   // Chart Settings → My trades: new fills, a new bar range, a symbol switch or the switch itself re-hands the ONE markers
   // controller the whole list (the chart's markers + these) — without re-running updateChart. No controller yet: the

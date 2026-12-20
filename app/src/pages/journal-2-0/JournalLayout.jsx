@@ -62,6 +62,7 @@ import TrialBanner from './components/TrialBanner'
 import styles from './JournalLayout.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
 import { useJournalAgentHost } from '../../agent/hosts/usePageAgentHosts'
+import { canSellOnWeb, NOT_IN_PLAN } from '../../lib/billingMode'
 
 // Wave 14 perf lane (docs/notebook/wave14-perf.md): the header's three on-demand dialogs load
 // when first opened, not with the shell. Each is mounted only while its flag below is true, so
@@ -311,7 +312,7 @@ export default function JournalLayout() {
                   disabled
                   className={`${styles.navItem} ${styles.navItemLocked}`}
                   data-locked="true"
-                  title="Compass — upgrade to unlock AI coaching"
+                  title={canSellOnWeb() ? 'Compass — upgrade to unlock AI coaching' : `Compass — ${NOT_IN_PLAN}`}
                   {...primaryNavItemProps(item.to, { disabled: true })}
                 >
                   <UIcon name={item.icon} size={16} />
