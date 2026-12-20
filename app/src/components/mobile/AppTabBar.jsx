@@ -16,6 +16,7 @@ import { AuthContext } from '../../context/AuthContext'
 import { FREE_PAGES } from '../../constants/freePages'
 import UIcon from '../ui/UIcon'
 import styles from './AppTabBar.module.css'
+import { canSellOnWeb } from '../../lib/billingMode'
 
 const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
 
@@ -56,7 +57,8 @@ export default function AppTabBar({ onMore, moreOpen = false }) {
       return
     }
     const locked = !isPaid && !FREE_PAGES.includes(tab.to)
-    navigate(locked ? '/subscribe' : tab.to)
+    // Inside the phone app nothing sells (lib/billingMode.js): a locked tab opens its page, whose own guard decides.
+    navigate(locked && canSellOnWeb() ? '/subscribe' : tab.to)
   }
 
   return (
