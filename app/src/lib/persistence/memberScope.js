@@ -136,7 +136,14 @@ function hasLiveMemberData(ls) {
   return keysOf(ls).some((full) => MEMBER_LOCAL_PREFIXES.some((p) => isPrefixed(full, p)))
 }
 
-/** LEGACY: the device's own record of its most recent member, when every record that exists agrees; else null. */
+// keys that name the account that wrote them (the id is group 1)
+const PER_ACCOUNT_KEY_IDS = [
+  /^uct\.desk\.v1:([^:]+):/, /^uct\.nb\.widgetUses\.(.+)$/, /^uct\.nb\.widgetDraft\.(.+)$/, /^uct-restore-points:(.+)$/,
+  /^uct\.agent\.welcomed\.(.+)$/, /^uct\.charts\.watchlist\.lastList\.v1\.u(.+)$/, /^uct\.screener\.(?:lastScreen|landingSeed):(.+)$/,
+]
+
+/** LEGACY: the device's own record of its member (the auth record, the board copy, the flagged owner, the accounts its
+ *  per-account keys name), when every record that exists names the SAME account; else null. */
 export function legacyOwnerEvidence(ls = safeStorage()) {
   const ids = new Set()
   const fromJson = (key, field) => {
@@ -145,6 +152,10 @@ export function legacyOwnerEvidence(ls = safeStorage()) {
   fromJson('uct.meSnapshot.v1', 'userId')
   fromJson('uct.boardSnapshot.v1', 'userId')
   try { const f = ls.getItem('uct_flagged_owner'); if (f) ids.add(String(f)) } catch { /* */ }
+  // ...and the accounts the device's per-account keys name (any second account anywhere ⇒ no owner: UNCLAIMED)
+  for (const k of keysOf(ls)) {
+    for (const re of PER_ACCOUNT_KEY_IDS) { const m = re.exec(k); if (m && m[1] !== 'anon' && m[1] !== 'me') ids.add(m[1]) }
+  }
   return ids.size === 1 ? [...ids][0] : null
 }
 

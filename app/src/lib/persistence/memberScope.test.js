@@ -92,6 +92,15 @@ describe('the swap: account A\'s data never appears for account B on the same br
     expect(visible()).toEqual(A_DATA)
   })
 
+  it('S5b ...whose per-account keys name only A: A\'s; a second account\'s key anywhere: nobody\'s', () => {
+    put(A_DATA)
+    localStorage.setItem('uct-restore-points:A', '[]')
+    localStorage.setItem('uct.agent.welcomed.anon', '1')        // signed out: names nobody
+    expect(legacyOwnerEvidence()).toBe('A')
+    localStorage.setItem('uct.desk.v1:C:board1', '{}')
+    expect(legacyOwnerEvidence()).toBeNull()
+  })
+
   it('S6 ...whose records name nobody (or disagree): sealed UNCLAIMED, handed to nobody who signs in next', () => {
     put(A_DATA)
     localStorage.setItem('uct.meSnapshot.v1', JSON.stringify({ userId: 'A' }))
