@@ -39,6 +39,7 @@ import ConnectedAppsCard from './journal-2-0/components/connectors/ConnectedApps
 import IndicatorAlertManager from '../components/chart/IndicatorAlertManager'
 import FilingWatchesPanel from '../components/settings/FilingWatchesPanel'
 import PushNotificationsRow from '../components/settings/PushNotificationsRow'
+import BlockedMembersRow from '../components/settings/BlockedMembersRow'
 import StudySettingsCard from '../components/settings/StudySettingsCard'
 import IndicatorMemoryCard from '../components/settings/IndicatorMemoryCard'
 import AlertRoutingPanel from '../components/settings/AlertRoutingPanel'
@@ -2008,6 +2009,7 @@ export default function Settings() {
               <span style={{ fontSize: 13.5, color: 'var(--set-bright)' }}>{since || '—'}</span>
               {since && <span className={styles.daysTag}>{memberDuration(user.created_at)}</span>}
             </SetRow>
+            <BlockedMembersRow />
           </div>
         </TileCard>
   )

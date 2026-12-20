@@ -81,6 +81,11 @@ COMMUNITY_KEYED = (
     ("floor_events", "actor_id"),
     ("floor_events", "target_user_id"),
     ("floor_attachments", "owner_id"),
+    # iOS PR-6: blocks in BOTH directions (who they blocked, and who blocked them) and the
+    # content filter's hit log (no text, but keyed to the member).
+    ("member_blocks", "blocker_id"),
+    ("member_blocks", "blocked_id"),
+    ("ugc_filter_hits", "user_id"),
 )
 
 #: community.db -- (table, column): the row stays, the member's id is cleared ('' where NOT NULL).
