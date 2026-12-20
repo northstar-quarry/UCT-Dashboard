@@ -190,6 +190,7 @@ from api.routers import inbound_alerts as inbound_alerts_router
 from api.routers import trade_exchange_news as trade_exchange_news_router
 from api.routers import alerts as alerts_router
 from api.routers import flow_alert_receipt as flow_alert_receipt_router
+from api.routers import well_known as well_known_router
 from api.routers import journal_two as journal_two_router
 # Wave 6 (controller wiring). notebook_insights MUST be mounted BEFORE
 # journal_two: it serves /api/j2/notes/tasks and /api/j2/notes/{id}/unlinked-mentions,
@@ -12104,6 +12105,21 @@ async def lifespan(app: FastAPI):
                     _desktop_events.alert_tick()
                 except Exception as _e:  # noqa: BLE001
                     print(f"[desktop-event] alert tick failed: {_e}")
+                # iOS app lane E (2026-12): two DARK checks ride this hourly tick instead of adding leader jobs
+                # (docs/web-scheduled-jobs.txt ceiling). Each is gated inside on its own flag and its own clock:
+                # the weekly browser / desktop / iOS scorecard (CLIENT_SCORECARD_ENABLED, Mondays from 08:00 ET,
+                # once per ISO week) and the App Review demo-account check (APP_REVIEW_CHECK_ENABLED, from 06:00
+                # ET until it passes once that day; a failure alerts OPS once a day).
+                try:
+                    from api.services import client_scorecard as _client_scorecard
+                    _client_scorecard.weekly_tick()
+                except Exception as _e:  # noqa: BLE001
+                    print(f"[scorecard] tick failed: {_e}")
+                try:
+                    from api.services import app_review_check as _app_review_check
+                    _app_review_check.daily_tick()
+                except Exception as _e:  # noqa: BLE001
+                    print(f"[app-review-check] tick failed: {_e}")
             _scheduler.add_job(_desktop_events_tick,
                                trigger=CronTrigger(minute=23, timezone=_ET),
                                id="desktop_events_alerts", max_instances=1, coalesce=True,
@@ -13100,6 +13116,10 @@ app.include_router(alerts_router.router)
 # does its own paid check in-handler. Recorded in
 # api/auth_surface_read_baseline.json as kind=inline.
 app.include_router(flow_alert_receipt_router.router)
+# /.well-known/apple-app-site-association + /.well-known/assetlinks.json (iOS/Android
+# app links + password autofill). 404 until APPLE_TEAM_ID / ANDROID_* are set. Must be
+# included far above `spa_fallback`, which would answer both with index.html.
+app.include_router(well_known_router.router)
 # Wave 6 (controller wiring) -- ORDER IS LOAD-BEARING: notebook_insights before
 # journal_two, or /api/j2/notes/tasks is answered as a note called "tasks"
 # (lane F's report; rail tests/test_main_router_order.py).
@@ -13107,6 +13127,10 @@ app.include_router(notebook_insights_router.router)
 app.include_router(client_errors_router.router)
 # Desktop plan 5.1: the desktop shell's enum-only telemetry door (session optional) + admin read.
 app.include_router(desktop_events_router.router)
+# Imported here, not with the routers at the top, so it shifts no line number above it (the web jobs
+# census keys an id-less job by its line).
+from api.routers import app_config as app_config_router  # noqa: E402
+app.include_router(app_config_router.router)  # phone app minimum version (lane E, 2026-12)
 app.include_router(perf_beacon_router.router)
 # Speed and reliability plan item 1: admin read of the per-request and thread-pool timing record.
 app.include_router(request_timing_router.router)
@@ -15790,6 +15814,16 @@ if os.path.exists(DIST):
     # Root-level public/ files are NOT covered by the /assets mount, so each
     # needs an explicit route or the SPA catch-all serves index.html instead —
     # the OG card silently never renders and crawlers get HTML for robots/sitemap.
+    # iOS home-screen icon (Safari "Add to Home Screen", and the iOS app's link previews).
+    # 180x180 PNG; without this route the SPA catch-all hands iOS index.html.
+    @app.get("/apple-touch-icon.png", include_in_schema=False)
+    def _serve_apple_touch_icon():
+        return FileResponse(
+            os.path.join(DIST, "apple-touch-icon.png"),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/og-image.png", include_in_schema=False)
     def _serve_og_image():
         return FileResponse(

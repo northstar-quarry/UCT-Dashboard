@@ -92,10 +92,14 @@ def _live_stores() -> dict:
     import functools
     from api.services import alert_erasure as ae
     from api.services import user_definitions_erasure as ude
+    from api.services import community_erasure as ce
     stores = {"user_definitions": (ude.live_connection, ude.live_path)}
     for s in ae.STORES:
         stores[s.name] = (functools.partial(ae.live_connection, s.name),
                           functools.partial(ae.live_path, s.name))
+    # The Floor (community.db, PR-7a): a vote, reaction or notification a late writer recorded for
+    # a deleted member, or a post that landed after the purge, is swept the same way.
+    stores["community"] = (ce.live_connection, ce.live_path)
     return stores
 
 

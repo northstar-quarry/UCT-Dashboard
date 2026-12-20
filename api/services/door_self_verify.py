@@ -181,7 +181,8 @@ _ONE_PANE_RX = re.compile(r"\b(?:one|same|single|shared?)\s+(?:\w+\s+)?(?:panes?
 
 #: ⭐ (2026-12-11, gallery market-direction-ftd graded 30) words that describe STATES FOLLOWING ONE ANOTHER: a build for
 #: such an ask whose state colour sits on one value almost always is a state that, once entered, never leaves
-_STATES_RX = re.compile(r"\b(?:states?|stages?|regimes?|switch(?:es|ed)?\s+(?:it\s+)?(?:to|back)|turns?\s+(?:green|red|"
+#: (2026-12-19, dev asks M035, M036: "phases", "cycle" name states too, for `unseen_states`)
+_STATES_RX = re.compile(r"\b(?:states?|stages?|phases?|cycle|regimes?|switch(?:es|ed)?\s+(?:it\s+)?(?:to|back)|turns?\s+(?:green|red|"
                         r"back)|flips?\s+(?:to|back)|back\s+to|from\s+\w+(?:\s+\w+){0,3}\s+onward|follow-?through|"
                         r"rally\s+attempt|uptrend|downtrend)\b", re.I)
 
@@ -918,6 +919,10 @@ def check_raw_digits(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Lis
         if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
             continue
         vals = _finite(columns.get(key))
+        # ⭐⭐ (2026-12-19, dev asks M026, M017: "a note about axis number format is appended although that format is already
+        # set") an output that declares `format: 'volume'` already reads in K / M / B on the chart: nothing to offer
+        if str(spec.get("format") or "").lower() == "volume":
+            continue
         if len(vals) >= 10 and _size(vals) >= RAW_DIGITS_AT:
             return [Finding("raw-digits", key,
                             f"`{_label(key, spec)}` runs to about {_size(vals):.3g}; its axis can read in K / M / B "
@@ -1417,6 +1422,148 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     return out
 
 
+#: ⭐⭐ (2026-12-19, dev asks M035, M036) the kill switch of `unseen_states` and `check_rearms` (default on)
+STATE_REACH_ENV = "DOOR_STATE_REACH"
+#: a state is said never to have shown only on a run of at least this many bars (the chart's longer history)
+STATE_REACH_MIN_BARS = 1000
+#: ...and only of a build with at least this many states that can be named
+STATE_REACH_MIN_STATES = 3
+#: the words of a colour setting's or a marker's label that are not the state's name ("Accumulation colour")
+_STATE_NAME_NOISE = re.compile(r"\b(?:colou?rs?|shad(?:e|es|ing)|backgrounds?|bg|fills?|bars?|candles?|stages?|states?|"
+                               r"phases?|regimes?|zones?|markers?)\b", re.I)
+_NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+#: a marker that says a setup is OFF (never an exit, a stop or a sell: those end a trade, and the next one may start at once)
+_CANCEL_RX = re.compile(r"\b(?:cancel(?:s|led|ed)?|invalid(?:ated)?|void(?:ed)?|fail(?:s|ed)?|reset)\b", re.I)
+#: at least this share of the cancels are followed, on the very next bar, by the setup's first stage
+REARM_SHARE = 0.5
+REARM_REPAIR = ("After a cancel the first stage starts again only when its condition has been false on a bar since the "
+                "cancel (or is measured from a high made after it); otherwise say in `reply` that it re-arms at once.")
+
+
+def state_reach_on() -> bool:
+    return os.environ.get(STATE_REACH_ENV, "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def _state_name(label: Any) -> str:
+    """A state's name out of a label: ``"Accumulation colour"`` is ``"Accumulation"``. '' when nothing is left."""
+    name = _STATE_NAME_NOISE.sub(" ", str(label or ""))
+    name = re.sub(r"\s+", " ", name).strip(" :-_/()")
+    return name if re.search(r"[A-Za-z]{3}", name) else ""
+
+
+def _named_in(name: str, ask: Any) -> bool:
+    """Is every word of this state's name a word of the ask?"""
+    said = set(re.findall(r"[a-z0-9]+", str(ask or "").lower()))
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    return bool(words) and all(w in said for w in words)
+
+
+def _word_rgb(word: Any) -> Optional[tuple]:
+    """``(r, g, b)`` of a packed colour word ``0xTTBBGGRR`` at any opacity (a shade is a see-through colour), or None."""
+    if isinstance(word, bool) or not isinstance(word, (int, float)) or not math.isfinite(word) or word <= 0:
+        return None
+    w = int(word)
+    return (w & 255, w >> 8 & 255, w >> 16 & 255)
+
+
+def _input_rgb(spec: Mapping[str, Any]) -> Optional[tuple]:
+    m = _HEX_RX.fullmatch(str(spec.get("default") or "").strip())
+    return tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) if m else None
+
+
+def unseen_states(meta: Mapping[str, Any], columns: Mapping[str, Any], message: Any) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-19, dev asks M035, M036: four stages asked for as background colours, and on 1,499 daily bars the build
+    never once showed one of them; the reply described all four) A STATE THAT NEVER SHOWED IS SAID. A FACT, NEVER A REPAIR:
+    a stage can be rare by its own rule, and the member is the one who knows. ``{"unseen": [names], "seen": n}`` when the
+    ask names states, the build has at least `STATE_REACH_MIN_STATES` that can be named, the run is at least
+    `STATE_REACH_MIN_BARS` long and one of them was on no bar while others were. A state is named two ways:
+    a COLOUR SETTING (``type: 'color'``) whose label, less its colour words, is in the ask, seen when a background, bar
+    colour or per-bar colour column holds its colour; or one MARKER output per state, seen when it fired.
+    None when there is nothing to say, or a state cannot be named. Never raises."""
+    try:
+        if not state_reach_on() or not _STATES_RX.search(message if isinstance(message, str) else ""):
+            return None
+        outs = _outputs(meta)
+        # the colours painted on any bar: every state colour column, and every per-bar colour column
+        painted: set = set()
+        long_enough = False
+        for key, col in (columns or {}).items():
+            spec = outs.get(str(key))
+            states = spec is not None and spec.get("type") in STATE_COLOUR_TYPES and not spec.get("hidden")
+            if not (states or str(key).endswith("__color")) or not isinstance(col, (list, tuple)):
+                continue
+            long_enough = long_enough or (states and len(col) >= STATE_REACH_MIN_BARS)
+            painted |= {rgb for rgb in (_word_rgb(v) for v in set(col)) if rgb is not None}
+        inputs = meta.get("inputs") if isinstance(meta, Mapping) else None
+        named: Dict[str, tuple] = {}
+        for spec in (inputs or {}).values() if isinstance(inputs, Mapping) else []:
+            if not isinstance(spec, Mapping) or spec.get("type") != "color":
+                continue
+            name, rgb = _state_name(spec.get("label")), _input_rgb(spec)
+            if name and rgb is not None and _named_in(name, message):
+                if name in named or rgb in named.values():
+                    return None                        # two states in one colour, or one name twice: not told apart
+                named[name] = rgb
+        if long_enough and len(named) >= STATE_REACH_MIN_STATES:
+            seen = [n for n, rgb in named.items() if rgb in painted]
+            unseen = [n for n, rgb in named.items() if rgb not in painted]
+            # (two seen: the column is painted in these settings' colours, so a missing one is a state and not a line's colour)
+            return {"unseen": unseen, "seen": len(seen)} if unseen and len(seen) >= 2 else None
+        markers = {k: s for k, s in outs.items() if s.get("type") == "marker" and not s.get("hidden")}
+        if len(markers) >= STATE_REACH_MIN_STATES and all(
+                len(columns.get(k) or []) >= STATE_REACH_MIN_BARS for k in markers):
+            labels = [_label(k, s) for k, s in markers.items()]
+            if len(set(labels)) < len(labels) or any(_RAW_NAME.search(lab) for lab in labels):
+                return None
+            unseen = [_label(k, s) for k, s in markers.items() if not _fired(columns.get(k))]
+            seen = len(markers) - len(unseen)
+            return {"unseen": unseen, "seen": seen} if unseen and seen >= 2 else None
+        return None
+    except Exception:                                  # noqa: BLE001 -- nothing is said
+        return None
+
+
+def unseen_said(facts: Mapping[str, Any]) -> Optional[str]:
+    """`unseen_states`' fact as UCT's own sentence (its lead is `_checked_on`'s, which `reply_claims.DOOR_LINE` knows)."""
+    unseen = [str(u) for u in facts.get("unseen") or [] if str(u).strip()]
+    seen = int(facts.get("seen_states") or 0)
+    if not unseen or seen < 2 or not facts.get("bars") or not facts.get("tf"):
+        return None
+    names = [f"`{u}`" for u in unseen[:3]]
+    listed = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+    others = _NUMBER_WORDS[seen] if seen < len(_NUMBER_WORDS) else str(seen)
+    return _checked_on(facts) + f"{listed} never showed; the other {others} did."
+
+
+def check_rearms(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
+    """⭐⭐ (2026-12-19, dev asks M035, M036: "then cancel it if the rally low is undercut"; the cancel sent the machine back
+    to its start, where the 20% drop still held, so the setup's first marker fired again on the very next bar and the
+    cancelled follow-through was live again) A CANCEL THAT RE-ARMS AT ONCE. R is a marker whose label says the setup is
+    off (`_CANCEL_RX`), S the first marker declared (the setup's first stage): a finding when S fired on the bar right
+    after R on at least `REARM_SHARE` of R's firings. A gap of a bar or more is a new setup. Judged on the chart's longer
+    history where that ran (`with_long_rearms`)."""
+    if not state_reach_on():
+        return []
+    markers = [(k, s) for k, s in _outputs(meta).items() if s.get("type") == "marker" and not s.get("hidden")]
+    if len(markers) < 2:
+        return []
+    first_key, first = markers[0]
+    starts = set(_fired(columns.get(first_key)))
+    out: List[Finding] = []
+    for key, spec in markers[1:]:
+        if not _CANCEL_RX.search(_label(key, spec)):
+            continue
+        size = len(columns.get(key) or [])
+        cancels = [t for t in _fired(columns.get(key)) if t + 1 < size]    # (a cancel on the newest bar has no next bar)
+        again = [t + 1 for t in cancels if t + 1 in starts]
+        if cancels and len(again) >= REARM_SHARE * len(cancels):
+            out.append(Finding("state-rearms", key,
+                               f"`{_label(first_key, first)}` fired on the bar after `{_label(key, spec)}` on {len(again)} "
+                               f"of {len(cancels)} cancels, so a cancelled setup starts again at once",
+                               bars=again, detail=REARM_REPAIR))
+    return out
+
+
 #: ⭐⭐ (2026-12-13, set d state_machine-D005) THE CHART'S OWN CANDLE COLOURS: UCT's up / down candles, and TradingView's,
 #: which a model copies from Pine. A bar colour in one of them paints a candle the colour it already has.
 CANDLE_COLOURS = {(0x26, 0xA6, 0x9A): "the chart's own up-candle green", (0xEF, 0x53, 0x50): "the chart's own down-candle red",
@@ -1595,6 +1742,7 @@ def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], 
         # any indicator with no declared output (`defSchema.js` "at least one plot or one event")
         return [Finding("chart-refuses", NO_OUTPUT_GUARD, NO_OUTPUT_SAID)]
     found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
+    found += check_rearms(meta, columns)               # (2026-12-19, dev asks M035, M036) a cancel that re-arms at once
     # ⭐⭐ (2026-12-19, dev ask J028: a table in the price pane, a line added in a pane of its own; "the price pane holds
     # only `ADR`, which is not drawn, so that pane would be empty; draw something there" was said under a table that
     # draws) a program's DRAWINGS stand in its own pane: that pane is not empty while the run drew any
@@ -1693,6 +1841,13 @@ def _where(facts: Mapping[str, Any]) -> str:
 _RAW_NAME = re.compile(r"[()_=<>]|\b(?:at or (?:above|below)|crosses (?:above|below))\b.*\b(?:at or|and)\b|\b(?:vs|of|and|the|at|than)$")
 #: an event on more than this share of the bars is a STATE ("Volatility regime"), and a state is not said to have "fired"
 STATE_SHARE = 0.2
+#: ⭐⭐ (2026-12-19, dev ask M008) a label that reads badly after "the newest": "the newest New 6-month low"
+LABEL_OPENS_NEWEST = re.compile(r"\s*(?:new|newest|latest|last|first)\b", re.I)
+#: ⭐⭐ (2026-12-19, dev ask L016: "tells the member to scroll back to an older date for a shade that recurs every session")
+#: on an intraday chart, a signal that fired in at least this share of the sessions read (and in `EACH_SESSION_MIN`
+#: sessions or more) comes back within the day: its newest one is never something to scroll back for
+EACH_SESSION_SHARE = 0.8
+EACH_SESSION_MIN = 5
 
 
 def _checked_on(facts: Mapping[str, Any]) -> str:
@@ -1747,6 +1902,11 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
                 newest = [(f"the newest `{e['label']}` is on {e['last']}" if e in named else f"the newest one is on {e['last']}")
                           if e["count"] else (f"`{e['label']}` has not fired" if e in named else "it has not fired")
                           for e in said]
+                # ⭐⭐ (2026-12-19, dev ask M008: "The newest New 6-month low is on 8 Apr 2025" reads awkwardly) a label
+                # that opens with New / Last / First is said as "the latest `<label>` signal" (`dockText.js` says the same)
+                newest = [f"the latest `{e['label']}` signal is on {e['last']}"
+                          if e["count"] and e in named and LABEL_OPENS_NEWEST.match(str(e["label"])) else s
+                          for e, s in zip(said, newest)]
                 if newest:
                     out.append(_checked_on(facts) + "; ".join(newest) + ".")
             else:
@@ -1756,6 +1916,8 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
             first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
             away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
+            # ⭐⭐ (2026-12-19, dev ask L016) ...unless every one of them recurs each session (`EACH_SESSION_SHARE`)
+            away = away and not all(e.get("each_session") for e in said if e["count"])
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
             out.append(_checked_on(facts) + "; ".join(parts) + see + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
@@ -1764,6 +1926,12 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             if first and drawn.get("back", 0) >= first:
                 out.append(_checked_on(facts) + f"the newest {drawn['word']} it drew is on "
                            f"{drawn['last']}; scroll back on the chart to see it.")
+    # ⭐⭐ (2026-12-19, dev asks M035, M036) a state the ask named that was on no bar of the longer history (`unseen_states`),
+    # unless the line above already says that marker has not fired
+    never = unseen_said({**facts, "unseen": [u for u in facts.get("unseen") or []
+                                             if f"`{u}` has not fired" not in " ".join(out)]})
+    if never:
+        out.append(never)
     cells = facts.get("blank") or []
     if cells:
         out.append("On the newest bar, " + ", ".join(f"`{b}`" for b in cells[:3])
@@ -1795,6 +1963,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
+        "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE)},
 }
@@ -2215,6 +2384,15 @@ def with_long_states(findings: List[Finding], again: Optional[List[Finding]]) ->
     return [f for f in findings if f.code != "state-stuck"] + [f for f in (again or []) if f.code == "state-stuck"]
 
 
+def with_long_rearms(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
+    """⭐⭐ (2026-12-19, dev asks M035, M036) A CANCEL THAT RE-ARMS IS COUNTED ON THE LONGER HISTORY WHERE THAT RAN
+    (``again`` not None): more cancels, and the line names that run's bars. Where it did not run, the check's own
+    year stands. Never raises."""
+    if again is None:
+        return findings
+    return [f for f in findings if f.code != "state-rearms"] + [f for f in again if f.code == "state-rearms"]
+
+
 # ----------------------------------------------------------------------------------------------------- the JS lane
 
 _LIVE_RX = re.compile(r"\bbar\s*\.\s*(isLast|count)\b")
@@ -2263,6 +2441,12 @@ def result_rows(drawings: Any) -> List[List[str]]:
     return []
 
 
+def each_session(fired: Sequence[int], bars: Sequence[Mapping[str, Any]]) -> bool:
+    """Did it fire in at least `EACH_SESSION_SHARE` of the New York days these intraday bars cover (`EACH_SESSION_MIN` or more)?"""
+    days = sessions_in(bars)
+    return days >= EACH_SESSION_MIN and sessions_in([bars[i] for i in fired if 0 <= i < len(bars)]) >= EACH_SESSION_SHARE * days
+
+
 def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any],
            columns: Mapping[str, Any], lookahead_checked: bool) -> Dict[str, Any]:
     outs = _outputs(meta)
@@ -2279,6 +2463,9 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             count = _stretches(fired) if spec.get("type") == "background" else len(fired)
             events.append({"key": key, "label": _label(key, spec), "count": count, "on": len(fired), "last": last,
                            **({"back": len(bars) - 1 - fired[-1]} if last else {})})
+            # ⭐⭐ (2026-12-19, dev ask L016) an intraday signal that fires in nearly every session read (`EACH_SESSION_SHARE`)
+            if last and str(tf).upper() not in ("D", "W", "M") and each_session(fired, bars):
+                events[-1]["each_session"] = True
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
     return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
             "to": str(bar_date(bars[-1].get("t")) or ""), "events": events, "lines": lines,
@@ -2704,6 +2891,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}
         v.record = run_record(meta, cols, full.get("drawings"))
+        reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols) or v.facts.get("results")):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
@@ -2719,12 +2907,18 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
+                    reached = (meta2, cols2)
                 except ssl.ScriptRefused:
                     again = None
             v.findings = with_long_states(confirmed(v.findings, again if again is not None else
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
+            v.findings = with_long_rearms(v.findings, again)
             quiet_signals(v)
+        # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
+        reach = unseen_states(reached[0], reached[1], message)
+        if reach:
+            v.facts = {**v.facts, "unseen": reach["unseen"], "seen_states": reach["seen"]}
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         unread(v, empty)
         v.ran = True

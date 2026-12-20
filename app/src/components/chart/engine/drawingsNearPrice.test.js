@@ -75,3 +75,31 @@ describe('a drawing must come close to price to count (2026-12-17, K012 and K020
     expect(drawingsRangeNearPrice({ lines: [{ bx1: 10, y1: 403, bx2: 90, y2: 410 }] }, 0, 100, c)).toBeNull()
   })
 })
+
+// (2026-12-19) the lines a script plots on the price chart, near price
+describe('linesRangeNearPrice', () => {
+  const c = { min: 100, max: 200 }                       // reach is half the range: the band is 50..250
+  const col = (v, n = 101) => Array.from({ length: n }, () => v)
+  it('a level a little outside the candles widens the scale to itself', async () => {
+    const { linesRangeNearPrice } = await import('./drawingAnchor.js')
+    expect(linesRangeNearPrice([col(215), col(92)], 0, 100, c)).toEqual({ min: 92, max: 215 })
+  })
+  it('a line that leaves the band anywhere in view counts for nothing, and the others still count', async () => {
+    const { linesRangeNearPrice } = await import('./drawingAnchor.js')
+    const plunges = col(180); plunges[50] = 20
+    expect(linesRangeNearPrice([plunges], 0, 100, c)).toBeNull()
+    expect(linesRangeNearPrice([plunges, col(210)], 0, 100, c)).toEqual({ min: 210, max: 210 })
+    expect(linesRangeNearPrice([col(400)], 0, 100, c)).toBeNull()
+  })
+  it('only the bars in view count, blanks are skipped, and nothing to read is null', async () => {
+    const { linesRangeNearPrice, rangesTogether } = await import('./drawingAnchor.js')
+    const far = col(220); far[5] = 900; far[60] = NaN
+    expect(linesRangeNearPrice([far], 40, 100, c)).toEqual({ min: 220, max: 220 })
+    expect(linesRangeNearPrice([col(NaN)], 0, 100, c)).toBeNull()
+    expect(linesRangeNearPrice([], 0, 100, c)).toBeNull()
+    expect(linesRangeNearPrice([col(150)], 0, 100, null)).toBeNull()
+    expect(rangesTogether({ min: 1, max: 2 }, { min: 0, max: 1.5 })).toEqual({ min: 0, max: 2 })
+    expect(rangesTogether(null, { min: 0, max: 1 })).toEqual({ min: 0, max: 1 })
+    expect(rangesTogether(null, null)).toBeNull()
+  })
+})

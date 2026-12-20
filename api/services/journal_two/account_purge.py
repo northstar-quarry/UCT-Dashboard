@@ -510,6 +510,20 @@ def purge_user_data(user_id: str, conn: sqlite3.Connection, *,
         errors.append(f"member stores: {type(e).__name__}: {e}")
         log.warning("member store purge failed for %s: %s", user_id, e)
 
+    # The Floor / community store (community.db, iOS app program PR-7a, owner ruling 2026-12-19):
+    # posts are KEPT and shown as "Former member"; votes, reactions, bookmarks, read markers,
+    # notifications, attachments and uploaded images go; reports they filed lose their id.
+    # community.db is backed up, so a restore replays this through
+    # `account_tombstones.STORE_REPLAYS["community"]`.
+    community_report: dict[str, Any] = {}
+    try:
+        from api.services import community_erasure
+        community_report = community_erasure.purge_user(user_id)
+        errors.extend(f"community: {e}" for e in community_report.get("errors", []))
+    except Exception as e:  # noqa: BLE001 -- one store can never abort the rest; reported, not skipped
+        errors.append(f"community: {type(e).__name__}: {e}")
+        log.warning("community purge failed for %s: %s", user_id, e)
+
     # The tombstone (R-9) was recorded before the first delete above: the live purge is
     # immediate, the BACKUPS still hold this member, and the tombstone -- a row here and
     # an object beside the backups -- is what makes every restore delete them again.
@@ -523,6 +537,7 @@ def purge_user_data(user_id: str, conn: sqlite3.Connection, *,
         "alert_credentials": credentials,
         "alert_stores": alert_stores_report,
         "member_stores": member_stores_report,
+        "community": community_report,
         "errors": errors,
         "tombstone": tomb,
     }

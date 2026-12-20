@@ -173,6 +173,7 @@ ROOT_FILES = (
     ("/favicon.svg", "favicon.svg", "image/svg+xml", None),
     ("/vite.svg", "vite.svg", "image/svg+xml", None),
     ("/og-image.png", "og-image.png", "image/png", "public, max-age=86400"),
+    ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png", "public, max-age=86400"),
     ("/og-coming-soon.png", "og-coming-soon.png", "image/png", "public, max-age=86400"),
     ("/q1-probe.html", "q1-probe.html", "text/html; charset=utf-8", "no-store"),
     ("/robots.txt", "robots.txt", "text/plain; charset=utf-8", None),
@@ -200,6 +201,10 @@ PROXY_PATHS = (
     # nothing. ⛔ The in-app rail (registered ahead of `spa_fallback`) does NOT cover this:
     # that one is about ordering INSIDE `api.main`, and the front door sits above it.
     "/flow/alert",
+    # iOS universal links / Android app links (api/routers/well_known.py): JSON built from
+    # Railway knobs on `web`, 404 while unset. Never the app shell.
+    "/.well-known/apple-app-site-association",
+    "/.well-known/assetlinks.json",
 )
 
 PUBLIC_NOTE_PATH_PREFIXES = ("/share/n", "/p")

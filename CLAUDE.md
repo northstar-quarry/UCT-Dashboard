@@ -196,6 +196,27 @@ to every session and every agent, whatever the task.
    a window under a full-screen window draws no frames and every number reads idle.
 
 
+## ⛔⛔ EVERY FEATURE REACHES MOBILE — browser, desktop app AND the iOS app (owner rule, 2026-12)
+The iOS app is a native shell that loads this website, so every merged web change reaches iPhone
+members at the next deploy. That makes the phone a release target for EVERY change, not a port.
+1. A feature is not done until it works at 390 px and 820 px and inside the iOS app. Ship summaries
+   state three statuses: browser / desktop app / iOS app (works · n/a and why · broken and the issue).
+   The PR template (`.github/pull_request_template.md`) carries the table.
+2. Native code is reached ONLY through `app/src/lib/nativeBridge.js`, by capability
+   (`hasNativeCapability('x')`), never by platform string. A new capability needs, in the same PR: a row
+   in `docs/native_capabilities.json` with its web fallback, the shell's fixture under `tests/fixtures/`,
+   and a queued shell change in `uct-ios/docs/RESUME-HERE.md`. `tests/test_native_contract.py` fails
+   otherwise. `isDesktopApp()` stays desktop-only (it picks the device store and frame loop).
+3. Anything that sells, prices, or links to a checkout goes inside `PurchaseSurface`
+   (`app/src/lib/billingMode.js`). `tests/test_billing_mode_surfaces.py` fails by file name otherwise.
+   Inside the iOS app nothing may show a price, a trial, a subscribe button or a link to buy.
+4. Downloads, external pages and mic/camera/photos go through the bridge helpers; a permission needs
+   its string in `uct-ios` Info.plist. WKWebView has no Web Push: alerts go through the push fan-out.
+5. Speed: `client: ios` is a perf-beacon client. A speed fix is not done until the iOS number moves.
+6. The WebKit lane (`.github/workflows/mobile-webkit-audit.yml`: quality gate, visual diff, phone
+   budgets) runs current WebKit, not old iOS: the old-engine floor (`iteratorGlobalFloor.test.js`)
+   still applies. A raised minimum app version is `APP_MIN_VERSION_IOS` (`/api/app/config`).
+
 ## Project Overview
 
 **UCT Dashboard** is a live bento-box trading dashboard for Uncharted Territory. It is a full-stack app:

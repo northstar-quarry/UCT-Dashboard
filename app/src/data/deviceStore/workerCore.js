@@ -136,6 +136,13 @@ export const DOWNLOAD_JITTER_MS = 10 * 60_000
  */
 export const DOWNLOAD_QUIET_MS = 1500
 
+/** ⭐ (2026-12-19, DIAGNOSTICS: perf/device-read-timing) THE CLOCK EVERY OP'S TIMES ARE STAMPED IN, on both sides: wall ms as
+ *  `performance.timeOrigin + performance.now()` (the page's and this worker's origins differ; the sum is one clock), so a
+ *  page can split one op's time into the worker's queue, its own work and the page's delivery (client.js opTimes). */
+export function opClock() {
+  try { return performance.timeOrigin + performance.now() } catch { return Date.now() }
+}
+
 /** The transferable buffers of a read answer (each distinct ArrayBuffer once). */
 export function transferablesOf(res) {
   const out = new Set()
@@ -195,7 +202,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
   quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null) } = {}) {
+  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null), stamp = opClock } = {}) {
   let engine = null
   let disk = null            // the engine's files (io.js), the leader's
   let ready = null
@@ -229,6 +236,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   const gate = { openedAt: null, sentAt: null, askedAt: null, askAtOpen: null, startedAt: null, startedBy: null }
   let urgentBusy = 0         // URGENT reads in flight now (diagnostics only: never waited for, see the header)
   let urgentAtYield = 0      // replay slices that yielded with one in flight (diagnostics)
+  /** (2026-12-19, diagnostics) a page message's request -> its times ({r, s, o, e}: see onMessage), so `serve` can stamp the
+   *  op it is serving. Only this worker's own page's ops (a follower tab's request reaches serve as a clone: not here). */
+  const timeOf = new WeakMap()
 
   /** The replay's yield (consumer.js `yieldTo`): a new task, nothing more (the header: never a wait on a read's I/O). */
   async function _yieldBehindUrgent() {
@@ -614,9 +624,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
       // (review of #4332) a background warm (a list's neighbours) never pauses a download: only the member's own read
       if (req.op === 'read' && req.urgent === true) lastUrgentAt = lastReadAt
-      if (req.urgent !== true) return _serveRead(req)
+      const tm = timeOf.get(req)
+      if (tm) tm.s = stamp()                              // (diagnostics: the serve began)
+      if (req.urgent !== true) return _serveRead(req, tm)
       urgentBusy++                                        // (diagnostics: urgentAtYield)
-      try { return await _serveRead(req) } finally { urgentBusy-- }
+      try { return await _serveRead(req, tm) } finally { urgentBusy-- }
     }
     await ready
     // (`ds`: no engine after the open is a browser with no OPFS sync access, the leader's `supported: false`)
@@ -652,7 +664,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   }
 
   /** One read / readMany, as the leader answers it (serve). */
-  async function _serveRead(req) {
+  async function _serveRead(req, tm = null) {
     await made
     if (!engine) return null
     try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
@@ -669,6 +681,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (!engine) return null
     }
     const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
+    if (tm) tm.o = stamp()   // (diagnostics) every open this read waited for is done: the engine's own read starts
     // ⭐ NO HELD FILE CAN ANSWER: THE EDGE'S PIECE (2026-12-12, piece.js; OFF unless the page asked `piece: true`). Only once
     // the held files answered null (a held symbol's read is the one read it always was: no second decode). The member's own
     // read (urgent: a key press, the typed text's top name at each keystroke) waits for it, and the engine then serves it
@@ -677,15 +690,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // of the key finds it held. A readMany, a held file's symbol and a symbol a held ext pack lacks never fetch.
     if (req.op === 'read' && req.piece === true && pieces) {
       const first = rd(req.sym)
+      if (tm) tm.e = stamp()   // (diagnostics) the held files' read is done (the piece path below stamps again)
       if (first != null) return first
       if (req.urgent !== true) {
         try { pieces.want(req.sym, req.tf, { ext, background: true }).catch(() => false) } catch { /* a warm only */ }
         return null
       }
+      if (tm) tm.pc = 1   // (diagnostics) it waited for the edge's piece
       try { if (!(await pieces.want(req.sym, req.tf, { ext }))) return null } catch { return null }   // a miss: the network answers
       if (!engine) return null
     }
-    return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
+    const out = req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
+    if (tm) tm.e = stamp()   // (diagnostics) the engine's read is done
+    return out
   }
 
   const xt = createCrossTab({
@@ -722,11 +739,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     async onMessage(msg) {
       const { id, op } = msg || {}
       if (id == null) return
+      // ⭐ (2026-12-19, DIAGNOSTICS) THE OP'S TIMES, on opClock, sent back with its answer as `tm`: r = this worker took the
+      // message (its queue ends), s = the leader's serve began, o = the read's opens were done (its own read starts), e = the
+      // read was done, p = the answer is posted (pc: it waited for the edge's piece). Read by the page's opTimes, by nothing
+      // that decides. A read only (s/o/e); every other op carries r and p.
+      const tm = { r: stamp() }
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
-            ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
-          post({ id, ok: true, res: res ?? null }, transferablesOf(res))
+          const req = { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+            ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
+          timeOf.set(req, tm)
+          const res = await xt.request(req)
+          tm.p = stamp()
+          post({ id, ok: true, res: res ?? null, tm }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })
         }

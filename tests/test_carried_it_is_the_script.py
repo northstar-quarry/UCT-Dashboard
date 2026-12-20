@@ -26,3 +26,32 @@ def test_CONTROL_AN_IT_THAT_STANDS_FOR_SOMETHING_NAMED_BEFORE_IT_IS_STILL_NEW():
     assert dc.carried_intent(m, PRIOR, CHART, frozenset()) == dc.CARRIED_NEW
     assert dc._introduces_a_thing("add an RSI and mark ") is True
     assert dc._introduces_a_thing("put a green dot on the candles ") is False
+
+
+# ── (2026-12-19, dev ask M033) a verb that acts on the script's own word changes the script ───────────────────────
+_TREND = {"lane": "js", "name": "EMA trend candles", "source": """indicator({
+  name: 'EMA trend candles', pane: 'price',
+  inputs: { len: { type: 'int', default: 21, label: 'EMA length' }, slope: { type: 'int', default: 1, label: 'Slope lookback (bars)' },
+            upCol: { type: 'color', default: '#2962ff', label: 'Uptrend colour' } },
+  outputs: { up: { type: 'barcolor', label: 'Above rising EMA' }, dn: { type: 'barcolor', label: 'Below falling EMA' } },
+  compute(bar) { return { up: null, dn: null } },
+})"""}
+
+
+def test_making_the_scripts_own_word_mean_something_else_is_an_edit():
+    from api.services import definition_conversation as dc
+    chart = {"sym": "AAPL", "tf": "D"}
+    for words in ("make rising mean higher than 3 days ago", "make falling mean lower than 5 bars ago",
+                  "let rising be higher than a week ago", "please make the slope 3 bars"):
+        assert dc.carried_intent(words, _TREND, chart) == dc.CARRIED_EDIT, words
+    assert dc._makes_its_own_word("make rising mean higher than 3 days ago", {"rising"})
+    assert not dc._makes_its_own_word("make a rising wedge detector", {"rising"})      # "a" is no word of the script
+    assert not dc._makes_its_own_word("show bollinger bands", {"band"})
+    assert not dc._makes_its_own_word("", {"rising"}) and not dc._makes_its_own_word("make rising mean x", None)
+
+
+def test_CONTROL_a_build_that_names_another_indicator_is_still_new():
+    from api.services import definition_conversation as dc
+    chart = {"sym": "AAPL", "tf": "D"}
+    for words in ("make an RSI with a rising 50 line", "show the MACD histogram", "build a new indicator for volume"):
+        assert dc.carried_intent(words, _TREND, chart) == dc.CARRIED_NEW, words
