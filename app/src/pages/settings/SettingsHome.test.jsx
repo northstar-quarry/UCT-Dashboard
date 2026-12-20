@@ -109,6 +109,19 @@ describe('the identity card email', () => {
     expect(css).toMatch(/\.email \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/)
     expect(screen.getByText(user.email).className).toMatch(/email/)
   })
+
+  // The nowrap line must not widen its card: a bare `fr` track floors at min-content, so at 390 px the card grew to
+  // 413 px and <main> panned 42 px sideways. Every hero track needs a zero floor, at every width.
+  it('cannot widen the hero card past the screen', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const css = readFileSync(join(process.cwd(), 'src/pages/settings/SettingsHome.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const heroRules = [...css.matchAll(/\.hero \{[^}]*grid-template-columns:([^;]*);/g)].map((m) => m[1].trim())
+    expect(heroRules.length).toBeGreaterThanOrEqual(2)
+    for (const cols of heroRules) {
+      for (const track of cols.split(/\s+(?![^(]*\))/)) expect(track).toMatch(/^minmax\(0,/)
+    }
+  })
 })
 
 // QA pass 1 (2026-12-20): account deletion is one tap from the Settings home (More, Settings, Delete account in the app).
