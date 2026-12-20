@@ -233,7 +233,7 @@ export function readSupply(def, bars, ctx, computeFor) {
       const v = intrabarColumn(bars, ctx && ctx.intrabarDays, ctx && ctx.tf, k.field)
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
     }
-    const { sym, tf, field, back } = k
+    const { sym, tf, field, back, inside } = k
     if (missing.includes(sym)) return { v: new Array(bars.length).fill(null) }
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
       const v = dailyBack(field, back)
@@ -244,7 +244,7 @@ export function readSupply(def, bars, ctx, computeFor) {
     // daily chart): `bar.tfTa('D', 'atr', 14)` on a daily chart is that chart's 14-day ATR, never a refusal. One program
     // then reads daily values on every chart, its own timeframe included (`ownTimeframeRead`).
     const own = ownTimeframeRead(tf, ctx && ctx.tf)
-    const cols = computeFor(readDefinition(def, sym, own ? '' : tf, field, back), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    const cols = computeFor(readDefinition(def, sym, own ? '' : tf, field, back, !own && inside === true), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${key} could not be computed` }
     const c = cols.v
