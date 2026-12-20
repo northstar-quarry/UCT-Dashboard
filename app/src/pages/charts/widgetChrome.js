@@ -17,39 +17,13 @@ import { mergeCalendarWidgetSettings } from './widgets/calendarWidgetSettings'
 import { mergeOptionsFlowWidgetSettings } from './widgets/optionsFlowWidgetSettings'
 import { mergeNhnlSettings } from './widgets/nhnlSettings'
 import { mergeTxnWidgetSettings } from './widgets/tradeExchangeNewsSettings'
-import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { sanitizeChartTabs } from './chartTabs'
 import { resolveActiveTab } from './widgetTabs'
 
-// The chrome-variable bundle derived from a single canvas color.
-export function canvasEntry(canvas) {
-  return {
-    canvas,
-    divider: dividerFor(canvas),
-    dividerStrong: dividerFor(canvas, { strong: true }),
-    chrome: chromeFor(canvas),
-    panel: panelFor(canvas),
-    rowHover: toolbarFor(canvas)?.bg,
-  }
-}
-
-/** The TYPE-level canvas entry for a chart widget — what an UNCUSTOMIZED chart
- *  paints, derived from the user's global `chart_settings`.
- *
- *  Extracted because a SECOND host now builds a `widgetCanvasByType` map (the
- *  breadth drill board). Two copies of this derivation would be free to drift,
- *  and the symptom would be quiet: a drill chart wearing a different frame from
- *  the identical chart on /charts. Note that watchlists deliberately have NO
- *  type-level entry — their appearance is fully per-widget and resolves through
- *  `widgetOwnChrome`/`widgetCanvasById` — so a host hosting only a chart and a
- *  watchlist needs exactly this one. */
-export function chartTypeCanvasEntry(chartSettingsPref, chartsTheme) {
-  const cs = mergeChartSettings(chartSettingsPref)
-  const canvas = chartsTheme === 'sunrise'
-    ? '#eaf1fa'
-    : (cs.bgMode === 'gradient' ? (cs.bgGradient?.top || cs.background) : cs.background)
-  return canvasEntry(canvas)
-}
+// canvasEntry / chartTypeCanvasEntry / chromeStyleVars live in components/chart/pane/headerChrome.js (a chart pane's
+// own header reads them, without this module's per-widget settings imports); re-exported here for every host.
+import { canvasEntry } from '../../components/chart/pane/headerChrome'
+export { canvasEntry, chartTypeCanvasEntry, chromeStyleVars } from '../../components/chart/pane/headerChrome'
 
 // The canvas color of a CHART widget's currently-active tab (main = opts.settings;
 // extra = the active chartTabs[i].settings). null when the active surface hasn't

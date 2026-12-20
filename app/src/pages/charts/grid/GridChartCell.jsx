@@ -17,13 +17,10 @@
 // edit made here is written TO the main chart (`writeMainChart`). A per-cell fork stored before
 // (`cell.settings`, `cell.chartType`) is not read: it stays in the member's grid state, untouched.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import StockChart from '../../../components/StockChart'
 import ErrorBoundary from '../../../components/ErrorBoundary'
 import { noteChartFault } from '../chartFaults'
-import SymbolSearch from '../../../components/chart/SymbolSearch'
-import ChartDayGain from '../widgets/ChartDayGain'
-import ChartMarketClock from '../widgets/ChartMarketClock'
 import { useFlagged } from '../../../hooks/useFlagged'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import { alertRefusal, REFUSAL_MS } from '../../../lib/priceAlert'
@@ -31,6 +28,12 @@ import useHeaderStatItems from '../../../components/chart/pane/useHeaderStatItem
 import ChartMetaRow from '../../../components/chart/pane/ChartMetaRow'
 import ChartTfBar from '../../../components/chart/pane/ChartTfBar'
 import ChartTypeMenu from '../../../components/chart/pane/ChartTypeMenu'
+import ChartIdentityRow from '../../../components/chart/pane/ChartIdentityRow'
+import useRowLadder from '../../../components/chart/pane/useRowLadder'
+import { trimTimeframes } from '../../../components/chart/pane/headerFit'
+import { headerColors } from '../../../components/chart/pane/headerDefaultColors'
+import { chartTypeCanvasEntry, chromeStyleVars } from '../../../components/chart/pane/headerChrome'
+import { headerScaleFor, uctHeaderZoom } from '../uctHeaderSlot'
 import { tfLabel, tfSortKey } from '../../../components/chart/timeframes'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
@@ -267,6 +270,80 @@ function GridChartCell({
     persistMainChart(sessionToggleWrite(effectiveCs, true, true))
   }, [effectiveCs, persistMainChart])
 
+  // ⭐⭐ THE MAIN CHART'S HEADER, ONE ROW (owner 2026-12-19: "the multicharts page [has] different visuals and headers and
+  // font sizes"). The cell drew its own two rows: a big company name over a separate timeframe row, at the page's font
+  // size. Now it is the /charts chart header itself: ChartIdentityRow with the timeframe bar as its middle slot, inside
+  // the same `.widgetIntegrated` scope (ticker / name / day change / timeframe / stat inks and sizes), drawn at the same
+  // `--uhd-z` zoom from the member's chart Text size, painted with the chart canvas (chromeStyleVars), and the member's
+  // Title setting (ticker / name / both) and header colours. It FITS as the main chart's does (useRowLadder, ChartPane's
+  // shed order): the clock goes, the name becomes the ticker, the stats abbreviate, timeframes fold one at a time, then
+  // the stats, the chart type, the day change and the session switch go. The full ChartPane is never mounted in a cell
+  // (its fundamentals fetch per cell is the 16x7 herd of 8/5); only its header parts.
+  const hdrInk = useMemo(() => headerColors(headerCs, canvasTheme), [headerCs, canvasTheme])
+  const hdrColors = hdr.colors || {}
+  const titleMode = hdr.titleMode
+  const companyName = meta?.name || null
+  const titleLabel = !sym ? ''
+    : titleMode === 'ticker' ? sym
+    : titleMode === 'both' ? (companyName && companyName !== sym ? `${sym} (${companyName})` : sym)
+    : (companyName || sym)
+  const headScale = headerScaleFor(effectiveCs?.textSize ?? 11, 11)
+  const headStyle = useMemo(() => ({
+    ...(chromeStyleVars(chartTypeCanvasEntry(settingsOverride || prefs.chart_settings, canvasTheme === 'sunrise' ? 'sunrise' : 'default')) || {}),
+    '--uhd-s': String(headScale),
+  }), [settingsOverride, prefs.chart_settings, canvasTheme, headScale])
+  const headRef = useRef(null)
+  const identityRef = useRef(null)
+  const tfBarRef = useRef(null)
+  const [headW, setHeadW] = useState(0)   // 0 = not laid out yet (jsdom: never), so a mount read of 0 renders nothing more
+  useLayoutEffect(() => {
+    const el = headRef.current
+    if (!el) return undefined
+    const read = () => setHeadW(Math.round(el.clientWidth))
+    read()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // the width in HEADER units (a bigger Text size is a narrower row), as ChartPane keys its fit
+  const fitWidth = headW ? Math.round(headW / uctHeaderZoom(headScale)) : null
+  const [rowLevel, setRowLevel] = useState(0)
+  const L_TF = 4                                            // ChartPane's first timeframe fold
+  const L_META = L_TF + Math.max(0, cellTfs.length - 1)     // after the last fold
+  const rowHideClock = rowLevel >= 1
+  const rowTicker = rowLevel >= 2
+  const rowAbbrev = rowLevel >= 3
+  const rowCap = rowLevel >= L_TF ? Math.max(1, cellTfs.length - (rowLevel - L_TF + 1)) : 99
+  const rowHideMeta = rowLevel >= L_META
+  const rowHideChartType = rowLevel >= L_META + 1
+  const rowHideChange = rowLevel >= L_META + 2
+  const rowHideSession = rowLevel >= L_META + 3
+  const shownTfs = trimTimeframes(cellTfs, cell.tf, rowCap)
+  const rowLabel = rowTicker ? (sym || '') : titleLabel
+  const infoSig = metaItems.map((i) => `${i.label.length}:${String(i.value ?? '').length}${i.style ? `:${i.style.size || ''}${i.style.box ? 'b' : ''}` : ''}`).join(',')
+  const badgeSig = badge ? `${badge.tier || ''}${Number.isFinite(badge.changePct) ? badge.changePct.toFixed(1) : ''}` : ''
+  useRowLadder({
+    on: !!fitWidth,
+    width: fitWidth,
+    content: `${sym}|${titleMode}|${titleLabel}|${infoSig}|${badgeSig}|${cellTfs.length}`,
+    level: rowLevel,
+    setLevel: setRowLevel,
+    max: L_META + 3,
+    deferMeasure: true,
+    deferKey: `${sym}|${titleMode}`,
+    measureKey: `${sym}|${titleMode}|${cell.tf}`,
+    isClipped: () => {
+      const row = identityRef.current
+      const clipped = (el) => !!el && el.scrollWidth > el.clientWidth + 1
+      return clipped(row) || (!!row && [...row.children].some(clipped)) || clipped(tfBarRef.current)
+    },
+  })
+  const sessionCfg = (!sym || isEcon || rowHideSession) ? null : (isDWMtf
+    ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: true }
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: true,
+        ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })
+
   // ⭐ UCT AGENT ADAPTER (agent/host.js, gridAgentAdapter.js). The same read + commit a ChartWidget registers. A ticker
   // or timeframe goes through this cell's `onChange` (what its timeframe bar and ticker search call); SETTINGS go to the
   // MAIN chart (owner 2026-12-05, 1a), like every other settings edit on a cell. `cs` is what this cell draws with (plus
@@ -392,123 +469,81 @@ function GridChartCell({
 
   return (
     <div className={styles.cell} data-grid-cell-id={cell.id} data-widget-id={cell.id}>
-      {/* Top row — logo + company name + day gain + gear + maximize.
-          Same classes/markup as ChartWidget's .chartHeaderTop for pixel parity. */}
-      <div className={wsStyles.chartHeaderTop}>
-        <span className={wsStyles.symbolSlot} data-guide="chart.symbol">
-          <SymbolSearch
-            ref={searchRef}
-            sym={sym || ''}
-            onSymbolChange={handleSymbolChange}
-            hideIcon
-            fullLabel
-            logoSym={sym || null}
-            displayLabel={headerLabel}
-            boundsRef={focusableRef}
-            onTypedIntent={search.onTypedIntent}
-            onTypedCandidates={search.onTypedCandidates}
-            onTypedLocal={search.onTypedLocal}
-          />
-        </span>
-        {sym && <ChartDayGain sym={sym} />}
-        <span className={styles.cellHeaderRight}>
-          {onOpenSettings && (
-            <button
-              type="button"
-              className={wsStyles.chartSettingsBtn}
-              onClick={() => onOpenSettings()}
-              title="Chart settings: your main chart, which every chart here follows"
-              aria-label="Chart settings"
-              data-guide="chart.cellSettings"
-            >
-              <UIcon name="gear" size={15} />
-            </button>
+      {/* ⭐⭐ The main chart's header (owner 2026-12-19): ONE row — logo + title + day change · timeframes · chart type ·
+          the member's stats · session · clock · gear + maximize — the /charts ChartIdentityRow in the chart header's
+          own scope and size (see the ladder above). */}
+      <div ref={headRef} className={`${wsStyles.widgetIntegrated} ${styles.cellHead}`} style={headStyle}>
+        <ChartIdentityRow
+          rootRef={identityRef}
+          searchRef={searchRef}
+          sym={sym || ''}
+          displayLabel={rowLabel}
+          labelColor={hdrColors.title || null}
+          defaultLabelColor={hdrInk.title}
+          logoSym={sym || null}
+          boundsRef={focusableRef}
+          onSymbolChange={handleSymbolChange}
+          onTypedIntent={search.onTypedIntent}
+          onTypedCandidates={search.onTypedCandidates}
+          onTypedLocal={search.onTypedLocal}
+          showChange={!!sym && !rowHideChange && hdr.showChange !== false}
+          dayGainColors={{ up: hdrInk.dayChangeUp, down: hdrInk.dayChangeDown }}
+          session={sessionCfg}
+          showClock={!rowHideClock}
+          middleSlot={(
+            <ChartTfBar rootRef={tfBarRef} tf={cell.tf} visibleTfs={shownTfs} onTf={handleTfChange} onTfIntent={primeTf} menu={tfMenu} styles={wsStyles}>
+              {sym && !rowHideChartType && (
+                <ChartTypeMenu value={effectiveCs.chartType || 'candles'}
+                  onPick={(t) => persistMainChart({ ...headerCsRef.current, chartType: t, preset: 'custom' })} />
+              )}
+              {sym && !rowHideMeta && <ChartMetaRow items={metaItems} abbrev={rowAbbrev} styles={wsStyles} />}
+              {sym && badge && (
+                <span
+                  className={styles.cellBadge}
+                  title={rationale || undefined}
+                  aria-label={`today ${badge.changePct ?? '—'}%, ${badge.tier || 'holding'}`}
+                >
+                  {badge.tier && <span className={styles.cellBadgeTier}>{badge.tier[0].toUpperCase()}</span>}
+                  {badge.engine && <span title="Added by the theme engine" style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--text-muted, #6b7280)', display: 'inline-block', opacity: 0.7, flex: '0 0 auto' }} />}
+                  {Number.isFinite(badge.changePct) && (
+                    <span style={{ color: badge.changePct >= 0 ? '#22c55e' : '#f87171' }}>
+                      {badge.changePct >= 0 ? '+' : ''}{badge.changePct.toFixed(1)}%
+                    </span>
+                  )}
+                </span>
+              )}
+            </ChartTfBar>
           )}
-          <button
-            type="button"
-            className={styles.cellIconBtn}
-            data-guide="chart.cellMaximize"
-            onClick={() => onToggleMaximize?.()}
-            title={isMaximized ? 'Restore grid' : 'Maximize this chart'}
-            aria-label={isMaximized ? 'Restore grid' : 'Maximize this chart'}
-          >
-            <UIcon name={isMaximized ? 'collapse' : 'expand'} size={14} />
-          </button>
-        </span>
-      </div>
-      {/* Second row — 8-button timeframe bar + meta + session toggle + clock.
-          The meta + session blocks collapse in narrow cells (container query). */}
-      <ChartTfBar tf={cell.tf} visibleTfs={cellTfs} onTf={handleTfChange} onTfIntent={primeTf} menu={tfMenu} styles={wsStyles}>
-        {sym && (
-          <ChartTypeMenu value={effectiveCs.chartType || 'candles'}
-            onPick={(t) => persistMainChart({ ...headerCsRef.current, chartType: t, preset: 'custom' })} />
-        )}
-        {sym && (
-          <div className={styles.gridMeta}>
-            <ChartMetaRow items={metaItems} abbrev tight styles={wsStyles} />
-            {badge && (
-              <span
-                className={styles.cellBadge}
-                title={rationale || undefined}
-                aria-label={`today ${badge.changePct ?? '—'}%, ${badge.tier || 'holding'}`}
+          rightSlot={(
+            <>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  className={wsStyles.chartSettingsBtn}
+                  onClick={() => onOpenSettings()}
+                  title="Chart settings: your main chart, which every chart here follows"
+                  aria-label="Chart settings"
+                  data-guide="chart.cellSettings"
+                >
+                  <UIcon name="gear" size={15} gold={false} />
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.cellIconBtn}
+                data-guide="chart.cellMaximize"
+                onClick={() => onToggleMaximize?.()}
+                title={isMaximized ? 'Restore grid' : 'Maximize this chart'}
+                aria-label={isMaximized ? 'Restore grid' : 'Maximize this chart'}
               >
-                {badge.tier && <span className={styles.cellBadgeTier}>{badge.tier[0].toUpperCase()}</span>}
-                {badge.engine && <span title="Added by the theme engine" style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--text-muted, #6b7280)', display: 'inline-block', opacity: 0.7, flex: '0 0 auto' }} />}
-                {Number.isFinite(badge.changePct) && (
-                  <span style={{ color: badge.changePct >= 0 ? '#22c55e' : '#f87171' }}>
-                    {badge.changePct >= 0 ? '+' : ''}{badge.changePct.toFixed(1)}%
-                  </span>
-                )}
-              </span>
-            )}
-          </div>
-        )}
-        {sym && (
-          <div className={`${wsStyles.tfBarRight} ${styles.gridSession}`}>
-            {isDWMtf ? (
-              <div className={wsStyles.sessionToggle} role="group" aria-label="Chart session view" data-guide="chart.session">
-                <button
-                  type="button"
-                  className={`${wsStyles.sessionBtn} ${sessionView === 'regular' ? wsStyles.sessionBtnActive : ''}`}
-                  onClick={() => setSessionView('regular')}
-                  title="Regular trading hours only"
-                >Regular Hours</button>
-                <button
-                  type="button"
-                  className={`${wsStyles.sessionBtn} ${sessionView === 'extended' ? wsStyles.sessionBtnActive : ''}`}
-                  onClick={() => { if (extEnabled) setSessionView('extended') }}
-                  disabled={!extEnabled}
-                  title={extEnabled ? extLabel : 'Available during pre-market and post-market'}
-                >{extLabel}</button>
-              </div>
-            ) : (
-              <div className={wsStyles.sessionToggle} role="group" aria-label="Chart extended hours" data-guide="chart.session">
-                <button
-                  type="button"
-                  className={`${wsStyles.sessionBtn} ${!extHoursOn ? wsStyles.sessionBtnActive : ''}`}
-                  onClick={() => setExtHours(false)}
-                  title="Regular session only (9:30–4:00 ET), overnight gaps"
-                >Regular Hours</button>
-                <button
-                  type="button"
-                  className={`${wsStyles.sessionBtn} ${extHoursOn && !overnightOn ? wsStyles.sessionBtnActive : ''}`}
-                  onClick={() => setExtHours(true)}
-                  title="Include pre-market + post-market bars"
-                >Extended Hours</button>
-                {sessionClampApplies(sym) && (
-                  <button
-                    type="button"
-                    className={`${wsStyles.sessionBtn} ${overnightOn ? wsStyles.sessionBtnActive : ''}`}
-                    onClick={() => setOvernight()}
-                    title="Include the overnight session too (8:00 PM to 4:00 AM ET; trades from 9:00 PM)"
-                  >24 Hours</button>
-                )}
-              </div>
-            )}
-            <span className={styles.gridClock}><ChartMarketClock /></span>
-          </div>
-        )}
-      </ChartTfBar>
+                <UIcon name={isMaximized ? 'collapse' : 'expand'} size={14} />
+              </button>
+            </>
+          )}
+          integratedHeaderLook
+          styles={wsStyles}
+        />
+      </div>
       <div
         ref={focusableRef}
         className={styles.cellChart}
