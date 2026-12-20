@@ -66,7 +66,6 @@ const ROUTE_TITLES = {
   '/portfolio-heat': 'Portfolio Risk',
   '/methodology': 'Methodology',
   '/journal-2-0': 'Journal',
-  '/subscribe': 'Subscribe',
 }
 
 /** The top bar's title for an address: the longest matching row, whole segments only. Exported for its test. */
