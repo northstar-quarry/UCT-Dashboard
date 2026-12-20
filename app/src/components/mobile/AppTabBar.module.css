@@ -26,7 +26,7 @@
   /* The full-screen chart owns the viewport (owner decision): no bar, and the token is 0 there too. */
   :global(html[data-mobile-chart-shell]) .bar { display: none; }
   /* A composer owns the bottom edge while the keyboard is up. */
-  .bar[data-keyboard-open] { display: none; }
+  :global(html[data-keyboard-open]) .bar { display: none; }
 }
 
 .tab {

@@ -5,7 +5,7 @@
 // GONE, so the tab bar and the menu are one menu, never two doors to the same list. Its place is the Back chevron,
 // shown on detail routes only (lib/backTarget.js): back through the member's own history when the previous screen is
 // in the app, else to the detail's parent.
-import { useState, Suspense } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import { lazyDoor, DoorBoundary, DoorBody } from './lazyDoor'
 import { SkeletonTable } from './Skeleton'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -82,6 +82,14 @@ export default function MobileNav({ onOpenPalette }) {
   const location = useLocation()
   const navigate = useNavigate()
   const keyboardOpen = useKeyboardVisible()
+  // The ONE keyboard read on touch, published as html[data-keyboard-open] so the bottom tab bar (and any later
+  // bottom-anchored chrome) hides by CSS instead of becoming a second consumer of the hook (hub/iframeFocusBlindSpot).
+  useEffect(() => {
+    const root = document.documentElement
+    if (keyboardOpen) root.setAttribute('data-keyboard-open', '')
+    else root.removeAttribute('data-keyboard-open')
+    return () => root.removeAttribute('data-keyboard-open')
+  }, [keyboardOpen])
 
   const pageTitle = titleFor(location.pathname)
   const back = backTargetFor(location.pathname)
