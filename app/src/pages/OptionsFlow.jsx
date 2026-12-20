@@ -4158,8 +4158,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       <div style={{ maxWidth:1280, margin:"0 auto" }}>
 
         {/* Data Mode Toggle */}
-        <div style={{ display:"flex", justifyContent:"center", marginBottom:12 }}>
-          <div style={{ display:"flex", background:P.al, borderRadius:8, padding:3, border:"1px solid "+P.bd }}>
+        <div className="of-modes-wrap" style={{ display:"flex", justifyContent:"center", marginBottom:12 }}>
+          <div className="of-modes" style={{ display:"flex", background:P.al, borderRadius:8, padding:3, border:"1px solid "+P.bd }}>
             {[["stocks","Stocks"],["index","Indexes / ETF's"],["liveflow","Live Flow"],["darkpool","Dark Pool"],["gex","GEX"]].map(([m,label])=>{
               // Live Flow navigates to a separate page; other modes switch dataMode in place.
               const isLive = m === "liveflow";
@@ -4194,7 +4194,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         {/* Date Filter — rolling windows + presets + calendar */}
         {dataMode !== "gex" && dataMode !== "darkpool" && availableDates.length > 0 && (
           <div style={{ display:"flex", justifyContent:"center", marginBottom:10 }}>
-            <div className="of-chiprow-wrap" style={{ display:"flex", gap:4, alignItems:"center", background:P.al, borderRadius:6, padding:4, border:"1px solid "+P.bd, flexWrap:"wrap", justifyContent:"center", position:"relative" }}>
+            <div className="of-chiprow-wrap of-periods" style={{ display:"flex", gap:4, alignItems:"center", background:P.al, borderRadius:6, padding:4, border:"1px solid "+P.bd, flexWrap:"wrap", justifyContent:"center", position:"relative" }}>
               {[
                 { key:"Last1", label:"1d", days:1 },
                 { key:"Last5", label:"5d", days:5 },
@@ -4249,7 +4249,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 <button onClick={()=>{ setDateFrom(""); setDateTo(""); setDateFilter("Last1"); setShowCal(false); setCalStart(null); }}
                   style={{ background:"transparent", border:"none", color:P.dm, cursor:"pointer", fontSize:12, fontFamily:"inherit", padding:"2px 4px" }}><FlowIcon name="x" size={12}/></button>
               )}
-              <span style={{ fontSize:10, color:P.dm }}>
+              <span className="of-daycount" style={{ fontSize:10, color:P.dm }}>
                 {csvLoading ? "Loading..." : dateFrom && dateTo
                   ? (() => { const n = availableDates.filter(d => { const iso = mdyToIso(d); return iso >= dateFrom && iso <= dateTo; }).length; return n + " trading day" + (n!==1?"s":""); })()
                   : (() => { const n = dateFilter.startsWith("Last") ? Math.min(parseInt(dateFilter.replace("Last",""))||1, availableDates.length) : availableDates.length; return n + " trading day" + (n!==1?"s":""); })()}

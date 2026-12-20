@@ -62,7 +62,7 @@ const HubKnob = forwardRef(function HubKnob({
       className={styles.knobLayer}
       style={{
         ...sideStyle,
-        bottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_OFFSET_PX}px)`,
+        bottom: `calc(var(--m-hub-base, env(safe-area-inset-bottom)) + ${BOTTOM_OFFSET_PX}px)`,
         width: PAD_PX,
         height: PAD_PX,
       }}

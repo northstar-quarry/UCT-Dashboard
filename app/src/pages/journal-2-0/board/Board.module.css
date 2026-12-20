@@ -29,6 +29,7 @@
 .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .btn {
   appearance: none; border: 0; background: rgba(248, 247, 243, 0.06); color: #ededed; font: inherit;
+  display: inline-flex; align-items: center; gap: 6px;
   font-size: 12.5px; font-weight: 600; padding: 0 11px; border-radius: 7px; cursor: pointer; min-height: 30px; white-space: nowrap;
   transition: background 0.12s ease, color 0.12s ease;
 }
@@ -57,28 +58,44 @@
 
 .w {
   height: 100%; display: flex; flex-direction: column; min-width: 0; background: #1a1b1f; border: 1px solid rgba(248, 247, 243, 0.05);
-  border-radius: 9px; overflow: hidden; transition: border-color 0.15s ease;
+  /* The Charts board's widget frame (ChartsWorkspace.module.css .widgetUct): 10px corners and the same soft shadow,
+     so a Journal board, a Charts board and the Breadth page read as one family of cards. */
+  border-radius: 10px; overflow: hidden; transition: border-color 0.15s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.28);
 }
 .w:hover, .w:focus-within { border-color: rgba(248, 247, 243, 0.1); }
 .board[data-edit] .w { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); }
-.wHead { display: flex; align-items: center; gap: 8px; padding: 11px 14px 6px; min-width: 0; min-height: 26px; }
+.wHead { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; min-width: 0; height: 36px; min-height: 36px; flex: 0 0 36px; box-sizing: border-box; }
+/* The widget's glyph, in the title's white (the Charts header's .uctIdent). */
+.wIcon { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; color: #f8f7f3; opacity: 0.9; }
 .wBar { cursor: grab; }
 .wBar:active { cursor: grabbing; }
 .wGrip { color: #7d7a72; font-size: 12px; letter-spacing: -2px; }
-.wTitle { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; color: #c9c6be; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wTitle { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.1px; line-height: 1; color: #f8f7f3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The window controls, behind one hairline (the Charts header's .uctCtrl). Nothing in it: no hairline either. */
+.wCtrl { display: inline-flex; align-items: center; gap: 2px; padding-left: 6px; margin-left: 2px; border-left: 1px solid #26282c; flex: none; }
+.wCtrl:empty { display: none; }
 .wTag { color: #93939a; font-size: 11.5px; white-space: nowrap; padding: 1px 7px; border-radius: 5px; background: rgba(248, 247, 243, 0.06); }
+/* Example numbers: a plain notice, never gold (gold means chosen), with a dotted edge so it reads as "not yours yet". */
+.wSample { color: #c9c6be; border: 1px dashed rgba(248, 247, 243, 0.22); background: transparent; }
 .wSpace { flex: 1; }
 .wBtn {
-  appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 16px; line-height: 1;
-  width: 26px; height: 26px; border-radius: 6px; cursor: pointer; opacity: 0; flex: none; margin: -4px -4px -4px 0;
+  appearance: none; border: 0; background: none; color: #cfcac0; font: inherit; font-size: 14px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 22px; border-radius: 6px; cursor: pointer; opacity: 0.85; flex: none; padding: 0;
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
-.w:hover .wBtn, .w:focus-within .wBtn, .board[data-edit] .wBtn, .stack .wBtn { opacity: 1; }
-.wBtn:hover { background: rgba(248, 247, 243, 0.07); color: #ededed; }
-.wBody { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
+.wBtn:hover { opacity: 1; background: rgba(248, 247, 243, 0.07); color: #f8f7f3; }
+.wBtn[aria-label^='Remove']:hover { color: #e8665a; background: rgba(232, 102, 90, 0.14); }
+.wBody { flex: 1; min-height: 0; overflow: auto; padding: 2px 12px 12px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
+/* A market widget (the Charts board's own) draws its own padding and rows: the card only frames it. */
+.wBody:has(> [data-market]) { padding: 0 4px 4px; }
 .wInner { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 100%; container-type: inline-size; }
 .part {
   min-width: 0; container-type: inline-size;
+}
+/* A market widget keeps the Charts board's look exactly; only the Journal's own pieces are re-toned below. */
+.part:not([data-market]) {
   /* A piece of the Journal drawn in a board widget reads the Signature tokens: it sits on the widget's card, so
      its own surfaces are the card's colour (no box inside the box), its lines are hairlines and its corners soft. */
   --bg: #151619; --bg-surface: #1a1b1f; --bg-elevated: #222327; --bg-hover: #222327;
@@ -87,12 +104,22 @@
   --gain: #3fbf9a; --loss: #e8665a; --success-ink: #3fbf9a; --danger-ink: #e8665a;
 }
 /* Plain words, sentence case: no capitals-only or tracked-out labels inside a board widget. */
-.part * { text-transform: none !important; letter-spacing: 0 !important; }
-.part input[type='checkbox'], .part input[type='radio'] { accent-color: #c9c6be; }
-.part select, .part input[type='text'], .part input[type='search'], .part input[type='date'], .part input[type='number'] {
+.part:not([data-market]) * { text-transform: none !important; letter-spacing: 0 !important; }
+.part:not([data-market]) input[type='checkbox'], .part:not([data-market]) input[type='radio'] { accent-color: #c9c6be; }
+.part:not([data-market]) select, .part:not([data-market]) input[type='text'], .part:not([data-market]) input[type='search'], .part:not([data-market]) input[type='date'], .part:not([data-market]) input[type='number'] {
   background: #0f1012; border-color: transparent; border-radius: 7px;
 }
-.part select:hover, .part input:hover { border-color: #26282c; }
+.part:not([data-market]) select:hover, .part:not([data-market]) input:hover { border-color: #26282c; }
+.part[data-market] {
+  height: 100%; display: flex; flex-direction: column;
+  /* The widget paints the card's own colour (no darker box inside the card), with the card's hairlines. */
+  --bg-surface: #1a1b1f; --widget-canvas: #1a1b1f; --border: #26282c;
+}
+/* The card's title bar already names the widget: its own capitals-only title row is dropped, and the row itself
+   goes when nothing else is on it (on the Charts board the same row carries its tools). */
+.part[data-market] [data-chrome='subrow'] > span:first-child { display: none; }
+.part[data-market] [data-chrome='subrow']:not(:has(button, [role='tab'], select, input)) { display: none; }
+.part[data-market] > * { flex: 1; min-height: 0; }
 /* The one primary action of a piece ("+ Add trade") is the soft primary button, never a gold fill. */
 .part :global(.btn-primary) { background: rgba(248, 247, 243, 0.08) !important; border-color: transparent !important; color: #f8f7f3 !important; box-shadow: none !important; }
 .part :global(.btn-primary):hover { background: rgba(248, 247, 243, 0.13) !important; }
@@ -122,6 +149,10 @@
   display: flex; flex-direction: column; background: #111214; border: 1px solid #383b41; border-radius: 12px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); color: #ededed; overflow: hidden;
 }
+.panelWide { width: min(440px, calc(100vw - 32px)); }
+/* The Charts board's look page, inside the Journal settings window (its own card styles come with it). */
+.lookPage { display: flex; flex-direction: column; gap: 10px; }
+.shot { display: inline-flex; }
 .panelHead { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
 .panelTitle { margin: 0; font-size: 15px; font-weight: 700; color: #f8f7f3; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panelBody { overflow: auto; min-height: 0; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
@@ -166,6 +197,7 @@
   .panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 82vh; border-radius: 14px 14px 0 0; z-index: var(--z-modal, 1000); }
   .btn, .tab, .input { min-height: 44px; }
   .wBtn { width: 44px; height: 44px; opacity: 1; }
+  .wHead { height: auto; min-height: 44px; flex-basis: auto; }
   .row, .field { min-height: 48px; }
 }
 
@@ -205,24 +237,29 @@
 /* Up and down colours: the engine's views draw a gain in --info and a loss in --ind-warn. */
 /* Classic is the Signature pair (#3fbf9a up, #e8665a down), on the charts and on every signed number alike. */
 .page[data-palette='classic'] { --info: #3fbf9a; --ind-warn: #e8665a; --success-ink: #3fbf9a; --danger-ink: #e8665a; }
-.page[data-style='outlined'] .w { background: transparent; border-color: rgba(255, 255, 255, 0.14); }
-.page[data-spacing='compact'] { gap: 8px; }
-.page[data-spacing='compact'] .wHead { padding: 7px 10px 2px; }
-.page[data-spacing='compact'] .wBody { padding: 2px 10px 8px; }
-.page[data-spacing='compact'] .stack { gap: 4px; }
+/* The look (gaps, headers, rows, corners, borders, shadows) is the Charts board's own stylesheet
+   (charts/density/boardDensity.css), reading the data-dn-* the page carries and the frame's uct-frame / data-uct-header /
+   data-chrome hooks. ⚰️ data-spacing and data-style (the Journal's own two settings) were retired 2026-12-19. */
+/* A UCT theme (journalLook.js themeVars): the card wears the theme's colour and ink. */
+.page[data-themed] .w:not([data-card='outlined']):not([data-card='bare']) { background: var(--jb-card); }
+.page[data-themed] .wTitle, .page[data-themed] .wIcon { color: var(--jb-ink); }
 
 /* ── One widget's own frame (widgetLook.js: "Show the title", "Card") ── */
 /* No title: the content starts at the top of the card; the menu floats in the corner and shows on hover or focus.
    The title itself stays the section's name for a screen reader (aria-label), so nothing is lost by hiding it. */
 .w[data-head='off'] { position: relative; }
 .w[data-head='off'] .wHead { position: absolute; z-index: 2; top: 6px; right: 8px; padding: 0; min-height: 0; pointer-events: none; }
-.w[data-head='off'] .wHead > :not(.wBtn) { display: none; }
-.w[data-head='off'] .wBtn { pointer-events: auto; margin: 0; background: #1a1b1f; }
+.w[data-head='off'] .wHead { height: auto; flex-basis: auto; }
+.w[data-head='off'] .wHead > :not(.wCtrl) { display: none; }
+.w[data-head='off'] .wCtrl { border-left: 0; padding-left: 0; }
+/* With no title bar the controls float over the content: shown on hover or focus (and always on touch, below). */
+.w[data-head='off'] .wBtn { pointer-events: auto; margin: 0; background: #1a1b1f; opacity: 0; }
+.w[data-head='off']:hover .wBtn, .w[data-head='off']:focus-within .wBtn, .board[data-edit] .w[data-head='off'] .wBtn { opacity: 1; }
 .w[data-head='off'] .wBtn:hover { background: #222327; }
 .w[data-head='off'] .wBody { padding-top: 14px; }
-.w[data-card='filled'] { background: #1a1b1f; border-color: rgba(248, 247, 243, 0.05); }
-.w[data-card='outlined'] { background: transparent; border-color: rgba(255, 255, 255, 0.14); }
-.w[data-card='bare'], .w[data-card='bare']:hover, .w[data-card='bare']:focus-within { background: transparent; border-color: transparent; }
+.w[data-card='filled'] { background: var(--jb-card, #1a1b1f); border-color: rgba(248, 247, 243, 0.05); }
+.w[data-card='outlined'] { background: transparent; border-color: rgba(255, 255, 255, 0.14); box-shadow: none; }
+.w[data-card='bare'], .w[data-card='bare']:hover, .w[data-card='bare']:focus-within { background: transparent; border-color: transparent; box-shadow: none; }
 .board[data-edit] .w[data-card='bare'] { border-color: rgba(255, 255, 255, 0.16); }
 /* "Row height: compact" on a table */
 .wInner [data-dense] td { padding-top: 3px; padding-bottom: 3px; }
@@ -246,7 +283,7 @@
 /* No pointer to hover with (a phone, a tablet): a widget's menu button is always shown. Without this a widget with
    its title off would have no visible way into its own settings on a tablet. */
 @media (hover: none) {
-  .wBtn { opacity: 1; }
+  .wBtn, .w[data-head='off'] .wBtn { opacity: 1; }
 }
 
 /* The search box's own clear button is the browser's (blue in Chrome): drawn light grey to match the window. */

@@ -5,10 +5,10 @@
 // validates every plan in it with the engine's own validator (tests/test_journal_board_catalogue.py).
 import catalogue from './catalogue.json'
 // The Journal's own pieces (trade log, open book, calendar): widgets with a component instead of a plan.
-import { PARTS, PARTS_GROUP, SAVED } from './parts'
+import { MARKET_GROUP, PARTS, PARTS_GROUP, SAVED } from './parts'
 
 const ALL = [...PARTS, ...catalogue.widgets.map(w => Object.freeze(w))]
-export const GROUPS = Object.freeze([PARTS_GROUP, ...catalogue.groups])
+export const GROUPS = Object.freeze([PARTS_GROUP, MARKET_GROUP, ...catalogue.groups])
 // `saved` (a widget the member built) is a real type the board draws, but not a row of the list: the picker
 // lists the member's own widgets by name instead.
 export const WIDGETS = Object.freeze(Object.fromEntries([...ALL, SAVED].map(w => [w.id, w])))
@@ -17,6 +17,24 @@ export const WIDGET_LIST = Object.freeze(ALL)
 export const TYPES = Object.freeze(Object.fromEntries(Object.values(WIDGETS).map(w => [w.id, Object.freeze({ minW: w.minW, minH: w.minH, w: w.w, h: w.h })])))
 
 export const widgetDef = type => WIDGETS[type] || null
+
+// The glyph in a widget's title bar (UIcon names), as every widget on the Charts board carries its catalogue
+// icon: a piece's own, else what the widget draws, else its group's. A wrong or missing glyph is never an error.
+const PART_ICONS = Object.freeze({
+  'trade-log': 'rows', 'open-book': 'book', 'month-calendar': 'calendar', 'coach-strip': 'sparkle', 'week-strip': 'calendar',
+  goals: 'flag', 'checklist-today': 'check', 'my-rules': 'shield', regime: 'markets', 'today-note': 'edit', notices: 'bell',
+  'my-metrics': 'dashboard', 'week-review': 'document', 'day-recap': 'document', 'insights-page': 'sparkle',
+  'compass-page': 'compass', 'accounts-page': 'user', 'community-page': 'community',
+})
+const VIEW_ICONS = Object.freeze({ line: 'equity', bar: 'columns', columns: 'columns', calendar: 'calendar', months: 'calendar', heat: 'calendar', table: 'rows', list: 'rows', scatter: 'graph' })
+const GROUP_ICONS = Object.freeze({ Journal: 'journal', Market: 'breadth', Performance: 'equity', Edge: 'scale', Risk: 'shield', Psychology: 'compass', Options: 'graph', 'My widgets': 'wrench' })
+export function widgetIcon(def) {
+  if (!def) return 'board'
+  if (def.icon) return def.icon
+  if (def.part) return PART_ICONS[def.part] || GROUP_ICONS[def.group] || 'board'
+  if (def.saved) return GROUP_ICONS['My widgets']
+  return VIEW_ICONS[def.look] || VIEW_ICONS[def.plan?.view?.type] || GROUP_ICONS[def.group] || 'board'
+}
 export const widgetTitle = w => (w && typeof w.title === 'string' && w.title) || widgetDef(w?.type)?.name || 'Widget'
 
 // Find a widget by what a member would type: its name, its group, or a word from its description.

@@ -46,6 +46,7 @@ import ObsidianConnectModal from './ObsidianConnectModal'
 import SourceRow from './SourceRow'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import styles from './ConnectedAppsCard.module.css'
+import { PurchaseSurface } from '../../../../lib/billingMode'
 
 export default function ConnectedAppsCard() {
   const { isPaid, startCheckout } = useAuth()
@@ -111,9 +112,11 @@ export default function ConnectedAppsCard() {
             markdown, with attachments, any time.
           </p>
           <p className={styles.muted}>Note Connectors is a premium feature.</p>
-          <button className="btn btn-primary" onClick={() => startCheckout?.()}>
-            Upgrade to connect
-          </button>
+          <PurchaseSurface>
+            <button className="btn btn-primary" onClick={() => startCheckout?.()}>
+              Upgrade to connect
+            </button>
+          </PurchaseSurface>
         </div>
       </TileCard>
     )

@@ -92,7 +92,8 @@ describe('UCT Signature on the Journal pieces inside a board', () => {
   })
 
   it('a piece reads plain words: the board switches capitals-only labels off', () => {
-    const part = rules.find(r => r.selector === '.part *')
+    // (a market widget, the Charts board's own, is left out: it keeps the Charts look exactly)
+    const part = rules.find(r => r.selector === '.part:not([data-market]) *')
     expect(part?.body).toMatch(/text-transform:\s*none\s*!important/)
     expect(rules.find(r => r.selector === '.part :global(.btn-primary)')?.body).not.toMatch(GOLD)
   })
