@@ -30,6 +30,7 @@ import {
   setChartClockNotes, chartClockNotesFor, onChartClockChange, resetChartClockNotes,
 } from '../chartClockNotice'
 import AttachedPineDisclosures, { attachedInstanceIds } from '../../pane/AttachedPineDisclosures'
+import { memberNote } from '../ast/memberNoteText.js'
 
 const REPO = path.resolve(process.cwd(), '..')
 const load = (name) => JSON.parse(fs.readFileSync(path.join(REPO, 'tests/fixtures/vendor/harness', name), 'utf8'))
@@ -183,8 +184,9 @@ describe('⭐ the strip — the sentence, as RENDERED TEXT, on the member\'s own
     const strip = screen.getByTestId('pine-attached-disclosures')
     expect(strip.textContent).toContain('are read here on 5-minute, 15-minute, 60-minute, 1D, 1W and 1M charts')
     expect(strip.textContent).toContain('This chart\'s timeframe is `30`')
-    expect(strip.textContent).toContain('What would settle it here: the `vw-time-tf` probe measured on this timeframe.')
-    expect(strip.textContent).toContain(CHART_CLOCK_WITHHELD['time-anchor:not-daily']('30'))
+    // (2026-12-20) the developer's "What would settle it" sentence is not shown to a member (`memberNoteText.js`); the rest is
+    expect(strip.textContent).not.toContain('What would settle it')
+    expect(strip.textContent).toContain(memberNote(CHART_CLOCK_WITHHELD['time-anchor:not-daily']('30')))
 
     act(() => { m.sync(D1, 'D') })
     expect(screen.queryByTestId('pine-attached-disclosures')).toBeNull()
