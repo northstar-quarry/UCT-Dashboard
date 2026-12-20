@@ -13,7 +13,7 @@ import styles from './NavBar.module.css'
 import Mark3D from './brand/Mark3D'
 import useRailOpenTurn from './brand/useRailOpenTurn'
 import useSupportUnread from '../hooks/useSupportUnread'
-import { PurchaseSurface } from '../lib/billingMode'
+import { PurchaseSurface, useBillingMode, NOT_IN_PLAN } from '../lib/billingMode'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -97,6 +97,12 @@ export default function NavBar({ onOpenPalette }) {
   const { user, isPaid, plan } = useAuth()
   const isAdmin = user?.role === 'admin'
   const showAll = isPaid  // admin + pro/premium/lifetime (AuthContext single source)
+  // Where the client may not sell (the iPad app's rail) a locked row says so plainly and is not a link (QA pass 2).
+  const sells = useBillingMode() === 'web'
+  const LockedRow = sells ? Link : 'span'
+  const lockProps = (label) => (sells
+    ? { to: '/subscribe', 'aria-label': `${label} — unlock with Pro` }
+    : { role: 'link', 'aria-disabled': 'true', 'aria-label': `${label} — ${NOT_IN_PLAN}`, title: NOT_IN_PLAN })
   // V19: the UCT Terminal entry honours "keep classic calendar" (TerminalRoutes.jsx).
   const terminalNavPath = useTerminalNavPath()
 
@@ -157,16 +163,15 @@ export default function NavBar({ onOpenPalette }) {
     const locked = !showAll && !FREE_PAGES.includes(item.to)
     if (locked) {
       return (
-        <Link
+        <LockedRow
           key={item.to}
-          to="/subscribe"
           className={`${styles.item} ${styles.locked}`}
-          aria-label={`${item.label} — unlock with Pro`}
+          {...lockProps(item.label)}
         >
           <span className={styles.icon} aria-hidden="true"><UIcon name={item.icon} gold={false} /></span>
           <span className={styles.label}>{item.label}</span>
           <span className={styles.lock} aria-hidden="true"><UIcon name="lock" size={11} gold={false} /></span>
-        </Link>
+        </LockedRow>
       )
     }
     return (
@@ -305,16 +310,15 @@ export default function NavBar({ onOpenPalette }) {
             <span className={styles.label}>Settings</span>
           </NavLink>
         ) : (
-          <Link
-            to="/subscribe"
+          <LockedRow
             className={`${styles.item} ${styles.locked}`}
-            title="Settings — unlock with Pro"
-            aria-label="Settings — unlock with Pro"
+            {...(sells ? { title: 'Settings — unlock with Pro' } : {})}
+            {...lockProps('Settings')}
           >
             <span className={styles.icon} aria-hidden="true"><UIcon name="gear" gold={false} /></span>
             <span className={styles.label}>Settings</span>
             <span className={styles.lock} aria-hidden="true"><UIcon name="lock" size={11} gold={false} /></span>
-          </Link>
+          </LockedRow>
         )}
         {renderItem(NAV_ITEMS.find((i) => i.to === '/support'))}
         {/* Whop (the live trading group, a separate product) is never linked inside the phone app */}
