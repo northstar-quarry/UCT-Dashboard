@@ -406,6 +406,84 @@ def known_complete(asof: date, *, rev: Callable[[str], int] = None, ledger: Opti
     return complete
 
 
+# --------------------------------------------------------------------------------------------
+# A QUIET SESSION'S 1m (2026-12-20)
+# --------------------------------------------------------------------------------------------
+# WHY. `known_complete` proves a symbol's 1m only when the pass's answer holds a bar of the as-of day, and the builder
+# calls every other 1m series `stale` (build 20261219T1041Z: 1,280 ext symbols and 94 main ones, plus 292 / 18 with
+# no rows), so a thin symbol that did not trade on the as-of day is in no 1m pack while its 5m / 15m / 30m / 60m are
+# (the 5m pack's QUIET and THIN DAY rules: 1,398 symbols of the 5m ext pack were not in the 1m ext pack). Every visit
+# to one at 1m waited on the network (30 of the 111 "packed at other timeframes" misses of the 12-17 / 12-18 sweeps).
+# Yet the pass asked the provider for exactly those symbols after the close, from the day of their newest stored
+# minute through the as-of day (`plan`), and the answer said what the 1m is: that day's minutes and nothing after.
+# THE QUIET PROOF (`known_quiet`), every part or nothing:
+#   - THIS pass, at least SETTLE_S after the as-of session's regular close, asked from the day of the newest stored
+#     minute (a day before `asof`), and the answer holds bars of that day and NONE of the as-of day; after the write the
+#     store's newest minute IS the answer's (no row the provider does not hold lies beyond it), and the series has not
+#     been written since (the store's revision, as `known_complete`). Recorded under the ledger's `quiet`;
+#   - the as-of day had no trade the daily counts beyond the thin-day limit (ffseed_intraday `_daily_shares`: no daily
+#     bar of the day, or one under FFSEED_THIN_DAY_SHARES shares, the 5m THIN DAY rule's own limit);
+#   - the stored 5m (the fill pass's proven series) ends no later than the day the 1m ends on, and the 1m reaches into
+#     the 5m's last regular bucket of that day with its volume (`known_complete`'s own cross-check, on that day).
+# The builder then packs the symbol's 1m though its last row is an earlier session's (`ffseed.build_tf`, counted
+# `quiet`); the manifest keeps saying `proven`. Off: FFSEED_1M_QUIET=0 (nothing recorded is read).
+
+def quiet_enabled() -> bool:
+    return os.environ.get("FFSEED_1M_QUIET", "1").strip() != "0"
+
+
+def _stored_last_ts_5(sym: str) -> Optional[int]:
+    from api.services import bars_sqlite
+    return bars_sqlite.get_last_ts(sym, "5")
+
+
+def known_quiet(asof: date, *, rev: Callable[[str], int] = None, ledger: Optional[dict] = None,
+                day_tail: Callable[[str, str, date], Optional[int]] = None,
+                bucket_vol: Callable[[str, int], Tuple[float, float]] = None,
+                last_ts_5: Callable[[str], Optional[int]] = None,
+                day_shares: Callable[[str, date], Optional[float]] = None,
+                cap: Optional[int] = None) -> Callable[[str, int], bool]:
+    """`(symbol, the start of the last regular minute the pack holds) -> bool`: A QUIET SESSION'S 1m (above). Anything it
+    cannot read answers False."""
+    from api.services import ffseed_intraday
+    led = ledger if ledger is not None else load_complete(asof)
+    rev = rev or _store_rev
+    day_tail = day_tail or _day_tail
+    bucket_vol = bucket_vol or _bucket_vol
+    last_ts_5 = last_ts_5 or _stored_last_ts_5
+    day_shares = day_shares or ffseed_intraday._daily_shares
+    limit = ffseed_intraday.thin_day_shares() if cap is None else int(cap)
+    on = quiet_enabled()
+
+    def quiet(sym: str, t1: int) -> bool:
+        try:
+            if not on:
+                return False
+            s = str(sym).upper()
+            e = (led.get("quiet") or {}).get(s)
+            if not (isinstance(e, list) and len(e) == 3 and int(e[0]) == int(rev(s))):
+                return False
+            t1 = int(t1)
+            d1 = datetime.fromtimestamp(t1, ffseed.ET).date()
+            if d1 >= asof or int(e[2]) < t1:
+                return False
+            v = day_shares(s, asof)
+            if v is None or not (float(v) == 0.0 or float(v) < limit):
+                return False
+            l5 = last_ts_5(s)
+            if l5 is None or datetime.fromtimestamp(int(l5), ffseed.ET).date() > d1:
+                return False                              # a 5m bar of a later day: a trade the 1m does not hold
+            t5 = day_tail(s, "5", d1)
+            if t5 is None or not (int(t5) <= t1 < int(t5) + 300):
+                return False                              # the 1m and the 5m do not end in the same bucket
+            v5, v1 = bucket_vol(s, int(t5))
+            return v1 >= BUCKET_VOL_SHARE * v5
+        except Exception:  # noqa: BLE001 - unknown is not complete
+            return False
+
+    return quiet
+
+
 def snapshot_newest(snap: dict, meta: Optional[dict], asof: date) -> Optional[dict]:
     """{app symbol: (newest trade or minute bar start, the minute bar's start or None, its close, its volume), unix s}
     from one whole-market snapshot (`massive.get_full_market_snapshot`), or None when it cannot be trusted: no answer,
@@ -782,6 +860,7 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
     fills: dict = {}
     rev = rev or _store_rev
     proved: dict = {}
+    quiet_proved: dict = {}                           # A QUIET SESSION'S 1m (above): [revision, check instant, tail]
     settled = rth_close_ts(asof) + SETTLE_S
     day_lo = int(datetime(asof.year, asof.month, asof.day, tzinfo=ffseed.ET).timestamp())
 
@@ -831,6 +910,19 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
                         proved[str(sym).upper()] = [r, float(checked)]
                 except Exception:  # noqa: BLE001 - a revision that cannot be read proves nothing
                     pass
+            elif (rows and not post and not only_reread and checked >= settled and isinstance(frm, date) and frm < asof
+                  and not any(int(b["t"]) >= day_lo for b in rows)
+                  and any(datetime.fromtimestamp(int(b["t"]), ffseed.ET).date() == frm for b in rows)):
+                # A QUIET SESSION'S 1m (above): the answer holds the asked day and nothing of the as-of day
+                try:
+                    tail = max(int(b["t"]) for b in rows)
+                    lt = last_ts(sym)
+                    if lt is not None and int(lt) == tail:
+                        r = int(rev(sym))
+                        with lock:
+                            quiet_proved[str(sym).upper()] = [r, float(checked), tail]
+                except Exception:  # noqa: BLE001 - a revision that cannot be read proves nothing
+                    pass
         except Exception as e:  # noqa: BLE001 - one symbol never stops the pass
             log.info("[ffseed-1m] %s failed: %s", sym, type(e).__name__)
             with lock:
@@ -840,11 +932,15 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
 
     with ThreadPoolExecutor(max_workers=n_workers or workers(), thread_name_prefix="ffseed-1m") as ex:
         list(ex.map(one, todo))
-    if proved:
+    if proved or quiet_proved:
         done = load_complete(asof)
         done["symbols"].update(proved)
+        if quiet_proved:
+            q = done.get("quiet")
+            done["quiet"] = {**(q if isinstance(q, dict) else {}), **quiet_proved}
         save_complete(done)
     stats["proved"] = len(proved)
+    stats["proved_quiet"] = len(quiet_proved)
     if eth and (whole or failed_now):
         eled = load_eth_ledger()
         e = eled["sessions"].setdefault(asof.isoformat(), {"done": [], "failed": {}})

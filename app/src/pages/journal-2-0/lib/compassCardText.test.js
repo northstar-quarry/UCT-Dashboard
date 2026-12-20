@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cardText } from './compassCardText'
+import { cardText, isEmptyOldCard } from './compassCardText'
 
 describe('a Compass card drawn without the emoji older cards carried', () => {
   it('drops a leading emoji from Compass\'s own posted cards only', () => {
@@ -18,5 +18,21 @@ describe('older Compass cards read in the words new cards use', () => {
   it('leaves a card it does not recognise alone', () => {
     const m = { content: '**NVDA broke 215**\n\nYour stop is 210.', metadata: { source: 'proactive_daemon', symbol: 'NVDA' } }
     expect(cardText(m)).toBe('**NVDA broke 215**\n\nYour stop is 210.')
+  })
+})
+
+describe('leftovers from older cards', () => {
+  it('a voice-session card loses its microphone emoji and keeps its title', () => {
+    expect(cardText({ content: '🎙️ Voice session — 2 turns.\n\n**You opened:** hi', metadata: { source: 'voice_session' } }))
+      .toBe('**Voice session** — 2 turns.\n\n**You opened:** hi')
+  })
+  it('names the symbol once when the headline already has it', () => {
+    expect(cardText({ content: '📅 **ASML reports earnings today** — ASML\n\nOn your watchlist.', metadata: { source: 'proactive_daemon', symbol: 'ASML' } }))
+      .toBe('**ASML reports earnings today**\n\nOn your watchlist.')
+  })
+  it('an old no-data scanner card is left out; a real one is kept', () => {
+    expect(isEmptyOldCard({ content: '🔭 **AAPL — NO_DATA** — AAPL\n\nregime: bull_trend', metadata: { source: 'proactive_daemon', symbol: 'AAPL' } })).toBe(true)
+    expect(isEmptyOldCard({ content: '🔭 **CRWD — WATCH — wedge** — CRWD', metadata: { source: 'proactive_daemon', symbol: 'CRWD' } })).toBe(false)
+    expect(isEmptyOldCard({ content: '**AAPL — NO_DATA**', metadata: { source: 'user' } })).toBe(false)
   })
 })
