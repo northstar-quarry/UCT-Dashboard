@@ -43,6 +43,7 @@ import { profWrap } from '../../lib/ReactProfBoundary'
 import { useBodySurface } from './uctSurface'
 import { UctHeaderSlotContext, UCT_ONE_ROW_MIN_W, UCT_ICON_ONLY_TITLE } from './uctHeaderSlot'
 import { WidgetChromeContext } from './widgetChromeContext'
+import { chromeStyleVars } from './widgetChrome'
 import { WidgetLookContext } from './widgetLookContext'
 import { editsOwnLook } from './matchChartLook'
 import { effectiveGroup } from './colorGroups'
@@ -354,48 +355,14 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   const chrome = widgetCanvasById?.[widget.id] || widgetCanvasByType?.[active.type] || null
   // --widget-divider keeps the hairlines BETWEEN header rows visible at any canvas
   // color: they were fixed near-white and disappeared on a light canvas.
-  const chromeStyle = chrome?.canvas
-    ? {
-        '--widget-canvas': chrome.canvas,
-        ...(chrome.divider ? { '--widget-divider': chrome.divider } : {}),
-        ...(chrome.dividerStrong ? { '--widget-divider-strong': chrome.dividerStrong } : {}),
-        // Text/accent for chrome sitting on the canvas — session toggle, market clock.
-        // Gold on white is barely legible, so the accent darkens with the canvas too.
-        ...(chrome.chrome ? {
-          '--widget-text': chrome.chrome.text,
-          '--widget-text-strong': chrome.chrome.textStrong,
-          '--widget-accent': chrome.chrome.accent,
-          '--widget-accent-bg': chrome.chrome.accentBg,
-          '--widget-row-hover': chrome.rowHover,
-        } : {}),
-        // The clock's hover popup floats over the canvas, so it matches it like the
-        // chart's own legend panels do.
-        ...(chrome.panel ? {
-          '--widget-popup-bg': chrome.panel.bg,
-          '--widget-popup-border': chrome.panel.border,
-        } : {}),
-      }
-    : undefined
+  const chromeStyle = chromeStyleVars(chrome)
 
   // When this widget's header docks at the BOTTOM (another widget sits directly
   // above it) and the canvas is a GRADIENT, override the header's canvas/divider to
   // the gradient's BOTTOM stop so the bar matches the bottom of the gradient it caps
   // — not the top color the rest of the widget chrome uses.
   const bottomChrome = headerAtBottom ? chrome?.bottom : null
-  const headerStyle = bottomChrome?.canvas
-    ? {
-        '--widget-canvas': bottomChrome.canvas,
-        ...(bottomChrome.divider ? { '--widget-divider': bottomChrome.divider } : {}),
-        ...(bottomChrome.dividerStrong ? { '--widget-divider-strong': bottomChrome.dividerStrong } : {}),
-        ...(bottomChrome.chrome ? {
-          '--widget-text': bottomChrome.chrome.text,
-          '--widget-text-strong': bottomChrome.chrome.textStrong,
-          '--widget-accent': bottomChrome.chrome.accent,
-          '--widget-accent-bg': bottomChrome.chrome.accentBg,
-          '--widget-row-hover': bottomChrome.rowHover,
-        } : {}),
-      }
-    : undefined
+  const headerStyle = chromeStyleVars(bottomChrome, { panel: false })
 
   // The add-tab ("+") menu wears THIS widget's canvas color instead of the fixed
   // dark menu palette (owner request) — derived from the same canvas its chrome uses.
