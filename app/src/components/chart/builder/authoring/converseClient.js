@@ -31,6 +31,9 @@ import { scriptCarrierBlock } from './workingScript'
 import { galleryIdFor } from '../../../indicatorKit/gallerySeed'
 import { shouldRetryResponse } from '../../../../lib/deployRetryFetch'
 import { retryAfterMs } from '../../../../lib/retryAfter503'
+import { CONSENT_CODE } from '../../../../lib/aiConsent'
+/** What a member who has not allowed AI features reads when the agent is asked (428 `ai_consent_required`). */
+export const AI_CONSENT_OFF = 'AI features are off for your account, so the UCT Agent cannot read this yet. Send it again and choose Allow, or turn them on in Settings > Privacy & data.'
 
 export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
@@ -345,12 +348,17 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
   if (!r || !r.ok) {
     const status = r ? r.status : 0
     let detail = ''
+    let consent = false
     try {
       const body = await r.json()
       if (typeof body?.detail === 'string') detail = body.detail
+      // (2026-12-20, found pasting the owner's Deepvue script with "Not now") the AI consent refusal's detail is an object,
+      // so the member read "The UCT Agent could not answer (428)": now it says what happened and how to turn it on
+      consent = status === 428 && body?.detail?.code === CONSENT_CODE
     } catch { /* not JSON */ }
     const reason = status === 402 ? 'Custom indicators require a paid plan.'
-      : (detail || `The UCT Agent could not answer (${status}).`)
+      : consent ? AI_CONSENT_OFF
+        : (detail || `The UCT Agent could not answer (${status}).`)
     const retryAfterS = status === 429 ? retryAfterOf(r) : null
     return { ok: false, gate: `http:${status}`, reason, notUnderstood: [], unavailable: [],
       ...(retryAfterS ? { retryAfterS } : {}) }
