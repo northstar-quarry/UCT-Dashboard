@@ -43,7 +43,10 @@ function stubFetch() {
 const flush = async () => {
   await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
 }
-const writes = () => H.requests.filter((r) => r.method !== 'GET' && !String(r.url).includes('/api/indicator-support/gaps'))
+// (2026-12-20) the door's writes only: #5557's flagged sync (an empty outbox asks the account's flags) posts on mount too,
+// as memberPaneRepaintAck (#5575) and memberDoorAttachCloses already count
+const writes = () => H.requests.filter((r) => r.method !== 'GET' && !String(r.url).includes('/api/indicator-support/gaps')
+  && !String(r.url).includes('/api/watchlists/flagged/sync'))
 const lastBody = () => JSON.parse(writes()[writes().length - 1].body)
 
 function mount(props = {}) {
