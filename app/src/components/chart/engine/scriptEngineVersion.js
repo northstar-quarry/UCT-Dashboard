@@ -617,7 +617,12 @@
  *  (3) `extend` given as Pine's own string value ("r", "l", "b", "n": what `extend.right` IS) is recorded as TradingView
  *  records it (`right`): the script builds it from a setting's first letter.
  *  Rails: __tests__/vendorHarness/vendorHarness.trendLines.test.js. */
-export const SCRIPT_ENGINE_VERSION = 118
+/** 119 = (chart/pine-object-inputs, #5579, number left out there) A SETTING DECLARED WITH ITS DEFAULT AS A KEYWORD
+ *  (`input.time(group = g, title = 'Start Date', defval = timestamp(...))`, `input.int(defval = 1, ...)`) and an input whose
+ *  value is a drawing object's field is the member's setting, as TradingView lists it: #5579 changed what the translator
+ *  answers for session-hilo and zero-lag-ma-trend-levels and merged without the number, so saved copies kept the old answer.
+ *  Rails: builder/memberPane/drawingOnlyInputs.test.js. */
+export const SCRIPT_ENGINE_VERSION = 119
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
