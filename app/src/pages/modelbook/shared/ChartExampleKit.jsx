@@ -1,5 +1,6 @@
 import { useCallback, useId, useMemo, useState } from 'react'
 import StockChart from '../../../components/StockChart'
+import useOwnChartLook from '../../../components/chart/pane/useOwnChartLook'
 import CompanyLogo from '../../../components/CompanyLogo'
 import UIcon from '../../../components/ui/UIcon'
 import useTickerMeta from '../../../hooks/useTickerMeta'
@@ -117,16 +118,15 @@ export function buildExampleChartProps(ex, { view = 'setup', annotating = false,
     hideCrosshair: !annotating,
     hideLegend: !annotating,
     forceScaleMode: ex.scale_mode === 'log' ? 'log' : 'arith',
-    boldCandles: true,
+    // (owner 2026-12-20) candles, colours, volume styling, watermark opacity and indicators are the
+    // member's main chart (ExampleBlock spreads useOwnChartLook first); what is here is the lesson's frame
     hideLastValue: true,
     showVolume: true,
     volumeSeparatePane: true,
-    markVolumeExtremes: true,
     volumePaneHeightPct: 12,
-    volumeMa: 50,
     priceScaleTopMargin: 0.07,
     priceScaleBottomMargin: 0.07,
-    watermarkOpacity: 0.82,
+    centerWatermarkOnPlot: false,
     watermarkX: 0,
     watermarkY: 0,
     watermarkPad: 24,
@@ -372,6 +372,8 @@ export function ExampleForm({ initial, onSaved, onCancel, api }) {
 // (zoom start → setup day as the last candle), with the white setup candle,
 // entry/stop/target lines, and drawing annotations saved per example.
 export function ExampleBlock({ ex, canEdit, api, onChanged }) {
+  // (owner 2026-12-20) the member's main chart look, indicators and settings; the lesson keeps its framing
+  const ownLook = useOwnChartLook()
   // Show the company name beside the ticker. Prefer a curated `ex.company`
   // (SetupsView rows); fall back to the live ticker-meta name (same source
   // the watermark uses) so the header is never ticker-only.
@@ -471,7 +473,11 @@ export function ExampleBlock({ ex, canEdit, api, onChanged }) {
       )}
       <div className={styles.exChart}>
         <StockChart
+          {...ownLook.look}
           {...chartProps}
+          settingsOverride={ownLook.settingsOverride}
+          onSettingsPersist={ownLook.onSettingsPersist}
+          viewLockKey={null}
           onAnnotationsChange={setDraft}
           onAnnotationsMigrate={canEdit ? migrateDrawings : null}
         />
