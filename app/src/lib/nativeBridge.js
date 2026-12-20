@@ -78,6 +78,13 @@ export function isMobileApp() {
   return getMobileBridge() !== null && !isDesktopApp()
 }
 
+/** False inside the iOS / Android app: features not built yet are not drawn there ("Coming soon" cards, teaser rows;
+ *  App Store 2.1 / Play minimum functionality). True in a browser and the desktop app. Defined here, in the module
+ *  every first-open chunk already imports, so it costs no chunk of its own; surfaces import it via lib/unfinished.js. */
+export function showUnfinished() {
+  return !isMobileApp()
+}
+
 /** { platform, bridgeVersion, capabilities } of the shell this page runs in, or null in a browser. */
 export function nativeBridgeInfo() {
   const platform = nativePlatform()
