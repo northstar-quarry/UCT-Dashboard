@@ -2,7 +2,7 @@
 // 2026-12-19), so CSS can key on the app (status-bar insets, app-only rules) before first paint.
 //
 // The authority is `lib/nativeBridge.js` (isMobileApp / nativePlatform, iOS PR-1): this module only stamps its
-// answer. The desktop app (window.uctDesktop) is never stamped: its rules are the browser's.
+// answer. The desktop app is never stamped: its rules are the browser's.
 import { isMobileApp, nativePlatform } from './nativeBridge'
 
 /** Stamp `html[data-native]` (main.jsx, before render). Idempotent; never throws. */

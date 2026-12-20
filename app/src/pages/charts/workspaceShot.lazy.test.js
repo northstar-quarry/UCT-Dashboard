@@ -39,7 +39,9 @@ describe('workspace screenshot is loaded on use', () => {
   it('the button imports ./workspaceShot dynamically; the module imports modern-screenshot dynamically', () => {
     expect(importsOf('WorkspaceShotButton.jsx').dynamics).toContain('./workspaceShot')
     const mod = importsOf('workspaceShot.js')
-    expect(mod.statics).toEqual([])
+    // the one static import is the download door (lib/saveFile.js, iOS PR-11): a few hundred bytes already
+    // in the main bundle with nativeBridge, never the capture code
+    expect(mod.statics).toEqual(['../../lib/saveFile'])
     expect(mod.dynamics.length).toBeGreaterThan(0)
     expect(new Set(mod.dynamics)).toEqual(new Set(['modern-screenshot']))
   })

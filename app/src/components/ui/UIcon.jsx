@@ -481,6 +481,15 @@ const ICONS = {
   ),
   // Added 2026-10-06 for the UCT Terminal's "pop this panel out into its own window" action,
   // which was a text arrow. `expand` means "make bigger here"; this means "open elsewhere".
+  // Added 2026-12-19 for the iOS app's native Share buttons (components/NativeShareButton.jsx): the
+  // system share glyph, a tray with an arrow leaving it upward.
+  share: (
+    <>
+      <path d="M12 3v12" />
+      <path d="M8 7l4-4 4 4" />
+      <path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2" />
+    </>
+  ),
   popOut: (
     <>
       <path d="M14 4h6v6" />
