@@ -46,6 +46,10 @@ UNFILTERED_PR_OK = {
     # 2026-11-23: the pull-request half of the required check `merge queue gate rails`. A required check must report
     # on EVERY pull request's head or that pull request cannot enter the queue; one job, no checkout, a few seconds
     "gate-rails-queue-pr.yml": "it posts the name of a required check on every pull request; it runs nothing",
+    # 2026-12-20: the blocking mobile check (one change, every app). It may be required, so it must report on every
+    # pull request; its first step decides in ~20 s from git + Python and the WebKit build runs only when a member
+    # route changed
+    "mobile-changed-surface.yml": "a possibly-required check: decides from the diff, builds only when a route changed",
 }
 
 

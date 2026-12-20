@@ -219,6 +219,15 @@ def floor_for(tf: str) -> int:
 #: The timeframes packed only on proof that the as-of session is complete, and refused one at a time (see
 #: the module doc): every intraday timeframe but 1m, which has its own pass and plan (`ffseed_onemin`).
 GATED_TFS = tuple(tf for tf in SEED_TFS if tf not in ("1", "D"))   # (W / M are not SEED_TFS: never gated)
+
+
+def absent_tfs() -> Tuple[str, ...]:
+    """(2026-12-20) The timeframes the manifest's `absent` claim speaks for: the gated ones, and 1m. A symbol the fill pass
+    proved has no 5m / 15m bars at the provider has no 1m either, and /api/bars answers its 1m no data with the same
+    reason (sampled 12-20: 40 of 40 listed symbols, 20 `delisted`, 20 `no_provider_data`); a 1m visit to one waited on
+    the network (EXAS, LOKV, CEPT in the 12-17 / 12-18 sweeps). A symbol a 1m pack holds is then never named, as one a
+    gated pack holds. Off: FFSEED_ABSENT_1M=0 (the gated ones alone, as before)."""
+    return GATED_TFS + (("1",) if os.environ.get("FFSEED_ABSENT_1M", "1").strip() != "0" else ())
 #: Percent of a gated pack's symbols whose last bar must be the session's last regular bucket.
 MIN_TAIL_PCT = _int_env("FFSEED_MIN_TAIL_PCT", 90)
 
@@ -1051,6 +1060,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              wm_recent: Optional[Callable[[date], Optional[frozenset]]] = None,
              quiet: Optional[Callable[[str], Optional[date]]] = None,
              complete_1m: Optional[Callable[[str], bool]] = None,
+             quiet_1m: Optional[Callable[[str, int], bool]] = None,
              packed: Optional[set] = None,
              series_whole: Optional[Callable[[str, str], bool]] = None,
              thin: Optional[Callable[[str], bool]] = None,
@@ -1084,7 +1094,12 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
 
     1m WITH `complete_1m` (the build passes `ffseed_onemin.known_complete`): a symbol whose last bar is not the
     session's last regular minute is packed only when `complete_1m(symbol)` says the 1m pass read its session whole
-    (the others: `incomplete`), so every symbol of the pack is whole and `stats["proven"]` is True."""
+    (the others: `incomplete`), so every symbol of the pack is whole and `stats["proven"]` is True.
+
+    (2026-12-20) A QUIET SESSION'S 1m (`quiet_1m(symbol, its last row's start)`, the build passes
+    `ffseed_onemin.known_quiet`): a 1m symbol whose rows end before the as-of session is packed when the 1m pass proved
+    that session had no trade for it and its rows whole through their last day (ffseed_onemin, A QUIET SESSION'S 1m),
+    counted `quiet`, where it was `stale`. Only beside `complete_1m` (the pack stays `proven`)."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
     wm = tf in WM_TFS
@@ -1211,6 +1226,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             last_ymd = session_ymd_of(bars[-1], tf)
             q_ymd = int(q.strftime("%Y%m%d")) if q is not None else None
             is_quiet = q_ymd is not None and q_ymd < asof_ymd and (last_ymd == q_ymd if tf == "D" else last_ymd <= q_ymd)
+            if not is_quiet and tf == "1" and quiet_1m is not None and complete_1m is not None:
+                try:
+                    is_quiet = bool(quiet_1m(sym, int(bars[-1]["t"])))
+                except Exception:  # noqa: BLE001 - unknown is not quiet
+                    is_quiet = False
             if not is_quiet and gate is not None and thin is not None:
                 try:
                     is_quiet = bool(thin(sym))       # proven complete by the gate above (A THIN DAY)
@@ -1221,7 +1241,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             if not is_quiet:
                 stats["stale"] += 1
                 continue
-        if (tf == "1" and complete_1m is not None and last_bucket is not None and int(bars[-1]["t"]) != last_bucket):
+        if (tf == "1" and complete_1m is not None and last_bucket is not None and int(bars[-1]["t"]) != last_bucket
+                and not is_quiet):
             try:
                 ok_1m = bool(complete_1m(sym))
             except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
@@ -1599,10 +1620,11 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     if sp is not None:
         manifest["splits"] = sp
     # the 1m proof (ffseed_onemin THE PROOF): with the default proofs only, as `quiet` in build_tf
-    one_min = None
+    one_min = one_min_quiet = None
     if complete is None:
         from api.services import ffseed_onemin
         one_min = ffseed_onemin.known_complete(asof)
+        one_min_quiet = ffseed_onemin.known_quiet(asof)    # (2026-12-20) A QUIET SESSION'S 1m
     refused: Dict[str, dict] = {}
     packed: set = set()                 # every symbol a 5m / 15m / 30m / 60m pack of this build holds (see `absent`)
     basis: Dict[str, set] = {}          # (2026-12-15) symbol -> the intraday timeframes it was left out of as `basis`
@@ -1646,8 +1668,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                                                     "wm_recent": par.Const(wm_list)}, False)
             continue
         kw_tf = {"comp": comp, "read": read, "complete": complete,
-                 "complete_1m": par.OneMin(asof, one_min) if tf == "1" and one_min is not None else None}
-        claim = tf in GATED_TFS                # the `absent` claim covers these timeframes and no other
+                 "complete_1m": par.OneMin(asof, one_min) if tf == "1" and one_min is not None else None,
+                 "quiet_1m": par.OneMinQuiet(asof, one_min_quiet) if tf == "1" and one_min_quiet is not None else None}
+        claim = tf in absent_tfs()             # the `absent` claim covers these timeframes and no other
         specs[tf] = ((tf, live(symbols, tf), asof, bid), kw_tf, claim)
         if ext_syms:
             specs[f"{EXT_DIR}/{tf}"] = ((tf, live(ext_syms, tf), asof, bid),
@@ -1876,8 +1899,8 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
     # ABSENT (2026-12-06): the symbols of this build's universe PROVEN to have no intraday bars
     # (`ffseed_intraday.proved_absent`), so a device can say "no data" for one at once instead of waiting on the
     # network. After every pack: a symbol a main or ext pack of this build holds AT ONE OF THE CLAIM'S TIMEFRAMES
-    # (5m / 15m / 30m / 60m) is never named. One held only by the D, W, M or 1m pack stays: most symbols with no
-    # intraday bars do have daily bars, and the claim says nothing about those timeframes. The field is OMITTED, never
+    # (5m / 15m / 30m / 60m, and 1m since 2026-12-20: `absent_tfs`) is never named. One held only by the D, W or M pack
+    # stays: most symbols with no intraday bars do have daily bars, and the claim says nothing about those timeframes. The field is OMITTED, never
     # empty in its place, when the proof cannot be read or the feature is off.
     try:
         if absent is None:
@@ -1885,7 +1908,7 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
             absent = ffseed_intraday.proved_absent
         gone = absent(asof, sorted(set(symbols) | set(ext_syms)))
         if gone is not None:
-            manifest["absent"] = {"asof": asof.isoformat(), "tfs": list(GATED_TFS),
+            manifest["absent"] = {"asof": asof.isoformat(), "tfs": list(absent_tfs()),
                                   "symbols": sorted({str(s).upper() for s in gone if s} - packed)}
     except Exception:  # noqa: BLE001 - no proof, no claim: the build is published without the field
         log.exception("[ffseed] the absent list could not be read (published without it)")

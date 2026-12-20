@@ -137,6 +137,8 @@ SPARSE_MIN_VALUES = 5
 #: the repair then took the shaded band away. A level is judged against a pane series, and an event's silence counted,
 #: only with at least this many defined values; fewer is the warm-up's tail, and nothing is said.
 MIN_RANGE_VALUES = 60
+#: a marker silent while its build's other markers fire at least this many times is a part that is not working
+SIBLING_FIRES_MIN = 10
 
 LINE_TYPES = ("line", "histogram", "value", "area")
 EVENT_TYPES = ("marker", "background")
@@ -770,6 +772,15 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
         names = ", ".join(f"`{_label(k, s)}`" for k, s in events.items())
         out.append(Finding("never-fires", next(iter(events)), f"{names} never fired"))
+    elif total >= SIBLING_FIRES_MIN:
+        # ⭐⭐ (2026-12-20, headline set d strategy-D004: entries and exits marked 95 times, and the "stop-out" diamond the
+        # reply described never drawn: its stop was checked only on trades open at the bar's start) ONE MARKER SILENT
+        # BESIDE MARKERS THAT FIRE is a part that is not working, said by its name (`confirmed`, on the longer history).
+        # A background is a regime, legitimately off for a whole history, and is not judged here.
+        for key, spec in events.items():
+            col = columns.get(key) or []
+            if spec.get("type") != "background" and len(col) >= MIN_RANGE_VALUES and not _fired(col):
+                out.append(Finding("never-fires", key, f"`{_label(key, spec)}` never fired"))
     return out
 
 

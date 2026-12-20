@@ -124,3 +124,24 @@ def test_engine_codes_read_as_words():
     from api.services.voice_proactive_service import _plain
     assert _plain("bull_correction") == "bull correction"
     assert _plain(None) == ""
+
+
+def test_scanner_rows_with_nothing_to_report_post_no_card(monkeypatch):
+    """A scanner row whose state is NO_DATA (and no pattern) says nothing: it must not become a card
+    reading "AAPL: no_data". A real signal on the same scan still posts, in words."""
+    import api.services.engine as engine
+    import api.services.voice_regime_classifier as rc
+    from api.services import voice_proactive_service as vps
+
+    monkeypatch.setattr(rc, "get_current_regime", lambda: {"regime": "bull_trend", "confidence": 50})
+    monkeypatch.setattr(engine, "get_candidates", lambda: {"candidates": {"pullback": [
+        {"sym": "AAPL", "alert_state": "NO_DATA"},
+        {"sym": "CRWD", "alert_state": "READY", "pattern_type": "wedge", "candle_score": 72},
+    ]}})
+    uid = _user()
+    vps.scan_for_opportunities(uid)
+    text = "\n".join(m["content"] for m in _messages_for(uid))
+    assert "AAPL" not in text
+    assert "no_data" not in text.lower()
+    assert "**CRWD: wedge, ready**" in text
+    assert "Market: bull trend." in text
