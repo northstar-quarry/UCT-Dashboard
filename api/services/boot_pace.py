@@ -179,8 +179,8 @@ def _num_raw(raw, default: float, lo: float, hi: float) -> float:
 
 
 def hold_enabled() -> bool:
-    """`BOOT_HOLD_WARMERS` (default OFF until measured on production with tools/post_deploy_timing.py)."""
-    return os.environ.get(ENV_HOLD, "0").strip().lower() in ("1", "true", "yes", "on")
+    """`BOOT_HOLD_WARMERS` (default ON since lane Q's before/after production run, 2026-12-20; 0 = off)."""
+    return os.environ.get(ENV_HOLD, "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def _members_idle(now: float) -> bool:
@@ -232,7 +232,6 @@ def wait_quiet(name: str = "", max_s: float | None = None) -> float:
     global _last_heavy_start
     if not in_window() or _on_event_loop():
         return 0.0
-    hold_for_members(name)                            # knob off = returns at once (2026-12-20)
     t0 = time.monotonic()
     deadline = t0 + (max_s if max_s is not None else _num(ENV_QUIET_MAX, DEFAULT_QUIET_MAX_S, 0.0, 600.0))
     got = _quiet_turn.acquire(timeout=max(0.0, deadline - t0))
