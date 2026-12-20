@@ -93,6 +93,7 @@ const Signup = lazy(() => import('./pages/Signup'))
 const Subscribe = lazy(() => import('./pages/Subscribe'))
 // the phone app's answer to /subscribe (lib/billingMode.js): no price, no link; Sign out + Delete account
 const NoAccessInApp = lazy(() => import('./pages/NoAccessInApp'))
+const AccountDelete = lazy(() => import('./pages/AccountDelete'))
 const Dashboard = lazyPage('/dashboard', () => import('./pages/Dashboard'))
 const MorningWire = lazyPage('/morning-wire', () => import('./pages/MorningWire'))
 const ResearchPage = lazyPage('/research', () => import('./pages/research/ResearchPage'))
@@ -803,6 +804,8 @@ export default function App() {
                 <Route path="/journal-2-0/wrapped/:year" element={<><J2RouteFocus /><J2WrappedSurface /></>} />
                 <Route path="/support" element={<Support />} />
                 <Route path="/settings" element={<Settings />} />
+                {/* iOS PR-7b: every signed-in member, paid or not (AuthGuard lets it through) */}
+                <Route path="/account/delete" element={<AccountDelete />} />
                 <Route path="/admin" element={<Admin />} />
                 <Route path="/catalysts/history" element={<CatalystsHistory />} />
                 <Route path="/admin/chart-health" element={<AdminSubpage title="Chart health"><ChartHealth /></AdminSubpage>} />
