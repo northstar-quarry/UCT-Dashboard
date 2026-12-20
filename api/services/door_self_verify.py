@@ -2655,6 +2655,10 @@ def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List
     return kwargs
 
 
+#: `data: ids`, `symbols: list`, `timeframes: tfs()`: a declared read list written as a name or a call, not a literal
+BUILT_READ_LIST = re.compile(r"\b(?:data|symbols|timeframes)\s*:\s*(?![\s\[])(?!(?:null|undefined)\b)[A-Za-z_$][\w$.]*\s*(?:\(|[,}\n])")
+
+
 def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-11, data-fed self-verify, the JavaScript half) THE READS A SCRIPT DECLARES, SUPPLIED AS THE ALERT LANE
     SUPPLIES THEM: other symbols and timeframes (`symbols`, `timeframes`) and UCT data reads (`data`), each the formula
@@ -2802,6 +2806,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         from api.services import script_server_lane as ssl
         from api.services import script_js_conversation as sjs
         from api.services import door_chart_reads as der
+        # ⭐⭐ (2026-12-20, set N N116: `data: ids`, a list built in code, read 27 earnings ids the chart supplied and drew)
+        # a read list this check cannot read off the source is not supplied here: the run would read nothing and call
+        # the member's working histogram empty. Not run, nothing said.
+        if BUILT_READ_LIST.search(source):
+            return _skip(v, "declares-reads")
         if not ssl.available():
             return _skip(v, "no-engine", "js")
         sym, tf = where
