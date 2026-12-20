@@ -891,3 +891,79 @@ def test_the_post_market_is_whole_for_the_packs_symbols_when_each_is_done_or_ask
     onemin._write_pass_marker(onemin.eth_marker(FRI))
     assert onemin.post_market_whole(FRI, ["NEVER"]), "the session's complete post-market pass is recorded"
     assert not onemin.post_market_whole(THU, ["NEVER"])
+
+
+# ---- A QUIET SESSION'S 1m (2026-12-20) ----------------------------------------------------------------------------
+# build 20261219T1041Z: 1,280 ext symbols' 1m `stale` (their last minute an earlier session's), 1,398 symbols of the 5m ext
+# pack in no 1m pack. The pass had asked the provider for them after the close; the answer held their last day and
+# nothing after it.
+
+def test_the_pass_records_a_quiet_session_only_from_an_answer_that_holds_the_asked_day_and_nothing_of_the_asof_day(
+        monkeypatch):
+    stored = {"QUIET": et(THU, 11, 2), "TRADED": et(THU, 11, 2), "STRAY": et(THU, 15, 0), "NOTHU": et(THU, 11, 2),
+              "EMPTY": et(THU, 11, 2)}
+    answers = {"QUIET": _min_bars(THU, 11, 0), "TRADED": _min_bars(THU, 11, 0) + _min_bars(FRI, 10, 0),
+               "STRAY": _min_bars(THU, 11, 0),                    # the store holds a later row the answer lacks
+               "NOTHU": _min_bars(FRI, 9, 0)[:0] + [{"t": et(date(2026, 11, 18), 11, 0), "o": 1, "h": 1, "l": 1, "c": 1,
+                                                     "v": 1}],     # no bar of the day asked
+               "EMPTY": []}
+    held = dict(stored)
+
+    def store(s, rows, c):
+        if s != "STRAY":
+            held[s] = max([held.get(s) or 0] + [int(b["t"]) for b in rows])
+        return len(rows)
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 16, 20)))
+    st = onemin.backfill(FRI, list(stored), fetch=lambda s, f, t: answers[s], store=store,
+                         last_ts=lambda s: held.get(s), n_workers=1, rev=lambda s: 4)
+    led = onemin.load_complete(FRI)
+    assert led["quiet"] == {"QUIET": [4, float(et(FRI, 16, 20)), et(THU, 11, 2)]} and st["proved_quiet"] == 1
+    assert set(led["symbols"]) == {"TRADED"}, "CONTROL: a trade of the as-of day is the regular proof's"
+    # asked before the close had settled: nothing
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 16, 0)) + 30)
+    held["LATE"] = et(THU, 11, 2)
+    st = onemin.backfill(FRI, ["LATE"], fetch=lambda s, f, t: _min_bars(THU, 11, 0), store=store,
+                         last_ts=lambda s: held.get(s), n_workers=1, rev=lambda s: 4)
+    assert st["proved_quiet"] == 0 and "LATE" not in onemin.load_complete(FRI)["quiet"]
+
+
+def _quiet_led(**syms):
+    return {"v": 1, "asof": FRI.isoformat(), "symbols": {}, "quiet": syms}
+
+
+def test_a_quiet_session_proves_the_1m_whole_through_its_last_day_on_every_check():
+    T1 = et(THU, 11, 2)
+    base = dict(rev={"Q": 4}.get, day_tail=lambda s, tf, d: et(THU, 11, 0) if (tf, d) == ("5", THU) else None,
+                bucket_vol=lambda s, t5: (10.0, 10.0), last_ts_5=lambda s: et(THU, 11, 0),
+                day_shares=lambda s, d: 0.0, cap=1000)
+
+    def ok(t1=T1, led=None, **kw):
+        return onemin.known_quiet(FRI, ledger=led or _quiet_led(Q=[4, 1.0, T1]), **{**base, **kw})("q", t1)
+    assert ok()
+    assert ok(day_shares=lambda s, d: 300.0), "a thin day (under the limit) is quiet too"
+    assert not ok(rev=lambda s: 5), "written since"
+    assert not ok(led=_quiet_led()), "no proof"
+    assert not ok(led=_quiet_led(Q=[4, 1.0])), "an entry of another shape"
+    assert not ok(t1=et(FRI, 11, 2)), "a row of the as-of day is not a quiet session's"
+    assert not ok(led=_quiet_led(Q=[4, 1.0, et(THU, 11, 1)])), "the proving answer ended before the pack's last row"
+    assert not ok(day_shares=lambda s, d: 5000.0), "the daily shows a real session"
+    assert not ok(day_shares=lambda s, d: None), "no daily at all: no word on the session"
+    assert not ok(day_shares=lambda s, d: 300.0, cap=0), "the thin-day rule off"
+    assert not ok(last_ts_5=lambda s: et(FRI, 10, 0)), "a 5m bar of a later day"
+    assert not ok(last_ts_5=lambda s: None)
+    assert not ok(day_tail=lambda s, tf, d: None), "no 5m of that day to compare with"
+    assert not ok(day_tail=lambda s, tf, d: et(THU, 11, 5)), "the 5m ends in a later bucket"
+    assert not ok(t1=et(THU, 11, 7), led=_quiet_led(Q=[4, 1.0, et(THU, 11, 7)])), "the 1m runs past the 5m"
+    assert not ok(bucket_vol=lambda s, t5: (10.0, 5.0)), "the 1m lacks volume the 5m bucket has"
+
+    def broken(s):
+        raise RuntimeError("store down")
+    assert not ok(rev=broken)
+
+
+def test_the_quiet_proof_has_an_off_switch(monkeypatch):
+    monkeypatch.setenv("FFSEED_1M_QUIET", "0")
+    T1 = et(THU, 11, 2)
+    assert not onemin.known_quiet(FRI, ledger=_quiet_led(Q=[4, 1.0, T1]), rev=lambda s: 4,
+                                  day_tail=lambda s, tf, d: et(THU, 11, 0), bucket_vol=lambda s, t5: (1.0, 1.0),
+                                  last_ts_5=lambda s: et(THU, 11, 0), day_shares=lambda s, d: 0.0, cap=1000)("Q", T1)
