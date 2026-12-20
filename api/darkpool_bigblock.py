@@ -25,6 +25,11 @@ Dark by default: DARKPOOL_BIGBLOCK_ENABLED=1 to arm. Knobs:
   DARKPOOL_BIGBLOCK_COALESCE_MIN (default 15)   — batch new blocks into ONE embed
                                                   per N-minute window (0 = post every
                                                   poll, the legacy behavior)
+  DARKPOOL_BIGBLOCK_EXC_CAP      (default 10)   — max Exceptional rows rendered
+  DARKPOOL_BIGBLOCK_HEAVY_CAP    (default 8)    — max Heavy rows rendered
+  DARKPOOL_BIGBLOCK_CLOSE_PCT    (default 90)   — a ticker is tagged `close` when at
+                                                  least this % of its dark notional
+                                                  printed at or after 16:00 ET
 
 Coalescing: the poller detects blocks every ~3 min but only posts a single tiered
 embed once the window has elapsed since the last post — so a busy session gets ~one
@@ -204,6 +209,10 @@ def _ensure_table():
             "PRAGMA table_info(darkpool_bigblock_alerts)").fetchall()}
         if "is_etf" not in cols:
             c.execute("ALTER TABLE darkpool_bigblock_alerts ADD COLUMN is_etf INTEGER DEFAULT 0")
+        for col, decl in (("lo", "REAL"), ("hi", "REAL"), ("prints", "INTEGER"),
+                          ("t0", "INTEGER"), ("t1", "INTEGER"), ("close_pct", "REAL")):
+            if col not in cols:
+                c.execute(f"ALTER TABLE darkpool_bigblock_alerts ADD COLUMN {col} {decl}")
         if "posted_at" not in cols:
             c.execute("ALTER TABLE darkpool_bigblock_alerts ADD COLUMN posted_at TEXT")
             # Rows that predate coalescing were ALREADY alerted (one-per-print), so
@@ -228,6 +237,119 @@ def pct_adv(notional, price, avg50_shares) -> float | None:
     if n <= 0 or px <= 0 or av <= 0:
         return None
     return (n / px) / av * 100.0
+
+
+# ── where a block printed: price range, session window, at/after-close share ──
+# Added 2026-12-20. The card used to show one bare last-trade price, which cannot
+# tell an index-rebalance cross from genuine session accumulation. On 12/18/2026
+# (December quad-witching) 164 of 207 alerted names put 90%+ of their notional
+# through at or after the 16:00 close, and 69 of them crossed at a SINGLE price
+# with zero spread (ODFL: 18 prints, every one at $168.94, 16:00-16:32). Without
+# this context the card called that "Exceptional, 246% ADV".
+_CLOSE_MIN = 16 * 60          # 16:00 ET, minutes past midnight
+
+
+def _close_pct_floor() -> float:
+    try:
+        return float(os.getenv("DARKPOOL_BIGBLOCK_CLOSE_PCT", "90"))
+    except (TypeError, ValueError):
+        return 90.0
+
+
+def parse_clock(ts) -> int | None:
+    """Minutes past midnight from a dark print's `timestamp`.
+
+    ⚠️ TRAP: that column is 12-HOUR TEXT ("4:00:01 PM"), so SQL MIN()/MAX() sort it
+    LEXICOGRAPHICALLY and return nonsense — on real data MIN gave "10:09:36 AM" and
+    MAX gave "9:30:23 AM" for the same ticker. Every first/last/window figure MUST
+    parse through here and never aggregate the raw column. Same family as the
+    M/D/YYYY lexicographic trap on `date` (see darkpool_db.get_stats)."""
+    if not ts:
+        return None
+    s = str(ts).strip().upper()
+    for fmt in ("%I:%M:%S %p", "%I:%M %p", "%H:%M:%S", "%H:%M"):
+        try:
+            t = datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+        return t.hour * 60 + t.minute
+    return None
+
+
+def print_context(source: str, date: str | None = None,
+                  tickers=None) -> dict:
+    """Per-ticker shape of a session's dark prints, keyed by UPPER ticker:
+    {lo, hi, prints, t0, t1, close_pct}. `source` is a fixed internal literal
+    (darkpool_today / darkpool_trades) — never user input."""
+    want = {(t or "").upper() for t in (tickers or []) if t}
+    c = _conn()
+    try:
+        if date:
+            rows = c.execute(
+                f"SELECT ticker, price, timestamp, notional FROM {source} WHERE date=?",
+                (date,)).fetchall()
+        else:
+            rows = c.execute(
+                f"SELECT ticker, price, timestamp, notional FROM {source}").fetchall()
+    finally:
+        c.close()
+    out: dict = {}
+    for tk, px, ts, ntl in rows:
+        tk = (tk or "").upper()
+        if not tk or px is None or (want and tk not in want):
+            continue
+        try:
+            px = float(px)
+        except (TypeError, ValueError):
+            continue
+        d = out.get(tk)
+        if d is None:
+            d = out[tk] = {"lo": px, "hi": px, "prints": 0, "t0": None, "t1": None,
+                           "_ntl": 0.0, "_close": 0.0}
+        d["lo"] = min(d["lo"], px)
+        d["hi"] = max(d["hi"], px)
+        d["prints"] += 1
+        n = float(ntl or 0)
+        d["_ntl"] += n
+        m = parse_clock(ts)
+        if m is not None:
+            d["t0"] = m if d["t0"] is None else min(d["t0"], m)
+            d["t1"] = m if d["t1"] is None else max(d["t1"], m)
+            if m >= _CLOSE_MIN:
+                d["_close"] += n
+    for d in out.values():
+        d["close_pct"] = round(100.0 * d["_close"] / d["_ntl"], 1) if d["_ntl"] else 0.0
+        d.pop("_ntl")
+        d.pop("_close")
+    return out
+
+
+def _attach_context(source: str, date: str | None, events: list) -> None:
+    """Fill each event's print context and persist it on its alert row, so a later
+    coalesced flush renders the same figures without re-reading the source table.
+    Fail-soft: the card degrades to the bare price if this can't run."""
+    if not events:
+        return
+    try:
+        ctx = print_context(source, date, [e.get("ticker") for e in events])
+    except Exception:  # noqa: BLE001
+        log.warning("[darkpool-bigblock] print context unavailable", exc_info=True)
+        return
+    c = _conn()
+    try:
+        for e in events:
+            d = ctx.get((e.get("ticker") or "").upper())
+            if not d:
+                continue
+            e.update(d)
+            c.execute(
+                "UPDATE darkpool_bigblock_alerts SET lo=?,hi=?,prints=?,t0=?,t1=?,"
+                "close_pct=? WHERE date=? AND ticker=?",
+                (d["lo"], d["hi"], d["prints"], d["t0"], d["t1"], d["close_pct"],
+                 e.get("date"), e.get("ticker")))
+        c.commit()
+    finally:
+        c.close()
 
 
 def _post_embed(embed: dict) -> bool:
@@ -314,10 +436,30 @@ def _evaluate(prints: list[tuple]) -> list[dict]:
 # reads first; broad ETF/index blocks (rebalancing, not a footprint) get their own
 # folded-down section; a print at/above its all-time record is tagged ★.
 _GOLD = 0xC9A84C            # product gold — matches the EOD card accent
+# The stripe used to be gold on every post, so a 265%-ADV tape and a 7% single
+# print looked identical while scrolling. It now carries the top tier present.
+_RED = 0xED4245            # Exceptional present
+_ORANGE = 0xE8912D         # Heavy top tier
+_GREY = 0x80848E           # Notable only
+_BLUE = 0x4E9EF0           # ETF / index only
 _EXC_PCT = 100.0           # Exceptional tier floor (% of 50d $ADV)
 _HEAVY_PCT = 25.0          # Heavy tier floor
-_NOTABLE_CAP = 12          # cap the low-tier list in a burst poll
+_NOTABLE_CAP = 12          # legacy knob, retained for callers/tests
 _ETF_CAP = 6
+
+
+def _exc_cap() -> int:
+    try:
+        return max(1, int(os.getenv("DARKPOOL_BIGBLOCK_EXC_CAP", "10")))
+    except (TypeError, ValueError):
+        return 10
+
+
+def _heavy_cap() -> int:
+    try:
+        return max(1, int(os.getenv("DARKPOOL_BIGBLOCK_HEAVY_CAP", "8")))
+    except (TypeError, ValueError):
+        return 8
 
 
 def _dashboard_url() -> str:
@@ -325,29 +467,62 @@ def _dashboard_url() -> str:
                      "https://uctintelligence.com").rstrip("/")
 
 
+def _fmt_where(e: dict) -> str:
+    """Where the block printed: one price, or lo-hi when the prints spread.
+    `N.NN xK` means K prints crossed at a SINGLE price — the rebalance fingerprint."""
+    lo, hi, n = e.get("lo"), e.get("hi"), e.get("prints") or 0
+    if lo is None or hi is None:
+        px = e.get("price")
+        try:
+            return f"{float(px):,.2f}"
+        except (TypeError, ValueError):
+            return ""
+    if abs(hi - lo) < 0.005:
+        return f"{lo:,.2f}" + (f" x{n}" if n > 1 else "")
+    return f"{lo:,.2f}-{hi:,.2f}"
+
+
+def _fmt_window(e: dict) -> str:
+    """First-to-last print time, HH:MM-HH:MM. Reads alongside the `close` tag: a
+    16:00-16:32 window is closing business, a run out to 18:40 is a late report."""
+    t0, t1 = e.get("t0"), e.get("t1")
+    if t0 is None or t1 is None:
+        return ""
+    return f"{t0 // 60:02d}:{t0 % 60:02d}-{t1 // 60:02d}:{t1 % 60:02d}"
+
+
 def _rows_block(rows: list[dict], widths: tuple) -> str:
-    """A monospace code block of aligned columns: TICKER  NOTIONAL  PRICE  %ADV [★].
-    Code block = fixed-width alignment (the scannability win) at the cost of inline
-    links, which is why the ticker isn't a hyperlink here."""
-    tw, nw, pw = widths
-    lines = []
+    """A monospace code block: %ADV TICKER NOTIONAL WHERE WINDOW [close] [★].
+    %ADV leads because it is the sort and tier key. Code block = fixed-width
+    alignment (the scannability win) at the cost of inline links, which is why the
+    ticker isn't a hyperlink here. No colour is possible inside a code block, so
+    the at/after-close tag is the plain word `close`."""
+    tw, nw, ww = widths
+    head = (f"{'%ADV':>5} {'TICKER':<{tw}} {'NOTIONAL':>{nw}}  "
+            f"{'WHERE':<{ww}}  {'WINDOW':<11}").rstrip()
+    lines = [head]
     for r in rows:
-        star = "  ★" if r.get("_star") else ""
+        tail = " close" if r.get("_close") else ""
+        if r.get("_star"):
+            tail += " ★"
         lines.append(
-            f"{r['ticker']:<{tw}} {r['_ntl']:>{nw}}  "
-            f"{r['_px']:>{pw}}  {(r.get('pct_adv') or 0):>3.0f}%{star}")
+            (f"{(r.get('pct_adv') or 0):>4.0f}% {r['ticker']:<{tw}} {r['_ntl']:>{nw}}  "
+             f"{r['_where']:<{ww}}  {r['_win']:<11}{tail}").rstrip())
     return "```\n" + "\n".join(lines) + "\n```"
 
 
 def _build_embed(events: list[dict], records: dict, now_iso: str) -> dict:
     """Pure — build the Discord embed dict from this poll's new blocks. No I/O, so
     it's unit-testable against a fixed event list."""
-    from api.darkpool_eod import _fmt_n, _fmt_px_d
+    from api.darkpool_eod import _fmt_n
+    close_floor = _close_pct_floor()
     for e in events:
         e["_ntl"] = _fmt_n(e.get("notional"))
-        e["_px"] = _fmt_px_d(e.get("price"))
         rec = records.get((e.get("ticker") or "").upper())
         e["_star"] = bool(rec and (e.get("notional") or 0) >= rec)
+        e["_where"] = _fmt_where(e)
+        e["_win"] = _fmt_window(e)
+        e["_close"] = (e.get("close_pct") or 0) >= close_floor
 
     by_pct = lambda x: x.get("pct_adv") or 0  # noqa: E731
     singles = sorted([e for e in events if not e.get("is_etf")], key=by_pct, reverse=True)
@@ -356,14 +531,17 @@ def _build_embed(events: list[dict], records: dict, now_iso: str) -> dict:
     exc = [e for e in singles if by_pct(e) >= _EXC_PCT]
     heavy = [e for e in singles if _HEAVY_PCT <= by_pct(e) < _EXC_PCT]
     notable = [e for e in singles if by_pct(e) < _HEAVY_PCT]
-    notable_shown, notable_extra = notable[:_NOTABLE_CAP], max(0, len(notable) - _NOTABLE_CAP)
+    exc_shown, exc_extra = exc[:_exc_cap()], max(0, len(exc) - _exc_cap())
+    heavy_shown, heavy_extra = heavy[:_heavy_cap()], max(0, len(heavy) - _heavy_cap())
     etfs_shown, etf_extra = etfs[:_ETF_CAP], max(0, len(etfs) - _ETF_CAP)
 
-    rendered = exc + heavy + notable_shown + etfs_shown
+    rendered = exc_shown + heavy_shown + etfs_shown
+    # Floor each width at its HEADER label, or the header row shifts out of step
+    # with the data rows underneath it.
     widths = (
-        max((len(e["ticker"]) for e in rendered), default=4),
-        max((len(e["_ntl"]) for e in rendered), default=6),
-        max((len(e["_px"]) for e in rendered), default=7),
+        max([len("TICKER")] + [len(e["ticker"]) for e in rendered]),
+        max([len("NOTIONAL")] + [len(e["_ntl"]) for e in rendered]),
+        max([len("WHERE")] + [len(e["_where"]) for e in rendered]),
     )
 
     parts: list[str] = []
@@ -379,26 +557,63 @@ def _build_embed(events: list[dict], records: dict, now_iso: str) -> dict:
         parts.append(f"**{len(etfs)} broad ETF / index block"
                      f"{'s' if len(etfs) != 1 else ''} · {tot}**")
 
+    # The mechanism read. When most of the tape crossed at/after the close it is
+    # rebalance plumbing, not a footprint, and the card has to say so outright.
+    closed = [e for e in events if e.get("_close")]
+    flat = [e for e in events
+            if (e.get("prints") or 0) > 1 and e.get("lo") is not None
+            and e.get("hi") is not None and abs(e["hi"] - e["lo"]) < 0.005]
+    if events and len(closed) * 2 >= len(events) and len(closed) >= 3:
+        line = (f"⚠️ {len(closed)} of {len(events)} names put ≥{close_floor:.0f}% of their "
+                f"size through at/after the 16:00 close")
+        if flat:
+            line += f", {len(flat)} at a single price"
+        line += ". Index rebalance, not accumulation."
+        parts.append(line)
+
     def section(header: str, rows: list[dict]) -> None:
         if rows:
             parts.append(header + "\n" + _rows_block(rows, widths))
 
-    section("🔴 **Exceptional · ≥100% ADV**", exc)
-    section("🟠 **Heavy · 25–100% ADV**", heavy)
-    section("⚪ **Notable · below 25% ADV**", notable_shown)
-    if notable_extra:
-        parts.append(f"+{notable_extra} more below {by_pct(notable_shown[-1]):.0f}% ADV"
-                     f" · [open the dashboard →]({_dashboard_url()})")
-    section("🔵 **Broad ETF / index — likely rebalancing**", etfs_shown)
+    section(f"🔴 **Exceptional · ≥100% ADV** · {len(exc)}", exc_shown)
+    if exc_extra:
+        parts.append(f"+{exc_extra} more Exceptional")
+    section(f"🟠 **Heavy · 25-100% ADV** · {len(heavy)}", heavy_shown)
+    if heavy_extra:
+        parts.append(f"+{heavy_extra} more Heavy · [open the dashboard →]({_dashboard_url()})")
+    if notable:
+        # 100+ sub-25% blocks are reference, not signal: one line, not a table.
+        ntot = _fmt_n(sum((e.get("notional") or 0) for e in notable))
+        parts.append(f"⚪ **Notable · below 25% ADV** · {len(notable)} blocks · {ntot} · "
+                     f"top {notable[0]['ticker']} {by_pct(notable[0]):.0f}% · "
+                     f"[open the dashboard →]({_dashboard_url()})")
+    section(f"🔵 **Broad ETF / index** · {len(etfs)}", etfs_shown)
     if etf_extra:
         parts.append(f"+{etf_extra} more ETF/index block{'s' if etf_extra != 1 else ''}")
 
+    if exc:
+        color = _RED
+    elif heavy:
+        color = _ORANGE
+    elif notable:
+        color = _GREY
+    elif etfs:
+        color = _BLUE
+    else:
+        color = _GOLD
+
+    desc = "\n\n".join(parts)
+    if len(desc) > 4096:
+        # Never slice mid-table in silence (the old code did a bare [:4096]).
+        desc = desc[:4000].rstrip() + f"\n\n… truncated · [open the dashboard →]({_dashboard_url()})"
+
     return {
         "title": "Unusual dark blocks — intraday",
-        "description": "\n\n".join(parts)[:4096],
-        "color": _GOLD,
-        "footer": {"text": f"UCT Intelligence · Dark Pool · single dark print "
-                           f"≥ {_pct_floor():.0f}% of 50-day $-volume · ★ = record"},
+        "description": desc,
+        "color": color,
+        # The ≥5%-of-ADV / ★ legend used to reprint on EVERY post. It is a pinned
+        # message now, so the footer carries attribution only.
+        "footer": {"text": "UCT Intelligence · Dark Pool"},
         "timestamp": now_iso,
     }
 
@@ -418,7 +633,8 @@ def _flush_due(force: bool = False) -> int:
         c = _conn()
         try:
             pending = c.execute(
-                "SELECT date, ticker, notional, pct_adv, price, is_etf "
+                "SELECT date, ticker, notional, pct_adv, price, is_etf, "
+                "lo, hi, prints, t0, t1, close_pct "
                 "FROM darkpool_bigblock_alerts WHERE posted_at IS NULL").fetchall()
             if not pending:
                 return 0
@@ -435,7 +651,9 @@ def _flush_due(force: bool = False) -> int:
                     except (ValueError, TypeError):
                         pass           # unparseable timestamp → flush rather than wedge
             events = [{"ticker": r[1], "notional": r[2], "pct_adv": r[3],
-                       "price": r[4], "is_etf": bool(r[5])} for r in pending]
+                       "price": r[4], "is_etf": bool(r[5]), "lo": r[6], "hi": r[7],
+                       "prints": r[8], "t0": r[9], "t1": r[10], "close_pct": r[11]}
+                      for r in pending]
             try:
                 from api.darkpool_records import record_notionals
                 records = record_notionals([e["ticker"] for e in events])
@@ -460,6 +678,7 @@ def _run(source: str, date: str | None, force: bool = False) -> dict:
     try:
         from api.darkpool_records import _max_per_ticker  # biggest print per ticker
         events = _evaluate(_max_per_ticker(source, date))   # queue new blocks
+        _attach_context(source, date, events)               # price range / window / close share
         posted = _flush_due(force=force)                    # post if the window is up
         return {"ok": True, "source": source, "new_blocks": len(events),
                 "alerts_sent": posted}
