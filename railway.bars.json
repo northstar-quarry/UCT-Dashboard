@@ -224,6 +224,7 @@
       "api/services/ffseed_eth_child.py",
       "api/services/ffseed_format.py",
       "api/services/ffseed_intraday.py",
+      "api/services/ffseed_intraday_proof.py",
       "api/services/ffseed_known_wrong.py",
       "api/services/ffseed_norows.py",
       "api/services/ffseed_onemin.py",
