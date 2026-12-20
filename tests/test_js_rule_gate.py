@@ -429,3 +429,15 @@ def test_a_prior_day_ask_reads_the_prior_day_rule(monkeypatch, ask):
 
 def test_CONTROL_an_ask_with_no_prior_day_does_not():
     assert rules.PRIOR_DAY_RULE not in rules.js_gated_text("plot a 20 ema with a 50 sma")
+
+
+# ⭐ (2026-12-20, set N N118 / N134) a count over the last N sessions reads the daily series
+@pytest.mark.parametrize("ask", ["table of the last 25 sessions with each session's close", "flag follow-through days",
+                                 "count distribution days over the last 20 trading days"])
+def test_a_last_n_sessions_ask_reads_the_daily_series_rule(monkeypatch, ask):
+    monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
+    assert rules.DAILY_SERIES_RULE in rules.js_gated_text(ask)
+
+
+def test_CONTROL_a_20_day_average_does_not_read_it():
+    assert rules.DAILY_SERIES_RULE not in rules.js_gated_text("plot the 20 day average of volume")
