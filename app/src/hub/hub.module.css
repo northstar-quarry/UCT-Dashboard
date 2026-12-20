@@ -677,7 +677,7 @@
 .coachMark {
   position: fixed;
   right: 24px;
-  bottom: calc(env(safe-area-inset-bottom) + 68px + 84px + 10px);
+  bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px + 84px + 10px);
   max-width: 210px;
   display: flex;
   align-items: center;
@@ -727,7 +727,7 @@
 .edgeTab {
   position: fixed;
   right: 0;
-  bottom: calc(env(safe-area-inset-bottom) + 68px + 24px);
+  bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px + 24px);
   width: var(--tap-min);
   height: var(--tap-min);
   padding: 0;
@@ -919,7 +919,7 @@
 .reportButton {
   position: fixed;
   left: 12px;
-  bottom: calc(env(safe-area-inset-bottom) + 12px);
+  bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 12px);
   z-index: var(--z-hub-rest);
   padding: 6px 12px;
   min-height: var(--tap-min);
@@ -936,7 +936,7 @@
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(env(safe-area-inset-bottom) + 64px);
+  bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 64px);
   z-index: var(--z-hub-open);
   display: flex;
   flex-direction: column;

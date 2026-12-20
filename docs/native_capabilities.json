@@ -24,10 +24,11 @@
     },
     "site-events": {
       "platforms": [
-        "desktop"
+        "desktop",
+        "ios"
       ],
       "web_fallback": "Nothing is sent: shell telemetry only exists inside an app.",
-      "added": "before 2026-12-19 (ledger start)"
+      "added": "before 2026-12-19 (ledger start); ios 2026-12-19 (bridge v2: reportEvent, 'signed_in' -> first_signin)"
     },
     "app-update": {
       "platforms": [

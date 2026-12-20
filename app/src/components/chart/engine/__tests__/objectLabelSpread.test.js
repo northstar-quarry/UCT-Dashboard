@@ -1,6 +1,6 @@
 // (2026-12-12, lane V) A JavaScript indicator's labels stand clear of each other and of the candles, tied to their bars.
 import { describe, it, expect } from 'vitest'
-import { spreadLabels, labelSpacingOn, MOST_PX } from '../objectLabelSpread.js'
+import { spreadLabels, labelSpacingOn, MOST_PX, leftEdgeShift, EDGE_PAD } from '../objectLabelSpread.js'
 import { paintObjects } from '../objectCanvas.js'
 import { setInstanceLabelSpacing } from '../instanceControls'
 
@@ -72,5 +72,55 @@ describe('drawn', () => {
     expect(now.texts[1][2]).toBe(was.texts[1][2])
     expect(now.texts[0][2]).toBeLessThan(was.texts[0][2] - 10)
     expect(now.rects.length).toBe(was.rects.length + 1)
+  })
+})
+
+// ⭐⭐ (2026-12-19, dev ask M035: "unrequested stage-change labels ... one is cut off at the left edge")
+describe('a label at the plot\'s left edge', () => {
+  it('starts at the edge when its box would start left of it, and its bar is in view', () => {
+    expect(leftEdgeShift({ x0: -30, anchorX: 10, left: 0, right: 700 })).toBe(30 + EDGE_PAD)
+    expect(leftEdgeShift({ x0: 40, anchorX: 60, left: 50, right: 700 })).toBe(10 + EDGE_PAD)
+  })
+  it('one inside the plot does not move', () => {
+    expect(leftEdgeShift({ x0: 0, anchorX: 40, left: 0, right: 700 })).toBe(0)
+    expect(leftEdgeShift({ x0: 300, anchorX: 340, left: 0, right: 700 })).toBe(0)
+  })
+  it('one whose bar is off the plot leaves with its bar', () => {
+    expect(leftEdgeShift({ x0: -60, anchorX: -20, left: 0, right: 700 })).toBe(0)
+    expect(leftEdgeShift({ x0: -60, anchorX: 720, left: 0, right: 700 })).toBe(0)
+    expect(leftEdgeShift({ x0: NaN, anchorX: 10 })).toBe(0)
+  })
+  const paint = (state, width = 800) => {
+    const rects = []; const texts = []; const measured = []
+    const ctx = new Proxy({ measureText: (t) => { measured.push(t); return { width: t.length * 6 } }, fillRect: (...a) => rects.push(a), fillText: (t, x, y) => texts.push([t, x, y]) },
+      { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true } })
+    paintObjects(ctx, state, { timeToX: (t) => t, priceToY: (p) => p, width, height: 400 })
+    return { rects, texts, measured }
+  }
+  const label = (x, more = {}) => ({ id: 1, x, y: 200, text: 'Stage 2 confirmed', style: 'label_down', color: '#2962FF', size: 'normal', ...more })
+  it('the painter draws a bodied label whole, its text with it', () => {
+    const cut = paint({ labels: [label(10)] })
+    const moved = paint({ labels: [label(10)], labelSpacing: true })
+    expect(cut.rects[0][0]).toBeLessThan(0)
+    expect(moved.rects[0][0]).toBe(EDGE_PAD)
+    expect(moved.rects[0].slice(1)).toEqual(cut.rects[0].slice(1))
+    expect(moved.texts[0][1] - cut.texts[0][1]).toBe(EDGE_PAD - cut.rects[0][0])
+  })
+  it('and a text with no body', () => {
+    const cut = paint({ labels: [label(10, { style: 'none' })] })
+    const moved = paint({ labels: [label(10, { style: 'none' })], labelSpacing: true })
+    expect(cut.texts[0][1]).toBe(10)
+    expect(moved.texts[0][1]).toBe(10 + (17 * 6) / 2 - 10 + EDGE_PAD)      // its 102 px centred on x = 53: 2 .. 104
+  })
+  it('a label in the open, one whose bar is off the plot and a Pine script\'s are painted exactly as they were', () => {
+    for (const x of [300, -20]) {
+      for (const style of ['label_down', 'none']) {
+        const was = paint({ labels: [label(x, { style })] })
+        const now = paint({ labels: [label(x, { style })], labelSpacing: true })
+        expect([now.rects, now.texts]).toEqual([was.rects, was.texts])
+      }
+    }
+    // a text in the open is not measured for this: the painter makes the calls it made
+    expect(paint({ labels: [label(300, { style: 'none' })], labelSpacing: true }).measured).toEqual([])
   })
 })
