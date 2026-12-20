@@ -27,6 +27,7 @@ import IntroAnimation from './components/intro/IntroAnimation'
 import AiConsentHost from './components/AiConsentHost'
 import LogoPrewarm from './components/LogoPrewarm'
 import { isDesktopApp } from './lib/desktopBridge'
+import { isMobileApp } from './lib/nativeBridge'
 import VideoLayerGate from './components/video/VideoLayerGate'
 // Journal 2.0 P4 runtime shell kill-switch (Task A1). Eager (tiny — only imports
 // react) so window.__uctJ2Shell is wired at app boot and the /journal selector
@@ -87,6 +88,8 @@ function lazyPage(path, importer) {
 const DeskUsageReporter = plainLazy(() => import('./components/DeskUsageReporter').catch(() => ({ default: () => null })))
 // The desktop shell's messages. Only ever fetched inside the app (see the mount), so browsers pay nothing.
 const DesktopBridgeSync = plainLazy(() => import('./components/DesktopBridgeSync').catch(() => ({ default: () => null })))
+// The phone app's minimum-version prompt: fetched only inside the iOS / Android app.
+const PhoneAppUpdate = plainLazy(() => import('./components/PhoneAppUpdate').catch(() => ({ default: () => null })))
 const Landing = lazy(() => import('./pages/Landing'))
 const ComingSoon = lazy(() => import('./pages/ComingSoon'))
 const Login = lazy(() => import('./pages/Login'))
@@ -479,6 +482,7 @@ export default function App() {
         {/* Desktop-plan G2 measurement: one coarse usage report per member per day. Null render. */}
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
+        {isMobileApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}
         {/* Persistent Desk video player — one instance, survives all routing. */}
         <VideoLayerGate />
         <AgentProvider>
