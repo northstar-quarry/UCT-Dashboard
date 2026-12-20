@@ -898,7 +898,9 @@ export function createPersist({
   function _deviceAbsent(key, p, gen) {
     if (!_devKey(p) || deviceStoreKillSeen()) return false
     const s = registry.peek(key)
-    if (!_deviceMay(s) || (s && (!_empty(s) || s.error != null))) return false
+    // (2026-12-20) ...or one holding the LAKE'S rows alone (reducer applyAbsent: the lake's old history of a delisted
+    // symbol, which the server's answer would contradict)
+    if (!_deviceMay(s) || (s && ((!_empty(s) && !(s.lakeOnly && !s.developing)) || s.error != null))) return false
     let absent = false
     try { absent = DEV.absent?.(p.sym, p.cacheTf) === true } catch { absent = false }
     if (!absent) return false
@@ -1398,6 +1400,13 @@ export function createPersist({
       _wmReleased.delete(key)
       _wmReleased.set(key, now())
       if (_wmReleased.size > 200) _wmReleased.delete(_wmReleased.keys().next().value)
+    },
+    /** (2026-12-20) SYNCHRONOUS: the device list's claim on `key` alone (`_deviceAbsent`: its guards), for an entry the switch
+     *  holds the lake's rows of (prefetch `_lakeRowsOnly`). True when the entry moved. */
+    deviceAbsent(key) {
+      const p = parseKey(key)
+      if (!p || p.window) return false
+      return _deviceAbsent(key, p, registry.getSnapshot(key).gen)
     },
     refreshDevice(key, { urgent = false, newer = false, behind = false } = {}) {
       const p = parseKey(key)

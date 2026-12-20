@@ -1594,7 +1594,16 @@ function _supersededFrom(state, from, to, keepOlder, ctx) {
   for (const [a, c] of state.sealedSpans || []) if (a < from) spans = addSpan(spans, a, Math.min(c, from))
   return Object.freeze({ ...state, ...kept, sealedSpans: spans, localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < from ? state.localHoleFrom : null })
 }
+/** (2026-12-20) The server's no-data reason for a registered dead symbol (api/routers/bars.py, the manifest's `absent`). */
+const DELISTED = 'delisted'
+/** (2026-12-20) Does the key say "no data" in a way the LAKE may not overturn? A standing device claim (applyAbsent: the build
+ *  proved no intraday bars; the server's answer still decides), or the server's own `delisted` answer with no rows. The lake
+ *  holds such a symbol's old history; painted, it drew bars the server's answer then contradicted (applyAbsent's count). */
+const _lakeRefused = (state, source) => source === 'lake' && (state.absentProvisional === true
+  || (state.restSeen && state.error === 'no_data' && state.noDataReason === DELISTED && !state.bars.length && !state.developing))
+
 function applyLocal(state, action, ctx, source) {
+  if (_lakeRefused(state, source)) return state
   const out = _applyLocal(state, action, ctx, source)
   if (out === state) return state
   const lakeOnly = _bulk(source) && (!!state.lakeOnly || (!state.bars.length && !state.developing))
@@ -2366,9 +2375,15 @@ export function invalidate(state, reason, ctx = {}) {
  */
 function applyAbsent(state, action, ctx) {
   if (action.gen != null && action.gen !== state.gen) return state
-  if (state.restSeen || state.bars.length || state.developing || state.error != null) return state
+  // (2026-12-20) ...or one holding the LAKE'S rows alone (`lakeOnly`: no server answer, no developing bar): the lake keeps a
+  // delisted symbol's old intraday history, and /api/bars answers it no data. Measured on the sweeps of 12-15..12-20: 54
+  // charts of a symbol the list names drew lake rows, and the server answered EVERY one of them no data ("the server has
+  // no rows, the chart draws some"), 0 of 54 with rows. So the claim takes the key whole, at once, rows and all.
+  if (state.restSeen || state.developing || state.error != null) return state
+  if (state.bars.length && !state.lakeOnly) return state
   const noDataReason = typeof action.reason === 'string' && action.reason ? action.reason : 'no_provider_data'
-  return finalize(state, { error: 'no_data', noDataReason, absentProvisional: true }, ctx)
+  const drop = state.bars.length ? { bars: EMPTY_BARS, lakeOnly: false } : {}
+  return finalize(state, { ...drop, error: 'no_data', noDataReason, absentProvisional: true }, ctx)
 }
 
 function applyError(state, action, ctx) {
@@ -2387,6 +2402,11 @@ function applyError(state, action, ctx) {
   // with the store off, where the held rows stay exactly as before.
   // (the server's reason for a no-data answer, e.g. 'timeframe_not_carried': the chart's note says which)
   const noDataReason = error === 'no_data' && typeof p.reason === 'string' ? p.reason : null
+  // (2026-12-20) ...and so does a key holding the LAKE'S rows alone when the server's reason is `delisted` (applyAbsent: the
+  // lake's old history of a dead symbol, which /api/bars never serves)
+  if (error === 'no_data' && !state.restSeen && state.lakeOnly && noDataReason === DELISTED && !state.developing) {
+    return finalize(state, { error, restSeen: true, bars: EMPTY_BARS, lakeOnly: false, noDataReason }, ctx)
+  }
   if (error === 'no_data' && state.deviceRows && !state.restSeen) {
     return finalize(state, { error, restSeen: true, bars: EMPTY_BARS, developing: null, deviceRows: false, deviceThrough: null, noDataReason }, ctx)
   }

@@ -8,6 +8,7 @@
 //   SD3 a symbol of the plain list, a source without the read (an older client), a reason read that throws or says
 //       nothing: the plain claim, exactly as before
 //   SD4 never on an entry holding rows; rows that arrive end the claim and its reason
+//   SD6 (2026-12-20) an entry holding the LAKE'S rows alone (a delisted symbol's old history) takes the claim, rows and all
 //   SD5 the reducer alone: the claim carries the reason it is handed (a non-empty string), else the plain reason
 // (The chart reads `noDataReason` as its answer's `reason` (useBarSnapshotBars `data`), and StockChart's note keys on it.)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -50,11 +51,11 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); __resetChartSpeedForTests(); vi.useFakeTimers(); vi.setSystemTime(AFTER_CLOSE) })
 afterEach(() => { vi.useRealTimers(); __resetChartSpeedForTests() })
 
-function boot({ device, request = vi.fn(() => new Promise(() => {})) } = {}) {
+function boot({ device, request = vi.fn(() => new Promise(() => {})), history = null } = {}) {
   const io = { idbGet: vi.fn(async () => null), idbGetHistoryEntry: async () => null, idbPutMonotonic: vi.fn(async () => {}), memPutMonotonic: vi.fn(() => {}) }
   const store = createBarStore({
     request, device, io, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
-    isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null,
+    isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history,
   })
   return { store, io, request, pf: createPrefetch({ store, tickerMeta: () => {} }), key: keyOf({ sym: SYM, tf: '5' }) }
 }
@@ -154,4 +155,26 @@ describe('a delisted symbol in the BarStore', () => {
     expect(claim({})).toBe('no_provider_data')
     for (const reason of ['', null, 5, {}]) expect(claim({ reason }), String(reason)).toBe('no_provider_data')
   })
+  it("SD6 an entry holding the lake's rows alone takes the claim: the switch says no data at once", async () => {
+    // the lake's rows land first (a hover, a neighbour, the list not on the page yet), then the list names the symbol
+    let named = false
+    const history = { olderBars: vi.fn(async () => ({ bars: rows(), complete: true })) }
+    const { store, pf, key } = boot({ device: fakeDevice({ absent: (sym, t) => named && listed(sym, t), reason: delisted }), history })
+    const off = store.subscribe(key, () => {})
+    await store.lakeSeed(key, { awaited: true })
+    await vi.advanceTimersByTimeAsync(5)
+    const l = store.peek(key)
+    expect(l?.bars.length, 'NON-VACUITY: the lake painted').toBe(rows().length)
+    expect(l.lakeOnly).toBe(true)
+    expect(pf.noDataNow(SYM, '5'), 'CONTROL: not named, no claim').toBe(false)
+    named = true
+    expect(pf.noDataNow(SYM, '5')).toBe(true)
+    const s = store.peek(key)
+    expect(s.bars).toEqual([])
+    expect(s.noDataReason).toBe('delisted')
+    expect(s.absentProvisional).toBe(true)
+    off()
+    store.dispose()
+  })
+
 })

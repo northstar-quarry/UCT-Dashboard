@@ -7,7 +7,7 @@
 //   AB4 the server's confirming no_data LANDS (it has the same `error`, and used to be swallowed as a repeat): `restSeen`,
 //       the server's own reason, the claim over
 //   AB5 an error that is not an answer (warming, a network failure) changes nothing while the claim stands: no flicker
-//   AB6 rows by any route END it: a full answer, a delta, a saved copy, the lake, a device copy, a push bar, a push
+//   AB6 rows by any route but the lake END it: a full answer, a delta, a saved copy, a device copy, a push bar, a push
 //       final, a tick: the error and its reason go with the claim
 //   AB7 an EMPTY server answer (200, no rows, no no_data) ends the claim too: the entry says what the server said
 //   AB8 an invalidate takes the claim with everything else
@@ -117,7 +117,7 @@ describe('the provisional no-data state (DEVICE_ABSENT)', () => {
       'a saved copy (IndexedDB)': { type: ACTION.IDB_HIT, payload: { bars: closedTo(600) } },
       'a saved copy (memory)': { type: ACTION.MEM_HIT, payload: { bars: closedTo(600) } },
       'the pack': { type: ACTION.SEED_FROM_PACK, payload: { bars: closedTo(600) } },
-      'the lake': { type: ACTION.LAKE_HIT, payload: { bars: closedTo(600) } },
+      // (2026-12-20) NOT the lake: its rows never end the claim (reducer.absentLake.test.js)
       'a device copy': { type: ACTION.DEVICE_HIT, payload: { sym: 'NOBARS', bars: closedTo(685), through: T(690) } },
       'a push bar': push(false),
       'a push final': push(true),

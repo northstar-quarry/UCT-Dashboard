@@ -1299,6 +1299,9 @@ export function createPrefetch(o = {}) {
     return !!(a?.answered && steady() - a.at < BEHIND_RECHECK_MS)
   }
 
+  /** (2026-12-20) The entry holds the LAKE'S rows alone: no server answer, no forming bar, no error. */
+  const _lakeRowsOnly = (s) => !!s && s.lakeOnly === true && !s.restSeen && !s.developing && s.error == null && s.bars.length > 0
+
   // ── the handoff ─────────────────────────────────────────────────────────────
   function peekDisplayable(sym, tf, { showExtended, viewWindow = null } = {}) {
     if (!sym || !tf) return false
@@ -1322,6 +1325,8 @@ export function createPrefetch(o = {}) {
     // read: the first peek made the entry, and a warmer may have promoted the key since (the
     // handoff's 25 ms poll exists to see exactly that).
     else if (!(held.depth || held.restSeen || held.developing)) { try { S().persist.hydrateMem(key) } catch { /* derived */ } }
+    // (2026-12-20) one holding the LAKE'S rows alone is asked the device's list (noDataNow: its claim takes the key)
+    else if (_lakeRowsOnly(held)) { try { S().persist.deviceAbsent?.(key) } catch { /* the server's answer says it */ } }
     const s = S().peek(key)
     if (_deviceRefusal(s, showExtended)) return false
     // (A status in HANDOFF_PAINTS already means rows are held: status.deriveStatus answers
@@ -1346,6 +1351,9 @@ export function createPrefetch(o = {}) {
     const held = S().peek(key)
     if (!held) _hydrate(key)
     else if (!(held.depth || held.restSeen || held.developing || held.error)) { try { S().persist.hydrateMem(key) } catch { /* derived */ } }
+    // (2026-12-20) ...and one holding the LAKE'S rows alone is asked the device's list: a delisted symbol's old history,
+    // which the claim takes (reducer applyAbsent; persist `deviceAbsent`). One set lookup, no read.
+    else if (_lakeRowsOnly(held)) { try { S().persist.deviceAbsent?.(key) } catch { /* the server's answer says it */ } }
     return S().peek(key)?.status === STATUS.UNAVAILABLE
   }
 
