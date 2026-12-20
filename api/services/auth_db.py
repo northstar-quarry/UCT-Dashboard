@@ -775,6 +775,41 @@ def execute_with_retry(sql: str, params: tuple = (), tries: int = 2, backoff: fl
             conn.close()
 
 
+def ensure_session_evictions(conn) -> None:
+    """Lane X12: why the device guard (session_guard) signed a session out, keyed by sha256 of its token (the table
+    never holds a usable credential). Written by session_guard.note_evicted, read by session_eviction_of. Here, not in
+    session_guard, so the auth read path (and every service that imports it, bars-api included) never imports the guard."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS session_evictions ("
+        " token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, reason TEXT NOT NULL,"
+        " by_class TEXT, at TEXT NOT NULL DEFAULT (datetime('now')))")
+
+
+def session_token_hash(token: str) -> str:
+    import hashlib
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
+def session_eviction_of(token):
+    """{reason, by} for a session the device guard ended, else None. One indexed read, only on a FAILED sign-in check
+    that carried a cookie; the note stays until it ages out (30 days), so every request of that device says the same.
+    Never raises (no table yet = no note)."""
+    if not token:
+        return None
+    try:
+        conn = get_connection()
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        row = conn.execute("SELECT reason, by_class FROM session_evictions WHERE token_hash = ?",
+                           (session_token_hash(token),)).fetchone()
+        return {"reason": row[0], "by": row[1]} if row else None
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        conn.close()
+
+
 def init_db():
     conn = get_connection()
     try:
@@ -805,8 +840,7 @@ def init_db():
         _account_deletion.ensure_columns(conn)
         # Lane X12 (2026-12-20): why a session was signed out by the device guard, read when that device asks
         try:
-            from api.services import session_guard as _session_guard
-            _session_guard._ensure_evictions(conn)
+            ensure_session_evictions(conn)
         except Exception as _e:  # noqa: BLE001
             print(f"[auth] session_evictions schema skipped: {_e}")
 

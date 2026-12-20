@@ -174,48 +174,17 @@ def _surplus_sessions(conn, user_id: str, keep_token: str, limit: int) -> list:
     return same[per_class_limit() - 1:]
 
 
-def _ensure_evictions(conn) -> None:
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS session_evictions ("
-        " token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, reason TEXT NOT NULL,"
-        " by_class TEXT, at TEXT NOT NULL DEFAULT (datetime('now')))")
-
-
-def _token_hash(token: str) -> str:
-    import hashlib
-    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
-
-
 def note_evicted(conn, user_id: str, tokens: list, reason: str, by_class: str | None) -> None:
     """Remember WHY these sessions ended (hashed token: the table never holds a usable credential), so the device
     that held one is told at its next request. Notes older than 30 days (a session's life) are dropped."""
     if not tokens:
         return
-    _ensure_evictions(conn)
+    from api.services.auth_db import ensure_session_evictions, session_token_hash
+    ensure_session_evictions(conn)
     conn.execute("DELETE FROM session_evictions WHERE at < datetime('now', '-30 days')")
     conn.executemany(
         "INSERT OR REPLACE INTO session_evictions (token_hash, user_id, reason, by_class) VALUES (?, ?, ?, ?)",
-        [(_token_hash(t), user_id, reason, by_class) for t in tokens])
-
-
-def eviction_of(token: str | None) -> dict | None:
-    """{reason, by} for a session this guard ended, else None. One indexed read, only on a FAILED sign-in check
-    that carried a cookie; the note stays until it ages out, so every request of that device says the same. Never
-    raises (no table yet = no note)."""
-    if not token:
-        return None
-    try:
-        conn = get_connection()
-    except Exception:
-        return None
-    try:
-        row = conn.execute("SELECT reason, by_class FROM session_evictions WHERE token_hash = ?",
-                           (_token_hash(token),)).fetchone()
-        return {"reason": row[0], "by": row[1]} if row else None
-    except Exception:
-        return None
-    finally:
-        conn.close()
+        [(session_token_hash(t), user_id, reason, by_class) for t in tokens])
 
 
 def enforce_device_limit(conn, user_id: str, keep_token: str, limit: int) -> int:

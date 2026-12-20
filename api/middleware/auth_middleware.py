@@ -27,8 +27,8 @@ def _signed_out_detail(token: Optional[str]):
     signed out because the account signed in on another device of the same kind, never silently dropped."""
     if token:
         try:
-            from api.services.session_guard import eviction_of
-            ev = eviction_of(token)
+            from api.services.auth_db import session_eviction_of
+            ev = session_eviction_of(token)
         except Exception:  # noqa: BLE001
             ev = None
         if ev:
