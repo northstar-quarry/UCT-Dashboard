@@ -7,14 +7,13 @@
 //      (MobileNav), so there is still exactly one directory and one door to it.
 //   2. Chart height: the bar never shows on the full-screen phone chart (`html[data-mobile-chart-shell]`, CSS below),
 //      and its height token `--m-tabbar-h` (styles/mobileTokens.css) is 0 there, so the chart keeps the viewport.
-// The bar is hidden while the keyboard is up (a composer owns the bottom edge) and at >= 1025 px (the desktop rail).
+// The bar is hidden while the keyboard is up (a composer owns the bottom edge; MobileNav stamps html[data-keyboard-open]) and at >= 1025 px (the desktop rail).
 // No haptic on a tab switch (design language §2.7: never on tab switches). Layout is CSS only: `useMediaQuery` is stale at first paint (CLAUDE.md "Mobile layout gotcha").
 import { useLocation, useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
 import { useContext } from 'react'
 import { AuthContext } from '../../context/AuthContext'
 import { FREE_PAGES } from '../../constants/freePages'
-import useKeyboardVisible from '../../hooks/useKeyboardVisible'
 import UIcon from '../ui/UIcon'
 import styles from './AppTabBar.module.css'
 
@@ -43,7 +42,6 @@ export default function AppTabBar({ onMore, moreOpen = false }) {
   const navigate = useNavigate()
   // Read softly (like AlertBell): a shell rendered without an AuthProvider (tests, the public pages) shows no bar.
   const { user, isPaid } = useContext(AuthContext) || {}
-  const keyboardOpen = useKeyboardVisible()
   // Community is dark until COMMUNITY_ENABLED (the same gate MoreSheet and NavBar read): its tab appears with it.
   const { data: communityStatus } = useSWR(user ? '/api/community/status' : null, fetcher, { refreshInterval: 120_000 })
   if (!user) return null
@@ -62,7 +60,7 @@ export default function AppTabBar({ onMore, moreOpen = false }) {
   }
 
   return (
-    <nav className={styles.bar} aria-label="Main" data-app-tabbar="" data-keyboard-open={keyboardOpen ? '' : undefined}>
+    <nav className={styles.bar} aria-label="Main" data-app-tabbar="">
       {tabs.map((t) => (
         <button
           key={t.key}
