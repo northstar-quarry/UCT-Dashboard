@@ -468,6 +468,11 @@
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+/* Open this row's symbol on Charts: a quiet text link at the row's end. */
+.drillChart {
+  margin-left: auto;
+  font-size: 12px;
+}
 .howMade {
   display: flex;
   flex-direction: column;
