@@ -700,7 +700,9 @@ def scrub_check_internals(text: Any) -> Any:
 _HIDDEN_WORDS = re.compile(r"\b(?:transparent|invisible|hidden)\b", re.I)
 
 #: ⭐⭐ (2026-12-13, state_machine-D006: a follow-up edit turned four editable thresholds into fixed numbers, unsaid)
-DROPPED_SETTINGS_LINE = "Settings removed by this change: {names}. Their values are now fixed in the script; ask and they come back as settings."
+#: (2026-12-20, headline HL1220 state_machine-D003, edit_followup-D003) never "their values are now fixed in the script":
+#: a setting is dropped with its rule as often as it is frozen, and the line read false under a reply saying the rule went
+DROPPED_SETTINGS_LINE = "Settings removed by this change: {names}. Ask if you want any of them back."
 _PINE_INPUT_NAME = re.compile(r"^\s*(?:(?:var|int|float|bool|string|color)\s+)*(\w+)\s*=\s*input(?:\.\w+)?\s*\(", re.M)
 
 

@@ -4,7 +4,7 @@
 // modules (pages/charts/widgetChrome.js re-exports all three for the board's hosts).
 
 import { mergeChartSettings } from '../chartDefaults'
-import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../../utils/dividerColor'
+import { dividerFor, chromeFor, panelFor, toolbarFor, parseColor, luminance } from '../../../utils/dividerColor'
 
 // The chrome-variable bundle derived from a single canvas color.
 export function canvasEntry(canvas) {
@@ -62,4 +62,25 @@ export function chromeStyleVars(chrome, { panel = true } = {}) {
       '--widget-popup-border': chrome.panel.border,
     } : {}),
   }
+}
+
+/** The chart HEADER's ink on a dark canvas: the site's own white / light grey, not the canvas-derived warm greys
+ *  (chromeFor) the rest of a widget's chrome uses. ONE value for every chart header: the /charts board widget
+ *  (WidgetHost), a multi chart cell and every chart pane's own header scope (owner 2026-12-20: the multi chart
+ *  header was still "not the same style": its timeframes, session pill and gear wore #9b9684, the board #cfcac0). */
+export const SITE_HEADER_INK = Object.freeze({
+  '--widget-text': 'var(--text-muted, #cfcac0)',
+  '--widget-text-strong': 'var(--text-bright, #f8f7f3)',
+})
+
+/** True when the header sits on a dark canvas (no known canvas = the dark default). */
+export function isDarkCanvas(canvas) {
+  const rgb = canvas ? parseColor(canvas) : null
+  return !rgb || luminance(rgb) <= 0.5
+}
+
+/** A chart header's style vars: the canvas's chrome, with the site's header ink on a dark canvas. */
+export function chartHeaderStyleVars(chrome, opts) {
+  const base = chromeStyleVars(chrome, opts)
+  return isDarkCanvas(chrome?.canvas) ? { ...(base || {}), ...SITE_HEADER_INK } : base
 }

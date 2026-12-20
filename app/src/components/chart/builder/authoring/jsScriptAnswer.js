@@ -115,6 +115,12 @@ function newId() {
   return `u_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
 }
 
+/** A program's own pane range (`indicator({ scale: { min, max } })`, checked by the prelude), else null. */
+function fixedScale(meta) {
+  const s = meta && meta.scale
+  return s && Number.isFinite(s.min) && Number.isFinite(s.max) && s.max > s.min ? { min: s.min, max: s.max } : null
+}
+
 /** The stored definition for a program whose sandbox run declared `meta`. */
 export function definitionFromScript({ source, data = [], name = '', reply = '' }, meta, { id = newId() } = {}) {
   // ⭐⭐ (2026-11-30, gap #2) every output as the row the chart already draws: colour by bar, fills, backgrounds, levels and
@@ -137,7 +143,9 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
       ...(symbols.length ? { symbols } : {}), ...(timeframes.length ? { timeframes } : {}) },
     meta: { name: title, shortName: chipName(title), category: 'Custom', description: String(reply || '').slice(0, 400),
       tags: ['custom', 'javascript'] },
-    placement: meta && meta.pane === 'price' ? { target: 'price' } : { target: 'pane', pane: { height: 0.2 } },
+    // (2026-12-20) a program's own 'scale: { min, max }' frames its pane as the chart's RSI is (`pool.fixedRangeProvider`)
+    placement: meta && meta.pane === 'price' ? { target: 'price' }
+      : { target: 'pane', pane: { height: 0.2 }, ...(fixedScale(meta) ? { scale: fixedScale(meta) } : {}) },
     inputs, plots,
     ...(paints.length ? { paints } : {}),
   }

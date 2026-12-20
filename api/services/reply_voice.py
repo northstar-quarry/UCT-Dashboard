@@ -80,6 +80,26 @@ def _offer_at(text: str) -> int:
     return last.start() if last.group(0).rstrip().endswith("?") else -1
 
 
+def closing_offer(text: Any) -> Optional[str]:
+    """The reply's closing offer (its last sentence, a question, after at least one other), or None."""
+    t = str(text or "").strip()
+    at = _offer_at(t)
+    return t[at:].strip() if at > 0 else None
+
+
+def offer_last(said: Any, offer: Optional[str]) -> str:
+    """⭐ (2026-12-20, headline HL1220 long_conversation-D001 / volume-D003, set N N535 x3: "Want a flatten-at-the-close
+    rule? On the last 4019 5-minute bars, ending 12 Dec, the table reads ...") THE ASSISTANT'S CLOSING OFFER STAYS THE
+    LAST THING READ, whatever door lines were added after it: ``offer`` (`closing_offer` of the reply before the door's
+    lines) is moved back to the end. Text without it, or already ending on it: unchanged."""
+    text = str(said or "").strip()
+    if not offer or offer not in text or text.endswith(offer):
+        return text
+    i = text.rfind(offer)
+    rest = re.sub(r"\s{2,}", " ", (text[:i].rstrip() + " " + text[i + len(offer):].lstrip()).strip())
+    return (rest + " " + offer).strip()
+
+
 def fit(text: str, room: int) -> str:
     """`text` in at most `room` characters: whole, else to its last sentence end when that keeps half the room, else to
     its last whole word with "..."."""
