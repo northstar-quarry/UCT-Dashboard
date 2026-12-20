@@ -18,6 +18,17 @@ describe('touch hit areas, QA pass 2', () => {
     expect(t).toMatch(/\.hAddCol::after, \.pickBackBtn::after \{ content: ''; position: absolute;[^}]*width: max\(100%, var\(--tap-min\)\); height: var\(--tap-min\);/)
   })
 
+  it('on a screen with no hover, Columns sits above the mouse-only column-resize handle that hid part of its hit area', () => {
+    const s = css('pages/Watchlists.module.css')
+    const z = Number((s.match(/\.gridDivider \{[^}]*z-index: (\d+);/) || [])[1])
+    const block = (s.match(/@media \(max-width: 1024px\) and \(hover: none\) \{ \.hAddCol \{ z-index: (\d+); \} \}/) || [])[1]
+    expect(z).toBeGreaterThan(0)
+    expect(Number(block)).toBeGreaterThan(z)
+    // the handle is mouse-only: if it ever learns touch, this trade must be looked at again
+    expect(readFileSync(join(process.cwd(), 'src/pages/Watchlists.jsx'), 'utf8')).toMatch(/className=\{styles\.gridDivider\}[\s\S]{0,120}onMouseDown=/)
+    expect(readFileSync(join(process.cwd(), 'src/pages/Watchlists.jsx'), 'utf8')).not.toMatch(/className=\{styles\.gridDivider\}[\s\S]{0,200}on(Pointer|Touch)Start|className=\{styles\.gridDivider\}[\s\S]{0,200}onPointerDown/)
+  })
+
   it('the Floor agreement: the inline Terms link gets a 44 px hit area', () => {
     expect(touchBlocks(css('pages/community/Community.module.css'))).toMatch(/\.ackText a::after \{ content: ''; position: absolute;[^}]*height: var\(--tap-min\);/)
   })

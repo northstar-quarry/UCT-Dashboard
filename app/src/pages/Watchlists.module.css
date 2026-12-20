@@ -2236,3 +2236,12 @@
     width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%);
   }
 }
+
+/* QA pass 2 follow-up (2026-12-21): on production the Columns (+) hit area above measured 38 x 53, not 44 wide. The
+   column-resize handle on the gridline beside it (.gridDivider, z-index 5) sat on top of the hit area's left side. That
+   handle listens to onMouseDown only, so on a screen with no hover it cannot resize anything; it only swallowed taps
+   meant for Columns. Raise Columns above it there, and only there: a mouse keeps the whole handle at any width.
+   Measured on production with this injected (WebKit iPad app, 1376 and 1032): Columns answers ~46-49 px wide. */
+@media (max-width: 1024px) and (hover: none) {
+  .hAddCol { z-index: 6; }
+}
