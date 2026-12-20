@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { useVoice } from '../context/VoiceContext'
+import { ensureAiConsent } from '../lib/aiConsent'
 
 /**
  * Trigger TTS for a piece of text.
@@ -47,6 +48,11 @@ export default function useReadAloud() {
       return
     }
     if (!text || !text.trim()) return
+
+    // App Store 5.1.2(i): read-aloud sends this text to OpenAI, and the guarded request is the <audio> element's GET
+    // /api/voice/tts/stream, which the fetch wrapper never sees: without a yes on file it 428s and the player just
+    // stays silent. So ask first (the consent sheet opens if needed), and only then prepare and play.
+    if (!(await ensureAiConsent())) return
 
     const body = { text }
     if (voiceOverride) body.voice = voiceOverride
