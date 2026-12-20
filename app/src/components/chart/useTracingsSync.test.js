@@ -7,6 +7,7 @@ import { renderHook, act } from '@testing-library/react'
 import * as drawingsStore from './drawingsStore'
 
 let mockPrefs = {}
+let mockReadFailed = false
 let mockLoading = false
 // ⭐ RESOLVES A BOOLEAN, because `setPref` now reports whether the write landed
 // and MOB-09's whole contract is 'the highwatermark moves only on a confirmed
@@ -17,7 +18,7 @@ const setPref = vi.fn(async () => pushConfirms)
 
 vi.mock('../../hooks/usePreferences', async (orig) => {
   const actual = await orig()
-  return { ...actual, default: () => ({ prefs: mockPrefs, setPref, loading: mockLoading }) }
+  return { ...actual, default: () => ({ prefs: mockPrefs, setPref, loading: mockLoading, readFailed: mockReadFailed }) }
 })
 
 // Import AFTER the mock is registered.
@@ -37,6 +38,7 @@ beforeEach(() => {
   drawingsStore._reset()
   mockPrefs = {}
   mockLoading = false
+  mockReadFailed = false
   setPref.mockClear()
   pushConfirms = true
   vi.useFakeTimers()
@@ -48,6 +50,26 @@ afterEach(() => {
 })
 
 describe('useTracingsSync', () => {
+  // Lane M1 (2026-12-20): a refused read is served as `{}`; this device's (older) tracings must not be pushed over
+  // the account's newer ones on the strength of "the server had nothing".
+  it('a REFUSED read pushes nothing; the hydrate waits for a read that answers', () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    drawingsStore.addDrawing('NVDA', hz(11))
+    setPref.mockClear()
+    mockReadFailed = true
+    mockPrefs = {}
+    const { rerender } = renderHook(() => useTracingsSync())
+    vi.advanceTimersByTime(10_000)
+    expect(setPref).not.toHaveBeenCalled()
+    // the read answers with the account's newer copy: adopted, not overwritten
+    mockReadFailed = false
+    mockPrefs = { tracings_doc: JSON.stringify({ updatedAt: 5000, doc: serverBlob(42) }) }
+    rerender()
+    vi.advanceTimersByTime(10_000)
+    expect(drawingsStore.getActiveTracingId()).toBe('srv')
+    expect(setPref.mock.calls.some(([, v]) => JSON.stringify(v).includes('"price":11'))).toBe(false)
+  })
+
   it('adopts the server copy when it is newer than the highwatermark', () => {
     mockPrefs = { tracings_doc: JSON.stringify({ updatedAt: 5000, doc: serverBlob(42) }) }
     renderHook(() => useTracingsSync())
