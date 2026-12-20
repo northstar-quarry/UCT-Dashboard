@@ -109,6 +109,99 @@ TOOL = {
     },
 }
 
+#: ⭐⭐ (2026-12-19, edit-fidelity baseline: 13 of 85 saved edits were whole rewrites, about 10 changed something nobody
+#: asked for, and a follow-up took 13-16 s at the median re-emitting unchanged code) AN EDIT IS A PATCH. On an edit turn
+#: the writer may answer with a few exact replacements against the working script (`edits`) instead of the whole
+#: program; the door applies them (`apply_edits`), so every character the member did not mention stays as it was.
+#: Offered ONLY on an edit turn (`EDIT_TOOL`, `EDIT_PATCH_NOTE`): a first build is sent `TOOL` and its prompt as before.
+#: DOOR_JS_EDIT_PATCH=off: never offered, never read.
+EDIT_PATCH_ENV = "DOOR_JS_EDIT_PATCH"
+EDITS_MAX = 12
+EDIT_TEXT_MAX_CHARS = 4000
+EDIT_PATCH_TAG = "[js:edit-patch]"
+EDITS_FIELD = {
+    "type": "array", "minItems": 1, "maxItems": EDITS_MAX,
+    "items": {"type": "object",
+              "properties": {"old": {"type": "string", "minLength": 1, "maxLength": EDIT_TEXT_MAX_CHARS,
+                                     "description": ("text copied EXACTLY from the working script, long enough to "
+                                                     "occur exactly once in it")},
+                             "new": {"type": "string", "maxLength": EDIT_TEXT_MAX_CHARS,
+                                     "description": "the text that takes its place (empty to delete it)"}},
+              "required": ["old", "new"]},
+    "description": ("ONLY when changing the working script in <current_script>: the change as exact replacements, "
+                    f"at most {EDITS_MAX}, applied in order, in place of `source`. Each `old` occurs exactly once in the "
+                    "script as it stands when that replacement is made; everything not replaced stays exactly as it is."),
+}
+#: the tool an EDIT turn is sent: `TOOL` with `edits` before `source` (written first, and `source` left out)
+EDIT_TOOL = {**TOOL, "input_schema": {**TOOL["input_schema"], "properties": {
+    key: value for name, field in TOOL["input_schema"]["properties"].items()
+    for key, value in ((("edits", EDITS_FIELD),) if name == "source" else ()) + ((name, field),)}}}
+#: said once after the edit task (`script_conversation.edit_text`), which asks for the whole changed script
+EDIT_PATCH_NOTE = (" To change the working script, prefer `edits` over the whole changed script: a few exact "
+                   "replacements, each `old` copied verbatim from the working script and occurring once in it, with "
+                   "`new` in its place. Everything you do not replace stays exactly as it is. Send the whole program in "
+                   "`source` only when most of it changes.")
+#: what a repair of an answer that came as `edits` ends with (in place of "Return the whole corrected program.")
+PATCHED_REPAIR_TAIL = (" Your `edits` were applied to the working script and the result is what was checked. Answer "
+                       "again with the complete corrected list of `edits`, each `old` copied from the working script as "
+                       "it was given to you (never from your changed version), or with the whole corrected program in "
+                       "`source`.")
+#: is THIS turn offered the patch form (set where its prompt is built, `_messages`), and the answer whose `source` the
+#: door filled from its `edits` (`_with_repair` replays that answer as the writer sent it)
+_EDIT_PATCH: contextvars.ContextVar[bool] = contextvars.ContextVar("js_edit_patch", default=False)
+_PATCHED: contextvars.ContextVar[Any] = contextvars.ContextVar("js_edit_patched_answer", default=None)
+
+
+def edit_patch_on() -> bool:
+    """The switch for an edit answered as a patch (``DOOR_JS_EDIT_PATCH``; off: 0/false/off/no)."""
+    return (os.environ.get(EDIT_PATCH_ENV) or "on").strip().lower() not in ("0", "false", "off", "no")
+
+
+def offers_edit_patch(prior: Any, refused: Any = None) -> bool:
+    """Is this turn offered `edits`: an edit of a working script that holds a source, with the switch on? Never a first
+    build, and never a sandbox-refused round (its own replay asks for the whole corrected program)."""
+    return bool(edit_patch_on() and not refused and isinstance(prior, Mapping)
+                and isinstance(prior.get("source"), str) and prior["source"].strip())
+
+
+def _tool() -> Dict[str, Any]:
+    """The tool this turn's calls are sent: `EDIT_TOOL` on an edit turn offered the patch form, `TOOL` otherwise."""
+    return EDIT_TOOL if _EDIT_PATCH.get() else TOOL
+
+
+def apply_edits(prior_source: Any, edits: Any) -> Tuple[Optional[str], Optional[str]]:
+    """``(new_source, None)``: `prior_source` with each ``{"old", "new"}`` of `edits` applied in order, every other
+    character as it was; or ``(None, problem)``, a plain sentence naming the 1-based edit and why. Each `old` must occur
+    EXACTLY ONCE in the text as it stands when that edit is applied: no fuzzy matching. The one tolerance: a line break
+    in `old` matches the script's own (CRLF or LF), and `new` is written in the script's style. An edit that changes
+    nothing is returned as it is (the caller's unchanged-edit handling reads it). Pure; never raises."""
+    if not isinstance(prior_source, str) or not prior_source.strip():
+        return None, "there is no working script to apply `edits` to"
+    if not isinstance(edits, list) or not edits:
+        return None, "`edits` holds no replacement"
+    if len(edits) > EDITS_MAX:
+        return None, f"`edits` holds {len(edits)} replacements and takes at most {EDITS_MAX}"
+    crlf = prior_source.count("\r\n") * 2 > prior_source.count("\n")     # most of its line breaks are CRLF
+    text = prior_source
+    for i, edit in enumerate(edits, 1):
+        old, new = (edit.get("old"), edit.get("new")) if isinstance(edit, Mapping) else (None, None)
+        if not isinstance(old, str) or not isinstance(new, str) or not old:
+            return None, f"edit {i}: it needs a non-empty `old` and a `new`, both text"
+        if len(old) > EDIT_TEXT_MAX_CHARS or len(new) > EDIT_TEXT_MAX_CHARS:
+            return None, f"edit {i}: its `old` or `new` is longer than {EDIT_TEXT_MAX_CHARS} characters"
+        where = "the working script" + (" as it stands after the edits before it" if i > 1 else "")
+        rx = r"\r?\n".join(re.escape(part) for part in old.replace("\r\n", "\n").split("\n"))
+        found = [m.start() for m in re.finditer(f"(?={rx})", text)]        # every place it starts, overlapping ones too
+        if not found:
+            return None, f"edit {i}: its `old` text is not in {where}; copy it exactly, character for character"
+        if len(found) > 1:
+            return None, (f"edit {i}: its `old` text occurs {len(found)} times in {where}; include more of the "
+                          "surrounding line so that it occurs once")
+        at = re.compile(rx).match(text, found[0])
+        new = new.replace("\r\n", "\n")
+        text = text[:at.start()] + (new.replace("\n", "\r\n") if crlf else new) + text[at.end():]
+    return text, None
+
 
 #: ⭐⭐ (2026-12-06 exam class J; 2026-12-07 visual P0) the marker shapes the chart draws, from the ONE style table
 #: (`styleCapabilities.json`, held equal to `jsLane/prelude.js::__SHAPES` by its test)
@@ -1915,6 +2008,11 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     _NAMED.set(named_text(message, turns, prior, kept, refused, picture))   # (2026-12-16) what the rule gates read
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+    # ⭐⭐ (2026-12-19, edit-fidelity baseline: 13 of 85 saved edits were whole rewrites) an edit may come back as a patch:
+    # said once, after the edit task, and the turn's calls are sent `EDIT_TOOL` (`_tool`); a first build reads as before
+    _EDIT_PATCH.set(offers_edit_patch(prior, refused))
+    if _EDIT_PATCH.get():
+        out[0]["content"] += EDIT_PATCH_NOTE
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
     # program, and a pasted Pine script is converted, never matched
     # ⭐⭐ (2026-12-16, capability set K32: offered in the system text beside three retrieved hand-written programs, the
@@ -1952,7 +2050,7 @@ def _call_model(messages: List[dict]):
     messages = first_draft_noted(messages)             # (2026-12-12) a first build's repair round is no edit
     # (2026-12-09) streamed, bounded by the turn, as the formula lane
     msg = door_create(_get_anthropic_client(), model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(_NAMED.get()),
-                      tools=[TOOL], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
+                      tools=[_tool()], tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
                       **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
@@ -2043,6 +2141,17 @@ def own_units_problem(answer: Any) -> List[str]:
 
 def _with_repair(messages: List[dict], tool_use_id: Any, answer: Any, problem: str) -> List[dict]:
     """The conversation with the model's answer and the door's repair note after it."""
+    # ⭐⭐ (2026-12-19, an edit is a patch) an answer that came as `edits` is replayed AS THE WRITER SENT IT (the `source`
+    # the door filled from them is left out: it wrote no such program), and its repair asks for corrected `edits` against
+    # the working script as given, or the whole program; a patch that did not apply (`EDIT_PATCH_TAG`) says its own ask
+    patched = isinstance(answer, dict) and _PATCHED.get() is answer
+    if tool_use_id and (patched or str(problem).startswith(EDIT_PATCH_TAG)):
+        sent = {k: v for k, v in answer.items() if k != "source"} if patched else (answer or {})
+        return messages + [
+            {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME, "input": sent}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                          "content": f"{problem}{PATCHED_REPAIR_TAIL if patched else ''}"}]},
+        ]
     if tool_use_id:
         return messages + [
             {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
@@ -2297,6 +2406,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                              after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
                              picture=picture)
         from api.services import script_conversation as _edit
+        patching = bool(_EDIT_PATCH.get())      # (2026-12-19) this edit turn was offered `edits` (`_messages`)
+        _PATCHED.set(None)
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
         if prior:
@@ -2440,7 +2551,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             extra_state["attempts"] += 1
             door_repair_log.note("js", extra_state["attempts"], messages, trace.get("js"), logged)
             from api.services import definition_conversation as _dcn
-            request = {"system": system_blocks(_NAMED.get()), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
+            request = {"system": system_blocks(_NAMED.get()), "tools": [_tool()], "messages": _dcn.priced_messages(messages)}
             try:
                 call_started = time.monotonic()
                 try:
@@ -2483,6 +2594,29 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace["js"]["salvaged"] = True
             reply = answer.get("reply") if isinstance(answer, dict) else None
             reply = reply_voice.fit(reply.strip(), REPLY_MAX_CHARS) if isinstance(reply, str) else ""   # never mid-word
+            # ⭐⭐ (2026-12-19, edit-fidelity baseline: 13 of 85 saved edits were whole rewrites) AN EDIT IS A PATCH: an
+            # edit answered with `edits` and no program has them applied to the working script HERE, before any gate
+            # reads `source`, so every check below (the value and unit gates, the colour guard, the shape check, the
+            # self-check, `lost_in_edit`, the ship) runs on the whole patched program. A whole `source` beside them wins.
+            # A patch that does not apply gets ONE repair while a call is left and fits; with none it is a shape failure.
+            _PATCHED.set(None)
+            patch_problem = None
+            if (patching and isinstance(answer, dict) and answer.get("edits")
+                    and answer.get("disposition") not in ("answer", "unsupported", "clarify")
+                    and not (isinstance(answer.get("source"), str) and answer["source"].strip())):
+                patched_source, patch_problem = apply_edits(prior.get("source"), answer["edits"])
+                if patched_source is not None:
+                    answer["source"] = patched_source
+                    _PATCHED.set(answer)
+                    trace["js"]["edit_patch"] = len(answer["edits"])
+                else:
+                    trace["js"]["edit_patch_failed"] = patch_problem
+                    if extra_state["attempts"] < MAX_CALLS and (dconv.refused_repair_fits("js_repair")
+                                                                or (fallback is None and dconv.last_repair_fits())):
+                        messages = _with_repair(messages, tool_use_id, answer, (
+                            f"{EDIT_PATCH_TAG} {patch_problem}. Send the corrected `edits`, or the whole program in "
+                            "`source`."))
+                        continue
             if isinstance(answer, dict) and answer.get("disposition") == "clarify":
                 # ⭐⭐ (2026-12-13) a vague NEW ask: the one question, answered as the formula lane answers its own
                 asked = clarify_answer(answer, reply, contract_id, revision, prior=prior, picture=picture)
@@ -2568,6 +2702,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["listed_reads"] = True
                 source = answer["source"] = listed
             problem = None if answered else shape_problem(source)
+            if patch_problem and problem is not None and not declined:   # (2026-12-19) no program: the patch did not apply
+                problem = f"the `edits` did not apply ({patch_problem}) and no whole program was sent in `source`"
             if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
                 problem = fund_financial_problem(source, chart) or timeframe_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
@@ -2751,7 +2887,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
-            door_repair_log.came_back("js", answer, problem, TOOL["input_schema"])
+            door_repair_log.came_back("js", answer, problem, _tool()["input_schema"])
             if not dconv.refused_repair_fits("js_repair") and not (fallback is None and dconv.last_repair_fits()):
                 # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
                 trace["js"]["no_room_for_repair"] = True
