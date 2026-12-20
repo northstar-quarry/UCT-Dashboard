@@ -705,7 +705,7 @@ def test_v4_page_has_no_em_dash_and_no_dollar_sign():
 # owner rule 2026-10-26, no price-raise messaging). This rail keeps it, and any dated offer, off the page.
 OCT_DEADLINE = "The October offer ends Oct 31, and the price goes up for new members on Nov 1."
 WHOP_BIZ = "biz_VFkuhplWXekHZf"
-CONTACT_EMAIL = "contact@uctintelligence.com"
+CONTACT_EMAIL = "patrick@uctintelligence.com"
 
 
 def test_the_expired_october_deadline_and_any_price_rise_line_are_gone():
