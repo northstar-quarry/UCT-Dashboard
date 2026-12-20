@@ -179,8 +179,8 @@ def _num_raw(raw, default: float, lo: float, hi: float) -> float:
 
 
 def hold_enabled() -> bool:
-    """`BOOT_HOLD_WARMERS` (default ON since lane Q's before/after production run, 2026-12-20; 0 = off)."""
-    return os.environ.get(ENV_HOLD, "1").strip().lower() not in ("0", "false", "no", "off")
+    """`BOOT_HOLD_WARMERS` (default OFF: measured on production 2026-12-20, it did not help; see the ledger row)."""
+    return os.environ.get(ENV_HOLD, "0").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _members_idle(now: float) -> bool:

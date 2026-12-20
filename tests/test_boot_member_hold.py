@@ -72,8 +72,8 @@ def test_switched_off_it_never_waits(monkeypatch):
     assert bp.hold_for_members("x", sleep=slept.append) == 0.0 and not slept
 
 
-def test_on_by_default(monkeypatch):
-    assert bp.hold_enabled()
+def test_off_by_default(monkeypatch):
+    assert not bp.hold_enabled()
 
 
 def test_inactive_outside_web_it_never_waits(monkeypatch):
