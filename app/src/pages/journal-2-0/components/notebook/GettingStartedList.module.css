@@ -27,9 +27,9 @@
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.2px;
+  letter-spacing: normal;
   color: var(--text-bright);
-  text-transform: uppercase;
+  text-transform: none;
 }
 .progress {
   font-size: 12px;

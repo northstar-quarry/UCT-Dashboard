@@ -30,12 +30,14 @@ import useScope from '../../hooks/useScope'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Settings from '../../hooks/useJ2Settings'
 import {
+  scopeFilterCount,
   scopeFromSearchParams,
   scopeToSearchParams,
 } from '../../../../lib/journal-2-0/scope'
 import Sheet from '../../../../components/mobile/Sheet'
 import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import UIcon from '../../../../components/ui/UIcon'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import styles from './ScopeBar.module.css'
 
 /** The canonical scope URL keys — the only keys a preset write may touch. */
@@ -43,6 +45,11 @@ const SC_KEYS = ['sc_acct', 'sc_from', 'sc_to', 'sc_sym', 'sc_side', 'sc_setup',
 
 const ALL_ACCOUNTS = '_all_'
 const PRESETS = ['Today', 'Week', 'Month', 'YTD', 'All']
+/** The range menu's words for each preset, and the two states no preset names. */
+const RANGE_WORDS = { All: 'All time', Today: 'Today', Week: 'This week', Month: 'This month', YTD: 'Year to date' }
+const CUSTOM = 'custom'
+const RANGE_OPTIONS = [...['All', 'Today', 'Week', 'Month', 'YTD'].map(k => ({ value: k, label: RANGE_WORDS[k] })), { value: CUSTOM, label: 'Custom dates' }]
+const SIDE_CHOICES = [{ value: 'all', label: 'All sides' }, { value: 'Long', label: 'Long' }, { value: 'Short', label: 'Short' }]
 
 /**
  * Build the server-authoritative export URL for the ACTIVE scope. `apiParams`
@@ -126,7 +133,7 @@ function AccountSelect({ value, accounts, onChange }) {
       value={value}
       onChange={(e) => onChange(e.target.value)}
     >
-      <option value={ALL_ACCOUNTS}>All Accounts</option>
+      <option value={ALL_ACCOUNTS}>All accounts</option>
       {accounts.map((a) => (
         <option key={a.id} value={a.id}>
           {a.name || a.id}
@@ -239,7 +246,7 @@ function CheckList({ options, selected, onToggle, emptyHint }) {
 }
 
 /** Desktop anchored dropdown for the checkbox-list facets (setup / tag). */
-function FacetPopover({ label, count, children }) {
+function FacetPopover({ label, count, children, align = 'start', icon = null }) {
   const [open, setOpen] = useState(false)
   const popRef = useRef(null)
   const btnRef = useRef(null)
@@ -271,12 +278,13 @@ function FacetPopover({ label, count, children }) {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
       >
+        {icon && <UIcon name={icon} size={13} gold={false} className={styles.exportGlyph} />}
         {label}
-        {count > 0 ? ` (${count})` : ''}
-        <UIcon name="chevronDown" size={12} className={styles.caret} />
+        {count > 0 ? ` · ${count}` : ''}
+        <UIcon name="chevronDown" size={12} gold={false} className={styles.caret} />
       </button>
       {open && (
-        <div ref={popRef} className={styles.popover}>
+        <div ref={popRef} className={`${styles.popover} ${align === 'end' ? styles.popoverEnd : ''}`}>
           {children}
         </div>
       )}
@@ -291,8 +299,8 @@ function FacetPopover({ label, count, children }) {
  * for the mobile Sheet footer.
  */
 function ExportControls({ apiParams, variant }) {
-  const cls = variant === 'sheet' ? styles.exportGroupSheet : styles.exportGroup
-  const btn = variant === 'sheet' ? styles.exportBtnSheet : styles.exportBtn
+  const cls = variant === 'sheet' ? styles.exportGroupSheet : variant === 'menu' ? styles.exportMenu : styles.exportGroup
+  const btn = variant === 'sheet' ? styles.exportBtnSheet : variant === 'menu' ? styles.exportMenuItem : styles.exportBtn
   return (
     <div className={cls}>
       <button
@@ -337,7 +345,7 @@ function ScopeContent({
         <AccountSelect value={scope.acct ?? ALL_ACCOUNTS} accounts={accounts} onChange={onAccount} />
       </section>
       <section className={styles.section}>
-        <h4 className={styles.sectionTitle}>Date Range</h4>
+        <h4 className={styles.sectionTitle}>Date range</h4>
         <DateFacet
           from={scope.from}
           to={scope.to}
@@ -391,7 +399,14 @@ export default function ScopeBar({
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [custom, setCustom] = useState(false)
   const symbolRef = useRef(null)
+  // Which preset the dates are, if any: nothing set is all time; anything no preset makes is custom.
+  const rangeValue = useMemo(() => {
+    if (!scope.from && !scope.to) return 'All'
+    const hit = PRESETS.find(p => p !== 'All' && (() => { const [f, t] = presetRange(p); return f === scope.from && t === scope.to })())
+    return hit || CUSTOM
+  }, [scope.from, scope.to])
 
   const setupOptions = useMemo(() => settings?.setups ?? [], [settings])
   const tagOptions = useMemo(() => {
@@ -401,12 +416,7 @@ export default function ScopeBar({
   }, [settings])
 
   // "Loud active" = any FILTER facet set (EXCLUDING account).
-  const filterFacetCount =
-    (scope.from || scope.to ? 1 : 0) +
-    (scope.symbol ? 1 : 0) +
-    (scope.sides.length ? 1 : 0) +
-    (scope.setups.length ? 1 : 0) +
-    (scope.tags.length ? 1 : 0)
+  const filterFacetCount = scopeFilterCount(scope)
   const filtersActive = filterFacetCount > 0
   const showCount = filtersActive && resultCount != null && totalCount != null
 
@@ -545,29 +555,27 @@ export default function ScopeBar({
       aria-label={`Scope filters${surface ? ` — ${surface}` : ''}`}
       className={`${styles.bar} ${filtersActive ? styles.barActive : ''}`}
     >
-      <UIcon name="screener" size={15} className={styles.filterGlyph} />
+      <ChoiceMenu ariaLabel="Account" value={scope.acct ?? ALL_ACCOUNTS}
+        options={[{ value: ALL_ACCOUNTS, label: 'All accounts' }, ...accounts.map(a => ({ value: a.id, label: a.name || a.id }))]}
+        onChange={onAccount} />
 
-      <div className={styles.facet}>
-        <AccountSelect value={scope.acct ?? ALL_ACCOUNTS} accounts={accounts} onChange={onAccount} />
-      </div>
+      {/* The calendar sets its own dates (its month, week or year): there the range is simply not offered. */}
+      {dateApplies && (
+        <ChoiceMenu ariaLabel="Date range" value={rangeValue} options={RANGE_OPTIONS}
+          onChange={(v) => { if (v === CUSTOM) setCustom(true); else { setCustom(false); onPreset(v) } }} />
+      )}
+      {dateApplies && (custom || rangeValue === CUSTOM) && (
+        <span className={styles.dateInputs}>
+          <input type="date" aria-label="From date" className={styles.input} value={scope.from || ''} onChange={(e) => onDate('from', e.target.value || null)} />
+          <span className={styles.miniLabel}>to</span>
+          <input type="date" aria-label="To date" className={styles.input} value={scope.to || ''} onChange={(e) => onDate('to', e.target.value || null)} />
+        </span>
+      )}
 
-      <div className={styles.facet}>
-        <DateFacet
-          from={scope.from}
-          to={scope.to}
-          dateApplies={dateApplies}
-          onChange={onDate}
-          onPreset={onPreset}
-        />
-      </div>
+      <ChoiceMenu ariaLabel="Side" value={scope.sides.length === 1 ? scope.sides[0] : 'all'} options={SIDE_CHOICES}
+        onChange={(v) => setFacet('sides', v === 'all' ? [] : [v])} />
 
-      <div className={styles.facet}>
-        <SymbolInput value={scope.symbol} onChange={onSymbol} inputRef={symbolRef} />
-      </div>
-
-      <div className={styles.facet}>
-        <SideToggles sides={scope.sides} onToggle={onSide} />
-      </div>
+      <SymbolInput value={scope.symbol} onChange={onSymbol} inputRef={symbolRef} />
 
       <FacetPopover label="Setup" count={scope.setups.length}>
         <CheckList
@@ -595,14 +603,17 @@ export default function ScopeBar({
         </span>
       )}
 
-      <ExportControls apiParams={apiParams} />
-
       {filtersActive && (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={clearScope}>
+        <button type="button" className={styles.clearBtn} onClick={() => { setCustom(false); clearScope() }}>
           <UIcon name="x" size={13} className={styles.clearGlyph} />
           Clear
         </button>
       )}
+
+      {/* Export: one menu of the two formats (each downloads exactly what is on screen). */}
+      <FacetPopover label="Export" count={0} align="end" icon="download">
+        <ExportControls apiParams={apiParams} variant="menu" />
+      </FacetPopover>
     </div>
   )
 }
