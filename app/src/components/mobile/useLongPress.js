@@ -1,4 +1,5 @@
 import { useRef, useCallback } from 'react'
+import { haptic } from '../../lib/nativeBridge'
 
 /* useLongPress — unified long-press (touch) + right-click (desktop) handler.
  *
@@ -33,6 +34,7 @@ export default function useLongPress(handler, { ms = 450, moveTolerance = 10 } =
     timer.current = setTimeout(() => {
       firedRef.current = true
       try { navigator.vibrate?.(10) } catch { /* noop */ }
+      haptic('light')   // the iOS app (Safari has no navigator.vibrate); a no-op elsewhere
       handler?.(ev)
     }, ms)
   }, [handler, ms, clear])
