@@ -2042,6 +2042,9 @@ class DeskUsageReport(BaseModel):
     popout_opened: StrictBool
     standalone: StrictBool
     os: Literal["windows", "mac", "linux", "chromeos", "android", "ios", "other"]
+    # iOS app program PR-11: the client the report came from (nativeBridge.nativePlatform()).
+    # Optional, so a page still open on the previous bundle keeps reporting.
+    client: Literal["browser", "desktop", "ios", "android"] = "browser"
 
 
 DESK_USAGE_ACTION = "desk_usage"

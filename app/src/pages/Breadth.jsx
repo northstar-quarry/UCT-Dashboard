@@ -76,6 +76,7 @@ import { prefetchLastGood } from '../lib/lastGood'
 import { formatNumber, formatNumberMax } from '../lib/presentation/presentationPrimitives'
 import { AgentDockButton } from '../agent/AgentProvider'
 import { useBreadthAgentHost } from '../agent/hosts/usePageAgentHosts'
+import { saveFileOrSay } from '../lib/saveFile'
 
 // The SAME chart the /charts workspace renders — identity row, session
 // toggle, market clock, timeframe bar, market-cap/earnings/UCT-rating meta,
@@ -108,13 +109,8 @@ function exportCsv(rows, cols, universe = DEFAULT_UNIVERSE) {
       }).join(',')
     )
   ]
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `breadth-monitor-${universe}-${new Date().toISOString().slice(0, 10)}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
+  saveFileOrSay(new Blob([lines.join('\n')], { type: 'text/csv' }),
+    `breadth-monitor-${universe}-${new Date().toISOString().slice(0, 10)}.csv`)
 }
 
 function Sparkline({ values, color = 'var(--text-muted)', width = 50, height = 18 }) {
