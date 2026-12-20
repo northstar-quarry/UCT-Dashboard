@@ -5,7 +5,7 @@
 //
 // As on a Charts board, one slot can hold several widgets as tabs, a widget can float over the board, and a widget
 // can open in its own window (Charts' PopoutWindow: a portal, so it keeps this page's data and stops with it).
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import GridLayout, { WidthProvider } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, inOrder, isFloating, isPlaced, openSlot, openTab, tabsOf } from './boardModel'
@@ -29,7 +29,10 @@ export const OWN_FILTERS = 'Uses its own filters'
 export const EXAMPLE_TAG = 'Example numbers'
 export const EXAMPLE_HINT = 'Example numbers. Yours replace them once you have enough closed trades.'
 export const POPPED_NOTE = 'Showing in its own window.'
+// After a reload: a browser opens a window only on a click, so the member is asked.
+export const WAS_POPPED_NOTE = 'This was open in its own window.'
 export const GHOST_ID = '__ghost'
+export const GHOST_REST_MS = 250
 
 // The tabs of one slot: open one by click, rename one by double-click (Charts' widget tabs). While customizing, a tab
 // other than the slot's own first one can be taken back out onto the board, and "+" adds a tab.
@@ -131,6 +134,10 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
       <div className={s.wBody} data-chrome="body">
         {popped
           ? <div className={s.wPopped} data-testid="popped"><p className={s.wNote}>{POPPED_NOTE}</p><button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Bring it back</button></div>
+          : w.opts?.pop === true && onPop && !phone
+          ? <div className={s.wPopped} data-testid="was-popped"><p className={s.wNote}>{WAS_POPPED_NOTE}</p>
+              <span><button type="button" className={s.quiet} onClick={() => onPop(w.id)}>Open it again</button>
+                <button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Keep it here</button></span></div>
           : def?.part
           ? <PartWidget part={def.part} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
           : def
@@ -179,7 +186,7 @@ function FloatingFrame({ w, api, children }) {
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
 // `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window.
 export default function JournalBoard({ board, cards, view, edit, api, onSettings, phone = false, failure = null, gap = GAP, drill = true,
-  ghost = null, popped = null, onPop = null, onUnpop = null, onAddTab = null, focusId = null, pageLook = null }) {
+  ghost = null, popped = null, onPop = null, onUnpop = null, onBlocked = null, onAddTab = null, focusId = null, pageLook = null }) {
   const widgets = board.widgets
   const placed = useMemo(() => widgets.filter(isPlaced), [widgets])
   const floats = useMemo(() => widgets.filter(isFloating), [widgets])
@@ -187,6 +194,18 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
   const [nonce, setNonce] = useState(0)
   const boardRef = useRef(null)
   const slot = ghost ? openSlot(placed, Math.min(ghost.w, COLS), ghost.h) : null
+  // Where the ghost lands may be below the fold (a wide widget goes under everything). After a short rest on a row,
+  // so running the pointer down the picker does not jerk the page, the board scrolls just enough to show it.
+  const ghostKey = slot ? `${slot.x}:${slot.y}:${ghost.w}:${ghost.h}` : ''
+  useEffect(() => {
+    if (!ghostKey) return undefined
+    const t = setTimeout(() => {
+      const el = boardRef.current?.querySelector('[data-testid="ghost"]')
+      const r = el?.getBoundingClientRect()
+      if (r && (r.top < 0 || r.bottom > window.innerHeight)) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }, GHOST_REST_MS)
+    return () => clearTimeout(t)
+  }, [ghostKey])
   // Drawn fresh each render (the grid compares layouts by value).
   const layout = (() => {
     const out = placed.map(w => {
@@ -218,7 +237,7 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
     if (!w) return null
     return (
       <PopoutWindow key={id} title={widgetTitle(w)} width={Math.max(480, w.w * 90)} height={Math.max(360, w.h * ROW_H + 80)}
-        windowName={`uct-journal-${id}`} onClose={() => onUnpop?.(id)} onBlocked={() => onUnpop?.(id)}>
+        windowName={`uct-journal-${id}`} onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
         <div className={`${s.page} ${s.popPage}`} data-jboard="" {...(pageLook?.attrs || {})} style={pageLook?.style || undefined}>
           <WidgetFrame w={w} card={cards[w.id]} view={view} edit={false} api={api} onSettings={() => {}} onSaid={() => {}} phone={false} drill={drill} />
         </div>

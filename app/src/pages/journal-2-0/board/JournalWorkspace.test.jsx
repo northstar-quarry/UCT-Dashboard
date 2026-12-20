@@ -36,8 +36,17 @@ vi.mock('./PartWidget', () => ({
   BOUND_PARTS: ['trade-log', 'open-book', 'month-calendar'],
 }))
 
-// A widget's own window, drawn in place: the real one is a portal into window.open's window.
-vi.mock('../../charts/popout/PopoutWindow', () => ({ default: ({ title, children }) => <div data-testid="popout-window" data-title={title}>{children}</div> }))
+// A widget's own window, drawn in place: the real one is a portal into window.open's window. `blocked` plays a
+// window the browser or the app refused to open.
+const desk = vi.hoisted(() => ({ app: false, blocked: false }))
+vi.mock('../../../lib/desktopBridge', async (orig) => ({ ...(await orig()), isDesktopApp: () => desk.app }))
+vi.mock('../../charts/popout/PopoutWindow', async () => {
+  const { useEffect } = await import('react')
+  return { default: function Popout({ title, children, onBlocked }) {
+    useEffect(() => { if (desk.blocked) onBlocked?.() }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+    return <div data-testid="popout-window" data-title={title}>{children}</div>
+  } }
+})
 import JournalWorkspace, { ASK_OWN, ASK_SAMPLE } from './JournalWorkspace'
 import { BOARDS_PREF } from './boardModel'
 import { PRESETS } from './presets'
@@ -722,9 +731,59 @@ describe('the Journal workspace', () => {
       expect(popout.dataset.title).toBe('Net P&L')
       expect(within(popout).getByTestId('board-widget')).toBeTruthy()
       expect(screen.getByTestId('popped').textContent).toContain('Showing in its own window.')
+      await settle()
+      expect(saved()[0].opts).toEqual({ pop: true })
       fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }))
       expect(screen.queryByTestId('popout-window')).toBeNull()
-      expect(prefs.setPref).not.toHaveBeenCalled()
+      await settle()
+      expect(saved()[0].opts).toBeUndefined()
+    })
+
+    it('after a reload, offers a widget that was in its own window back, or keeps it on the board', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3, opts: { pop: true } }, { id: 'w-2', type: 'win-rate', x: 3, y: 0, w: 3, h: 3, opts: { pop: true } }])
+      draw()
+      expect(screen.queryByTestId('popout-window')).toBeNull()
+      const was = screen.getAllByTestId('was-popped')
+      expect(was).toHaveLength(2)
+      expect(was[0].textContent).toContain('This was open in its own window.')
+      fireEvent.click(within(was[0]).getByRole('button', { name: 'Open it again' }))
+      expect(screen.getByTestId('popout-window').dataset.title).toBe('Net P&L')
+      fireEvent.click(within(screen.getAllByTestId('was-popped')[0]).getByRole('button', { name: 'Keep it here' }))
+      await settle()
+      expect(saved()[1].opts).toBeUndefined()
+      expect(saved()[0].opts).toEqual({ pop: true })
+    })
+
+    it('in the desktop app, opens again on its own what was in its own window; a refused window falls back to the offer', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3, opts: { pop: true } }])
+      desk.app = true
+      try {
+        draw()
+        expect(screen.getByTestId('popout-window').dataset.title).toBe('Net P&L')
+        expect(screen.getByTestId('popped')).toBeTruthy()
+        cleanup()
+        desk.blocked = true
+        draw()
+        expect(screen.queryByTestId('popout-window')).toBeNull()
+        expect(screen.getByTestId('was-popped')).toBeTruthy()
+      } finally { desk.app = false; desk.blocked = false }
+    })
+
+    it('scrolls the board to the ghost when it lands out of sight, after a short rest on the row', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }])
+      const was = window.innerHeight
+      const scrolled = vi.fn()
+      Element.prototype.scrollIntoView = scrolled
+      window.innerHeight = -1          // jsdom lays nothing out: every box reads 0, so "below the fold" is made so
+      try {
+        draw()
+        fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+        const row = within(screen.getByTestId('widget-picker')).getAllByRole('button').find(b => b.dataset.widget === 'win-rate')
+        fireEvent.mouseEnter(row)
+        expect(scrolled).not.toHaveBeenCalled()
+        await act(async () => { await new Promise(r => setTimeout(r, 400)) })
+        expect(scrolled).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' })
+      } finally { window.innerHeight = was; delete Element.prototype.scrollIntoView }
     })
 
     it('shows where a widget will land while the picker points at it, and adds one as a tab from Customize', async () => {

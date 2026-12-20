@@ -1498,6 +1498,18 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
     expect(within(screen.getByTestId('built-drill-rows')).queryAllByRole('link', { name: /on Charts$/ })).toHaveLength(0)
   })
 
+  it('a drill whose rows are all one symbol (a row of a table split by symbol) leads with one link to Charts', async () => {
+    drillAnswer([{ id: 't-1', symbol: 'AMD', day: '2026-10-20', net: 5 }, { id: 't-2', symbol: 'AMD', day: '2026-10-22', net: -3 }])
+    const { onClose } = await openDrill('closed_trades', inRouter)
+    const top = screen.getByTestId('drill-chart-link')
+    expect(top.textContent).toBe('Open AMD on Charts')
+    expect(top).toHaveAttribute('href', '/charts?sym=AMD')
+    expect(within(screen.getByTestId('built-drill-rows')).queryAllByRole('link', { name: /on Charts$/ })).toHaveLength(0)
+    fireEvent.click(top)
+    expect(screen.getByTestId('where').textContent).toBe('/charts?sym=AMD')
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('drill_options_row_opens_options_drawer', async () => {
     drillAnswer(OPTION_ROWS)
     const { onClose } = await openDrill('options_strategies', inRouter)
