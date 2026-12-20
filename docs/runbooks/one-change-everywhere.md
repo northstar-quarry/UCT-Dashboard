@@ -139,7 +139,7 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | app-update | yes (restart to update) | yes (min version + App Store) | yes | reload |
 | disk-space | yes | n/a: device store is desktop-only | n/a | no floor |
 | lake-mirror, lake-index (DT1, OFF) | yes | n/a: multi-GB on-disk history | n/a | server lake |
-| native-push | **GAP**: alerts only while the app runs (tray); none once quit | yes (APNs) | **GAP**: needs FCM (`google-services.json` + FCM sender) | Web Push |
+| native-push | **GAP**: alerts only while the app runs (tray); none once quit | yes (APNs) | conditional: only a build with `google-services.json` reports it; sender `api/services/fcm.py` inert until `FCM_SERVICE_ACCOUNT_JSON` + `FCM_PROJECT_ID` (#5589) | Web Push |
 | biometric (Face ID lock) | n/a: Windows sign-in | yes | yes | password |
 | haptics | n/a | yes | yes | none |
 | share | n/a: copy link | yes | yes | navigator.share / copy |
@@ -168,11 +168,13 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 
 ### 8c. Known drift (2026-12-20)
 
-Fixed in the PR that added this runbook: the Android contract copy was still the empty v1 stub (uct-ios ships v3);
-the desktop copy lacked `lake-mirror` / `lake-index`; the ledger listed no Android row at all; the PR template and
-CLAUDE.md named only "the iOS app".
+Fixed in the PR that added this runbook (with #5589, which landed the same Android contract and the FCM sender first):
+the Android contract copy was still the empty v1 stub (uct-ios ships v3); the desktop copy lacked `lake-mirror` /
+`lake-index`; the ledger decided no app beyond the ones that had the capability; the PR template and CLAUDE.md named
+only "the iOS app"; the mobile audit never measured a control inside `<main>` (the page scroller) for clipping or
+overlap, and could not see a page that pans sideways inside `<main>` (`pageScrollX`, new).
 
-Open, not small: (1) desktop min-version gate unwired (section 6); (2) Android push needs FCM; (3) desktop has no
+Open, not small: (1) desktop min-version gate unwired (section 6); (2) Android push is built but dark: it needs the Firebase project (`google-services.json` in the Android build, `FCM_*` vars on `web`); (3) desktop has no
 alerts once quit; (4) desktop taskbar badge; (5) three `capability-candidate` branches in
 `docs/platform_branches.json` (orb tuck CSS and FloatingOrb keyed on the phone APP where the mobile browser has the
 same layout; SoundPicker's redundant `isMobileApp()`; webPush.js reading `window.uctDesktop` directly).

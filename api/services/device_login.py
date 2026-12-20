@@ -61,6 +61,7 @@ _DEVICE_ID = re.compile(r"^[0-9a-f]{32}$")
 _OPAQUE = re.compile(r"^[A-Za-z0-9_-]{8,256}$")
 _VERSION = re.compile(r"^\d{1,4}\.\d{1,4}\.\d{1,4}$")
 _LABELS = ("UCT iPhone app", "UCT iPad app", "UCT Android app")
+_DEFAULT_LABEL = {"android": "UCT Android app"}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_device_credentials (
@@ -179,7 +180,9 @@ def enroll(user: dict, session_token: str, *, device_id: str, platform: str = "i
     did = str(device_id or "").strip().lower()
     if not _DEVICE_ID.match(did):
         raise DeviceLoginError(400, "device_id")
-    label = device_label if device_label in _LABELS else None
+    # the shell sends its own label; an Android shell that sends none (or an unknown one) is still
+    # "UCT Android app" in Settings (an iOS one stays unlabelled: iPhone or iPad cannot be told apart)
+    label = device_label if device_label in _LABELS else _DEFAULT_LABEL.get(platform)
     ver = app_version if isinstance(app_version, str) and _VERSION.match(app_version) else None
     t = int(now if now is not None else time.time())
     secret = secrets.token_urlsafe(32)

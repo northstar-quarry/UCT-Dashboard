@@ -23,6 +23,7 @@ from api.limiter import limiter
 from api.routers.waitlist import coming_soon_mode
 from api.services import totp_service
 from api.services import app_config
+from api.services import client_platform
 # Wave 8 seam S8-1: the ONE parse for every Notebook capability flag. The truthy /
 # falsy sets live there now; `_breadth_dc_flags` below reads the same two sets.
 from api.services.notebook_flags import FALSY as _FALSY, TRUTHY as _TRUTHY, flag_on
@@ -3042,6 +3043,10 @@ def list_my_sessions(request: Request, user: dict = Depends(get_current_user)):
         tok = d.pop("token")
         d["short_id"] = tok[-6:] if tok else ""
         d["is_current"] = bool(current_token and tok == current_token)
+        # 'UCT Android app 1.0.0' / 'UCT iPhone/iPad app 1.0.0' for a phone-app session (the
+        # UCTApp/<platform>/<semver> user agent), None for a browser: one label authority
+        # (client_platform), so the page never re-parses the app's user agent itself.
+        d["app_label"] = client_platform.label_for_session(d.get("user_agent"))
         out.append(d)
     return {"sessions": out}
 

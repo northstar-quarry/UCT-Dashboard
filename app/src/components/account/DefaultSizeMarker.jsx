@@ -9,7 +9,7 @@ export default function DefaultSizeMarker({ settings, style }) {
     <span
       data-testid="default-size-marker"
       title={DEFAULT_SIZE_SENTENCE}
-      style={{ fontSize: 11, fontStyle: 'italic', color: 'var(--text-muted)', ...style }}
+      style={{ fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px dotted currentColor', cursor: 'help', whiteSpace: 'nowrap', ...style }}
     >
       Default size
     </span>

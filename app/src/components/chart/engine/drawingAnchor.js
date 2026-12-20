@@ -56,6 +56,11 @@ export const NEAR_PRICE_TOUCH = 0.1
 //   NEAR_PRICE_BAND_STEP   ...if no bar-to-bar step of it in view is over a quarter of that range (it never jumps)
 export const NEAR_PRICE_BAND_REACH = 1
 export const NEAR_PRICE_BAND_STEP = 0.25
+//   NEAR_PRICE_PCT  a script LINE within this fraction of price is near whatever the candles' range in view. (2026-12-20, drive
+//                   HL1220 multi_timeframe-D005 / ambiguous_clarify-D007: on a 5-minute chart the candles in view spanned
+//                   ~9 points, so yesterday's S1 2.5% under price was "1.8 ranges away" and drawn off the pane; TradingView
+//                   and Deepvue fit it. A level 30% away, a cumulative line, are still far.)
+export const NEAR_PRICE_PCT = 0.03
 
 /**
  * @param state    the layer's render state (`objectRenderState.toRenderState`)
@@ -141,7 +146,8 @@ export function linesRangeNearPrice(columns, from, to, candles, reach = NEAR_PRI
   if (!(Number.isFinite(from) && Number.isFinite(to) && to > from)) return null
   if (!(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
   const span = candles.max - candles.min
-  const room = span * reach
+  const pctRoom = Math.abs((candles.max + candles.min) / 2) * NEAR_PRICE_PCT
+  const room = Math.max(span * reach, pctRoom)
   const lo = candles.min - room
   const hi = candles.max + room
   // ⭐⭐ (2026-12-19, the owner's ATR% cloud vs Deepvue: the 13X line and its label ran under the toolbar) A LINE THAT RIDES

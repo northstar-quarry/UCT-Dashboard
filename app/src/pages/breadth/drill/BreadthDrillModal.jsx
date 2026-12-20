@@ -4,7 +4,6 @@ import usePreferences from '../../../hooks/usePreferences'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import { widgetOwnChrome, chartTypeCanvasEntry } from '../../charts/widgetChrome'
-import { uctDefaultTabSettings } from '../../charts/chartTabs'
 import { applyTfPresses, createTfPressQueue } from '../../charts/tfPressQueue'
 import { afterPaint } from '../../../utils/afterPaint'
 import { sameStructure } from '../../../components/chart/pane/samePaneProps'
@@ -21,6 +20,7 @@ import {
 import { markColorFor, scanDayView } from './scanDay'
 import { keepHours, showAccountHours } from './drillHours'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
+import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
 import { resolveShowExtended } from '../../../utils/viewSession'
 import DayTools from './DayTools'
 import useScanDeck from './scan/useScanDeck'
@@ -51,14 +51,32 @@ export const WIDGET_MENU_SELECTOR = '[data-wtab-add-menu],[data-float-tab-menu]'
 
 const POPUP_BLOCKED_MSG = 'Your browser blocked the pop-out window. Allow pop-ups for this site and try again.'
 
-// The built-in scan look: the same settings a brand-new /charts chart tab starts
-// with (price, the four default averages, volume) and none of a member's own
-// indicator panes. Before this, the drill chart inherited the member's whole
-// /charts stack and the price pane got a fifth of the height.
-const SCAN_TEMPLATE_ID = 'scan'
-function scanSeedOpts() {
-  return { settings: uctDefaultTabSettings(), scanTemplate: SCAN_TEMPLATE_ID }
+// ⭐⭐ (owner 2026-12-20) THE DRILL'S CHART IS THE MEMBER'S MAIN CHART: "keep all of the breadth functions ... but the
+// visual for each user of their charts". The chart widget (and every scan-grid card, which draws its settings) shows the
+// member's main /charts chart settings, live (useFollowMainChart); a settings edit here is the main chart's edit. The
+// board stores the chart's OTHER opts only (timeframe, tabs, ...). What it no longer stores, and strips from a board saved
+// before: the scan template's settings (a fixed look of the four default averages, 11-09 to 12-20), its app-theme
+// following marks (the chart wears the main chart's theme; the LIST still follows the app theme) and its own hours.
+const MAIN_OWNED = ['settings', 'look', 'lookManual', 'hoursOwn', 'scanTemplate']
+function withoutMainOwned(o) {
+  if (!o || !MAIN_OWNED.some((k) => k in o)) return o
+  const out = { ...o }
+  for (const k of MAIN_OWNED) delete out[k]
+  return out
 }
+function mapChartOpts(board, fn) {
+  if (!board?.widgets) return board
+  let changed = false
+  const widgets = board.widgets.map((w) => {
+    if (w.id !== CHART_WIDGET_ID) return w
+    const opts = fn(w.opts || {})
+    if (opts === w.opts) return w
+    changed = true
+    return { ...w, opts }
+  })
+  return changed ? { ...board, widgets } : board
+}
+const followListLook = (board, appTheme) => followAppTheme(board, appTheme, null, { chart: false })
 
 /** Keys the scan window answers, unless focus is somewhere that owns typing:
  *  a text field, a select, or a chart (whose type-to-search takes letters). */
@@ -91,13 +109,13 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   const appTheme = prefs?.theme ?? null
   const seedBoard = (prefsNow) => {
     const raw = prefsNow?.[DRILL_BOARD_PREF]
-    const parsed = parseBoard(raw, scanSeedOpts())
+    const parsed = mapChartOpts(parseBoard(raw), withoutMainOwned)
     // The scan day's options: the board's saved values, else the localStorage mirror.
     let stored = {}
     try { stored = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : {} } catch { stored = {} }
     const local = readDayPrefsLocal()
     for (const k of ['markDay', 'replay']) if (typeof stored?.[k] !== 'boolean' && typeof local[k] === 'boolean') parsed[k] = local[k]
-    return followAppTheme(parsed, appTheme, scanSeedOpts().settings)
+    return followListLook(parsed, appTheme)
   }
   const [board, setBoard] = useState(() => seedBoard(prefs))
   // ⛔ (Lane M1, 2026-12-20) A BOARD SEEDED FROM DEFAULTS NEVER REPLACES THE MEMBER'S SAVED ONE. The save below used to
@@ -116,7 +134,7 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   // widget's look (followAppTheme marks it and stops following). Adjusted while
   // rendering, not in an effect: followAppTheme returns the same board once it
   // is settled, so this settles in one extra pass.
-  const followed = followAppTheme(board, appTheme, scanSeedOpts().settings)
+  const followed = followListLook(board, appTheme)
   if (followed !== board) setBoard(followed)
   // Once per open, before the list first reads its columns: % Chg, biggest first.
   useState(() => { resetDrillSort(); return null })
@@ -130,9 +148,23 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   const { canvasCs } = useChartSurfaceSettings()
   const accountHours = resolveShowExtended(canvasCs)
   const hoursBoard = useMemo(() => showAccountHours(board, accountHours), [board, accountHours])
+  // The chart as drawn: the main chart's settings (an edit not yet handed to the main chart, for the frame it is stored here)
+  const { mainSettings, splitOpts } = useFollowMainChart()
+  const mainBoard = useMemo(
+    () => mapChartOpts(hoursBoard, (o) => ({ ...o, settings: o.settings || mainSettings })),
+    [hoursBoard, mainSettings],
+  )
+  // A chart settings edit lands on the board (the widget's own opts write); it is the main chart's at once, and the
+  // board keeps the rest. (An effect, not the board update itself: that runs while React renders this window.)
+  useEffect(() => {
+    const o = board.widgets.find((w) => w.id === CHART_WIDGET_ID)?.opts
+    if (!o || o === withoutMainOwned(o)) return
+    splitOpts(o)
+    setBoard((b) => mapChartOpts(b, withoutMainOwned))
+  }, [board, splitOpts])
   const shownBoard = useMemo(
-    () => (withdrawn ? { ...hoursBoard, widgets: hoursBoard.widgets.filter((w) => w.id === LIST_WIDGET_ID) } : hoursBoard),
-    [hoursBoard, withdrawn],
+    () => (withdrawn ? { ...mainBoard, widgets: mainBoard.widgets.filter((w) => w.id === LIST_WIDGET_ID) } : mainBoard),
+    [mainBoard, withdrawn],
   )
   const onBoardChange = useCallback((fn) => {
     boardTouchedRef.current = true
@@ -212,14 +244,14 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   // press) must not render every widget that reads the workspace.
   const ownCanvasById = useMemo(() => {
     const out = {}
-    for (const w of board.widgets) {
+    for (const w of mainBoard.widgets) {
       const entry = widgetOwnChrome(w, chartsTheme)
       if (entry) out[w.id] = entry
     }
     const chartEntry = out[CHART_WIDGET_ID] || widgetCanvasByType.chart
     if (chartEntry) out[LIST_WIDGET_ID] = chartEntry
     return out
-  }, [board.widgets, chartsTheme, widgetCanvasByType])
+  }, [mainBoard.widgets, chartsTheme, widgetCanvasByType])
   const [heldCanvasById, setHeldCanvasById] = useState(ownCanvasById)
   const widgetCanvasById = sameStructure(heldCanvasById, ownCanvasById) ? heldCanvasById : ownCanvasById
   if (widgetCanvasById !== heldCanvasById) setHeldCanvasById(widgetCanvasById)
@@ -532,10 +564,10 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
                 dir={deck.dir}
                 // Clicking a card selects it (and points Focus at it) without leaving the grid.
                 onSelect={(sym) => setSym('A', sym)}
-                chartSettings={hoursBoard.widgets.find(w => w.id === CHART_WIDGET_ID)?.opts?.settings || null}
-                // The enlarged chart's settings gear (and its legend edits) write the
-                // Focus chart's look, which every card draws with.
-                onChartSettingsChange={(next) => onBoardChange(b => ({ ...b, widgets: b.widgets.map(x => (x.id === CHART_WIDGET_ID ? { ...x, opts: { ...x.opts, settings: next } } : x)) }))}
+                chartSettings={mainBoard.widgets.find(w => w.id === CHART_WIDGET_ID)?.opts?.settings || null}
+                // The enlarged chart's settings gear (and its legend edits) write the member's main chart, which the
+                // Focus chart and every card draw with.
+                onChartSettingsChange={(next) => { if (next) splitOpts({ settings: next }) }}
                 toolbarStart={(
                   <>
                     <FilterButton filters={deck.filters} total={total} shown={deck.shownRows.length} />

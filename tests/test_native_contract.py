@@ -145,7 +145,10 @@ def ledger_errors(ledger: dict, fixtures: dict[str, dict]) -> set[str]:
         for platform in row.get("platforms", []):
             if platform not in fixtures:
                 errors.add(f"{cap}: unknown platform {platform}")
-            elif cap not in fixtures[platform].get("capabilities", []):
+            elif cap not in fixtures[platform].get("capabilities", []) \
+                    and cap not in fixtures[platform].get("conditional", {}):
+                # a CONDITIONAL capability (Android native-push: only a build with google-services.json
+                # reports it) is declared too: the site must already have its fallback when it appears
                 errors.add(f"{cap}: {platform} fixture does not declare it")
     return errors
 
@@ -325,3 +328,11 @@ def test_rail_catches_platform_string_branching():
     assert platform_compare_offenders({"app/src/x.jsx": "'android' !== nativePlatform()"}) == ["app/src/x.jsx"]
     assert platform_compare_offenders({"app/src/lib/billingMode.js": "nativePlatform() === 'ios'"}) == []
     assert platform_compare_offenders({"app/src/x.jsx": "hasNativeCapability('haptics')"}) == []
+
+
+def test_rail_accepts_a_conditional_capability_and_still_refuses_an_undeclared_one():
+    row = {"platforms": ["android"], "web_fallback": "browser push", "added": "2026-12-20"}
+    android = {"capabilities": [], "conditional": {"native-push": "only with google-services.json"}}
+    assert ledger_errors({"native-push": row}, {"android": android}) == set()
+    assert ledger_errors({"native-push": row}, {"android": {"capabilities": []}}) == {
+        "native-push: android fixture does not declare it"}

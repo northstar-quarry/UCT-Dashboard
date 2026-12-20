@@ -90,6 +90,7 @@
       "api/services/bars_d_basis_repair.py",
       "api/services/bars_daily_holes.py",
       "api/services/bars_daily_phantom.py",
+      "api/services/bars_daily_settle.py",
       "api/services/bars_derive_backfill.py",
       "api/services/bars_derive_regrade.py",
       "api/services/bars_disk_cache.py",

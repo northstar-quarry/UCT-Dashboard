@@ -71,6 +71,30 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('AppPushRow (inside the Android app)', () => {
+  const FCM = { value: 'fAk3_T0ken:APA91b' + 'Xy-_9'.repeat(28), platform: 'android', environment: 'production',
+    bundleId: 'com.uctintelligence.app', appVersion: '1.0.0' }
+
+  it('says phone and Google, posts the FCM token as is, and hides the iOS-only Focus switch', async () => {
+    window.uctNative = shell = { ...makeShell({ token: FCM }), platform: 'android' }
+    render(<PushNotificationsRow />)
+    const sw = await screen.findByRole('checkbox', { name: 'Notifications on this phone' })
+    expect(screen.queryByText(/iPhone/)).toBeNull()
+    fireEvent.click(sw)
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/app/push/register')).toBe(true))
+    expect(calls.find((c) => c.url === '/api/app/push/register').body).toEqual(FCM)
+    await screen.findByTestId('app-push-categories')
+    expect(screen.queryByTestId('app-push-time-sensitive')).toBeNull()
+  })
+
+  it('a refused permission points at the phone settings, not the iPhone Settings app', async () => {
+    window.uctNative = shell = { ...makeShell({ token: FCM, after: 'denied' }), platform: 'android' }
+    render(<PushNotificationsRow />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Notifications on this phone' }))
+    expect(await screen.findByText(/Settings, Apps, UCT Intelligence, Notifications/)).toBeTruthy()
+  })
+})
+
 describe('AppPushRow (inside the phone app)', () => {
   it('replaces the browser toggle and never shows the Home Screen instruction', async () => {
     render(<PushNotificationsRow />)

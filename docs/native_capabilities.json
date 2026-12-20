@@ -41,7 +41,7 @@
         "android"
       ],
       "web_fallback": "Nothing is sent: shell telemetry only exists inside an app.",
-      "added": "desktop before 2026-12-19 (ledger start); ios 2026-12-19 (bridge v2: reportEvent, 'signed_in' -> first_signin); android 2026-12-20 (contract v3)"
+      "added": "before 2026-12-19 (ledger start); ios 2026-12-19 (bridge v2: reportEvent, 'signed_in' -> first_signin); android 2026-12-20 (Android shell, bridge v3)"
     },
     "app-update": {
       "platforms": [
@@ -50,7 +50,7 @@
         "android"
       ],
       "web_fallback": "A browser reload picks up the new deploy; no restart or App Store prompt.",
-      "added": "desktop before 2026-12-19; ios 2026-12-19; android 2026-12-20 (contract v3)"
+      "added": "2026-12-19 (ios); desktop before 2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "disk-space": {
       "platforms": [
@@ -65,14 +65,14 @@
     },
     "native-push": {
       "platforms": [
-        "ios"
+        "ios",
+        "android"
       ],
       "gap": {
-        "desktop": "Electron has no push service: the desktop app shows alerts through the page's Notification API only while it runs (tray residency keeps it running); nothing arrives once it is quit. Members cover it with the phone app or email alerts.",
-        "android": "Conditional in uct-ios contract/bridge.android.json: needs google-services.json (FCM) in the build and an FCM sender in push_fanout. Queued in uct-ios docs/android.md."
+        "desktop": "Electron has no push service: the desktop app shows alerts through the page's Notification API only while it runs (tray residency keeps it running); nothing arrives once it is quit. Members cover it with the phone app or email alerts."
       },
       "web_fallback": "Web Push (utils/webPush.js) where the browser supports it; in-app and email alerts otherwise.",
-      "added": "2026-12-19; push.getToken 2026-12-19 (ios bridge v3)"
+      "added": "2026-12-19; push.getToken 2026-12-19 (ios bridge v3); android 2026-12-20 CONDITIONAL (bridge.android.json `conditional`: only a build with google-services.json reports it; server sender api/services/fcm.py, inert until FCM_SERVICE_ACCOUNT_JSON + FCM_PROJECT_ID)"
     },
     "biometric": {
       "platforms": [
@@ -83,7 +83,7 @@
         "desktop": "A PC session sits behind the Windows sign-in; a Windows Hello app lock is not planned."
       },
       "web_fallback": "Normal password sign-in and the browser's own saved-password autofill.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "haptics": {
       "platforms": [
@@ -94,7 +94,7 @@
         "desktop": "No haptic hardware on a PC."
       },
       "web_fallback": "No haptic feedback (iOS Safari has no navigator.vibrate).",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "share": {
       "platforms": [
@@ -105,7 +105,7 @@
         "desktop": "Windows has no share sheet the site needs; copy-link (the web fallback) is the desktop UX."
       },
       "web_fallback": "navigator.share where available, else copy-link.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "status-bar": {
       "platforms": [
@@ -116,7 +116,7 @@
         "desktop": "No status bar; the shell colours its own title bar from the site theme (DWM caption colour)."
       },
       "web_fallback": "theme-color meta tag colors the browser chrome.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "saveFile": {
       "platforms": [
@@ -127,7 +127,7 @@
         "desktop": "Electron saves an <a download> to Downloads through the shell's will-download guard: the web fallback IS the native path there."
       },
       "web_fallback": "A normal <a download> blob download.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "openExternal": {
       "platforms": [
@@ -138,7 +138,7 @@
         "desktop": "The shell's window-open policy (uct-desktop src/main/policy/install.ts) already sends outside links to the system browser."
       },
       "web_fallback": "window.open in a new tab.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "billing-mode": {
       "platforms": [
@@ -149,7 +149,7 @@
         "desktop": "The desktop app sells exactly as the website does (billingMode 'web'); app-store payment rules do not apply to it."
       },
       "web_fallback": "Browsers and the desktop app always sell as today (billingMode 'web'); a shell value can only RESTRICT, the server knob decides.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
     "badge": {
       "platforms": [
@@ -162,7 +162,7 @@
         "desktop": "A Windows taskbar overlay badge for the unread count is possible (BrowserWindow.setOverlayIcon) and not built."
       },
       "web_fallback": "No icon badge: a browser tab has none (the bell count shows in the page).",
-      "added": "2026-12-19 (ios bridge v3)"
+      "added": "2026-12-19 (ios bridge v3); android: UNSUPPORTED (bridge.android.json `unsupported`), so hasNativeCapability('badge') is false there and any badge control hides"
     },
     "session-keeper": {
       "platforms": [
@@ -173,7 +173,7 @@
         "desktop": "Electron keeps the 30-day session cookie in its own profile, and the app is one login on the device limit; nothing to re-enroll."
       },
       "web_fallback": "The 30-day uct_session cookie only: after it lapses the member signs in again.",
-      "added": "2026-12-19 (ios bridge v3)"
+      "added": "2026-12-19 (ios bridge v3); android 2026-12-20 (Android shell, bridge v3)"
     },
     "lake-mirror": {
       "platforms": [
