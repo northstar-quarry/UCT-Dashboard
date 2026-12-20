@@ -7,6 +7,8 @@ import { isViewportLockedRoute } from '../firstRun/viewportLockedRoutes'
 import useRealtimeSession from '../../hooks/useRealtimeSession'
 import AgentPicker from './AgentPicker'
 import { setOrbHidden } from './orbVisibility'
+import { isMobileApp } from '../../lib/nativeBridge'
+import { coachmarkOwed } from './orbCoachmark'
 import CompassOrb from './CompassOrb'
 import VisionAttachButton from './VisionAttachButton'
 import CompassActionsSheet from './CompassActionsSheet'
@@ -19,9 +21,19 @@ import styles from './FloatingOrb.module.css'
 
 const POS_KEY = 'voice.orb.position'
 const COACHMARK_KEY = 'voice.orb.coachmarkSeen'
+// On touch the "Meet Compass" card shows once and dismisses itself after this long (D16; the hub coach mark's 8 s).
+const COACHMARK_TOUCH_MS = 8000
 const DRAG_THRESHOLD_PX = 5
 const EDGE_PADDING_PX = 8
 const IDLE_TUCK_MS = 4000
+// App defect N2 (2026-12-20): on a touch screen the full 64 px orb sat over data for its first 4 s on every page (the
+// UCT 20 rating column, Today's Movers %, the Options Flow card amounts). On touch the orb now STARTS tucked and
+// re-tucks sooner after a touch; in the app the tucked orb is a small dot in the corner gutter (FloatingOrb.module.css),
+// clear of the columns, and a tap on it talks at once (it is the orb, only smaller).
+const TOUCH_IDLE_TUCK_MS = 1500
+const touchWidth = () => {
+  try { return typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 1024px)').matches } catch { return false }
+}
 
 function loadPos() {
   if (typeof localStorage === 'undefined') return null
@@ -122,9 +134,7 @@ export default function FloatingOrb({ context = 'global' }) {
   }, [])
   // One-time discoverability coach-mark for new (paid) users — the orb is
   // otherwise a mystery. Shown once, dismissed on first tap or "Got it".
-  const [showCoachmark, setShowCoachmark] = useState(() => {
-    try { return !localStorage.getItem(COACHMARK_KEY) } catch { return false }
-  })
+  const [showCoachmark, setShowCoachmark] = useState(() => coachmarkOwed(COACHMARK_KEY))
   const dismissCoachmark = useCallback(() => {
     setShowCoachmark(false)
     try { localStorage.setItem(COACHMARK_KEY, '1') } catch { /* noop */ }
@@ -154,7 +164,7 @@ export default function FloatingOrb({ context = 'global' }) {
   // without the pointer/focus on the cluster, glide it into the nearest edge
   // leaving a small sliver; hover/tap/focus glides it back out.
   const [hovered, setHovered] = useState(false)
-  const [idleTucked, setIdleTucked] = useState(false)
+  const [idleTucked, setIdleTucked] = useState(touchWidth)
   const idleTimerRef = useRef(null)
   // A live session or drag pins the orb out; while the coachmark is up, the button it
   // tells the member to tap stays out where they can see it.
@@ -166,7 +176,7 @@ export default function FloatingOrb({ context = 'global' }) {
       setIdleTucked(false)
       return undefined
     }
-    idleTimerRef.current = setTimeout(() => setIdleTucked(true), IDLE_TUCK_MS)
+    idleTimerRef.current = setTimeout(() => setIdleTucked(true), touchWidth() ? TOUCH_IDLE_TUCK_MS : IDLE_TUCK_MS)
     return () => clearTimeout(idleTimerRef.current)
   }, [tuckBlocked])
   // Declared here (above the early returns) — assigned after `tucked` is computed.
@@ -227,7 +237,10 @@ export default function FloatingOrb({ context = 'global' }) {
     if (!window.matchMedia('(max-width: 1024px)').matches) return undefined
     const onPress = () => dismissCoachmark()
     window.addEventListener('pointerdown', onPress, true)
-    return () => window.removeEventListener('pointerdown', onPress, true)
+    // App defect D16 (2026-12-19): nor does it wait for a press. A member who only reads had the card over the lower
+    // part of the page until they touched something; it now leaves by itself after COACHMARK_TOUCH_MS, for good.
+    const timer = setTimeout(dismissCoachmark, COACHMARK_TOUCH_MS)
+    return () => { clearTimeout(timer); window.removeEventListener('pointerdown', onPress, true) }
   }, [coachmarkUp, dismissCoachmark])
   const coachmarkPortal = coachmarkUp
     ? createPortal(<OrbCoachmark onDismiss={dismissCoachmark} />, firstRunSlot)
@@ -346,7 +359,8 @@ export default function FloatingOrb({ context = 'global' }) {
 
   const handlePointerDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return
-    if (tuckedRef.current) {
+    // In the app the tucked orb is a whole (small) orb on screen, not a sliver: a tap on it is a tap on the orb (N2).
+    if (tuckedRef.current && !isMobileApp()) {
       // Waking from the sliver: consume this press entirely (no drag init —
       // the rect is mid-transform; no session toggle — see consumeTuckTap).
       tuckTapRef.current = true

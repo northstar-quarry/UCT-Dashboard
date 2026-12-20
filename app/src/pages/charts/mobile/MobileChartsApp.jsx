@@ -1,3 +1,4 @@
+import { saveFileOrSay } from '../../../lib/saveFile'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import useHistoryUserId from '../../../components/chart/useHistoryUserId'
 import { recordIndicatorChange } from '../../../components/chart/indicatorHistoryStore'
@@ -5,6 +6,8 @@ import { anyLabelFor as indicatorLabelFor } from '../../../components/chart/indi
 import ChartPane from '../../../components/chart/pane/ChartPane'
 import { ChartHostOverlayContext } from '../widgets/chartHostOverlay'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
+import { locateOwnChartSettings } from '../../../components/chart/pane/ownChartSettings'
+import usePreferences from '../../../hooks/usePreferences'
 import WidgetHost from '../WidgetHost'
 import { useWorkspace } from '../WorkspaceContext'
 import UIcon from '../../../components/ui/UIcon'
@@ -52,9 +55,18 @@ const MENU_LABEL = labelMap('menu')
  *  same hydration discipline: DERIVED every render, never a state initializer,
  *  because `widgets` arrives EMPTY on first render and only lands once
  *  usePreferences resolves). */
-export function chartWidgetIndex(widgets) {
-  return (widgets || []).findIndex((w) => w.type === 'chart')
+// (owner 2026-12-19: every chart is the member's MAIN chart) The phone binds the SAME chart widget every
+// own-chart surface reads and writes (locateOwnChartSettings: the member's default chart widget, else the first
+// chart widget holding settings), so the phone and the desktop main chart never draw two different charts.
+// With no such widget, the first chart widget.
+export function chartWidgetIndex(widgets, defaultWidgetRaw = null) {
+  const list = widgets || []
+  const own = locateOwnChartSettings({ widgets: list }, defaultWidgetRaw)
+  const i = own ? list.findIndex((w) => w?.id === own.widgetId) : -1
+  return i >= 0 ? i : list.findIndex((w) => w?.type === 'chart')
 }
+
+const DEFAULT_WIDGET_KEYS = ['charts_default_chart_widget']
 
 /* MobileChartsApp — the phone /charts experience (≤640px).
  *
@@ -75,8 +87,12 @@ export function chartWidgetIndex(widgets) {
  * phone shows a full-screen page. Same state, same handlers; only the
  * presentation and the tap-to-chart rule change (a docked panel never covers
  * the chart, so it stays open while the chart retargets beside it). */
+// The chart a chartless board shows on the phone (D4). Never written to the board until the member changes it.
+export const PHONE_DEFAULT_CHART = Object.freeze({ id: 'phone-default-chart', type: 'chart', color: 'A', opts: Object.freeze({ tf: 'D' }) })
+
 export default function MobileChartsApp({
-  widgets, onRemove, onColorChange, onOptsChange, onAddWidget, tablet = false,
+  widgets, onRemove, onColorChange, onOptsChange: onOptsChangeProp, onAddWidget, tablet = false,
+  layoutReady = false, // ChartsWorkspace: the member's saved board (and the layout templates) have loaded
   /* MOB-01 — passed straight through to MobileLayoutsSheet. These are ChartsWorkspace's
      OWN handlers; this component never touches /api/charts/layouts itself. */
   layoutsMine = [], layoutsPrebuilt = [], layoutsActive = null, layoutsLoading = false,
@@ -169,8 +185,20 @@ export default function MobileChartsApp({
   // sheets flip with the exact palette the strip/toolbar use.
   const sheetTheme = chartsTheme === 'sunrise' ? 'uctSunSheet' : ''
 
-  const chartIdx = chartWidgetIndex(widgets)
-  const chartWidget = chartIdx >= 0 ? widgets[chartIdx] : null
+  const { prefs: defaultWidgetPrefs } = usePreferences(true, { keys: DEFAULT_WIDGET_KEYS })
+  const chartIdx = chartWidgetIndex(widgets, defaultWidgetPrefs.charts_default_chart_widget)
+  // App defect D4 (2026-12-19): a saved board with no chart (removed on desktop) opened the Charts tab on "No chart in
+  // this layout yet." The Charts tab IS a chart, so once the member's board has loaded (`layoutReady`) a board with no
+  // chart shows a DEFAULT one (colour A's ticker, SPY when none, daily). ⛔ It is not written to the board: opening a
+  // tab is not a choice to change the layout, and the desktop must keep the board the member left. The first change
+  // the member makes to it (a timeframe, a setting) is that choice, and only then is a real chart widget added, with
+  // that change in it (`onOptsChange` below).
+  const savedChart = chartIdx >= 0 ? widgets[chartIdx] : null
+  const chartWidget = savedChart || (layoutReady ? PHONE_DEFAULT_CHART : null)
+  const onOptsChange = useCallback((id, opts) => {
+    if (id === PHONE_DEFAULT_CHART.id) { onAddWidget?.('chart', opts); return }
+    onOptsChangeProp(id, opts)
+  }, [onAddWidget, onOptsChangeProp])
   // Armed only once the chart wrapper exists: the layout hydrates AFTER the first
   // render, so the wrapper (and the ref) arrive later than the hook's first run.
   useChartTouchTuck(chartTouchRef, { enabled: !!chartWidget })
@@ -384,14 +412,7 @@ export default function MobileChartsApp({
         await navigator.share({ files: [file] })
         return
       }
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = file.name
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 4000)
+      await saveFileOrSay(blob, file.name)
     } catch { /* share cancelled / chart not ready — nothing to clean up */ }
   }, [sym, tf])
 
@@ -626,15 +647,8 @@ export default function MobileChartsApp({
           )}
         </>
       ) : (
-        /* The saved layout has no chart widget (the user removed it on desktop).
-           One tap restores one; the rest of the layout is reachable via More
-           once a chart exists. */
-        <div className={styles.empty}>
-          <div className={styles.emptyTitle}>No chart in this layout yet.</div>
-          <button type="button" className={styles.emptyBtn} onClick={() => onAddWidget('chart')}>
-            Open a chart
-          </button>
-        </div>
+        /* Only while the member's board is still loading (D4: a loaded board without a chart shows the default one). */
+        <div className={styles.empty} aria-busy="true" />
       )}
 
       {/* ⛔ MOUNTED ONLY WHILE OPEN, and only with a session behind it. Each card

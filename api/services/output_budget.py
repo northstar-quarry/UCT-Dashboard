@@ -265,6 +265,26 @@ _ORDER_WORDS = re.compile(r"\b(?:strong|weak|high|low|larg|small|bigg|new|old|ea
 UNBUILT_MAX = 6
 
 
+#: a piece that ends on one of these stops mid-clause (the separator after it was a word of the sentence, not a list)
+_DANGLING_END = re.compile(r"\b(?:that|which|who|whose|where|the|a|an|of|to|with|for|from|by|at|in|on|into|than|when|if|"
+                           r"is|are|was|be|as|each|every|both|either|between)$", re.I)
+
+
+def _whole_pieces(text: str) -> List[str]:
+    """The ask cut at `_PART_SPLIT`, never inside brackets: "(recent range against longer volatility, lower is tighter)"
+    stays one piece with the words before it."""
+    pieces, start, depth, last = [], 0, 0, 0
+    for m in _PART_SPLIT.finditer(text):
+        for ch in text[last:m.start()]:
+            depth += (ch in "([") - (ch in ")]")
+        last = m.start()
+        if depth <= 0 and m.end() > m.start():
+            pieces.append(text[start:m.start()])
+            start = m.end()
+    pieces.append(text[start:])
+    return pieces
+
+
 def unbuilt_parts(asked: Any, source: Any) -> List[str]:
     """⭐⭐ (2026-12-13, failure study M9: wild-005 built 7 of ~22 parts and said nothing of the rest) THE PARTS OF A BIG ASK
     THE BUILD DOES NOT NAME AT ALL. Each part of the ask (its separators, `_PART_SPLIT`) whose every content word (four
@@ -276,8 +296,15 @@ def unbuilt_parts(asked: Any, source: Any) -> List[str]:
             return []
         code = source.lower()
         out: List[str] = []
-        for piece in _PART_SPLIT.split(str(asked)):
+        cut = False                                # the piece before ended mid-clause: this one is its other half
+        for piece in _whole_pieces(str(asked)):
             text = re.sub(r"\s+", " ", piece or "").strip(" .;,:-*•")
+            # ⭐⭐ (2026-12-20, set N: "Not added yet: lower is tighter)." and "Not added yet: show a panel that.") a piece
+            # cut out of the middle of a clause ("... a panel that | also gives QQQ's stage") or holding half a bracket is
+            # not a part the member named: it is never listed, and neither is the half after it. Unsure is silent.
+            half, cut = cut, bool(_DANGLING_END.search(text))
+            if half or cut or text.count("(") != text.count(")") or text.count("[") != text.count("]"):
+                continue
             words = [w for w in re.findall(r"[a-z][a-z0-9%]{3,}", text.lower()) if w not in _PART_STOP]
             if not words or any(w in code or w.rstrip("s") in code for w in words):
                 continue

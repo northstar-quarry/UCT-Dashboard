@@ -1739,7 +1739,10 @@ var __parts = (function () {
     if (!(per > 0)) return null;
     // (a count a rounding error short of a whole number is that number: 1000 / (50.1 - 50) is 10,000 shares)
     function whole(v) { var r = Math.round(v); return Math.abs(v - r) < 1e-6 * Math.max(1, Math.abs(v)) ? r : Math.floor(v); }
-    return Math.min(whole((acct * risk / 100) / per), whole(acct / entry));
+    // ⭐ (2026-12-20, set N N506: the cap quietly overrode the risk-based count) 'cap: false' returns the risk count alone;
+    // the default keeps the buying-power cap, and the writer is told to say when it binds
+    var byRisk = whole((acct * risk / 100) / per);
+    return o.cap === false ? byRisk : Math.min(byRisk, whole(acct / entry));
   }
   // ── ⭐⭐ (2026-12-13, path-69-to-99 rank 7, state_machine-023: a reset on 'EV-FRL-D0', the LATEST report only, painted
   // nothing in 19 years) EACH EARNINGS REPORT, read once from the every-report days-since read 'EV-FRD-D0' by the
@@ -3588,6 +3591,19 @@ function __run(IN) {
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;
     // (2026-12-17) a value the member READS in the legend and the chart does not draw: a rate, a count, a state's number
     if (t3 === "value" && od.legend === true) m3.legend = true;
+    // ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number instead of its name") the NAMES of its
+    // values (names: { 1: "Accumulation", 2: "Advance" }): the legend prints the name for that value, the column keeps the
+    // number. At most 12, whole-number keys, a name of 1 to 24 characters; one that is not all of that is ignored whole
+    // (never a refusal). Equal to "scriptDrawings.js::outputNames" (held equal by jsLaneValueNames.test.js).
+    if ((t3 === "line" || t3 === "step" || (t3 === "value" && od.legend === true)) && od.names !== null && typeof od.names === "object" && !Array.isArray(od.names)) {
+      var nk3 = Object.keys(od.names), nm3 = {}, nok3 = nk3.length >= 1 && nk3.length <= 12;
+      for (var n3 = 0; nok3 && n3 < nk3.length; n3++) {
+        var nv3 = od.names[nk3[n3]], nt3 = typeof nv3 === "string" ? nv3.trim() : "";
+        if (!/^-?\d{1,9}$/.test(nk3[n3]) || nt3.length < 1 || nt3.length > 24) nok3 = false;
+        else nm3[String(parseInt(nk3[n3], 10))] = nt3;
+      }
+      if (nok3) m3.names = nm3;
+    }
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (t3 === "arrow") {

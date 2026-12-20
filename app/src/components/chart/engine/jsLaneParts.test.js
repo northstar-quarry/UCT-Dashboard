@@ -87,6 +87,7 @@ describe('bar.size', () => {
   it.each([
     ['1% of 100,000 at risk, 2 a share', '{ account: 100000, riskPct: 1, stop: 48 }', 500],
     ['never more than the account buys', '{ account: 100000, riskPct: 1, stop: 49.9 }', 2000],
+    ['cap: false is the risk count alone (2026-12-20, set N N506)', '{ account: 100000, riskPct: 1, stop: 49.9, cap: false }', 10000],
     ['a given entry', '{ account: 100000, riskPct: 1, entry: 60, stop: 48 }', 83],
     ['a short', '{ account: 100000, riskPct: 1, stop: 52.5, side: "short" }', 400],
     ['a whole number a rounding error away', '{ account: 1000000, riskPct: 0.1, entry: 50.1, stop: 50 }', 10000],

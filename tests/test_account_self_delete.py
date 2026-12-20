@@ -300,3 +300,52 @@ def test_request_deletion_forwards_while_the_flag_is_on(authdb, monkeypatch):
 def test_a_stripe_webhook_for_a_deleted_member_is_ignored(authdb):
     from api.services import stripe_service
     stripe_service._handle_subscription_change({"customer": "cus_gone", "status": "canceled", "id": "sub_gone"})
+
+
+# ── every phone-app credential / push table is erased with the account ───────────────────────
+
+#: Modules whose `_SCHEMA` holds the phone app's per-member tables (push devices and switches,
+#: stay-signed-in credentials and their one-time codes). A new table there that holds `user_id`
+#: is covered by this rail the day it is written.
+CREDENTIAL_SCHEMA_MODULES = ("api.services.app_push", "api.services.device_login")
+
+
+def _member_tables_in(schema: str) -> dict[str, list[tuple]]:
+    mem = sqlite3.connect(":memory:")
+    try:
+        mem.executescript(schema)
+        names = [r[0] for r in mem.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        cols = {n: mem.execute(f'PRAGMA table_info("{n}")').fetchall() for n in names}
+    finally:
+        mem.close()
+    return {n: c for n, c in cols.items() if any(col[1] == "user_id" for col in c)}
+
+
+def test_every_app_credential_and_push_table_is_erased_by_the_deletion_cascade(authdb):
+    _seed(authdb)
+    _seed(authdb, OTHER, "other@example.com")
+    tables: dict[str, list[tuple]] = {}
+    raw = sqlite3.connect(authdb["db"]._DB_PATH)     # FKs off: seed each table on its own
+    try:
+        for mod in CREDENTIAL_SCHEMA_MODULES:
+            schema = importlib.import_module(mod)._SCHEMA
+            raw.executescript(schema)
+            tables.update(_member_tables_in(schema))
+        for t, cols in tables.items():
+            for uid in (UID, OTHER):
+                vals = [uid if c[1] == "user_id"
+                        else (1 if "INT" in (c[2] or "").upper() else f"{t}-{c[1]}-{uid}") for c in cols]
+                raw.execute(f'INSERT INTO "{t}" ({", ".join(c[1] for c in cols)}) '
+                            f'VALUES ({", ".join("?" for _ in cols)})', vals)
+        raw.commit()
+    finally:
+        raw.close()
+    assert {"app_device_credentials", "app_session_handoffs", "app_push_devices"} <= set(tables)
+    c = authdb["db"].get_connection()
+    try:
+        authdb["ad"].delete_account_now(c, UID, actor="test")
+    finally:
+        c.close()
+    left = {t: _count(authdb, f'SELECT COUNT(*) FROM "{t}" WHERE user_id = ?', UID) for t in tables}
+    assert left == {t: 0 for t in tables}, f"left behind after deletion: {left}"
+    assert all(_count(authdb, f'SELECT COUNT(*) FROM "{t}" WHERE user_id = ?', OTHER) == 1 for t in tables)

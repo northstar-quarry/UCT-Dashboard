@@ -87,8 +87,8 @@
       "id": "J10",
       "mutant": "the size may cost more than the account",
       "file": "app/src/components/chart/engine/jsLane/prelude.js",
-      "from": "return Math.min(whole((acct * risk / 100) / per), whole(acct / entry));",
-      "to": "return whole((acct * risk / 100) / per);",
+      "from": "return o.cap === false ? byRisk : Math.min(byRisk, whole(acct / entry));",
+      "to": "return byRisk;",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
       "expectRed": "never more than the account buys"
     },

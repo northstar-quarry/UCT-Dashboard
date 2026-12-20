@@ -20,6 +20,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { SWRConfig } from 'swr'
 import StockChart from '../../../components/StockChart'
+import useOwnChartLook from '../../../components/chart/pane/useOwnChartLook'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { PaintMemberContext } from '../../../components/chart/paintLog'
 import { registerSoloPrime } from '../../../components/chart/soloPrime'
@@ -54,9 +55,11 @@ function LayerSwr({ vis, children }) {
 // One layer's chart: memo'd, so a flip (which moves no layer's symbol) renders neither chart. `nonce` (useDoubleBuffer
 // renderNonces): a new value renders the layer's chart again with the row it is committed to (ChartWidget's own rule).
 const LayerChart = memo(function LayerChart({ sym, tf, liveUpdates, nonce, onDateNavApi, onTimeRangeChange }) {
+  const own = useOwnChartLook()
   return (
     <div className={styles.layerBody}>
-      <StockChart sym={sym} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
+      <StockChart {...own.look} settingsOverride={own.settingsOverride} onSettingsPersist={own.onSettingsPersist} viewLockKey={null}
+        sym={sym} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
         keepPresentOnSymbolChange carryDragPlacement={false}
         onDateNavApi={onDateNavApi} onTimeRangeChange={onTimeRangeChange}
         layerRenderNonce={nonce || undefined} />
@@ -68,6 +71,7 @@ const LayerChart = memo(function LayerChart({ sym, tf, liveUpdates, nonce, onDat
 function StockBody({ sym, tf, liveUpdates }) {
   const extRef = useRef(undefined)   // the chart's own session setting is the view-wide one here: none named
   const own = useSoloSwitch(sym, tf, extRef)
+  const ownLook = useOwnChartLook()
   const shown = own.sym
   usePanelShownSym(shown)
   const cue = usePendingCue(sym, shown)
@@ -145,7 +149,8 @@ function StockBody({ sym, tf, liveUpdates }) {
             </div>
           </div>
         ) : (
-          <StockChart sym={shown} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
+          <StockChart {...ownLook.look} settingsOverride={ownLook.settingsOverride} onSettingsPersist={ownLook.onSettingsPersist} viewLockKey={null}
+            sym={shown} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
             keepPresentOnSymbolChange carryDragPlacement={false} />
         )}
       </PaintMemberContext.Provider>
@@ -162,15 +167,22 @@ const ChartBody = memo(function ChartBody({ sym, tf, liveUpdates, chartProps }) 
   // settingsScope.rail.test.js (rule 1) forbids. An unset switch reaches StockChart as undefined,
   // exactly as when it was absent.
   const { breadthSeries, watermarkName } = chartProps
+  return <SeriesChart sym={sym} tf={tf} liveUpdates={liveUpdates} breadthSeries={breadthSeries} watermarkName={watermarkName} />
+})
+
+// A breadth / currency series in the panel: the member's chart look and settings too (owner 2026-12-19).
+function SeriesChart({ sym, tf, liveUpdates, breadthSeries, watermarkName }) {
+  const own = useOwnChartLook()
   return (
     <div className={styles.chartPanel} data-testid="terminal-chart-panel" data-tf={tf}>
       <PaintMemberContext.Provider value={null}>
-        <StockChart sym={sym} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
+        <StockChart {...own.look} settingsOverride={own.settingsOverride} onSettingsPersist={own.onSettingsPersist} viewLockKey={null}
+          sym={sym} tf={tf} height="100%" showDrawingTools={false} hideReplay liveUpdates={liveUpdates}
           breadthSeries={breadthSeries} watermarkName={watermarkName} />
       </PaintMemberContext.Provider>
     </div>
   )
-})
+}
 
 export default function ChartPanel({ sym, tf = 'D', liveUpdates = true, chartProps = null }) {
   return <ChartBody sym={sym} tf={tf} liveUpdates={liveUpdates} chartProps={chartProps} />

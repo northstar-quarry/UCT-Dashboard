@@ -16,6 +16,7 @@ import { AuthContext } from '../../context/AuthContext'
 import usePreferences from '../../hooks/usePreferences'
 import { useFlagged } from '../../hooks/useFlagged'
 import useRealtimePrices from '../../hooks/useRealtimePrices'
+import { USER_LISTS_URL, userListsFetcher, userListRows } from '../../hooks/useUserTickerSet'
 import jsonFetcher from '../../utils/jsonFetcher'
 import { timeAgoShort } from '../../utils/timeAgo'
 import { safeInternalPath } from '../../utils/safeInternalPath'
@@ -99,34 +100,74 @@ function WireWidget() {
   )
 }
 
+// "My alerts" (app defect D12, 2026-12-19): the price alerts the member is WATCHING first, then what fired. It read
+// only fired notifications, so an account with three active alerts and nothing fired yet was told "No alerts yet".
 function AlertsWidget() {
   const auth = useContext(AuthContext)
   const userId = auth?.user?.id ?? null
   const navigate = useNavigate()
   // AlertBell's own key: one request between them, and the bell's poll keeps this fresh.
   const { data, error } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => jsonFetcher(url))
-  if (error) return <p className={styles.muted}>Alerts could not be read right now.</p>
-  if (!data) return <div className={styles.skeleton} aria-busy="true" />
-  const items = Array.isArray(data) ? data.slice(0, 4) : []
-  if (!items.length) return <p className={styles.muted}>No alerts yet. Set one from any chart and it lands here and in the bell.</p>
+  // The chart menus' key (hooks/useWatchlistAlerts.js): one request between them.
+  const { data: watching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
+  const active = Array.isArray(watching) ? watching.filter((x) => x && x.is_active) : []
+  const fired = Array.isArray(data) ? data.slice(0, active.length ? 3 : 4) : []
+  if (error && !active.length) return <p className={styles.muted}>Alerts could not be read right now.</p>
+  if (!data && !watching) return <div className={styles.skeleton} aria-busy="true" />
+  if (!fired.length && !active.length) {
+    return <p className={styles.muted}>No alerts yet. Set one from any chart and it lands here and in the bell.</p>
+  }
   return (
-    <ul className={styles.list}>
-      {items.map((a) => {
-        const to = safeInternalPath(a.data?.research_url)
-        return (
-          <li key={a.id}>
-            <button type="button" className={styles.row} disabled={!to} onClick={() => to && navigate(to)}>
-              <span className={styles.rowMain}>
-                <span className={`${styles.rowTitle} ${!a.read ? styles.unread : ''}`}>{renderInlineMarkdown(a.title)}</span>
-                {a.message && <span className={styles.rowSub}>{renderInlineMarkdown(a.message)}</span>}
-              </span>
-              {a.created_at && <span className={styles.rowMeta}>{timeAgoShort(a.created_at)}</span>}
-            </button>
-          </li>
-        )
-      })}
-    </ul>
+    <div>
+      {active.length > 0 && (
+        <>
+          <div className={styles.kicker}>Watching {active.length}</div>
+          <ul className={styles.list} data-today-alerts-active="">
+            {active.slice(0, 4).map((x) => (
+              <li key={`w${x.id}`}>
+                <button type="button" className={styles.row}
+                  onClick={() => navigate(`/charts?sym=${encodeURIComponent(x.sym)}`)}>
+                  <span className={styles.rowMain}>
+                    <span className={styles.rowTitle}>{x.sym}</span>
+                    <span className={styles.rowSub}>{alertLevelText(x)}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {fired.length > 0 && (
+        <>
+          {active.length > 0 && <div className={styles.kicker}>Fired</div>}
+          <ul className={styles.list}>
+            {fired.map((x) => {
+              const to = safeInternalPath(x.data?.research_url)
+              return (
+                <li key={x.id}>
+                  <button type="button" className={styles.row} disabled={!to} onClick={() => to && navigate(to)}>
+                    <span className={styles.rowMain}>
+                      <span className={`${styles.rowTitle} ${!x.read ? styles.unread : ''}`}>{renderInlineMarkdown(x.title)}</span>
+                      {x.message && <span className={styles.rowSub}>{renderInlineMarkdown(x.message)}</span>}
+                    </span>
+                    {x.created_at && <span className={styles.rowMeta}>{timeAgoShort(x.created_at)}</span>}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </div>
   )
+}
+
+/** "Crosses above $150.00" for a stored price alert. */
+export function alertLevelText(x) {
+  const n = Number(x?.target_price)
+  const price = Number.isFinite(n)
+    ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}` : ''
+  return `Crosses ${x?.direction === 'above' ? 'above' : 'below'} ${price}`.trim()
 }
 
 function QuoteRows({ syms, empty }) {
@@ -152,10 +193,40 @@ function QuoteRows({ syms, empty }) {
   )
 }
 
+/** The list "My watchlist" shows when nothing is flagged (Lane L1, 2026-12-20): the member's first own watchlist that
+ *  holds tickers (the lists come newest-edited first), else the first list at all; null when the member has none.
+ *  The card read only the flags, so a member with a real list (the App Review account's "Large Caps" of 8) saw it empty. */
+export function primaryWatchlist(lists) {
+  const rows = userListRows(lists).filter((wl) => wl && typeof wl === 'object')
+  if (!rows.length) return null
+  const symsOf = (wl) => (Array.isArray(wl.items) ? wl.items : [])
+    .map((it) => String(it?.sym || it?.ticker || '').toUpperCase()).filter(Boolean)
+  const best = rows.find((wl) => symsOf(wl).length > 0) || rows[0]
+  return { id: best.id, name: String(best.name || 'Watchlist'), syms: [...new Set(symsOf(best))] }
+}
+
+const FLAG_HINT = 'Flag a ticker on any chart (the flag button) and it shows here with its price.'
+
 function WatchlistWidget() {
+  const auth = useContext(AuthContext)
   const { flagged } = useFlagged()
-  const syms = useMemo(() => (flagged || []).slice(0, 8), [flagged])
-  return <QuoteRows syms={syms} empty="Flag a ticker on any chart (the flag button) and it shows here with its price." />
+  const flaggedSyms = useMemo(() => (flagged || []).slice(0, 8), [flagged])
+  // The app shell's own key and fetcher: LogoPrewarm already polls it at the app root, so this shares that one
+  // cache entry and adds no request and no polling site of its own.
+  const { data: lists } = useSWR(auth?.user && !flaggedSyms.length ? USER_LISTS_URL : null, userListsFetcher, {
+    revalidateOnFocus: false,
+  })
+  const list = useMemo(() => primaryWatchlist(lists), [lists])
+  const listSyms = useMemo(() => (list ? list.syms.slice(0, 8) : []), [list])
+  if (flaggedSyms.length) return <QuoteRows syms={flaggedSyms} empty={FLAG_HINT} />
+  if (auth?.user && lists === undefined) return <div className={styles.skeleton} aria-busy="true" />
+  if (!list) return <QuoteRows syms={[]} empty={FLAG_HINT} />
+  return (
+    <div data-today-watchlist={list.id ?? ''}>
+      <div className={styles.kicker}>{list.name}</div>
+      <QuoteRows syms={listSyms} empty={`${list.name} has no tickers yet. Add some from Watchlists, or flag one on any chart.`} />
+    </div>
+  )
 }
 
 function Uct20Widget() {

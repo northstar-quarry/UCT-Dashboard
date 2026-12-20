@@ -61,7 +61,25 @@ VIEWPORTS = {
     # The desktop width the visual-regression lane compares (tools/visual_regression.py).
     "desktop1440": {"width": 1440, "height": 900, "deviceScaleFactor": 1, "isMobile": False,
                     "hasTouch": False},
+    # ⭐ THE iPAD APP (app defect D1, 2026-12-19). A 13" iPad is 1032 pt wide in portrait and 1376 in landscape:
+    # wider than the touch tier, so before lib/appViewport.js the app drew the DESKTOP UI there. "app": True
+    # installs NATIVE_APP_MOCK (the shell's window.uctNative) and the app's UA suffix, so these two sizes audit
+    # what the iPad app draws; a browser at the same size still gets the desktop UI, by design.
+    "ipadApp": {"width": 1032, "height": 1376, "isMobile": True, "deviceScaleFactor": 2, "app": True,
+                "userAgent": "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
+                             "(KHTML, like Gecko) Mobile/15E148 UCTApp/ios/0.1.0"},
+    "ipadAppLandscape": {"width": 1376, "height": 1032, "isMobile": True, "deviceScaleFactor": 2, "app": True,
+                         "userAgent": "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
+                                      "(KHTML, like Gecko) Mobile/15E148 UCTApp/ios/0.1.0"},
 }
+
+# The iOS shell's bridge as the site sees it (uct-ios contract/bridge.json, minimal): enough for
+# lib/nativeBridge.isMobileApp() to answer yes, with no capability, so no native method is ever called.
+NATIVE_APP_MOCK = (
+    "Object.defineProperty(window, 'uctNative', {value: Object.freeze({platform: 'ios', bridgeVersion: 3, "
+    "shellVersion: '0.1.0', billingMode: 'none', capabilities: Object.freeze([])}), "
+    "writable: false, configurable: false});"
+)
 
 IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 "
              "(KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1")

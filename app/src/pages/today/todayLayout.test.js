@@ -33,3 +33,8 @@ describe('Today layout — the owner\'s widget set (2026-12-19)', () => {
     expect(visibleWidgets(setWidgetShown(l, 'wire', true))[0].id).toBe('wire')
   })
 })
+
+test("TODAY_LAYOUT_KEY is the literal Today.jsx writes ('today_layout'), the server allow-list and the manifest name", async () => {
+  const { TODAY_LAYOUT_KEY } = await import('./todayLayout')
+  expect(TODAY_LAYOUT_KEY).toBe('today_layout')
+})

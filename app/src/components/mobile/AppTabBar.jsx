@@ -10,7 +10,7 @@
 // The bar is hidden while the keyboard is up (a composer owns the bottom edge; MobileNav stamps html[data-keyboard-open]) and at >= 1025 px (the desktop rail).
 // No haptic on a tab switch (design language §2.7: never on tab switches). Layout is CSS only: `useMediaQuery` is stale at first paint (CLAUDE.md "Mobile layout gotcha").
 import { useLocation, useNavigate } from 'react-router-dom'
-import useSWR from 'swr'
+import useMobileSWR from '../../hooks/useMobileSWR'
 import { useContext } from 'react'
 import { AuthContext } from '../../context/AuthContext'
 import { FREE_PAGES } from '../../constants/freePages'
@@ -44,7 +44,10 @@ export default function AppTabBar({ onMore, moreOpen = false }) {
   // Read softly (like AlertBell): a shell rendered without an AuthProvider (tests, the public pages) shows no bar.
   const { user, isPaid } = useContext(AuthContext) || {}
   // Community is dark until COMMUNITY_ENABLED (the same gate MoreSheet and NavBar read): its tab appears with it.
-  const { data: communityStatus } = useSWR(user ? '/api/community/status' : null, fetcher, { refreshInterval: 120_000 })
+  // useMobileSWR, not bare useSWR (pollingSites.rail): this bar exists only on a phone/tablet and in the iOS app, so the
+  // touch halving (120 s -> 240 s) is the whole point, and the wrapper stops the tick outright while the app is hidden
+  // (a backgrounded WKWebView). The answer is a dark-launch gate that flips once, not a live number.
+  const { data: communityStatus } = useMobileSWR(user ? '/api/community/status' : null, fetcher, { refreshInterval: 120_000 })
   if (!user) return null
 
   const active = moreOpen ? 'more' : activeTabFor(pathname)

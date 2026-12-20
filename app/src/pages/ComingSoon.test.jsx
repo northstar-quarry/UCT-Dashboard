@@ -229,7 +229,7 @@ describe('ComingSoon', () => {
       expect(hrefs).toEqual(expect.arrayContaining([
         'https://x.com/TSDR_Trading',
         'https://x.com/Braczyy',
-        'mailto:unchartedterritory5995@gmail.com',
+        'mailto:patrick@uctintelligence.com',
         'tel:+16127300632',
       ]))
     })

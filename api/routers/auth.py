@@ -3430,6 +3430,9 @@ _PREFERENCE_KEYS = {
     # of following the Charts board's `charts_density`. Same shape as `charts_density` (charts/density/boardDensity.js:
     # the look's settings that differ from standard, the saved looks, the UCT theme), written by the same updaters.
     "journal_density": _PREF_OPAQUE,
+    # Lane L3 / D25 (2026-12-20): '1' once the member closed the Journal Today getting-started card on a phone,
+    # tablet or the app (journal-2-0/surfaces/today/TodayZeroData.jsx ONBOARDING_DISMISSED_PREF); it never shows again.
+    "journal_onboarding_dismissed": _PREF_OPAQUE,
     "joystick_hub": "joystick_hub",
     "multichart_state": _PREF_OPAQUE,
     "news_widget_settings": _PREF_OPAQUE,

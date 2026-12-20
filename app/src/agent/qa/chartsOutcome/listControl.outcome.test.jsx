@@ -98,7 +98,8 @@ function board(widgets = ON_MOMENTUM(), { sym = 'NVDA', lists = LISTS, syncFails
   data.lists = () => srv.lists.map(l => ({ ...l, description: '' }))
   const synced = []
   m.h.flagged = buildFlaggedSource({ request: async (url, init) => {
-    synced.push([url, JSON.parse(init.body).symbols])
+    // Lane M1 (P0 2026-12): the Agent posts the CHANGE ({add, remove}), never the whole set (the server is the authority)
+    synced.push([url, JSON.parse(init.body)])
     return { ok: !m.syncFails, status: m.syncFails ? 500 : 200 }
   } })
   m.syncFails = syncFails
@@ -364,11 +365,11 @@ describe('3. flag and unflag: the star a member sees, the store and the server',
     await m.say(text, (c) => [op('watchlist.setFlag', flagRef(c), { symbols, flagged: true })])
     const want = symbols.map(s => s.replace('$', '').toUpperCase())
     await waitFor(() => expect(flags()).toEqual(want))
-    expect(m.synced.at(-1)).toEqual(['/api/watchlists/flagged/sync', want])
+    expect(m.synced.at(-1)).toEqual(['/api/watchlists/flagged/sync', { add: want, remove: [] }])
     expect(m.lastReceipt().textContent).toMatch(/Flagged /)
     await m.say('undo')
     await waitFor(() => expect(flags()).toEqual([]))
-    expect(m.synced.at(-1)).toEqual(['/api/watchlists/flagged/sync', []])
+    expect(m.synced.at(-1)).toEqual(['/api/watchlists/flagged/sync', { add: [], remove: want }])
   })
   it('the row star follows, without a reload (the same store and event a click uses)', async () => {
     const m = board()

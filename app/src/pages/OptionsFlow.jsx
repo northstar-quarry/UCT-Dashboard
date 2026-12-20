@@ -1,3 +1,4 @@
+import { dataUrlToBlob, saveFileOrSay } from "../lib/saveFile";
 import { useState, useEffect, useMemo, useCallback, useRef, Fragment, lazy, Suspense } from "react";
 import TickerPopup from "../components/TickerPopup";
 import useLongPress from "../components/mobile/useLongPress";
@@ -91,6 +92,7 @@ import { loadFlow, processFlow, mergeToday, getLoadedKey, getLoadedMeta, setLoad
 import { flowBaseFor, gexPayloadDte, gexDteLabel, applyStillOpenOverlay, capNoticeFor } from "./optionsFlow/flowViewPolicy";
 import "./OptionsFlow.mobile.css";  // phone layer — rides on .of-mroot, @media ≤640 only
 import MarketTidePanel from "./optionsAnalytics/MarketTidePanel";  // FT-056, dark: renders nothing until OPTIONS_MARKET_TIDE_ENABLED
+import { narrativeText } from "./optionsFlow/marketNarrative";  // D10: the server placeholder sentence is not a narrative
 
 // buildCharts counts its own runs (flowCompute.chartsBuildStats). flowCompute
 // must stay worker-safe -- it also runs in the flow Web Worker and in node --
@@ -2060,11 +2062,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       setTimeout(() => setStatus(""), 2000);
     } catch(e) {
       // Fallback to download if clipboard fails
-      const link = document.createElement("a");
       const side = wlViewFilter === "both" ? "Full" : wlViewFilter === "bull" ? "Bull" : "Bear";
-      link.download = `UCT_Watchlist_${side}_${wlDate}.png`;
-      link.href = canvas.toDataURL();
-      link.click();
+      saveFileOrSay(dataUrlToBlob(canvas.toDataURL()), `UCT_Watchlist_${side}_${wlDate}.png`);
     }
   };
 
@@ -3970,7 +3969,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     // catch below logs it and `finally` ends the loading state.
     const narrative = fetch("/api/schwab/market-narrative", { signal: AbortSignal.timeout(15000) })
       .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d) setMarketNarrative(d.narrative || null); })
+      .then(d => { if (d) setMarketNarrative(narrativeText(d)); })
       .catch(e => { console.warn("Narrative error:", e); })
       .finally(() => setNarrativeLoading(false));
     await Promise.all([indices, narrative]);

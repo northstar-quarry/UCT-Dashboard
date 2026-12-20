@@ -88,6 +88,38 @@ const ENTRIES = [
       why: '`writeFlagged` stores the list in localStorage and dispatches a window event that every '
          + 'mounted useFlagged answers by re-reading it. It makes no request; the server sync is '
          + "toggle's own POST, declared above.",
+    // Lane M1 (P0 2026-12): the sync now drains an OUTBOX of per-symbol ops (never the whole set) and
+    // rebuilds the cache from the server's answer. Every hop below is localStorage bookkeeping.
+    }, {
+      name: 'takeFlagOps',
+      from: './flaggedStore',
+      inModule: 'hooks/flaggedStore.js',
+      revalidatesVia: 'takeFlagOps',
+      why: 'reads the outbox (localStorage) into the request body. It makes no request.',
+    }, {
+      name: 'ackFlagOps',
+      from: './flaggedStore',
+      inModule: 'hooks/flaggedStore.js',
+      revalidatesVia: 'ackFlagOps',
+      why: 'clears acknowledged ops from the outbox (localStorage). It makes no request.',
+    }, {
+      name: 'applyServerFlagged',
+      from: './flaggedStore',
+      inModule: 'hooks/flaggedStore.js',
+      revalidatesVia: 'applyServerFlagged',
+      why: 'stores the server answer (plus pending ops) as the cache and dispatches the window event. It makes no request.',
+    }, {
+      name: 'hasPendingFlagOps',
+      from: './flaggedStore',
+      inModule: 'hooks/flaggedStore.js',
+      revalidatesVia: 'hasPendingFlagOps',
+      why: 'reads whether the outbox is empty. It makes no request.',
+    }, {
+      name: 'readSuccessBody',
+      from: '../lib/responseBody',
+      inModule: 'lib/responseBody.js',
+      revalidatesVia: 'readSuccessBody',
+      why: 'parses the sync POST\'s own response body. It makes no request.',
     }],
   },
   {

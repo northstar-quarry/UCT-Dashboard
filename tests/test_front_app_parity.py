@@ -154,8 +154,11 @@ def _front_route(app, path: str, method: str = "GET"):
 def _answer(resp) -> dict:
     """What a browser and a CDN can tell apart: status, the file, and the headers that matter."""
     keep = ("cache-control", "content-type", "link", "x-robots-tag", "referrer-policy", "location")
-    with open(resp.path, "rb") as f:
-        body = f.read()
+    if hasattr(resp, "path"):
+        with open(resp.path, "rb") as f:
+            body = f.read()
+    else:   # /help, /privacy, /terms: the shell with the page's own head (api/services/public_page_head.py)
+        body = resp.body
     return {"status": resp.status_code, "body": body, **{k: resp.headers.get(k) for k in keep}}
 
 
@@ -188,7 +191,8 @@ def test_live_trading_room_table_matches_main():
     assert pages == {main.LIVE_TRADING_ROOM_PATH, main.LIVE_TRADING_ROOM_TERMS_PATH, main.LIVE_TRADING_ROOM_PRIVACY_PATH}
 
 
-@pytest.mark.parametrize("path", ["", "charts", "journal/notebook", "share/n/tok", "p/slug", "pricing", ".env"])
+@pytest.mark.parametrize("path", ["", "charts", "journal/notebook", "share/n/tok", "p/slug", "pricing", ".env",
+                                  "help", "privacy", "terms/"])
 def test_the_shell_is_the_same_answer(dist, path):
     app = front_app.create_app(dist=str(dist), upstream="127.0.0.1:1")
     front = _front_route(app, CATCH_ALL)(path)

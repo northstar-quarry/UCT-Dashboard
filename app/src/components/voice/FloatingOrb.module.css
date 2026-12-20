@@ -423,3 +423,23 @@
 @media (max-width: 1024px) {
   .coachTouchOnly { display: inline; }
 }
+
+/* iOS / Android app (app defect D7, 2026-12-19): the edge tuck left a 14 px sliver of the 64 px orb, which read as
+   a broken half-off-screen control (iPad most of all), and the full orb sat over list and table data. In the app the
+   tucked orb SHRINKS INTO ITS CORNER instead: fully on screen, about a third of the area it covered, and still the
+   tap that wakes it (FloatingOrb.jsx consumeTuckTap). Browsers and the desktop app keep the slide-to-edge tuck. */
+:global(html[data-native]) .orbCluster.tuckedRight,
+:global(html[data-native]) .orbCluster.tuckedLeft {
+  transform: scale(0.56);
+  opacity: 0.85;
+}
+:global(html[data-native]) .orbCluster.tuckedRight { transform-origin: right bottom; }
+:global(html[data-native]) .orbCluster.tuckedLeft { transform-origin: left bottom; }
+/* App defect N2 (2026-12-20): the resting dot still reached into the right-hand data column (UCT 20's rating, Today's
+   Movers %, the Options Flow card amounts sit 14-46 px from the edge). On touch the dot is half the orb (32 px) and its
+   outer edge sits 4 px from the screen edge, inside the page's own gutter, so no column is under it; the orb starts
+   tucked there on touch (FloatingOrb.jsx). Translate first, then scale about the outer corner: 14 px -> 4 px. */
+@media (max-width: 1024px) {
+  :global(html[data-native]) .orbCluster.tuckedRight { transform: translateX(10px) scale(0.5); opacity: 0.8; }
+  :global(html[data-native]) .orbCluster.tuckedLeft { transform: translateX(-10px) scale(0.5); opacity: 0.8; }
+}

@@ -156,3 +156,35 @@ def test_month_month_zero_returns_empty():
 
 
 import pytest  # noqa: E402 — placed after test fns to keep pep8 style consistent with existing tests
+
+
+def test_month_reads_its_weeks_side_by_side_and_keeps_their_order():
+    """App defect D11 (2026-12-19): a cold month read its 5-6 weeks one after another (~25 s on prod), past the
+    client's 30 s section deadline on a slow day. The weeks are read concurrently (bounded), in order."""
+    import threading
+    import time
+    from datetime import date
+    from api.routers import calendar as cal
+
+    live, peak, lock = [0], [0], threading.Lock()
+
+    def slow_week(monday):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        time.sleep(0.15)
+        with lock:
+            live[0] -= 1
+        return {"source": "range", "days": {monday.isoformat(): {"bmo": [{"sym": "AAPL"}], "amc": [], "tbd": []}}}
+
+    with mock.patch("api.routers.calendar.cache.get", return_value=None), \
+         mock.patch("api.routers.calendar.cache.set"), \
+         mock.patch("api.routers.calendar._today_et", return_value=date(2026, 6, 15)), \
+         mock.patch("api.routers.calendar._get_or_build_range_week", side_effect=slow_week):
+        t0 = time.monotonic()
+        body = cal.get_month_calendar(2026, 6)
+        took = time.monotonic() - t0
+    assert 1 < peak[0] <= cal._MONTH_WEEK_WORKERS, peak[0]
+    assert took < 0.15 * 5 * 0.8, took          # June 2026 spans 5 Mondays; serial would take >= 0.75 s
+    assert list(body["days"]) == sorted(body["days"])      # in week order
+    assert body["degraded"] is False

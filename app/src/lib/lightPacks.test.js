@@ -52,6 +52,17 @@ describe('packsSkipped', () => {
     expect(packsSkipped()).toBe(true)
   })
 
+  // App defect N6 (2026-12-20): inside the iOS / Android app the rule is ON without the key; '0' still turns it off.
+  it('the iOS / Android app is light without the key; "0" still forces the packs', () => {
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [] }
+    try {
+      expect(browser(PHONE, IOS, { key: null })).toBe(true)
+      expect(browser(DESKTOP, WIFI, { key: null }), 'an iPad with a pointer is still the app').toBe(true)
+      expect(browser(PHONE, IOS, { key: '0' })).toBe(false)
+    } finally { delete window.uctNative }
+    expect(browser(PHONE, IOS, { key: null }), 'CONTROL: the same phone outside the app').toBe(false)
+  })
+
   it('a browser that cannot say what its screen is downloads them, as before', () => {
     browser(PHONE, WIFI)
     window.matchMedia = undefined

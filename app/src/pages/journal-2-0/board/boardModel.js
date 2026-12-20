@@ -116,7 +116,8 @@ const withOpts = (w, patch) => {
   const { opts: _was, ...rest } = w
   return Object.keys(opts).length ? { ...rest, opts } : rest
 }
-const OFF_GRID = Object.freeze({ dock: undefined, tab: undefined, float: undefined, fx: undefined, fy: undefined, fw: undefined, fh: undefined })
+// `pop`: the widget was open in its own window when the board was last saved (JournalWorkspace offers to reopen it).
+const OFF_GRID = Object.freeze({ dock: undefined, tab: undefined, float: undefined, fx: undefined, fy: undefined, fw: undefined, fh: undefined, pop: undefined })
 // Whatever was stored, made consistent: a tab whose host is gone, off the grid itself or the widget itself goes back
 // on the grid; a host's open tab that is not one of its tabs is forgotten; a floating box is brought inside its limits.
 function repairOffGrid(list) {

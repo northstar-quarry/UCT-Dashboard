@@ -14,7 +14,9 @@
   "viewports": [
     "phone390",
     "tablet",
-    "desktop1440"
+    "desktop1440",
+    "ipadApp",
+    "ipadAppLandscape"
   ],
   "fixed_time": "2026-12-15T15:30:00Z",
   "settle_ms": 1500,
@@ -24,6 +26,7 @@
     "[data-testid=\"hub-root\"]",
     "[class*=\"orbCluster\"]",
     "[data-orb-coachmark]",
+    "[class*=\"coachMark\"]",
     "[aria-label=\"Help & Feedback\"]"
   ],
   "routes_override": {},

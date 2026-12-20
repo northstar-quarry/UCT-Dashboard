@@ -632,6 +632,16 @@ tbody tr { cursor: pointer; }
      `documentElement.scrollWidth` overflow before this line existed. */
   .page { padding: 14px 12px 12px; overflow: visible; height: auto; --page-pad-top: 14px; --page-pad-x: 12px; }
   .tableWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* ⛔ The page is `height: auto` here, so without a cap the card grows to every row (210,013 px, 4,775 rows on the
+     13" iPad app, 2026-12-20): the virtualizer then "sees" the whole history, renders every row and asks for all
+     ~32 history blocks at once, and the main thread stays busy 4-6.5 s. Capped at the visible content area (the
+     Charts workspace's formula), the card scrolls itself and only the rows on screen load. */
+  .tableWrap {
+    max-height: calc(100vh - var(--mobile-topbar-h)
+                - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px)));
+    max-height: calc(100dvh - var(--mobile-topbar-h)
+                - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px)));
+  }
 }
 
 @media (max-width: 640px) {
@@ -1252,3 +1262,5 @@ tbody tr { cursor: pointer; }
 
 /* the Today tab's header, portaled into the tab bar's right side (owner 2026-12-01) */
 .todaySlot { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+/* D13: on a phone the slot may not be wider than the bar, so what it holds wraps inside it (TodayHeader.module.css). */
+@media (max-width: 640px) { .todaySlot { max-width: 100%; flex-wrap: wrap; justify-content: flex-start; } }

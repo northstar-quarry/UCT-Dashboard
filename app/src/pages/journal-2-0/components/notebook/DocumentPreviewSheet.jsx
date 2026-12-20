@@ -1,3 +1,4 @@
+import { saveUrl } from '../../../../lib/saveFile'
 import { useRef } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
 import UIcon from '../../../../components/ui/UIcon'
@@ -70,9 +71,16 @@ export default function DocumentPreviewSheet({
           >
             <UIcon name="link" size={13} gold={false} /> Open in new tab
           </a>
-          <a className={styles.actionLink} href={href} download={name || undefined}>
+          {/* The one download door (lib/saveFile.js): the iOS app has no download manager, so the
+              file goes to its share sheet there; an anchor download everywhere else. */}
+          <button
+            type="button"
+            className={styles.actionLink}
+            data-testid="document-download"
+            onClick={() => { saveUrl(href, name || 'document').catch((e) => { try { window.alert(e?.message || 'Could not download the file.') } catch { /* no window */ } }) }}
+          >
             <UIcon name="download" size={13} gold={false} /> Download
-          </a>
+          </button>
           {/* Ask stays IN document context -- a member should not have to
               leave the PDF to ask a question about it, and a citation lands
               back in this same viewer. */}

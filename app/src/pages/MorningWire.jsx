@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { markSegmentHeadings } from '../components/wire/segmentHeadings'
 import useSWR, { useSWRConfig } from 'swr'
 import PullToRefresh from '../components/PullToRefresh'
 import TileCard from '../components/TileCard'
@@ -227,6 +228,9 @@ export default function MorningWire() {
     wireDate: rundown?.date,
     html: rundown?.html,
   }))
+
+  // D19: the brief's segment titles are headings for VoiceOver (components/wire/segmentHeadings.js).
+  useEffect(() => { markSegmentHeadings(rundownRef.current) }, [rundownHtml])
 
   // Per-segment + overall feedback: inject 👍/👎 AND a ✎ note affordance into the
   // rundown DOM (the rundown is dangerouslySetInnerHTML, so controls are injected,

@@ -22,6 +22,7 @@ import { WidgetLookContext } from '../../charts/density/WidgetSettingsSection'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import ms from '../../../components/chart/ChartSettingsModal.module.css'
 import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
+import { isDesktopApp } from '../../../lib/desktopBridge'
 import { loadCatalog, loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
@@ -656,8 +657,18 @@ export default function JournalWorkspace() {
   const [popped, setPopped] = useState(() => new Set())
   const [ghost, setGhost] = useState(null)
   const [focusId, setFocusId] = useState(null)
-  const pop = id => setPopped(p => new Set(p).add(id))
-  const unpop = id => setPopped((p) => { const n = new Set(p); n.delete(id); return n })
+  // A widget open in its own window is saved as such (`pop`), so a reload can offer it back. The window closing
+  // with the page does not count as the member closing it (PopoutWindow), so only their own close clears it.
+  const drop = (id) => {
+    setPopped((p) => { const n = new Set(p); n.delete(id); return n })
+    setDeclined(d => new Set(d).add(id))
+  }
+  const pop = (id) => {
+    setPopped(p => new Set(p).add(id))
+    setDeclined((d) => { const n = new Set(d); n.delete(id); return n })
+    api.setWidget(id, { opts: { pop: true } })
+  }
+  const unpop = (id) => { drop(id); api.setWidget(id, { opts: { pop: undefined } }) }
   const showOnBoard = (id) => {
     setFocusId(id)
     requestAnimationFrame(() => boardRef.current?.querySelector('[data-focused]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
@@ -665,6 +676,16 @@ export default function JournalWorkspace() {
   }
   const view = useMemo(() => viewOf(boards.settings, accountId), [boards.settings, accountId])
   const board = boards.board
+  // The desktop app may open windows without a click: there, what was saved as open opens again (unless its window
+  // could not be opened this visit). A browser needs the member's click, so it shows the offer instead.
+  const desktop = !phone && !tablet && isDesktopApp()
+  const [declined, setDeclined] = useState(() => new Set())
+  const openWindows = useMemo(() => {
+    if (!desktop) return popped
+    const n = new Set(popped)
+    for (const w of board.widgets) if (w.opts?.pop === true && !declined.has(w.id)) n.add(w.id)
+    return n
+  }, [desktop, popped, declined, board.widgets])
   const data = useBoardData(board.widgets, view)
   const [symbol, setSymbol] = useState(boards.settings.symbol || '')
   const close = () => setOpen(null)
@@ -757,7 +778,7 @@ export default function JournalWorkspace() {
       <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
         failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}
         onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))}
-        ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={popped} onPop={phone || tablet ? null : pop} onUnpop={unpop}
+        ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={openWindows} onPop={phone || tablet ? null : pop} onUnpop={unpop} onBlocked={drop}
         onAddTab={(hostId, el) => setOpen({ kind: 'picker', into: hostId, opener: el })} focusId={focusId}
         pageLook={{ attrs: { 'data-palette': look.palette, ...jl.attrs }, style: jl.themeStyle }} />
 
@@ -768,7 +789,7 @@ export default function JournalWorkspace() {
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
       {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} card={data.cards[openWidget.id]} api={api} onClose={close} opener={open.opener}
         board={board} phone={phone} onPick={id => setOpen(o => ({ kind: 'widget', id, opener: o?.opener || null }))} onShow={showOnBoard}
-        onPop={phone || tablet ? null : pop} popped={popped.has(openWidget.id)} />}
+        onPop={phone || tablet ? null : pop} popped={openWindows.has(openWidget.id)} />}
       {openList && <ListFilter list={openList} chosen={Array.isArray(boards.settings[openList.key]) ? boards.settings[openList.key] : []}
         onToggle={v => api.setSetting(openList.key, toggled(boards.settings[openList.key], v))} onClose={close} opener={open.opener} />}
     </div>

@@ -65,7 +65,7 @@ import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
 import { parseServerTime } from '../lib/serverTime'
 import { useBillingMode } from '../lib/billingMode'
-import { hasNativeCapability } from '../lib/nativeBridge'
+import { hasNativeCapability, isMobileApp } from '../lib/nativeBridge'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Checkbox from '../components/ui/Checkbox'
@@ -2204,7 +2204,7 @@ export default function Settings() {
   // Notifications (owner's pick B, 2026-12-06): the tones are a click-to-hear picker; this browser's permission is
   // stated in place (no alert() dialogs); routing, standing and list alerts are their own cards below.
   const notificationsCard = (
-        <TileCard icon="bell" title="Sound and this browser">
+        <TileCard icon="bell" title={isMobileApp() ? 'Sound and this device' : 'Sound and this browser'}>
           <div className={styles.section}>
             <SoundPicker
               enabled={prefs.alert_sound !== 'off'}
@@ -2635,7 +2635,14 @@ export default function Settings() {
 
 // This browser's notification permission, said in place (it replaced two alert() dialogs). A blocked browser can only
 // be unblocked by the member in the browser's own site settings, so that state explains instead of offering a button.
-function BrowserAlertsRow() {
+export function BrowserAlertsRow() {
+  // Inside the phone app there is no browser permission to state (app defect D9: it said "This browser cannot show
+  // notifications"): the app's own push row below (AppPushRow) is the one that answers.
+  if (isMobileApp()) return null
+  return <BrowserAlertsPermission />
+}
+
+function BrowserAlertsPermission() {
   const supported = typeof window !== 'undefined' && 'Notification' in window
   const [perm, setPerm] = useState(supported ? window.Notification.permission : 'unsupported')
   const ask = async () => {

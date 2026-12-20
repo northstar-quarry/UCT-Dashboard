@@ -57,7 +57,41 @@ export async function saveConsent(granted, fetchImpl) {
     body: JSON.stringify({ granted: !!granted }),
   })
   if (!r.ok) throw new Error(`ai-consent ${r.status}`)
-  return r.json()
+  const data = await r.json()
+  knownGranted = !!(data && data.granted)
+  return data
+}
+
+// A yes this page has already seen (from GET or POST /api/ai-consent), so a second read-aloud asks the server nothing.
+// Any POST (the sheet, or the Settings switch turning it off) overwrites it.
+let knownGranted = false
+
+/** Test seam: forget the remembered answer. */
+export function resetKnownConsent() {
+  knownGranted = false
+}
+
+/** For a request the fetch wrapper CANNOT see: a URL handed to `<audio src>` (read-aloud's GET /api/voice/tts/stream
+ *  is guarded, and an element's request never passes through window.fetch, so a 428 there is a silent dead player).
+ *  Asks GET /api/ai-consent first; with no yes on file it opens the consent sheet and resolves to the member's answer.
+ *  Resolves true when the state cannot be read (signed out, server error): the caller's own request then reports that
+ *  failure the way it always has, and the server still refuses without a yes. */
+export async function ensureAiConsent(fetchImpl) {
+  if (knownGranted) return true
+  const f = fetchImpl || (typeof window !== 'undefined' && window.__uctRawFetch) || fetch
+  let state
+  try {
+    const r = await f('/api/ai-consent', { credentials: 'same-origin' })
+    if (!r.ok) return true
+    state = await r.json()
+  } catch {
+    return true
+  }
+  if (state && state.granted) {
+    knownGranted = true
+    return true
+  }
+  return requestConsent({ code: CONSENT_CODE, providers: state && state.providers })
 }
 
 /** The 428 payload when `resp` is the consent refusal, else null. Reads a CLONE: the caller still gets an unread body. */

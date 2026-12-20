@@ -129,6 +129,12 @@ export default function Privacy() {
           never stored in your notes. Each provider has its own privacy policy governing how it
           handles data, and we share only what each one needs to do its job.
         </p>
+        <p>
+          Nothing you type, say, upload or store is sent to Anthropic, OpenAI or Perplexity until you say yes: the
+          first time you use an AI or voice feature, on the website or in the app, a one-time sheet names these
+          providers and what goes to each, and asks you to allow it. You can turn it off at any time in Settings &gt;
+          Privacy &amp; data &gt; AI features; the AI and voice features then stop sending your content.
+        </p>
 
         <h2>4. Sharing You Control</h2>
         <ul>

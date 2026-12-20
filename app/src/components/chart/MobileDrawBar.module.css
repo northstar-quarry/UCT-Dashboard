@@ -12,14 +12,11 @@
   align-items: stretch;
   gap: 2px;
   padding: 4px 4px 5px;
-  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  /* App defect D14 (2026-12-19): at 92% the chart's time axis ("Jul", "2027") showed through and collided with the
+     tool labels. The strip is solid: it is controls, not a view onto the chart. */
+  background: var(--bg-surface);
   border-top: 1px solid var(--border);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  backdrop-filter: blur(14px) saturate(160%);
   animation: drawbarUp 180ms var(--ease-out, ease-out);
-}
-@supports not (backdrop-filter: blur(1px)) {
-  .bar { background: var(--bg-surface); }
 }
 @keyframes drawbarUp {
   from { transform: translateY(100%); }
@@ -53,6 +50,13 @@
   scrollbar-width: none;
 }
 .tools::-webkit-scrollbar { display: none; }
+/* D14: the tile cut by the strip's right edge ("H R") read as a broken label. The edge fades, so it reads as
+   "more this way" (the row scrolls). */
+.tools {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+  padding-right: 32px;
+}
 
 .tool {
   flex: 0 0 auto;

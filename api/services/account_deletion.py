@@ -17,7 +17,8 @@ SELF-SERVE (flag `ACCOUNT_SELF_DELETE_ENABLED`, knob `ACCOUNT_DELETION_GRACE_DAY
 range 0-30; owner decision 2026-12-19 "wait 30 days, then erase"):
   * the request (`schedule`) re-checks the password (and the 2FA code when 2FA is on), writes a
     `deletion_requests` row with status `scheduled` and `scheduled_for`, signs the member out
-    everywhere (every session, every web and app push registration: `REVOKE_AT_REQUEST`), tells
+    everywhere (every session, every web and app push registration: `REVOKE_AT_REQUEST`; every
+    phone's stay-signed-in credential through `device_login.revoke_all_for_user`), tells
     Stripe not to renew (`cancel_at_period_end`), and emails the member the date;
   * the member can sign back in during the grace period and cancel (`cancel`); signing in alone
     does NOT cancel: the app's stay-signed-in token could otherwise undo a deletion without the
@@ -192,8 +193,13 @@ def pending(conn, user_id: str):
 
 
 def revoke_access(conn, user_id: str) -> dict:
-    """Sign the member out everywhere and stop every push to them."""
-    out = {}
+    """Sign the member out everywhere and stop every push to them. Also revokes every phone's
+    stay-signed-in credential (device_login.py, iOS PR-10) through that module's own revoke, so a
+    Keychain secret cannot device-login back in during the grace period. The rows stay (revoked,
+    reason `deletion_requested`) until the account is erased; the cascade deletes them then."""
+    from api.services import device_login
+    out = {"app_device_credentials": device_login.revoke_all_for_user(
+        user_id, "deletion_requested", conn=conn)}
     for table, col in REVOKE_AT_REQUEST:
         try:
             out[table] = conn.execute(f'DELETE FROM "{table}" WHERE "{col}" = ?', (user_id,)).rowcount

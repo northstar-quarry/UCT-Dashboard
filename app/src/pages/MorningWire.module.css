@@ -84,6 +84,15 @@
     border-right: 1px solid var(--border);
   }
 }
+/* 720–1119 px (iPad, narrow desktop windows): three segments in one row left the quote a ~90 px column, one or
+   two words a line (app defect D2). Clock + dateline/quote share the top row; the index grid spans the band below
+   it, six tiles across. ≥1120 keeps the single three-segment band. */
+@container mw (min-width: 720px) and (max-width: 1119px) {
+  .masthead { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr); }
+  .mastCenter { border-right: none; }
+  .mastIndexes { grid-column: 1 / -1; border-top: 1px solid var(--border); }
+  .mastIndexes > :last-child { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 
 /* The rundown card + disclaimer — the main reading column. */
 .mainStack {
@@ -170,6 +179,7 @@
   font-size: var(--text-sm);
   color: var(--text-muted);
   letter-spacing: 1px;
+  white-space: nowrap; /* "2026-12-18" never breaks at its hyphens */
 }
 
 /* ── Quote of the Day banner (between title and rundown) ─────── */
@@ -729,8 +739,10 @@
 .rundownWrap :global(.rd-disc-green) { background: color-mix(in srgb, var(--gain) 10%, transparent); border: 1px solid color-mix(in srgb, var(--gain) 30%, transparent); }
 .rundownWrap :global(.rd-disc-red) { background: color-mix(in srgb, var(--loss) 10%, transparent); border: 1px solid color-mix(in srgb, var(--loss) 30%, transparent); }
 .rundownWrap :global(.rd-disc-tag) {
+  /* An OUTLINED tag: the `.rundownWrap *` reset above strips every background, so the old gold fill never drew
+     and its var(--bg) text sat dark-on-dark (app defect D6). Gold text + gold hairline reads >= 4.5:1 on both themes. */
   font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 800; letter-spacing: 1px;
-  color: var(--bg); background: var(--ut-gold); border-radius: var(--radius-sm); padding: 2px 6px;
+  color: var(--ut-gold); border: 1px solid currentColor; border-radius: var(--radius-sm); padding: 2px 6px;
 }
 .rundownWrap :global(.rd-disc-tier) { font-family: var(--font-mono); font-weight: 700; font-size: var(--text-md); color: var(--text-heading); }
 .rundownWrap :global(.rd-disc-line) { color: var(--text-bright); }

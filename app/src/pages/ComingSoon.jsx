@@ -245,8 +245,8 @@ function CurveMarks({ still, terminus, herePoint }) {
 const CONTACTS = [
   { label: '@TSDR_Trading', href: 'https://x.com/TSDR_Trading', channel: 'x-tsdr' },
   { label: '@Braczyy',      href: 'https://x.com/Braczyy',      channel: 'x-bracco' },
-  { label: 'unchartedterritory5995@gmail.com',
-    href: 'mailto:unchartedterritory5995@gmail.com',            channel: 'email' },
+  { label: 'patrick@uctintelligence.com',
+    href: 'mailto:patrick@uctintelligence.com',                 channel: 'email' },
   { label: '(612) 730-0632', href: 'tel:+16127300632',          channel: 'phone' },
 ]
 

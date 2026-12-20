@@ -41,9 +41,12 @@ describe('DocumentPreviewSheet', () => {
     const openLink = screen.getByText('Open in new tab').closest('a')
     expect(openLink.getAttribute('href')).toBe(HREF)
     expect(openLink.getAttribute('target')).toBe('_blank')
-    const downloadLink = screen.getByText('Download').closest('a')
-    expect(downloadLink.getAttribute('href')).toBe(HREF)
-    expect(downloadLink.getAttribute('download')).toBe('report.pdf')
+    // Download goes through the one download door (lib/saveFile.js): the iOS app's share sheet, an anchor elsewhere
+    const clicked = []
+    const spy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () { clicked.push([this.getAttribute('href'), this.download]) })
+    fireEvent.click(screen.getByTestId('document-download'))
+    await waitFor(() => expect(clicked).toEqual([[HREF, 'report.pdf']]))
+    spy.mockRestore()
     await waitFor(() => expect(lastViewerProps.href).toBe(HREF))
   })
 

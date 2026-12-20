@@ -69,14 +69,15 @@ function setExt(session) { extState.session = session }
 
 beforeEach(() => { setMarket({}); setExt('post') })
 
+// (2026-12-19) every chart's header is the main chart's one row: the short session labels (RTH | PRE / PM, RTH | EXT)
 test('daily chart shows the session toggle; pre-market enables "Include pre-market"', () => {
   setMarket({ isPremarket: true })
   setExt('pre')
   render(<Wrap tf="D" />)
-  const inc = screen.getByRole('button', { name: 'Include pre-market' })
+  const inc = screen.getByRole('button', { name: 'PRE' })
   expect(inc).toBeInTheDocument()
   expect(inc).not.toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Regular Hours' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'RTH' })).toBeInTheDocument()
   expect(screen.getByTestId('session-view').textContent).toBe('regular')
 })
 
@@ -84,7 +85,7 @@ test('clicking "Include pre-market" flips sessionView to extended', () => {
   setMarket({ isPremarket: true })
   setExt('pre')
   render(<Wrap tf="D" />)
-  act(() => { screen.getByRole('button', { name: 'Include pre-market' }).click() })
+  act(() => { screen.getByRole('button', { name: 'PRE' }).click() })
   expect(screen.getByTestId('session-view').textContent).toBe('extended')
 })
 
@@ -92,7 +93,7 @@ test('post-market relabels the toggle "Include post-market"', () => {
   setMarket({ isExtended: true })
   setExt('post')
   render(<Wrap tf="D" />)
-  expect(screen.getByRole('button', { name: 'Include post-market' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'PM' })).toBeInTheDocument()
 })
 
 test('during regular hours the include button is disabled', () => {
@@ -100,7 +101,7 @@ test('during regular hours the include button is disabled', () => {
   setExt('rth')
   render(<Wrap tf="D" />)
   // Outside pre-market the label reads post-market; during RTH it's disabled.
-  expect(screen.getByRole('button', { name: 'Include post-market' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'PM' })).toBeDisabled()
   expect(screen.getByTestId('session-view').textContent).toBe('regular')
 })
 
@@ -108,9 +109,9 @@ test('intraday timeframes hide the session toggle entirely', () => {
   setMarket({ isPremarket: true })
   setExt('pre')
   render(<Wrap tf="5" />)
-  expect(screen.queryByRole('button', { name: /Include/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^(PRE|PM)$/ })).toBeNull()
   expect(screen.queryByRole('group', { name: 'Chart session view' })).toBeNull()
   // Intraday shows the separate EXT/RTH pair instead (extendedHoursShading pref).
   expect(screen.getByRole('group', { name: 'Chart extended hours' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Extended Hours' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'EXT' })).toBeInTheDocument()
 })

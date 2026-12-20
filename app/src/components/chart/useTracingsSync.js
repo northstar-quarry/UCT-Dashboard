@@ -51,7 +51,7 @@ export function hasTracingContent(doc) {
 }
 
 function useTracingsSyncViaPreferences() {
-  const { prefs, setPref, loading } = usePreferences(true, { keys: PREF_KEYS })
+  const { prefs, setPref, loading, readFailed } = usePreferences(true, { keys: PREF_KEYS })
   const hydratedRef = useRef(false)
   const pushTimerRef = useRef(null)
   const lastPushedRef = useRef(0)
@@ -117,7 +117,10 @@ function useTracingsSyncViaPreferences() {
 
   // Hydrate from the server exactly once, newer-wins.
   useEffect(() => {
-    if (loading || hydratedRef.current) return
+    // ⛔ (Lane M1, 2026-12-20) NOT ON A REFUSED READ. A refused read is served as `{}`: "no server copy" is then a
+    // guess, and the push below stamped this device's (possibly older) tracings `Date.now()` over the account's newer
+    // ones, which every other device then adopted as newest. Hydrate waits for a read that answered.
+    if (loading || readFailed || hydratedRef.current) return
     hydratedRef.current = true
     const server = parsePref(prefs[PREF_KEY], null)   // { updatedAt, doc } | null
     const hw = readHW()
@@ -144,7 +147,7 @@ function useTracingsSyncViaPreferences() {
     }
     // Our copy is source of truth (no server copy, or ours is not older) — share it.
     if (drawingsStore.hasLocalTracingContent()) schedulePush()
-  }, [loading, prefs, schedulePush])
+  }, [loading, readFailed, prefs, schedulePush])
 
   // Push on any local change (debounced), and flush a pending push on unmount.
   useEffect(() => {

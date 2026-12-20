@@ -1,3 +1,4 @@
+import { dataUrlToBlob, saveFileOrSay } from '../lib/saveFile'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -1294,12 +1295,7 @@ function StockDetail({ stockId, isAdmin, catNavRef }) {
   function downloadChartPng() {
     const dataUrl = captureChartPng(chartWrapRef.current)
     if (!dataUrl) return
-    const a = document.createElement('a')
-    a.href = dataUrl
-    a.download = `${stock.symbol}_${stock.year}.png`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
+    saveFileOrSay(dataUrlToBlob(dataUrl), `${stock.symbol}_${stock.year}.png`)
   }
 
   if (!stockId) {

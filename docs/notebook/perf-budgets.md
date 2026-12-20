@@ -1386,3 +1386,20 @@ it sits in the main chunk with the nav rail and the intro film. CI read 2,339,90
 2,335,745 B line (+4,159 B), and production promotion was refused on it. Raised by the owner's standing approval of
 budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,335,745 ->
 2,343,937 B (+8,192 B as ONE raise, about 4 KB of headroom), listed in `owner_raises`.
+
+## 2026-12-20: +4,096 B for the iPad app touch tier (#5539), owner standing approval
+
+The iPad app now gets the touch tier at every window size up to 1376 pt: `lib/appViewport.js` caps the layout viewport
+at 1024 px inside the iOS app, and it must run before any module reads a media query, so `main.jsx` imports it first
+and it sits in the main chunk (a no-op in every browser). CI read 2,345,646 B on the PR's merge ref against the
+2,343,937 B line (+1,709 B). Raised by the owner's standing approval of budget raises, given 2026-11-27 ("just raise
+the budget and get it done", then "always"): max 2,343,937 -> 2,348,033 B (+4,096 B as ONE raise, about 2.4 KB of
+headroom), listed in `owner_raises`.
+
+## 2026-12-20: +4,096 B for the P0 flags fix (#5557), owner standing approval
+
+Signing in on a new device erased the account's flags: `useFlagged` posted the browser's whole copy on every load. The
+fix keeps a per-symbol outbox in `hooks/flaggedStore.js` and merges the server's answer in `hooks/useFlagged.js`; both
+sit in the main chunk with every star. CI read 2,349,597 B on the PR's merge ref against the 2,348,033 B line (+1,564 B).
+Raised by the owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done",
+then "always"): max 2,348,033 -> 2,352,129 B (+4,096 B as ONE raise, about 2.5 KB of headroom), listed in `owner_raises`.

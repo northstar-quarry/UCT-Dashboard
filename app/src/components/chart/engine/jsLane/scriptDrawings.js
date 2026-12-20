@@ -31,6 +31,29 @@ export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4
 /** The decimals an output may declare: the settings panel's own choices (`presentation.PLOT_PRECISION_CHOICES`, held equal by a test). */
 const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
 
+/**
+ * ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number ('Stage 3') instead of its name") THE NAMES
+ * OF AN OUTPUT'S VALUES, as the legend may print them: `names: { 1: 'Accumulation', 2: 'Advance' }` on a `line`, a `step`
+ * or a `value` the legend reads. At most 12, whole-number keys, each name 1 to 24 characters. The answer is a plain object
+ * keyed by the whole number as text, or null: a declaration that is not ALL of that is ignored whole (the legend prints
+ * the number, as before), never refused. The sandbox applies the same rule (`prelude.js`, held equal by
+ * jsLaneValueNames.test.js); this reads what a STORED document carries, which no sandbox run vouches for.
+ */
+export const OUTPUT_NAMES_MAX = 12
+export const OUTPUT_NAME_CHARS_MAX = 24
+export function outputNames(names) {
+  if (names === null || typeof names !== 'object' || Array.isArray(names)) return null
+  const keys = Object.keys(names)
+  if (keys.length < 1 || keys.length > OUTPUT_NAMES_MAX) return null
+  const out = {}
+  for (const k of keys) {
+    const text = typeof names[k] === 'string' ? names[k].trim() : ''
+    if (!/^-?\d{1,9}$/.test(k) || text.length < 1 || text.length > OUTPUT_NAME_CHARS_MAX) return null
+    out[String(parseInt(k, 10))] = text
+  }
+  return out
+}
+
 export const SCRIPT_DRAWING_GUARDS = Object.freeze({
   object: 'script:object',
   future: 'script:object-future',
@@ -123,6 +146,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       ...(typeof o.axisLabel === 'boolean' ? { lastValueVisible: o.axisLabel } : {}),
       // (2026-12-20, OUT-36) drawn only while its true/false setting is on: the chart's own setting test
       ...(typeof o.showWhen === 'string' && o.showWhen ? { hiddenWhen: { type: 'op', name: '!', args: [{ type: 'series', name: o.showWhen }] } } : {}) }
+    // ⭐⭐ (2026-12-19, dev asks M035, M037) the names of its values ride the plot's legend block (`readout.chipsFrom` hands
+    // them to the chip, `chipValueText` prints the name): on a line, a step, and a value the legend reads. The column and
+    // the drawn line keep the number.
+    const valueNames = (o.type === 'line' || !o.type || o.type === 'step' || (o.type === 'value' && o.legend === true)) ? outputNames(o.names) : null
+    if (valueNames) base.legend = { ...(base.legend || {}), names: valueNames }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)

@@ -473,6 +473,12 @@
   margin-left: auto;
   font-size: 12px;
 }
+.drillChartTop {
+  align-self: flex-start;
+  margin-bottom: 4px;
+  font-size: var(--jb-fs-12_5, 12px);
+  font-weight: 600;
+}
 .howMade {
   display: flex;
   flex-direction: column;

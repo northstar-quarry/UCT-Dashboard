@@ -1235,3 +1235,30 @@
   align-items: center;
   gap: 4px;
 }
+
+/* App defect N8 (2026-12-20, iPad): the TABLET (641-1024 px: an iPad in the app, a touch tablet) took the phone's full
+   touch row -- Undo, Redo, Font, Size, B, I, colour, H1, H2, both lists, Quote, Code, link, image, Scan, Attach, the
+   tweet import, the mic, the divider and Insert -- which wrapped into two dense rows of small controls, and the header
+   showed Ask and Writing help as two wide buttons. A tablet is wide enough for the desktop's CALM row instead: B, I,
+   H1, H2, the lists, link, image, the mic, "Aa" (More formatting: Font, Size, colour, Quote, Code, Attach, Divider)
+   and Insert, in one row on a 13" iPad, with the header's one "AI" menu; the touch tier's own Undo / Redo stay (no
+   keyboard shortcut on a tablet without a keyboard). The same rules as the desktop block above, at the tablet tier;
+   the phone (<= 640 px) keeps its Format disclosure and desktop is untouched. On a narrower tablet the row still
+   wraps (the tablet row wraps by rule: targetFloors.test.js), now onto a short second line, not three dense ones. */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .desktopOnly:not([hidden]) { display: contents; }
+  .toolbarRow .foldDesktop,
+  .headerControls .foldDesktop { display: none; }
+  .askFolded [data-ask-toggle] { display: none; }
+  .headerControls .aiGroup { position: relative; }
+  .askFolded > div { position: static; }
+  .toolbarRow { padding-left: var(--space-sm); padding-right: var(--space-sm); }
+  .toolbarRow .toolBtn { padding-left: var(--space-xs); padding-right: var(--space-xs); }
+  .toolbarRow > *,
+  .toolbarRow button { flex-shrink: 0; white-space: nowrap; }
+  /* So the whole row fits a 13" iPad's note pane: the camera Scan leaves the row (Insert image's own picker offers
+     "Take Photo" on an iPad, and the phone's "+" keeps Scan), and the tweet import shows its X mark alone (its name,
+     "Import a tweet", stays the button's text for a screen reader: font-size 0 hides the word, not the name). */
+  .toolbarRow .scanBtn { display: none; }
+  .toolbarRow button[title="Import a tweet"] > span { font-size: 0; gap: 0 !important; }
+}
