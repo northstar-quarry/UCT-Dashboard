@@ -119,3 +119,67 @@ def test_a_first_build_fault_yields_the_hand_lists(_world, monkeypatch):
     monkeypatch.setattr(ds, "mirror_list", lambda: frozenset({"PC"}))
     assert ds.pending_deal_symbols() == {"HAND", "PC"}
     assert ds.completed_deal_symbols() == frozenset()
+
+
+# ── lane Q 2026-12-20: today's sets survive a restart (DEAL_STATUS_SETS_CARRY) ─────────────────────
+
+def _new_process(monkeypatch):
+    """What a fresh web process looks like: no sets, never tried the carry."""
+    monkeypatch.setitem(ds._SETS, "v", None)
+    monkeypatch.setitem(ds._SETS, "busy", False)
+    monkeypatch.setitem(ds._SETS, "tried", False)
+
+
+@pytest.fixture
+def _volume(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("DEAL_STATUS_SETS_CARRY", raising=False)
+    monkeypatch.setattr(ds, "hand_deals", lambda: frozenset({"HAND"}))
+    monkeypatch.setattr(ds, "mirror_list", lambda: frozenset())
+    return tmp_path
+
+
+def test_a_restarted_process_serves_today_s_sets_without_building_on_the_reader(_world, _volume, monkeypatch):
+    clock, builds = _world
+    spawned = []
+    monkeypatch.setattr(ds, "_spawn_sets_refresh", lambda: spawned.append(1))
+    assert ds.pending_deal_symbols() == {"P1"} and len(builds) == 1   # the old process built and stored
+    assert (_volume / ds.SETS_FILE).exists()
+    _new_process(monkeypatch)
+    assert ds.pending_deal_symbols() == {"P1", "HAND"}                # restored + today's hand list
+    assert ds.completed_deal_symbols() == {"C1"}
+    assert len(builds) == 1, "the reader built instead of serving the carried sets"
+    assert spawned == [1], "a restored set must start the background refresh at once"
+    ds._refresh_sets()
+    assert ds.pending_deal_symbols() == {"P2"}
+
+
+def test_another_day_s_copy_is_never_served(_world, _volume, monkeypatch):
+    clock, builds = _world
+    ds.pending_deal_symbols()
+    _new_process(monkeypatch)
+    clock["day"] = date(2026, 11, 17)
+    assert ds.pending_deal_symbols() == {"P2"} and len(builds) == 2
+
+
+def test_a_reset_never_adopts_the_persisted_copy(_world, _volume, monkeypatch):
+    clock, builds = _world
+    ds.pending_deal_symbols()
+    _new_process(monkeypatch)                          # a fresh process whose first event is
+    ds.reset_cache()                                   # a PC push: rebuild, never the old copy
+    assert ds.pending_deal_symbols() == {"P2"} and len(builds) == 2
+
+
+def test_the_knob_off_is_the_old_path(_world, _volume, monkeypatch):
+    clock, builds = _world
+    ds.pending_deal_symbols()
+    _new_process(monkeypatch)
+    monkeypatch.setenv("DEAL_STATUS_SETS_CARRY", "0")
+    assert ds.pending_deal_symbols() == {"P2"} and len(builds) == 2
+
+
+def test_a_discarded_build_is_never_persisted(_world, _volume, monkeypatch):
+    clock, builds = _world
+    got = {"pending": frozenset({"X"}), "completed": frozenset(), "day": DAY, "at": 1.0, "ttl": 1.0}
+    ds._store_sets(got, ds._SETS["gen"] - 1)           # a reset happened while it was building
+    assert not (_volume / ds.SETS_FILE).exists()
