@@ -342,7 +342,7 @@ export default function BrokerConnectionsCard() {
                       {a.accountName
                         || `${a.brokerageName || 'Brokerage'}${a.accountNumberMasked ? ` ${a.accountNumberMasked}` : ''}`}
                       {!a.accountName && a.accountType ? <span className={styles.acctType}> · {a.accountType}</span> : null}
-                      {a.isPaper ? <span className={styles.paperChip} title="Paper-trading (simulated) account">PAPER</span> : null}
+                      {a.isPaper ? <span className={styles.paperChip} title="Paper-trading (simulated) account">Paper</span> : null}
                       {a.j2AccountId && (
                         <button
                           type="button"

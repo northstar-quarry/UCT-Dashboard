@@ -110,8 +110,6 @@
 
 .statLabel {
   font-size: 10px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -167,8 +165,6 @@
   padding: 10px 12px;
   font-weight: 600;
   font-size: 11px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border);
   text-align: left;
@@ -207,8 +203,6 @@
 .tradesHeader {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
   margin-bottom: 4px;
 }
@@ -242,8 +236,6 @@
   border-radius: var(--radius-pill);
   font-size: 9px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .sideLong, .sideBadge.sideLong {

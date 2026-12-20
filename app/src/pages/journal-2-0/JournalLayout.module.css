@@ -321,22 +321,21 @@
 /* ── Segmented control (Trades / Journal surfaces) ────────────────────────── */
 
 .segBar {
+  /* Tabs, as the Journal board's own (Overview / Edge / Risk) and every Charts tab strip: plain labels, the open one
+     bright with a 2px gold line under it (UCT Signature 2b.1). Was a gold-text pill segment. */
   display: inline-flex;
-  gap: 4px;
-  padding: 3px;
+  gap: var(--space-lg);
   margin-bottom: 16px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-pill);
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 .segBtn {
   display: inline-flex;
   align-items: center;
-  padding: 6px 16px;
+  padding: var(--space-sm) 2px;
   background: transparent;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: 0;
   color: var(--text-muted);
   font-family: inherit;
   font-size: 13px;
@@ -350,9 +349,25 @@
 }
 
 .segBtnActive {
-  background: var(--bg-surface);
-  color: var(--ut-gold);
+  color: var(--text-bright);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
+
+/* The Journal's buttons in UCT Signature: the app-wide .btn-primary is a gold fill and .btn-ghost gold text; inside the
+   Journal a primary action is the soft button one step brighter, a ghost one plain text (docs/uct-signature-style.md:
+   no gold buttons). Scoped to the Journal, so the rest of the app keeps its own until it is converted. */
+.root :global(.btn-primary) {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
+  border-color: transparent;
+  box-shadow: none;
+}
+.root :global(.btn-primary:hover:not(:disabled)) {
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text-bright);
+}
+.root :global(.btn-ghost) { color: var(--text); }
+.root :global(.btn-ghost:hover:not(:disabled)) { color: var(--text-bright); background: color-mix(in srgb, var(--text) 7%, transparent); }
 
 .surfaceFallback {
   min-height: 240px;

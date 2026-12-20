@@ -76,7 +76,7 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
                 className={styles.headBtn}
                 onClick={() => navigate(`/journal-2-0/calendar/${date}`)}
               >
-                <div className={styles.dowLabel}>{dows[i]}</div>
+                <div className={styles.dowLabel}>{dows[i].charAt(0) + dows[i].slice(1).toLowerCase()}</div>
                 <div className={styles.dayNum}>{dayNum}</div>
                 {summary?.hasNotes && (
                   <span className={styles.notesBadge} title="Has notes"><UIcon name="edit" size={12} /></span>
