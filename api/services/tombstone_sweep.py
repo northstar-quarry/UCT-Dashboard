@@ -77,6 +77,8 @@ AUTH_SWEEP = (
     ("app_push_devices", "DELETE FROM app_push_devices WHERE user_id = ?"),
     ("app_push_prefs", "DELETE FROM app_push_prefs WHERE user_id = ?"),
     ("app_push_settings", "DELETE FROM app_push_settings WHERE user_id = ?"),
+    ("app_device_credentials", "DELETE FROM app_device_credentials WHERE user_id = ?"),
+    ("app_session_handoffs", "DELETE FROM app_session_handoffs WHERE user_id = ?"),
     ("indicator_alert_rev",
      "DELETE FROM indicator_alert_rev WHERE alert_id IN (SELECT id FROM indicator_alerts WHERE user_id = ?)"),
     ("indicator_alert_fires", "DELETE FROM indicator_alert_fires WHERE user_id = ?"),

@@ -1337,6 +1337,9 @@ def login_totp_verify(request: Request, req: TotpLoginRequest, response: Respons
 @router.post("/logout")
 def logout(response: Response, token: str = Depends(get_session_token)):
     if token:
+        # Signing out of the phone app also ends its "stay signed in" credential (iOS PR-10).
+        from api.services import device_login
+        device_login.revoke_for_session(token, "signed_out")
         delete_session(token)
     response.delete_cookie("uct_session", path="/")
     # The chart edge entitlement dies with the session: a logged-out browser (a shared
@@ -1519,6 +1522,9 @@ def totp_verify_setup(request: Request, req: TotpCodeRequest, user: dict = Depen
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     log_activity(user["id"], "totp_enabled", ip_address=client_ip(request))
+    # A device credential minted before 2FA was on never passed it: all go (iOS PR-10).
+    from api.services import device_login
+    device_login.revoke_all_for_user(user["id"], "totp_changed")
     return {"ok": True, "backup_codes": codes}
 
 
@@ -1533,6 +1539,8 @@ def totp_disable(request: Request, req: TotpDisableRequest, user: dict = Depends
         raise HTTPException(status_code=401, detail="That code didn't work")
     totp_service.disable(user["id"])
     log_activity(user["id"], "totp_disabled", ip_address=client_ip(request))
+    from api.services import device_login
+    device_login.revoke_all_for_user(user["id"], "totp_changed")
     return {"ok": True}
 
 
@@ -2878,6 +2886,9 @@ def request_account_deletion(req: DeletionRequest, user: dict = Depends(get_curr
     from api.services.auth_service import verify_password
     if not verify_password(user["email"], req.password):
         raise HTTPException(401, "Password is incorrect")
+    # No phone may silently sign back in to an account its owner asked to delete (iOS PR-10).
+    from api.services import device_login
+    device_login.revoke_all_for_user(user["id"], "deletion_requested")
 
     from api.services.auth_db import get_connection
     import uuid as _uuid
@@ -2996,6 +3007,9 @@ def revoke_session(short_id: str, request: Request, user: dict = Depends(get_cur
             raise HTTPException(404, "Session not found")
         if row["token"] == current_token:
             raise HTTPException(400, "Use the Log Out button for the current device")
+        # Removing a phone app session removes its "stay signed in" credential too (iOS PR-10).
+        from api.services import device_login
+        device_login.revoke_linked(conn, [row["token"]], "session_removed")
         conn.execute("DELETE FROM sessions WHERE token = ?", (row["token"],))
         conn.commit()
     finally:
