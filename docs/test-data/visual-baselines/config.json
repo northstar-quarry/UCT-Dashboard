@@ -1,6 +1,7 @@
 {
   "_": "Visual regression config for tools/visual_regression.py (the WebKit lane, .github/workflows/mobile-webkit-audit.yml). Baselines beside this file are CI captures (Linux WebKit): never adopt a capture made on Windows. Update: python tools/visual_regression.py adopt --from-run <run id>. A route with no baseline is NEW, never a failure.",
   "routes": [
+    "/today",
     "/morning-wire",
     "/charts",
     "/screener",

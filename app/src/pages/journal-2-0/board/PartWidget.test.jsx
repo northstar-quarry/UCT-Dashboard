@@ -17,6 +17,17 @@ vi.mock('../surfaces/CompassSurface', () => ({ default: () => <p>compass page</p
 vi.mock('../surfaces/AccountsSurface', () => ({ default: () => <p>accounts page</p> }))
 vi.mock('../surfaces/CommunitySurface', () => ({ default: () => <p>community page</p> }))
 
+// The Charts board's market widgets: stand-ins that show what they were handed and hand a change back.
+vi.mock('../../charts/widgets/BreadthWidget', () => ({
+  default: ({ opts, onOptsChange, journalDoor }) => (
+    <button type="button" data-door={String(journalDoor)} onClick={() => onOptsChange?.({ ...(opts || {}), hiddenMetrics: ['health'] })}>
+      breadth {JSON.stringify(opts?.hiddenMetrics || [])}
+    </button>
+  ),
+}))
+vi.mock('../../charts/widgets/MarketContextWidget', () => ({ default: ({ journalDoor }) => <p data-door={String(journalDoor)}>market context</p> }))
+vi.mock('../../charts/widgets/IndexesWidget', () => ({ default: ({ journalDoor }) => <p data-door={String(journalDoor)}>indexes</p> }))
+
 import PartWidget, { CLOSED_TRADES_HREF } from './PartWidget'
 
 function Where() {
@@ -46,5 +57,26 @@ describe('whole Journal pages on a board', () => {
     fireEvent.click(await screen.findByText('review'))
     expect((await screen.findByTestId('where')).textContent).toBe(CLOSED_TRADES_HREF)
     expect(CLOSED_TRADES_HREF).toBe('/journal/trades?seg=closed')
+  })
+})
+
+describe('the market on a board: the Charts board\'s own widgets', () => {
+  it.each([['market-breadth', /breadth/], ['market-context', /market context/], ['market-indexes', /indexes/]])(
+    '%s draws the Charts widget, marked as a market widget, with no "Send to Journal" door', async (part, text) => {
+      render(<MemoryRouter><PartWidget part={part} /></MemoryRouter>)
+      const el = await screen.findByText(text)
+      expect(el.getAttribute('data-door')).toBe('false')
+      expect(screen.getByTestId('part-widget').hasAttribute('data-market')).toBe(true)
+    })
+  it('a Journal piece is not marked as a market widget', async () => {
+    render(<MemoryRouter><PartWidget part="insights-page" /></MemoryRouter>)
+    await screen.findByText('insights page')
+    expect(screen.getByTestId('part-widget').hasAttribute('data-market')).toBe(false)
+  })
+  it('hands the widget its saved options, and its change back to the board', async () => {
+    const onOptsChange = vi.fn()
+    render(<MemoryRouter><PartWidget part="market-breadth" opts={{ hiddenMetrics: ['nhnl'] }} onOptsChange={onOptsChange} /></MemoryRouter>)
+    fireEvent.click(await screen.findByText(/breadth \["nhnl"\]/))
+    expect(onOptsChange).toHaveBeenCalledWith({ hiddenMetrics: ['health'] })
   })
 })

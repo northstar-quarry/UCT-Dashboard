@@ -50,7 +50,7 @@
         "ios"
       ],
       "web_fallback": "Web Push (utils/webPush.js) where the browser supports it; in-app and email alerts otherwise.",
-      "added": "2026-12-19"
+      "added": "2026-12-19; push.getToken 2026-12-19 (ios bridge v3)"
     },
     "biometric": {
       "platforms": [
@@ -105,15 +105,15 @@
       "platforms": [
         "ios"
       ],
-      "web_fallback": "No app icon badge: unread alerts show on the in-app alert bell only.",
+      "web_fallback": "No icon badge: a browser tab has none (the bell count shows in the page).",
       "added": "2026-12-19 (ios bridge v3)"
     },
     "session-keeper": {
       "platforms": [
         "ios"
       ],
-      "web_fallback": "The 30-day uct_session cookie alone; when it ends the member signs in again (a browser keeps its own cookie, so it needs nothing more).",
-      "added": "2026-12-19 (ios bridge v3; server /api/app/device-login, iOS PR-10)"
+      "web_fallback": "The 30-day uct_session cookie only: after it lapses the member signs in again.",
+      "added": "2026-12-19 (ios bridge v3)"
     }
   }
 }
