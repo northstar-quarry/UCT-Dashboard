@@ -38,7 +38,7 @@ import { trimTimeframes } from './headerFit'
 import useChartSurfaceSettings from './useChartSurfaceSettings'
 import { paneLookProps } from './paneLook'
 import { headerColors } from './headerDefaultColors'
-import { chartTypeCanvasEntry, chromeStyleVars } from './headerChrome'
+import { chartTypeCanvasEntry, chartHeaderStyleVars } from './headerChrome'
 import ChartSettingsModal from '../ChartSettingsModal'
 import AttachedPineDisclosures from './AttachedPineDisclosures'
 // W9-T13b: the strategy report panel, DARK behind VITE_PINE_STRATEGY_BROKER_ENABLED (read inside)
@@ -762,7 +762,7 @@ function ChartPane({
   // The header scope's paint off /charts: the chart canvas's chrome (WidgetHost sets these on a board widget's frame) and
   // the header scale, so the row is drawn exactly as the board's chart header is.
   const ownHeadStyle = useMemo(() => (ownHeadScope ? {
-    ...(chromeStyleVars(chartTypeCanvasEntry(chartCs, resolvedTheme)) || {}),
+    ...(chartHeaderStyleVars(chartTypeCanvasEntry(chartCs, resolvedTheme)) || {}),
     '--uhd-s': String(headScale),
   } : null), [ownHeadScope, chartCs, resolvedTheme, headScale])
   const visibleTfs = (() => {

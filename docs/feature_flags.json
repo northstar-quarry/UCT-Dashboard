@@ -4627,6 +4627,21 @@
       "owner": "chart search",
       "note": "How many recent grouped-daily sessions must show no print of a delisted symbol before TICKER_SEARCH_HIDE_DEAD calls it dead. Fewer readable sessions than this decides nothing (nothing hidden). A built-in default, not a gate."
     },
+    "BARS_OFF_SESSION_COUNT_ONCE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_sqlite.py::_off_session_count_once, read at each off-session pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = on (a COUNT pass that reached the end once is not run again; the marker intraday_off_session_count_done lives in bars.db); 0 = every boot counts again, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: with BARS_OFF_SESSION_PURGE unset (count) web re-read the whole intraday history on every boot from ~15 to ~25 min after it (bg_lane, ~4,400 per-ticker WARNING lines a boot) and the pass's cursor write then lost to another web process under the 2 s busy_timeout ('off-session purge failed (non-fatal): database is locked' on 12-18 and on four 12-20 boots), so every boot restarted at 'A' and never finished. The cursor write now retries (OFF_SESSION_CURSOR_TRIES) and a finished count pass is not repeated. Count mode deletes nothing, so skipping a repeat changes no stored row; an apply pass never reads this switch. A rollback switch, not a gate. Rails: tests/test_bars_live_session_clamp.py."
+    },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",

@@ -6,6 +6,7 @@
 // As on a Charts board, one slot can hold several widgets as tabs, a widget can float over the board, and a widget
 // can open in its own window (Charts' PopoutWindow: a portal, so it keeps this page's data and stops with it).
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import GridLayout, { WidthProvider } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, inOrder, isFloating, isPlaced, openSlot, openTab, tabsOf } from './boardModel'
@@ -96,8 +97,8 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
     onSaid(ok ? `${title} ${e.shiftKey ? SIZED[dir] : MOVED[dir]}.` : `${title} cannot ${e.shiftKey ? 'be resized' : 'move'} that way.`)
   }
   // Float it where it sits now, measured from the board's top left.
-  const float = (e) => {
-    const me = e.currentTarget.closest('section')?.getBoundingClientRect()
+  const float = (el) => {
+    const me = el?.closest('section')?.getBoundingClientRect()
     const b = getBoardEl()?.getBoundingClientRect()
     api.floatWidget(w.id, me && b ? { fx: me.left - b.left + 24, fy: me.top - b.top + 24, fw: me.width, fh: me.height } : {})
   }
@@ -116,19 +117,22 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
           ? <><h3 className="sr-only">{title}</h3><TabStrip tabs={slot.tabs} open={w} api={api} edit={edit && !phone} onAddTab={onAddTab} hostId={slot.host.id} /></>
           : <h3 className={s.wTitle}>{title}</h3>}
         {own && <span className={s.wTag}>{rangeLabel(own)}</span>}
-        {card?.payload?.sample === true && <span className={`${s.wTag} ${s.wSample}`} title={EXAMPLE_HINT} data-testid="example-tag">{EXAMPLE_TAG}</span>}
         {/* A piece of the Journal keeps its own filters: say so while the board's bar is narrowing the rest. A market
             widget reads the market, not the trades, so the bar has nothing to narrow there. */}
         {def?.part && !def.market && view.scope && <span className={s.wTag} data-testid="own-filters">{OWN_FILTERS}</span>}
         <span className={s.wSpace} />
         {/* The window controls: quiet, behind one hairline, the chart widgets' right-hand group. */}
         <span className={s.wCtrl}>
-          {edit && !phone && slot && !tabbed && onAddTab && <button type="button" className={s.wBtn} aria-label={`Add a tab to ${title}`} onClick={e => onAddTab(slot.host.id, e.currentTarget)}><UIcon name="plus" size={13} gold={false} /></button>}
-          {edit && !phone && !floating && <button type="button" className={s.wBtn} aria-label={`Float ${title} over the board`} onClick={float}><UIcon name="pin" size={13} gold={false} /></button>}
-          {floating && <button type="button" className={s.wBtn} aria-label={`Put ${title} back on the board`} onClick={() => api.dropFloat(w.id)}><UIcon name="collapse" size={13} gold={false} /></button>}
-          {onPop && !phone && !popped && <button type="button" className={s.wBtn} aria-label={`Open ${title} in its own window`} onClick={() => onPop(w.id)}><UIcon name="popOut" size={13} gold={false} /></button>}
-          {def && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={14} gold={false} /></button>}
-          {edit && <button type="button" className={s.wBtn} aria-label={`Remove ${title}`} onClick={() => api.removeWidget(w.id)}><UIcon name="x" size={13} gold={false} /></button>}
+          {floating && <button type="button" className={s.wBtn} aria-label={`Put ${title} back on the board`} title="Put it back on the board" onClick={() => api.dropFloat(w.id)}><UIcon name="collapse" size={15} gold={false} /></button>}
+          {def && onSettings && <button type="button" className={s.wBtn} aria-label={`Settings for ${title}`} title="Settings" onClick={(e) => onSettings(w.id, e.currentTarget)}><UIcon name="gear" size={15} gold={false} /></button>}
+          {/* Everything else a widget can do, in words: a narrow widget never hides an action behind a squeezed glyph. */}
+          {onSettings && <WidgetMenu title={title} items={[
+            !phone && slot && !tabbed && onAddTab && { label: 'Add a tab here', name: `Add a tab to ${title}`, icon: 'plus', run: el => onAddTab(slot.host.id, el) },
+            !phone && !floating && { label: 'Float over the board', name: `Float ${title} over the board`, icon: 'pin', run: float },
+            onPop && !phone && !popped && { label: 'Open in its own window', name: `Open ${title} in its own window`, icon: 'popOut', run: () => onPop(w.id) },
+            !edit && { label: 'Remove from the board', name: `Remove ${title} from the board`, icon: 'trash', run: () => api.removeWidget(w.id), danger: true },
+          ].filter(Boolean)} />}
+          {edit && <button type="button" className={s.wBtn} aria-label={`Remove ${title}`} title="Remove" onClick={() => api.removeWidget(w.id)}><UIcon name="x" size={14} gold={false} /></button>}
         </span>
       </header>
       <div className={s.wBody} data-chrome="body">
@@ -146,6 +150,53 @@ function WidgetFrame({ w, card, view, edit, api, onSettings, onSaid, phone, dril
       </div>
       {floating && <span className={s.wFloatSize} aria-hidden="true" onPointerDown={floating.onSize} />}
     </section>
+  )
+}
+
+// A widget's "more" menu: its actions written out, opened from one button. Drawn in the document that holds the
+// button (a widget's own window has its own document), placed under the button's right edge, kept on screen.
+function WidgetMenu({ title, items }) {
+  const [at, setAt] = useState(null)
+  const btn = useRef(null)
+  const menu = useRef(null)
+  useEffect(() => {
+    if (!at) return undefined
+    const doc = btn.current?.ownerDocument || document
+    const away = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setAt(null) }
+    doc.addEventListener('pointerdown', away, true)
+    menu.current?.querySelector('[role="menuitem"]')?.focus()
+    return () => doc.removeEventListener('pointerdown', away, true)
+  }, [at])
+  if (!items.length) return null
+  const close = (refocus) => { setAt(null); if (refocus) btn.current?.focus() }
+  const open = () => {
+    const r = btn.current.getBoundingClientRect()
+    const win = btn.current.ownerDocument.defaultView || window
+    setAt({ top: Math.min(r.bottom + 4, win.innerHeight - 8 - items.length * 34), right: Math.max(8, win.innerWidth - r.right), body: btn.current.ownerDocument.body })
+  }
+  const onKey = (e) => {
+    const all = [...menu.current.querySelectorAll('[role="menuitem"]')]
+    const i = all.indexOf(e.target.ownerDocument.activeElement)
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); close(true) }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
+    }
+  }
+  return (
+    <>
+      <button ref={btn} type="button" className={s.wBtn} aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={!!at}
+        data-open={at ? '' : undefined} onClick={() => (at ? close(false) : open())}><UIcon name="more" size={15} gold={false} /></button>
+      {at && createPortal(
+        <div ref={menu} role="menu" aria-label={`${title}: more`} className={s.wMenu} data-testid="widget-menu" style={{ top: at.top, right: at.right }} onKeyDown={onKey}>
+          {items.map(it => (
+            <button key={it.label} type="button" role="menuitem" className={s.wMenuItem} aria-label={it.name} data-danger={it.danger ? '' : undefined}
+              onClick={() => { const el = btn.current; close(false); it.run(el) }}>
+              <UIcon name={it.icon} size={14} gold={false} /><span>{it.label}</span>
+            </button>
+          ))}
+        </div>, at.body)}
+    </>
   )
 }
 
@@ -239,7 +290,8 @@ export default function JournalBoard({ board, cards, view, edit, api, onSettings
       <PopoutWindow key={id} title={widgetTitle(w)} width={Math.max(480, w.w * 90)} height={Math.max(360, w.h * ROW_H + 80)}
         windowName={`uct-journal-${id}`} onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
         <div className={`${s.page} ${s.popPage}`} data-jboard="" {...(pageLook?.attrs || {})} style={pageLook?.style || undefined}>
-          <WidgetFrame w={w} card={cards[w.id]} view={view} edit={false} api={api} onSettings={() => {}} onSaid={() => {}} phone={false} drill={drill} />
+          {/* No gear and no menu in the window: settings and placement live on the board, where changes show too. */}
+          <WidgetFrame w={w} card={cards[w.id]} view={view} edit={false} api={api} onSettings={null} onSaid={() => {}} phone={false} drill={drill} />
         </div>
       </PopoutWindow>
     )
