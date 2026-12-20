@@ -6,6 +6,8 @@
 //   W1 the jump's FIRST candle setData is already the cut around the anchor, and every one is a few screens (CONTROL: the
 //      read is long, and the anchor bar is mid-read, out of the present's cut)
 //   W2 ...and the frame drawn is the anchor's: the date's last bar at the right edge, the member's span
+//   W3 a second date inside the rows already read: the anchor frame re-places the window for it (control.placeFor),
+//      never extends it from there to the old window's end (CONTROL: the second date is clear of the first cut)
 import { useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
@@ -194,6 +196,7 @@ function serve({ historyLatency = 300, history = 'ok' } = {}) {
     if (!m) return Promise.resolve(ok({}))
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
     // an older window (a scroll-back's, `to=` the oldest bar's day), or the window of a date gone to
+    if (m[2] === '1' && to === DATED2 && T.dated) return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: T.dated }))
     if (m[2] === '1' && to === DATED) return Promise.resolve(ok(T.dated === 'none' ? { ticker: 'SYN', tf: '1', bars: [], no_data: true } : { ticker: 'SYN', tf: '1', bars: T.dated || [] }))
     if (m[2] === '1' && to && T.older) return T.older.then((bars) => ok({ ticker: 'SYN', tf: '1', bars }))
     if (m[2] === '1') return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: minutes() }))
@@ -247,6 +250,7 @@ beforeEach(async () => {
 }, 60_000)   // (the first test's cold import of StockChart under load ran past the 10 s default hook bound)
 
 const DATED = '2026-11-03'
+const DATED2 = '2026-10-20'
 /** bar 0 at the centre of the plot (StockChart centerFirstBar): as many bars of blank left of it as bars right of it */
 const atOrigin = () => { const f = frame(); return !!f && f.from < -10 && Math.abs(f.from + f.to) <= 3 }
 async function until(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return Date.now() - t0; await wait(20) } return null }
@@ -296,6 +300,26 @@ describe('a date jump hands the library the cut its anchor frame draws (real Sto
     expect(jump[0].first, `first cut ${JSON.stringify(jump)}`).toBeLessThanOrEqual(LIB(ANCHOR_T) - WIDTH * 60)
     expect(jump[0].last, `first cut ${JSON.stringify(jump)}`).toBeGreaterThanOrEqual(LIB(ANCHOR_T))
     for (const c of jump) expect(c.n, `every cut a few screens: ${JSON.stringify(jump)}`).toBeLessThanOrEqual(1500)
+    expect(realCandles().length, 'the library holds a few screens').toBeLessThanOrEqual(1500)
+    const f = frame()
+    expect(f.to - f.from + 1, 'the member\'s span').toBeGreaterThanOrEqual(WIDTH - 2)
+    expect(f.to - f.from + 1).toBeLessThanOrEqual(WIDTH + 2)
+  }, 30_000)
+
+  it('W3 a second date inside the rows read: the frame re-places the window, never extends it', async () => {
+    T.dated = READ
+    await mount()
+    await T.setAnchor({ date: DATED, width: WIDTH })
+    expect(await until(() => frame()?.last === String(LIB(ANCHOR_T)), 5000), `NON-VACUITY: framed at the first date; ${JSON.stringify(frame())}`).not.toBeNull()
+    await wait(200)
+    // October 2026 is EDT, UTC-4
+    const t2 = sessionOn(9, 20).at(-1).t - 4 * 3600
+    expect(realCandles()[0].time, 'CONTROL: the second date is clear of the first cut').toBeGreaterThan(t2)
+    T.calls.length = 0
+    await T.setAnchor({ date: DATED2, width: WIDTH })
+    expect(await until(() => frame()?.last === String(t2), 5000), `NON-VACUITY: framed at the second date; ${JSON.stringify(frame())}`).not.toBeNull()
+    await wait(200)
+    for (const c of T.calls) expect(c.n, `every cut a few screens: ${JSON.stringify(T.calls)}`).toBeLessThanOrEqual(1500)
     expect(realCandles().length, 'the library holds a few screens').toBeLessThanOrEqual(1500)
     const f = frame()
     expect(f.to - f.from + 1, 'the member\'s span').toBeGreaterThanOrEqual(WIDTH - 2)
