@@ -80,8 +80,11 @@ not due), 20:00-04:00 ET (`bars_vendor_check._must_stop`), never while a settle 
 BARS_JUNK_REMOVE_SLICE_S (300) seconds a loop, so the loop's other passes keep their schedule; the slices of a night add
 up to at most BARS_JUNK_REMOVE_BUDGET_S (2,400). Worker: its nightly seed build, BEFORE the packs are built
 (`ffseed._nightly`, after the precision heal), one slice of BARS_JUNK_REMOVE_WORKER_BUDGET_S (600). One code path, each
-tier its own store. RESUMABLE (DATA_DIR/bars_junk_remove.json: the cursor in ticker order, per mode and cutoff, and a
-ticker cut mid-way resumes at the first day it did not finish); a pass that reached the end is done. A failed ticker is
+tier its own store. ORDER: the tickers members use first (`first_order`, frozen when the pass starts: the hot set the
+leader records from member views, `bars_boot_warm.hot_tickers`, then the charted $300M+ universe, `cap_universe`),
+then every other ticker in the store in ticker order. RESUMABLE (DATA_DIR/bars_junk_remove.json: the place in that
+first list and the cursor in ticker order, per mode and cutoff, and a ticker cut mid-way resumes at the first day it did
+not finish); a pass that reached the end is done. A failed ticker is
 asked again after the order is through, at most MAX_ATTEMPTS times. BOUNDED: BARS_JUNK_REMOVE_MAX_CALLS vendor pages a
 night (6,000; paced by the settle's token bucket, `bars_live_store._settle_take`), BARS_JUNK_REMOVE_TICKER_CALLS a
 ticker a night (400: past it the ticker resumes next night at the day it reached), BARS_JUNK_REMOVE_MAX_ROWS rows
@@ -128,6 +131,7 @@ BATCH = 200                                   # rows per delete transaction (the
 PAUSE_S = 0.05
 BREAKER = 10
 MAX_ATTEMPTS = 3
+FIRST_HOT = 1000                              # the recorded hot set's size (`bars_boot_warm.persist_hotset` keeps 1,000)
 TAPE_PAGE_CAP = 20
 LOG_ROWS = 5                                  # rows named per series in the log
 LOG_SERIES = 200                              # series named per night
@@ -786,7 +790,8 @@ def _state_path(tier: str) -> str:
 
 
 def _fresh_state(how: str, tier: str) -> dict:
-    return {"mode": how, "cutoff": cutoff(tier), "cursor": "", "failed": {}, "partial": {}, "done": False, "nights": 0,
+    return {"mode": how, "cutoff": cutoff(tier), "cursor": "", "first": None, "first_i": 0, "failed": {}, "partial": {},
+            "done": False, "nights": 0,
             "last_night": None, "night_s": 0.0, "night_calls": 0, "night_rows": 0, "night_over": None,
             "counts": {k: 0 for k in _COUNTS}}
 
@@ -850,20 +855,58 @@ def before_build(asof: date, now: Optional[datetime] = None, clock: Optional[Cal
         return None
 
 
+def first_order() -> List[str]:
+    """The tickers members use, most used first: the hot set the leader records from member views (padded with the
+    fixed liquid list), then the charted $300M+ universe in ticker order. Never raises (empty: ticker order alone)."""
+    out: List[str] = []
+    try:
+        from api.services import bars_boot_warm
+        out = [str(s).upper() for s in bars_boot_warm.hot_tickers(FIRST_HOT)[0]]
+    except Exception as e:  # noqa: BLE001
+        _log.info("[junk-remove] no hot set: %s", type(e).__name__)
+    try:
+        from api.services import cap_universe
+        seen = set(out)
+        out += sorted(s for s in (str(x).upper() for x in cap_universe.symbols()) if s not in seen)
+    except Exception as e:  # noqa: BLE001
+        _log.info("[junk-remove] no charted universe: %s", type(e).__name__)
+    return list(dict.fromkeys(out))
+
+
+def _held(sym: str, symbols: Optional[List[str]]) -> bool:
+    if symbols is not None:
+        return sym in symbols
+    from api.services import bars_sqlite
+    return bars_sqlite._conn().execute("SELECT 1 FROM ohlcv WHERE ticker=? LIMIT 1", (sym,)).fetchone() is not None
+
+
 def _next(st: dict, tried: set, symbols: Optional[List[str]]) -> Tuple[Optional[str], str]:
-    """The next ticker: one cut mid-way (resumed at its day), then the next after the cursor (one primary-key seek),
-    then a failed one not tried tonight."""
+    """The next ticker: one cut mid-way (resumed at its day), then the next of `first_order` the store holds, then the
+    next after the cursor not in that list (one primary-key seek each), then a failed one not tried tonight."""
     for sym in sorted(st["partial"]):
         if sym not in tried:
             return sym, "partial"
+    if st.get("first") is None:
+        st["first"], st["first_i"] = first_order(), 0
+    first = st["first"]
+    while int(st.get("first_i") or 0) < len(first):
+        sym = first[int(st.get("first_i") or 0)]
+        if sym not in tried and _held(sym, symbols):
+            return sym, "first"
+        st["first_i"] = int(st.get("first_i") or 0) + 1
     if not st.get("through"):
-        if symbols is not None:
-            nxt = next((s for s in sorted(symbols) if s > st["cursor"]), None)
-        else:
-            from api.services import bars_sqlite
-            r = bars_sqlite._conn().execute("SELECT ticker FROM ohlcv WHERE ticker>? ORDER BY ticker LIMIT 1",
-                                            (st["cursor"],)).fetchone()
-            nxt = None if r is None else str(r[0])
+        skip = set(first)
+        while True:
+            if symbols is not None:
+                nxt = next((s for s in sorted(symbols) if s > st["cursor"]), None)
+            else:
+                from api.services import bars_sqlite
+                r = bars_sqlite._conn().execute("SELECT ticker FROM ohlcv WHERE ticker>? ORDER BY ticker LIMIT 1",
+                                                (st["cursor"],)).fetchone()
+                nxt = None if r is None else str(r[0])
+            if nxt is None or nxt not in skip:
+                break
+            st["cursor"] = nxt                   # done in the first list: passed over
         if nxt is not None:
             return nxt, "order"
         st["through"] = True
@@ -992,6 +1035,8 @@ def run(night: int, *, tier: str = "bars-api", clock: Optional[Callable[[], date
                     st["partial"].pop(sym, None)
                 if src == "order":
                     st["cursor"] = sym
+                elif src == "first":
+                    st["first_i"] = int(st.get("first_i") or 0) + 1
                 else:
                     got["tickers"] = 0
                 got["calls"] = spent[0] - before

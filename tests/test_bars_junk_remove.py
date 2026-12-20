@@ -84,6 +84,7 @@ def junk(env, monkeypatch, request):
         monkeypatch.setenv(k, val)
     monkeypatch.setattr(vc, "REST", 0.0)
     monkeypatch.setattr(jr, "PAUSE_S", 0.0)
+    monkeypatch.setattr(jr, "first_order", lambda: [])        # ticker order here; the usage order has its own test
     v = {"5": {}, "1": {}, "calls": [], "fail": set(), "tape": {}, "tapes": [], "events": {}, "daily": {},
          "dailies": [], "S": S}
 
@@ -672,3 +673,54 @@ def test_is_fill_needs_volume_exactly_zero_a_flat_bar_and_the_previous_close():
     assert not jr.is_fill((1.1, 1.1, 1.1, 1.1, 1), prev) and not jr.is_fill((1.1, 1.1, 1.1, 1.1, 0.5), prev)
     assert not jr.is_fill((1.1, 1.2, 1.1, 1.1, 0), prev) and not jr.is_fill((1.2, 1.2, 1.2, 1.2, 0), prev)
     assert not jr.is_fill((1.1, 1.1, 1.1, 1.1, 0), None) and not jr.is_fill((1.1, 1.1, 1.1, 1.1, None), prev)
+
+
+# ── 6. order: the tickers members use first ───────────────────────────────────────────────────────────────────────────
+
+def test_the_pass_takes_the_tickers_members_use_first_then_the_rest_in_ticker_order_each_once(junk, monkeypatch):
+    S = junk["S"]
+    for sym in ("AAA", "MMM", "ZZZ"):
+        raw(sym, "5", {**S.held, S.vol[0]: S.vol[1]})
+        junk["5"][sym] = [vbar(t, r) for t, r in S.held.items()]
+    monkeypatch.setattr(jr, "first_order", lambda: ["ZZZ", "NOPE", "MMM"])   # NOPE: not in the store, passed over
+    seen = []
+    real = jr.plan_ticker
+    monkeypatch.setattr(jr, "plan_ticker", lambda sym, *a, **k: (seen.append(sym), real(sym, *a, **k))[1])
+    out = run(junk)
+    mine = [s for s in seen if s in ("AAA", "MMM", "ZZZ", "NOPE")]
+    assert mine == ["ZZZ", "MMM", "AAA"], "hot first, in their order; the rest after; none twice"
+    assert out["done"] and all(S.vol[0] not in held(s, "5") for s in ("AAA", "MMM", "ZZZ"))
+
+
+def test_a_slice_cut_in_the_first_list_resumes_there_next_slice(junk, monkeypatch):
+    S = junk["S"]
+    for sym in ("AAA", "MMM", "ZZZ"):
+        raw(sym, "5", {**S.held, S.vol[0]: S.vol[1]})
+        junk["5"][sym] = [vbar(t, r) for t, r in S.held.items()]
+    monkeypatch.setattr(jr, "first_order", lambda: ["ZZZ", "MMM"])
+    seen = []
+    real = jr.plan_ticker
+
+    def spy(sym, *a, **k):
+        seen.append(sym)
+        if sym == "MMM" and seen.count("MMM") == 1:
+            raise jr._Spent("time")
+        return real(sym, *a, **k)
+    monkeypatch.setattr(jr, "plan_ticker", spy)
+    assert run(junk)["ended"] == "out of time"
+    run(junk)
+    mine = [s for s in seen if s in ("AAA", "MMM", "ZZZ")]
+    assert mine == ["ZZZ", "MMM", "MMM", "AAA"], "MMM again (cut before it was judged), ZZZ not again"
+
+
+def test_first_order_is_the_recorded_hot_set_then_the_charted_universe_and_survives_neither(monkeypatch):
+    from api.services import bars_boot_warm, cap_universe
+    monkeypatch.setattr(bars_boot_warm, "hot_tickers", lambda n: (["NVDA", "spy", "NVDA"], "hotset"))
+    monkeypatch.setattr(cap_universe, "symbols", lambda: frozenset({"AAPL", "NVDA", "ABNB"}))
+    assert jr.first_order() == ["NVDA", "SPY", "AAPL", "ABNB"]
+
+    def boom(*a):
+        raise OSError("gone")
+    monkeypatch.setattr(bars_boot_warm, "hot_tickers", boom)
+    monkeypatch.setattr(cap_universe, "symbols", boom)
+    assert jr.first_order() == []
