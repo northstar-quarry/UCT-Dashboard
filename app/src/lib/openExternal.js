@@ -5,6 +5,6 @@ import { openExternal as nativeOpen, hasNativeCapability } from './nativeBridge'
 
 export async function openExternal(url) {
   if (hasNativeCapability('openExternal') && await nativeOpen(url)) return 'native'
-  window.open(url, '_blank', 'noopener')
+  window.open(url, '_blank', 'noopener,noreferrer')
   return 'tab'
 }

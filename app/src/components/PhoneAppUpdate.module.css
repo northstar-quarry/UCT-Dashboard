@@ -1,0 +1,49 @@
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+  background: rgba(0, 0, 0, 0.82);
+}
+
+.card {
+  width: min(360px, 100%);
+  padding: 24px 20px 20px;
+  background: var(--bg-elevated, var(--bg));
+  border: 1px solid var(--border, var(--text-muted));
+  border-radius: 14px;
+  color: var(--text);
+  text-align: center;
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.body {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted, var(--text));
+}
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--tap-min, 44px);
+  background: var(--accent);
+  border: 0;
+  border-radius: 10px;
+  color: #0b0b0b;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
