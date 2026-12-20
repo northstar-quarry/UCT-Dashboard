@@ -122,10 +122,11 @@ def test_no_vendor_answer_leaves_the_ticker(wbs):
 
 
 def test_a_bad_print_is_not_a_basis(wbs):
-    """Four prices NOT at one ratio: a wrong row of another kind (a wick), never rescaled here."""
+    """Four prices NOT at one ratio (three at 0.5, the high at 0.9): a wrong row of another kind, never rescaled here."""
     seed("WICK", k=1.0)
-    put("WICK", "W", [(WK, (10.0, 19.0, 9.0, 10.5, 500))])
-    assert wb.one_ratio((10.0, 19.0, 9.0, 10.5), (10.0, 11.0, 9.0, 10.5)) is None
+    put("WICK", "W", [(WK, (5.0, 9.9, 4.5, 5.25, 1000))])
+    assert wb.one_ratio((5.0, 9.9, 4.5, 5.25), (10.0, 11.0, 9.0, 10.5)) is None
+    assert wb.one_ratio((5.0, 5.5, 4.5, 5.25), (10.0, 11.0, 9.0, 10.5)) == pytest.approx(0.5)     # (control)
     assert wb.plan_basis("WICK", vendor_of())[0] == {}
 
 
