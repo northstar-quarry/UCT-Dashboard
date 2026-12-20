@@ -4642,6 +4642,21 @@
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-20: with BARS_OFF_SESSION_PURGE unset (count) web re-read the whole intraday history on every boot from ~15 to ~25 min after it (bg_lane, ~4,400 per-ticker WARNING lines a boot) and the pass's cursor write then lost to another web process under the 2 s busy_timeout ('off-session purge failed (non-fatal): database is locked' on 12-18 and on four 12-20 boots), so every boot restarted at 'A' and never finished. The cursor write now retries (OFF_SESSION_CURSOR_TRIES) and a finished count pass is not repeated. Count mode deletes nothing, so skipping a repeat changes no stored row; an apply pass never reads this switch. A rollback switch, not a gate. Rails: tests/test_bars_live_session_clamp.py."
     },
+    "BARS_OFF_SESSION_CHECKPOINT_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_sqlite.py::_off_session_checkpoint_s, read at each off-session pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = 60 (a running off-session pass records how far it got every 60 s); 0 = only at the end of the pass, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: the off-session pass starts ~16 min after a web boot and runs up to 10 min; web deployed every 15-20 min that day, so the next deploy's SIGTERM usually stopped the pass before its end-of-pass cursor write (production 435a271f: A..EP, then replaced) and the next boot began again at 'A'. The checkpoint writes the same cursor the end of the pass writes (mode, scope, errors so far), only for tickers already finished, so an apply pass can never skip an unpurged ticker. Rails: tests/test_bars_live_session_clamp.py."
+    },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",
