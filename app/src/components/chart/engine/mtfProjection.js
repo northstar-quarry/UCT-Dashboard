@@ -226,10 +226,10 @@ function dwmIndices(fb, frame, chartBars, chartTf) {
 function insideIndices(fb, frame, chartBars, chartTf) {
   const m = fb.length
   const byKey = new Map()
-  for (let j = 0; j < m; j++) {
-    const k = periodKeyOf(barDateOf(fb[j] && fb[j].t, frame), frame)
+  fb.forEach((bar, j) => {
+    const k = periodKeyOf(barDateOf(bar && bar.t, frame), frame)
     if (k) byKey.set(k, j)
-  }
+  })
   const n = chartBars.length
   const at = new Int32Array(n).fill(-1)
   let stale = false
