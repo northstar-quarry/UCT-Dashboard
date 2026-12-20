@@ -17,7 +17,7 @@ import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
 import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
 import { sessionRecover, sessionSignOut } from '../lib/nativeBridge'
-import { memberArrived, sealMemberStorage, reloadForNewMember } from '../lib/persistence/memberScope'
+import { ownerIs, adoptMemberStorage, sealMemberStorageLazy, notePageMember, reloadForNewMember } from '../lib/persistence/memberOwner'
 import { unregisterThisDevice } from '../lib/appPush'
 import { BillingUnavailableError, billingMode, setBillingModes } from '../lib/billingMode'
 
@@ -322,7 +322,9 @@ export function AuthProvider({ children }) {
         if (fromBoot) noteBootUser(data.user?.id ?? null)
         // ⛔⛔ (Lane O1) this browser's member data becomes THIS member's before anything renders for them, and BEFORE the
         // auth record below is rewritten (it is the legacy owner's evidence). Another member held in this page: reload.
-        if (memberArrived(data.user?.id ?? null).reload) reloadForNewMember()
+        // (a change of owner loads the swap first; if it cannot load, this is a transient failure: nothing is shown)
+        await adoptMemberStorage(data.user?.id ?? null)
+        if (notePageMember(data.user?.id ?? null)) reloadForNewMember()
         // ⭐ (2026-11-29, /charts first open) the member is published BEFORE React renders them. The readers gated on
         // the user (usePreferences(!loading && !!user), the board) mount in the commit that sets it, and SWR fetches
         // from a layout effect, which runs before this provider's passive effect below: with the member unpublished
@@ -355,8 +357,6 @@ export function AuthProvider({ children }) {
         // (iOS PR-10) inside the phone app a dropped cookie is not a sign-out: the shell re-signs in with its device
         // credential and reloads the page (at most once a minute; a no-op in a browser and when the feature is dark)
         if (res.status === 401) sessionRecover()
-        // ⛔ (Lane O1) nobody is signed in: the member data on this device is sealed to its owner, never left for the next
-        sealMemberStorage()
         publishPrefsUser(null)
         setSignedInHint(false)
         // ⛔ a seeded member is never left on screen once auth has said no
@@ -369,6 +369,9 @@ export function AuthProvider({ children }) {
         setSubscription(null)
         setTrial(null)
         setAuthTransient(false)
+        // ⛔ (Lane O1) nobody is signed in: the member data on this device is sealed to its owner, never left for the next
+        // (after the member is cleared: nothing waits on the swap's chunk to leave the screen)
+        try { await sealMemberStorageLazy() } catch { /* the next member's arrival seals it before they render */ }
         return { plan: 'free', role: null }
       }
     } catch {
@@ -385,7 +388,9 @@ export function AuthProvider({ children }) {
     if (!data?.user) return
     provisionalRef.current = true
     seededAtRef.current = Date.now()
-    memberArrived(data.user.id)   // (Lane O1) the seeded member's own data, never the last account's
+    // ⛔ (Lane O1) never seeded over ANOTHER account's data on this browser: /me answers first, and the swap runs then
+    if (!ownerIs(data.user.id)) return
+    notePageMember(data.user.id)
     publishPrefsUser(data.user.id)
     // a record is only ever written for a member who may enter (lib/authSnapshot.js): the verification state is not kept
     data.user = { ...data.user, email_verified: true }
@@ -497,7 +502,8 @@ export function AuthProvider({ children }) {
     // 2FA accounts don't get a session from the password alone — the caller
     // shows the code step and finishes via verifyTotp.
     if (data.requires_totp) return data
-    if (memberArrived(data.user?.id ?? null).reload) reloadForNewMember()   // (Lane O1) see fetchUser
+    await adoptMemberStorage(data.user?.id ?? null)   // (Lane O1) see fetchUser
+    if (notePageMember(data.user?.id ?? null)) reloadForNewMember()
     setUser(data.user)
     pingOtherTabs()
     setPlan(data.plan)
@@ -523,7 +529,8 @@ export function AuthProvider({ children }) {
       throw e
     }
     const data = await res.json()
-    if (memberArrived(data.user?.id ?? null).reload) reloadForNewMember()   // (Lane O1) see fetchUser
+    await adoptMemberStorage(data.user?.id ?? null)   // (Lane O1) see fetchUser
+    if (notePageMember(data.user?.id ?? null)) reloadForNewMember()
     setUser(data.user)
     pingOtherTabs()
     setPlan(data.plan)
@@ -546,7 +553,8 @@ export function AuthProvider({ children }) {
       throw new Error(err.detail || 'Signup failed')
     }
     const data = await res.json()
-    if (memberArrived(data.user?.id ?? null).reload) reloadForNewMember()   // (Lane O1) see fetchUser
+    await adoptMemberStorage(data.user?.id ?? null)   // (Lane O1) see fetchUser
+    if (notePageMember(data.user?.id ?? null)) reloadForNewMember()
     setUser(data.user)
     pingOtherTabs()
     setPlan(data.plan)
@@ -559,9 +567,6 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     // ⛔ (review of #3518, S2) the device forgets the member FIRST, synchronously: a sign-out held by a deploy and a tab
     // closed meanwhile must never leave the member seeded on a shared device
-    // ⛔⛔ (Lane O1) and the member's data on this device is sealed to them (moved to their vault), before anything is
-    // awaited: the next account to sign in here never reads it, and this member gets it back when they return
-    sealMemberStorage()
     clearAuthSnapshot()
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
     // (2026-12-02) ...nor the kept definitions list: only the 401 path forgot it; a pressed sign-out left it in storage
@@ -569,6 +574,9 @@ export function AuthProvider({ children }) {
     setSignedInHint(false)
     provisionalRef.current = false
     setAuthProvisional(false)
+    // ⛔⛔ (Lane O1) the member's data on this device is sealed to them (moved to their vault) before the sign-out is sent:
+    // the next account to sign in here never reads it, and this member gets it back when they return
+    try { await sealMemberStorageLazy() } catch { /* the next member's arrival seals it before they render */ }
     // (iOS PR-10) inside the phone app the shell revokes its "stay signed in" credential BEFORE the logout request, while
     // the cookie still works, then wipes its Keychain; a no-op in a browser. After the synchronous forgetting above (AS10:
     // the device forgets the member before anything is awaited). Bounded: a shell that never answers cannot hold it.

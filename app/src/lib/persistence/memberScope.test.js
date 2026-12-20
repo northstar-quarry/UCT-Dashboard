@@ -11,8 +11,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   OWNER_KEY, VAULT_PREFIX, UNCLAIMED, MEMBER_LOCAL_KEYS, MEMBER_LOCAL_PREFIXES, MEMBER_SESSION_KEYS, isMemberKey,
-  reconcileMemberStorage, sealMemberStorage, memberArrived, ownsLiveStorage, legacyOwnerEvidence, __resetMemberScopeForTests,
+  reconcileMemberStorage, sealMemberStorage, ownsLiveStorage, legacyOwnerEvidence,
 } from './memberScope'
+import { notePageMember, adoptMemberStorage, __resetMemberScopeForTests } from './memberOwner'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const MANIFEST = JSON.parse(readFileSync(path.join(HERE, 'persistenceManifest.json'), 'utf8'))
@@ -122,11 +123,12 @@ describe('the swap: account A\'s data never appears for account B on the same br
     expect(localStorage.getItem('barspack.version')).toBe('42')
   })
 
-  it('S9 the page reloads when a DIFFERENT member arrives in a page that held one (in-memory copies)', () => {
-    expect(memberArrived('A').reload).toBe(false)
-    expect(memberArrived('A').reload).toBe(false)
-    expect(memberArrived(null).reload).toBe(false)
-    expect(memberArrived('B').reload).toBe(true)
+  it('S9 the page reloads when a DIFFERENT member arrives in a page that held one (in-memory copies)', async () => {
+    expect(notePageMember('A')).toBe(false)
+    expect(notePageMember('A')).toBe(false)
+    expect(notePageMember(null)).toBe(false)
+    expect(notePageMember('B')).toBe(true)
+    await adoptMemberStorage('B')
     expect(localStorage.getItem(OWNER_KEY)).toBe('B')
   })
 })

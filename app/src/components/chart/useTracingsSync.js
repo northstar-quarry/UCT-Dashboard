@@ -19,7 +19,8 @@ import usePreferences, { parsePref } from '../../hooks/usePreferences'
 import * as drawingsStore from './drawingsStore'
 import { TRACINGS_STORE_ENABLED } from './tracingsStoreFlag'
 import { prefsUser } from '../../lib/prefsSession'
-import { OWNER_KEY, readUnclaimedTracings, claimUnclaimedTracings } from '../../lib/persistence/memberScope'
+import { OWNER_KEY } from '../../lib/persistence/memberOwner'
+import { readUnclaimedTracings, claimUnclaimedTracings } from '../../lib/persistence/memberScope'
 
 const PREF_KEY = 'tracings_doc'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on

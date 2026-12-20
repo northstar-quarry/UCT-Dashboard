@@ -65,6 +65,8 @@ const keep = (id, { at = Date.now(), role = 'member' } = {}) => {
   localStorage.setItem('uct.boardSnapshot', '1')
   localStorage.setItem('uct.signedIn.v1', '1')
   writeAuthSnapshot(me(id, { role }), { now: at })
+  // (Lane O1) the /me that wrote the kept answer first made this browser's member data the member's (memberOwner.js)
+  localStorage.setItem('uct.memberScope.owner', String(id))
 }
 const kept = () => JSON.parse(localStorage.getItem(AUTH_SNAPSHOT_KEY) || 'null')
 
@@ -204,6 +206,15 @@ describe('a warm reload renders the held member while /me is out', () => {
     act(() => { S.seen.logout() })            // its request never answers (a deploy)
     expect(localStorage.getItem(AUTH_SNAPSHOT_KEY), 'the kept answer outlived a held sign-out').toBeNull()
     expect(localStorage.getItem('uct.signedIn.v1'), 'the signed-in mark outlived a held sign-out').toBeNull()
+  })
+
+  it('AS13 (Lane O1) no seed over ANOTHER account\'s data on this browser: the page waits for /me', async () => {
+    keep('A')
+    localStorage.setItem('uct.memberScope.owner', 'B')      // the live member data is recorded as B's
+    boot(pending())
+    await settle()
+    expect(screen.queryByText('page as A'), 'seeded A over B\'s data').toBeNull()
+    expect(S.seen?.user ?? null).toBeNull()
   })
 
   it('AS11 (S3) only id, display name and role are kept of the member; an unverified member is not kept', () => {

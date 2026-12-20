@@ -19,12 +19,16 @@
 //   * sessionStorage member keys are per tab and short-lived: CLEARED on any change of owner, never sealed.
 //   * IndexedDB: the only member store, the offline notebook, is already one database per account (`uct_notebook_<id>`).
 // In-memory copies (stores that read storage once, SWR caches) are the other half: AuthContext reloads the page when a
-// DIFFERENT member arrives in a page that already held one (`memberArrived` returns `reload`).
+// DIFFERENT member arrives in a page that already held one (memberOwner.js `notePageMember`).
+// ⚡ NOT ON FIRST OPEN: this module is imported only when the owner CHANGES (memberOwner.js `loadMemberScope`); the
+// common arrival (the same member again) is one getItem in the entry chunk (Notebook first-open byte budget).
 //
 // ⛔ The key lists below are the audit (PR body: the storage-key table). A new localStorage key holding member data
 // belongs here; `memberScope.test.js` fails for a manifest `work` entry that is neither listed nor marked per-account.
 
-export const OWNER_KEY = 'uct.memberScope.owner'      // '<id>' | '~out:<id>' (signed out; data still <id>'s)
+import { OWNER_KEY } from './memberOwner'
+
+export { OWNER_KEY }                                   // '<id>' | '~out:<id>' (signed out; data still <id>'s)
 export const VAULT_PREFIX = 'uct.memberVault:'        // + '<id>:' + key
 export const UNCLAIMED = '~unclaimed'
 const OUT = '~out:'
@@ -204,25 +208,3 @@ export function claimUnclaimedTracings(id, ls = safeStorage()) {
   }
   return moved
 }
-
-// ─── The page's member (AuthContext) ────────────────────────────────────────────
-let pageMember = null
-// (a test environment has no navigation: jsdom logs one; tests that need it install their own)
-let reloader = import.meta.env?.MODE === 'test' ? () => {} : () => { try { window.location.reload() } catch { /* */ } }
-
-/** A member was committed in this page (the seed, /me, login, sign-up). Storage is made theirs before anything renders
- *  for them; `reload` is true when this page already held ANOTHER member, whose copies may still be in memory. */
-export function memberArrived(id) {
-  if (id == null) return { reload: false }
-  reconcileMemberStorage(id)
-  const prev = pageMember
-  pageMember = String(id)
-  return { reload: prev != null && prev !== pageMember }
-}
-
-/** Reload the page (a different member arrived). */
-export function reloadForNewMember() { reloader() }
-
-/** Tests only. */
-export function __setReloaderForTests(fn) { reloader = fn }
-export function __resetMemberScopeForTests() { pageMember = null }

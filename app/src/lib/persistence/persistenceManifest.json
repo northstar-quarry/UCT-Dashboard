@@ -3999,6 +3999,7 @@
       "label": "Which account the member data on this device belongs to",
       "files": [
         "app/src/components/chart/useTracingsSync.js",
+        "app/src/lib/persistence/memberOwner.js",
         "app/src/lib/persistence/memberScope.js"
       ]
     },

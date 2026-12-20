@@ -7,9 +7,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import * as drawingsStore from './drawingsStore'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
-import {
-  memberArrived, sealMemberStorage, reconcileMemberStorage, __resetMemberScopeForTests, OWNER_KEY, VAULT_PREFIX, UNCLAIMED,
-} from '../../lib/persistence/memberScope'
+import { sealMemberStorage, reconcileMemberStorage, OWNER_KEY, VAULT_PREFIX, UNCLAIMED } from '../../lib/persistence/memberScope'
+import { notePageMember, __resetMemberScopeForTests } from '../../lib/persistence/memberOwner'
 
 // one preferences document per account; the hook reads and writes the signed-in account's
 const servers = {}
@@ -29,11 +28,12 @@ const pushedTo = (who) => servers[who]?.tracings_doc || ''
 
 /** Sign `who` in on this browser, as AuthContext does: storage becomes theirs, the member is published. */
 function signIn(who) {
-  const r = memberArrived(who)
+  reconcileMemberStorage(who)
+  const reload = notePageMember(who)
   account = who
   publishPrefsUser(who)
-  if (r.reload) drawingsStore._reset()            // the reload: nothing of the last member stays in memory
-  return r
+  if (reload) drawingsStore._reset()              // the reload: nothing of the last member stays in memory
+  return { reload }
 }
 function signOut() {
   sealMemberStorage()

@@ -9,7 +9,7 @@ import { AuthProvider, useAuth } from './AuthContext'
 import { __resetBootFetchForTests } from '../lib/bootFetch'
 import { __resetPrefsSessionForTests } from '../lib/prefsSession'
 import { __resetForTest as resetLivePriceStore } from '../hooks/livePriceStore'
-import { __resetMemberScopeForTests, __setReloaderForTests, OWNER_KEY } from '../lib/persistence/memberScope'
+import { __resetMemberScopeForTests, __setReloaderForTests, OWNER_KEY } from '../lib/persistence/memberOwner'
 
 const me = (id) => ({ user: { id, email: `${id}@uct.dev`, role: 'user', email_verified: true }, plan: 'pro', subscription: null, trial: null, billing: {} })
 const res = (data, status = 200) => ({ ok: status < 400, status, headers: { get: () => null }, json: () => Promise.resolve(data) })
