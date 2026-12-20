@@ -408,22 +408,23 @@ def test_a_timeframe_read_must_be_declared():
 
 @pytest.mark.parametrize("tf,declared,problem", [
     ("D", "['60', '240', 'D']", True), ("D", "['W', 'M']", False), ("60", "['240', 'D']", False),
-    ("60", "['60']", True), ("D", "[]", False), (None, "['60']", False),
+    # (2026-12-19) the chart's OWN timeframe is its own bars (`script_server_lane.own_timeframe_read`), never sent back
+    ("60", "['60']", False), ("60", "['30']", True), ("D", "['D']", False), ("D", "[]", False), (None, "['60']", False),
 ])
-def test_a_timeframe_not_above_the_charts_own_is_sent_back(tf, declared, problem):
+def test_a_timeframe_below_the_charts_own_is_sent_back(tf, declared, problem):
     src = f"indicator({{ symbols: [], timeframes: {declared} }})"
     chart = {"sym": "AAPL", "tf": tf} if tf else None
     got = sjs.timeframe_problem(src, chart)
     assert bool(got) is problem
     if problem:
-        assert "not above this chart's own timeframe" in got
+        assert "below this chart's own timeframe" in got
 
 
 # ⭐⭐ (2026-12-14, set d multi_timeframe-D007) 'D' declared for bar.intrabars on a weekly or monthly chart is the days inside
 # each bar, not a lower read: it is not sent back. Without the intrabars read, or on a daily chart, it still is.
 @pytest.mark.parametrize("tf,body,problem", [
     ("W", "bar.intrabars('D', 'close')", False), ("M", 'bar.intrabars( "D" )', False),
-    ("W", "bar.tf('D', 'close')", True), ("D", "bar.intrabars('D', 'close')", True),
+    ("W", "bar.tf('D', 'close')", True), ("D", "bar.intrabars('D', 'close')", False),   # (2026-12-19) a daily chart's own
     ("W", "bar.intrabars('D', 'close'); bar.tf('60')", True),
 ])
 def test_the_days_inside_a_weekly_bar_are_not_a_lower_read(tf, body, problem):
@@ -446,7 +447,7 @@ def test_a_build_reading_a_timeframe_below_the_chart_is_sent_back_before_it_ship
     client = model([js_writes(low, [GAP]), js_writes(ENDED, [GAP])], plan=ZONES)
     r = ask(conv, image=PICTURE)
     assert len(client.calls) == 2 and r["ok"] is True, (r.get("gate"), r.get("reason"))
-    assert "not above this chart's own timeframe" in str(client.calls[1]["messages"])
+    assert "below this chart's own timeframe" in str(client.calls[1]["messages"])
 
 
 # ── round 5: render and compare; both sides of a pair ──

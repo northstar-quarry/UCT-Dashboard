@@ -512,3 +512,20 @@
 @media (max-width: 640px) {
   .logFab { display: none; }
 }
+
+/* D18 (Lane L2, 2026-12-20): ONE title on the touch tiers. At <=1024 px the app's top bar (MobileNav)
+   already names the page "Journal", so the in-page "Trade Journal" title was a second one above the
+   tools. It stays in the document as the page's h1 for VoiceOver (the top bar's title is not a
+   heading), only off-screen. The desktop tier (>=1025, no top bar) keeps it as it was. */
+@media (max-width: 1024px) {
+  .heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}

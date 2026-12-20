@@ -11,6 +11,7 @@
 // Strictly additive: anything missing here, the panel asks the server for exactly as before.
 import { whenFirstChartPainted } from './firstChartPaint'
 import { isAppVisible } from './deskVisibility'
+import { packsSkipped } from './lightPacks'
 
 export const PACK_FORMAT = 1
 const RECHECK_MS = 2 * 3600 * 1000
@@ -160,8 +161,16 @@ export function initEarningsPack() {
   _started = true
   // A member who asked their browser to spare data keeps the per-company reads.
   if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return
-  whenFirstChartPainted(() => { loadEarningsPack() })
-  setInterval(() => { if (isAppVisible()) loadEarningsPack() }, RECHECK_MS)
+  // ⭐ So does a LIGHT browser (lib/lightPacks.js: the iOS / Android app, and a browser that opted in), app defect P2
+  // (2026-12-20). The pack is 16 shards, ~51 MB of JSON text (5,721 companies) held in the page's memory, read again on
+  // every launch: in the app's emulation it kept the network busy ~4 s after the chart had drawn on every /charts load,
+  // and on an iPhone it is ~100 MB of the web view's heap for tables only the company sheet shows. The sheet asks the
+  // server for its one company (`/api/earnings-intel/{sym}`), as it does before the pack lands anyway. The "a company
+  // reported" check below is one small read and stays.
+  if (!packsSkipped()) {
+    whenFirstChartPainted(() => { loadEarningsPack() })
+    setInterval(() => { if (isAppVisible()) loadEarningsPack() }, RECHECK_MS)
+  }
   setInterval(() => { if (isAppVisible()) checkEarningsChanged() }, CHANGED_MS)
 }
 

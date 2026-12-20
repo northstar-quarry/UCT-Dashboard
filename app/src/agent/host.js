@@ -19,7 +19,7 @@ import { WORKSPACE_MENU_TYPES } from '../widgets/registry'
 import { withoutDerivedOpts } from './derivedOpts'
 import { UCT_DEFAULT_ID } from '../pages/charts/layoutDockPins'
 import * as drawingsStore from '../components/chart/drawingsStore'
-import { readFlagged, writeFlagged } from '../hooks/flaggedStore'
+import { readFlagged, writeFlagged, snapshotFlagState, restoreFlagState } from '../hooks/flaggedStore'
 import { mountedListViews } from '../pages/watchlist/watchlistViews'
 import { mountedWidgetDoor } from '../pages/charts/widgetDoors'
 // ⭐ W1-B B-03 (announced to Indicators): the indicator-alert product's OWN writers, called — never modified
@@ -447,7 +447,7 @@ export function buildLayoutSource(getLayouts) {
 
 /**
  * The Flagged set — the SAME store every star, Shift+F and useFlagged reads (hooks/flaggedStore.js: this browser's copy is
- * the truth, and every mounted star follows its event), then the same whole-set route useFlagged's sync posts. Awaited
+ * the cache, and every mounted star follows its event), then the same route useFlagged's sync posts, as a CHANGE (add/remove). Awaited
  * here, where the star's sync is fire-and-forget: a save the server refuses is taken back and the Agent says so.
  */
 export function buildFlaggedSource({ request = (u, o) => fetch(u, { credentials: 'include', ...o }) } = {}) {
@@ -455,11 +455,17 @@ export function buildFlaggedSource({ request = (u, o) => fetch(u, { credentials:
     read: () => [...readFlagged()],
     async write(symbols) {
       const before = readFlagged()
+      const snap = snapshotFlagState()
+      const was = new Set(before.map((x) => String(x).toUpperCase()))
+      const now = new Set((symbols || []).map((x) => String(x).toUpperCase()))
+      // The CHANGE, never the whole set: the server is the authority, and this browser's copy may be behind it.
+      const add = [...now].filter((x) => !was.has(x))
+      const remove = [...was].filter((x) => !now.has(x))
       writeFlagged(symbols)
       try {
-        const r = await request('/api/watchlists/flagged/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbols }) })
+        const r = await request('/api/watchlists/flagged/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ add, remove }) })
         if (!r.ok) throw new Error(`saving the flags failed (${r.status})`)
-      } catch (e) { writeFlagged(before); throw e }
+      } catch (e) { restoreFlagState(snap); throw e }
     },
   }
 }

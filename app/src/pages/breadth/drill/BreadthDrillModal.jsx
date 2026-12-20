@@ -79,7 +79,7 @@ function scanKeyTarget(e) {
 // bar is hidden (`hosted`), because this window owns identity, layout and close.
 
 export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose, rows = null, drillCols = null, onNavigate = null, universe = 'uct' }) {
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref, loading: prefsLoading, readFailed: prefsReadFailed } = usePreferences()
   // Same expression ChartsWorkspace uses, deliberately — not a near-equivalent.
   const chartsTheme = prefs?.charts_theme || 'default'
 
@@ -89,8 +89,8 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   // The app theme (Slate, Graphite, Light…). The chart and the list wear it
   // until the member changes their look themselves (see drillTheme.js).
   const appTheme = prefs?.theme ?? null
-  const [board, setBoard] = useState(() => {
-    const raw = prefs?.[DRILL_BOARD_PREF]
+  const seedBoard = (prefsNow) => {
+    const raw = prefsNow?.[DRILL_BOARD_PREF]
     const parsed = parseBoard(raw, scanSeedOpts())
     // The scan day's options: the board's saved values, else the localStorage mirror.
     let stored = {}
@@ -98,7 +98,20 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
     const local = readDayPrefsLocal()
     for (const k of ['markDay', 'replay']) if (typeof stored?.[k] !== 'boolean' && typeof local[k] === 'boolean') parsed[k] = local[k]
     return followAppTheme(parsed, appTheme, scanSeedOpts().settings)
-  })
+  }
+  const [board, setBoard] = useState(() => seedBoard(prefs))
+  // ⛔ (Lane M1, 2026-12-20) A BOARD SEEDED FROM DEFAULTS NEVER REPLACES THE MEMBER'S SAVED ONE. The save below used to
+  // fire 500 ms after EVERY open, so an open before the preferences answered (or after a refused read, served as `{}`)
+  // wrote the default board over the saved one. Now only a board the member CHANGED is saved, and only when it was
+  // seeded from the server's answer; a board seeded before that answer is re-seeded from it if untouched.
+  const boardTouchedRef = useRef(false)
+  const boardDirtyRef = useRef(false)     // a member change not yet handed to setPref
+  const seededFromServerRef = useRef(!prefsLoading && !prefsReadFailed)
+  useEffect(() => {
+    if (seededFromServerRef.current || prefsLoading || prefsReadFailed) return
+    seededFromServerRef.current = true
+    if (!boardTouchedRef.current) setBoard(seedBoard(prefs))
+  }, [prefsLoading, prefsReadFailed])   // eslint-disable-line react-hooks/exhaustive-deps
   // Re-skin on an app-theme switch, and notice when the member takes over a
   // widget's look (followAppTheme marks it and stops following). Adjusted while
   // rendering, not in an effect: followAppTheme returns the same board once it
@@ -122,6 +135,8 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
     [hoursBoard, withdrawn],
   )
   const onBoardChange = useCallback((fn) => {
+    boardTouchedRef.current = true
+    boardDirtyRef.current = true
     setBoard(prev => keepHours(prev, typeof fn === 'function' ? fn(showAccountHours(prev, accountHours)) : fn, accountHours))
   }, [accountHours])
 
@@ -151,7 +166,10 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   useEffect(() => { boardRef.current = board }, [board])
   useEffect(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current)
+    if (!boardTouchedRef.current || !seededFromServerRef.current) return undefined
     saveTimer.current = setTimeout(() => {
+      saveTimer.current = null
+      boardDirtyRef.current = false
       setPref(DRILL_BOARD_PREF, serializeBoard(boardRef.current))
     }, 500)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
@@ -162,6 +180,8 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   const [tfPresses] = useState(() => createTfPressQueue({
     defer: afterPaint,
     write: (presses) => {
+      boardTouchedRef.current = true
+      boardDirtyRef.current = true
       boardRef.current = applyTfPresses(boardRef.current, presses)   // (a close before the render saves it)
       setBoard((prev) => applyTfPresses(prev, presses))
       return true
@@ -172,8 +192,10 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   ), [tfPresses])
   useEffect(() => () => {
     tfPresses.flush({ now: true })
-    if (saveTimer.current) {
-      clearTimeout(saveTimer.current)
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    // (a member change still unsaved, on a board seeded from the server's answer: never a default seed)
+    if (boardDirtyRef.current && seededFromServerRef.current) {
+      boardDirtyRef.current = false
       setPref(DRILL_BOARD_PREF, serializeBoard(boardRef.current))
     }
   }, [setPref, tfPresses])

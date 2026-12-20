@@ -52,7 +52,8 @@ the number as returned: a series whose unit is millions or billions (its unit in
 label names (`* 1e6` for millions to dollars) before it is a marker's text, so $1.5T never reads as 1.5K.
 
 Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
-teal. Never a colour name (`'red'`), never `rgba(...)`.
+teal. Write colours in hex; a pasted program's `rgba(r, g, b, a)` and common names are read as the hex they mean, but hex is the form to write.
+A `fill` or `background` may return `{ color }` on a bar as well as the colour itself; a line's `dash: [on, off]` draws dotted (2 px or less) or dashed.
 A shade the member calls "light" or "very light" must still be SEEN on a dark chart: `33` (20%) for light, `26` (15%) for very light, never below `1A` (10%), which disappears.
 
 More output types, each drawn by the chart:
@@ -83,7 +84,10 @@ More output types, each drawn by the chart:
 - A line on the price pane takes a colour the chart's own averages do not already use (they are drawn green, pink, blue and
   orange): purple `#7e57c2`, cyan `#00bcd4`, yellow `#fdd835` or white `#d1d4dc`. A colour the member names is theirs, and
   up / down colours keep their meaning.
+- A `line`, `step`, `area` or `histogram` takes `axisLabel: true` to show its current value as a tag on the price axis (Deepvue's `showPriceAxisLabel`, TradingView's price label), or `axisLabel: false` to hide it; with none the chart decides.
 - How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals.
+- An output drawn only while a true/false setting is on (a line the member switches on): `showWhen: 'showSignal'` on a
+  line, step, histogram, area or marker, naming a `bool` setting.
 - A state, a phase or a stage is read by its NAME, never as a number: `names: { 1: 'Accumulation', 2: 'Advance', 3: 'Distribution', 4: 'Decline' }` on an output (a `value` with `legend: true`, or a `line` / `step`) and the legend prints that name for that value. The script still returns the number.
 - A `histogram` whose values sit around a level (an oscillator centred on 50) declares `base: 50`: its bars grow from 50, not from zero (without it they draw as one solid block up from zero).
 - `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back). A line or step shifted AHEAD (`offset: 26`, or `offset: '<int input>'`) is drawn past the newest bar too: the chart carries its newest values into the space ahead of price, and a `fill` between two lines shifted alike with them (an Ichimoku cloud projected ahead). Never draw that part yourself with `bar.line` or `bar.polyline`.
@@ -138,16 +142,21 @@ back). It may also be AHEAD, up to {{MAX_FUTURE_BARS}} bars after the bar being 
 included: `bar.index + 10` is ten bars to the right (a projected line, a target, a volume profile drawn on the right of the
 chart, a box over the next session). Only the drawing is placed there; no bar is ever read ahead. `y` is a price.
 
-- `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip })`: a callout
-  (`'down'`, the default, sits above the point and points down to it).
+- `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip, bold, italic, align })`: a callout
+  (`'down'`, the default, sits above the point and points down to it; `'center'` is a body centred on the point, and
+  `'upper_left'`, `'upper_right'`, `'lower_left'`, `'lower_right'` put that corner of the body on it). `size` is `'tiny'` to `'huge'` or points (6 to 40);
+  `bold` / `italic` are true or false; `align` is `'left'`, `'center'` or `'right'` (the text's lines); `offsetX` /
+  `offsetY` nudge it that many screen pixels from its point (right and down are positive, -200 to 200).
 - `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
 - `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
   (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
-- `bar.table(id, position, rows, { bg, border })`: `position` is `null` unless the member names a place: UCT then puts
+- `bar.table(id, position, rows, { bg, border, borderWidth, frame, frameWidth })`: `position` is `null` unless the member names a place: UCT then puts
   the table in the corner that hides the fewest bars and moves it as the chart pans (a corner you pick covers the
   newest candles or the range buttons). A place the member names is `'top_left'`, `'top_center'`, `'top_right'`,
   `'middle_left'`, `'middle_center'`, `'middle_right'`, `'bottom_left'`, `'bottom_center'` or `'bottom_right'`;
-  `rows` is an array of rows, each an array of cells, a cell a string, a number or `{ text, color, bg, size }`. Draw a
+  `rows` is an array of rows, each an array of cells, a cell a string, a number or `{ text, color, bg, size, align, valign,
+  bold, italic }` (`align` `'left'`/`'center'`/`'right'`, `valign` `'top'`/`'middle'`/`'bottom'`, `size` a word or points).
+  `border` / `borderWidth` draw the lines between cells, `frame` / `frameWidth` the table's outer edge (pixels, 0 to 10). Draw a
   table on the last bar only: `if (bar.isLast) bar.table('dash', null, [['ADR', adr.toFixed(1) + '%']])`.
 - `bar.remove(id)`: deletes a drawing (a box that ended, a level that broke).
 - Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
@@ -166,7 +175,9 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.session`: the bar's NEW YORK trading session, never the UTC date: `day` ("2026-11-27"), `minute` (minutes after New York midnight; 570 is 09:30, 960 is 16:00; `null` on a daily or longer chart), `weekday` (0 is Sunday), `regular` (its stamp is inside 09:30 to 16:00 on a weekday; always `true` on a daily chart), `opens` (this bar HOLDS the 09:30 open; always `true` on a daily chart) and `isNew` (the first bar of its day). Find the session's opening bar with `opens`, never with `minute === 570`: an extended-hours hourly chart is stamped on the clock hour, so its opening bar is stamped 09:00 (it holds 09:00 to 10:00, and its stamp is not `regular`) and no bar starts at 09:30; a regular-hours chart stamps it 09:30. "The first N minutes" are the `opens` bar and the bars after it that END by 09:30 + N (stamp plus the chart's minutes per bar, the difference of two `minute`s in one session); when that is not exactly N minutes (an hourly bar that straddles the open on an extended-hours chart holds 09:00 to 10:00), say the span it covers in `reply`. Split, count and compare sessions with `bar.session.day` and `isNew`, and "the same time of day" with `minute`; never with `bar.time` arithmetic.
 - `bar.inSession(spec, tz)`: is this bar inside a session window, Pine's `time(timeframe.period, spec, tz)`: `'0930-1600'`, `'1800-0200'` (past midnight), `'0930-1600:23456'` (days, 1 is Sunday). `tz` is New York unless given as `'UTC'` or `'UTC+1'` / `'GMT-5'`.
 - `bar.input.<key>`: the member's setting (its `default` unless changed).
-- Setting types: `int`, `float` (with `min`/`max`), `bool`, `color` (`'#RRGGBB'`), `symbol` (a ticker, read with `bar.symbol`), `choice` (`{ type: 'choice', options: ['SMA', 'EMA', 'WMA'], default: 'EMA', label: 'MA type' }`: the value is the option's text) and `source` (`{ type: 'source', default: 'close', label: 'Source' }`: one of open, high, low, close, hl2, hlc3, ohlc4, volume, read as `bar.ta.ema(bar.input.src, 20)`) and `session` (`{ type: 'session', default: '0930-1600', label: 'Session' }`, read with `bar.inSession(bar.input.sess)`). A DAY the member picks (a start date, an anchor, "since the March low", "from the IPO") is a `date` setting (`{ type: 'date', default: '2026-01-02', label: 'Start date' }`: a date picker; its value is the day spelled as `bar.session.day` spells it, so compare the two as text: `bar.session.day >= bar.input.start`), never a typed number such as 20260102. When the member names alternatives ("SMA or EMA", a mode, which price to use), declare a `choice` or `source` setting with their pick as the default, never one of them hard-coded.
+- Setting types: `int`, `float` (with `min`/`max`), `bool`, `color` (`'#RRGGBB'`), `symbol` (a ticker, read with `bar.symbol`), `choice` (`{ type: 'choice', options: ['SMA', 'EMA', 'WMA'], default: 'EMA', label: 'MA type' }`: the value is the option's text) and `source` (`{ type: 'source', default: 'close', label: 'Source' }`: one of open, high, low, close, hl2, hlc3, ohlc4, volume, read as `bar.ta.ema(bar.input.src, 20)`) and `session` (`{ type: 'session', default: '0930-1600', label: 'Session' }`, read with `bar.inSession(bar.input.sess)`) and `text` (`{ type: 'text', default: 'Breakout', label: 'Caption' }`: words the member types, such as a label's caption, at most 64 characters). A DAY the member picks (a start date, an anchor, "since the March low", "from the IPO") is a `date` setting (`{ type: 'date', default: '2026-01-02', label: 'Start date' }`: a date picker; its value is the day spelled as `bar.session.day` spells it, so compare the two as text: `bar.session.day >= bar.input.start`), never a typed number such as 20260102. When the member names alternatives ("SMA or EMA", a mode, which price to use), declare a `choice` or `source` setting with their pick as the default, never one of them hard-coded.
+- A setting that only matters when another is on can say so: `activeWhen: { key: 'showLine', equals: true }` (or
+  `notEquals: 'Off'`, or `in: ['Fast', 'Both']`, a choice's option texts); the panel greys it out while that is not so.
 - `bar.alert(message)`: an alert event on THIS bar, with a message built from this bar's values
   (`bar.alert('Close ' + bar.close.toFixed(2) + ' crossed the 21 EMA')`). An alert armed on "the script's
   bar.alert() messages" fires once per closed bar that calls it, carrying the message. Call it only on the bars the event happens.

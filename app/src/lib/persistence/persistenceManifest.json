@@ -97,9 +97,7 @@
       "kind": "setting",
       "label": "Breadth views",
       "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/breadth/useBreadthViews.js"
-      ]
+      "files": []
     },
     {
       "key": "breadth_widget_settings",
@@ -194,6 +192,7 @@
       "files": [
         "app/src/components/chart/pane/ChartPane.jsx",
         "app/src/hooks/useSavedColors.js",
+        "app/src/pages/breadth/drill/scan/ScanGrid.jsx",
         "app/src/pages/charts/grid/MultiChartGrid.jsx"
       ]
     },
@@ -207,12 +206,10 @@
       "serverAllowlisted": true,
       "files": [
         "app/src/components/StockChart.jsx",
-        "app/src/components/chart/pane/useChartSurfaceSettings.js",
+        "app/src/components/chart/pane/mainChartWriter.js",
         "app/src/hooks/useChartIndicatorBus.js",
         "app/src/pages/Settings.jsx",
-        "app/src/pages/charts/ChartsWorkspace.jsx",
-        "app/src/pages/charts/grid/GridChartCell.jsx",
-        "app/src/pages/charts/grid/MultiChartGrid.jsx"
+        "app/src/pages/charts/ChartsWorkspace.jsx"
       ]
     },
     {
@@ -240,18 +237,6 @@
       ]
     },
     {
-      "key": "charts_layout_dock",
-      "store": "server-preference",
-      "scope": "cross-device",
-      "surface": "Charts",
-      "kind": "setting",
-      "label": "Layout dock",
-      "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/charts/LayoutDock.jsx"
-      ]
-    },
-    {
       "key": "charts_density",
       "store": "server-preference",
       "scope": "cross-device",
@@ -262,6 +247,18 @@
       "files": [
         "app/src/pages/charts/ChartsWorkspace.jsx",
         "app/src/pages/journal-2-0/board/journalLook.js"
+      ]
+    },
+    {
+      "key": "charts_layout_dock",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Layout dock",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/LayoutDock.jsx"
       ]
     },
     {
@@ -324,6 +321,7 @@
       "label": "Workspace layout",
       "serverAllowlisted": true,
       "files": [
+        "app/src/components/chart/pane/mainChartWriter.js",
         "app/src/pages/charts/ChartsWorkspace.jsx"
       ]
     },
@@ -361,7 +359,8 @@
       "label": "Indicator templates",
       "serverAllowlisted": true,
       "files": [
-        "app/src/components/chart/IndicatorTemplatesBar.jsx"
+        "app/src/components/chart/IndicatorTemplatesBar.jsx",
+        "app/src/pages/charts/ChartsWorkspace.jsx"
       ]
     },
     {
@@ -437,6 +436,18 @@
       ]
     },
     {
+      "key": "journal_onboarding_dismissed",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Journal",
+      "kind": "state",
+      "label": "Getting-started card closed",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/surfaces/TodaySurface.jsx"
+      ]
+    },
+    {
       "key": "journal_page_layout",
       "store": "server-preference",
       "scope": "cross-device",
@@ -445,7 +456,8 @@
       "label": "Page layout",
       "serverAllowlisted": true,
       "files": [
-        "app/src/pages/journal-2-0/components/layout/PageLayoutEditor.jsx"
+        "app/src/pages/journal-2-0/components/layout/PageLayoutEditor.jsx",
+        "app/src/pages/journal-2-0/components/notebook/AdoptLayoutSheet.jsx"
       ]
     },
     {
@@ -513,7 +525,8 @@
       "label": "Get started checklist progress",
       "serverAllowlisted": true,
       "files": [
-        "app/src/pages/journal-2-0/components/notebook/GettingStartedList.jsx"
+        "app/src/pages/journal-2-0/components/notebook/GettingStartedList.jsx",
+        "app/src/pages/journal-2-0/tabs/NotebookTab.jsx"
       ]
     },
     {
@@ -524,7 +537,9 @@
       "kind": "state",
       "label": "Kind of note offer answer",
       "serverAllowlisted": true,
-      "files": []
+      "files": [
+        "app/src/pages/journal-2-0/components/notebook/styles/StylesManager.jsx"
+      ]
     },
     {
       "key": "notebook_log_trade_checklist",
@@ -556,7 +571,25 @@
       "kind": "state",
       "label": "Starter pack offer answer",
       "serverAllowlisted": true,
-      "files": []
+      "files": [
+        "app/src/pages/journal-2-0/components/notebook/FirstRunSheet.jsx",
+        "app/src/pages/journal-2-0/components/notebook/styles/StarterPackOffer.jsx",
+        "app/src/pages/journal-2-0/lib/starterPacks.js"
+      ]
+    },
+    {
+      "key": "notebook_tips",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Notebook",
+      "kind": "state",
+      "label": "One-time Notebook tips already seen",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/journal-2-0/components/notebook/FirstRunGate.jsx",
+        "app/src/pages/journal-2-0/components/notebook/NotebookTipSlot.jsx",
+        "app/src/pages/journal-2-0/lib/firstLiveWidget.js"
+      ]
     },
     {
       "key": "notebook_tour",
@@ -852,6 +885,542 @@
       ]
     },
     {
+      "key": "volume_scan_lists",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "work",
+      "label": "Volume scan lists",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/widgets/VolumeScanWidget.jsx"
+      ]
+    },
+    {
+      "key": "watchlist_columns",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Watchlist columns on the Charts board",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/charts/ChartsWorkspace.jsx"
+      ]
+    },
+    {
+      "key": "watchlist_digest",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Preferences",
+      "kind": "setting",
+      "label": "Watchlist digest email",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/Settings.jsx"
+      ]
+    },
+    {
+      "key": "watchlist_perf_cols",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Watchlists",
+      "kind": "setting",
+      "label": "Performance columns",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/Watchlists.jsx"
+      ]
+    },
+    {
+      "key": "watchlist_settings",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Watchlists",
+      "kind": "setting",
+      "label": "Watchlist widget settings",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/Watchlists.jsx",
+        "app/src/pages/charts/ChartsWorkspace.jsx"
+      ]
+    },
+    {
+      "key": "watchlist_templates",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Watchlists",
+      "kind": "work",
+      "label": "Watchlist column templates",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/watchlist/watchlistTemplates.js"
+      ]
+    },
+    {
+      "key": "uct_bars_v1/bars",
+      "store": "indexedDB",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Price history",
+      "files": [
+        "app/src/utils/barsIDB.js"
+      ]
+    },
+    {
+      "key": "uct_notebook_*/conflicts",
+      "store": "indexedDB",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "work",
+      "label": "Conflicting versions kept for you to resolve",
+      "files": [
+        "app/src/pages/journal-2-0/lib/offline/notebookDb.js"
+      ]
+    },
+    {
+      "key": "uct_notebook_*/meta",
+      "store": "indexedDB",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "internal",
+      "label": "Offline notebook bookkeeping",
+      "files": [
+        "app/src/pages/journal-2-0/lib/offline/notebookDb.js"
+      ]
+    },
+    {
+      "key": "uct_notebook_*/notes",
+      "store": "indexedDB",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "work",
+      "label": "Offline copy of your notes",
+      "files": [
+        "app/src/pages/journal-2-0/lib/offline/notebookDb.js"
+      ]
+    },
+    {
+      "key": "uct_notebook_*/outbox",
+      "store": "indexedDB",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "work",
+      "label": "Edits waiting to upload",
+      "files": [
+        "app/src/pages/journal-2-0/lib/offline/notebookDb.js"
+      ]
+    },
+    {
+      "key": "uct_server_columns_v1/entries",
+      "store": "indexedDB",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Indicator lines from the server, kept so a chart you have seen draws at once",
+      "files": [
+        "app/src/components/chart/engine/serverColumnsDisk.js"
+      ]
+    },
+    {
+      "key": "barspack.hotVersion",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Price-history hot pack version",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "barspack.lightSeed",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Price-history nightly update seed (phones)",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "barspack.lightVersion",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Price-history nightly update version (phones)",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "barspack.seed",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Price-history pack seed",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "barspack.version",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Price-history pack version",
+      "files": [
+        "app/src/components/chart/useLegacyChartBars.js",
+        "app/src/lib/barsPackClient.js",
+        "app/src/utils/prefetchBars.js"
+      ]
+    },
+    {
+      "key": "breadth_collapsed_cols",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "state",
+      "label": "Collapsed column groups",
+      "files": [
+        "app/src/pages/Breadth.jsx"
+      ]
+    },
+    {
+      "key": "breadth_scan_reviewed_v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "state",
+      "label": "Which scan-deck names you have already reviewed",
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/pages/breadth/drill/scan/scanDeckModel.js"
+      ]
+    },
+    {
+      "key": "breadth.group.dimension",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Grouping",
+      "files": [
+        "app/src/pages/breadth/grouping/useBreadthGrouping.js"
+      ]
+    },
+    {
+      "key": "breadth.group.viewMode",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Grouping view",
+      "files": [
+        "app/src/pages/breadth/grouping/useBreadthGrouping.js"
+      ]
+    },
+    {
+      "key": "breadthpack.seed",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Downloaded breadth data pack",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "breadthpack.version",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Version of the downloaded breadth data pack",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "calendar.orderBoostOff",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "UCT Terminal",
+      "kind": "setting",
+      "label": "Calendar ordering: personal boost switched off",
+      "files": [
+        "app/src/pages/calendar/depth/OrderExplain.jsx"
+      ]
+    },
+    {
+      "key": "charts_mobile_sym",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Last symbol on the phone chart",
+      "files": [
+        "app/src/components/mobile/TickerHubSheet.jsx",
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/pages/AiSearchPage.jsx"
+      ]
+    },
+    {
+      "key": "compass.eod_spoken.*.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Compass & Voice",
+      "kind": "state",
+      "label": "End-of-day recaps already read aloud",
+      "pattern": true,
+      "files": [
+        "app/src/pages/journal-2-0/hooks/useHandsFreeEodRecap.js"
+      ]
+    },
+    {
+      "key": "compass.tradereview_spoken.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Compass & Voice",
+      "kind": "state",
+      "label": "Trade reviews already read aloud",
+      "pattern": true,
+      "files": [
+        "app/src/pages/journal-2-0/components/TradeReviewCard.jsx"
+      ]
+    },
+    {
+      "key": "compass.weekly_spoken.*.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Compass & Voice",
+      "kind": "state",
+      "label": "Weekly reviews already read aloud",
+      "pattern": true,
+      "files": [
+        "app/src/pages/journal-2-0/hooks/useHandsFreeWeeklyReview.js"
+      ]
+    },
+    {
+      "key": "compassTtsEnabled",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Compass & Voice",
+      "kind": "setting",
+      "label": "Read Compass replies aloud",
+      "files": [
+        "app/src/pages/journal-2-0/components/CompassChat.jsx"
+      ]
+    },
+    {
+      "key": "compassVoiceAutoSubmit",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Compass & Voice",
+      "kind": "setting",
+      "label": "Send dictated messages automatically",
+      "files": [
+        "app/src/pages/journal-2-0/components/CompassChat.jsx"
+      ]
+    },
+    {
+      "key": "cot.chart.size",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "COT Data",
+      "kind": "setting",
+      "label": "Chart size",
+      "files": [
+        "app/src/pages/CotData.jsx"
+      ]
+    },
+    {
+      "key": "desk_section",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "The Desk",
+      "kind": "state",
+      "label": "Last Desk section",
+      "files": [
+        "app/src/pages/desk/Desk.jsx"
+      ]
+    },
+    {
+      "key": "desk_video_pos",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "The Desk",
+      "kind": "state",
+      "label": "Docked video position",
+      "files": [
+        "app/src/components/video/videoStore.js"
+      ]
+    },
+    {
+      "key": "desk_video_progress",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "The Desk",
+      "kind": "state",
+      "label": "Where you left off in each video",
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/pages/desk/videoProgress.js"
+      ]
+    },
+    {
+      "key": "hub.lastSection",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Joystick",
+      "kind": "state",
+      "label": "Last joystick section",
+      "files": [
+        "app/src/hub/HubContext.jsx"
+      ]
+    },
+    {
+      "key": "intradaypack.seed",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Intraday pack seed",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "intradaypack.version",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Intraday pack version",
+      "files": [
+        "app/src/lib/barsPackClient.js"
+      ]
+    },
+    {
+      "key": "j2_perf_metric",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Journal",
+      "kind": "setting",
+      "label": "Performance chart metric",
+      "files": [
+        "app/src/pages/journal-2-0/components/PerformancePanel.jsx"
+      ]
+    },
+    {
+      "key": "j2_perf_tx_open",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Journal",
+      "kind": "state",
+      "label": "Performance transactions panel open",
+      "files": [
+        "app/src/pages/journal-2-0/components/PerformancePanel.jsx"
+      ]
+    },
+    {
+      "key": "modelbook_panel_tab",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Model Book",
+      "kind": "state",
+      "label": "Last panel tab",
+      "files": [
+        "app/src/pages/ModelBook.jsx"
+      ]
+    },
+    {
+      "key": "modelbook_panel_width_v2",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Model Book",
+      "kind": "setting",
+      "label": "Panel width",
+      "files": [
+        "app/src/pages/ModelBook.jsx"
+      ]
+    },
+    {
+      "key": "modelbook_show_all_annotations",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Model Book",
+      "kind": "setting",
+      "label": "Show all setups on the chart",
+      "files": [
+        "app/src/pages/ModelBook.jsx"
+      ]
+    },
+    {
+      "key": "modelbook_show_all_catalysts",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Model Book",
+      "kind": "setting",
+      "label": "Show all catalysts on the chart",
+      "files": [
+        "app/src/pages/ModelBook.jsx"
+      ]
+    },
+    {
+      "key": "positioning.series.display",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "COT Data",
+      "kind": "setting",
+      "label": "How positioning series are displayed",
+      "files": [
+        "app/src/pages/positioning/SeriesView.jsx"
+      ]
+    },
+    {
+      "key": "readaloud.pos.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Compass & Voice",
+      "kind": "state",
+      "label": "Where read-aloud left off",
+      "pattern": true,
+      "files": [
+        "app/src/components/voice/AudioPlayerBar.jsx",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "readaloud.speed",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Compass & Voice",
+      "kind": "setting",
+      "label": "Read-aloud speed",
+      "files": [
+        "app/src/components/voice/AudioPlayerBar.jsx"
+      ]
+    },
+    {
+      "key": "study.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "state",
+      "label": "Study progress on this device (kept with the account it belongs to)",
+      "pattern": true,
+      "files": [
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
       "key": "study.blitz.best",
       "store": "localStorage",
       "scope": "device-local",
@@ -1066,662 +1635,6 @@
       ]
     },
     {
-      "key": "uct.breadth.today.brief.v1",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "setting",
-      "label": "Today: Breadth summary settings (numbers, Watch line, earlier versions, text size)",
-      "files": [
-        "app/src/pages/breadth/today/briefPrefs.js"
-      ]
-    },
-    {
-      "key": "uct.breadth.today.layouts.v1",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "setting",
-      "label": "Today: saved chart layouts",
-      "files": [
-        "app/src/pages/breadth/today/todayLayouts.js"
-      ]
-    },
-    {
-      "key": "uct.breadth.today.panels.v2",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "setting",
-      "label": "Today intraday panels (earlier format, migrated)",
-      "files": [
-        "app/src/pages/breadth/today/intradayPanels.js"
-      ]
-    },
-    {
-      "key": "uct.breadth.today.panels.v3",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "setting",
-      "label": "Today intraday panels (earlier format, migrated)",
-      "files": [
-        "app/src/pages/breadth/today/intradayPanels.js"
-      ]
-    },
-    {
-      "key": "uct.breadth.today.panels.v4",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "setting",
-      "label": "Today intraday panels",
-      "files": [
-        "app/src/pages/breadth/today/intradayPanels.js"
-      ]
-    },
-    {
-      "key": "uct.breadth.today.rail.v1",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "setting",
-      "label": "Today: the right rail (Today's moves rows and sort, rail modules)",
-      "files": [
-        "app/src/pages/breadth/today/todayRail.js"
-      ]
-    },
-    {
-      "key": "uct.communityGate.v1",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Navigation",
-      "kind": "cache",
-      "label": "Nav rail: whether each member's Community row is on, remembered on this device (no rail jump when it loads)",
-      "files": [
-        "app/src/lib/communityGateMemory.js"
-      ]
-    },
-    {
-      "key": "uct.deskUsage.sent",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Platform",
-      "kind": "internal",
-      "label": "Daily usage report marker",
-      "files": [
-        "app/src/hooks/useDeskUsage.js"
-      ]
-    },
-    {
-      "key": "uct.etfSymbols.v1",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Chart header: the ETF list remembered (the symbol menu knows a fund at first render)",
-      "files": [
-        "app/src/hooks/useEtfSymbols.js"
-      ]
-    },
-    {
-      "key": "uct.indwarm.off",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Chart loading rollout switch",
-      "files": [
-        "app/src/components/chart/engine/serverWarm.js",
-        "app/src/lib/symbolResourceWarm.js"
-      ]
-    },
-    {
-      "key": "uct.layoutDockWidth.v1",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Charts toolbar: each member's saved-layout tabs' remembered width on this device (no toolbar jump while the list loads)",
-      "files": [
-        "app/src/pages/charts/LayoutDock.jsx",
-        "app/src/pages/charts/layoutDockWidth.js"
-      ]
-    },
-    {
-      "key": "uct.plotwindow.off",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Chart loading rollout switch",
-      "files": [
-        "app/src/components/chart/engine/plotWindow.js"
-      ]
-    },
-    {
-      "key": "uct.restgate.off",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Chart loading rollout switch",
-      "files": [
-        "app/src/lib/symbolPace.js"
-      ]
-    },
-    {
-      "key": "uct.rsdisk.off",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Chart loading rollout switch",
-      "files": [
-        "app/src/components/chart/engine/serverColumnsDisk.js"
-      ]
-    },
-    {
-      "key": "uct.rslane.tfs",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "state",
-      "label": "Timeframes you use, so their indicator lines are loaded ahead",
-      "files": [
-        "app/src/components/chart/engine/serverCompute.js"
-      ]
-    },
-    {
-      "key": "uct.signedIn.v1",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "App",
-      "kind": "internal",
-      "label": "Whether this browser was signed in last time, so your settings load alongside the sign-in check",
-      "files": [
-        "app/src/lib/boardSnapshot.js",
-        "app/src/lib/bootFetch.js"
-      ]
-    },
-    {
-      "key": "volume_scan_lists",
-      "store": "server-preference",
-      "scope": "cross-device",
-      "surface": "Charts",
-      "kind": "work",
-      "label": "Volume scan lists",
-      "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/charts/widgets/VolumeScanWidget.jsx"
-      ]
-    },
-    {
-      "key": "watchlist_columns",
-      "store": "server-preference",
-      "scope": "cross-device",
-      "surface": "Charts",
-      "kind": "setting",
-      "label": "Watchlist columns on the Charts board",
-      "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/charts/ChartsWorkspace.jsx"
-      ]
-    },
-    {
-      "key": "watchlist_digest",
-      "store": "server-preference",
-      "scope": "cross-device",
-      "surface": "Preferences",
-      "kind": "setting",
-      "label": "Watchlist digest email",
-      "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/Settings.jsx"
-      ]
-    },
-    {
-      "key": "watchlist_perf_cols",
-      "store": "server-preference",
-      "scope": "cross-device",
-      "surface": "Watchlists",
-      "kind": "setting",
-      "label": "Performance columns",
-      "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/Watchlists.jsx"
-      ]
-    },
-    {
-      "key": "watchlist_settings",
-      "store": "server-preference",
-      "scope": "cross-device",
-      "surface": "Watchlists",
-      "kind": "setting",
-      "label": "Watchlist widget settings",
-      "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/Watchlists.jsx",
-        "app/src/pages/charts/ChartsWorkspace.jsx"
-      ]
-    },
-    {
-      "key": "watchlist_templates",
-      "store": "server-preference",
-      "scope": "cross-device",
-      "surface": "Watchlists",
-      "kind": "work",
-      "label": "Watchlist column templates",
-      "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/watchlist/watchlistTemplates.js"
-      ]
-    },
-    {
-      "key": "uct_bars_v1/bars",
-      "store": "indexedDB",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Price history",
-      "files": [
-        "app/src/utils/barsIDB.js"
-      ]
-    },
-    {
-      "key": "uct_notebook_*/conflicts",
-      "store": "indexedDB",
-      "scope": "device-local",
-      "surface": "Notebook",
-      "kind": "work",
-      "label": "Conflicting versions kept for you to resolve",
-      "files": [
-        "app/src/pages/journal-2-0/lib/offline/notebookDb.js"
-      ]
-    },
-    {
-      "key": "uct_notebook_*/meta",
-      "store": "indexedDB",
-      "scope": "device-local",
-      "surface": "Notebook",
-      "kind": "internal",
-      "label": "Offline notebook bookkeeping",
-      "files": [
-        "app/src/pages/journal-2-0/lib/offline/notebookDb.js"
-      ]
-    },
-    {
-      "key": "uct_notebook_*/notes",
-      "store": "indexedDB",
-      "scope": "device-local",
-      "surface": "Notebook",
-      "kind": "work",
-      "label": "Offline copy of your notes",
-      "files": [
-        "app/src/pages/journal-2-0/lib/offline/notebookDb.js"
-      ]
-    },
-    {
-      "key": "uct_notebook_*/outbox",
-      "store": "indexedDB",
-      "scope": "device-local",
-      "surface": "Notebook",
-      "kind": "work",
-      "label": "Edits waiting to upload",
-      "files": [
-        "app/src/pages/journal-2-0/lib/offline/notebookDb.js"
-      ]
-    },
-    {
-      "key": "barspack.hotVersion",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Price-history hot pack version",
-      "files": [
-        "app/src/lib/barsPackClient.js"
-      ]
-    },
-    {
-      "key": "barspack.lightSeed",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Price-history nightly update seed (phones)",
-      "files": [
-        "app/src/lib/barsPackClient.js"
-      ]
-    },
-    {
-      "key": "barspack.lightVersion",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Price-history nightly update version (phones)",
-      "files": [
-        "app/src/lib/barsPackClient.js"
-      ]
-    },
-    {
-      "key": "barspack.seed",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Price-history pack seed",
-      "files": [
-        "app/src/lib/barsPackClient.js"
-      ]
-    },
-    {
-      "key": "barspack.version",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Price-history pack version",
-      "files": [
-        "app/src/components/StockChart.jsx",
-        "app/src/lib/barsPackClient.js",
-        "app/src/utils/prefetchBars.js"
-      ]
-    },
-    {
-      "key": "breadth_collapsed_cols",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "state",
-      "label": "Collapsed column groups",
-      "files": [
-        "app/src/pages/Breadth.jsx"
-      ]
-    },
-    {
-      "key": "breadth.group.dimension",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "setting",
-      "label": "Grouping",
-      "files": [
-        "app/src/pages/breadth/grouping/useBreadthGrouping.js"
-      ]
-    },
-    {
-      "key": "breadth.group.viewMode",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "setting",
-      "label": "Grouping view",
-      "files": [
-        "app/src/pages/breadth/grouping/useBreadthGrouping.js"
-      ]
-    },
-    {
-      "key": "calendar.orderBoostOff",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "UCT Terminal",
-      "kind": "setting",
-      "label": "Calendar ordering: personal boost switched off",
-      "files": [
-        "app/src/pages/calendar/depth/OrderExplain.jsx"
-      ]
-    },
-    {
-      "key": "charts_mobile_sym",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "state",
-      "label": "Last symbol on the phone chart",
-      "files": [
-        "app/src/components/mobile/TickerHubSheet.jsx",
-        "app/src/pages/AiSearchPage.jsx"
-      ]
-    },
-    {
-      "key": "compass.eod_spoken.*.*",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "state",
-      "label": "End-of-day recaps already read aloud",
-      "pattern": true,
-      "files": [
-        "app/src/pages/journal-2-0/hooks/useHandsFreeEodRecap.js"
-      ]
-    },
-    {
-      "key": "compass.tradereview_spoken.*",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "state",
-      "label": "Trade reviews already read aloud",
-      "pattern": true,
-      "files": [
-        "app/src/pages/journal-2-0/components/TradeReviewCard.jsx"
-      ]
-    },
-    {
-      "key": "compass.weekly_spoken.*.*",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "state",
-      "label": "Weekly reviews already read aloud",
-      "pattern": true,
-      "files": [
-        "app/src/pages/journal-2-0/hooks/useHandsFreeWeeklyReview.js"
-      ]
-    },
-    {
-      "key": "compassTtsEnabled",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "setting",
-      "label": "Read Compass replies aloud",
-      "files": [
-        "app/src/pages/journal-2-0/components/CompassChat.jsx"
-      ]
-    },
-    {
-      "key": "compassVoiceAutoSubmit",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "setting",
-      "label": "Send dictated messages automatically",
-      "files": [
-        "app/src/pages/journal-2-0/components/CompassChat.jsx"
-      ]
-    },
-    {
-      "key": "cot.chart.size",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "COT Data",
-      "kind": "setting",
-      "label": "Chart size",
-      "files": [
-        "app/src/pages/CotData.jsx"
-      ]
-    },
-    {
-      "key": "desk_section",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "The Desk",
-      "kind": "state",
-      "label": "Last Desk section",
-      "files": [
-        "app/src/pages/desk/Desk.jsx"
-      ]
-    },
-    {
-      "key": "desk_video_pos",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "The Desk",
-      "kind": "state",
-      "label": "Docked video position",
-      "files": [
-        "app/src/components/video/videoStore.js"
-      ]
-    },
-    {
-      "key": "desk_video_progress",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "The Desk",
-      "kind": "state",
-      "label": "Where you left off in each video",
-      "files": [
-        "app/src/pages/desk/videoProgress.js"
-      ]
-    },
-    {
-      "key": "hub.lastSection",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Joystick",
-      "kind": "state",
-      "label": "Last joystick section",
-      "files": [
-        "app/src/hub/HubContext.jsx"
-      ]
-    },
-    {
-      "key": "intradaypack.seed",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Intraday pack seed",
-      "files": [
-        "app/src/lib/barsPackClient.js"
-      ]
-    },
-    {
-      "key": "intradaypack.version",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Intraday pack version",
-      "files": [
-        "app/src/lib/barsPackClient.js"
-      ]
-    },
-    {
-      "key": "j2_perf_metric",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Journal",
-      "kind": "setting",
-      "label": "Performance chart metric",
-      "files": [
-        "app/src/pages/journal-2-0/components/PerformancePanel.jsx"
-      ]
-    },
-    {
-      "key": "j2_perf_tx_open",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Journal",
-      "kind": "state",
-      "label": "Performance transactions panel open",
-      "files": [
-        "app/src/pages/journal-2-0/components/PerformancePanel.jsx"
-      ]
-    },
-    {
-      "key": "modelbook_panel_tab",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Model Book",
-      "kind": "state",
-      "label": "Last panel tab",
-      "files": [
-        "app/src/pages/ModelBook.jsx"
-      ]
-    },
-    {
-      "key": "modelbook_panel_width_v2",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Model Book",
-      "kind": "setting",
-      "label": "Panel width",
-      "files": [
-        "app/src/pages/ModelBook.jsx"
-      ]
-    },
-    {
-      "key": "modelbook_show_all_annotations",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Model Book",
-      "kind": "setting",
-      "label": "Show all setups on the chart",
-      "files": [
-        "app/src/pages/ModelBook.jsx"
-      ]
-    },
-    {
-      "key": "modelbook_show_all_catalysts",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Model Book",
-      "kind": "setting",
-      "label": "Show all catalysts on the chart",
-      "files": [
-        "app/src/pages/ModelBook.jsx"
-      ]
-    },
-    {
-      "key": "readaloud.pos.*",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "state",
-      "label": "Where read-aloud left off",
-      "pattern": true,
-      "files": [
-        "app/src/components/voice/AudioPlayerBar.jsx"
-      ]
-    },
-    {
-      "key": "readaloud.speed",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "setting",
-      "label": "Read-aloud speed",
-      "files": [
-        "app/src/components/voice/AudioPlayerBar.jsx"
-      ]
-    },
-    {
-      "key": "uct.lastGood.v1:*",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Breadth",
-      "kind": "cache",
-      "label": "Last loaded Today, Charts and Positioning data (instant tab open)",
-      "pattern": true,
-      "files": [
-        "app/src/lib/lastGood.js"
-      ]
-    },
-    {
       "key": "tipo:*",
       "store": "localStorage",
       "scope": "device-local",
@@ -1753,7 +1666,32 @@
       "kind": "cache",
       "label": "Local copy of your flagged list (the list is saved to your account)",
       "files": [
-        "app/src/hooks/useFlagged.js"
+        "app/src/hooks/flaggedStore.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct_flagged_owner",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Watchlists",
+      "kind": "internal",
+      "label": "Which account the local flagged copy belongs to",
+      "files": [
+        "app/src/hooks/flaggedStore.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct_flagged_pending",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Watchlists",
+      "kind": "internal",
+      "label": "Flag changes made on this device that have not reached your account yet",
+      "files": [
+        "app/src/hooks/flaggedStore.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -1797,6 +1735,7 @@
       "kind": "work",
       "label": "Leaders list",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/OptionsFlow.jsx",
         "app/src/pages/OptionsFlow_admin.jsx"
       ]
@@ -1997,7 +1936,9 @@
       "kind": "work",
       "label": "Chart drawings",
       "files": [
-        "app/src/components/chart/drawingsStore.js"
+        "app/src/components/chart/drawingsPeek.js",
+        "app/src/components/chart/drawingsStore.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2008,7 +1949,9 @@
       "kind": "work",
       "label": "Tracing sheets (this browser's working copy)",
       "files": [
-        "app/src/components/chart/drawingsStore.js"
+        "app/src/agent/qa/capabilityRegression/testing/harness.jsx",
+        "app/src/components/chart/drawingsStore.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2023,6 +1966,18 @@
       ]
     },
     {
+      "key": "uct-restore-points:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Preferences",
+      "kind": "work",
+      "label": "Restore points of your settings saved on this device",
+      "pattern": true,
+      "files": [
+        "app/src/pages/settings/restorePoints.js"
+      ]
+    },
+    {
       "key": "uct-tracings-sync-hw",
       "store": "localStorage",
       "scope": "device-local",
@@ -2030,7 +1985,8 @@
       "kind": "internal",
       "label": "Tracing sync bookkeeping",
       "files": [
-        "app/src/components/chart/useTracingsSync.js"
+        "app/src/components/chart/useTracingsSync.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2041,7 +1997,8 @@
       "kind": "internal",
       "label": "Tracing sync bookkeeping",
       "files": [
-        "app/src/components/chart/useTracingsSync.js"
+        "app/src/components/chart/useTracingsSync.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2052,6 +2009,7 @@
       "kind": "state",
       "label": "Last symbol in the Discord activity",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/DiscordActivity.jsx"
       ]
     },
@@ -2063,7 +2021,8 @@
       "kind": "work",
       "label": "UCT Agent conversation in this browser",
       "files": [
-        "app/src/agent/agentFlag.js"
+        "app/src/agent/agentFlag.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2075,6 +2034,64 @@
       "label": "UCT Agent change interrupted mid-apply (for recovery)",
       "files": [
         "app/src/agent/agentFlag.js"
+      ]
+    },
+    {
+      "key": "uct.agent.ledger",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "internal",
+      "label": "Assistant ledger rollout switch",
+      "files": [
+        "app/src/agent/ledger/flag.js"
+      ]
+    },
+    {
+      "key": "uct.agent.news..*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "internal",
+      "label": "Assistant \"what's new\" notice seen (signed out)",
+      "pattern": true,
+      "files": [
+        "app/src/agent/agentFlag.js"
+      ]
+    },
+    {
+      "key": "uct.agent.news.*.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "internal",
+      "label": "Assistant \"what's new\" notices you have seen",
+      "pattern": true,
+      "files": [
+        "app/src/agent/agentFlag.js"
+      ]
+    },
+    {
+      "key": "uct.agent.nl1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "internal",
+      "label": "Assistant interpreter rollout switch",
+      "files": [
+        "app/src/agent/nl1/interpreter.js"
+      ]
+    },
+    {
+      "key": "uct.agent.nlm1.inplan",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "internal",
+      "label": "Assistant planning rollout switch",
+      "files": [
+        "app/src/agent/nlm1/inplan.js",
+        "app/src/agent/qa/capabilityRegression/testing/harness.jsx"
       ]
     },
     {
@@ -2096,7 +2113,8 @@
       "kind": "setting",
       "label": "Layouts the UCT Agent may not change",
       "files": [
-        "app/src/agent/protectedLayouts.js"
+        "app/src/agent/protectedLayouts.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -2108,6 +2126,75 @@
       "label": "UCT Agent routing kill switch (diagnostic)",
       "files": [
         "app/src/agent/routing.js"
+      ]
+    },
+    {
+      "key": "uct.agent.routingV2",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "internal",
+      "label": "Assistant routing rollout switch",
+      "files": [
+        "app/src/agent/nlm1/flag.js",
+        "app/src/agent/qa/capabilityRegression/testing/harness.jsx",
+        "app/src/agent/testing/targetGateG1G2Suite.jsx"
+      ]
+    },
+    {
+      "key": "uct.agent.stream",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "internal",
+      "label": "Assistant streaming rollout switch",
+      "files": [
+        "app/src/agent/agentClient.js"
+      ]
+    },
+    {
+      "key": "uct.agent.welcomed.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "state",
+      "label": "Assistant welcome already shown",
+      "pattern": true,
+      "files": [
+        "app/src/agent/agentFlag.js"
+      ]
+    },
+    {
+      "key": "uct.agent.welcomed.1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "state",
+      "label": "Assistant welcome already shown (test account)",
+      "files": [
+        "app/src/agent/testing/panelHarness.jsx"
+      ]
+    },
+    {
+      "key": "uct.agent.welcomed.anon",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "state",
+      "label": "Assistant welcome already shown (signed out)",
+      "files": [
+        "app/src/agent/agentFlag.js"
+      ]
+    },
+    {
+      "key": "uct.agent.width",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "setting",
+      "label": "Assistant panel width",
+      "files": [
+        "app/src/agent/agentFlag.js"
       ]
     },
     {
@@ -2129,6 +2216,7 @@
       "kind": "state",
       "label": "Question carried over into AI Search",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/AiSearchPage.jsx",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
       ]
@@ -2152,6 +2240,7 @@
       "kind": "work",
       "label": "Saved searches",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
       ]
     },
@@ -2167,25 +2256,25 @@
       ]
     },
     {
-      "key": "uct.conflation",
+      "key": "uct.auth.ping",
       "store": "localStorage",
       "scope": "device-local",
-      "surface": "Charts",
+      "surface": "App",
       "kind": "internal",
-      "label": "Chart drawing rollout switch",
+      "label": "Tells your other tabs you signed in or out",
       "files": [
-        "app/src/components/chart/conflationSwitch.js"
+        "app/src/context/AuthContext.jsx"
       ]
     },
     {
-      "key": "uct.barStore",
+      "key": "uct.barsFetchMax",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
       "kind": "internal",
-      "label": "Chart data rollout switch",
+      "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/chart/barStoreSwitch.js"
+        "app/src/components/StockChart.jsx"
       ]
     },
     {
@@ -2197,6 +2286,39 @@
       "label": "Chart loading rollout switch",
       "files": [
         "app/src/components/chart/useLegacyChartBars.js"
+      ]
+    },
+    {
+      "key": "uct.barsHistory.bucket",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart loading rollout switch",
+      "files": [
+        "app/src/utils/barsHistorySplit.js"
+      ]
+    },
+    {
+      "key": "uct.barsHistory.enabled",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart loading rollout switch",
+      "files": [
+        "app/src/utils/barsHistorySplit.js"
+      ]
+    },
+    {
+      "key": "uct.barsHistoryFP.enabled",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart loading rollout switch",
+      "files": [
+        "app/src/components/StockChart.jsx"
       ]
     },
     {
@@ -2222,17 +2344,6 @@
       ]
     },
     {
-      "key": "uct.barspack.layoutVersion",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Daily market data update marker",
-      "files": [
-        "app/src/lib/barsPackClient.js"
-      ]
-    },
-    {
       "key": "uct.barspack.deltaProgress",
       "store": "localStorage",
       "scope": "device-local",
@@ -2244,69 +2355,14 @@
       ]
     },
     {
-      "key": "uct.barsFetchMax",
+      "key": "uct.barspack.layoutVersion",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
       "kind": "internal",
-      "label": "Chart loading rollout switch",
+      "label": "Daily market data update marker",
       "files": [
-        "app/src/components/StockChart.jsx"
-      ]
-    },
-    {
-      "key": "uct.barsHistory.bucket",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Chart loading rollout switch",
-      "files": [
-        "app/src/components/StockChart.jsx"
-      ]
-    },
-    {
-      "key": "uct.barsHistory.enabled",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Chart loading rollout switch",
-      "files": [
-        "app/src/components/StockChart.jsx"
-      ]
-    },
-    {
-      "key": "uct.barsHistoryFP.enabled",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Chart loading rollout switch",
-      "files": [
-        "app/src/components/StockChart.jsx"
-      ]
-    },
-    {
-      "key": "uct.liveCadenceMs",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Live candle paint cadence (measurement switch)",
-      "files": [
-        "app/src/utils/streamStatus.js"
-      ]
-    },
-    {
-      "key": "uct.historyLake",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Deep intraday history from the edge (rollout switch)",
-      "files": [
-        "app/src/data/barStore/historyFeed.js"
+        "app/src/lib/barsPackClient.js"
       ]
     },
     {
@@ -2343,6 +2399,73 @@
       ]
     },
     {
+      "key": "uct.barStore",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart data rollout switch",
+      "files": [
+        "app/src/components/chart/barStoreSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.boardKeepAlive",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Keep the chart board alive between pages (switch)",
+      "files": [
+        "app/src/pages/charts/boardKeepAlive.js"
+      ]
+    },
+    {
+      "key": "uct.boardKeepAlive.k",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Keep-alive board tuning",
+      "files": [
+        "app/src/pages/charts/boardKeepAlive.js"
+      ]
+    },
+    {
+      "key": "uct.boardPremount",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart board pre-mount switch",
+      "files": [
+        "app/src/pages/charts/boardPremount.js"
+      ]
+    },
+    {
+      "key": "uct.boardSnapshot",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Turns on the repeat-visit board snapshot on this device (a test switch, off unless set)",
+      "files": [
+        "app/src/lib/boardSnapshot.js"
+      ]
+    },
+    {
+      "key": "uct.boardSnapshot.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Your Charts board as this device last saw it saved, so a return visit opens on it at once (only for you, deleted when you sign out)",
+      "files": [
+        "app/src/lib/boardSnapshot.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
       "key": "uct.breadth.customize.v1",
       "store": "localStorage",
       "scope": "device-local",
@@ -2365,6 +2488,39 @@
       ]
     },
     {
+      "key": "uct.breadth.dates.v1.nasdaq",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Breadth monitor date index (Nasdaq)",
+      "files": [
+        "app/src/pages/breadth/useMonitorGrid.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.dates.v1.nyse",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Breadth monitor date index (NYSE)",
+      "files": [
+        "app/src/pages/breadth/useMonitorGrid.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.dates.v1.us",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Breadth monitor date index (US)",
+      "files": [
+        "app/src/pages/breadth/useMonitorGrid.js"
+      ]
+    },
+    {
       "key": "uct.breadth.recent.v1",
       "store": "localStorage",
       "scope": "device-local",
@@ -2376,25 +2532,158 @@
       ]
     },
     {
-      "key": "uct.breadth.views.v1",
+      "key": "uct.breadth.recent.v1.nasdaq",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Breadth",
-      "kind": "setting",
-      "label": "Breadth views (earlier version)",
+      "kind": "cache",
+      "label": "Recent breadth monitor rows (Nasdaq)",
       "files": [
-        "app/src/pages/breadth/useBreadthViews.js"
+        "app/src/pages/breadth/useMonitorGrid.js"
       ]
     },
     {
-      "key": "uct.breadth.views.v2",
+      "key": "uct.breadth.recent.v1.nyse",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Recent breadth monitor rows (NYSE)",
+      "files": [
+        "app/src/pages/breadth/useMonitorGrid.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.recent.v1.us",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Recent breadth monitor rows (US)",
+      "files": [
+        "app/src/pages/breadth/useMonitorGrid.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.brief.v1",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Breadth",
       "kind": "setting",
-      "label": "Breadth views (this browser's copy)",
+      "label": "Today: Breadth summary settings (numbers, Watch line, earlier versions, text size)",
       "files": [
-        "app/src/pages/breadth/useBreadthViews.js"
+        "app/src/pages/breadth/today/briefPrefs.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.layouts.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today: saved chart layouts",
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/pages/breadth/today/todayLayouts.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.panels.v2",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today intraday panels (earlier format, migrated)",
+      "files": [
+        "app/src/pages/breadth/today/intradayPanels.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.panels.v3",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today intraday panels (earlier format, migrated)",
+      "files": [
+        "app/src/pages/breadth/today/intradayPanels.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.panels.v4",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today intraday panels",
+      "files": [
+        "app/src/pages/breadth/today/intradayPanels.js"
+      ]
+    },
+    {
+      "key": "uct.breadth.today.rail.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Today: the right rail (Today's moves rows and sort, rail modules)",
+      "files": [
+        "app/src/pages/breadth/today/todayRail.js"
+      ]
+    },
+    {
+      "key": "uct.breadthDrill.markDay",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Mark the selected day on breadth drill charts",
+      "files": [
+        "app/src/pages/breadth/drill/drillBoardPrefs.js"
+      ]
+    },
+    {
+      "key": "uct.breadthDrill.replay",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Breadth drill replay mode",
+      "files": [
+        "app/src/pages/breadth/drill/drillBoardPrefs.js"
+      ]
+    },
+    {
+      "key": "uct.breadthDrill.sparkRange",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Sparkline range on the breadth scan deck",
+      "files": [
+        "app/src/pages/breadth/drill/scan/ScanDeckParts.jsx"
+      ]
+    },
+    {
+      "key": "uct.breadthLab.compare.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Breadth Lab comparison choices",
+      "files": [
+        "app/src/pages/breadth/lab/BreadthLab.jsx"
+      ]
+    },
+    {
+      "key": "uct.breadthLab.precedents.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "setting",
+      "label": "Breadth Lab precedents choices",
+      "files": [
+        "app/src/pages/breadth/lab/PrecedentsMode.jsx"
       ]
     },
     {
@@ -2416,7 +2705,7 @@
       "kind": "setting",
       "label": "Favorite drawing tools",
       "files": [
-        "app/src/components/chart/ChartToolbar.jsx"
+        "app/src/components/chart/drawToolFavorites.js"
       ]
     },
     {
@@ -2453,6 +2742,73 @@
       ]
     },
     {
+      "key": "uct.chartIq.areas",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Chart IQ plan: areas shown",
+      "files": [
+        "app/src/components/chart/chartIq/chartIqPlan.js"
+      ]
+    },
+    {
+      "key": "uct.chartIq.engine",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart IQ engine switch",
+      "files": [
+        "app/src/hooks/useChartIq.js"
+      ]
+    },
+    {
+      "key": "uct.chartIq.planCardOpen",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Chart IQ plan card open or closed",
+      "files": [
+        "app/src/components/chart/chartIq/ChartIqPlanCard.jsx"
+      ]
+    },
+    {
+      "key": "uct.chartIq.riskPct",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Chart IQ plan: risk percent",
+      "files": [
+        "app/src/components/chart/chartIq/chartIqPlan.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.chartIq.sens",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Chart IQ plan: sensitivity",
+      "files": [
+        "app/src/components/chart/chartIq/chartIqPlan.js"
+      ]
+    },
+    {
+      "key": "uct.chartIq.view",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Chart IQ plan: view",
+      "files": [
+        "app/src/components/chart/chartIq/chartIqPlan.js"
+      ]
+    },
+    {
       "key": "uct.charts.breadthLine",
       "store": "localStorage",
       "scope": "device-local",
@@ -2471,6 +2827,7 @@
       "kind": "state",
       "label": "Recent symbols on the phone chart",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/mobile/mobileRecents.js"
       ]
     },
@@ -2522,6 +2879,63 @@
       ]
     },
     {
+      "key": "uct.charts.viewLockHeal.v2",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "One-time repair of locked chart views (done marker)",
+      "files": [
+        "app/src/components/chart/viewLockHeal.js"
+      ]
+    },
+    {
+      "key": "uct.charts.watchlist.lastList.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Last list opened in the chart watchlist widget",
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/pages/charts/widgets/watchlistLibrary.js"
+      ]
+    },
+    {
+      "key": "uct.charts.watchlist.lastList.v1.u*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Last list opened in the chart watchlist widget (per account)",
+      "pattern": true,
+      "files": [
+        "app/src/pages/charts/widgets/watchlistLibrary.js"
+      ]
+    },
+    {
+      "key": "uct.charts.watchlist.prebuiltSort.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Watchlists",
+      "kind": "setting",
+      "label": "Sort order of prebuilt lists",
+      "files": [
+        "app/src/pages/Watchlists.jsx"
+      ]
+    },
+    {
+      "key": "uct.chartsRouteKeep",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Keep the charts page mounted between pages (switch)",
+      "files": [
+        "app/src/pages/charts/boardKeepAlive.js"
+      ]
+    },
+    {
       "key": "uct.chartTiming",
       "store": "localStorage",
       "scope": "device-local",
@@ -2529,7 +2943,76 @@
       "kind": "internal",
       "label": "Chart timing diagnostics",
       "files": [
+        "app/src/components/StockChart.jsx",
         "app/src/utils/intradayTiming.js"
+      ]
+    },
+    {
+      "key": "uct.communityGate.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Navigation",
+      "kind": "cache",
+      "label": "Nav rail: whether each member's Community row is on, remembered on this device (no rail jump when it loads)",
+      "files": [
+        "app/src/lib/communityGateMemory.js"
+      ]
+    },
+    {
+      "key": "uct.conflation",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart drawing rollout switch",
+      "files": [
+        "app/src/components/chart/conflationSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.createIndicator.lookDefaults:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "setting",
+      "label": "Create Indicator: default look",
+      "pattern": true,
+      "files": [
+        "app/src/components/chart/builder/studio/StudioSettingsWindow.jsx"
+      ]
+    },
+    {
+      "key": "uct.createIndicator.lookDefaults:anon",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "setting",
+      "label": "Create Indicator: default look (signed out)",
+      "files": [
+        "app/src/components/chart/builder/studio/StudioSettingsWindow.jsx"
+      ]
+    },
+    {
+      "key": "uct.createIndicator.splitWidth:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "setting",
+      "label": "Create Indicator: editor split width",
+      "pattern": true,
+      "files": [
+        "app/src/components/chart/builder/studio/studioLayout.js"
+      ]
+    },
+    {
+      "key": "uct.createIndicator.splitWidth:anon",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "setting",
+      "label": "Create Indicator: editor split width (signed out)",
+      "files": [
+        "app/src/components/chart/builder/studio/studioLayout.js"
       ]
     },
     {
@@ -2544,6 +3027,50 @@
       ]
     },
     {
+      "key": "uct.debug.layoutShift",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "internal",
+      "label": "Debug only: log layout shifts to the console (off unless set by hand)",
+      "files": [
+        "app/src/lib/clsDebug.js"
+      ]
+    },
+    {
+      "key": "uct.deepNeighbors",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart neighbour prefetch switch",
+      "files": [
+        "app/src/data/barStore/prefetch.js"
+      ]
+    },
+    {
+      "key": "uct.deployRetry.disabled",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Retry-after-deploy switch",
+      "files": [
+        "app/src/lib/deployRetryFetch.js"
+      ]
+    },
+    {
+      "key": "uct.deriveWorker",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Background compute worker switch",
+      "files": [
+        "app/src/data/derive/deriveClient.js"
+      ]
+    },
+    {
       "key": "uct.desk.article.progress",
       "store": "localStorage",
       "scope": "device-local",
@@ -2551,6 +3078,7 @@
       "kind": "state",
       "label": "Article reading progress",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/desk/articleProgress.js"
       ]
     },
@@ -2611,6 +3139,17 @@
       ]
     },
     {
+      "key": "uct.deskUsage.sent",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Daily usage report marker",
+      "files": [
+        "app/src/hooks/useDeskUsage.js"
+      ]
+    },
+    {
       "key": "uct.deviceStore",
       "store": "localStorage",
       "scope": "device-local",
@@ -2621,6 +3160,197 @@
         "app/src/data/deviceStore/diag.js",
         "app/src/data/deviceStore/switch.js",
         "app/src/pages/settings/FasterChartsCard.jsx"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.diag",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store diagnostics switch",
+      "files": [
+        "app/src/components/chart/dateFrameDiag.js",
+        "app/src/data/barStore/network.js",
+        "app/src/data/deviceStore/diag.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.eth",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: extended hours switch",
+      "files": [
+        "app/src/data/deviceStore/ethFirst.js",
+        "app/src/data/deviceStore/ethSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.ethFirst",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: extended hours first switch",
+      "files": [
+        "app/src/data/deviceStore/ethFirst.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.expiredDNow",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "cache",
+      "label": "Chart data store: daily expiry marker",
+      "files": [
+        "app/src/data/deviceStore/client.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.ext",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: extension switch",
+      "files": [
+        "app/src/data/deviceStore/client.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.feedAtOpen",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: feed-at-open switch",
+      "files": [
+        "app/src/data/deviceStore/client.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.files",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "cache",
+      "label": "Chart data store: file index",
+      "files": [
+        "app/src/data/deviceStore/residue.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.firstSeedD",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "cache",
+      "label": "Chart data store: first daily seed marker",
+      "files": [
+        "app/src/data/deviceStore/client.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.firstSeedNow",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "cache",
+      "label": "Chart data store: first seed marker",
+      "files": [
+        "app/src/data/deviceStore/client.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.keepToday",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: keep-today switch",
+      "files": [
+        "app/src/data/deviceStore/client.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.lastRun",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "cache",
+      "label": "Chart data store: last cleanup run",
+      "files": [
+        "app/src/data/deviceStore/residue.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.manifest",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "cache",
+      "label": "Chart data store: manifest",
+      "files": [
+        "app/src/data/deviceStore/client.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.piece",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: piece-size switch",
+      "files": [
+        "app/src/data/deviceStore/client.js"
+      ]
+    },
+    {
+      "key": "uct.deviceStore.staleSince",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "cache",
+      "label": "Chart data store: stale-since marker",
+      "files": [
+        "app/src/data/deviceStore/residue.js"
+      ]
+    },
+    {
+      "key": "uct.deviceWM",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "cache",
+      "label": "Chart data store: freshness watermark",
+      "files": [
+        "app/src/data/deviceStore/client.js",
+        "app/src/data/deviceStore/tfs.js"
+      ]
+    },
+    {
+      "key": "uct.doubleBuffer",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart double-buffer switch",
+      "files": [
+        "app/src/components/chart/doubleBuffer.js"
+      ]
+    },
+    {
+      "key": "uct.dragStartFollow",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart drag-follow switch",
+      "files": [
+        "app/src/components/chart/dragStartFollow.js"
       ]
     },
     {
@@ -2646,6 +3376,39 @@
       ]
     },
     {
+      "key": "uct.earnings.columns",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Earnings dock columns",
+      "files": [
+        "app/src/pages/charts/widgets/DockEarnings.jsx"
+      ]
+    },
+    {
+      "key": "uct.etfSymbols.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Chart header: the ETF list remembered (the symbol menu knows a fund at first render)",
+      "files": [
+        "app/src/hooks/useEtfSymbols.js"
+      ]
+    },
+    {
+      "key": "uct.ewShadow",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store shadow-read switch",
+      "files": [
+        "app/src/data/deviceStore/ewShadowFlag.js"
+      ]
+    },
+    {
       "key": "uct.feature.agent",
       "store": "localStorage",
       "scope": "device-local",
@@ -2664,7 +3427,19 @@
       "kind": "setting",
       "label": "Create Indicator switched on in this browser",
       "files": [
+        "app/src/agent/qa/capabilityRegression/testing/harness.jsx",
         "app/src/components/chart/builder/studio/createIndicatorFlag.js"
+      ]
+    },
+    {
+      "key": "uct.flipWait.measure",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switch timing measurement switch",
+      "files": [
+        "app/src/components/chart/flipReady.js"
       ]
     },
     {
@@ -2719,7 +3494,53 @@
       "kind": "state",
       "label": "Recent symbol groups",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/grid/groupRecents.js"
+      ]
+    },
+    {
+      "key": "uct.hiddenQuiet.measure",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Hidden-tab quiet measurement switch",
+      "files": [
+        "app/src/components/chart/boardVisibility.js"
+      ]
+    },
+    {
+      "key": "uct.historyLake",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Deep intraday history from the edge (rollout switch)",
+      "files": [
+        "app/src/data/historyLake/lakeIndex.js"
+      ]
+    },
+    {
+      "key": "uct.historyLake.decodeWorker",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "History decode worker switch",
+      "files": [
+        "app/src/data/historyLake/decoder.js"
+      ]
+    },
+    {
+      "key": "uct.indwarm.off",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart loading rollout switch",
+      "files": [
+        "app/src/components/chart/engine/serverWarm.js",
+        "app/src/lib/symbolResourceWarm.js"
       ]
     },
     {
@@ -2752,7 +3573,8 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
-        "app/src/components/StockChart.jsx"
+        "app/src/components/StockChart.jsx",
+        "app/src/data/barStore/prefetch.js"
       ]
     },
     {
@@ -2864,6 +3686,7 @@
       "kind": "state",
       "label": "First report seen",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/hooks/useFirstReport.js"
       ]
     },
@@ -2920,6 +3743,7 @@
       "label": "Unsaved note drafts",
       "pattern": true,
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx"
       ]
     },
@@ -2989,6 +3813,7 @@
       "kind": "state",
       "label": "Dismissed revenge-trading warning",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/components/insights/PsychologySection.jsx"
       ]
     },
@@ -3001,7 +3826,10 @@
       "label": "Selected account",
       "files": [
         "app/src/hooks/useRealtimeSession.js",
-        "app/src/pages/journal-2-0/hooks/useJ2SelectedAccount.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/pages/journal-2-0/hooks/useJ2SelectedAccount.js",
+        "app/src/pages/terminal/panels/MyHistoryPanel.jsx",
+        "app/src/pages/terminal/panels/PerformancePanel.jsx"
       ]
     },
     {
@@ -3045,6 +3873,7 @@
       "kind": "state",
       "label": "Last note used for quick capture",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx",
         "app/src/pages/journal-2-0/lib/captureFinancialFact.js",
         "app/src/pages/journal-2-0/lib/captureTargets.js"
@@ -3062,6 +3891,51 @@
       ]
     },
     {
+      "key": "uct.lastGood.v1:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "cache",
+      "label": "Last loaded Today, Charts and Positioning data (instant tab open)",
+      "pattern": true,
+      "files": [
+        "app/src/lib/lastGood.js"
+      ]
+    },
+    {
+      "key": "uct.layoutDockWidth.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Charts toolbar: each member's saved-layout tabs' remembered width on this device (no toolbar jump while the list loads)",
+      "files": [
+        "app/src/pages/charts/layoutDockWidth.js"
+      ]
+    },
+    {
+      "key": "uct.lightPacks",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Light data packs switch",
+      "files": [
+        "app/src/lib/lightPacks.js"
+      ]
+    },
+    {
+      "key": "uct.lineGuard",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart line guard switch",
+      "files": [
+        "app/src/data/barStore/network.js"
+      ]
+    },
+    {
       "key": "uct.listprewarm.off",
       "store": "localStorage",
       "scope": "device-local",
@@ -3070,6 +3944,17 @@
       "label": "Chart loading rollout switch",
       "files": [
         "app/src/utils/prefetchBars.js"
+      ]
+    },
+    {
+      "key": "uct.liveCadenceMs",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Live candle paint cadence (measurement switch)",
+      "files": [
+        "app/src/utils/streamStatus.js"
       ]
     },
     {
@@ -3092,6 +3977,77 @@
       "label": "Live stream switch",
       "files": [
         "app/src/pages/LiveFlowMassive.jsx"
+      ]
+    },
+    {
+      "key": "uct.maxShadows.measure",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart buffer measurement switch",
+      "files": [
+        "app/src/components/chart/doubleBuffer.js"
+      ]
+    },
+    {
+      "key": "uct.memberScope.owner",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "internal",
+      "label": "Which account the member data on this device belongs to",
+      "files": [
+        "app/src/components/chart/useTracingsSync.js",
+        "app/src/lib/persistence/memberOwner.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.memberVault:*:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "work",
+      "label": "A signed-out account's data on this device, kept for it and shown to no other account",
+      "pattern": true,
+      "files": [
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.memberVault:~unclaimed:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "work",
+      "label": "Data from before accounts were kept apart on this device, shown to no account until the server confirms whose it is",
+      "pattern": true,
+      "files": [
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.meSnapshot.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "cache",
+      "label": "Your account summary, for a fast first paint",
+      "files": [
+        "app/src/lib/authSnapshot.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.minuteFeed",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Minute feed switch",
+      "files": [
+        "app/src/data/barStore/minuteFeedSwitch.js"
       ]
     },
     {
@@ -3128,6 +4084,65 @@
       ]
     },
     {
+      "key": "uct.nb.tickerSuggest.no.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "state",
+      "label": "Ticker suggestions you dismissed",
+      "pattern": true,
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/pages/journal-2-0/components/notebook/TickerSuggestion.jsx"
+      ]
+    },
+    {
+      "key": "uct.nb.widgetDraft.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "work",
+      "label": "Unsaved widget you are building",
+      "pattern": true,
+      "files": [
+        "app/src/pages/journal-2-0/components/notebook/widgetBuilder/builderDraft.js"
+      ]
+    },
+    {
+      "key": "uct.nb.widgetDraft.me",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "work",
+      "label": "Unsaved widget you are building (current account)",
+      "files": [
+        "app/src/pages/journal-2-0/components/notebook/widgetBuilder/builderDraft.js"
+      ]
+    },
+    {
+      "key": "uct.nb.widgetUses.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "state",
+      "label": "How often you use each built-in widget",
+      "pattern": true,
+      "files": [
+        "app/src/pages/journal-2-0/lib/builtInWidgets.js"
+      ]
+    },
+    {
+      "key": "uct.neighborframes",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart neighbour frames switch",
+      "files": [
+        "app/src/components/chart/neighborFrames.js"
+      ]
+    },
+    {
       "key": "uct.notebook.graph.view",
       "store": "localStorage",
       "scope": "device-local",
@@ -3147,6 +4162,17 @@
       "label": "Notes list layout (rows or cards)",
       "files": [
         "app/src/pages/journal-2-0/tabs/NotebookTab.jsx"
+      ]
+    },
+    {
+      "key": "uct.notebook.noteDetails.open",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "state",
+      "label": "Note details line open or closed",
+      "files": [
+        "app/src/pages/journal-2-0/components/notebook/NoteDetailsLine.jsx"
       ]
     },
     {
@@ -3180,6 +4206,117 @@
       "label": "Tickers rail open",
       "files": [
         "app/src/pages/journal-2-0/components/notebook/NoteVideoRails.jsx"
+      ]
+    },
+    {
+      "key": "uct.plotwindow.off",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart loading rollout switch",
+      "files": [
+        "app/src/components/chart/engine/plotWindow.js"
+      ]
+    },
+    {
+      "key": "uct.quotePush",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Pushed quotes switch",
+      "files": [
+        "app/src/lib/quotePushGate.js"
+      ]
+    },
+    {
+      "key": "uct.quotePush.disabled",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Pushed quotes off switch",
+      "files": [
+        "app/src/lib/quotePushGate.js"
+      ]
+    },
+    {
+      "key": "uct.reactProf",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Profiler switch (development)",
+      "files": [
+        "app/src/lib/reactProfHook.js"
+      ]
+    },
+    {
+      "key": "uct.renderwindow.off",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart render-window off switch",
+      "files": [
+        "app/src/components/chart/windowedChart.js"
+      ]
+    },
+    {
+      "key": "uct.restgate.off",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart loading rollout switch",
+      "files": [
+        "app/src/lib/symbolPace.js"
+      ]
+    },
+    {
+      "key": "uct.rsdisk.off",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart loading rollout switch",
+      "files": [
+        "app/src/components/chart/engine/serverColumnsDisk.js"
+      ]
+    },
+    {
+      "key": "uct.rslane.tfs",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Timeframes you use, so their indicator lines are loaded ahead",
+      "files": [
+        "app/src/components/chart/engine/serverCompute.js"
+      ]
+    },
+    {
+      "key": "uct.rum.detail",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Speed measurement detail switch",
+      "files": [
+        "app/src/lib/interactionSpeed.js"
+      ]
+    },
+    {
+      "key": "uct.rum.rig",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Speed measurement rig marker",
+      "files": [
+        "app/src/lib/interactionSpeed.js",
+        "app/src/lib/perfBeacon.js"
       ]
     },
     {
@@ -3226,6 +4363,28 @@
       "label": "Charts view crosshair and time-range sync",
       "files": [
         "app/src/pages/screener/focus/ScreenerChartGrid.jsx"
+      ]
+    },
+    {
+      "key": "uct.screener.indicatorColumns",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "setting",
+      "label": "Indicator columns shown in the screener",
+      "files": [
+        "app/src/pages/screener/shell/IndicatorColumnsPicker.jsx"
+      ]
+    },
+    {
+      "key": "uct.screener.indicatorColumnSpecs",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "setting",
+      "label": "Indicator column settings in the screener",
+      "files": [
+        "app/src/pages/screener/indicatorScan/columnSpecs.js"
       ]
     },
     {
@@ -3282,6 +4441,7 @@
       "kind": "setting",
       "label": "Pinned screens",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/screener/focus/FocusScreener.jsx"
       ]
     },
@@ -3316,7 +4476,19 @@
       "kind": "setting",
       "label": "Watchlist the Watch button adds to",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/screener/focus/useWatchlistTarget.js"
+      ]
+    },
+    {
+      "key": "uct.secondaryNeeds.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "cache",
+      "label": "Symbols to prefetch after the first chart",
+      "files": [
+        "app/src/lib/bootSecondaryBars.js"
       ]
     },
     {
@@ -3342,6 +4514,30 @@
       ]
     },
     {
+      "key": "uct.signedIn.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "internal",
+      "label": "Whether this browser was signed in last time, so your settings load alongside the sign-in check",
+      "files": [
+        "app/src/lib/authSnapshot.js",
+        "app/src/lib/boardSnapshot.js",
+        "app/src/lib/bootFetch.js"
+      ]
+    },
+    {
+      "key": "uct.splitHidden.off",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart split-hidden off switch",
+      "files": [
+        "app/src/components/StockChart.jsx"
+      ]
+    },
+    {
       "key": "uct.ssePool.disabled",
       "store": "localStorage",
       "scope": "device-local",
@@ -3349,7 +4545,19 @@
       "kind": "internal",
       "label": "Chart loading rollout switch",
       "files": [
+        "app/src/hooks/useQuietRealtimePrices.js",
         "app/src/hooks/useRealtimePrices.js"
+      ]
+    },
+    {
+      "key": "uct.storage.persistAsked",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "internal",
+      "label": "Asked the browser to keep this site's data",
+      "files": [
+        "app/src/lib/storagePersist.js"
       ]
     },
     {
@@ -3361,6 +4569,18 @@
       "label": "Sound and haptics on or off",
       "files": [
         "app/src/pages/study/studySound.js"
+      ]
+    },
+    {
+      "key": "uct.support.seen.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "state",
+      "label": "Support replies you have read",
+      "pattern": true,
+      "files": [
+        "app/src/pages/Support.jsx"
       ]
     },
     {
@@ -3408,6 +4628,17 @@
       ]
     },
     {
+      "key": "uct.terminal.evst.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "UCT Terminal",
+      "kind": "setting",
+      "label": "Event study choices",
+      "files": [
+        "app/src/pages/terminal/panels/eventStudyModel.js"
+      ]
+    },
+    {
       "key": "uct.terminal.focusPanel",
       "store": "localStorage",
       "scope": "device-local",
@@ -3426,6 +4657,7 @@
       "kind": "state",
       "label": "Terminal command history",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/commandHistory.js"
       ]
     },
@@ -3437,6 +4669,7 @@
       "kind": "state",
       "label": "Terminal functions you used recently",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/recents.js"
       ]
     },
@@ -3448,7 +4681,20 @@
       "kind": "setting",
       "label": "Terminal sizing: account size and risk %",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/panels/SizePanel.jsx"
+      ]
+    },
+    {
+      "key": "uct.tfHabit.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Timeframes you use most",
+      "files": [
+        "app/src/components/chart/tfHabit.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -3460,6 +4706,85 @@
       "label": "Theme performance",
       "files": [
         "app/src/pages/ThemeTrackerPage.jsx"
+      ]
+    },
+    {
+      "key": "uct.tickerUniverse",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "cache",
+      "label": "Ticker list for search",
+      "files": [
+        "app/src/lib/tickerUniverse.js"
+      ]
+    },
+    {
+      "key": "uct.tickerUniverse.common",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "cache",
+      "label": "Common tickers for search",
+      "files": [
+        "app/src/lib/tickerUniverse.js"
+      ]
+    },
+    {
+      "key": "uct.tickerUniverse.etfs",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "cache",
+      "label": "ETF list for search",
+      "files": [
+        "app/src/lib/tickerUniverse.js"
+      ]
+    },
+    {
+      "key": "uct.typedHistory",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "state",
+      "label": "Tickers you typed recently",
+      "files": [
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/typedHistory.js"
+      ]
+    },
+    {
+      "key": "uct.typedOriginHold.measure",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker search timing measurement switch",
+      "files": [
+        "app/src/components/chart/SymbolSearch.jsx"
+      ]
+    },
+    {
+      "key": "uct.userDefinitions.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "cache",
+      "label": "Your custom indicator definitions, for a fast first paint",
+      "files": [
+        "app/src/lib/userDefsCache.js",
+        "app/src/lib/userDefsForget.js"
+      ]
+    },
+    {
+      "key": "uct.watchlist.colPresets",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Watchlists",
+      "kind": "setting",
+      "label": "Your column presets",
+      "files": [
+        "app/src/pages/watchlist/ColumnPicker.jsx"
       ]
     },
     {
@@ -3484,7 +4809,8 @@
       "kind": "setting",
       "label": "Drill-down list columns",
       "files": [
-        "app/src/pages/Watchlists.jsx"
+        "app/src/pages/Watchlists.jsx",
+        "app/src/pages/breadth/drill/drillListCols.js"
       ]
     },
     {
@@ -3495,7 +4821,8 @@
       "kind": "setting",
       "label": "Drill-down table columns",
       "files": [
-        "app/src/pages/Watchlists.jsx"
+        "app/src/pages/Watchlists.jsx",
+        "app/src/pages/breadth/drill/drillListCols.js"
       ]
     },
     {
@@ -3516,6 +4843,30 @@
       "surface": "Screener",
       "kind": "setting",
       "label": "Scan result columns",
+      "pattern": true,
+      "files": [
+        "app/src/pages/Watchlists.jsx"
+      ]
+    },
+    {
+      "key": "uct.watchlist.cols.scanner.*.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Watchlists",
+      "kind": "setting",
+      "label": "Scanner list columns",
+      "pattern": true,
+      "files": [
+        "app/src/pages/Watchlists.jsx"
+      ]
+    },
+    {
+      "key": "uct.watchlist.cols.scanner.*.*.past",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Watchlists",
+      "kind": "setting",
+      "label": "Scanner list columns (past days)",
       "pattern": true,
       "files": [
         "app/src/pages/Watchlists.jsx"
@@ -3544,6 +4895,18 @@
       ]
     },
     {
+      "key": "uct.wire.indicator.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Today",
+      "kind": "setting",
+      "label": "Indicator strip choices on the wire",
+      "pattern": true,
+      "files": [
+        "app/src/components/wire/WireIndicatorStrip.jsx"
+      ]
+    },
+    {
       "key": "voice.dictation.hintSeen",
       "store": "localStorage",
       "scope": "device-local",
@@ -3563,6 +4926,17 @@
       "label": "Voice orb tip seen",
       "files": [
         "app/src/components/voice/FloatingOrb.jsx"
+      ]
+    },
+    {
+      "key": "voice.orb.hidden",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Compass & Voice",
+      "kind": "setting",
+      "label": "Voice orb hidden",
+      "files": [
+        "app/src/components/voice/orbVisibility.js"
       ]
     },
     {
@@ -3632,6 +5006,41 @@
       ]
     },
     {
+      "key": "uct.agent.activeDraft",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "work",
+      "label": "Indicator the assistant is drafting (this tab)",
+      "files": [
+        "app/src/agent/capabilities/indicatorAuthoring.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.agent.lastSaved",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "AI Search",
+      "kind": "state",
+      "label": "Last indicator the assistant saved (this tab)",
+      "files": [
+        "app/src/agent/capabilities/indicatorAuthoring.js",
+        "app/src/lib/persistence/memberScope.js"
+      ]
+    },
+    {
+      "key": "uct.authIntro",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "state",
+      "label": "Sign-in intro already played (this tab)",
+      "files": [
+        "app/src/components/auth/AuthShell.jsx"
+      ]
+    },
+    {
       "key": "uct.authoring.drafts.v1",
       "store": "sessionStorage",
       "scope": "device-local",
@@ -3639,29 +5048,9 @@
       "kind": "work",
       "label": "Formula authoring drafts in this tab",
       "files": [
-        "app/src/components/chart/builder/authoring/conversationSessions.js"
-      ]
-    },
-    {
-      "key": "uct.indicators.history.v1:*",
-      "store": "sessionStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "state",
-      "label": "Indicator Undo history for this tab (per member and chart)",
-      "files": [
-        "app/src/components/chart/indicatorHistoryStore.js"
-      ]
-    },
-    {
-      "key": "uct.indicators.unavailable.dismissed.v1:*",
-      "store": "sessionStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "state",
-      "label": "Unavailable-indicator notices you chose to keep, this tab",
-      "files": [
-        "app/src/components/chart/UnavailableIndicators.jsx"
+        "app/src/agent/testing/panelHarness.jsx",
+        "app/src/components/chart/builder/authoring/conversationSessions.js",
+        "app/src/lib/persistence/memberScope.js"
       ]
     },
     {
@@ -3676,6 +5065,74 @@
       ]
     },
     {
+      "key": "uct.dev.breadthDemo.off",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "internal",
+      "label": "Breadth demo off (development)",
+      "files": [
+        "app/src/dev/breadthDemo/installBreadthDemo.js"
+      ]
+    },
+    {
+      "key": "uct.dev.breadthDemo.replay",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Breadth",
+      "kind": "internal",
+      "label": "Breadth demo replay (development)",
+      "files": [
+        "app/src/dev/breadthDemo/installBreadthDemo.js"
+      ]
+    },
+    {
+      "key": "uct.house-gallery-seed",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "internal",
+      "label": "Indicator gallery seed (this tab)",
+      "files": [
+        "app/src/components/indicatorKit/gallerySeed.js"
+      ]
+    },
+    {
+      "key": "uct.indicatorDoor.pending",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Study",
+      "kind": "state",
+      "label": "Indicator to open after the page loads (this tab)",
+      "files": [
+        "app/src/components/indicatorKit/indicatorDoors.js"
+      ]
+    },
+    {
+      "key": "uct.indicators.history.v1:*",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Indicator Undo history for this tab (per member and chart)",
+      "pattern": true,
+      "files": [
+        "app/src/components/chart/indicatorHistoryStore.js"
+      ]
+    },
+    {
+      "key": "uct.indicators.unavailable.dismissed.v1:*",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "state",
+      "label": "Unavailable-indicator notices you chose to keep, this tab",
+      "pattern": true,
+      "files": [
+        "app/src/components/chart/UnavailableIndicators.jsx"
+      ]
+    },
+    {
       "key": "uct.j2.askInsert.pending",
       "store": "sessionStorage",
       "scope": "device-local",
@@ -3683,7 +5140,42 @@
       "kind": "state",
       "label": "Ask answer waiting to be inserted",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/journal-2-0/lib/askInsert.js"
+      ]
+    },
+    {
+      "key": "uct.nb.kindOfferApplied.*",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "state",
+      "label": "Note-kind offer already applied (this tab)",
+      "pattern": true,
+      "files": [
+        "app/src/pages/journal-2-0/components/notebook/styles/offerApplied.js"
+      ]
+    },
+    {
+      "key": "uct.nb.kindOfferApplied.anon",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "state",
+      "label": "Note-kind offer already applied (signed out, this tab)",
+      "files": [
+        "app/src/pages/journal-2-0/components/notebook/styles/offerApplied.js"
+      ]
+    },
+    {
+      "key": "uct.nb.pendingNotice",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "state",
+      "label": "Notice to show after the page loads (this tab)",
+      "files": [
+        "app/src/pages/journal-2-0/lib/dailyNote.js"
       ]
     },
     {
@@ -3698,6 +5190,30 @@
       ]
     },
     {
+      "key": "uct.quietReload.last",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "internal",
+      "label": "Last quiet reload after a deploy (this tab)",
+      "files": [
+        "app/src/lib/quietReload.js"
+      ]
+    },
+    {
+      "key": "uct.quietReload.restore",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "App",
+      "kind": "state",
+      "label": "Where you were before a quiet reload (this tab)",
+      "files": [
+        "app/src/lib/buildWatch.js",
+        "app/src/lib/quietReload.js",
+        "app/src/lib/restoredView.js"
+      ]
+    },
+    {
       "key": "uct.review.session",
       "store": "sessionStorage",
       "scope": "device-local",
@@ -3705,6 +5221,7 @@
       "kind": "state",
       "label": "Chart review session",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/review/reviewSession.js"
       ]
     },
@@ -3716,6 +5233,7 @@
       "kind": "state",
       "label": "Which named screen the current filters came from",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/screener/focus/FocusScreener.jsx"
       ]
     },
@@ -3738,63 +5256,8 @@
       "kind": "state",
       "label": "Terminal layout to return to after opening a shared board",
       "files": [
+        "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
-      ]
-    },
-    {
-      "key": "notebook_tips",
-      "store": "server-preference",
-      "scope": "cross-device",
-      "surface": "Notebook",
-      "kind": "state",
-      "label": "One-time Notebook tips already seen",
-      "serverAllowlisted": true,
-      "files": [
-        "app/src/pages/journal-2-0/components/notebook/NotebookTipSlot.jsx"
-      ]
-    },
-    {
-      "key": "uct.debug.layoutShift",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "App",
-      "kind": "internal",
-      "label": "Debug only: log layout shifts to the console (off unless set by hand)",
-      "files": [
-        "app/src/lib/clsDebug.js"
-      ]
-    },
-    {
-      "key": "uct_server_columns_v1/entries",
-      "store": "indexedDB",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Indicator lines from the server, kept so a chart you have seen draws at once",
-      "files": [
-        "app/src/components/chart/engine/serverColumnsDisk.js"
-      ]
-    },
-    {
-      "key": "uct.boardSnapshot",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Turns on the repeat-visit board snapshot on this device (a test switch, off unless set)",
-      "files": [
-        "app/src/lib/boardSnapshot.js"
-      ]
-    },
-    {
-      "key": "uct.boardSnapshot.v1",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "cache",
-      "label": "Your Charts board as this device last saw it saved, so a return visit opens on it at once (only for you, deleted when you sign out)",
-      "files": [
-        "app/src/lib/boardSnapshot.js"
       ]
     }
   ]

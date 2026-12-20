@@ -423,6 +423,23 @@ def _no_live_econ_schedule_backfill(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_grouped_daily_read(monkeypatch):
+    """The daily tail fill's grouped proof (`daily_tail_proof`, on by default) reads the vendor's whole-market daily
+    in a background thread. Refused for every test, so a bars fixture never reaches a live vendor (every session
+    reads as not known yet), and the reference read beside it; `tests/test_daily_tail_proof.py` hands its reads in."""
+    from api.services import daily_tail_proof
+
+    def _refused(ymd):
+        raise RuntimeError("no vendor read in tests")
+    monkeypatch.setattr(daily_tail_proof, "_read", _refused)
+    monkeypatch.setattr(daily_tail_proof, "read_identity", _refused)
+    daily_tail_proof._idents.clear()
+    daily_tail_proof._ident_failed.clear()
+    daily_tail_proof._cache.clear()
+    daily_tail_proof._failed.clear()
+
+
+@pytest.fixture(autouse=True)
 def _own_daily_bars_cannot_answer(monkeypatch):
     """The earnings run-up and past-moves helpers read our own daily bars first
     and Yahoo only when those cannot answer. Off for every test (the read

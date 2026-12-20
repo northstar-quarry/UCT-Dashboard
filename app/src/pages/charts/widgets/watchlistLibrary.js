@@ -57,6 +57,22 @@ export const communityPick = (wl) => ({ key: `community:${wl.id}`, name: wl.name
 export const minePick = (wl) => ({ key: `user:${wl.id}`, name: wl.name, tab: 'mine' })
 export const flaggedPick = (label) => ({ key: 'flagged', name: label, tab: 'mine' })
 
+/**
+ * What a NEW Watchlist widget opens on (app defect N7, 2026-12-20). The member's last list wins (unless it is
+ * Flagged); Flagged only while it holds tickers. An EMPTY Flagged is never the answer while the member has a list
+ * of their own with tickers in it: the iPad chart docked an empty "Flagged" beside the chart for an account with a
+ * real 8-name list (the same rule as Today's "My watchlist" card, #5547 `primaryWatchlist`). `null` = wait: the
+ * member's lists have not loaded yet, and opening Flagged now would be the empty list this exists to avoid.
+ */
+export function openingListPick({ last = null, flagged = [], myLists, flaggedLabel = 'Flagged' } = {}) {
+  if (last && last.key && last.key !== 'flagged') return last
+  if (Array.isArray(flagged) && flagged.length > 0) return flaggedPick(flaggedLabel)
+  if (myLists === undefined) return null
+  const own = (Array.isArray(myLists) ? myLists : []).filter((wl) => wl && wl.id != null && !wl.is_prebuilt && !wl.is_flagged_list)
+  const withTickers = own.find((wl) => (countOf(wl) || 0) > 0)
+  return withTickers ? minePick(withTickers) : flaggedPick(flaggedLabel)
+}
+
 /** The three libraries, filtered by `query` (names only — counts, never items). */
 export function useWatchlistLibrary(query = '', enabled = true) {
   const { flagged, flaggedName } = useFlagged()

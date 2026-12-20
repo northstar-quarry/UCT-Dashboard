@@ -183,7 +183,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
   // `volume_scan_lists`), so they persist across every layout + widget instance until
   // deleted — NOT in per-widget opts (which vanish when a widget is closed). Only the
   // per-widget ACTIVE selection stays in opts, so two widgets can watch different lists.
-  const { prefs, setPref } = usePreferences(true, { keys: PREF_KEYS })
+  const { prefs, setPref, loading: prefsLoading, readFailed: prefsReadFailed } = usePreferences(true, { keys: PREF_KEYS })
   const lists = useMemo(() => {
     const arr = parsePref(prefs?.volume_scan_lists, [])
     return Array.isArray(arr) ? arr : []
@@ -203,6 +203,9 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
   const migratedRef = useRef(false)
   useEffect(() => {
     if (migratedRef.current) return
+    // ⛔ (Lane M1, 2026-12-20) ONLY ONTO A READ ANSWER. Before the preferences answer (or after a refused read, served
+    // as `{}`) "the account has no lists" is not known, and the widget's old copy replaced the account-wide lists.
+    if (prefsLoading || prefsReadFailed) return
     const legacy = Array.isArray(opts?.volLists) ? opts.volLists : []
     const acct = parsePref(prefs?.volume_scan_lists, null)
     if (legacy.length && !Array.isArray(acct)) {
@@ -210,7 +213,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
       setPref('volume_scan_lists', legacy)
       onOptsChange?.({ ...opts, volLists: undefined })   // drop the stale per-widget copy
     }
-  }, [opts, prefs?.volume_scan_lists, setPref, onOptsChange])
+  }, [opts, prefs?.volume_scan_lists, setPref, onOptsChange, prefsLoading, prefsReadFailed])
   const customEmpty = !!(activeList && activeList.syms.length === 0)
   const [ctxMenu, setCtxMenu] = useState(null)   // {sym,x,y} right-click "remove from list" menu
   const ctxRef = useRef(null)

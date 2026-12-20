@@ -64,9 +64,59 @@ function __refuse(guard, msg) {
 }
 // a colour is '#RGB', '#RRGGBB' or '#RRGGBBAA' (AA the OPACITY: 00 clear, FF solid), normalised to upper-case '#RRGGBB[AA]'
 var __HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+// ⭐⭐ (2026-12-19, gap census OUT-46) CSS COLOURS AS A BROWSER READS THEM: rgb(r, g, b) and rgba(r, g, b, a) (a from 0 to 1,
+// or a percent), and the common names, are the '#RRGGBB' / '#RRGGBBAA' they mean. A Deepvue paste (every cloud is an
+// rgba) and many a written program stopped the whole run on its first rgba colour.
+// the 148 CSS colour names (any case: 'darkRed' is darkred), and transparent
+var __NAMED = { aliceblue: "F0F8FF", antiquewhite: "FAEBD7", aqua: "00FFFF", aquamarine: "7FFFD4", azure: "F0FFFF",
+  beige: "F5F5DC", bisque: "FFE4C4", black: "000000", blanchedalmond: "FFEBCD", blue: "0000FF", blueviolet: "8A2BE2",
+  brown: "A52A2A", burlywood: "DEB887", cadetblue: "5F9EA0", chartreuse: "7FFF00", chocolate: "D2691E",
+  coral: "FF7F50", cornflowerblue: "6495ED", cornsilk: "FFF8DC", crimson: "DC143C", cyan: "00FFFF",
+  darkblue: "00008B", darkcyan: "008B8B", darkgoldenrod: "B8860B", darkgray: "A9A9A9", darkgreen: "006400",
+  darkgrey: "A9A9A9", darkkhaki: "BDB76B", darkmagenta: "8B008B", darkolivegreen: "556B2F", darkorange: "FF8C00",
+  darkorchid: "9932CC", darkred: "8B0000", darksalmon: "E9967A", darkseagreen: "8FBC8F", darkslateblue: "483D8B",
+  darkslategray: "2F4F4F", darkslategrey: "2F4F4F", darkturquoise: "00CED1", darkviolet: "9400D3",
+  deeppink: "FF1493", deepskyblue: "00BFFF", dimgray: "696969", dimgrey: "696969", dodgerblue: "1E90FF",
+  firebrick: "B22222", floralwhite: "FFFAF0", forestgreen: "228B22", fuchsia: "FF00FF", gainsboro: "DCDCDC",
+  ghostwhite: "F8F8FF", gold: "FFD700", goldenrod: "DAA520", gray: "808080", green: "008000", greenyellow: "ADFF2F",
+  grey: "808080", honeydew: "F0FFF0", hotpink: "FF69B4", indianred: "CD5C5C", indigo: "4B0082", ivory: "FFFFF0",
+  khaki: "F0E68C", lavender: "E6E6FA", lavenderblush: "FFF0F5", lawngreen: "7CFC00", lemonchiffon: "FFFACD",
+  lightblue: "ADD8E6", lightcoral: "F08080", lightcyan: "E0FFFF", lightgoldenrodyellow: "FAFAD2",
+  lightgray: "D3D3D3", lightgreen: "90EE90", lightgrey: "D3D3D3", lightpink: "FFB6C1", lightsalmon: "FFA07A",
+  lightseagreen: "20B2AA", lightskyblue: "87CEFA", lightslategray: "778899", lightslategrey: "778899",
+  lightsteelblue: "B0C4DE", lightyellow: "FFFFE0", lime: "00FF00", limegreen: "32CD32", linen: "FAF0E6",
+  magenta: "FF00FF", maroon: "800000", mediumaquamarine: "66CDAA", mediumblue: "0000CD", mediumorchid: "BA55D3",
+  mediumpurple: "9370DB", mediumseagreen: "3CB371", mediumslateblue: "7B68EE", mediumspringgreen: "00FA9A",
+  mediumturquoise: "48D1CC", mediumvioletred: "C71585", midnightblue: "191970", mintcream: "F5FFFA",
+  mistyrose: "FFE4E1", moccasin: "FFE4B5", navajowhite: "FFDEAD", navy: "000080", oldlace: "FDF5E6", olive: "808000",
+  olivedrab: "6B8E23", orange: "FFA500", orangered: "FF4500", orchid: "DA70D6", palegoldenrod: "EEE8AA",
+  palegreen: "98FB98", paleturquoise: "AFEEEE", palevioletred: "DB7093", papayawhip: "FFEFD5", peachpuff: "FFDAB9",
+  peru: "CD853F", pink: "FFC0CB", plum: "DDA0DD", powderblue: "B0E0E6", purple: "800080", rebeccapurple: "663399",
+  red: "FF0000", rosybrown: "BC8F8F", royalblue: "4169E1", saddlebrown: "8B4513", salmon: "FA8072",
+  sandybrown: "F4A460", seagreen: "2E8B57", seashell: "FFF5EE", sienna: "A0522D", silver: "C0C0C0",
+  skyblue: "87CEEB", slateblue: "6A5ACD", slategray: "708090", slategrey: "708090", snow: "FFFAFA",
+  springgreen: "00FF7F", steelblue: "4682B4", tan: "D2B48C", teal: "008080", thistle: "D8BFD8", tomato: "FF6347",
+  turquoise: "40E0D0", violet: "EE82EE", wheat: "F5DEB3", white: "FFFFFF", whitesmoke: "F5F5F5", yellow: "FFFF00",
+  yellowgreen: "9ACD32", transparent: "00000000" };
+var __RGB_RX = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)(%?)\s*)?\)$/i;
+function __cssHex(s) {
+  var low = s.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(__NAMED, low)) return "#" + __NAMED[low];
+  var m = __RGB_RX.exec(s);
+  if (!m) return null;
+  var ch = [m[1], m[2], m[3]].map(function (x) { return Number(x); });
+  if (ch.some(function (x) { return !(x >= 0 && x <= 255); })) return null;
+  var hex = "#" + ch.map(function (x) { var h = Math.round(x).toString(16).toUpperCase(); return h.length < 2 ? "0" + h : h; }).join("");
+  if (m[4] === undefined) return hex;
+  var a = Number(m[4]) / (m[5] ? 100 : 1);
+  if (!(a >= 0 && a <= 1)) return null;
+  var aa = Math.round(a * 255).toString(16).toUpperCase();
+  return a === 1 ? hex : hex + (aa.length < 2 ? "0" + aa : aa);
+}
 function __colour(c, who) {
   if (c === undefined || c === null) return null;
   var s = typeof c === "string" ? c.trim() : "";
+  if (!__HEX.test(s) && __cssHex(s) !== null) s = __cssHex(s);
   if (!__HEX.test(s)) __refuse("script:colour", who + ": " + JSON.stringify(c) + " is not a colour; write '#RRGGBB', or '#RRGGBBAA' where AA is the opacity (00 clear, FF solid)");
   s = s.slice(1).toUpperCase();
   if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
@@ -120,6 +170,12 @@ function __checkOutputs(outs, inputs, home) {
   for (var q = 0; q < keys.length; q++) {
     var k = keys[q], od = outs[k] || {}, t = String(od.type || "line"), who = "outputs." + k;
     if (k.indexOf("__") >= 0) __refuse("script:output", who + ": an output's name may not contain '__' (UCT names its own columns with it)");
+    // (2026-12-20, OUT-36) drawn only while a true/false setting is on (a line the member switches on in the settings)
+    if (od.showWhen !== undefined) {
+      var sw = inputs && typeof od.showWhen === "string" ? inputs[od.showWhen] : null;
+      if (!sw || sw.type !== "bool") __refuse("script:output", who + ".showWhen names a true/false setting of this indicator, not " + JSON.stringify(od.showWhen));
+      if (["line", "step", "histogram", "area", "marker"].indexOf(t) < 0) __refuse("script:output", who + ".showWhen is for a line, step, histogram, area or marker; this output is a " + t);
+    }
     if (od.pane !== undefined && __PANES.indexOf(od.pane) < 0) __refuse("script:output", who + ".pane is one of " + __PANES.join(", ") + " (the pane it draws in), not " + JSON.stringify(od.pane));
     // (a plain line / histogram / marker keeps any CSS colour it was written with; a colour UCT packs must be hex)
     if (od.barColor === true || t === "fill" || t === "background" || t === "barcolor") __colour(od.color, who + ".color");
@@ -178,13 +234,31 @@ function __inputSymbols(decl, vals) {
 // is the series the member picks (open, high, low, close, hl2, hlc3, ohlc4, volume): its value is that series' name, read
 // as bar.ta.ema(bar.input.src, 20) or bar.past(bar.input.src, 1). Checked once, by name.
 var __CHOICE_MAX = 30, __CHOICE_CHARS = 40;
+// ⭐⭐ (2026-12-19) a TEXT SETTING ({ type: 'text', default: 'Breakout', label: 'Caption' }): words the member types (a
+// label's caption, a title), at most this many characters
+var __TEXT_INPUT_MAX = 64;   // defSchema: a string setting's maxLength is 1 to 64
 function __choiceOptions(d) {
   return Array.isArray(d.options) ? d.options : null;
+}
+// (2026-12-20, PAR-17) a setting the panel greys out unless another setting has a value:
+// activeWhen: { key: 'showLine', equals: true } | { key: 'mode', notEquals: 'Off' } | { key: 'mode', in: ['A', 'B'] }
+var __AW_IN_MAX = 12;
+function __awValue(v) { return typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && isFinite(v)); }
+function __checkActiveWhen(decl, k, aw) {
+  var who = "inputs." + k + ".activeWhen";
+  if (!aw || typeof aw !== "object" || Array.isArray(aw)) throw new Error(who + " is { key, equals } / { key, notEquals } / { key, in: [...] }");
+  if (typeof aw.key !== "string" || !decl[aw.key] || aw.key === k) throw new Error(who + ".key names another setting of this indicator, not " + JSON.stringify(aw.key));
+  var forms = ["equals", "notEquals", "in"].filter(function (f) { return Object.prototype.hasOwnProperty.call(aw, f); });
+  if (forms.length !== 1) throw new Error(who + " has exactly one of equals, notEquals or in");
+  if (forms[0] === "in" ? !(Array.isArray(aw["in"]) && aw["in"].length >= 1 && aw["in"].length <= __AW_IN_MAX && aw["in"].every(__awValue)) : !__awValue(aw[forms[0]])) {
+    throw new Error(who + "." + forms[0] + " is " + (forms[0] === "in" ? "a list of 1 to " + __AW_IN_MAX + " values" : "a text, number or true/false"));
+  }
 }
 function __checkInputs(decl) {
   for (var k in decl || {}) {
     var d = decl[k], who = "inputs." + k;
     if (!d || typeof d !== "object") continue;
+    if (d.activeWhen !== undefined) __checkActiveWhen(decl, k, d.activeWhen);
     if (d.type === "choice") {
       var o = __choiceOptions(d);
       if (!o || o.length < 2 || o.length > __CHOICE_MAX || !o.every(function (x) { return typeof x === "string" && x.trim() && x.length <= __CHOICE_CHARS; })) {
@@ -195,6 +269,8 @@ function __checkInputs(decl) {
       __sessionSpec(d["default"], who + "'s default");
     } else if (d.type === "date") {
       if (!__isDay(d["default"])) throw new Error(who + ": a date setting's default is a calendar day spelled YYYY-MM-DD (as bar.session.day spells it), not " + JSON.stringify(d["default"]));
+    } else if (d.type === "text") {
+      if (typeof d["default"] !== "string" || d["default"].length > __TEXT_INPUT_MAX) throw new Error(who + ": a text setting's default is a text of at most " + __TEXT_INPUT_MAX + " characters");
     } else if (d.type === "source") {
       if (__BUILTIN.indexOf(d["default"]) < 0) throw new Error(who + ": a source setting's default is one of " + __BUILTIN.join(", ") + ", not " + JSON.stringify(d["default"]));
     }
@@ -215,6 +291,7 @@ function __inputValue(d, has, v) {
   if (d && d.type === "source") return __BUILTIN.indexOf(v) >= 0 ? v : d["default"];
   if (d && d.type === "session") return typeof v === "string" && __SESSION_RX.test(v.trim()) ? v.trim() : d["default"];
   if (d && d.type === "date") return __isDay(typeof v === "string" ? v.trim() : v) ? v.trim() : d["default"];
+  if (d && d.type === "text") return typeof v === "string" ? v.slice(0, __TEXT_INPUT_MAX) : d["default"];
   return v;
 }
 var __syms = [], __tfs = [];
@@ -228,6 +305,759 @@ function indicator(def) {
   __checkInputs(def.inputs);
   __def = def;
   __syms = __declList(__syms.concat(__inputSymbols(def.inputs, null)), "symbols");
+}
+// ⭐⭐⭐ (2026-12-19, plan T1/T2: "take any indicator and see it exactly as it was") THE DEEPVUE LAYER. A Deepvue program
+// (globalThis.indicator = { name, panel, params, outputs, resolve, compute }) runs here AS ITS AUTHOR WROTE IT. The port
+// (script_server_lane.port_deepvue) keeps the program verbatim, renames only its first line to 'const __dvDef =', and
+// puts one call in front: indicator(deepvue(function () { return __dvDef; }, HEADER)), where HEADER is __dvHeaderText's
+// literal (name, pane, timeframes, symbols, inputs, outputs), so every reader of the source sees the declarations.
+// At run time the program's compute(bar) is handed a Deepvue-shaped bar: bar.params (the member's settings), and
+// bar.tf(alias) for each resolve() requirement as an accessor with .index, .open .. .volume and .ta.<helper> (that
+// timeframe's helpers, bar.tfTa). Its 'chars' outputs (text, and a <key>_y price when location is 'absolute') are drawn
+// as labels on the bar they are returned on. Everything else of its result is read as the JavaScript lane reads outputs.
+var __DV_TF_CHOICES = ["1D", "1W", "1M"];
+// ⛔ (2026-12-20) DEEPVUE'S TIMEFRAMES ARE CASE-SENSITIVE: 'm' is a MINUTE and 'M' a MONTH ('1m' upper-cased read as a month)
+function __dvTfCode(v) {
+  var s = String(v === undefined || v === null ? "" : v).trim();
+  var w = { daily: "D", weekly: "W", monthly: "M" }[s.toLowerCase()];
+  if (w) return w;
+  var m = /^(1)?([DdWwM])$/.exec(s);
+  return m ? m[2].toUpperCase() : null;
+}
+var __DV_TA_SRC = ["sma", "ema", "rma", "wma", "hma", "rsi", "highest", "lowest", "stdev", "percentrank"];
+var __DV_TA_LEN = ["atr", "adx", "cci", "mfi"];
+// a Deepvue text size in pixels as this chart's size in points (6 to 40), drawn at that size
+function __dvPoints(px) {
+  if (typeof px !== "number" || !isFinite(px)) return typeof px === "string" && __SIZES.indexOf(px) >= 0 ? px : undefined;
+  return Math.max(6, Math.min(40, Math.round(px)));
+}
+function __dvSize(px) {
+  if (typeof px === "string") return px;
+  if (typeof px !== "number") return "small";
+  return px <= 8 ? "tiny" : px <= 12 ? "small" : px <= 16 ? "normal" : px <= 22 ? "large" : "huge";
+}
+// Deepvue's marker shapes and locations, as this chart's
+var __DV_SHAPES = { arrow_up: "arrowUp", arrow_down: "arrowDown", triangle_up: "triangleUp", triangle_down: "triangleDown",
+  label_up: "labelUp", label_down: "labelDown", circle: "circle", cross: "cross", xcross: "xcross", square: "square",
+  diamond: "diamond", flag: "flag" };
+var __DV_LOCS = { above_bar: "above", abovebar: "above", above: "above", top: "above", below_bar: "below", belowbar: "below",
+  below: "below", bottom: "below", absolute: "value" };
+// a palette ({ key: { value, label } } or { key: '#hex' }) as key -> colour
+function __dvPalette(cs) {
+  var out = {};
+  if (!cs || typeof cs !== "object") return out;
+  Object.keys(cs).forEach(function (k) { var e = cs[k]; var v = e && typeof e === "object" ? e.value : e; if (typeof v === "string") out[k] = v; });
+  return out;
+}
+function __dvSymSeries(sym, src) {
+  var name = "__dv:" + sym + ":" + src;
+  if (__S[name]) return name;
+  var col = function (f) { return __readCol(sym, "", f, 0); };
+  var a;
+  if (__READ_FIELDS.indexOf(src) >= 0) a = col(src);
+  else {
+    var hi = col("high"), lo = col("low"), cl = col("close"), op = col("open");
+    a = cl.map(function (c, j) {
+      var h = __num(hi[j]), l = __num(lo[j]), cc = __num(c);
+      if (h === null || l === null || cc === null) return null;
+      if (src === "hl2") return (h + l) / 2;
+      if (src === "hlc3") return (h + l + cc) / 3;
+      if (src === "hlcc4") return (h + l + 2 * cc) / 4;
+      if (src === "ohlc4") { var o = __num(op[j]); return o === null ? null : (o + h + l + cc) / 4; }
+      if (src === "__tr") { var pc = j > 0 ? __num(cl[j - 1]) : null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }
+      throw new Error("bar.symbol(...).ta reads open, high, low, close, volume, hl2, hlc3, hlcc4 or ohlc4, not '" + src + "'");
+    });
+  }
+  __S[name] = a;
+  return name;
+}
+function __dvAccessor(bar, q) {
+  var code = q.tf, sym = q.sym;
+  var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : bar.tf(code, src); };
+  var ta = {};
+  __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : bar.tfTa(code, n, src === undefined ? "close" : src, len); }; });
+  ta.smma = ta.rma;
+  __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return sym ? null : bar.tfTa(code, n, len); }; });
+  // TA on ANOTHER symbol at the chart's timeframe (named or not): its column is a private series here, and the lane's
+  // own helpers run on it (ATR on its own true range)
+  var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
+  if (sym && (!code || ownTf) && __readsSupplied !== null) {
+    __DV_TA_SRC.concat(["smma"]).forEach(function (n) {
+      ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](__dvSymSeries(sym, src === undefined ? "close" : src), len); };
+    });
+    ta.atr = function (len) { return bar.ta.rma(__dvSymSeries(sym, "__tr"), len); };
+  } else if (sym && code) {
+    // ⭐ (2026-12-20, SEC-08 at a timeframe) another symbol at a COARSER timeframe: the helper computed on that symbol's
+    // closed periods (bar.tfTa's own read, for that symbol: 'SPY|W|ema(close,10)')
+    var symTa = function (name, a, b) {
+      var f = __tfOf(code, "bar.symbol");
+      var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
+      if (!f || !kind) return null;
+      var src = kind === "src" ? (a === undefined ? "close" : a) : null, len = kind === "src" ? b : a;
+      if (src !== null && __BUILTIN.indexOf(src) < 0) return null;
+      if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) return null;
+      if (__readsSupplied === null) return null;
+      return __num(__readCol(sym, f, name + "(" + (src !== null ? src + "," : "") + len + ")", 0)[__i]);
+    };
+    __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return symTa(n, src, len); }; });
+    ta.smma = function (src, len) { return symTa("rma", src, len); };
+    __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return symTa(n, len); }; });
+  }
+  var close = at("close");
+  var acc = { index: close === null ? -1 : 0, open: at("open"), high: at("high"), low: at("low"), close: close,
+    volume: at("volume"), time: bar.time, ta: ta };
+  // another symbol at the chart's own timeframe, or this symbol at it: its bars ARE the chart's bars, so its raw series is its column, by the
+  // chart's bar index (a coarser timeframe's column repeats each period's value: no raw series is given for it)
+  var own = ownTf;
+  if ((sym && (!code || own) || code && !sym && own) && __readsSupplied !== null) {
+    acc.index = close === null ? -1 : __i;
+    var cols = null;
+    Object.defineProperty(acc, "series", { enumerable: true, get: function () {
+      if (cols) return cols;
+      cols = { time: __S.time };
+      __READ_FIELDS.forEach(function (f) { cols[f] = __readCol(sym || "", code || "", f, 0); });
+      return cols;
+    } });
+  }
+  return acc;
+}
+// Deepvue's resolution booleans (isintraday, isdaily, isweekly, ismonthly, isdwm), read off the chart's bar spacing: the
+// smallest gap between the first bars (a weekend or a holiday only widens a gap)
+// ES2022 forms a program may use that this engine's JavaScript predates (at, findLast, hasOwn): added only where missing
+(function () {
+  var at = function (n) { var k = Math.trunc(n) || 0; if (k < 0) k += this.length; return k < 0 || k >= this.length ? undefined : this[k]; };
+  if (!Array.prototype.at) Object.defineProperty(Array.prototype, "at", { value: at, writable: true, configurable: true });
+  if (!String.prototype.at) Object.defineProperty(String.prototype, "at", { value: at, writable: true, configurable: true });
+  if (!Array.prototype.findLast) Object.defineProperty(Array.prototype, "findLast", { value: function (f, t) { for (var j = this.length - 1; j >= 0; j--) if (f.call(t, this[j], j, this)) return this[j]; return undefined; }, writable: true, configurable: true });
+  if (!Array.prototype.findLastIndex) Object.defineProperty(Array.prototype, "findLastIndex", { value: function (f, t) { for (var j = this.length - 1; j >= 0; j--) if (f.call(t, this[j], j, this)) return j; return -1; }, writable: true, configurable: true });
+  if (!Object.hasOwn) Object.defineProperty(Object, "hasOwn", { value: function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); }, writable: true, configurable: true });
+})();
+// Deepvue's bar.series: the chart's own price arrays, by bar index (a program reads up to bar.index, as Deepvue's does)
+var __dvSeriesOf = null, __dvSeriesKey = null;
+function __dvSeries() {
+  if (__dvSeriesKey !== __S.close) {
+    __dvSeriesKey = __S.close;
+    // Deepvue's fourth price source, as a series its TA helpers read by name ('hlcc4')
+    __S.hlcc4 = (__S.close || []).map(function (c, j) { var h = __num(__S.high[j]), l = __num(__S.low[j]), cc = __num(c); return h === null || l === null || cc === null ? null : (h + l + 2 * cc) / 4; });
+    __dvSeriesOf = { open: __S.open, high: __S.high, low: __S.low, close: __S.close, volume: __S.volume, time: __S.time,
+      hl2: __S.hl2, hlc3: __S.hlc3, ohlc4: __S.ohlc4 };
+  }
+  return __dvSeriesOf;
+}
+function __dvResolution() {
+  var t = __S.time || [], gap = Infinity;
+  for (var j = 1; j < Math.min(t.length, 40); j++) { var d = t[j] - t[j - 1]; if (d > 0 && d < gap) gap = d; }
+  var day = 86400000;
+  var r = { isintraday: gap < day * 0.9, isdaily: gap >= day * 0.9 && gap < day * 3, isweekly: gap >= day * 3 && gap < day * 20, ismonthly: gap >= day * 20 && gap !== Infinity };
+  r.isdwm = r.isdaily || r.isweekly || r.ismonthly;
+  // bar.interval and bar.timeframe as Deepvue spells them: 5 and '5m', 1 and '1D', 1 and '1W', 1 and '1M'
+  if (r.isintraday) { var mins = Math.max(1, Math.round(gap / 60000)); r.interval = mins % 60 === 0 && mins >= 60 ? mins / 60 : mins; r.timeframe = r.interval + (mins % 60 === 0 && mins >= 60 ? "H" : "m"); }
+  else { r.interval = 1; r.timeframe = r.isweekly ? "1W" : r.ismonthly ? "1M" : "1D"; }
+  return r;
+}
+// Deepvue's session reads: sessionAt(index) is 'pre', 'regular' or 'post' by the New York minute (a daily or longer bar is
+// 'regular'); timepart(time) the UTC calendar parts of a time
+function __dvSessionOf(j) {
+  var s = __sessionAt ? __sessionAt(j) : null;
+  if (!s) return undefined;
+  if (s.minute === null || s.minute === undefined) return "regular";
+  return s.minute < 570 ? "pre" : s.minute < 960 ? "regular" : "post";
+}
+// a time as its exchange's (New York) wall clock, in a Date read with getUTC*: a bar a day or longer is stamped at UTC
+// midnight of its trading date, so its date IS that date
+function __dvLocal(t) {
+  return new Date(__dvResolution().isintraday ? t + (__usDst(t) ? -4 : -5) * 3600000 : t);
+}
+// a date's ISO week (read with getUTC*): the week holding its Thursday, counted from the week holding January 4
+function __dvIsoWeek(d) {
+  var th = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  th.setUTCDate(th.getUTCDate() + 3 - (th.getUTCDay() + 6) % 7);
+  var y0 = new Date(Date.UTC(th.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((th - y0) / 86400000 - 3 + (y0.getUTCDay() + 6) % 7) / 7);
+}
+function __dvTimepart(t) {
+  if (t === undefined) t = __S.time ? __S.time[__i] : undefined;
+  if (typeof t !== "number" || !isFinite(t)) return null;
+  var d = __dvLocal(t), week = __dvIsoWeek(d);
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, dayofmonth: d.getUTCDate(), hour: d.getUTCHours(),
+    minute: d.getUTCMinutes(), second: d.getUTCSeconds(), dayofweek: d.getUTCDay() + 1, weekofyear: week };
+}
+// bar.timeFor(period): the opening stamp of the period holding this bar ('1D', '1W', '1M', '3M', '12M', or minutes such
+// as '60m' / '1H'), a day or longer at UTC midnight of its first date, as this chart stamps daily bars
+function __dvTimeFor(period, t) {
+  if (t === undefined) t = __S.time ? __S.time[__i] : undefined;
+  if (typeof t !== "number" || !isFinite(t)) return null;
+  var m = /^(\d*)\s*([smhHDWM])$/.exec(String(period || "").trim());
+  if (!m) throw new Error("bar.timeFor(" + JSON.stringify(period) + "): a period such as '1D', '1W', '1M' or '60m'");
+  var n = m[1] === "" ? 1 : +m[1], u = m[2], d = __dvLocal(t), y = d.getUTCFullYear(), mo = d.getUTCMonth(), day = Date.UTC(y, mo, d.getUTCDate());
+  if (u === "D") return day;
+  if (u === "W") return day - ((d.getUTCDay() + 6) % 7) * 86400000;
+  if (u === "M") { var k = y * 12 + mo; k -= k % n; return Date.UTC(Math.floor(k / 12), k % 12, 1); }
+  var mins = u === "s" ? n / 60 : u === "m" ? n : n * 60, local = d.getUTCHours() * 60 + d.getUTCMinutes();
+  var start = Math.floor(local / mins) * mins;
+  return t - (local - start) * 60000 - d.getUTCSeconds() * 1000;
+}
+// one Deepvue table drawn with the lane's bar.table: cells [row, column, text, style] into rows of cells
+var __DV_POS = { top_left: 1, top_center: 1, top_right: 1, middle_left: 1, middle_center: 1, middle_right: 1, bottom_left: 1, bottom_center: 1, bottom_right: 1 };
+function __dvTable(bar, id, position, cells, o) {
+  o = o || {};
+  var grid = [], size = __dvPoints(o.textSize);
+  cells.forEach(function (q) {
+    var rw = q[0], c = q[1], st = q[3] || {};
+    if (!(rw >= 0 && c >= 0 && rw < 200 && c < 50)) return;
+    while (grid.length <= rw) grid.push([]);
+    while (grid[rw].length <= c) grid[rw].push(null);
+    grid[rw][c] = { text: q[2] === null || q[2] === undefined ? "" : String(q[2]), color: st.textColor || o.textColor, bg: st.bgColor, size: size,
+      align: st.textAlign === "left" || st.textAlign === "right" || st.textAlign === "center" ? st.textAlign : undefined,
+      bold: st.bold === true ? true : undefined };
+  });
+  return bar.table(id, __DV_POS[position] ? position : null, grid, { bg: o.bgColor, border: o.borderColor,
+    borderWidth: typeof o.borderWidth === "number" ? Math.max(0, Math.min(10, o.borderWidth)) : undefined,
+    frame: o.frameColor, frameWidth: typeof o.frameWidth === "number" ? Math.max(0, Math.min(10, o.frameWidth)) : undefined });
+}
+function deepvue(dvOf, h) {
+  if (!h || typeof h !== "object") throw new Error("deepvue() takes the program and its declarations");
+  var dv = null;
+  var program = function () {
+    if (dv) return dv;
+    dv = typeof dvOf === "function" ? dvOf() : dvOf;
+    if (!dv || typeof dv.compute !== "function") throw new Error("the Deepvue program has no compute(bar)");
+    return dv;
+  };
+  // the settings and outputs, read off the program by the same reading that wrote the declarations
+  if (!h.outputs) {
+    var full = __dvHeaderOf(program()).header;
+    if (typeof h.name === "string") full.name = h.name;
+    if (typeof h.pane === "string") full.pane = h.pane;
+    h = full;
+  }
+  var chars = h.chars || {}, reqs = h.reqs || {}, consts = h.consts || {}, values = h.choiceValues || {}, tables = h.tables || {},
+    markers = h.markers || {}, palettes = h.palettes || {}, fillPairs = h.fillPairs || {}, columnsOf = h.columns || {},
+    drawOuts = h.drawOuts || {}, bands = h.bands || {};
+  var hist = {}, since = {}, taView = null;
+  // ⭐⭐ Deepvue's drawings have no id: each call draws, on the bar it is made on, and they accumulate. Each gets its own
+  // id (its bar and its place among that bar's calls); at the chart's cap the OLDEST of them gives way, as TradingView's
+  // do, where the lane would refuse the whole run
+  var drawn = [], drawAt = -1, drawN = 0;
+  var dvId = function (kind) {
+    if (drawAt !== __i) { drawAt = __i; drawN = 0; }
+    var id = "dv:" + kind + ":" + __i + ":" + (drawN++);
+    while (drawn.length && __caps && __objs.size >= __caps.maxDrawings) __lib0.remove(drawn.shift());
+    drawn.push(id);
+    return id;
+  };
+  var __lib0 = null;
+  var styleOf = function (st) {
+    var k = typeof st === "string" ? st.replace(/^label_/, "") : null;
+    return k && Object.prototype.hasOwnProperty.call(__LABEL_STYLES, k) ? k : (st === undefined ? undefined : "none");
+  };
+  var dashOf = function (d, st) {
+    if (typeof st === "string" && __LINE_STYLES.indexOf(st) >= 0) return st;
+    return Array.isArray(d) && typeof d[0] === "number" && d[0] > 0 ? (d[0] <= 2 ? "dotted" : "dashed") : undefined;
+  };
+  var drawingsOf = function (bar) {
+    __lib0 = bar;
+    return {
+      label: function (x, y, text, o) {
+        o = o || {};
+        return bar.label(dvId("label"), x, y, text, { style: styleOf(o.labelStyle !== undefined ? o.labelStyle : o.style),
+          color: o.color, textColor: o.textColor, size: __dvPoints(o.size), bold: o.bold === true ? true : undefined,
+          align: o.textAlign === "left" || o.textAlign === "right" || o.textAlign === "center" ? o.textAlign : undefined,
+          tooltip: typeof o.tooltip === "string" ? o.tooltip : undefined,
+          offsetX: typeof o.offsetX === "number" ? Math.max(-200, Math.min(200, o.offsetX)) : undefined,
+          offsetY: typeof o.offsetY === "number" ? Math.max(-200, Math.min(200, o.offsetY)) : undefined });
+      },
+      line: function (x1, y1, x2, y2, o) {
+        o = o || {};
+        return bar.line(dvId("line"), x1, y1, x2, y2, { color: o.color, width: o.width, style: dashOf(o.dash, o.style), extend: o.extend });
+      },
+      box: function (l, t, r, b, o) {
+        o = o || {};
+        var right = r === -1 ? l : r;
+        // a border width of 0 is no border (drawn in the fill's own colour); wider than the chart draws is its widest
+        var bw = typeof o.borderWidth === "number" ? o.borderWidth : undefined, none = bw !== undefined && bw < 1;
+        return bar.box(dvId("box"), l, t, right, b, { border: none ? (o.fillColor || o.borderColor) : o.borderColor, bg: o.fillColor,
+          width: none ? undefined : (bw === undefined ? undefined : Math.min(10, Math.round(bw))),
+          style: dashOf(null, o.borderStyle), extend: r === -1 ? "right" : undefined });
+      }
+    };
+  };
+  // Deepvue's bar.prev(key, n): a built-in price, a bar.set series, or one of its own RETURNED values, n bars back
+  var prevOf = function (key, back) {
+    var n = Math.floor(back === undefined ? 1 : back);
+    if (!(n >= 0) || !isFinite(n)) throw new Error("bar.prev(" + JSON.stringify(key) + ", " + JSON.stringify(back) + "): bars back is a whole number, 0 or more");
+    if (Object.prototype.hasOwnProperty.call(hist, key)) { var a = hist[key], j = __i - n; return j >= 0 && j < a.length ? __num(a[j]) : null; }
+    if (__BUILTIN.indexOf(key) >= 0 || __S[key]) return __at(key, __i - n);
+    return null;
+  };
+  // Deepvue's helpers where their forms differ from the lane's: barssince / valuewhen of a true-or-false value (by id),
+  // and a pivot with its source first (pivothigh(src, left, right))
+  var taOf = function (bar) {
+    if (taView) return taView;
+    var base = bar.ta;
+    taView = Object.create(base);
+    taView.barssince = function (cond, id) {
+      if (typeof cond !== "boolean" && cond !== null) return base.barssince.apply(base, arguments);
+      var key = id === undefined ? "#" + (__xn++) : "id:" + String(id), st = since[key] || (since[key] = { at: null });
+      if (cond === true) st.at = __i;
+      return st.at === null ? null : __i - st.at;
+    };
+    taView.valuewhen = function (cond, src, n, id) {
+      if (typeof cond !== "boolean" && cond !== null) return base.valuewhen.apply(base, arguments);
+      var key = (id === undefined ? "#" + (__xn++) : "id:" + String(id)) + ":vw", st = since[key] || (since[key] = { vals: [] });
+      var v = typeof src === "number" ? src : (typeof src === "string" ? __at(src, __i) : null);
+      if (cond === true) { st.vals.unshift(v); if (st.vals.length > 64) st.vals.pop(); }
+      var k = Math.floor(n || 0);
+      return k < st.vals.length ? __num(st.vals[k]) : null;
+    };
+    taView.smma = function (src, len) { return base.rma(src, len); };
+    // max(src) / min(src): the extreme since the first bar
+    ["max", "min"].forEach(function (nm) {
+      taView[nm] = function (src) {
+        var key = (typeof src === "string" ? "s:" + src : "#" + (__xn++)) + ":" + nm, st = since[key] || (since[key] = { at: -1, v: null });
+        if (st.at === __i) return st.v;
+        var v = typeof src === "number" ? src : (typeof src === "string" ? __at(src, __i) : null);
+        st.at = __i;
+        if (typeof v === "number" && isFinite(v)) st.v = st.v === null ? v : (nm === "max" ? Math.max(st.v, v) : Math.min(st.v, v));
+        return st.v;
+      };
+    });
+    ["pivothigh", "pivotlow"].forEach(function (nm) {
+      taView[nm] = function (a, b, c) {
+        if (typeof a === "string") return base[nm](b, c === undefined ? b : c, a);
+        return base[nm].apply(base, arguments);
+      };
+    });
+    return taView;
+  };
+  // the requirements under THESE settings: resolve(params) again when a setting changes (a 'Weekly' pick reads weeks)
+  var liveKey = null, liveVal = reqs;
+  var liveReqs = function (p) {
+    var dvp = program();
+    if (typeof dvp.resolve !== "function") return reqs;
+    var key = JSON.stringify(p);
+    if (key === liveKey) return liveVal;
+    liveKey = key;
+    var got = null;
+    try { got = __dvReqsOf(dvp.resolve(p)); } catch (e) { got = null; }
+    liveVal = got ? got.reqs : reqs;
+    return liveVal;
+  };
+  var def = { name: h.name, pane: h.pane, inputs: h.inputs || {}, outputs: h.outputs,
+    compute: function (bar) {
+      var p = {}, k;
+      for (k in consts) p[k] = consts[k];
+      for (k in def.inputs) {
+        var v = bar.input[k];
+        p[k] = values[k] && Object.prototype.hasOwnProperty.call(values[k], v) ? values[k][v] : v;
+      }
+      var tf0 = bar.tf;
+      var vb = Object.create(bar), own = {};
+      own.params = p;
+      own.prev = prevOf;
+      own.ta = taOf(bar);
+      var res = __dvResolution();
+      own.sessionAt = function (j) { return __dvSessionOf(j === undefined ? __i : Math.floor(j)); };
+      own.timepart = __dvTimepart;
+      // Deepvue's calendar getters on bar are UTC (timepart is the exchange's clock), and isNewDay / Week / Month are
+      // UTC boundaries from the bar before
+      var tt = __S.time ? __S.time[__i] : null;
+      if (typeof tt === "number" && isFinite(tt)) {
+        var ud = new Date(tt), pt = __i > 0 ? __S.time[__i - 1] : null, pd = typeof pt === "number" ? new Date(pt) : null;
+        own.year = ud.getUTCFullYear(); own.month = ud.getUTCMonth() + 1; own.dayofmonth = ud.getUTCDate();
+        own.weekofyear = __dvIsoWeek(ud); own.hour = ud.getUTCHours(); own.minute = ud.getUTCMinutes();
+        own.second = ud.getUTCSeconds(); own.dayOfWeek = ud.getUTCDay();
+        own.isNewDay = !pd || pd.toISOString().slice(0, 10) !== ud.toISOString().slice(0, 10);
+        own.isNewMonth = !pd || pd.getUTCFullYear() !== ud.getUTCFullYear() || pd.getUTCMonth() !== ud.getUTCMonth();
+        own.isNewWeek = !pd || (pd.getUTCFullYear() * 60 + __dvIsoWeek(pd)) !== (ud.getUTCFullYear() * 60 + __dvIsoWeek(ud));
+      }
+      // bar.source is the src setting's value on this bar (close without one); hlcc4 is (high + low + 2 close) / 4
+      var srcName = typeof p.src === "string" ? p.src : "close";
+      own.source = srcName === "hlcc4" ? __num((bar.high + bar.low + 2 * bar.close) / 4) : __num(__at(srcName, __i));
+      own.hlcc4 = __num((bar.high + bar.low + 2 * bar.close) / 4);
+      own.barCount = __S.close ? __S.close.length : 0; own.lastBarIndex = own.barCount - 1;
+      own.symbolInfo = { symbol: null, name: null, exchange: null, type: "stock", currency: "USD", timezone: "America/New_York",
+        mintick: 0.01, session: "0930-1600", sessionHours: { regular: "0930-1600", preMarket: "0400-0930", postMarket: "1600-2000" } };
+      // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
+      // daily or longer chart starts one)
+      own.createNewSessionCheck = function () {
+        return function (ms) {
+          if (typeof ms !== "number" || !isFinite(ms)) return false;
+          if (!__dvResolution().isintraday) return true;
+          var ld = __dvLocal(ms), wd = ld.getUTCDay();
+          return wd >= 1 && wd <= 5 && ld.getUTCHours() * 60 + ld.getUTCMinutes() === 570 && ld.getUTCSeconds() === 0;
+        };
+      };
+      own.timeFor = __dvTimeFor;
+      var ses = bar.session, sv = {};
+      if (ses && typeof ses === "object") for (var sk in ses) sv[sk] = ses[sk];
+      var now = __dvSessionOf(__i);
+      sv.ismarket = now === "regular"; sv.ispremarket = now === "pre"; sv.ispostmarket = now === "post";
+      own.session = sv;
+      own.isintraday = res.isintraday; own.isdaily = res.isdaily; own.isweekly = res.isweekly; own.ismonthly = res.ismonthly; own.isdwm = res.isdwm;
+      var dw = drawingsOf(bar);
+      own.label = dw.label; own.line = dw.line; own.box = dw.box;
+      var live = liveReqs(p);
+      own.tf = function (alias, src) {
+        if (src === undefined && typeof alias === "string" && Object.prototype.hasOwnProperty.call(live, alias)) return __dvAccessor(bar, live[alias]);
+        if (src === undefined && typeof alias === "string" && Object.prototype.hasOwnProperty.call(reqs, alias)) throw new Error("bar.tf(" + JSON.stringify(alias) + "): not a requirement under these settings");
+        return tf0.apply(bar, arguments);
+      };
+      // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
+      var sym0 = bar.symbol;
+      own.symbol = function (alias, src) {
+        if (src === undefined && typeof alias === "string" && Object.prototype.hasOwnProperty.call(live, alias)) return __dvAccessor(bar, live[alias]);
+        if (src === undefined && typeof alias === "string" && Object.prototype.hasOwnProperty.call(reqs, alias)) throw new Error("bar.symbol(" + JSON.stringify(alias) + "): not a requirement under these settings");
+        return sym0.apply(bar, arguments);
+      };
+      own.series = __dvSeries();
+      var last = !!bar.isLast;
+      own.barstate = { isfirst: __i === 0, islast: last, isconfirmed: !last, isnew: true, isrealtime: last, ishistory: !last, islastconfirmedhistory: false };
+      own.interval = res.interval; own.timeframe = res.timeframe;
+      // bar.error(message): the program says why it draws nothing here; the member reads it on the chart
+      own.error = function (msg) {
+        bar.table("dv:error", "top_center", [[{ text: String(msg === undefined ? "" : msg).slice(0, 200), color: "#F23645" }]]);
+        return undefined;
+      };
+      // Deepvue's table builder: bar.table(id, position, columns, rows, opts).cell(column, row, text, style), drawn after
+      // compute returns; reusing an id replaces its cells
+      var pendingTables = [];
+      own.table = function (id, position, cols, rows, o) {
+        o = o || {};
+        var t = { id: String(id), position: position, opts: o, cells: [] };
+        pendingTables.push(t);
+        var b = { cell: function (c, rw, text, st) { t.cells.push([Math.floor(rw), Math.floor(c), text, st || {}]); return b; } };
+        return b;
+      };
+      // own properties, never assignments: bar's own readers (session, time, ...) are getters with no setter
+      for (var ok in own) Object.defineProperty(vb, ok, { value: own[ok], writable: true, enumerable: true, configurable: true });
+      var r = program().compute(vb);
+      pendingTables.forEach(function (t) { __dvTable(bar, t.id, t.position, t.cells, t.opts); });
+      if (!r || typeof r !== "object") return r;
+      // a declared table output: Deepvue's declarative form returns its cells ({ column, row, text, ...style })
+      for (var tk in tables) {
+        var cellsOf = r[tk];
+        delete r[tk];
+        if (!Array.isArray(cellsOf)) continue;
+        __dvTable(bar, tk, tables[tk].position, cellsOf.map(function (q) { return [Math.floor(q.row), Math.floor(q.column), q.text, q]; }), tables[tk]);
+      }
+      for (var hk in r) {
+        if (!Object.prototype.hasOwnProperty.call(r, hk)) continue;
+        var hv = r[hk];
+        if (typeof hv === "number" || hv === null) { if (!hist[hk]) hist[hk] = []; hist[hk][__i] = hv; }
+      }
+      for (var bnd in bands) { r[bnd + "Upper"] = bands[bnd].upper; r[bnd + "Lower"] = bands[bnd].lower; }
+      for (var ck2 in columnsOf) {
+        var cv = r[ck2];
+        if (typeof cv === "number" && isFinite(cv) && (r[ck2 + "_color"] === undefined || r[ck2 + "_color"] === null)) {
+          var cpick = cv >= 0 ? columnsOf[ck2].up : columnsOf[ck2].down;
+          if (typeof cpick === "string") r[ck2 + "_color"] = cpick;
+        }
+      }
+      for (var dk2 in drawOuts) {
+        var dd = drawOuts[dk2], dv2 = r[dk2];
+        delete r[dk2];
+        if (dd.kind === "label") {
+          var ly = r[dk2 + "_y"];
+          if (dv2 === null || dv2 === undefined || dv2 === false || typeof ly !== "number" || !isFinite(ly)) continue;
+          var lx = typeof r[dk2 + "_barIndex"] === "number" ? r[dk2 + "_barIndex"] : bar.index;
+          vb.label(lx, ly, String(dv2), { color: r[dk2 + "_color"] || dd.color, textColor: r[dk2 + "_textColor"] || dd.textColor,
+            size: dd.size, labelStyle: dd.style, textAlign: dd.textAlign });
+        } else {
+          var bt = r[dk2 + "_top"], bb = r[dk2 + "_bottom"];
+          if (typeof bt !== "number" || typeof bb !== "number" || !isFinite(bt) || !isFinite(bb)) continue;
+          var br = typeof r[dk2 + "_right"] === "number" ? r[dk2 + "_right"] : bar.index;
+          vb.box(bar.index, bt, br, bb, { fillColor: r[dk2 + "_fillColor"] || dd.fillColor, borderColor: r[dk2 + "_borderColor"] || dd.borderColor,
+            borderWidth: dd.borderWidth });
+        }
+      }
+      for (var fk in fillPairs) {
+        if (r[fk] !== undefined && r[fk] !== true) continue;
+        var fp = fillPairs[fk], edge = function (n) { var v = r[n]; return typeof v === "number" ? v : (__BUILTIN.indexOf(n) >= 0 ? __at(n, __i) : null); };
+        var ea = edge(fp.a), eb = edge(fp.b);
+        r[fk] = typeof ea === "number" && typeof eb === "number" && isFinite(ea) && isFinite(eb) ? (ea >= eb ? fp.above : fp.below) : null;
+      }
+      // markers: Deepvue's number (or true) shows one, null hides it; at an absolute location the number is its price.
+      // <key>_color colours a line, step, histogram or marker on this bar; a barcolor is a colour or a palette key
+      for (var ok2 in def.outputs) {
+        var od2 = def.outputs[ok2], pv = palettes[ok2] || {}, col = r[ok2 + "_color"];
+        var colourOf = function (c) { return typeof c !== "string" ? null : (Object.prototype.hasOwnProperty.call(pv, c) ? pv[c] : c); };
+        if (od2.type === "marker" && r[ok2] !== undefined) {
+          var mv = r[ok2];
+          r[ok2] = markers[ok2] && markers[ok2].absolute ? (typeof mv === "number" && isFinite(mv) ? mv : null)
+            : (mv === true || (typeof mv === "number" && isFinite(mv)) ? true : null);
+        }
+        if (od2.type === "barcolor") {
+          var bv = r[ok2];
+          r[ok2] = typeof bv === "string" ? colourOf(bv) : (bv === null || bv === false || bv === undefined ? (col !== undefined && col !== null ? colourOf(col) : bv) : bv);
+          continue;
+        }
+        if (od2.barColor && col !== undefined && col !== null && r[ok2] !== null && r[ok2] !== undefined && typeof r[ok2] !== "object") {
+          var cc = colourOf(col);
+          if (cc) r[ok2] = { value: r[ok2], color: cc };
+        }
+      }
+      // a background is shaded where its value is set, in its <key>_color when it returns one (Deepvue's form)
+      for (var bk in def.outputs) {
+        if (def.outputs[bk].type !== "background") continue;
+        var on = r[bk];
+        if (on === undefined) continue;
+        r[bk] = on === null || on === false || on === 0 ? null : (typeof r[bk + "_color"] === "string" ? r[bk + "_color"] : (typeof on === "string" ? on : true));
+      }
+      for (var ck in chars) {
+        var t = r[ck];
+        if (t === null || t === undefined || t === false || t === "") continue;
+        var c = chars[ck];
+        var y = c.absolute ? r[ck + "_y"] : (c.above ? bar.high : bar.low);
+        if (typeof y !== "number" || !isFinite(y)) continue;
+        bar.label("dv:" + ck + ":" + bar.index, bar.index, y, String(t),
+          { style: "none", textColor: r[ck + "_color"] || c.color || "#D1D4DC", size: c.size });
+      }
+      return r;
+    } };
+  if (h.timeframes && h.timeframes.length) def.timeframes = h.timeframes;
+  if (h.symbols && h.symbols.length) def.symbols = h.symbols;
+  return def;
+}
+// The port's header from the Deepvue definition: what each of its params, outputs and resolve() requirements is here,
+// and NOTES naming anything that has no counterpart (said in the reply, never dropped silently).
+function __dvHeaderOf(dv) {
+  var notes = [];
+  var h = { name: String(dv.name || dv.shortName || "Indicator"), pane: dv.panel === "overlay" || dv.panel === "price" ? "price" : "own",
+    timeframes: [], symbols: [], inputs: {}, outputs: {}, chars: {}, tables: {}, markers: {}, palettes: {}, fillPairs: {}, columns: {}, drawOuts: {}, bands: {}, reqs: {}, consts: {}, choiceValues: {}, unread: [] };
+  var params = dv.params && typeof dv.params === "object" ? dv.params : {};
+  var defaults = {};
+  // (SEC-06, open) a program that walks ANOTHER read's own bars (ref.series.time, not bar.series) is given those only at
+  // the chart's own timeframe, so a timeframe setting it has stays at its default rather than offering a choice that stops
+  var walksRaw = false;
+  Object.keys(dv).forEach(function (fk) {
+    if (typeof dv[fk] !== "function") return;
+    var text = String(dv[fk]), rx = /([A-Za-z_$][\w$]*)\s*\.\s*series\b/g, mm;
+    while ((mm = rx.exec(text))) if (mm[1] !== "bar") walksRaw = true;
+  });
+  Object.keys(params).forEach(function (k) {
+    var q = params[k] || {}, d = q["default"], label = q.label === undefined ? k : String(q.label);
+    defaults[k] = d;
+    var t = String(q.type || "");
+    if (t === "number" || t === "integer" || t === "float") {
+      var whole = function (x) { return typeof x === "number" && Math.floor(x) === x; };
+      var inp = { type: t === "float" || !whole(d) || (q.step !== undefined && !whole(q.step)) ? "float" : "int", "default": typeof d === "number" ? d : 0, label: label };
+      if (typeof q.min === "number") inp.min = q.min;
+      if (typeof q.max === "number") inp.max = q.max;
+      h.inputs[k] = inp;
+    } else if (t === "boolean" || t === "bool") {
+      h.inputs[k] = { type: "bool", "default": d !== false, label: label };
+    } else if ((t === "select" || t === "choice" || t === "string") && Array.isArray(q.options) && q.options.length >= 2) {
+      var opts = [], map = {}, def0 = null;
+      q.options.forEach(function (o) {
+        var text = o && typeof o === "object" ? String(o.label !== undefined ? o.label : o.value) : String(o);
+        var val = o && typeof o === "object" ? o.value : o;
+        opts.push(text); map[text] = val;
+        if (val === d || text === d) def0 = text;
+      });
+      h.inputs[k] = { type: "choice", options: opts, "default": def0 === null ? opts[0] : def0, label: label };
+      h.choiceValues[k] = map;
+    } else if (t === "color" || t === "colour") {
+      var hx = typeof d === "string" ? (__HEX.test(d.trim()) ? d.trim() : __cssHex(d.trim())) : null;
+      if (hx) h.inputs[k] = { type: "color", "default": hx, label: label };
+      else { h.consts[k] = d; notes.push("the setting '" + label + "' keeps its default colour (" + JSON.stringify(d) + ")"); }
+    } else if ((t === "text" || t === "string") && typeof d === "string" && d.length <= __TEXT_INPUT_MAX) {
+      h.inputs[k] = { type: "text", "default": d, label: label };
+    } else if (t === "source" && d === "hlcc4") {
+      // Deepvue's (high + low + 2 close) / 4: a series by that name here (__dvSeries), so its TA reads it; not on the
+      // chart's own source list, so the setting keeps it
+      h.consts[k] = d;
+      notes.push("the setting '" + label + "' keeps its source hlcc4 (UCT's source list has no hlcc4 to pick)");
+    } else if (t === "source") {
+      h.inputs[k] = { type: "source", "default": __BUILTIN.indexOf(d) >= 0 ? d : "close", label: label };
+    } else if (t === "symbol") {
+      h.inputs[k] = { type: "symbol", "default": typeof d === "string" ? d : "SPY", label: label };
+    } else if (t === "timeframe" && __dvTfCode(d) && walksRaw) {
+      h.consts[k] = d;
+      notes.push("the setting '" + label + "' stays at " + JSON.stringify(d) + ": the indicator walks that timeframe's own bars one by one, which this chart gives only at the chart's own timeframe");
+    } else if (t === "timeframe" && __dvTfCode(d)) {
+      // ⭐ (2026-12-20, PAR-09) a timeframe setting is a choice of the timeframes a read here can be at, keeping Deepvue's
+      // own strings as the values the program reads; each is tried by resolve() below, so all of them are declared
+      var tmap = {};
+      __DV_TF_CHOICES.forEach(function (c) { tmap[c] = c; });
+      h.inputs[k] = { type: "choice", options: __DV_TF_CHOICES.slice(), "default": "1" + __dvTfCode(d), label: label };
+      h.choiceValues[k] = tmap;
+      notes.push("the setting '" + label + "' offers 1D, 1W and 1M (the timeframes a read here can be at)");
+    } else {
+      h.consts[k] = d;
+      notes.push("the setting '" + label + "' (" + (t || "untyped") + ") is fixed at its default here");
+    }
+  });
+  // ⭐ (2026-12-20, PAR-17) Deepvue's visibleWhen { param, equals | notEquals | includesAny } and enabledWhen 'flag' as
+  // the panel's activeWhen (a setting greyed while its condition is off); a choice's values become its option texts
+  Object.keys(params).forEach(function (k) {
+    var q = params[k] || {}, inp = h.inputs[k], aw = null;
+    if (!inp) return;
+    var vw = q.visibleWhen, ew = q.enabledWhen;
+    var asText = function (key, v) {
+      var m = h.choiceValues[key];
+      if (!m) return v;
+      for (var t in m) if (m[t] === v || t === v) return t;
+      return undefined;
+    };
+    if (vw && typeof vw === "object" && typeof vw.param === "string" && h.inputs[vw.param] && vw.param !== k) {
+      if (vw.equals !== undefined) aw = { key: vw.param, equals: asText(vw.param, vw.equals) };
+      else if (vw.notEquals !== undefined) aw = { key: vw.param, notEquals: asText(vw.param, vw.notEquals) };
+      else if (Array.isArray(vw.includesAny)) aw = { key: vw.param, "in": vw.includesAny.map(function (v) { return asText(vw.param, v); }).filter(function (v) { return v !== undefined; }).slice(0, 12) };
+      else if (h.inputs[vw.param].type === "bool") aw = { key: vw.param, equals: true };
+    } else if (typeof (vw || ew) === "string" && h.inputs[vw || ew] && h.inputs[vw || ew].type === "bool" && (vw || ew) !== k) {
+      aw = { key: vw || ew, equals: true };
+    }
+    if (aw && (aw.equals === undefined && aw.notEquals === undefined && !(aw["in"] && aw["in"].length))) aw = null;
+    if (aw) inp.activeWhen = aw;
+  });
+  var outs = dv.outputs && typeof dv.outputs === "object" ? dv.outputs : {};
+  Object.keys(outs).forEach(function (k) {
+    var o = outs[k] || {}, t = String(o.type || "line"), m = {};
+    ["color", "width", "dash", "label", "showPriceAxisLabel", "offset", "decimals"].forEach(function (f) { if (o[f] !== undefined) m[f] = o[f]; });
+    if (o.style !== undefined) m.style = o.style;
+    var pal = __dvPalette(o.colors);
+    if (Object.keys(pal).length) {
+      h.palettes[k] = pal;
+      if (m.color === undefined) m.color = pal[Object.keys(pal)[0]];
+    }
+    if (t === "line" || t === "histogram" || t === "area") m.type = t;
+    else if (t === "stepline" || t === "step") m.type = "step";
+    else if (t === "marker") {
+      var locName = String(o.location || "above_bar").toLowerCase(), loc = __DV_LOCS[locName] || "above";
+      if (locName === "top" || locName === "bottom") notes.push("the marker '" + (o.label || k) + "' sits " + (locName === "top" ? "above" : "below") + " each bar, not at the pane's " + locName + " edge");
+      m.type = "marker"; m.position = loc;
+      if (o.shape !== undefined) m.shape = __DV_SHAPES[String(o.shape)] || "circle";
+      if (o.size !== undefined) m.size = __dvSize(o.size);
+      h.markers[k] = { absolute: loc === "value" };
+    }
+    else if (t === "barcolor") m.type = "barcolor";
+    else if (t === "hline") {
+      // a fixed level: its value, or the setting that holds it (valueParam), as this lane's hline names an input
+      var vp = typeof o.valueParam === "string" ? o.valueParam : null;
+      var price = vp && h.inputs[vp] ? vp : (vp && typeof h.consts[vp] === "number" ? h.consts[vp] : o.value);
+      if (!(typeof price === "number" && isFinite(price)) && !(typeof price === "string" && h.inputs[price])) {
+        notes.push("the level '" + (o.label || k) + "' has no value to draw at"); return;
+      }
+      m.type = "hline"; m.price = price;
+    }
+    else if (t === "columns") {
+      // full-width bars coloured by sign, as a histogram (a returned <key>_color still wins)
+      m.type = "histogram"; if (m.color === undefined && typeof o.colorUp === "string") m.color = o.colorUp;
+      h.columns[k] = { up: o.colorUp, down: o.colorDown };
+    }
+    else if (t === "label" || t === "box") {
+      // drawn with the facade's own bar.label / bar.box from what compute returns ({ x, x_y } / { x_top, x_bottom, x_right })
+      h.drawOuts[k] = { kind: t, color: o.color, textColor: o.textColor, size: o.size, style: o.style, textAlign: o.textAlign,
+        fillColor: o.fillColor, borderColor: o.borderColor, borderWidth: o.borderWidth };
+      return;
+    }
+    else if (t === "line_drawing") return;
+    else if (t === "band") {
+      // a fixed horizontal band: two edges that are not drawn, and the fill between them
+      var up = typeof o.upper === "number" ? o.upper : null, lo = typeof o.lower === "number" ? o.lower : null;
+      if (up === null || lo === null) { notes.push("the band '" + (o.label || k) + "' is drawn only between fixed levels here"); return; }
+      h.outputs[k + "Upper"] = { type: "value", label: (o.label || k) + " upper" };
+      h.outputs[k + "Lower"] = { type: "value", label: (o.label || k) + " lower" };
+      h.bands[k] = { upper: up, lower: lo };
+      m.type = "fill"; m.between = [k + "Upper", k + "Lower"]; if (typeof o.fillColor === "string") m.color = o.fillColor;
+    }
+    else if (t === "fill") {
+      m.type = "fill"; m.between = o.between;
+      // a two-colour fill: one colour where the first edge is above the second, another where it is below
+      if (pal.above && pal.below && Array.isArray(o.between)) h.fillPairs[k] = { a: o.between[0], b: o.between[1], above: pal.above, below: pal.below };
+    }
+    else if (t === "bgcolor" || t === "background") m.type = "background";
+    else if (t === "table") { h.tables[k] = { position: o.position, textSize: o.textSize, textColor: o.textColor, bgColor: o.bgColor, borderColor: o.borderColor }; return; }
+    else if (t === "chars") {
+      h.chars[k] = { color: typeof o.color === "string" ? o.color : null, size: __dvSize(o.size), absolute: o.location === "absolute",
+        above: o.location === "abovebar" || o.location === "above" };
+      return;
+    } else { m = { type: "value", label: m.label }; notes.push("the output '" + (o.label || k) + "' (" + t + ") is computed but not drawn yet"); }
+    if (o.precision !== undefined && m.decimals === undefined && typeof o.precision === "number") m.decimals = o.precision;
+    // hidden until the member shows it, in Deepvue: computed here and not drawn (its default look), and said
+    // ⭐ (2026-12-20, OUT-36) ...and a switch of its own, off, so the member can show it as in Deepvue
+    if (o.visible === false && (m.type === "line" || m.type === "step" || m.type === "histogram" || m.type === "area")) {
+      var swKey = "show" + k.charAt(0).toUpperCase() + k.slice(1), shown = String(o.label || k);
+      while (h.inputs[swKey] || params[swKey]) swKey += "_";
+      h.inputs[swKey] = { type: "bool", "default": false, label: ("Show " + shown).slice(0, 60) };
+      m.showWhen = swKey;
+      notes.push("the output '" + shown + "' starts hidden, as in Deepvue: 'Show " + shown + "' in its settings draws it");
+    }
+    // Deepvue colours any of these bar by bar with <key>_color (a colour or a palette key)
+    if (m.type === "line" || m.type === "step" || m.type === "histogram" || m.type === "marker") m.barColor = true;
+    h.outputs[k] = m;
+  });
+  // a program that only draws (labels, tables) still declares one output, as the chart needs one; it computes nothing
+  if (!Object.keys(h.outputs).length) h.outputs.dvDrawings = { type: "value", label: "drawings" };
+  if (typeof dv.resolve === "function") {
+    // the defaults first, then each choice of a setting that changes what it reads: every timeframe and symbol any of
+    // them reads is declared, so changing the setting reads what the program asks for
+    var tries = [defaults], seenNote = {};
+    Object.keys(params).forEach(function (k) {
+      var q = params[k] || {};
+      var choices = q.type === "select" && Array.isArray(q.options) ? q.options
+        : q.type === "timeframe" && h.choiceValues[k] ? __DV_TF_CHOICES : null;
+      if (!choices) return;
+      choices.slice(0, 12).forEach(function (op) {
+        var v = op && typeof op === "object" ? op.value : op, alt = {};
+        for (var dk in defaults) alt[dk] = defaults[dk];
+        alt[k] = v;
+        tries.push(alt);
+      });
+    });
+    tries.forEach(function (pp, ti) {
+      var got = null;
+      try { got = __dvReqsOf(dv.resolve(pp)); } catch (e) { if (ti === 0) notes.push("its resolve() could not be read: " + String(e && e.message || e).slice(0, 120)); return; }
+      if (!got) return;
+      got.notes.forEach(function (n) { if (ti === 0 && !seenNote[n]) { seenNote[n] = 1; notes.push(n); } });
+      // a requirement at a timeframe not read here is still the program's own name: reading it refuses at run time, by name
+      (got.unread || []).forEach(function (a) { if (h.unread.indexOf(a) < 0 && !Object.prototype.hasOwnProperty.call(h.reqs, a)) h.unread.push(a); });
+      Object.keys(got.reqs).forEach(function (alias) {
+        var q = got.reqs[alias];
+        if (q.tf && h.timeframes.indexOf(q.tf) < 0) h.timeframes.push(q.tf);
+        if (q.sym && h.symbols.indexOf(q.sym) < 0) h.symbols.push(q.sym);
+        if (ti === 0 || !Object.prototype.hasOwnProperty.call(h.reqs, alias)) h.reqs[alias] = q;
+      });
+    });
+    // (SEC-15, open until Deepvue's own values are read) on an intraday chart a higher-timeframe read here is the last
+    // COMPLETED period: said, never hidden
+    var tfs = Object.keys(h.reqs).filter(function (a) { return h.reqs[a].tf; });
+    if (tfs.length) notes.push("on an intraday chart its " + tfs.map(function (a) { return "'" + a + "'"; }).join(", ") +
+      " read" + (tfs.length > 1 ? "s use" : " uses") + " the last completed period, not the one still forming");
+  }
+  return { header: h, notes: notes };
+}
+// a resolve() result as this lane's requirements: alias -> { tf: code or "", sym }, and notes for what it cannot read
+function __dvReqsOf(got) {
+  if (!got || typeof got !== "object") return { reqs: {}, notes: [] };
+  var out = {}, notes = [], unread = [];
+  Object.keys(got).forEach(function (alias) {
+    var r = got[alias] || {}, code = __dvTfCode(r.timeframe);
+    var sym = typeof r.symbol === "string" && r.symbol.trim() ? r.symbol.trim().toUpperCase() : null;
+    if (r.timeframe !== undefined && !code) { unread.push(alias); notes.push("its read '" + alias + "' at " + JSON.stringify(r.timeframe) + " is not a timeframe this chart reads yet"); return; }
+    out[alias] = { tf: code || "", sym: sym };
+  });
+  return { reqs: out, notes: notes, unread: unread };
+}
+// the header as source text: bare keys where a key is a name, so 'timeframes: [', 'pane: ' and 'name: ' read as written
+function __dvLiteral(v) {
+  if (v === null || v === undefined) return "null";
+  if (Array.isArray(v)) return "[" + v.map(__dvLiteral).join(", ") + "]";
+  if (typeof v === "object") return "{ " + Object.keys(v).map(function (k) {
+    return (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)) + ": " + __dvLiteral(v[k]);
+  }).join(", ") + " }";
+  if (typeof v === "number" && !isFinite(v)) return "null";
+  return JSON.stringify(v);
+}
+// the port's DECLARATIONS as source text: only what a reader takes off the text (name, pane, timeframes, symbols, the
+// names its requirements are read by). Its settings and outputs are read off the program itself when it runs (deepvue)
+function __dvHeaderText(dv) {
+  var r = __dvHeaderOf(dv), h = r.header;
+  var head = { name: h.name, pane: h.pane, timeframes: h.timeframes, symbols: h.symbols, reqs: h.reqs };
+  if (h.unread.length) head.unread = h.unread;
+  return JSON.stringify({ text: __dvLiteral(head),
+    notes: r.notes });
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
 // averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
@@ -253,6 +1083,23 @@ function __at(src, j) {
   if (typeof src === "number") return __num(src);
   var a = __src(src);
   return j >= 0 && j < a.length ? __num(a[j]) : null;
+}
+// ⭐⭐ (2026-12-19, gap census TA-45) [a now, b now, a before, b before] for a cross, or null. Two NAMES (or a name and a
+// level) read the series. Two NUMBERS, the values this bar (Pine's ta.crossover(fast, slow), Deepvue's scalar form), were
+// read as two constants and the cross was silently never true: each such call now remembers its own previous pair, by its
+// id when one is given, else by its place among this bar's cross calls (the same call on every bar, as Pine counts them).
+var __xs = {}, __xn = 0;
+function __crossPair(a, b, id) {
+  var scalar = (a === null || typeof a === "number") && (b === null || typeof b === "number");
+  if (!scalar) {
+    var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1);
+    return a0 !== null && b0 !== null && a1 !== null && b1 !== null ? [a0, b0, a1, b1] : null;
+  }
+  var key = id !== undefined && id !== null ? "id:" + String(id) : "#" + (__xn++);
+  var na = __num(a), nb = __num(b), was = __xs[key];
+  __xs[key] = { i: __i, a: na, b: nb };
+  if (!was || was.i !== __i - 1 || was.a === null || was.b === null || na === null || nb === null) return null;
+  return [na, nb, was.a, was.b];
 }
 function __window(src, len, j) {
   len = Math.floor(len);
@@ -317,8 +1164,8 @@ var __ta = {
   },
   tr: function () { var h = __at("high", __i), l = __at("low", __i), pc = __at("close", __i - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); },
   atr: function (len) { __series("__tr", function (j) { var h = __at("high", j), l = __at("low", j), pc = __at("close", j - 1); if (h === null || l === null) return null; return pc === null ? h - l : Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); }); return __recursive("rma", "__tr", len, 1 / len, __i); },
-  crossover: function (a, b) { var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1); return a0 !== null && b0 !== null && a1 !== null && b1 !== null && a0 > b0 && a1 <= b1; },
-  crossunder: function (a, b) { var a0 = __at(a, __i), b0 = __at(b, __i), a1 = __at(a, __i - 1), b1 = __at(b, __i - 1); return a0 !== null && b0 !== null && a1 !== null && b1 !== null && a0 < b0 && a1 >= b1; },
+  crossover: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && p[0] > p[1] && p[2] <= p[3]; },
+  crossunder: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && p[0] < p[1] && p[2] >= p[3]; },
   macd: function (src, fast, slow, sig) {
     fast = fast || 12; slow = slow || 26; sig = sig || 9;
     var key = "__macd|" + src + "|" + fast + "|" + slow;
@@ -530,7 +1377,10 @@ function __tfOf(tf, who) {
 var __caps = null;
 var __objs = new Map();             // id -> {kind, born, at, props, cells?, nCells?}
 var __nCells = 0;
-var __LABEL_STYLES = { down: "label_down", up: "label_up", left: "label_left", right: "label_right", none: "none" };
+var __LABEL_STYLES = { down: "label_down", up: "label_up", left: "label_left", right: "label_right", none: "none",
+  // ⭐ (2026-12-19, DRW-05) a body centred on the point, or a corner of it on the point (the chart draws Pine's)
+  center: "label_center", lower_left: "label_lower_left", lower_right: "label_lower_right",
+  upper_left: "label_upper_left", upper_right: "label_upper_right" };
 var __LINE_STYLES = ["solid", "dashed", "dotted"];
 var __EXTENDS = ["none", "left", "right", "both"];
 var __SIZES = ["tiny", "small", "normal", "large", "huge"];
@@ -552,6 +1402,32 @@ function __ox(x, who) {
   return x;
 }
 function __oy(y) { return typeof y === "number" && isFinite(y) ? y : null; }
+// ⭐⭐ (2026-12-19, Deepvue look list) text weight, alignment and a size in points, as the chart's renderers draw them
+// (Pine's text_formatting, textalign / text_halign / text_valign, an int text_size)
+function __oformat(o, who) {
+  if (o.bold !== undefined && typeof o.bold !== "boolean") __refuse("script:object", who + "'s bold is true or false");
+  if (o.italic !== undefined && typeof o.italic !== "boolean") __refuse("script:object", who + "'s italic is true or false");
+  return o.bold && o.italic ? "bold_italic" : o.bold ? "bold" : o.italic ? "italic" : undefined;
+}
+function __osize(v, who) {
+  if (typeof v === "number") {
+    if (!(v >= 6 && v <= 40)) __refuse("script:object", who + " in points is a number from 6 to 40");
+    return Math.round(v);
+  }
+  return __oone(v, __SIZES, who);
+}
+// a table's border or frame width (0 is none, unlike a line's or a box's, which __owidth holds to 1 to 10)
+function __otablewidth(v, who) {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "number" || !(v >= 0 && v <= 10)) __refuse("script:object", who + " is a number of pixels from 0 to 10");
+  return Math.round(v);
+}
+// a nudge in screen pixels (DRW-07): right / down are positive
+function __onudge(v, who) {
+  if (v === undefined || v === null || v === 0) return undefined;
+  if (typeof v !== "number" || !(v >= -200 && v <= 200)) __refuse("script:object", who + " is a number of pixels from -200 to 200");
+  return Math.round(v);
+}
 function __oopts(o, who) {
   if (o === undefined || o === null) return {};
   if (typeof o !== "object" || Array.isArray(o)) __refuse("script:object", who + ": its options are one object");
@@ -597,7 +1473,9 @@ var __draw = {
     return __oput(id, "label", __drop({ x: __ox(x, who), y: __oy(y), text: __otext(text, who + "'s text"),
       style: o.style === undefined ? undefined : __LABEL_STYLES[__oone(o.style, Object.keys(__LABEL_STYLES), who + "'s style")],
       color: __colour(o.color, who + ".color") || undefined, textcolor: __colour(o.textColor, who + ".textColor") || undefined,
-      size: __oone(o.size, __SIZES, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
+      size: __osize(o.size, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
+      text_formatting: __oformat(o, who), textalign: __oone(o.align, ["left", "center", "right"], who + "'s align"),
+      offset_x: __onudge(o.offsetX, who + "'s offsetX"), offset_y: __onudge(o.offsetY, who + "'s offsetY"),
       force_overlay: __opane(o.pane, who) }), who);
   },
   box: function (id, x1, y1, x2, y2, opts) {
@@ -608,7 +1486,9 @@ var __draw = {
       border_width: __owidth(o.width, who + "'s width"), border_style: __oone(o.style, __LINE_STYLES, who + "'s style"),
       extend: __oone(o.extend, __EXTENDS, who + "'s extend"), text: text || undefined,
       text_color: text ? (__colour(o.textColor, who + ".textColor") || undefined) : undefined,
-      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who) }), who);
+      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who),
+      // ⭐ (2026-12-20, N154) a box from a bar to the SAME bar is that bar: drawn one bar wide, centred on it (Pine's is not)
+      bar_wide: x1 === x2 ? true : undefined }), who);
   },
   line: function (id, x1, y1, x2, y2, opts) {
     var who = "bar.line(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
@@ -629,11 +1509,16 @@ var __draw = {
         if (v === undefined || v === null) continue;
         var spec = typeof v === "object" ? v : { text: v };
         cells.push({ row: r, col: c, props: __drop({ text: __otext(spec.text, cw), text_color: __colour(spec.color, cw + ".color") || undefined,
-          bgcolor: __colour(spec.bg, cw + ".bg") || undefined, text_size: __oone(spec.size, __SIZES, cw + "'s size") }) });
+          bgcolor: __colour(spec.bg, cw + ".bg") || undefined, text_size: __osize(spec.size, cw + "'s size"),
+          text_halign: __oone(spec.align, ["left", "center", "right"], cw + "'s align"),
+          text_valign: __oone(spec.valign, ["top", "middle", "bottom"], cw + "'s valign") === "middle" ? "center" : __oone(spec.valign, ["top", "middle", "bottom"], cw + "'s valign"),
+          text_formatting: typeof spec === "object" ? __oformat(spec, cw) : undefined }) });
       }
     }
+    var bw = __otablewidth(o.borderWidth, who + "'s borderWidth"), fw = __otablewidth(o.frameWidth, who + "'s frameWidth");
     return __oput(id, "table", __drop({ position: pos, bgcolor: __colour(o.bg, who + ".bg") || undefined,
-      border_color: __colour(o.border, who + ".border") || undefined, border_width: o.border === undefined ? undefined : 1 }), who, cells);
+      border_color: __colour(o.border, who + ".border") || undefined, border_width: bw !== undefined ? bw : (o.border === undefined ? undefined : 1),
+      frame_color: __colour(o.frame, who + ".frame") || undefined, frame_width: fw !== undefined ? fw : (o.frame === undefined ? undefined : 1) }), who, cells);
   },
   // ⭐⭐ (2026-12-15, JS capability) Pine's linefill: the space between two lines this script drew, shaded; it follows them as
   // they move, and goes when either line is removed
@@ -854,7 +1739,10 @@ var __parts = (function () {
     if (!(per > 0)) return null;
     // (a count a rounding error short of a whole number is that number: 1000 / (50.1 - 50) is 10,000 shares)
     function whole(v) { var r = Math.round(v); return Math.abs(v - r) < 1e-6 * Math.max(1, Math.abs(v)) ? r : Math.floor(v); }
-    return Math.min(whole((acct * risk / 100) / per), whole(acct / entry));
+    // ⭐ (2026-12-20, set N N506: the cap quietly overrode the risk-based count) 'cap: false' returns the risk count alone;
+    // the default keeps the buying-power cap, and the writer is told to say when it binds
+    var byRisk = whole((acct * risk / 100) / per);
+    return o.cap === false ? byRisk : Math.min(byRisk, whole(acct / entry));
   }
   // ── ⭐⭐ (2026-12-13, path-69-to-99 rank 7, state_machine-023: a reset on 'EV-FRL-D0', the LATEST report only, painted
   // nothing in 19 years) EACH EARNINGS REPORT, read once from the every-report days-since read 'EV-FRD-D0' by the
@@ -2144,7 +3032,8 @@ var __lib = (function () {
     highestSince: function (cond, src) { return since("max", needName(cond, "highestSince"), src === undefined ? "high" : src, __i); },
     lowestSince: function (cond, src) { return since("min", needName(cond, "lowestSince"), src === undefined ? "low" : src, __i); },
     valuewhen: valuewhen,
-    cross: function (a, b) { return __ta.crossover(a, b) || __ta.crossunder(a, b); },
+    // one pair read once (__crossPair): two calls would each take a scalar slot, the second only on some bars
+    cross: function (a, b, id) { var p = __crossPair(a, b, id); return p !== null && ((p[0] > p[1] && p[2] <= p[3]) || (p[0] < p[1] && p[2] >= p[3])); },
     supertrend: supertrend, dmi: dmi, percentrank: percentrank, percentile: percentile, median: median, linreg: linreg,
     correlation: correlation, roc: roc, vwma: vwma, hma: hma, mfi: mfi, pivotPoints: pivotPoints, zigzag: zigzag,
     alma: alma, mom: mom, dev: dev, variance: variance, cmo: cmo, tsi: tsi, rising: rising, falling: falling, swma: swma,
@@ -2478,7 +3367,9 @@ function __run(IN) {
   __lib.add(bar);
   __running = true;
   __trades.reset();
+  __xs = {};
   for (__i = 0; __i < n; __i++) {
+    __xn = 0;                     // (2026-12-19) each bar counts its scalar cross calls from the first (__crossPair)
     __trades.step();              // (2026-12-15) the open trade's stop and target, on this bar's own prices, before compute
     var r = __def.compute(bar);
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
@@ -2615,6 +3506,8 @@ function __run(IN) {
       // there. A session shade returned only on the bars it covers ('{ lunch: inLunch || undefined }', '{}' outside) painted
       // every other bar with its colour too. 'true' or a colour still shades
       var unset = val === undefined && t === "background";
+      // ⭐ (2026-12-19, gap census OUT-27) { color } is that colour (Deepvue's per-bar fill result, and an easy slip here)
+      if (val !== null && typeof val === "object" && !Array.isArray(val) && Object.prototype.hasOwnProperty.call(val, "color")) val = val.color === undefined ? null : val.color;
       var paint = unset ? null : val === undefined || val === true ? __colour(od.color, who + ".color") : val === null || val === false ? null : __colour(val, who);
       // ⭐ (2026-12-13, set d style_heavy-D006 "hide the chart's candles") a CLEAR bar colour ('#RRGGBB00') hides the candle: here
       // null is "no colour", so a clear one is never the chart's 'na' (transparent black, which keeps the candle's own)
@@ -2663,7 +3556,7 @@ function __run(IN) {
     symbols: __syms, timeframes: __tfs };
   for (var k3 = 0; k3 < keys.length; k3++) {
     var od = __def.outputs[keys[k3]] || {}, t3 = typeOf[keys[k3]];
-    var m3 = { type: t3, label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : String(od.color), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) };
+    var m3 = { type: t3, label: od.label === undefined ? keys[k3] : String(od.label), color: od.color === undefined ? null : (__cssHex(String(od.color).trim()) || String(od.color)), position: od.position === undefined ? null : String(od.position), text: od.text === undefined ? null : String(od.text) };
     // ⭐⭐ (gap #2) what the stored definition needs to draw it ('jsLane/scriptPlots.js'), present only where it applies
     if (od.barColor === true) m3.barColor = true;
     // (2026-12-12, plan V1) the pane this output draws in, where it names one (else the indicator's)
@@ -2678,6 +3571,9 @@ function __run(IN) {
     if (off3 !== null && (typeof off3 === "string" || off3 < 0)) m3.offset = off3;
     // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
     var ls3 = od.style !== undefined ? od.style : od.lineStyle;
+    // ⭐ (2026-12-19, gap census OUT-02) a dash PATTERN [on, off] (Deepvue's, the canvas's) is the nearest style the chart
+    // draws: dots for a short dash (2 px or less), else dashes. It was ignored and the line drawn solid
+    if (ls3 === undefined && Array.isArray(od.dash) && od.dash.length >= 2 && typeof od.dash[0] === "number" && od.dash[0] > 0) ls3 = od.dash[0] <= 2 ? "dotted" : "dashed";
     // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)
     if (__LINE_STYLES.indexOf(String(ls3)) > (t3 === "hline" ? -1 : 0) && (t3 === "line" || t3 === "step" || t3 === "hline")) m3.lineStyle = String(ls3);
     // (2026-12-13) Pine's plot.style_circles: a line drawn as a dot on each bar (a SAR, a trailing stop), never joined
@@ -2685,6 +3581,11 @@ function __run(IN) {
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     // (2026-12-14, set d picture-D005) a histogram's own base: its bars grow from this value (50 for one centred on 50)
     if (t3 === "histogram" && typeof od.base === "number" && isFinite(od.base)) m3.base = od.base;
+    // ⭐⭐ (2026-12-19, plan T3: Deepvue's per-line price tag) the output's current value as a tag on the price axis, on
+    // (true) or off (false); unsaid, the chart's own rule. Deepvue's name for it, showPriceAxisLabel, is read the same
+    var ax3 = typeof od.axisLabel === "boolean" ? od.axisLabel : (typeof od.showPriceAxisLabel === "boolean" ? od.showPriceAxisLabel : null);
+    if (ax3 !== null && (t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area")) m3.axisLabel = ax3;
+    if (typeof od.showWhen === "string") m3.showWhen = od.showWhen;
     // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
     if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;

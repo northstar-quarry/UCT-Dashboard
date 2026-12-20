@@ -3281,3 +3281,10 @@
 
 /* Error-boundary fallback under the calendar (was an inline style). */
 .boundaryNote { color: var(--text-muted); font-size: var(--text-sm); padding: var(--space-md); }
+
+/* D18 (Lane L2, 2026-12-20): ONE title on the touch tiers. At <=1024 px the app's top bar (MobileNav)
+   already reads "UCT Terminal", so the header's own "UCT Terminal" was the same words twice. The
+   desktop tier (>=1025, no top bar) keeps it. */
+@media (max-width: 1024px) {
+  .ttl { display: none; }
+}

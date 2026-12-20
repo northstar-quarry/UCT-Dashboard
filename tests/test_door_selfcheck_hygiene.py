@@ -332,3 +332,19 @@ def test_a_formula_number_is_never_said_to_be_fixed():
         "The one-cent offset is a setting."
     assert reply_claims.formula_fixed_corrected(said, "formula", [{"op": "add_output", "expr": "accum(1, 0, close)"}]) == said
     assert reply_claims.formula_fixed_corrected(said, "js", "indicator({})") == said
+
+
+def test_a_piece_cut_mid_clause_or_inside_brackets_is_never_called_missing():
+    """(2026-12-20, set N: N381 "Not added yet: lower is tighter)." and N629 "Not added yet: show a panel that.")
+    a bracket is one piece with its words, and a clause cut at "also" / "and" is never listed, nor its other half."""
+    ask = ("Pane with a tightness score (recent range against longer volatility, lower is tighter) and lines at 10, 25 and 50, "
+           "and the background green, yellow or red by how many of IWM, SOXX, SPY and ONEQ have the 10 EMA above the 21 EMA")
+    src = "indicator({ name: 'Tightness', outputs: { score: {} }, compute(bar) { /* lines at 10 25 50; background */ } })"
+    assert not any("tighter" in p or ")" in p or "(" in p for p in output_budget.unbuilt_parts(ask, src))
+    ask2 = ("Classify each daily bar into one of five cycle stages (falling, basing, early rise, rising, overstretched) based "
+            "on the 10 EMA and 20 EMA, mark what moved it from one stage to the next, tint the background per stage, and show "
+            "a panel that also gives QQQ's stage, keltner channel, ichimoku cloud, supertrend and pivot points")
+    src2 = "indicator({ name: 'Cycle', outputs: { stage: {} }, compute(bar) { /* classify ema stage background tint mark moved */ } })"
+    parts = output_budget.unbuilt_parts(ask2, src2)
+    assert not any(p.endswith(" that") or "gives" in p for p in parts)
+    assert "keltner channel" in parts and "supertrend" in parts            # a whole missing part is still listed

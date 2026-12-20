@@ -58,9 +58,9 @@
     ["lowestSince(event, src = 'low')", "number", "since the event last fired, that bar included"],
     ["barssince(event)", "number", "bars since the event last fired"],
     ["valuewhen(event, src, n = 0)", "number", "src on the bar of the event's n-th most recent firing"],
-    ["crossover(a, b)", "boolean", "a, b sources or numbers"],
-    ["crossunder(a, b)", "boolean", ""],
-    ["cross(a, b)", "boolean", "either direction"],
+    ["crossover(a, b, id?)", "boolean", "a, b sources, levels, or this bar's two values (then each call remembers its own last pair; give an id when the call is inside an if)"],
+    ["crossunder(a, b, id?)", "boolean", ""],
+    ["cross(a, b, id?)", "boolean", "either direction"],
     ["pivothigh(left, right = left, src = 'high')", "number", "the pivot's value, known right bars later, else null"],
     ["pivotlow(left, right = left, src = 'low')", "number", ""],
     ["support(n)", "number", "nearest swing low (n bars each side) no close has broken"],
@@ -100,7 +100,7 @@
   "bar": [
     ["day", "{open, high, low, close, prevOpen, prevHigh, prevLow, prevClose, date, prevDate, isToday, tag}", "this New York regular session so far and the last finished one (daily: this bar and the one before)"],
     ["pct(part, whole)", "number", "part / whole * 100"],
-    ["size({account, riskPct, stop, entry = close, side = 'long'})", "number", "whole shares that lose riskPct% of account at the stop"],
+    ["size({account, riskPct, stop, entry = close, side = 'long', cap = true})", "number", "whole shares that lose riskPct% of account at the stop, never more than account / entry shares (cap: false lifts that); when the cap binds, the table and reply say the count is capped by the account"],
     ["rows(id, position, [[label, value, format]], {header, label, value, up, down, size, bg, border})", "id", "a two-column table drawn once after the last bar; format 'price', 'pct', 'signedPct', 'shares', 'big'; null reads n/a; header ['Metric', 'Value'] is a title row; label, value, up, down are colours"],
     ["inSession(spec, tz)", "true | false", "inside a session window: '0930-1600', '1800-0200' (past midnight), '0930-1600:23456' (days, 1 is Sunday); tz New York unless 'UTC' / 'UTC+1'"],
     ["earnings()", "{reported, barsSince, daysSince, gap}", "EVERY earnings report, needs data: ['EV-FRD-D0']; reported true on the session each report is known; barsSince 0 there, null before the first; gap = that session's opening gap %"]

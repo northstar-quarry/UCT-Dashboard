@@ -16,6 +16,7 @@ import { AuthContext } from '../../context/AuthContext'
 import usePreferences from '../../hooks/usePreferences'
 import { useFlagged } from '../../hooks/useFlagged'
 import useRealtimePrices from '../../hooks/useRealtimePrices'
+import { USER_LISTS_URL, userListsFetcher, userListRows } from '../../hooks/useUserTickerSet'
 import jsonFetcher from '../../utils/jsonFetcher'
 import { timeAgoShort } from '../../utils/timeAgo'
 import { safeInternalPath } from '../../utils/safeInternalPath'
@@ -192,10 +193,40 @@ function QuoteRows({ syms, empty }) {
   )
 }
 
+/** The list "My watchlist" shows when nothing is flagged (Lane L1, 2026-12-20): the member's first own watchlist that
+ *  holds tickers (the lists come newest-edited first), else the first list at all; null when the member has none.
+ *  The card read only the flags, so a member with a real list (the App Review account's "Large Caps" of 8) saw it empty. */
+export function primaryWatchlist(lists) {
+  const rows = userListRows(lists).filter((wl) => wl && typeof wl === 'object')
+  if (!rows.length) return null
+  const symsOf = (wl) => (Array.isArray(wl.items) ? wl.items : [])
+    .map((it) => String(it?.sym || it?.ticker || '').toUpperCase()).filter(Boolean)
+  const best = rows.find((wl) => symsOf(wl).length > 0) || rows[0]
+  return { id: best.id, name: String(best.name || 'Watchlist'), syms: [...new Set(symsOf(best))] }
+}
+
+const FLAG_HINT = 'Flag a ticker on any chart (the flag button) and it shows here with its price.'
+
 function WatchlistWidget() {
+  const auth = useContext(AuthContext)
   const { flagged } = useFlagged()
-  const syms = useMemo(() => (flagged || []).slice(0, 8), [flagged])
-  return <QuoteRows syms={syms} empty="Flag a ticker on any chart (the flag button) and it shows here with its price." />
+  const flaggedSyms = useMemo(() => (flagged || []).slice(0, 8), [flagged])
+  // The app shell's own key and fetcher: LogoPrewarm already polls it at the app root, so this shares that one
+  // cache entry and adds no request and no polling site of its own.
+  const { data: lists } = useSWR(auth?.user && !flaggedSyms.length ? USER_LISTS_URL : null, userListsFetcher, {
+    revalidateOnFocus: false,
+  })
+  const list = useMemo(() => primaryWatchlist(lists), [lists])
+  const listSyms = useMemo(() => (list ? list.syms.slice(0, 8) : []), [list])
+  if (flaggedSyms.length) return <QuoteRows syms={flaggedSyms} empty={FLAG_HINT} />
+  if (auth?.user && lists === undefined) return <div className={styles.skeleton} aria-busy="true" />
+  if (!list) return <QuoteRows syms={[]} empty={FLAG_HINT} />
+  return (
+    <div data-today-watchlist={list.id ?? ''}>
+      <div className={styles.kicker}>{list.name}</div>
+      <QuoteRows syms={listSyms} empty={`${list.name} has no tickers yet. Add some from Watchlists, or flag one on any chart.`} />
+    </div>
+  )
 }
 
 function Uct20Widget() {

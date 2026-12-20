@@ -48,7 +48,10 @@ describe('per-output value Format', () => {
     expect(inst.presentation.plots.signal.valueFormat).toBe('percent')
     // axis + crosshair label: LWC's own formatter type
     expect(seriesOptionsForPlot(presentedPlot(plotOf('macd'), inst), {}).priceFormat.type).toBe('volume')
-    expect(seriesOptionsForPlot(presentedPlot(plotOf('signal'), inst), {}).priceFormat.type).toBe('percent')
+    // (2026-12-20) a percent is formatted by our own formatter (LWC's own `type: 'percent'` prints NaN%): read the TEXT
+    const pf = seriesOptionsForPlot(presentedPlot(plotOf('signal'), inst), {}).priceFormat
+    expect(pf.type).toBe('custom')
+    expect(pf.formatter(12.5)).toMatch(/^12\.50?%$/)
     expect(seriesOptionsForPlot(presentedPlot(plotOf('signal'), macdOf(before)), {}).priceFormat.type).toBe('price')
     // legend chip
     expect(chipText(inst, 'macd', 2500000)).toMatch(/2\.5M$/)

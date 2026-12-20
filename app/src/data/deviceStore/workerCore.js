@@ -43,7 +43,7 @@
 //                                         that file is in the browser's HTTP cache now. Nothing here reads it; the
 //                                         bar store's page-side minute feed does (data/barStore/minuteFeed.js).
 
-import { createDeviceEngine } from './engine'
+import { createDeviceEngine, v2Overlay } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
@@ -556,7 +556,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
           if (tried.has(slot) || only.includes(slot) || !(engine.expired(slot) || _wmBesideOtherD(slot, manifest, held))) continue
           const x = isExtSlot(slot)
           const tf = tfOfSlot(slot)
-          const delta = (x ? manifest.ext?.[tf] : manifest.tfs[tf])?.delta
+          const delta = (x ? v2Overlay(manifest).ext?.[tf] : v2Overlay(manifest).tfs[tf])?.delta   // (the entry ingest takes)
           const byDelta = !!delta && typeof delta === 'object' && delta.base === engine.buildOf(tf, x)
           if (byDelta || (firstWant.has(tf) && FIRST_SEED_TFS.includes(tf))) only.push(slot)
         }
