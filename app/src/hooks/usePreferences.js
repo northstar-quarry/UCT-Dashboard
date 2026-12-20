@@ -630,8 +630,11 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
 // So would a write that failed and waits for its retry (`_failedWrites`). Counted here, where every write is queued.
 let _writesOpen = 0
 /** What a reload now would cut: a setting being saved, or one that failed and waits for its retry (null: nothing). */
+// (Lane O2) a write waiting for the first read is being saved; one HELD (no read answered) is not yet saved.
+let _blindWaiting = 0
 export function preferenceWritesOpen() {
-  return _writesOpen > 0 ? 'a setting being saved' : (_failedWrites.size ? 'a setting not yet saved' : null)
+  if (_writesOpen > 0 || _blindWaiting > 0) return 'a setting being saved'
+  return (_failedWrites.size || _heldWrites.size) ? 'a setting not yet saved' : null
 }
 
 function queueWrite(key, task) {
@@ -880,7 +883,8 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
     // only onto an empty server value (the same rule a held write is replayed by).
     const blind = _lastReadOk !== true
     if (blind && _inflightRead) {
-      try { await _inflightRead } catch { /* judged below */ }
+      _blindWaiting++
+      try { await _inflightRead } catch { /* judged below */ } finally { _blindWaiting-- }
       if (op.stale()) return false
     }
     if (blind && _lastReadOk === true) {

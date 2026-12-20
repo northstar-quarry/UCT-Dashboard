@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { SWRConfig, mutate as globalMutate } from 'swr'
-import usePreferences, { __resetRevisionStateForTests } from './usePreferences'
+import usePreferences, { __resetRevisionStateForTests, preferenceWritesOpen } from './usePreferences'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../lib/prefsSession'
 
 const GROUPS = 'charts_workspace_groups'
@@ -89,6 +89,8 @@ describe('Lane O2 — setPref never writes before the first read', () => {
     await act(async () => { r = await result.current.setPref(SCAN, JSON.stringify(['DEFAULT_LIST'])) })
     expect(r).toBe(false)
     expect(posts).toHaveLength(0)
+    // the held write is unsaved work: a quiet reload (lib/quietReload.js) must not cut it
+    expect(preferenceWritesOpen()).toBe('a setting not yet saved')
     const before = gets
     await advance(10000)
     await flushH()
