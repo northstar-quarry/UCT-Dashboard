@@ -34,7 +34,7 @@ import { SUPPORT_UNREAD_KEY } from '../hooks/useSupportUnread'
 import styles from './Support.module.css'
 import { canSellOnWeb } from '../lib/billingMode'
 
-const CONTACT_EMAIL = 'contact@uctintelligence.com'
+const CONTACT_EMAIL = 'patrick@uctintelligence.com'   // one address everywhere: /help, Terms, Privacy (pages/Help.jsx CONTACT)
 const RESPONSE_TIME = 'We reply within one business day'
 
 /** What a member is told to expect, from the measured median first reply (last 30 days). With fewer than five answered
