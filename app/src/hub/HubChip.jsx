@@ -126,7 +126,7 @@ export default function HubChip({
          * `.chipHint` ellipsises inside it and `.chipMode` does not shrink (`hub.module.css`) —
          * the mode name is the part that must survive, the tap hint is the part that may yield. */
         maxWidth: `calc(100vw - ${inset + EDGE_OFFSET_PX}px)`,
-        bottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_OFFSET_PX + verticalOffset + openLift}px)`,
+        bottom: `calc(var(--m-hub-base, env(safe-area-inset-bottom)) + ${BOTTOM_OFFSET_PX + verticalOffset + openLift}px)`,
       }}
     >
       <b className={styles.chipMode}>{label}</b>
