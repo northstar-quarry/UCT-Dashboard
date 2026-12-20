@@ -174,7 +174,8 @@ describe('a multi-chart grid cell edits the main chart', () => {
     const onChange = vi.fn()
     const write = vi.fn()
     renderCell({ id: 'c3', sym: 'AAPL', tf: '5', chartType: null }, onChange, write)
-    fireEvent.click(screen.getByRole('button', { name: 'Regular Hours' }))
+    // (2026-12-19) the main chart's header session switch: its short RTH | EXT form
+    fireEvent.click(screen.getByRole('button', { name: 'RTH' }))
     expect(write.mock.calls.at(-1)[0].extendedHoursShading).toBe(false)
     expect(onChange.mock.calls.filter(([c]) => c.settings)).toEqual([])
     expect(chartSettingsWrites()).toEqual([])

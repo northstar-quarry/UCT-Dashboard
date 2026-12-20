@@ -13,7 +13,8 @@
 #      home-indicator bands, hover-only affordances, exactly one h1, uncaught page errors, and axe-core WCAG 2
 #      A/AA (contrast, names, labels). RATCHET: docs/test-data/mobile-webkit/audit-baseline.json holds today's
 #      counts per route and viewport; a count may stay or shrink, never grow. Page errors fail at any count.
-#   2. VISUAL        tools/visual_regression.py: phone 390, tablet 820, desktop 1440 screenshots of the main
+#   2. VISUAL        tools/visual_regression.py: phone 390, tablet 820, desktop 1440 and the iPad APP at 1032x1376
+#      and 1376x1032 (the shell's bridge mocked: lib/appViewport.js gives it the touch tier) screenshots of the main
 #      routes against docs/test-data/visual-baselines/, with a tolerance. Why it does not flake on live data:
 #      the module doc of that tool (local server, empty data, outbound blocked, frozen clock, masks, a double
 #      capture that reports an unstable route instead of comparing it).
@@ -183,7 +184,7 @@ jobs:
             --baseline docs/test-data/mobile-webkit/audit-baseline.json \
             --write-baseline "$OUT/audit/audit-baseline.json" --out "$OUT/audit"
 
-      - name: 2. Visual regression (phone 390, tablet 820, desktop 1440)
+      - name: 2. Visual regression (phone 390, tablet 820, desktop 1440, iPad app portrait + landscape)
         id: visual
         if: env.TARGET == 'local'
         continue-on-error: true

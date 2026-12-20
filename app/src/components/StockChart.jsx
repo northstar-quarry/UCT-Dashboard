@@ -2,6 +2,7 @@
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
 import { saveFileOrSay } from '../lib/saveFile'
+import { openExternal } from '../lib/openExternal'
 import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
@@ -20613,7 +20614,8 @@ function StockChartBody({
         return String(m.time) === String(param.time)
       })
       if (matching?._newsData?.url) {
-        window.open(matching._newsData.url, '_blank', 'noopener,noreferrer')
+        // In the phone app the shell opens it (a script's window.open does nothing in a WKWebView); elsewhere a new tab.
+        openExternal(matching._newsData.url)
       }
     }
     chart.subscribeClick(handler)

@@ -38,17 +38,18 @@
   visibility: hidden;
 }
 
-/* Right-corner control group (gear + maximize). One margin-left:auto on the
-   WRAPPER pins the pair to the far right; inside it the gear's own
-   margin-left:auto is inert (no free space), so they stay adjacent — fixes the
-   two-auto split that floated the maximize button mid-header when expanded. */
-.cellHeaderRight {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
+/* ⭐ The cell's header IS the main chart's (owner 2026-12-19): GridChartCell wraps ChartIdentityRow in
+   `.widgetIntegrated` (ChartsWorkspace.module.css) for the chart header's inks, sizes and `--uhd-z` zoom. That class
+   also styles a whole /charts widget FRAME (radius, shadow); this wrapper is only a header, so the frame bits are off.
+   A cell is not dragged by its header (the board's widget is), so no grab cursor. */
+.cell .cellHead {
+  flex: 0 0 auto;
+  min-width: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
+.cell .cellHead [data-chrome="chart-head"] { cursor: auto; }
 
 /* Small header icon button (maximize/restore) — matches the gear's look. */
 .cellIconBtn {
@@ -62,7 +63,7 @@
   background: transparent;
   border: 1px solid transparent;
   border-radius: 5px;
-  color: var(--text-muted, #6b7280);
+  color: var(--widget-text, var(--text-muted, #6b7280));
   cursor: pointer;
   transition: color 120ms, background 120ms, border-color 120ms;
 }
@@ -93,11 +94,6 @@
   background: var(--bg-surface, #0d1117);
   border: 1px solid var(--border, #2a3340);
   border-radius: 3px;   /* tighter than --radius-md so cells read as a dense grid */
-  /* Query container so the header's meta + session blocks can collapse by CELL
-     width (not viewport) — dense grids (3x3/4x4) get just name + TF bar + gear;
-     roomy grids (2x2) get the full primary-chart header. inline-size only, so
-     the flex/min-height chain that LWC autoSize depends on is unaffected. */
-  container-type: inline-size;
 }
 
 /* Active-cell affordance: hotkeys go to the hovered/focused cell.
@@ -109,40 +105,6 @@
 .cell:focus-within {
   border-color: var(--ut-gold, #dcbb5e);
   box-shadow: 0 0 0 1px rgba(220, 187, 94, 0.35);
-}
-
-/* The member's header stats (owner 2026-12-05, 2a): the main chart's own fields, abbreviated, ALWAYS shown. ONE line
-   that clips at the cell's edge, never wraps: the tfBar's flex-wrap may drop it onto its own line in tight cells (4x4). */
-.gridMeta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-/* The stats row drops WHOLE stats that do not fit (they wrap onto a clipped second line): a value is shown in full or
-   not at all, never cut mid-number (4x4 at 1600 px cut "MC $3.35T" to "$3.3"). */
-.gridMeta > div:first-child {
-  flex: 1 1 0;
-  min-width: 0;
-  flex-wrap: wrap;
-  max-height: 22px;
-  overflow: hidden;
-}
-.gridMeta > div:first-child > * { flex-shrink: 0; }
-/* A zero-width lead item, so even the FIRST stat can wrap away when it does not fit (16px = .chartMeta's gap). */
-.gridMeta > div:first-child::before { content: ''; width: 0; margin-right: -16px; }
-/* Header collapse for narrow/dense cells (queried against the CELL width via the container-type above). The member's
-   header stats keep their room: the clock goes first, then the session toggle (the widest, least-essential controls).
-   Measured 2026-12-05: a 2x2 cell at 1600 px (769 px wide) left the stats 69 px, cutting Market Cap and dropping NE. */
-.gridClock { display: contents; }
-@container (max-width: 1000px) {
-  .gridClock { display: none; }
-}
-@container (max-width: 900px) {
-  .gridSession { display: none; }
 }
 
 .cellError {

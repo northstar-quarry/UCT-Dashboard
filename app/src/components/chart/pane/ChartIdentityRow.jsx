@@ -1,4 +1,5 @@
 import SymbolSearch from '../SymbolSearch'
+import { StaticSymbolBadge } from '../SymbolLabel'
 import ChartDayGain from '../../../pages/charts/widgets/ChartDayGain'
 import FixedFigures, { SizerText } from '../../../pages/charts/widgets/FixedFigures'
 import { stickyShape } from '../../../pages/charts/widgets/fixedFiguresShape'
@@ -106,8 +107,12 @@ export default function ChartIdentityRow({
   // after the company name.
   afterNameSlot = null,
   rootRef = null,
+  // (owner 2026-12-19) the board chart header's look on a header OFF the board (a chart pane's own header scope, a multi
+  // chart cell): the split ticker / name title and its logo, as the board's draggable header always has
+  integratedHeaderLook = false,
   styles,
 }) {
+  const integratedLook = !!dragHandleClass || integratedHeaderLook
   // "2017-06-19" → "Jun 2017" for the delisted badge (best-effort; falls back to raw).
   const delistedLabel = (() => {
     if (!delistedDate) return null
@@ -176,7 +181,7 @@ export default function ChartIdentityRow({
             onTypedLegs={onTypedLegs}
             hideIcon
             fullLabel
-            splitLabel={!!dragHandleClass}
+            splitLabel={integratedLook}
             reserveName={reserveName || false}
             logoSym={logoSym}
             brandLogo={brandLogo}
@@ -189,13 +194,19 @@ export default function ChartIdentityRow({
         ) : (
           // Same test id the SymbolSearch branch renders under, so one query
           // addresses the identity label whichever branch a surface is on.
-          <span
-            data-testid="sym-label"
-            className={styles.symbolStatic}
-            style={(labelColor || defaultLabelColor) ? { color: labelColor || defaultLabelColor } : undefined}
-          >
-            {displayLabel}
-          </span>
+          integratedLook ? (
+            // (2026-12-19) the chart header's look: the search button's own badge, logo and split label, read-only
+            <StaticSymbolBadge displayLabel={displayLabel} logoSym={logoSym} brandLogo={brandLogo} splitLabel
+              reserveName={reserveName || false} labelColor={labelColor || defaultLabelColor} />
+          ) : (
+            <span
+              data-testid="sym-label"
+              className={styles.symbolStatic}
+              style={(labelColor || defaultLabelColor) ? { color: labelColor || defaultLabelColor } : undefined}
+            >
+              {displayLabel}
+            </span>
+          )
         )}
       </div>
       {afterNameSlot}

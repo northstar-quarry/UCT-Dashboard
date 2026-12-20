@@ -213,11 +213,13 @@ describe("the cell draws with the main chart's look", () => {
   })
 })
 
-describe("the cell's header shows the member's header stats, abbreviated (owner 2a)", () => {
+describe("the cell's header shows the member's header stats, as the main chart does (owner 2a; 2026-12-19)", () => {
   const MAIN = { chartType: 'bars', header: { fields: ['mcap'] } }
-  it("a member whose header shows MARKET CAP sees its short label and value in the cell", () => {
+  // (2026-12-19) the label abbreviates as the MAIN chart's does: only when the row runs out of room (the ladder). jsdom
+  // lays nothing out, so the row is at full width: the full label, exactly what the main chart shows there.
+  it("a member whose header shows MARKET CAP sees its label and value in the cell", () => {
     renderCell(baseCell, { mainChartSource: MAIN })
-    expect(screen.getByText('MC')).toBeTruthy()
+    expect(screen.getByText('Market Cap')).toBeTruthy()
     expect(screen.getByText('2.5T')).toBeTruthy()
     expect(screen.queryByText('UCT Rating')).toBeNull()
     const last = statCalls.at(-1)
@@ -237,6 +239,6 @@ describe("the cell's header shows the member's header stats, abbreviated (owner 
   it('an empty cell asks for no stats', () => {
     renderCell({ ...baseCell, sym: null }, { mainChartSource: MAIN })
     expect(statCalls.every((c) => c.enabled === false)).toBe(true)
-    expect(screen.queryByText('MC')).toBeNull()
+    expect(screen.queryByText('Market Cap')).toBeNull()
   })
 })

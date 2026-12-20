@@ -722,10 +722,8 @@ const AWAITING_A_DECISION = {
     'COMMUNITY SURFACE — orphaned by inheritance. Kept.',
   'app/src/pages/community/lib/tiptapExtensions.js':
     'COMMUNITY SURFACE — orphaned by inheritance. Kept.',
-  'app/src/lib/chatStreamManager.js':
-    'COMMUNITY SURFACE — the pooled EventSource for the chat stream. Its only '
-    + 'importers are the community files above, so it moves with them or not '
-    + 'at all (same pairing rule as buildRail / DeskVideoRail).',
+  // (`lib/chatStreamManager.js` stood here until #5506 (2026-12-20): The Floor's block filter imports its
+  // `refreshBlocks`, so the live /community route reaches it now. Removed by App Store lane I4.)
   // (A "WIDGET FORMULA TWIN — BUILT AHEAD OF ITS BUILDER" block stood here from Task 10.3 (2026-10-24) until Task
   // 10.16 (2026-10-25), parking `lib/widgetFormula/widgetFormula.js`. The builder's "Your own fields"
   // (widgetBuilder/sections/FormulaSection.jsx, widgetBuilder/formulaFields.js) now imports it in the builder's lazy
@@ -940,6 +938,18 @@ const AWAITING_A_DECISION = {
     'NOT dead: the engine answer plus a Pine script\'s drawings, the logic of the door-verify bundle (scripts/build-door-verify.mjs).',
   'app/src/components/chart/builder/doorVerify/doorVerifyProcess.js':
     'NOT dead: the bundle entry of scripts/build-door-verify.mjs since 2026-12-09 (stdin request, stdout answer), imported by no screen on purpose.',
+  // ── PINE TRANSLATE PROOF BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-12) ──
+  // #5163 / eb60bbd931: a pasted Pine script the engine refuses is translated by the model, and nothing it computes
+  // reaches a member until `app/dist-server/pine-translate-proof.mjs` has proven it equal, run as a short-lived `node`
+  // by api/services/pine_translate.py. That bundle is built by `app/scripts/build-pine-translate-proof.mjs` FROM these
+  // three modules, so no screen imports them, on purpose. Same shape as the DOOR VERIFY BUNDLE block below, and the
+  // same decision owed by the expiry: this rail learns build-script entries as roots, and both blocks go then.
+  'app/src/components/chart/builder/pineTranslate/pineTranslateProcess.js':
+    'NOT dead: the bundle entry of scripts/build-pine-translate-proof.mjs (stdin request, stdout answer), run by pine_translate.py.',
+  'app/src/components/chart/builder/pineTranslate/pineTranslateProof.js':
+    'NOT dead: the proof itself (output by output, against the engine), imported by pineTranslateProcess.js.',
+  'app/src/components/chart/builder/pineTranslate/pineSourceFacts.js':
+    'NOT dead: which outputs a peel can reach (the taint), imported by pineTranslateProof.js and pineTranslateProcess.js.',
   // ── BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03) ──
   // 62d083b5f8 (Breadth: Today redesign) left these 7 modules with no route that reaches them. They belong to the
   // breadth session, so they are recorded here instead of deleted by a fix lane (master-red5, 2026-12-08). ⏳ The
@@ -1038,6 +1048,7 @@ const PARKING_EXPIRES = {
   'PINE DATA CATALOG — S4-0, READ BY THE DATA SUPPLY (2026-11-19)': '2026-12-31',
   'UNIVERSE MINUTE FRAMES — THE REFERENCE SINK (2026-11-20)': '2026-12-31',
   'HISTORY PARITY PHASE 1 — BUILT AHEAD OF ITS WIRING, PHASE 2 IS #2944 (2026-12-02)': '2026-12-31',
+  'PINE TRANSLATE PROOF BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-12)': '2026-12-31',
   'DOOR VERIFY BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-07)': '2026-12-31',
   'BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03)': '2026-12-31',
   'MULTI CHART GROUP PICKER — OWNED BY MULTI CHART, a17d3d6436 (2026-12-04)': '2026-12-31',

@@ -121,6 +121,22 @@ def test_no_vendor_answer_leaves_the_ticker(wbs):
     assert plan == {} and counts["vendor-unread"] == 2
 
 
+def test_a_reused_symbols_earlier_listing_is_never_proved_or_written(wbs):
+    """BBBY: Bed Bath & Beyond's rows (to 2023) under the ticker Beyond Inc took in 2025, its stored W at 1/1.1 to that
+    earlier company's daily, the vendor's rows under the name agreeing with it. Only the CURRENT listing is read."""
+    old = [d for d in DAYS if d < date(2025, 5, 12)]            # the earlier listing: weeks to WK2's Monday
+    new = [d for d in (date(2025, 11, 3) + timedelta(n) for n in range(40)) if d.weekday() < 5
+           and d not in (date(2025, 11, 27), date(2025, 12, 25))]
+    put("BBBX", "D", [(ymd(d), (0.4, 0.44, 0.36, 0.42, 100)) for d in old] + [(ymd(d), DAY) for d in new])
+    rs = wb.resample(held("BBBX", "D"), "W")
+    bad = {WK, ymd(date(2025, 11, 14))}
+    put("BBBX", "W", [(key, (*(x / 1.1 for x in r[:4]), int(r[4] * 1.1)) if key in bad else r)
+                      for key, r in sorted(rs.items())])
+    plan, counts = wb.plan_basis("BBBX", vendor_of())
+    assert [k for k, _o, _n in plan["W"]] == [ymd(date(2025, 11, 14))]        # (control) the current listing's row
+    assert counts["earlier-listing"] >= 1 and WK not in [k for k, _o, _n in plan["W"]]
+
+
 def test_a_bad_print_is_not_a_basis(wbs):
     """Four prices NOT at one ratio (three at 0.5, the high at 0.9): a wrong row of another kind, never rescaled here."""
     seed("WICK", k=1.0)
