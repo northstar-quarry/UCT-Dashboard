@@ -241,7 +241,8 @@ import { lastPress, ensurePressClock, PRESS } from '../lib/pressClock'
  *  a key no rest does (an arrow walk scrolls rows under a still pointer). */
 export const ROW_HOVER_REST_MS = 80
 export const ROW_HOVER_KEY_QUIET_MS = 1000
-/** (onRowHoverRest, a measured slow device: pressBoard.slowPressDevice) a mouse STILL on a row this long names it (each move of
+/** (onRowHoverRest, a measured slow device: pressBoard.slowPressDevice, or a big board: pressBoard PRESS_RENDER_MAX_CHARTS) a
+ *  mouse STILL on a row this long names it (each move of
  *  ROW_HOVER_STILL_PX or more starts it again); the plain rest (ROW_HOVER_REST_MS from entering) stands behind it. */
 export const ROW_HOVER_STILL_MS = 25
 export const ROW_HOVER_STILL_PX = 4
@@ -3776,8 +3777,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const h = hoverRef.current
     if (!h) return
     const plainAt = h.at + ROW_HOVER_REST_MS
-    const due = h.slow ? Math.min(plainAt, h.movedAt + ROW_HOVER_STILL_MS) : plainAt
-    const still = h.slow && due < plainAt
+    const due = h.early ? Math.min(plainAt, h.movedAt + ROW_HOVER_STILL_MS) : plainAt
+    const still = h.early && due < plainAt
     h.dueAt = due; h.still = still
     hoverRestRef.current = setTimeout(() => {
       hoverRestRef.current = 0
@@ -3794,13 +3795,20 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const now = Date.now()
     const slow = slowPressDevice()
     if (slow) noteRowRest('slow')
-    hoverRef.current = { sym, at: now, movedAt: now, slow, x: Number(x), y: Number(y) }
+    // ⭐⭐ (2026-12-20, linked8 row clicks: 2-3 of the 8 charts were prepared by the click, so it drew the other 5-6 as normal
+    // switches in its own task, 81-172 ms) ...AND A BIG BOARD'S ROW TOO (`early`): its preparation is one chart per task
+    // (pressBoard stageRowPrep, ~13-16 ms a chart plus its frame), so 8 charts need ~200 ms before the click, and the plain
+    // rest left only the press -> click (~70 ms) for them when the pointer pressed 60 ms after it arrived. A still pointer
+    // stages the row ROW_HOVER_STILL_MS after it stopped; one crossing rows stages none (each move starts the still rest again).
+    const cur = rowStateRef.current.hubSym
+    const early = slow || (!!cur && pressChartsFor(cur) > PRESS_RENDER_MAX_CHARTS)
+    hoverRef.current = { sym, at: now, movedAt: now, slow, early, x: Number(x), y: Number(y) }
     armRest()
   }, [armRest, notePointer])
   const onRowHoverMove = useCallback((sym, x, y) => {
     notePointer(x, y)
     const h = hoverRef.current
-    if (!h || !h.slow || h.sym !== sym || !hoverRestRef.current) return
+    if (!h || !h.early || h.sym !== sym || !hoverRestRef.current) return
     const nx = Number(x), ny = Number(y)
     if (Number.isFinite(h.x) && Number.isFinite(h.y) && Number.isFinite(nx) && Number.isFinite(ny)
       && Math.abs(nx - h.x) < ROW_HOVER_STILL_PX && Math.abs(ny - h.y) < ROW_HOVER_STILL_PX) return
