@@ -29,6 +29,8 @@
 # and the PC script only takes an artifact whose run's head repository is this one).
 
 name: rig dist
+# the PC script finds its dispatched run by this title
+run-name: rig dist ${{ inputs.sha || github.event.pull_request.head.sha }}
 
 on:
   workflow_dispatch:
