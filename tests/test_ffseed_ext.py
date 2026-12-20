@@ -310,7 +310,7 @@ def test_a_series_older_than_1970_is_packed_whole(monkeypatch):
              ("ANCIENT", "D"): [row("1799-06-03"), row("1962-01-02")] + [row(d) for d in days]}
     built = ffseed.build(tfs=["D"], symbols=["OLD", "NEW", "ANCIENT"], asof=ASOF, read=_fake_read(table), now=NOW,
                          min_symbols=1)
-    pack = built["packs"]["D"]
+    pack = built["packs"]["v2/D"]                               # (the version 1 copy beside it: test_ffseed_dual_publish.py)
     tr = fmt.read_trailer(pack)
     assert set(tr["symbols"]) == {"OLD", "NEW", "ANCIENT"} and tr["v"] == 2
     assert tr["t_base"] == {"OLD": fmt.T_BASE, "ANCIENT": fmt.T_BASE}

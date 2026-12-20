@@ -349,3 +349,21 @@ test("⛔ (2026-12-19) a version-2 pack: a symbol stored at a time base (`t_base
     assert.equal((await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol(b)}`, { env: bad, ctxExports })).res.status, 404);
   }
 });
+
+test("(2026-12-19) DUAL-PUBLISH: a window of the version 2 daily is read from <build>/v2/D.ffs, the version 1 one from <build>/D.ffs", async () => {
+  const [a, b] = Object.keys(FIX.expected.D);
+  const v2 = withTrailer(PACKS.D, { v: 2, t_base: { [a]: -5364662400 } });
+  for (const ctxExports of [false, true]) {
+    _forgetTrailers();
+    const SEED = bucket({ ...PACKS, "v2/D": v2 });
+    const env = { CHART_EDGE_SECRET: SECRET, SEED, SEED_PIECE: "1" };
+    assert.equal((await ask(`/api/seed/v1/${FIX.build}/v2/D/sym/${encodeSymbol(a)}`, { env, ctxExports })).res.status, 404);
+    const got = await ask(`/api/seed/v1/${FIX.build}/v2/D/sym/${encodeSymbol(b)}`, { env, ctxExports });
+    assert.equal(got.res.status, 200, String(ctxExports));
+    assert.ok(SEED.asked.some((k) => k.startsWith(`get ffseed/${FIX.build}/v2/D.ffs@`)), SEED.asked.join(" | "));
+    assert.ok(!SEED.asked.some((k) => k.startsWith(`get ffseed/${FIX.build}/D.ffs@`)), "the version 1 file is not read for it");
+    // the version 1 route is untouched: `a` (no base there) is a piece
+    _forgetTrailers();
+    assert.equal((await ask(`/api/seed/v1/${FIX.build}/D/sym/${encodeSymbol(a)}`, { env, ctxExports })).res.status, 200);
+  }
+});

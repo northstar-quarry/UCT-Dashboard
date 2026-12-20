@@ -4,6 +4,7 @@
  *   /api/seed/v1/latest.json              the manifest: build id, as-of session, per-timeframe url/bytes/sha256
  *   /api/seed/v1/<build>/<tf>.ffs         one timeframe's whole pack (docs/charts/first-frame-seed-format.md)
  *   /api/seed/v1/<build>/<tf>.delta.ffs   that timeframe's daily delta from the previous build (spec section 10)
+ *   /api/seed/v1/<build>/v2/<tf>.ffs      (DUAL-PUBLISH, 2026-12-19) a D / W / M pack's format version 2 copy (and its delta)
  *
  * WHY THE EDGE. Every member downloads every pack (tens of MB) once per build. The web pod is one Python
  * process; a download that size per member would hold it for seconds each. Here an entitled request is one
@@ -54,6 +55,7 @@ export const TEE_MAX_BYTES = 16 * 1024 * 1024;
 const TFS = new Set(["1", "5", "15", "30", "60", "D", "W", "M"]);
 const EXT_TFS = new Set(["1", "5", "15", "30", "60", "D"]);
 const ETH_TFS = new Set(["1", "5", "15", "30", "60"]);
+const V2_TFS = new Set(["D", "W", "M"]);
 
 /** What a seed path names, or null when it is not exactly one of the two forms. */
 export function parseSeedPath(pathname) {
@@ -93,6 +95,27 @@ export function parseSeedPath(pathname) {
     const tf = parts[4].slice(0, delta ? -10 : -4);
     if (!ETH_TFS.has(tf)) return null;
     return { kind: "pack", key: `eth/${parts[2]}/ext/${parts[4]}`, build: parts[2], tf, eth: true, ext: true, ...(delta ? { delta: true } : {}) };
+  }
+  // (2026-12-19) DUAL-PUBLISH (api/services/ffseed.py V2_DIR): the format version 2 copy of a pack beside its version 1 one,
+  // under `<build>/v2/` (only D / W / M can differ: a series from before 1970 at a time base). Both are served:
+  // /api/seed/v1/<build>/v2/<tf>.ffs and <tf>.delta.ffs, /api/seed/v1/<build>/v2/ext/D.ffs, and one symbol's window
+  // /api/seed/v1/<build>/v2/D/sym/<s-SYMBOL> (seed_piece.js; a symbol at a time base is never served as a piece).
+  if (parts.length >= 4 && BUILD_RE.test(parts[1]) && parts[2] === "v2") {
+    const b = parts[1];
+    if (parts.length === 4 && parts[3].endsWith(".ffs")) {
+      const delta = parts[3].endsWith(".delta.ffs");
+      const tf = parts[3].slice(0, delta ? -10 : -4);
+      if (!V2_TFS.has(tf)) return null;
+      return { kind: "pack", key: `${b}/v2/${tf}${delta ? ".delta" : ""}.ffs`, build: b, tf, v2: true, ...(delta ? { delta: true } : {}) };
+    }
+    if (parts.length === 5 && parts[3] === "ext" && parts[4] === "D.ffs") {
+      return { kind: "pack", key: `${b}/v2/ext/D.ffs`, build: b, tf: "D", ext: true, v2: true };
+    }
+    if (parts.length === 6 && parts[3] === "D" && parts[4] === "sym") {
+      const p = parsePiecePath(`${b}/D/sym/${parts[5]}`);
+      return p ? { ...p, key: `${b}/v2/D.ffs`, extKey: `${b}/v2/ext/D.ffs`, v2: true } : null;
+    }
+    return null;
   }
   return null;
 }

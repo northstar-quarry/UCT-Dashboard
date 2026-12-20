@@ -386,6 +386,31 @@ the pack downloads ~0.23 MB a night, not the pack.
   a stored time for a true one. A row older than 1800 is still not held (ffseed `clip_before_floor`: the
   symbol is packed from 1800 on, `partial`). The edge piece route never serves a symbol named in `t_base`
   (a piece carries no base). The delta of a version-2 pack is `UFFSDLT3` (section 10).
+* **Dual-publish (2026-12-19; `api/services/ffseed.py` `V2_DIR`, `FFSEED_V1`).** A tab opened before the
+  deploy runs the version 1 reader until it reloads (members keep chart tabs open all day; the desktop app
+  loads the live site), and it would refuse every version 2 D / W / M pack whole. So, while `FFSEED_V1` is on
+  (the default), the builder writes both:
+  * **version 1, byte for byte as before**, at the same keys (`ffseed/<build>/D.ffs`, `ext/D.ffs`, `W.ffs`,
+    `M.ffs`, deltas `<tf>.delta.ffs`, `UFFSDLT2`), named where they always were (`tfs`, `ext`). Each `t_base`
+    symbol is rebuilt as version 1 built it (clipped at 1970, `partial`) and spliced into the version 2 pack
+    (`ffseed_parallel.PackPool.v1_of`, `ffseed_format.splice`); the W / M exceptions are built from the
+    version 1 D packs with the 1970 floor (`ffseed_wm_exceptions.after_publish`).
+  * **version 2** at `ffseed/<build>/v2/<tf>.ffs` (`v2/ext/D.ffs`, deltas `v2/<tf>.delta.ffs`, `UFFSDLT3`),
+    served at `/api/seed/v1/<build>/v2/...` (pieces `/api/seed/v1/<build>/v2/D/sym/<s-SYM>`), named in the
+    same `latest.json` under a new key, `v2: {"tfs": {tf: entry}, "ext": {"D": entry}}`, only for a pack whose
+    versions differ. Its delta is from the base build's `v2` entry, or that build's own entry where it has
+    none (the first dual build: devices hold version 1 then; a keep / merge across a base change is refused,
+    so a device holding the other version takes the full pack, never a wrong one). A new reader lays the `v2`
+    entries over `tfs` / `ext` (`engine.v2Overlay`) and, on a 404 at a version 2 file, ingests that
+    timeframe's version 1 entry of the same manifest, never the network.
+  Cost of the second copy: the D packs (main ~128.8 MB, ext) are uploaded twice a night and the version 2
+  delta beside the version 1 one; the W / M exceptions (a few MB) twice. Storage is twice the D / W / M bytes
+  of the `FFSEED_KEEP` builds kept (old builds are pruned with everything under `<build>/`, `v2/` included).
+* **Retiring version 1.** After a week of version 2 reads with no version 1 read (the edge's request log of
+  `/api/seed/v1/<build>/D.ffs` against `/api/seed/v1/<build>/v2/D.ffs`), set `FFSEED_V1=0`: the old keys
+  then hold version 2, the manifest names no `v2` field, and a version 2 reader reads `tfs` as it does
+  any manifest without one. A tab still on the version 1 reader then refuses those packs whole and reads
+  from the network, as it would have at the deploy.
 * The manifest's `v` versions the manifest; `build` changes every build and is the only cache key a
   client needs. `splits` was added to manifest v1 on 2026-11-20 (a new key: older readers ignore it,
   and a reader that needs it treats its absence as "unknown").

@@ -239,6 +239,7 @@ def test_E2b_a_series_from_before_1970_daily_plus_exceptions_is_the_servers_answ
     and daily + exceptions is the server's answer for every completed period, the pre-1970 ones included. The old rows come
     from the worker's history behind bars-api's newest (WM_TAIL_READ), as in production."""
     monkeypatch.setattr(ffseed, "WM_TAIL_READ", 8)
+    monkeypatch.setenv("FFSEED_V1", "0")                        # version 2 alone (DUAL-PUBLISH: test_ffseed_dual_publish.py)
     deep = _daily(14600)                                        # every session since 1969 (a gap would be served as one)
     assert deep[0]["t"] < "1970" < deep[300]["t"]
     _seed("OLDD", daily=deep, spoil=_old)
@@ -388,7 +389,7 @@ def test_E9_the_nightly_path(r2, monkeypatch):
     monkeypatch.setattr(ffseed, "build", fake_build)
     monkeypatch.setattr(ffseed, "_upload_pack", lambda entry, data: None)
     monkeypatch.setattr(ffseed, "_write_marker", lambda ymd: order.append("marker"))
-    monkeypatch.setattr(wx, "after_publish", lambda m, d: order.append((list(d()), ffseed.building())) or said[0])
+    monkeypatch.setattr(wx, "after_publish", lambda m, d, d2=None: order.append((list(d()), ffseed.building())) or said[0])
     said = [ffseed.build_and_publish(asof=WED)]
     assert order == ["publish"], "the build waits for none of it"
     from api.services import ffseed_intraday, ffseed_onemin

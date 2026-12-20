@@ -248,6 +248,19 @@ test("only the two exact path forms reach the bucket", async () => {
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/W.ffs`), null);          // W and M have no ext pack
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/ext/5.delta.ffs`), null);    // no delta form
   assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/other/5.ffs`), null);
+  // (2026-12-19) DUAL-PUBLISH: a D / W / M pack's format version 2 copy, its delta, its ext daily and one symbol's window,
+  // under <build>/v2/, beside the version 1 files above (both served)
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/v2/D.ffs`), { kind: "pack", key: `${FIX.build}/v2/D.ffs`, build: FIX.build, tf: "D", v2: true });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/v2/D.delta.ffs`),
+    { kind: "pack", key: `${FIX.build}/v2/D.delta.ffs`, build: FIX.build, tf: "D", v2: true, delta: true });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/v2/M.ffs`), { kind: "pack", key: `${FIX.build}/v2/M.ffs`, build: FIX.build, tf: "M", v2: true });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/v2/ext/D.ffs`),
+    { kind: "pack", key: `${FIX.build}/v2/ext/D.ffs`, build: FIX.build, tf: "D", ext: true, v2: true });
+  assert.deepEqual(parseSeedPath(`/api/seed/v1/${FIX.build}/v2/D/sym/s-IBM`),
+    { kind: "piece", build: FIX.build, tf: "D", enc: "s-IBM", sym: "IBM", key: `${FIX.build}/v2/D.ffs`, extKey: `${FIX.build}/v2/ext/D.ffs`, v2: true });
+  for (const bad of ["v2/5.ffs", "v2/ext/5.ffs", "v2/ext/D.delta.ffs", "v2/5/sym/s-IBM", "v2/latest.json", "v2/../D.ffs", "v2/v2/D.ffs", "v2/D"]) {
+    assert.equal(parseSeedPath(`/api/seed/v1/${FIX.build}/${bad}`), null, bad);
+  }
   // the extended-hours packs: their own manifest, builds and deltas under eth/
   assert.deepEqual(parseSeedPath("/api/seed/v1/eth/latest.json"), { kind: "manifest", key: "eth/latest.json" });
   assert.deepEqual(parseSeedPath(`/api/seed/v1/eth/${FIX.build}/60.ffs`), { kind: "pack", key: `eth/${FIX.build}/60.ffs`, build: FIX.build, tf: "60", eth: true });
