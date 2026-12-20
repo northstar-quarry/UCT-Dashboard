@@ -41,6 +41,17 @@ THE RULE. An intraday row (1m / 5m / 15m / 30m / 60m; never D / W / M) is REMOVE
                       condition 37, set neither the last nor the high / low);
        * `off_range`  as above, and one of its o / h / l / c lies outside every print of that day (any condition): a
                       price that never traded.
+  PROVEN BY THE ROW ITSELF (2026-12-20, bars-api's first dry night: A, a liquid name, two eras of junk), removed with
+  no tape and no coverage proof, (2) and (4) still holding:
+       * `fill`     volume EXACTLY 0, o = h = l = c, at the previous stored row's close: the forward-fill signature
+                    (Yahoo's extended hours, June-August 2026); a volume-1 row, or one whose price moved, goes the
+                    tape's way;
+       * `shifted`  a copy of Massive's bar at `shifted_key(ts)` (the ET wall time stored as UTC: the FMP fallback
+                    before 87b7d8802d, 2026-05-22; +4 h on an EDT date, +5 h on an EST one): its o / h / l / c within
+                    SHIFT_PX_TOL / SHIFT_PX_TOL_SHARE and its volume within SHIFT_V_TOL_SHARE, while the store ALSO
+                    holds the rightly keyed bar (the real bar is never lost).
+  On a complete day a volume 0 / 1 row goes even over a print Massive's bars leave out: the row carries no trade, and
+  Massive's bars are the convention (A 60m 2026-08-25 18:00).
   The tape is read only for a row the volume test did not settle, or one the bracket does not prove.
   LEFT ALONE, counted: a row with no price; a key the
   spike repair wrote, or on a day it repaired before it recorded keys; a key an un-reverted split / basis repair wrote;
@@ -102,6 +113,9 @@ CUTOFF_DEFAULT = {"bars-api": "2026-12-10T06:30:00Z", "worker": "2026-12-10T13:3
 DAYS_DEFAULT = 240
 THIN = 100                                    # shares: a ticker with no 60m (5m) row under it is not read
 COVER_MIN_DEFAULT = 120
+SHIFT_PX_TOL = 0.011                           # a shifted copy's prices vs Massive's bar: the fallback rounded to cents
+SHIFT_PX_TOL_SHARE = 1e-4                      # ... or this share of the price, whichever is larger
+SHIFT_V_TOL_SHARE = 0.10                       # ... and its volume within 10% (the two vendors count a bucket apart)
 COMPLETE_TOL_SHARES = 1.0                      # the day's tape vs Massive's daily volume (measured: equal, 12 of 12)
 COMPLETE_TOL_SHARE = 1e-4                      # ... or this share of the daily volume, whichever is larger
 MAX_CALLS_DEFAULT = 6000
@@ -119,7 +133,7 @@ LOG_ROWS = 5                                  # rows named per series in the log
 LOG_SERIES = 200                              # series named per night
 SKIPPED_SHOWN = 50
 _EPS = 1e-4                                   # the store's grain (4 decimals)
-WHY = ("vol", "unprinted", "off_range")
+WHY = ("vol", "unprinted", "off_range", "fill", "shifted")
 _COUNTS = ("tickers", "not_thin", "series", "rows", "removed", "raced", *WHY, "vendor_holds", "printed", "tape_empty",
            "uncovered", "tape_uncovered", "day_basis", "complete", "incomplete", "unpriced", "held", "split",
            "split_pending", "renamed",
@@ -470,6 +484,60 @@ def candidates(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, 
     return out
 
 
+def shifted_key(t: int) -> int:
+    """Where a bar keyed `t` belongs if its ET wall time was stored AS UTC (the FMP fallback before 87b7d8802d,
+    2026-05-22: naive `strptime(...).timestamp()` on a UTC container): read `t`'s UTC wall time as ET. DST-correct by
+    construction (+4 h on an EDT date, +5 h on an EST one). PURE."""
+    wall = datetime.fromtimestamp(int(t), timezone.utc).replace(tzinfo=None)
+    return int(wall.replace(tzinfo=_ET).timestamp())
+
+
+def _near(a, b, tol: float, share: float) -> bool:
+    return a is not None and b is not None and abs(float(a) - float(b)) <= max(tol, share * abs(float(b)))
+
+
+def is_fill(row: tuple, prev: Optional[tuple]) -> bool:
+    """The forward-fill signature: volume EXACTLY 0, o = h = l = c, and that price is the previous stored row's close.
+    No exchange prints a bar of nothing; this row only repeats the last price. PURE."""
+    o, h, l, c, v = row
+    if v is None or float(v) != 0.0 or prev is None or prev[3] is None or any(x is None for x in (o, h, l, c)):
+        return False
+    return all(abs(float(x) - float(c)) <= _EPS for x in (o, h, l)) and abs(float(c) - float(prev[3])) <= _EPS
+
+
+def is_shifted(row: tuple, bar: Optional[dict]) -> bool:
+    """Does `row` copy Massive's `bar` (its o / h / l / c within SHIFT_PX_TOL / SHIFT_PX_TOL_SHARE, its volume within
+    SHIFT_V_TOL_SHARE)? PURE."""
+    if bar is None or row[4] is None or not float(bar.get("v") or 0) > 0:
+        return False
+    if not all(_near(x, bar[k], SHIFT_PX_TOL, SHIFT_PX_TOL_SHARE) for x, k in zip(row[:4], "ohlc")):
+        return False
+    return abs(float(row[4]) - float(bar["v"])) <= SHIFT_V_TOL_SHARE * float(bar["v"])
+
+
+def fast_paths(stored: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]],
+               cand: Dict[str, Dict[int, tuple]]) -> Dict[tuple, str]:
+    """{(tf, ts): why} among `cand` proven junk WITHOUT a tape or a coverage proof. PURE.
+      * `fill`     the forward-fill signature (`is_fill`) against the previous STORED row of the series;
+      * `shifted`  a copy of Massive's bar at `shifted_key(ts)` (`is_shifted`), Massive holding no bar at `ts` (a
+                   candidate), and the store ALSO holding the correctly keyed bar: the real bar is not lost."""
+    out: Dict[tuple, str] = {}
+    for tf, rows in cand.items():
+        mine, held = stored.get(tf) or {}, vendor.get(tf) or {}
+        keys = sorted(mine)
+        pos = {t: i for i, t in enumerate(keys)}
+        for t, r in rows.items():
+            i = pos.get(t)
+            prev = mine[keys[i - 1]] if i else None
+            if is_fill(r, prev):
+                out[(tf, t)] = "fill"
+                continue
+            k = shifted_key(t)
+            if k != t and k in mine and is_shifted(r, held.get(k)):
+                out[(tf, t)] = "shifted"
+    return out
+
+
 def bracketed(tf: str, t: int, d: int, starts: list, basis_days: set, cover: int) -> bool:
     """Proof 1 that Massive covers a bucket: its day is on Massive's basis and Massive holds bars within `cover` on both
     sides of it (`covered`). PURE."""
@@ -478,7 +546,8 @@ def bracketed(tf: str, t: int, d: int, starts: list, basis_days: set, cover: int
 
 def decide(cand: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]], basis_days: set,
            tapes: Dict[int, Optional[List[tuple]]], priced: bool, cover: int, counts: dict,
-           off_days: frozenset = frozenset(), daily: Optional[Dict[int, float]] = None) -> Dict[str, List[tuple]]:
+           off_days: frozenset = frozenset(), daily: Optional[Dict[int, float]] = None,
+           fast: Optional[Dict[tuple, str]] = None) -> Dict[str, List[tuple]]:
     """{tf: [(ts, row, why)]} to remove among `cand`, given the days' tapes ({day: prints}; a day not in it is not judged
     at all) and Massive's daily volumes (`daily`, {day: v}; None: not read). PURE: the whole rule after the reads.
     A row is judged only when Massive is PROVEN to cover it, one of two ways:
@@ -496,6 +565,11 @@ def decide(cand: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]]
             if d in off_days:
                 counts["day_basis"] += 1
                 continue
+            if fast and (tf, t) in fast:       # proven by the row itself (`fast_paths`): no tape, no coverage proof
+                why = fast[(tf, t)]
+                counts[why] += 1
+                plan.setdefault(tf, []).append((t, r, why))
+                continue
             if d not in tapes:
                 continue
             end = t + int(tf) * 60
@@ -508,10 +582,8 @@ def decide(cand: Dict[str, Dict[int, tuple]], vendor: Dict[str, Dict[int, dict]]
                     counts["tape_uncovered"] += 1
                     continue
             elif whole:
-                why = judge(tf, t, r, day, priced)
-                if why == "vol" and any(x[2] for x in day if t <= x[0] < end):
-                    why = None                 # a print in the bucket sets a price: Massive's missing bar is ITS gap
-                if why is not None:
+                why = judge(tf, t, r, day, priced)    # (a volume 0 / 1 row over a print Massive's bars leave out goes
+                if why is not None:                    # too: Massive's bars are the convention; the row holds no trade)
                     counts["complete"] += 1
             else:
                 counts["incomplete" if day is not None else "uncovered"] += 1
@@ -592,6 +664,8 @@ def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pendin
     off: set = set()
     basis_days = days_on_basis(stored, vendor, fill.agrees, off)
     five, cover = sorted(vendor.get("5") or {}), cover_s()
+    fast = fast_paths(stored, vendor, cand)
+    cand_all, cand = cand, {tf: {t: r for t, r in rows.items() if (tf, t) not in fast} for tf, rows in cand.items()}
     days = sorted({_day(t) for rows in cand.values() for t in rows} - off)
     proven = {(tf, t) for tf, rows in cand.items() for t in rows
               if bracketed(tf, t, _day(t), sorted(vendor.get("1") or {}) if tf == "1" and vendor.get("1") else five,
@@ -612,7 +686,7 @@ def plan_ticker(sym: str, read: Callable, take: Callable, tape: Callable, pendin
         except _TickerSpent:
             stop, why = d, "ticker"
             break
-    plan = decide(cand, vendor, basis_days, tapes, priced, cover, got, frozenset(off), daily)
+    plan = decide(cand_all, vendor, basis_days, tapes, priced, cover, got, frozenset(off), daily, fast)
     got["series"] = len(plan)
     got["rows"] = sum(len(v) for v in plan.values())
     got["partial"] = 1 if stop is not None else 0

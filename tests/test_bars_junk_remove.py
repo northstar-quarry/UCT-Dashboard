@@ -303,11 +303,17 @@ def test_the_tape_is_read_over_the_daily_bars_whole_date(junk):
     assert lo == int(datetime(*junk["S"].day, tzinfo=ET).timestamp()), "from 00:00 ET"
 
 
-def test_on_a_complete_day_a_print_that_sets_a_price_in_the_bucket_keeps_a_zero_volume_row(junk):
-    zero, odd = quiet(junk, daily_v=353.0)
-    junk["tape"]["QUI"].append(p(zero[0] + 60, 20.05))
+def test_a_zero_volume_row_over_a_real_print_massives_bars_leave_out_is_removed_the_a_2026_08_25_1800_shape(junk):
+    """A 60m 2026-08-25 18:00: a volume-0 row whose price MOVED (o 155.50, c 155.99) over a real 261,899-share print
+    Massive's bars leave out. The row carries no trade; Massive's bars are the convention: it goes."""
+    d = junk["S"].day
+    quiet(junk, daily_v=553.0)
+    moved = (ts(13, 0, d), (20.0, 20.08, 20.0, 20.08, 0))
+    raw("QUI", "5", dict([moved]))
+    junk["tape"]["QUI"].append(p(ts(13, 1, d), 20.07, True, 300.0))
     out = run(junk, symbols=["QUI"])
-    assert zero[0] in held("QUI", "5") and odd[0] not in held("QUI", "5") and out["tonight"]["printed"] == 1
+    assert moved[0] not in held("QUI", "5"), "a volume-0 row is no trade bar, whatever prints its bucket holds"
+    assert out["tonight"]["vol"] == 2 and out["tonight"]["fill"] == 0, "the tape path, not the fill path: it moved"
 
 
 def test_complete_sums_the_volume_eligible_prints_against_the_daily():
@@ -559,3 +565,110 @@ def test_the_worker_runs_it_before_its_packs_are_built(junk, monkeypatch):
     out = jr.before_build(date(2026, 12, 10), now=AT, clock=lambda: AT)
     assert out["tier"] == "worker" and out["tonight"]["removed"] == 5
     assert jr.before_build(date(2026, 12, 10), now=AT, clock=lambda: AT) is None, "once done"
+
+
+# ── 5. proven by the row itself: the forward fill and the shifted copy (no tape, no coverage proof) ──────────────
+
+def fills(junk, sym="FIL"):
+    """`sym` on the scene's day: Massive holds 09:30 and 15:00 (stored too). Stored after 09:30: two forward fills
+    (volume 0, flat at the previous close), then four look-alikes that are NOT fills."""
+    d = junk["S"].day
+    held = {ts(9, 30, d): (30.0, 30.2, 29.9, 30.1, 50), ts(15, 0, d): (30.2, 30.2, 30.1, 30.1, 400)}
+    rows = {"fill1": (ts(12, 0, d), (30.1, 30.1, 30.1, 30.1, 0)), "fill2": (ts(12, 5, d), (30.1, 30.1, 30.1, 30.1, 0)),
+            "v1": (ts(12, 10, d), (30.1, 30.1, 30.1, 30.1, 1)), "moved": (ts(12, 15, d), (30.1, 30.3, 30.1, 30.3, 0)),
+            "other_px": (ts(12, 20, d), (30.5, 30.5, 30.5, 30.5, 0)), "v_real": (ts(12, 25, d), (30.5, 30.5, 30.5, 30.5, 200))}
+    raw(sym, "5", {**held, **dict(rows.values())})
+    junk["5"][sym] = [vbar(t, r) for t, r in held.items()]
+    junk["tape"][sym] = []
+    return rows
+
+
+def test_a_forward_fill_goes_with_no_tape_and_no_proof_of_coverage(junk):
+    rows = fills(junk)
+    out = run(junk, symbols=["FIL"])
+    five = held("FIL", "5")
+    assert rows["fill1"][0] not in five and rows["fill2"][0] not in five, "volume 0, flat at the previous close"
+    for k in ("v1", "moved", "other_px", "v_real"):
+        assert rows[k][0] in five, f"{k}: not the fill signature, so the tape path (no daily bar here: kept)"
+    assert out["tonight"]["fill"] == 2
+
+
+def test_a_ticker_whose_junk_is_all_fills_reads_no_tape_and_no_daily(junk):
+    rows = fills(junk, "FL2")
+    bs.delete_rows("FL2", "5", [rows[k][0] for k in ("v1", "moved", "other_px", "v_real")])
+    out = run(junk, symbols=["FL2"])
+    assert out["tonight"]["fill"] == 2 and out["tonight"]["removed"] == 2
+    assert [x for x in junk["tapes"] if x[0] == "FL2"] == [] and junk["dailies"] == []
+
+
+@pytest.mark.parametrize("day,hours", [((2026, 10, 30), 4), ((2026, 11, 2), 5)], ids=["fri-before-dst-end-edt",
+                                                                                    "mon-after-dst-end-est"])
+def test_shifted_key_reads_the_utc_wall_time_as_et_on_both_sides_of_the_clock_change(day, hours):
+    real = ts(9, 30, day)
+    copy = int(datetime(*day, 9, 30, tzinfo=ZoneInfo("UTC")).timestamp())
+    assert jr.shifted_key(copy) == real and real - copy == hours * 3600
+
+
+def shifted(junk, day, sym="SHF"):
+    """`sym` on `day`: Massive's 5m bars 09:30-09:40 (stored too, keyed right), and the FMP fallback's copies of them
+    keyed with the ET wall time read as UTC (05:30 EDT / 04:30 EST): its prices rounded to cents, its volume ~3% apart."""
+    real = {ts(9, 30, day) + i * 300: (20.0525 + i / 10, 20.1 + i / 10, 19.98 + i / 10, 20.0525 + i / 10, 50 + 4000 * i)
+            for i in range(3)}
+    copies = {int(datetime.fromtimestamp(t, ET).replace(tzinfo=ZoneInfo("UTC")).timestamp()):
+              (round(r[0], 2), round(r[1], 2), round(r[2], 2), round(r[3], 2), round(r[4] * 1.03)) for t, r in real.items()}
+    raw(sym, "5", {**real, **copies})
+    junk["5"][sym] = [vbar(t, r) for t, r in real.items()]
+    junk["tape"][sym] = []
+    return real, copies
+
+
+@pytest.mark.parametrize("day", [(2026, 10, 30), (2026, 11, 2)], ids=["fri-before-dst-end-edt",
+                                                                     "mon-after-dst-end-est"])
+def test_a_shifted_copy_goes_when_its_rightly_keyed_bar_is_stored_and_massive_holds_it(junk, day):
+    real, copies = shifted(junk, day)
+    out = run(junk, symbols=["SHF"])
+    five = held("SHF", "5")
+    assert not set(copies) & set(five), "every copy goes"
+    assert set(real) <= set(five) and all(five[t] == r for t, r in real.items()), "the real bars stay, untouched"
+    assert out["tonight"]["shifted"] == 3
+    assert [x for x in junk["tapes"] if x[0] == "SHF"] == [] and junk["dailies"] == [], "no tape, no daily"
+
+
+def test_a_shifted_copy_whose_rightly_keyed_bar_is_not_stored_is_kept(junk):
+    day = (2026, 10, 30)
+    real, copies = shifted(junk, day)
+    first = min(real)
+    bs.delete_rows("SHF", "5", [first])
+    run(junk, symbols=["SHF"])
+    five = held("SHF", "5")
+    assert min(copies) in five, "the copy is the only trace of that bar here: the tape path decides (none: kept)"
+    assert not (set(copies) - {min(copies)}) & set(five)
+
+
+def test_a_row_that_only_resembles_massives_bar_at_another_hour_is_kept(junk):
+    """An EST date's copy is +5 h: a row matching Massive's bar +4 h on that date is not the bug's shape."""
+    day = (2026, 11, 2)
+    real = {ts(9, 30, day): (20.05, 20.1, 19.98, 20.05, 4000), ts(9, 35, day): (20.05, 20.05, 20.0, 20.0, 50)}
+    near = {ts(5, 30, day): (20.05, 20.1, 19.98, 20.05, 4000)}           # +4 h, not +5 h
+    raw("SH4", "5", {**real, **near})
+    junk["5"]["SH4"] = [vbar(t, r) for t, r in real.items()]
+    junk["tape"]["SH4"] = []
+    out = run(junk, symbols=["SH4"])
+    assert out["tonight"]["not_thin"] == 0, "judged"
+    assert ts(5, 30, day) in held("SH4", "5") and out["tonight"]["shifted"] == 0
+
+
+def test_is_shifted_holds_the_copy_to_massives_bar_within_its_tolerances():
+    bar = {"o": 116.015, "h": 116.16, "l": 115.88, "c": 116.1, "v": 9522}
+    assert jr.is_shifted((116.01, 116.15, 115.88, 116.1, 9992), bar), "A 2026-05-05 06:45 vs Massive 10:45"
+    assert not jr.is_shifted((116.01, 116.15, 115.88, 116.13, 9992), bar), "a close 3 cents off"
+    assert not jr.is_shifted((116.01, 116.15, 115.88, 116.1, 12000), bar), "volume 26% off"
+    assert not jr.is_shifted((116.01, 116.15, 115.88, 116.1, 9992), dict(bar, v=0)), "Massive's bar of nothing"
+
+
+def test_is_fill_needs_volume_exactly_zero_a_flat_bar_and_the_previous_close():
+    prev = (1.0, 1.2, 0.9, 1.1, 500)
+    assert jr.is_fill((1.1, 1.1, 1.1, 1.1, 0), prev)
+    assert not jr.is_fill((1.1, 1.1, 1.1, 1.1, 1), prev) and not jr.is_fill((1.1, 1.1, 1.1, 1.1, 0.5), prev)
+    assert not jr.is_fill((1.1, 1.2, 1.1, 1.1, 0), prev) and not jr.is_fill((1.2, 1.2, 1.2, 1.2, 0), prev)
+    assert not jr.is_fill((1.1, 1.1, 1.1, 1.1, 0), None) and not jr.is_fill((1.1, 1.1, 1.1, 1.1, None), prev)
