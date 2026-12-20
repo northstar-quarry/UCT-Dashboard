@@ -328,12 +328,15 @@ def _put_back(c, sym: str, tf: str, ts: int, holders: list, now: tuple, was: tup
             pass
 
 
-def _txn(sym: str, tf: str, parts: list, body: Callable) -> int:
-    """Run `body(c, part) -> [changed ts]` per part in its own transaction under the store's write lock; history_rev
-    moved once for the series (in its one transaction, or after the last of several). How many changed."""
+def apply_series(sym: str, tf: str, rows: List[tuple], kind: str, at_ms: Optional[int] = None) -> Tuple[int, int, int]:
+    """Write `rows` ([(ts, old, new)]): compare-and-set, the holders' post-images carried, logged (module doc), BATCH
+    rows a transaction, history_rev moved once for the series. (written, raced, holder post-images moved)."""
     from api.services import bars_sqlite as bs
+    sym, tf = sym.upper(), str(tf)
+    at_ms = int(at_ms if at_ms is not None else time.time() * 1000)
+    parts = [rows[i:i + BATCH] for i in range(0, len(rows), BATCH)]
     acc: dict = {}
-    total = 0
+    written = moved_n = 0
     for part in parts:
         with bs._WRITE_LOCK:
             c = bs._conn()
@@ -343,12 +346,22 @@ def _txn(sym: str, tf: str, parts: list, body: Callable) -> int:
             c.execute("BEGIN IMMEDIATE")
             try:
                 c.execute(_UNDO_DDL)
-                done = body(c, part)
+                done = []
+                for t, old, new in part:
+                    if not c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? "
+                                     "AND o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
+                                     (*new, sym, tf, int(t), *old)).rowcount:
+                        continue
+                    holders = _carry(c, sym, tf, int(t), old, new)
+                    moved_n += len(holders)
+                    c.execute("INSERT OR REPLACE INTO wm_basis_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                              (sym, tf, at_ms, int(t), kind, *old, *new, json.dumps(holders)))
+                    done.append(int(t))
                 if done:
                     lo = min(done)
                     if len(parts) == 1:
                         bs.bump_series_revs(c, [(sym, tf)], history=True, changed_from=lo)
-                    else:
+                    else:                                  # rev only: the history moves once, after the last part
                         bs.bump_series_revs(c, [(sym, tf)])
                         acc["hist"] = bs._min_merge(acc.get("hist") or {}, {(sym, tf): lo})
                 c.commit()
@@ -359,34 +372,10 @@ def _txn(sym: str, tf: str, parts: list, body: Callable) -> int:
                 raise
         if done:
             bs._track(((sym, tf),))
-        total += len(done)
+        written += len(done)
     if acc.get("hist"):
         bs.bump_history_once(acc)
-    return total
-
-
-def apply_series(sym: str, tf: str, rows: List[tuple], kind: str, at_ms: Optional[int] = None) -> Tuple[int, int, int]:
-    """Write `rows` ([(ts, old, new)]): compare-and-set, the holders' post-images carried, logged (module doc).
-    (written, raced, holder post-images moved)."""
-    sym, tf = sym.upper(), str(tf)
-    at_ms = int(at_ms if at_ms is not None else time.time() * 1000)
-    moved_n = [0]
-
-    def body(c, part):
-        done = []
-        for t, old, new in part:
-            if not c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
-                             "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*new, sym, tf, int(t), *old)).rowcount:
-                continue
-            holders = _carry(c, sym, tf, int(t), old, new)
-            moved_n[0] += len(holders)
-            c.execute("INSERT OR REPLACE INTO wm_basis_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
-                      (sym, tf, at_ms, int(t), kind, *old, *new, json.dumps(holders)))
-            done.append(int(t))
-        return done
-    parts = [rows[i:i + BATCH] for i in range(0, len(rows), BATCH)]
-    written = _txn(sym, tf, parts, body)
-    return written, len(rows) - written, moved_n[0]
+    return written, len(rows) - written, moved_n
 
 
 def undo(kind: Optional[str] = None) -> int:
@@ -405,19 +394,44 @@ def undo(kind: Optional[str] = None) -> int:
         by.setdefault((r[0], r[1]), []).append(r)
     n = 0
     for (sym, tf), rs in by.items():
-        def body(c, part):
-            back = []
-            for r in part:
-                if c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND o IS ? "
-                             "AND h IS ? AND l IS ? AND c IS ? AND v IS ?", (*r[4:9], sym, tf, r[3], *r[9:14])).rowcount:
-                    _put_back(c, sym, tf, r[3], json.loads(r[14] or "[]"), tuple(r[9:14]), tuple(r[4:9]))
-                    back.append(int(r[3]))
-                c.execute("UPDATE wm_basis_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=? AND ts=?",
-                          (sym, tf, r[2], r[3]))
-            return back
-        got = _txn(sym, tf, [rs[i:i + BATCH] for i in range(0, len(rs), BATCH)], body)
+        parts = [rs[i:i + BATCH] for i in range(0, len(rs), BATCH)]
+        acc: dict = {}
+        for part in parts:
+            with bs._WRITE_LOCK:
+                c = bs._conn()
+                if c.in_transaction:
+                    c.commit()
+                    bs._committed(c)
+                c.execute("BEGIN IMMEDIATE")
+                try:
+                    back = []
+                    for r in part:
+                        if c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? "
+                                     "AND o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
+                                     (*r[4:9], sym, tf, r[3], *r[9:14])).rowcount:
+                            _put_back(c, sym, tf, r[3], json.loads(r[14] or "[]"), tuple(r[9:14]), tuple(r[4:9]))
+                            back.append(int(r[3]))
+                    c.executemany("UPDATE wm_basis_undo SET reverted=1 WHERE ticker=? AND tf=? AND at_ms=? AND ts=?",
+                                  [(sym, tf, r[2], r[3]) for r in part])
+                    if back:
+                        lo = min(back)
+                        if len(parts) == 1:
+                            bs.bump_series_revs(c, [(sym, tf)], history=True, changed_from=lo)
+                        else:
+                            bs.bump_series_revs(c, [(sym, tf)])
+                            acc["hist"] = bs._min_merge(acc.get("hist") or {}, {(sym, tf): lo})
+                    c.commit()
+                    bs._committed(c)
+                except BaseException:
+                    c.rollback()
+                    bs._rolled_back(c)
+                    raise
+            if back:
+                bs._track(((sym, tf),))
+            n += len(back)
+        if acc.get("hist"):
+            bs.bump_history_once(acc)
         ish._invalidate_served_caches(sym, [tf])
-        n += got
     return n
 
 
