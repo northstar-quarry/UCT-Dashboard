@@ -24,7 +24,7 @@ const ios = (over = {}) => ({
   openExternal: vi.fn(async () => {}),
   push: {
     getPermission: vi.fn(), requestPermission: vi.fn(), register: vi.fn(), onToken: vi.fn(() => () => {}),
-    onRegistrationError: vi.fn(), onTap: vi.fn(), onForeground: vi.fn(), clearDelivered: vi.fn(),
+    onRegistrationError: vi.fn(), onTap: vi.fn(), onForeground: vi.fn(), clearDelivered: vi.fn(), getToken: vi.fn(),
   },
   ...over,
 })
@@ -132,5 +132,25 @@ describe('site-events on a phone shell (iOS bridge v2)', () => {
     expect(() => reportAppEvent('signed_in')).not.toThrow()
     window.uctNative = ios({ bridgeVersion: 2, capabilities: ['site-events'], reportEvent: () => { throw new Error('x') } })
     expect(() => reportAppEvent('signed_in')).not.toThrow()
+  })
+})
+
+describe('iOS bridge v3 capabilities (badge, session-keeper, push.getToken)', () => {
+  afterEach(() => { delete window.uctNative })
+  const v3 = (over = {}) => ios({
+    bridgeVersion: 3,
+    capabilities: ['native-push', 'badge', 'session-keeper'],
+    badge: { set: vi.fn(async () => {}), clear: vi.fn(async () => {}) },
+    session: { enroll: vi.fn(), recover: vi.fn(), signOut: vi.fn(), status: vi.fn() },
+    ...over,
+  })
+  it('counts a capability only when every method is there', () => {
+    window.uctNative = v3({ push: { ...ios().push, getToken: vi.fn() } })
+    expect(hasNativeCapability('badge')).toBe(true)
+    expect(hasNativeCapability('session-keeper')).toBe(true)
+    expect(hasNativeCapability('native-push')).toBe(true)
+    window.uctNative = v3({ session: { enroll: vi.fn() } })
+    expect(hasNativeCapability('session-keeper')).toBe(false)
+    expect(hasNativeCapability('native-push')).toBe(false) // a shell without push.getToken
   })
 })
