@@ -2374,6 +2374,45 @@ var __lib = (function () {
     });
     return r ? r.map(copy) : [];
   }
+  // ⭐⭐ (2026-12-20, set N N126 x3: "relative volume divides by an average that includes today", "readings meant in days use
+  // chart bars") TWO READINGS EVERY GROWTH TRADER USES, each defined once:
+  //   adr(len = 20): average daily range percent, 100 * (the mean of high / low over the last len bars, this one included - 1)
+  //   rvol(len): on a daily or longer chart, this bar's volume over the mean volume of the len bars BEFORE it (len 50); on an
+  //     intraday chart, the regular session's volume so far over the mean of the same time of day's session volume so far
+  //     on the len sessions before (len 20; known once 5 such sessions are), null outside the regular session
+  function adr(len) {
+    len = whole(len === undefined ? 20 : len, "adr", 1);
+    if (__i - len + 1 < 0) return null;
+    var s = 0;
+    for (var k = 0; k < len; k++) { var hh = __at("high", __i - k), ll = __at("low", __i - k); if (hh === null || ll === null || !(ll > 0)) return null; s += hh / ll; }
+    return 100 * (s / len - 1);
+  }
+  function rvol(len) {
+    var intraday = __dvResolution().isintraday;
+    len = whole(len === undefined ? (intraday ? 20 : 50) : len, "rvol", 1);
+    if (!intraday) {
+      var v0 = __at("volume", __i);
+      if (v0 === null || __i - len < 0) return null;
+      var s = 0;
+      for (var k = 1; k <= len; k++) { var vk = __at("volume", __i - k); if (vk === null) return null; s += vk; }
+      return s > 0 ? v0 / (s / len) : null;
+    }
+    return walk("__rvol|" + len, __i, function () { return { day: null, cum: 0, hist: {} }; }, function (st, t) {
+      var ses = __sessionAt ? __sessionAt(t) : null, v = __at("volume", t);
+      if (!ses || !ses.regular || v === null) return null;
+      if (st.day !== ses.day) { st.day = ses.day; st.cum = 0; }
+      st.cum += v;
+      var at = st.hist[ses.minute] || (st.hist[ses.minute] = []), out = null;
+      if (at.length >= Math.min(len, 5)) {
+        var sum = 0;
+        for (var q = 0; q < at.length; q++) sum += at[q];
+        out = sum > 0 ? st.cum / (sum / at.length) : null;
+      }
+      at.push(st.cum);
+      if (at.length > len) at.shift();
+      return out;
+    });
+  }
   // ⭐⭐ (2026-12-20, set N N148 x3: "divergence fires once in 1500 bars") DIVERGENCE between price and an oscillator, from
   // swings confirmed 'right' bars later (never repainting). on 'price' (the default) the swings are price's lows / highs and
   // the oscillator is read on those bars; on 'osc' the swings are the oscillator's own and price is read on its bars
@@ -3106,7 +3145,7 @@ var __lib = (function () {
   }
   var TA = {
     candles: candles, eventStats: eventStats, zscore: zscore, volumeProfile: volumeProfile, seasonality: seasonality,
-    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, divergence: divergence, structure: structure, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
+    ichimoku: ichimoku, sar: sar, fvg: fvg, swings: swings, divergence: divergence, structure: structure, adr: adr, rvol: rvol, orderBlocks: orderBlocks, chartPatterns: chartPatterns,
     vwap: vwap, vwapBands: vwapBands, avwap: avwap,
     cum: function (src) { return since("sum", null, src, __i); },
     sumSince: function (cond, src) { return since("sum", needName(cond, "sumSince"), src, __i); },
