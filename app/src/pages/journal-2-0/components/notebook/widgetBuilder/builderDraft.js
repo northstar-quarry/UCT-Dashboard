@@ -17,6 +17,7 @@
 // is never reused for anything else: a different payload under it is refused by the server.
 
 import { isIdempotencyKey } from '../../../lib/builtWidgets'
+import { pushDraft, readDraft as readServerDraft, settleDraft as settleServerDraft } from '../../../../../lib/serverDrafts'
 
 export const DRAFT_PREFIX = 'uct.nb.widgetDraft.'
 /** The offer of a kept draft, in the builder and on the / menu's "Build a widget" row (Task 8.18): one sentence. */
@@ -46,16 +47,61 @@ export function pendingOf(p) {
   }
 }
 
+// ⭐ Lane X13 (2026-12-20): the kept draft also lives on the server, one row per device (lib/serverDrafts.js), so a
+// widget started on the desktop is offered on the phone. What goes up is the WORK (`v, at, plan, nameTouched, target,
+// etag`); never `session` (one builder open on one device) and never `pending` (an unconfirmed keyed save belongs to
+// the device that sent it: resuming it elsewhere could send it twice). A device with no draft of its own takes the
+// newest other device's (`hydrateFromServer`), marked `session: 'remote:<device>'`, so it is "a draft another open
+// kept": offered, and cleared only when the member resumes or discards it.
+const SERVER_KIND = 'widget'
+const SERVER_KEY = 'builder'
+const REMOTE = 'remote:'
+const realUid = (uid) => uid != null && uid !== '' && uid !== 'me'
+function mirrorUp(uid, d) {
+  if (!realUid(uid) || !isRecord(d)) return
+  pushDraft(uid, SERVER_KIND, SERVER_KEY, {
+    v: d.v, at: d.at, plan: d.plan, nameTouched: !!d.nameTouched, target: d.target || null,
+    etag: Number.isInteger(d.etag) ? d.etag : null,
+  }, d.at)
+}
+function settleUp(uid, d) {
+  if (!realUid(uid)) return
+  const s = isRecord(d) && typeof d.session === 'string' ? d.session : ''
+  if (s.startsWith(REMOTE)) settleServerDraft(uid, SERVER_KIND, SERVER_KEY, s.slice(REMOTE.length))
+  else settleServerDraft(uid, SERVER_KIND, SERVER_KEY)
+}
+
+/** Take the member's newest kept draft from another device when this device keeps none (the one slot is empty).
+ *  Never replaces a local draft. Resolves true when one was taken. */
+export async function hydrateFromServer(uid, now = Date.now()) {
+  if (!realUid(uid)) return false
+  try { if (window.localStorage.getItem(keyOf(uid))) return false } catch { return false }
+  const got = await readServerDraft(uid, SERVER_KIND, SERVER_KEY)
+  const d = got && !got.mine ? got.payload : null
+  if (!isRecord(d) || d.v !== VERSION || !isRecord(d.plan) || typeof d.at !== 'number') return false
+  if (now - d.at > DRAFT_TTL_MS) return false
+  try {
+    if (window.localStorage.getItem(keyOf(uid))) return false            // a keep landed meanwhile: it wins
+    window.localStorage.setItem(keyOf(uid), JSON.stringify({
+      v: VERSION, at: d.at, plan: d.plan, nameTouched: !!d.nameTouched, target: d.target || null,
+      etag: Number.isInteger(d.etag) ? d.etag : null, session: `${REMOTE}${got.device}`, pending: null,
+    }))
+    return true
+  } catch { return false }
+}
+
 /** Keep the draft. `etag` is the widget's save sequence when the draft was kept (null for a new widget), so a
  *  resumed draft can tell that the widget changed since (fix 1, I-7). Answers whether the write landed. */
 export function writeDraft(uid, { plan, nameTouched, target, etag = null, session = null, pending = null }, now = Date.now()) {
   try {
-    window.localStorage.setItem(keyOf(uid), JSON.stringify({
+    const d = {
       v: VERSION, at: now, plan, nameTouched: !!nameTouched, target: target || null,
       etag: Number.isInteger(etag) ? etag : null, session: typeof session === 'string' && session ? session : null,
       // R-43 / R-48: the open's unconfirmed save that makes a widget, sent again as-is on resume; null otherwise.
       pending: pendingOf(pending),
-    }))
+    }
+    window.localStorage.setItem(keyOf(uid), JSON.stringify(d))
+    mirrorUp(uid, d)
     return true
   } catch {
     return false
@@ -94,6 +140,7 @@ export function clearOwnDraft(uid, sessions) {
     const d = raw ? JSON.parse(raw) : null
     if (!isRecord(d) || !own.has(typeof d.session === 'string' && d.session ? d.session : null)) return
     window.localStorage.removeItem(keyOf(uid))
+    settleUp(uid, d)
   } catch { /* nothing to clear */ }
 }
 
@@ -127,12 +174,13 @@ export function settleDraft(uid, { session, savedKey, target, etag = null }) {
     if (!isRecord(d) || d.session !== session) return
     if (draftKey(d.plan, d.nameTouched) === savedKey) {
       window.localStorage.removeItem(keyOf(uid))
+      settleUp(uid, d)
       return
     }
     // Retargeted to the saved widget, the draft is an EDIT of it now: its keyed save landed and has done its job.
-    window.localStorage.setItem(keyOf(uid), JSON.stringify({
-      ...d, target: target || null, etag: Number.isInteger(etag) ? etag : null, pending: null,
-    }))
+    const next = { ...d, target: target || null, etag: Number.isInteger(etag) ? etag : null, pending: null }
+    window.localStorage.setItem(keyOf(uid), JSON.stringify(next))
+    mirrorUp(uid, next)
   } catch { /* the draft stays as it was */ }
 }
 
