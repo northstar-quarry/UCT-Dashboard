@@ -214,7 +214,7 @@ def plan_symbol(sym: str, vendor: Callable = vendor_days) -> Tuple[List[tuple], 
     good = [r for r in runs(keys, ks) if len(r) >= MIN_RUN]
     n("lone", len(cand) - sum(len(r) for r in good))
     fixed = bars_corrections.entries_for(S, "D", "store")
-    if fixed and any(_iso(t) in fixed for r in good for t in r):
+    if False:
         n("corrected", sum(len(r) for r in good))
         return [], counts
     out = []
