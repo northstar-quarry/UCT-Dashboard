@@ -95,20 +95,36 @@ def test_card_header_aligns_with_data_rows():
 
 def test_alert_posts_nothing_when_everything_is_suppressed(monkeypatch):
     posts = []
+    monkeypatch.setattr(dr, "_post_card", lambda p, c: posts.append(p) or True)
     monkeypatch.setattr(dr, "_post_embed", lambda e: posts.append(e) or True)
     monkeypatch.setattr(dr, "print_context", lambda *a, **k: {}, raising=False)
     assert dr._alert([_ev("ALL", 178e6, 176e6)]) == 0
     assert posts == []
 
 
-def test_alert_posts_exactly_one_embed(monkeypatch):
+def test_alert_posts_exactly_one_card(monkeypatch):
     posts = []
-    monkeypatch.setattr(dr, "_post_embed", lambda e: posts.append(e) or True)
+    monkeypatch.setattr(dr, "_post_card", lambda p, c: posts.append(p) or True)
     import api.darkpool_bigblock as bb
     monkeypatch.setattr(bb, "print_context", lambda *a, **k: {})
     events = [_ev(f"T{i:02d}", 1e9, 50e6) for i in range(25)]
     assert dr._alert(events) == 25
     assert len(posts) == 1            # was 25 separate messages
+    assert posts[0][:8] == b"\x89PNG\r\n\x1a\n"   # a real PNG, not an embed dict
+
+
+def test_alert_falls_back_to_the_embed_when_the_card_will_not_render(monkeypatch):
+    """A broken renderer must not silence the alert. PIL, a font or an asset can
+    fail in production; an ugly alert beats a missing one."""
+    embeds, cards = [], []
+    monkeypatch.setattr(dr, "build_card", lambda *a, **k: (_ for _ in ()).throw(
+        RuntimeError("no font")))
+    monkeypatch.setattr(dr, "_post_card", lambda p, c: cards.append(p) or True)
+    monkeypatch.setattr(dr, "_post_embed", lambda e: embeds.append(e) or True)
+    import api.darkpool_bigblock as bb
+    monkeypatch.setattr(bb, "print_context", lambda *a, **k: {})
+    assert dr._alert([_ev("LNG", 1.02e9, 84.7e6)]) == 1
+    assert cards == [] and len(embeds) == 1
 
 
 def _table_rows(desc):

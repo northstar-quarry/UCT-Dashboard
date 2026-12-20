@@ -352,6 +352,141 @@ def _attach_context(source: str, date: str | None, events: list) -> None:
         c.close()
 
 
+# ── the PNG card ──────────────────────────────────────────────────────────
+# Owner call 2026-12-20, after three Discord test posts: the monospace code block
+# is the wrong container. ~40 usable characters, 8 ANSI colours that cannot reach
+# the product gold, and a grey box around every section. This card renders through
+# darkpool_eod.render_card, so BOTH dark-pool surfaces share one design language,
+# one palette and one font stack. Fewer rows on purpose: a Discord card is a
+# glance, and the dashboard holds the rest.
+_CARD_COLS = [
+    ("ticker", "TICKER", 54, "l"), ("notional", "NOTIONAL", 250, "r"),
+    ("pctadv", "% ADV", 340, "r"), ("where", "WHERE IT PRINTED", 585, "r"),
+    ("prints", "PRINTS", 655, "r"), ("window", "WINDOW", 810, "r"),
+    ("mech", "MECHANISM", 850, "l"),
+]
+_CARD_EXC, _CARD_HVY, _CARD_ETF = 6, 5, 3
+
+
+def _card_rows(events: list[dict]) -> list[dict]:
+    out = []
+    for e in events:
+        out.append({
+            "t": e.get("ticker"), "n": e.get("notional"),
+            "pctADV": e.get("pct_adv") or 0, "isRecord": bool(e.get("_star")),
+            "where": _fmt_where(e), "prints": e.get("prints") or 0,
+            "window": _fmt_window(e),
+            "mech": "at/after close" if e.get("_close") else "",
+        })
+    return out
+
+
+def build_card(events: list[dict], records: dict) -> tuple:
+    """(png_bytes, caption). Tiers the events, keeps the head of each, and renders
+    through the shared EOD card renderer."""
+    from api.darkpool_eod import render_card, _fmt_n
+    close_floor = _close_pct_floor()
+    for e in events:
+        rec = records.get((e.get("ticker") or "").upper())
+        e["_star"] = bool(rec and (e.get("notional") or 0) >= rec)
+        e["_close"] = (e.get("close_pct") or 0) >= close_floor
+
+    by_pct = lambda x: x.get("pct_adv") or 0  # noqa: E731
+    singles = sorted([e for e in events if not e.get("is_etf")], key=by_pct, reverse=True)
+    etfs = sorted([e for e in events if e.get("is_etf")], key=by_pct, reverse=True)
+    exc = [e for e in singles if by_pct(e) >= _EXC_PCT]
+    heavy = [e for e in singles if _HEAVY_PCT <= by_pct(e) < _EXC_PCT]
+    notable = [e for e in singles if by_pct(e) < _HEAVY_PCT]
+
+    def sec(label, rows, cap):
+        if not rows:
+            return None
+        more = len(rows) - cap
+        lbl = f"{label} · {len(rows)}" + (f"   (top {cap}, +{more} more on the dashboard)"
+                                          if more > 0 else "")
+        return (lbl, _card_rows(rows[:cap]))
+
+    sections = [s for s in (
+        sec("EXCEPTIONAL · ≥100% ADV", exc, _CARD_EXC),
+        sec("HEAVY · 25-100% ADV", heavy, _CARD_HVY),
+        sec("BROAD ETF / INDEX", etfs, _CARD_ETF),
+    ) if s]
+
+    closed = [e for e in events if e.get("_close")]
+    flat = [e for e in events
+            if (e.get("prints") or 0) > 1 and e.get("lo") is not None
+            and e.get("hi") is not None and abs(e["hi"] - e["lo"]) < 0.005]
+    total = sum((e.get("notional") or 0) for e in events)
+    # The header bar splits by MECHANISM, not by market cap: on this card the
+    # question is whether the tape is a rebalance cross or real accumulation.
+    from api.darkpool_eod import _TIER_HVY, _DIM as _EOD_DIM
+    n_close = sum((e.get("notional") or 0) for e in closed)
+    summary = {
+        "total_n": total, "n_tickers": len(events),
+        "n_prints": sum((e.get("prints") or 0) for e in events),
+        "band_totals": {},
+        "segments": [("at/after close", n_close, _TIER_HVY),
+                     ("intraday", total - n_close, _EOD_DIM)],
+        "total_label": f"{_fmt_n(total)} in blocks",
+    }
+    if events and len(closed) * 2 >= len(events) and len(closed) >= 3:
+        _n = (f"{len(closed)} of {len(events)} names put ≥{close_floor:.0f}% of their size "
+              f"through at/after the 16:00 close")
+        if flat:
+            _n += f", {len(flat)} at a single price"
+        summary["note"] = _n + ".  INDEX REBALANCE, NOT ACCUMULATION."
+
+    bits = [f"**{len(singles)} single-stock block{'s' if len(singles) != 1 else ''}"
+            f" · {_fmt_n(total)}**"]
+    if singles:
+        bits.append(f"standout {singles[0]['ticker']} {_fmt_n(singles[0]['notional'])}"
+                    f" @ {by_pct(singles[0]):.0f}% ADV")
+    if notable:
+        bits.append(f"{len(notable)} more below 25% ADV")
+    caption = " · ".join(bits)
+    if events and len(closed) * 2 >= len(events) and len(closed) >= 3:
+        caption += (f"\n⚠️ {len(closed)} of {len(events)} names put ≥{close_floor:.0f}% of "
+                    f"their size through at/after the 16:00 close")
+        if flat:
+            caption += f", {len(flat)} at a single price"
+        caption += ". Index rebalance, not accumulation."
+    caption += f"\n{_dashboard_url()}"
+
+    # Subtitle kept SHORT: title + subtitle + date share one line, and
+    # "Dark Pool · Intraday blocks" pushed the date off the right edge.
+    png = render_card(sections, _card_date(events), summary,
+                      subtitle="Dark Pool · Blocks", cols=_CARD_COLS)
+    return png, caption
+
+
+def _card_date(events: list[dict]) -> str:
+    """`December 18, 2026 · blocks through 16:32 ET` — the session and how far the
+    tape runs, from the events themselves so a backfill card dates itself right."""
+    from api.darkpool_eod import _date_text
+    day = next((e.get("date") for e in events if e.get("date")), "")
+    txt = _date_text(day) if day else ""
+    t1 = max((e.get("t1") for e in events if e.get("t1") is not None), default=None)
+    if t1 is not None:
+        txt += f"{' · ' if txt else ''}through {t1 // 60:02d}:{t1 % 60:02d} ET"
+    return txt
+
+
+def _post_card(png: bytes, caption: str) -> bool:
+    """Post the rendered card. The embed stays behind this as a FALLBACK: a card is
+    the nicer surface but PIL, a font or an asset can fail, and an alert that does
+    not fire is worse than an ugly one."""
+    from api.darkpool_eod import _webhook, _post_discord_image
+    wh = _webhook()
+    if not wh:
+        return False
+    try:
+        ok, _ = _post_discord_image(wh, png, caption, filename="dark_pool_blocks.png")
+        return bool(ok)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[darkpool-bigblock] card post failed: %s", e)
+        return False
+
+
 def _post_embed(embed: dict) -> bool:
     from api.darkpool_eod import _webhook
     wh = _webhook()
@@ -662,8 +797,15 @@ def _flush_due(force: bool = False) -> int:
                 records = record_notionals([e["ticker"] for e in events])
             except Exception:  # noqa: BLE001
                 records = {}
-            embed = _build_embed(events, records, datetime.now(timezone.utc).isoformat())
-            if not _post_embed(embed):
+            png = caption = None
+            try:
+                png, caption = build_card(events, records)
+            except Exception:  # noqa: BLE001
+                log.warning("[darkpool-bigblock] card render failed, posting the "
+                            "text embed instead", exc_info=True)
+            posted = _post_card(png, caption) if png else _post_embed(
+                _build_embed(events, records, datetime.now(timezone.utc).isoformat()))
+            if not posted:
                 return 0               # post failed → leave rows pending, retry next poll
             now = datetime.now(timezone.utc).isoformat()
             c.executemany(

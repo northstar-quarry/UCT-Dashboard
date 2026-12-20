@@ -256,22 +256,29 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
     tx = 94
     tx += txt(tx, 24, "UCT Intelligence", f_title, _GOLD) + 12
     tx += txt(tx, 24, f"· {subtitle}", f_title, _GOLD_DIM) + 12
-    txt(tx, 32, "— " + date_text, f_date, _DIM)
+    if date_text:
+        txt(tx, 32, "— " + date_text, f_date, _DIM)
 
     # Level-of-interest header — total dark-pool notional + how it splits across
     # market-cap bands. Deliberately NON-directional: dark pool tells us WHERE the
     # size traded, not whether it's buying or selling. Legend colors map to the bar.
     bands = summary.get("band_totals") or {}
     total_n = summary.get("total_n") or sum(bands.values()) or 0
-    seg = [(b, bands.get(b, 0), _CAP_COLORS[b]) for b, _ in _BAND_ORDER]
-    seg = [(name, val, col) for name, val, col in seg if val > 0]
+    # A caller may hand over its own segments — (label, value, rgb) — when the cap
+    # bands are not the story. The intraday card splits by MECHANISM instead.
+    if summary.get("segments"):
+        seg = [(n, v, c) for n, v, c in summary["segments"] if v > 0]
+    else:
+        seg = [(b, bands.get(b, 0), _CAP_COLORS[b]) for b, _ in _BAND_ORDER]
+        seg = [(name, val, col) for name, val, col in seg if val > 0]
     _tot = sum(v for _, v, _ in seg) or 1
     lx = 36
     for name, val, col in seg:
         _lbl = "ETFs" if name == "ETF/Index" else name
         lx += txt(lx, 76, f"{_lbl} {_fmt_n(val)}", f_sum, col)
         lx += txt(lx, 76, "    ", f_sum, _DIM)
-    txt(_W - 36, 76, f"{_fmt_n(total_n)} total dark pool", f_sum, _GOLD, "r")
+    txt(_W - 36, 76, summary.get("total_label")
+        or f"{_fmt_n(total_n)} total dark pool", f_sum, _GOLD, "r")
     _bx0, _bx1, _by, _bh = 36, _W - 36, 102, 14
     _rad = s(4)
     x = _bx0
@@ -283,6 +290,11 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
         d.rounded_rectangle([s(x), s(_by), s(x + w), s(_by + _bh)], radius=_rad,
                             fill=col, corners=(first, last_seg, last_seg, first))
         x += w
+
+    if summary.get("note"):
+        # Sits in the 24px gap between the split bar (ends y=116) and the column
+        # headers (y=_TOP-30): 119 clears both. Any lower overlaps the headers.
+        txt(36, _TOP - 51, summary["note"], f_hdr, _TIER_HVY)
 
     # column headers
     for key, hdr, x, al in cols:
@@ -319,6 +331,31 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
                     _bn = _fmt_n(it.get("bigN"))
                     _bp = it.get("bigPx")
                     txt(x, y, f"{_bn} @ {_fmt_px_d(_bp)}" if _bp else _bn, f_row, _DIM, "r")
+                elif key == "mult":
+                    # How far this record beat the ticker's OWN prior. The card's
+                    # sort key, so it leads and carries the tier colour.
+                    _m = it.get("mult")
+                    txt(x, y, f"{_m:.1f}x" if _m else "first",
+                        f_rowb, _TIER_EXC if (_m or 0) >= 5 else _GOLD, "r")
+                elif key == "prior":
+                    txt(x, y, _fmt_n(it.get("prior")) if it.get("prior") else "—",
+                        f_row, _DIM, "r")
+                elif key == "where":
+                    # Where the block printed: one price, or lo-hi when the prints
+                    # spread. Cyan-free: a flat cross is called out by `xN` and by
+                    # PRINTS, not by colour.
+                    txt(x, y, it.get("where") or "—", f_row, _TXT, "r")
+                elif key == "prints":
+                    _pn = it.get("prints") or 0
+                    txt(x, y, str(_pn) if _pn else "—", f_row, _DIM, "r")
+                elif key == "window":
+                    txt(x, y, it.get("window") or "—", f_row, _DIM, "r")
+                elif key == "mech":
+                    # The mechanism read. `at/after close` is the rebalance tell,
+                    # so it gets the amber the Heavy tier uses; intraday stays dim.
+                    _m = it.get("mech") or ""
+                    txt(x, y, _m or "intraday", f_row,
+                        _TIER_HVY if _m else _DIM)
                 elif key == "sector":
                     sec = (it.get("sector") or "").strip()
                     if len(sec) > 18:
@@ -333,12 +370,15 @@ def render_card(sections: list[tuple], date_text: str, summary: dict,
                     f"{summary.get('n_prints', 0)} prints  ·  {_fmt_n(summary.get('total_n'))} total",
         f_foot, _DIM)
     # legend — ★ record + the two hot %ADV tiers (mirrors the intraday big-block card)
-    lx2 = 500
-    lx2 += txt(lx2, H - 32, "★ record", f_foot, _GOLD) + 20
-    for _c, _t in ((_TIER_EXC, "≥100% ADV"), (_TIER_HVY, "25–100%")):
-        d.ellipse([s(lx2), s(H - 29), s(lx2 + 9), s(H - 20)], fill=_c)
-        lx2 += 15
-        lx2 += txt(lx2, H - 32, _t, f_foot, _DIM) + 18
+    # A card with no ★ gutter and no %ADV column must not advertise either, so
+    # the records card opts out rather than captioning columns it does not have.
+    if not summary.get("hide_legend"):
+        lx2 = 500
+        lx2 += txt(lx2, H - 32, "★ record", f_foot, _GOLD) + 20
+        for _c, _t in ((_TIER_EXC, "≥100% ADV"), (_TIER_HVY, "25–100%")):
+            d.ellipse([s(lx2), s(H - 29), s(lx2 + 9), s(H - 20)], fill=_c)
+            lx2 += 15
+            lx2 += txt(lx2, H - 32, _t, f_foot, _DIM) + 18
     txt(_W - 36, H - 32, "uctintelligence.com", f_foot, _GOLD_DIM, "r")
 
     out = img.resize((_W, H), Image.LANCZOS)

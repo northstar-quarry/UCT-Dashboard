@@ -192,6 +192,22 @@ def _apply(prints: list[tuple]) -> list[dict]:
 
 
 # ── Discord alert (text ping, hand-rolled over stdlib urllib) ───────────────
+def _post_card(png: bytes, caption: str) -> bool:
+    """Post the rendered card. The embed stays behind this as a FALLBACK: a card is
+    the nicer surface but PIL, a font or an asset can fail, and an alert that does
+    not fire is worse than an ugly one."""
+    from api.darkpool_eod import _webhook, _post_discord_image
+    wh = _webhook()
+    if not wh:
+        return False
+    try:
+        ok, _ = _post_discord_image(wh, png, caption, filename="dark_pool_records.png")
+        return bool(ok)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[darkpool-records] card post failed: %s", e)
+        return False
+
+
 def _post_embed(embed: dict) -> bool:
     """One rich embed, same channel as the EOD card."""
     from api.darkpool_eod import _webhook
@@ -212,6 +228,81 @@ def _post_embed(embed: dict) -> bool:
     except Exception as e:  # noqa: BLE001
         log.warning("[darkpool-records] alert post failed: %s", e)
         return False
+
+
+# ── the PNG card ──────────────────────────────────────────────────────────
+# Owner call 2026-12-20: the monospace embed is out. Rendered through the shared
+# darkpool_eod.render_card so the records card, the intraday block card and the
+# EOD card are one family.
+_CARD_COLS = [
+    ("mult", "BEAT PRIOR BY", 150, "r"), ("ticker", "TICKER", 190, "l"),
+    ("notional", "NEW RECORD", 420, "r"), ("prior", "PREVIOUS", 540, "r"),
+    ("where", "WHERE IT PRINTED", 790, "r"), ("prints", "PRINTS", 860, "r"),
+    ("mech", "MECHANISM", 900, "l"),
+]
+_CARD_ROWS = 10
+
+
+def build_card(ranked: list[dict], marginal: list[dict], resets: list[dict],
+               ctx: dict, date_mdyyyy: str = "") -> tuple:
+    """(png_bytes, caption) for the records card."""
+    from api.darkpool_eod import render_card, _fmt_n, _TIER_EXC, _DIM as _EOD_DIM
+    shown = ranked[:_CARD_ROWS]
+    rows = []
+    for e in shown:
+        tk = (e.get("ticker") or "").upper()
+        d = ctx.get(tk) or {}
+        rows.append({
+            "t": tk, "n": e.get("notional"), "mult": e.get("multiple"),
+            "prior": e.get("prev_notional"), "isRecord": False,
+            "where": _fmt_where_rec(d, e.get("price")),
+            "prints": d.get("prints") or 0,
+            "window": _fmt_window_rec(d),
+            "mech": "at/after close" if (d.get("close_pct") or 0) >= 90 else "",
+        })
+    extra = len(ranked) - len(shown)
+    label = f"RANKED BY MULTIPLE OVER THE TICKER'S OWN PRIOR · {len(ranked)}"
+    if extra > 0:
+        label += f"   (top {len(shown)}, +{extra} more on the dashboard)"
+
+    # NOTIONAL, not a count: render_card money-formats every segment value, so a
+    # count renders as "$0.00M".
+    n_close = sum((e.get("notional") or 0) for e in ranked
+                  if (ctx.get((e.get("ticker") or "").upper())
+                      or {}).get("close_pct", 0) >= 90)
+    n_total = sum((e.get("notional") or 0) for e in ranked)
+    summary = {
+        "total_n": sum((e.get("notional") or 0) for e in ranked),
+        "n_tickers": len(ranked),
+        "n_prints": sum((ctx.get((e.get("ticker") or "").upper()) or {}).get("prints", 0)
+                        for e in ranked),
+        "band_totals": {},
+        "segments": [("at/after close", n_close, _TIER_EXC),
+                     ("intraday", n_total - n_close, _EOD_DIM)],
+        "total_label": f"{len(ranked)} new records",
+        "hide_legend": True,
+    }
+    notes = []
+    if marginal:
+        notes.append(f"{len(marginal)} marginal (<{_min_multiple():.2f}x prior) suppressed: "
+                     + ", ".join((e.get("ticker") or "") for e in marginal[:10]))
+    if resets:
+        notes.append(f"{len(resets)} same-session re-record"
+                     f"{'s' if len(resets) != 1 else ''} suppressed: "
+                     + ", ".join(sorted({(e.get("ticker") or "") for e in resets})[:10]))
+    if notes:
+        summary["note"] = "   ·   ".join(notes)
+
+    from api.darkpool_eod import _date_text
+    png = render_card([(label, rows)], _date_text(date_mdyyyy) if date_mdyyyy else "",
+                      summary, subtitle="Dark Pool · Records", cols=_CARD_COLS)
+    top = shown[0] if shown else None
+    caption = f"**{len(ranked)} ticker{'s' if len(ranked) != 1 else ''} set an all-time dark-pool record.**"
+    if top and top.get("multiple"):
+        caption += (f" {top['ticker']} leads at {top['multiple']:.1f}x its own prior"
+                    f" ({_fmt_n(top['notional'])} against {_fmt_n(top['prev_notional'])}).")
+    caption += f"\n{_dashboard_url()}"
+    return png, caption
 
 
 def rank_records(events: list[dict], floor: float, min_mult: float) -> tuple:
@@ -340,9 +431,18 @@ def _alert(events: list[dict], source: str = "darkpool_today",
     except Exception:  # noqa: BLE001
         log.warning("[darkpool-records] print context unavailable", exc_info=True)
         ctx = {}
-    embed = _build_embed(ranked, marginal, resets, ctx,
-                         datetime.now(timezone.utc).isoformat())
-    return len(ranked) if _post_embed(embed) else 0
+    png = caption = None
+    try:
+        png, caption = build_card(ranked, marginal, resets, ctx,
+                                  date or next((e.get("date") for e in ranked
+                                                if e.get("date")), ""))
+    except Exception:  # noqa: BLE001
+        log.warning("[darkpool-records] card render failed, posting the text embed "
+                    "instead", exc_info=True)
+    posted = _post_card(png, caption) if png else _post_embed(
+        _build_embed(ranked, marginal, resets, ctx,
+                     datetime.now(timezone.utc).isoformat()))
+    return len(ranked) if posted else 0
 
 
 # ── entry points (called from the ingest paths; fail-soft) ──────────────────

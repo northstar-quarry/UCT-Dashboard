@@ -208,13 +208,22 @@ def test_embed_all_etf_headline_falls_back():
 
 # ── coalescing (one embed per window) ──────────────────────────────────────
 def _capture_posts(monkeypatch):
-    """Stub the Discord post + record lookup so a flush 'succeeds' without network."""
+    """Stub the Discord post + record lookup so a flush 'succeeds' without network.
+
+    Stubs BOTH surfaces: the flush renders a PNG card and falls back to the text
+    embed only if rendering raises, so a test that stubbed one would silently let
+    the other reach the network."""
     posts = []
+
+    def _fake_card(png, caption):
+        posts.append({"png": png, "caption": caption})
+        return True
 
     def _fake_post(embed):
         posts.append(embed)
         return True
 
+    monkeypatch.setattr(bb, "_post_card", _fake_card)
     monkeypatch.setattr(bb, "_post_embed", _fake_post)
     import api.darkpool_records as dr
     monkeypatch.setattr(dr, "record_notionals", lambda *a, **k: {})
