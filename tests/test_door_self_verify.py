@@ -554,3 +554,17 @@ def test_a_count_sentence_names_the_day_its_bars_end():
     assert reply_claims.DOOR_LINE.search(line)
     # a run that cannot say when it ended says what it said before
     assert dsv.verified_line({**facts, "to": ""}) == "On the last 1499 daily bars, `Flip to uptrend` fired 66 times, most recently 27 Nov."
+
+
+def test_one_marker_silent_beside_markers_that_fire_is_said_by_its_name():
+    """(2026-12-20, headline set d strategy-D004) entries and exits marked dozens of times and the stop-out marker the reply
+    described never drawn: that one marker is a part not working. Too few sibling fires, or a background, says nothing."""
+    meta = {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Entry"},
+                                         "stop": {"type": "marker", "label": "Stop-out"},
+                                         "bg": {"type": "background", "label": "In trade"}}}
+    buy = [1 if i % 10 == 0 else None for i in range(N)]                      # 12 fires
+    found = dsv.check_events(meta, {"buy": buy, "stop": [None] * N, "bg": [0] * N}, EVENTS)
+    assert [(f.code, f.key) for f in found] == [("never-fires", "stop")] and "`Stop-out` never fired" in found[0].sentence
+    few = [1 if i % 40 == 0 else None for i in range(N)]                      # 3 fires: a rare signal set, not judged
+    assert dsv.check_events(meta, {"buy": few, "stop": [None] * N, "bg": [0] * N}, EVENTS) == []
+    assert dsv.check_events(meta, {"buy": buy, "stop": [None] * 30, "bg": [0] * N}, EVENTS) == []   # too short to judge
