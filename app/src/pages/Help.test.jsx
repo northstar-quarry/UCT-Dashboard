@@ -27,6 +27,16 @@ describe('/help, the public Support URL (App Store guideline 1.5)', () => {
     for (const a of screen.getAllByRole('link', { name: 'Privacy Policy' })) expect(a.getAttribute('href')).toBe('/privacy')
   })
 
+  // QA pass 1 (2026-12-20): the page also opens inside the Android app (the same /help), so it names Android with the
+  // iPhone and iPad apps instead of reading as an iPhone-only product to a Play reviewer.
+  it('names every app it can open in: iPhone, iPad and Android', () => {
+    render(<MemoryRouter><Help /></MemoryRouter>)
+    const text = document.body.textContent
+    expect(text).toContain('on the web, iPhone, iPad and Android')
+    expect(text).toContain('The iPhone, iPad and Android apps are for members')
+    expect(text).toMatch(/Face ID, your fingerprint or your passcode/)
+  })
+
   it('sells nothing (it renders inside the iOS app too): no price, trial or buy wording', () => {
     render(<MemoryRouter><Help /></MemoryRouter>)
     const shown = document.body.innerHTML

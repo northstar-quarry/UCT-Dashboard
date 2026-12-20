@@ -21,7 +21,7 @@ export default function Help() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Help and support</h1>
-      <p className={styles.subheading}>UCT Intelligence, on the web and on iPhone and iPad</p>
+      <p className={styles.subheading}>UCT Intelligence, on the web, iPhone, iPad and Android</p>
 
       <div className={styles.prose}>
         <h2>Contact us</h2>
@@ -38,8 +38,8 @@ export default function Help() {
         <p>
           UCT Intelligence is a market research and education service for active stock market participants:
           the daily Morning Wire, charts, market breadth, scanners, theme tracking, alerts, and a trade journal
-          and research notebook. The iPhone and iPad app is for members: sign in with your UCT Intelligence
-          account.
+          and research notebook. The iPhone, iPad and Android apps are for members: sign in with your UCT
+          Intelligence account.
         </p>
         <p>
           UCT Intelligence is not a broker. It executes no trades, holds no money, and gives no personalized
@@ -50,8 +50,8 @@ export default function Help() {
         <ul>
           <li>Forgot your password? Use <Link to="/forgot-password">Reset password</Link> on the sign-in screen.</li>
           <li>
-            In the iPhone and iPad app you can require Face ID or your passcode to open the app: Settings &gt;
-            Account &amp; security &gt; App lock.
+            In the iPhone, iPad and Android apps you can require Face ID, your fingerprint or your passcode to
+            open the app: Settings &gt; Account &amp; security &gt; App lock.
           </li>
         </ul>
 
