@@ -72,6 +72,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/app/session/claim",
+   "kind": "public",
+   "reason": "Recorded 2026-12-20 (iOS app device login, #5507; App Store lane I4): the phone app's signed-out re-login door. The native shell opens it in the web view with a ONE-TIME code it just minted with its device-bound credential (POST /api/app/device-login); the code IS the access decision: 256-bit, stored hashed, burned atomically on first use, short-lived, refused if the device credential is revoked or expired (api/services/device_login.py::claim). On success it sets the session cookie and 303s to a same-origin page (safe_next); on any failure it 303s to /login. UCTApp user agent required (defence in depth), 10/minute rate limit, dark behind APP_DEVICE_LOGIN_ENABLED. It must answer without a session: getting one is its purpose."
+  },
+  {
+   "method": "GET",
    "path": "/internal/leader-latency",
    "kind": "inline",
    "marker": "_require_push_secret",

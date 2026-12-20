@@ -315,6 +315,13 @@ def test_pass_budget_stops_the_sweep_without_stamping(monkeypatch, tmp_path):
     monkeypatch.setattr(deep, "submit", lambda uid, q, source="interactive": {"ok": True, "job_id": "j"})
     monkeypatch.setattr(brief, "_member_is_paid", lambda uid: True)
     brief.create("u1", "a weekly report that never runs", None, "weekly_deep")
+    # Independent of the clock's resolution: on Windows time.monotonic() ticks every ~15.6 ms, so the deadline read
+    # and the first budget check returned the SAME value and a 0 s budget (`now > deadline`) let the row run. Here the
+    # clock moves a whole second between every two reads (still monotonic for anything else that reads it).
+    import itertools
+    import time as _real_time
+    real_monotonic, tick = _real_time.monotonic, itertools.count(1)
+    monkeypatch.setattr(_real_time, "monotonic", lambda: real_monotonic() + next(tick))
     out = brief.run_weekly_deep()
     assert out["ran"] == 0 and out["submitted"] == 0
     assert brief.list_briefings("u1")[0]["last_run_at"] is None   # untouched → leads next week

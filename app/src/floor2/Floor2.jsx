@@ -1,9 +1,9 @@
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback, useRef, useEffect, lazy, Suspense } from 'react'
 import './styles.css'
 import { useAuth } from '../context/AuthContext'
 import useDoorParam from '../hooks/useDoorParam'
 import { CATEGORIES } from './data'
-import ReportSheet from '../components/community/ReportSheet'
+import ReportSheet from '../components/community/LazyReportSheet'
 import AckGate from '../pages/community/AckGate'
 import { refreshBlocks } from '../lib/chatStreamManager'
 import {
@@ -16,9 +16,12 @@ import Sidebar from './Sidebar'
 import Feed from './Feed'
 import PostDetail from './PostDetail'
 import RightRail from './RightRail'
-import Composer from './Composer'
 import Notifications from './Notifications'
 import TickerHover from './TickerHover'
+
+// The post composer arrives when a member opens it, not with every visit to /community (phone bytes budget,
+// docs/test-data/phone-perf-budgets.json; App Store lane I4).
+const Composer = lazy(() => import('./Composer'))
 
 // ---- raw-cache mutators (SWR caches hold the raw API JSON) -------------------
 function rawVote(node, dir) {
@@ -276,7 +279,9 @@ export default function Floor2({ embedded = false }) {
       </div>
       <TickerHover rootRef={rootRef} />
       {composerOpen && (
-        <Composer onClose={() => setComposerOpen(false)} onSubmit={submitPost} />
+        <Suspense fallback={null}>
+          <Composer onClose={() => setComposerOpen(false)} onSubmit={submitPost} />
+        </Suspense>
       )}
       <ReportSheet
         open={!!report} target={report?.target} authorId={report?.authorId}
