@@ -135,11 +135,24 @@ def _intraday_thin_series():
     return {"THIN": (thin[:-78], thin), "FULL": (full[:-78][-300:], full[-300:])}
 
 
-def _case(tf, series, depth, comp, splits, whole=False, partial=(), rth_whole=(), series_from=()):
+def _daily_old_series():
+    """T_BASE (2026-12-19, format version 2): OLD's series starts before 1970 on both nights (the window grows by one
+    session: a merge at one time base); CLIP was packed from 1970 on by the base build (before version 2) and is whole from
+    1966 in the new one (its time base changed: a replace)."""
+    def daily(days, px, step):
+        return [{"t": d, "o": px + i * step, "h": px + i * step + 1, "l": px - 1 + i * step,
+                 "c": px + i * step + 0.5, "v": 100 + i} for i, d in enumerate(days)]
+    recent = [d.isoformat() for d in _days(date(2026, 11, 20), 41)]
+    old = daily(["1962-01-02", "1965-06-01", "1969-12-31"] + recent, 30.0, 0.25)
+    clip = daily(["1966-03-01", "1970-01-02"] + recent, 60.0, 0.5)
+    return {"OLD": (old[:-1], old), "CLIP": (clip[1:-1], clip)}
+
+
+def _case(tf, series, depth, comp, splits, whole=False, partial=(), rth_whole=(), series_from=(), base_partial=None):
     # `series_from` (2026-12-09): the named symbols' server-stated oldest row, here each one's first NEW row
     sf = {s: int(series[s][1][0]["t"]) for s in series_from}
-    pb = fmt.PackBuilder(tf, asof=BASE_ASOF, build=BASE_BUILD, depth=depth, comp=comp, whole=whole, partial=partial,
-                         rth_whole=rth_whole, series_from=sf)
+    pb = fmt.PackBuilder(tf, asof=BASE_ASOF, build=BASE_BUILD, depth=depth, comp=comp, whole=whole,
+                         partial=partial if base_partial is None else base_partial, rth_whole=rth_whole, series_from=sf)
     pn = fmt.PackBuilder(tf, asof=NEW_ASOF, build=NEW_BUILD, depth=depth, comp=comp, whole=whole, partial=partial,
                          rth_whole=rth_whole, series_from=sf)
     for sym, (b, n) in sorted(series.items()):
@@ -183,8 +196,10 @@ def fixture() -> dict:
     assert whole["ops"] == {"DEEP": "merge", "YNG": "merge"}, whole["ops"]
     thin = _case("5", _intraday_thin_series(), 300, "gzip", [], rth_whole=["THIN"], series_from=["THIN"])
     assert thin["ops"] == {"FULL": "merge", "THIN": "merge"}, thin["ops"]
+    old = _case("D", _daily_old_series(), 60000, "gzip", [], whole=True, base_partial=["CLIP"])
+    assert old["ops"] == {"CLIP": "replace", "OLD": "merge"}, old["ops"]
     return {"base_build": BASE_BUILD, "build": NEW_BUILD, "base_asof": BASE_ASOF, "asof": NEW_ASOF,
-            "cases": {"5": five, "D": daily, "Dwhole": whole, "5rth": thin}}
+            "cases": {"5": five, "D": daily, "Dwhole": whole, "5rth": thin, "Dold": old}}
 
 
 def main() -> int:

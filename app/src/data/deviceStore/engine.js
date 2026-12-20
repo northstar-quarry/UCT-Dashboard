@@ -115,7 +115,8 @@ const BUSY_RETRIES = 6
 const BUSY_WAIT_MS = 120
 
 export class IngestError extends Error {
-  constructor(message) { super(message); this.name = 'IngestError' }
+  /** `status`: the HTTP status a download answered, when that is the failure (DUAL-PUBLISH: a 404 takes `entry.v1`). */
+  constructor(message, status = null) { super(message); this.name = 'IngestError'; this.status = status }
 }
 /** The disk refused a write (quota, or a short write): M5. */
 export class NoRoomError extends IngestError {
@@ -167,6 +168,31 @@ export const BAD_PACK_MAX_TRIES = 3
 /** The records of M5 and M7, beside the packs: {v: 1, noRoom: {at, until, tf, why, need?, free?} | null,
  *  bad: {tf: {build, sha256, tries, at, until, error}}}. */
 export const INGEST_STATE_FILE = 'ingest.json'
+
+/**
+ * ⭐ DUAL-PUBLISH (2026-12-19, api/services/ffseed.py V2_DIR). The builder publishes a D / W / M pack holding a series from
+ * before 1970 TWICE: format version 1 (clipped at 1970, PARTIAL) at the old keys, named under `tfs` / `ext` as always, for a
+ * tab still running the version 1 reader; and format version 2 (whole, codec.tBaseOf) at `<build>/v2/`, named under the
+ * manifest's `v2` field. This reader takes version 2: `manifest` with each `v2` entry laid over its timeframe's, the
+ * version 1 entry kept on it as `v1`, which `ingest` takes when the version 2 file answers 404 (never the network). A
+ * manifest with no `v2` field is returned as it came.
+ */
+export function v2Overlay(manifest) {
+  const v2 = manifest && typeof manifest.v2 === 'object' ? manifest.v2 : null
+  if (!v2) return manifest
+  const out = { ...manifest }
+  for (const side of ['tfs', 'ext']) {
+    const over = v2[side]
+    if (!over || typeof over !== 'object') continue
+    const was = manifest[side] && typeof manifest[side] === 'object' ? manifest[side] : {}
+    out[side] = { ...was }
+    for (const [tf, e] of Object.entries(over)) {
+      if (!e || typeof e !== 'object') continue
+      out[side][tf] = was[tf] && typeof was[tf] === 'object' ? { ...e, v1: was[tf] } : e
+    }
+  }
+  return out
+}
 
 const _isQuota = (e) => e?.name === 'QuotaExceededError' || e?.code === 22
 /** One write, all of it, or a typed failure: NoRoomError for a quota refusal or a short write; any other failure is
@@ -1035,6 +1061,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     /** The stored timeframes of `manifest` whose build this engine does not hold (a download, delta or full, is due):
      *  workerCore jitters the start of those (DOWNLOAD_JITTER_MS). A malformed entry counts as due (ingest refuses it). */
     due(manifest, { ext = true } = {}) {
+      manifest = v2Overlay(manifest)
       const out = []
       for (const slot of SLOTS) {
         const x = isExtSlot(slot)
@@ -1113,7 +1140,14 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const run = inflight.get(tf)
       if (run) return run
       // (an ext pack's `tf` is its slot, 'x5'; what it answers names the timeframe and says `ext`)
-      const p = _ingestAny(entry, opts).then(_pub).finally(() => { if (inflight.get(tf) === p) inflight.delete(tf) })
+      // DUAL-PUBLISH (v2Overlay): the version 2 file gone (404) is the version 1 one, from the same manifest
+      const fb = entry?.v1 && typeof entry.v1 === 'object' ? { build: entry.build, tf: entry.tf, splits: entry.splits, ...entry.v1 } : null
+      const p = _ingestAny(entry, opts)
+        .catch((e) => {
+          if (!fb || e?.status !== 404) throw e
+          return _ingestAny(fb, opts).then((r) => (r && typeof r === 'object' ? { ...r, v1: true } : r))
+        })
+        .then(_pub).finally(() => { if (inflight.get(tf) === p) inflight.delete(tf) })
       inflight.set(tf, p)
       return p
     },
@@ -1123,6 +1157,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  pack of this build: 'waits-main' otherwise). `only`: just these slots (workerCore's first seed), under every same
      *  rule. `ext` false: no ext pack is asked for or removed (a page's measurement switch). */
     async ingestAll(manifest, { signal = null, base = null, only = null, ext = true } = {}) {
+      manifest = v2Overlay(manifest)
       await api.open()
       if (api.ingestBlocked()) await _recheckRoom()      // P5: unless the room is back
       const blocked = api.ingestBlocked()
@@ -1216,7 +1251,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     }
     // (2026-12-18) the manifest's split list rides on each of its entries, to be kept with the pack it commits (_entrySplits).
     // A manifest with no `splits` field at all leaves it undefined: its packs stay on the engine's list, as before.
-    return { build: manifest.build, ...e, tf, url, delta, splits: manifest?.splits }
+    // (DUAL-PUBLISH) a version 1 entry kept beside a version 2 one (v2Overlay): its urls against the manifest's too
+    const v1 = e.v1 && typeof e.v1 === 'object' ? _entryAt(manifest, e.v1, tf, base) : undefined
+    return { build: manifest.build, ...e, tf, url, delta, splits: manifest?.splits, v1 }
   }
   /** What an ingest answers, as a caller reads it: an ext slot's result names its timeframe and says `ext`. */
   const _pub = (r) => (r && isExtSlot(r.tf) ? { ...r, tf: tfOfSlot(r.tf), ext: true } : r)
@@ -1534,7 +1571,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
   /** The delta file, whole, in memory: exactly `d.bytes`, sha256 `d.sha256`, or IngestError. */
   async function _fetchDelta(tf, d, signal) {
     const res = await fetchFn(d.url, { signal, credentials: 'same-origin', cache: 'no-store', priority: 'low' })   // L3
-    if (res.status !== 200) throw new IngestError(`delta: ${tf} answered ${res.status}`)
+    if (res.status !== 200) throw new IngestError(`delta: ${tf} answered ${res.status}`, res.status)
     if (!res.body) throw new IngestError('delta: no body')
     const buf = new Uint8Array(d.bytes)
     const hasher = createSha256()
@@ -1610,11 +1647,13 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       // 2. the trailer (format section 3; `via`/`base` are extra keys, which readers ignore)
       const tr = {
         asof: dt.asof, base: dt.base, basis: dt.basis, build: dt.build, comp: dt.comp, depth: dt.depth,
-        fields: [...SEED_FIELDS], grid: dt.grid, kind: 'ffseed', symbols, tf: dt.tf, tunit: dt.tunit, v: 1, via: 'delta',
+        fields: [...SEED_FIELDS], grid: dt.grid, kind: 'ffseed', symbols, tf: dt.tf, tunit: dt.tunit, v: dt.tBase?.size ? 2 : 1, via: 'delta',
         // the new build's whole / partial, exactly as its full pack says them (delta.parseDelta: the delta carries them)
         ...(dt.whole ? { whole: true, partial: [...dt.partial].sort() } : {}),
         ...(dt.rthWhole.size ? { rth_whole: [...dt.rthWhole].sort() } : {}),
         ...(dt.seriesFrom?.size ? { series_from: Object.fromEntries([...dt.seriesFrom].sort((a, b) => (a[0] < b[0] ? -1 : 1))) } : {}),
+        // ...and its `t_base` (a version-3 delta, codec.tBaseOf): the pack is then version 2
+        ...(dt.tBase?.size ? { t_base: Object.fromEntries([...dt.tBase].sort((a, b) => (a[0] < b[0] ? -1 : 1))) } : {}),
       }
       const tb = _enc.encode(JSON.stringify(tr))
       const tail = new Uint8Array(PACK_TAIL_BYTES)
@@ -1640,6 +1679,10 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const sfWant = dt.seriesFrom ?? new Map()
       if (index.seriesFrom.size !== sfWant.size || [...sfWant].some(([k, v]) => index.seriesFrom.get(k) !== v)) {
         throw new IngestError('delta: the new file reads back another series_from')
+      }
+      const tbWant = dt.tBase ?? new Map()
+      if (index.tBase.size !== tbWant.size || [...tbWant].some(([k, v]) => index.tBase.get(k) !== v)) {
+        throw new IngestError('delta: the new file reads back another t_base')
       }
       let buf = new Uint8Array(4096)
       for (const [sym, e] of Object.entries(symbols)) {
@@ -1724,7 +1767,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         else if (have > 0 && res.status === 206) {
           const m = /bytes\s+(\d+)-/i.exec(res.headers?.get?.('content-range') || '')
           if (!m || Number(m[1]) !== have) throw new IngestError('ingest: resume answered another range')
-        } else if (!res.ok) throw new IngestError(`ingest: ${tf} answered ${res.status}`)
+        } else if (!res.ok) throw new IngestError(`ingest: ${tf} answered ${res.status}`, res.status)
         let stream = res.body
         if (!stream) throw new IngestError('ingest: no body')
         if (gz) stream = stream.pipeThrough(new DecompressionStream('gzip'))

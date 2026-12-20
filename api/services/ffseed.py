@@ -124,6 +124,58 @@ def wm_exceptions_enabled() -> bool:
     return _wm_form() not in ("0", "full")
 
 
+# ⭐ DUAL-PUBLISH (2026-12-19, format version 2: ffseed_format.T_BASE). A tab opened before the deploy runs the version 1
+# reader until it reloads (members keep chart tabs open all day; the desktop app loads the live site), and that reader
+# refuses a version 2 pack WHOLE: every symbol of D (and W / M) would wait on the network. So while it is on (the default)
+# the builder publishes BOTH:
+#   * version 1, byte for byte as before (series clipped at 1970 and named PARTIAL; deltas UFFSDLT2), at the SAME keys, named
+#     where they always were (`tfs`, `ext`): the old reader sees nothing new;
+#   * version 2 at `ffseed/<build>/v2/<tf>.ffs` (`v2/ext/D.ffs`, deltas `v2/<tf>.delta.ffs`, UFFSDLT3), named under the
+#     manifest's `v2` field ({"tfs": {...}, "ext": {...}}), ONLY for a pack whose two versions differ (one with a `t_base`;
+#     the W / M exceptions when their bytes differ). A new reader takes the `v2` entry, and on a 404 there that timeframe's
+#     version 1 entry (never the network).
+# The version 1 copy of a pack is the version 2 pack with each `t_base` symbol rebuilt as version 1 builds it and spliced in
+# (`ffseed_parallel.PackPool.v1_of`): a few dozen series read again, not the pack.
+# FFSEED_V1=0 RETIRES version 1 (see docs/charts/first-frame-seed-format.md section 8, "retiring version 1"): the old keys
+# then hold version 2 and no `v2` field is written.
+V2_DIR = "v2"
+
+
+def dual_v1_enabled() -> bool:
+    """Is the version 1 copy still published beside version 2 (FFSEED_V1, read per build; on unless "0")?"""
+    return os.environ.get("FFSEED_V1", "1").strip() != "0"
+
+
+_BUILD_SEG = re.compile(r"/(\d{8}T\d{4}Z)/")
+
+
+def v2_entry(entry: dict) -> dict:
+    """A manifest entry moved to its version 2 key and url (`.../<build>/v2/...`); no delta yet (`attach_delta`)."""
+    out = {k: v for k, v in entry.items() if k != "delta"}
+    for f in ("key", "url"):
+        out[f], n = _BUILD_SEG.subn(rf"/\1/{V2_DIR}/", entry[f], count=1)
+        if n != 1:
+            raise SeedBuildError(f"no build in the {f} {entry[f]!r}")
+    return out
+
+
+def is_v2_entry(entry: dict) -> bool:
+    return f"/{V2_DIR}/" in str(entry.get("key") or "")
+
+
+def v2_view(m: Optional[dict]) -> Optional[dict]:
+    """The manifest a version 2 reader reads: `m` with its `v2` entries laid over `tfs` / `ext` (a copy), or None."""
+    if not m:
+        return m
+    v2 = m.get(V2_DIR) if isinstance(m.get(V2_DIR), dict) else {}
+    out = dict(m)
+    for side in ("tfs", "ext"):
+        over = v2.get(side) if isinstance(v2.get(side), dict) else {}
+        if over:
+            out[side] = {**(m.get(side) or {}), **over}
+    return out
+
+
 def publish_tfs() -> Tuple[str, ...]:
     """The timeframes the nightly path builds and publishes: the six first-frame packs, then W and M."""
     return SEED_TFS + (WM_TFS if wm_enabled() else ())
@@ -573,21 +625,32 @@ def daily_full_window(sym: str, n: int, asof_ymd: int,
     return sel, raw < n
 
 
-def clip_pre_epoch(bars: List[dict], tf: str) -> Tuple[List[dict], bool]:
-    """(`bars` without the rows dated before 1970-01-01, were any dropped?). The pack format holds no negative bar
-    time, so a series whose stored history starts before 1970 was refused WHOLE ("a bar time is negative"): build
-    20261205T0145Z left AA, BA, CAT, DIS, DTE, GE, HPQ, IBM, IP, JNJ, MCD, MMM, MO, MRK, MSI, PG, RTX and more out of
-    the daily pack, so every daily chart of those names waited on the network. Now the symbol is packed from 1970 on
-    and named PARTIAL (the caller clears `whole`): its device copy joins its older history exactly as a symbol that
-    filled the depth does. Only D / W / M can reach that far back; anything else is returned as it came."""
+#: The oldest date a pack holds (ffseed_format.T_BASE).
+PACK_FLOOR_ISO = fmt.iso_of_day_seconds(fmt.T_BASE)
+
+
+#: (2026-12-19, DUAL-PUBLISH) the floor of a VERSION 1 pack: what this builder clipped at until format version 2, and still
+#: does for the v1 copy it keeps publishing at the old keys (`dual_v1_enabled`, build_tf `v1=True`).
+V1_FLOOR_ISO = "1970-01-01"
+
+
+def clip_before_floor(bars: List[dict], tf: str, floor_iso: str = PACK_FLOOR_ISO) -> Tuple[List[dict], bool]:
+    """(`bars` without the rows dated before the format's floor (1800-01-01, ffseed_format.T_BASE), were any dropped?).
+    A dropped row makes the symbol PARTIAL (the caller clears `whole`): its device copy joins its older history.
+    (2026-12-05 .. 12-19 this clipped at 1970-01-01, when the format held no time before it: BA, CAT, DIS, IBM, JNJ, PG ...
+    were packed from 1970 on as partial, so their device D stopped at 1970 and they had no device W / M at all. Since
+    format version 2 (a per-symbol `t_base`) a series from before 1970 is packed WHOLE.) Only D / W / M can reach that
+    far back; anything else is returned as it came. `floor_iso` V1_FLOOR_ISO: the version 1 copy (DUAL-PUBLISH), clipped
+    exactly as before 2026-12-19."""
     if tf not in fmt.DATE_TFS or not bars:
         return bars, False
+    floor_t = fmt._day_seconds(floor_iso)
 
     def old(b: dict) -> bool:
         t = b.get("t")
         if isinstance(t, str):
-            return t[:10] < "1970-01-01"
-        return isinstance(t, (int, float)) and not isinstance(t, bool) and t < 0
+            return t[:10] < floor_iso
+        return isinstance(t, (int, float)) and not isinstance(t, bool) and t < floor_t
 
     if not old(bars[0]):
         return bars, False
@@ -993,9 +1056,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              thin: Optional[Callable[[str], bool]] = None,
              tally: Optional[frozenset] = None,
              series_from: Optional[Callable[[str, str, int], Optional[int]]] = None,
-             per_symbol: Optional[dict] = None) -> Tuple[bytes, dict]:
+             per_symbol: Optional[dict] = None, v1: bool = False) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal. `per_symbol` (a dict,
-    when given) is told what each symbol added to the stats (`_counted`).
+    when given) is told what each symbol added to the stats (`_counted`). `v1` (DUAL-PUBLISH, `v1_of`): the format
+    version 1 pack, every series clipped at 1970 (V1_FLOOR_ISO) and named partial, exactly as before 2026-12-19.
 
     `tally` (2026-12-09): a set of symbols whose share of the pack is counted on its own, `stats["tally"]` = {symbols,
     bars, bytes (their compressed records), read_s}: the cost of the store-only ext symbols (`ext_universe_parts`).
@@ -1119,8 +1183,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             t_read += time.perf_counter() - _r0
             if tal is not None and sym in tally:
                 tal["read_s"] += time.perf_counter() - _r0
-        # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
-        bars, clipped = clip_pre_epoch(bars, tf)
+        # rows before 1800 are not on the device (see clip_before_floor): the symbol is packed from then on, as PARTIAL
+        bars, clipped = clip_before_floor(bars, tf, V1_FLOOR_ISO if v1 else PACK_FLOOR_ISO)
         if clipped:
             whole = False
             stats["clipped"] = stats.get("clipped", 0) + 1
@@ -1629,11 +1693,17 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                     refuse_wm(tf, why, wst)
                     continue
                 entry = manifest_entry(tf, bid, data, wst)
+                v2e, data, entry = _dual(pool, tf, data, wst, entry, bid)
                 if on_pack:
                     on_pack(tf, data, entry)
+                    if v2e:
+                        on_pack(tf, v2e[0], v2e[1])
                 else:
                     packs[tf] = data
+                    if v2e:
+                        packs[f"{V2_DIR}/{tf}"] = v2e[0]
                 manifest["tfs"][tf] = entry            # named only once it is built AND handed over
+                _name_v2(manifest, "tfs", tf, v2e)
                 log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s (left out as underived: %d %s)", tf,
                          wst["symbols"], wst["bars"], len(data), time.time() - t0, wst.get("secs"), wst["underived"],
                          wst["underived_why"])
@@ -1666,14 +1736,21 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             log.warning("[ffseed] tf=%s REFUSED, not published (%s): the other timeframes build on and "
                         "devices keep the build they hold for it", tf, why)
             continue
-        entry = manifest["tfs"][tf] = manifest_entry(tf, bid, data, stats)
+        entry = manifest_entry(tf, bid, data, stats)
+        v2e, data, entry = _dual(pool, tf, data, stats, entry, bid)
+        manifest["tfs"][tf] = entry
         log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s", tf, stats["symbols"],
                  stats["bars"], len(data), time.time() - t0, stats.get("secs"))
         t1 = time.time()
         if on_pack:
             on_pack(tf, data, entry)
+            if v2e:
+                on_pack(tf, v2e[0], v2e[1])
         else:
             packs[tf] = data
+            if v2e:
+                packs[f"{V2_DIR}/{tf}"] = v2e[0]
+        _name_v2(manifest, "tfs", tf, v2e)
         if on_pack:
             log.info("[ffseed] tf=%s handed over (upload, delta) in %.1fs", tf, time.time() - t1)
         # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
@@ -1685,14 +1762,43 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 packed |= xadd
             _note_basis(basis, tf, xstats)
             if xstats["symbols"] > 0:
-                xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
+                xe = ext_entry(tf, bid, xdata, xstats)
+                xv2, xdata, xe = _dual(pool, f"{EXT_DIR}/{tf}", xdata, xstats, xe, bid, ext=True)
+                manifest.setdefault("ext", {})[tf] = xe
                 log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s%s", tf, xstats["symbols"],
                          xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"),
                          f" (store-only: {xstats['tally']})" if xstats.get("tally") else "")
                 if on_ext:
                     on_ext(tf, xdata, xe)
+                    if xv2:
+                        on_ext(tf, xv2[0], xv2[1])
                 else:
                     packs[f"{EXT_DIR}/{tf}"] = xdata
+                    if xv2:
+                        packs[f"{V2_DIR}/{EXT_DIR}/{tf}"] = xv2[0]
+                _name_v2(manifest, "ext", tf, xv2)
+
+
+def _dual(pool, key: str, data: bytes, stats: dict, entry: dict, bid: str, ext: bool = False):
+    """DUAL-PUBLISH (see V2_DIR): `(v2, data, entry)` for the pack `key` built as `data` (version 2). With FFSEED_V1 on and
+    a `t_base` in it: v2 = (data, its entry at the v2 key) and `data` / `entry` the version 1 copy (`PackPool.v1_of`), else
+    v2 None and `data` / `entry` as they came."""
+    tf = key.split("/")[-1]
+    if tf not in fmt.DATE_TFS or not dual_v1_enabled():
+        return None, data, entry
+    got = pool.v1_of(key, data, stats)
+    if got is None:
+        return None, data, entry
+    d1, s1 = got
+    e1 = (ext_entry if ext else manifest_entry)(tf, bid, d1, s1)
+    log.info("[ffseed] tf=%s%s version 1 copy: %d bytes (version 2: %d), %d series clipped at 1970", tf,
+             " ext" if ext else "", len(d1), len(data), len(fmt.read_trailer(data).get("t_base") or {}))
+    return (data, v2_entry(entry)), d1, e1
+
+
+def _name_v2(manifest: dict, side: str, tf: str, v2e) -> None:
+    if v2e:
+        manifest.setdefault(V2_DIR, {}).setdefault(side, {})[tf] = v2e[1]
 
 
 def _once(fn: Callable[[], Optional[dict]]) -> Callable[[], Optional[dict]]:
@@ -1867,10 +1973,13 @@ def publish(built: dict) -> dict:
         raise SeedBuildError("R2 not configured")
     m = built["manifest"]
     for tf, data in built["packs"].items():
+        names = m
+        if tf.startswith(V2_DIR + "/"):               # DUAL-PUBLISH: the version 2 copy (V2_DIR)
+            names, tf = m[V2_DIR], tf.split("/", 1)[1]
         if tf.startswith(EXT_DIR + "/"):
-            _upload_pack(m["ext"][tf.split("/", 1)[1]], data)
+            _upload_pack(names["ext"][tf.split("/", 1)[1]], data)
         else:
-            _upload_pack(m["tfs"][tf], data)
+            _upload_pack(names["tfs"][tf], data)
     return _publish_manifest(m)
 
 
@@ -1907,13 +2016,15 @@ def _base_pack(base_entry: dict, base_build: str, tf: str) -> Optional[bytes]:
     manifest's are ever used."""
     from api.services import data_sync
     want = base_entry.get("sha256")
-    try:
-        with open(_cache_path(base_build, tf), "rb") as f:
-            data = f.read()
-        if hashlib.sha256(data).hexdigest() == want:
-            return data
-    except OSError:
-        pass
+    # (DUAL-PUBLISH) the version 2 copy is kept as `v2-<tf>`: whichever the entry names, its sha256 says
+    for name in (tf, f"{V2_DIR}-{tf}"):
+        try:
+            with open(_cache_path(base_build, name), "rb") as f:
+                data = f.read()
+            if hashlib.sha256(data).hexdigest() == want:
+                return data
+        except OSError:
+            pass
     data = data_sync.get_bytes(base_entry["key"])
     if data is not None and hashlib.sha256(data).hexdigest() == want:
         return data
@@ -2072,19 +2183,23 @@ def build_and_publish(**kw) -> dict:
 
     def on_pack(tf, data, entry):
         _upload_pack(entry, data)
-        cands = bases_for(tf)
+        v2 = is_v2_entry(entry)
+        # DUAL-PUBLISH: a version 2 pack diffs against the version 2 copy of each base (its `v2` entry), or that base's
+        # own entry where it has none (the first dual build: what devices hold is version 1; codec / delta refuse a keep
+        # or merge across a time base change, so a device holding the other version falls back to the full pack)
+        cands = [v2_view(b) for b in bases_for(tf)] if v2 else bases_for(tf)
         for i, base_m in enumerate(cands):
             if attach_delta(tf, data, entry, base_m, asof.isoformat(),
                             lambda key, blob: data_sync.put_bytes(key, blob, CONTENT_TYPE)) is not None:
                 break
             if i + 1 < len(cands):
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
-        _cache_pack(entry["key"].split("/")[1], tf, data)
+        _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-{tf}" if v2 else tf, data)
 
     def on_ext(tf, data, entry):
         _upload_pack(entry, data)
-        if tf == "D" and wm_exceptions_enabled():
-            _cache_pack(entry["key"].split("/")[1], "ext-D", data)      # for the W / M exceptions below
+        if tf == "D" and wm_exceptions_enabled():               # for the W / M exceptions below
+            _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-ext-D" if is_v2_entry(entry) else "ext-D", data)
 
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
@@ -2625,15 +2740,16 @@ def wm_step(now: Optional[datetime] = None) -> bool:
             or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):
         return False
 
-    def dailies():
-        for entry, name in ((m["tfs"]["D"], "D"), ((m.get("ext") or {}).get("D"), "ext-D")):
+    def dailies(mm: dict = m):
+        for entry, name in ((mm["tfs"]["D"], "D"), ((mm.get("ext") or {}).get("D"), "ext-D")):
             data = _base_pack(entry, m["build"], name) if entry else None
             if data is not None:
                 yield data
     from api.services import ffseed_wm_exceptions
     _building.set()                    # (the history pre-warm waits for this too)
     try:
-        return "W" in ffseed_wm_exceptions.after_publish(m, dailies)["tfs"]
+        # DUAL-PUBLISH: the version 2 D packs (the manifest's `v2` entries, where it names any) beside the version 1 ones
+        return "W" in ffseed_wm_exceptions.after_publish(m, dailies, lambda: dailies(v2_view(m)))["tfs"]
     finally:
         _building.clear()
 
