@@ -22,6 +22,18 @@ export async function blobToBase64(blob) {
   return btoa(bin)
 }
 
+/** A `data:` URL (canvas.toDataURL, ECharts getDataURL, captured chart PNGs) as a Blob, decoded here so no fetch is involved. */
+export function dataUrlToBlob(dataUrl) {
+  const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(String(dataUrl || ''))
+  if (!m) throw new Error('Not a data URL')
+  const mime = m[1] || 'application/octet-stream'
+  if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type: mime })
+  const bin = atob(m[3])
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
+
 /** The anchor download every browser (and the desktop app) understands. */
 export function anchorDownload(blobOrUrl, filename) {
   const isBlob = typeof blobOrUrl !== 'string'

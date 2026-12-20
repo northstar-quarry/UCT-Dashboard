@@ -1,3 +1,4 @@
+import { saveFileOrSay } from '../../../lib/saveFile'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import useHistoryUserId from '../../../components/chart/useHistoryUserId'
 import { recordIndicatorChange } from '../../../components/chart/indicatorHistoryStore'
@@ -384,14 +385,7 @@ export default function MobileChartsApp({
         await navigator.share({ files: [file] })
         return
       }
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = file.name
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 4000)
+      await saveFileOrSay(blob, file.name)
     } catch { /* share cancelled / chart not ready — nothing to clean up */ }
   }, [sym, tf])
 

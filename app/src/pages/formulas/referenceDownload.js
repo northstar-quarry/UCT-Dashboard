@@ -16,6 +16,7 @@
 // ⛔ NO GENERATED DATE AND NO BUILD ID. The same data must give the same file, byte
 // for byte, so a test can pin it and a member can diff two downloads.
 
+import { saveFile } from '../../lib/saveFile'
 import { reachOf } from '../../components/chart/engine/ast/vocabulary'
 import { TABLE } from '../../components/chart/engine/ast/parse'
 import { referenceSentence } from './referenceSentence'
@@ -109,21 +110,13 @@ export function buildReferenceText(vocab, { plain = (s) => s, pine = null, pineS
  * Hand the text to the browser as a file. Returns false where there is no document or
  * no object URLs (the caller then says so instead of appearing to do nothing).
  */
-export function saveTextFile(text, name = REFERENCE_FILE_NAME, env = globalThis) {
+export async function saveTextFile(text, name = REFERENCE_FILE_NAME, env = globalThis, save = saveFile) {
   try {
     const doc = env.document
     const U = env.URL
     if (!doc || !U || typeof U.createObjectURL !== 'function' || typeof env.Blob !== 'function') return false
-    const url = U.createObjectURL(new env.Blob([text], { type: 'text/markdown;charset=utf-8' }))
-    const a = doc.createElement('a')
-    a.href = url
-    a.download = name
-    a.rel = 'noopener'
-    doc.body.appendChild(a)
-    a.click()
-    a.remove()
-    // released after the click has been handled
-    env.setTimeout(() => { try { U.revokeObjectURL(url) } catch { /* already gone */ } }, 0)
+    // the one download door (lib/saveFile.js): the iOS app's share sheet, an anchor download elsewhere
+    await save(new env.Blob([text], { type: 'text/markdown;charset=utf-8' }), name)
     return true
   } catch {
     return false
