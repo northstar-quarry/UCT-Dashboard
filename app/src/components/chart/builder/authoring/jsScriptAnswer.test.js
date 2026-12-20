@@ -68,3 +68,16 @@ describe('a marker label from a value', () => {
     expect(d.plots[1]).toMatchObject({ key: 'v', hidden: true })
   })
 })
+
+describe('(2026-12-20, headline HL1220 breadth-D003) a count in a pane of its own', () => {
+  const COUNT = (decl, expr) => `indicator({ name: 'Count', pane: 'own',
+  outputs: { n: { type: 'line', label: 'N', color: '#a78bfa'${decl} } },
+  compute(bar) { return { n: ${expr} } } })`
+  const prec = async (src) => (await settleJs(answer(src), async () => null, { chart: CHART })).definition.plots[0].precision
+  it('shows a whole-number output without decimals; a fraction, or the script\'s own decimals, keeps its own', async () => {
+    expect(await prec(COUNT('', 'bar.index * 1000'))).toBe(0)
+    expect(await prec(COUNT('', 'bar.close / 3'))).toBe(undefined)
+    expect(await prec(COUNT(', decimals: 2', 'bar.index'))).toBe(2)
+    expect(await prec(COUNT('', 'bar.index').replace("pane: 'own'", "pane: 'price'"))).toBe(undefined)
+  })
+})
