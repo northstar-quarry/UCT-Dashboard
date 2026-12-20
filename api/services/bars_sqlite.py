@@ -2801,13 +2801,14 @@ def _cursor_set_once(c: sqlite3.Connection, value: str | None) -> None:
                 c.execute("INSERT OR REPLACE INTO off_session_cursor(name, value) VALUES (?, ?)",
                           (OFF_SESSION_CURSOR_KEY, value))
             c.commit()
+            _committed(c)
         except BaseException:
             try:
                 c.rollback()
+                _rolled_back(c)
             except Exception:  # noqa: BLE001
                 pass
             raise
-        _committed(c)
 
 
 def _cursor_set(c: sqlite3.Connection, value: str | None) -> bool:
