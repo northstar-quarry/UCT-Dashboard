@@ -114,6 +114,18 @@ export function drawingsRangeNearPrice(state, from, to, candles, reach = NEAR_PR
 }
 
 /**
+ * ⭐⭐ (2026-12-19, plan C1: ONE price-scale policy for every created indicator) Whose plotted LINES join the near-price
+ * fit: a JavaScript script (`compute.kind: 'script'`) AND a Pine script (`'runtime'`). Until now Pine was left out, so a
+ * Pine band (the same ATR% cloud written in Pine) ran under the toolbar where its JavaScript twin fit. Built-ins keep
+ * their own place on the scale (their overlays are guests, `placement.AUTOSCALE_MODES`).
+ */
+export const PRICE_FIT_LINE_KINDS = Object.freeze(['script', 'runtime'])
+export function fitsLinesNearPrice(def) {
+  const kind = def && def.compute && def.compute.kind
+  return PRICE_FIT_LINE_KINDS.includes(kind)
+}
+
+/**
  * ⭐⭐ (2026-12-19, eleven grader notes: L012, L026, M029, J023, K029 and others, "the price scale does not stretch to include
  * the build's levels, so two of the four lines are off screen") THE LINES A SCRIPT PLOTS ON THE PRICE CHART, NEAR PRICE.
  * A script's plotted line takes no part in the candles' scale (`placement`: a guest never stretches it), so a previous-day

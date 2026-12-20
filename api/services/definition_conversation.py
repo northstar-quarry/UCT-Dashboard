@@ -19140,6 +19140,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # ⭐⭐ (2026-12-12, one lane) code that is not Pine (Deepvue's JavaScript, say) is translated into JavaScript.
             # Pasted PINE the first look refused stays the Pine lane's (an unproven conversion is never made here)
             trace["one_lane"] = "js"
+            # ⭐⭐⭐ (2026-12-19) a bare pasted DEEPVUE program runs as written through the Deepvue layer, no model call.
+            # With an instruction, or where the layer cannot run it, the writer ports it (`code_paste.DEEPVUE_JS_TASK`)
+            if pasted == code_paste.DEEPVUE and not sjs.deepvue_instructed(words):
+                answer = sjs.pasted_deepvue_turn(words, revision=revision, contract_id=PATCH_CONTRACT, trace=trace)
+                if answer is not None:
+                    return answer
             return js(prior=None)
         written = script()
         if trace.get("pine_convert_held") and code_paste.asks_to_convert(words) and isinstance(written, Mapping) \

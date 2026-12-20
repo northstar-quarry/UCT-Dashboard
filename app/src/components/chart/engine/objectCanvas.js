@@ -531,6 +531,12 @@ export function paintObjects(ctx, state, m) {
     if (b.extend !== 'right' && b.extend !== 'both') reachesAhead(c.x, b.bright)
     if (b.extend === 'right' || b.extend === 'both') x2 = RIGHT
     if (b.extend === 'left' || b.extend === 'both') x1 = LEFT
+    // ⭐ (2026-12-20, N154) a JavaScript box on ONE bar is that bar's width, centred on it (a Pine box keeps zero width)
+    if (b.bar_wide === true && x1 === x2) {
+      const sp = fr ? spacing(fr.prev, fr.last) || spacing(fr.first, fr.second) : null
+      const half = sp ? sp.dx / 2 : 3
+      x1 -= half; x2 += half
+    }
     place(x1, x2, a.y, c.y)
     ctx.save()
     if (b.bgcolor) {
@@ -718,8 +724,11 @@ export function paintObjects(ctx, state, m) {
     return inFromLeft(align === 'right' ? x - tw : x - tw / 2, x)
   }
   for (const lb of state.labels || []) {
-    const p = xy(lb.x, lb.y, lb.bx)
-    if (!p) { skipped.label += 1; continue }
+    const p0 = xy(lb.x, lb.y, lb.bx)
+    if (!p0) { skipped.label += 1; continue }
+    // ⭐ (2026-12-19, DRW-07) the program's pixel nudge moves the point the label is drawn at (absent: the same object)
+    const p = (lb.offset_x || lb.offset_y)
+      ? { ...p0, x: p0.x + (lb.offset_x || 0), y: p0.y === null ? null : p0.y + (lb.offset_y || 0) } : p0
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
     const moved = (lifts && lifts.get(lb)) || null
     const standsAtBar = p.y === null && atBar(lb) !== null

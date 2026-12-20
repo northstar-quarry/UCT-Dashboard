@@ -1,0 +1,96 @@
+// ⭐⭐⭐ (2026-12-19, plan T1/T2) A PORTED DEEPVUE PROGRAM RUNS ON THE CHART, IN THE BROWSER'S OWN SANDBOX.
+//
+// The door ports a pasted Deepvue program with no model (`script_server_lane.port_deepvue`): one declarations line, the
+// program verbatim (its container renamed `globalThis.__dvDef`), then `indicator(deepvue(...))`. The server proves the
+// port in QuickJS (`tests/test_deepvue_layer.py`); this proves the CHART runs the same text: the stored definition's
+// settings and plots are read off the program, its numbers are its own, a member's setting moves them, and a text
+// setting is a text box. The program here is written for this test in Deepvue's documented API; none is copied.
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { computeFor, columnErrors } from './nativeRegistry'
+import { validateDefinition } from './defSchema'
+import { resetScriptColumns, warmScriptLane } from './scriptColumns'
+import { checkJs, definitionFromScript, storedInputOf } from '../builder/authoring/jsScriptAnswer.js'
+import { fieldFromInput } from '../indicatorRegistry'
+import './jsLane/install.js'
+
+const BARS = []
+for (let d = Date.parse('2025-06-02T00:00:00Z'), i = 0; BARS.length < 80; d += 86400000) {
+  const wd = new Date(d).getUTCDay()
+  if (wd === 0 || wd === 6) continue
+  const c = 100 + i * 0.4 + 5 * Math.sin(i / 6)
+  BARS.push({ t: d / 1000, o: c - 0.3, h: c + 1.5, l: c - 1.2, c, v: 1000 + i })
+  i += 1
+}
+const CTX = () => ({ tf: 'D', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, exchangeOf: () => null })
+const vals = (c) => Array.from(c || [], (v) => (Number.isFinite(v) ? v : null))
+
+// the shape `port_deepvue` writes (its declarations line, the program, the one indicator() call)
+const PORTED = `// Deepvue indicator, run as written by UCT's Deepvue layer.
+var __dvH = { name: "Mid band", pane: "price", timeframes: [], symbols: [], reqs: {  } };
+
+globalThis.__dvDef = {
+  name: 'Mid band', panel: 'overlay',
+  params: {
+    len: { type: 'number', default: 10, min: 1, step: 1, label: 'Length' },
+    mode: { type: 'select', default: 'n', options: [{ label: 'Narrow', value: 'n' }, { label: 'Wide', value: 'w' }], label: 'Mode' },
+    caption: { type: 'text', default: 'Mid', label: 'Caption' },
+  },
+  outputs: {
+    mid: { type: 'line', color: 'darkorange', width: 2, dash: [4, 4], showPriceAxisLabel: false },
+    up: { type: 'line', color: 'rgba(38,166,154,0.5)' },
+    zone: { type: 'fill', between: ['mid', 'up'], colors: { above: '#26A69A33', below: '#EF535033' } },
+  },
+  compute(bar) {
+    const p = bar.params
+    const mid = bar.ta.sma('close', p.len)
+    if (bar.isLast) bar.label(bar.index, bar.high, p.caption, { labelStyle: 'label_down', size: 11 })
+    return { mid, up: Number.isFinite(mid) ? mid + (p.mode === 'w' ? 4 : 2) : null }
+  },
+};
+
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));
+`
+
+beforeAll(async () => { await warmScriptLane() })
+beforeEach(() => resetScriptColumns())
+
+async function stored(source, id) {
+  const ok = await checkJs(source, { bars: BARS })
+  expect(ok).toMatchObject({ ok: true })
+  return definitionFromScript({ source }, ok.meta, { id })
+}
+const sma = (n, i) => (i < n - 1 ? null : BARS.slice(i - n + 1, i + 1).reduce((s, b) => s + b.c, 0) / n)
+
+describe('a ported Deepvue program on the chart', () => {
+  it('⭐⭐⭐ stores the program\'s own settings and look, validates, and draws its own numbers', async () => {
+    const d = await stored(PORTED, 'u_dvport')
+    expect(validateDefinition(d).errors || []).toEqual([])
+    expect(d.meta.name).toBe('Mid band')
+    const byKey = Object.fromEntries(d.inputs.map((i) => [i.key, i]))
+    expect(byKey.len).toMatchObject({ type: 'int', default: 10, label: 'Length' })
+    expect(byKey.mode).toMatchObject({ type: 'enum', default: 'Narrow' })
+    expect(byKey.caption).toMatchObject({ type: 'string', default: 'Mid', label: 'Caption' })
+    const mid = d.plots.find((p) => p.key === 'mid')
+    expect(mid).toMatchObject({ color: '#FF8C00', lineStyle: 'dashed', width: 2, lastValueVisible: false })
+    const c = computeFor(d, BARS, {}, CTX())
+    expect(columnErrors(c)).toEqual({})
+    const got = vals(c.mid)
+    BARS.forEach((_, i) => { if (sma(10, i) === null) expect(got[i]).toBe(null); else expect(Math.abs(got[i] - sma(10, i))).toBeLessThan(1e-9) })
+  })
+
+  it('⭐⭐ a member\'s setting moves it: a select hands the program its value, a length its number', async () => {
+    const d = await stored(PORTED, 'u_dvport')
+    const wide = computeFor(d, BARS, { mode: 'Wide', len: 5 }, CTX())
+    expect(columnErrors(wide)).toEqual({})
+    const i = BARS.length - 1
+    expect(Math.abs(vals(wide.up)[i] - (sma(5, i) + 4))).toBeLessThan(1e-9)
+  })
+
+  it('⭐ a text setting is a text box holding the member\'s words', () => {
+    const inp = storedInputOf('caption', { type: 'text', default: 'Breakout', label: 'Caption' })
+    expect(inp).toMatchObject({ key: 'caption', type: 'string', default: 'Breakout', maxLength: 64 })
+    expect(fieldFromInput(inp).type).toBe('text')
+    // CONTROL: a text past the setting's length is not a text setting
+    expect(storedInputOf('c', { type: 'text', default: 'x'.repeat(65) })).toBe(null)
+  })
+})

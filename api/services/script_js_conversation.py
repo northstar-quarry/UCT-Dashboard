@@ -1405,7 +1405,9 @@ def reads_problem(source: str) -> Optional[str]:
     if bad:
         return f"timeframes lists {', '.join(bad)}; a script reads {' or '.join(cc['scriptTimeframes'])} only"
     used = {s.strip().upper() for s in _SYMBOL_CALL_RX.findall(source or "")}
-    undeclared = sorted(used - set(symbols))
+    # a ported Deepvue program reads its requirements by their names (`bar.symbol('benchmark')`), declared in its header
+    from api.services import script_server_lane as ssl
+    undeclared = sorted(used - set(symbols) - set(ssl.dv_aliases(source)))
     if undeclared:
         return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
     # ⭐⭐ (2026-12-10, picture round 4) a timeframe READ must be declared too: the sandbox stops the run on its first
@@ -1413,7 +1415,10 @@ def reads_problem(source: str) -> Optional[str]:
     tfs = set(declared_timeframes(source))
     read = {t.strip().upper() for t in _TF_CALL_RX.findall(source or "")} | {
         t.strip().upper() for t in _SYMBOL_TF_RX.findall(source or "")}
-    unlisted = sorted(read - tfs)
+    # ⭐⭐ (2026-12-19) a ported Deepvue program reads its requirements by their names (`bar.tf('daily')`), each declared
+    # with its timeframe in the port's header (`script_server_lane.dv_aliases`)
+    from api.services import script_server_lane as ssl
+    unlisted = sorted(read - tfs - set(ssl.dv_aliases(source)))
     if unlisted:
         return (f"it reads the timeframe {', '.join(unlisted[:5])} without listing it in timeframes: [...] (every code "
                 f"read with bar.tf or bar.symbol(t, src, tf) must be there)")
@@ -1857,6 +1862,67 @@ def pasted_js_turn(message: str, *, revision: int, contract_id: str,
     name = (_declared_name(source) or "Pasted indicator")[:NAME_MAX_CHARS]
     trace["js"] = {"round": 0, "pasted": True, "chars": len(source)}
     said = code_paste.JS_PASTE_REPLY
+    return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+            "script": {"name": name, "source": source, "data": declared_data(source), "round": 0},
+            "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": said},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+def deepvue_instructed(message: Any) -> bool:
+    """Does a pasted Deepvue program come with the member's own instruction? ``code_paste.instructed`` reads the text before
+    the code as the member's words, but a Deepvue program often opens with its own comments or helper functions (8 of the
+    63 community scripts: a header comment, a ``const`` helper). Text that is comments, or that compiles as JavaScript
+    with the program, is the program; only words that do not compile are an instruction."""
+    if not code_paste.instructed(message):
+        return False
+    lead = code_paste.instruction_of(message)
+    bare = re.sub(r"/\*[\s\S]*?\*/|(?<![:\\])//[^\n]*", "", lead).strip()
+    if not bare:
+        return False
+    from api.services import script_server_lane as ssl
+    if not ssl.available():
+        return True
+    import quickjs
+    try:
+        quickjs.Context().eval("(function () {\n" + code_paste.js_of(message) + "\n})")
+    except Exception:  # noqa: BLE001 -- words that do not compile are the member's
+        return True
+    return False
+
+
+#: the first-look problems that stop a Deepvue port from opening as written (it goes to the writer's port instead)
+DV_PORT_BLOCKING = ("the program does not compile", "the program stops with an error", "an output breaks")
+
+
+def pasted_deepvue_turn(message: str, *, revision: int, contract_id: str,
+                        trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """⭐⭐⭐ (2026-12-19, plan T1/T2: "see it exactly as it was") A PASTED DEEPVUE PROGRAM RUNS AS ITS AUTHOR WROTE IT, with
+    NO model call: the Deepvue layer's port (`script_server_lane.port_deepvue`) keeps the program verbatim behind a header
+    read off its own definition, and the lane's first look (`shape_problem`, `program_check`) runs it here as the chart
+    will. Anything with no counterpart yet is named in the reply. None when the port or its first look fails: the writer
+    then ports it by hand (`code_paste.DEEPVUE_JS_TASK`), as before."""
+    from api.services import script_server_lane as ssl
+    src = code_paste.js_of(message)
+    if not ssl.available() or not ssl.is_deepvue_program(src):
+        return None
+    try:
+        ported = ssl.port_deepvue(src)
+    except Exception:  # noqa: BLE001 -- a program the layer cannot read goes to the writer's port, as before
+        return None
+    source = ported["source"]
+    if len(source) > MAX_SOURCE_CHARS or shape_problem(source) is not None:
+        return None
+    # only an ERROR stops it here: the program is its author's, as written, and an output with no number on the check's
+    # 160 smooth bars (a swing rule that needs five swings, a premarket high on daily bars) is its data, not a fault
+    problem = program_check(source)[0]
+    if problem is not None and problem.startswith(DV_PORT_BLOCKING):
+        return None
+    trace = trace if trace is not None else {}
+    name = (_declared_name(source) or "Deepvue indicator")[:NAME_MAX_CHARS]
+    trace["js"] = {"round": 0, "pasted": True, "deepvue_port": True, "chars": len(src), "notes": len(ported["notes"])}
+    said = code_paste.dv_port_reply(ported["notes"])
     return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
             "script": {"name": name, "source": source, "data": declared_data(source), "round": 0},
             "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [], "disposition": "answer",

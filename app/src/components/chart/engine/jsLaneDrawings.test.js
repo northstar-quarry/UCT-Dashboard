@@ -110,7 +110,7 @@ describe('caps, refused by name', () => {
     expect(DRAWING_CAPS).toEqual({ maxDrawings: BOUNDS.maxDrawings, maxTableCells: BOUNDS.maxTableCells, maxTextChars: BOUNDS.maxTextChars, maxFutureBars: BOUNDS.maxFutureBars })
   })
   it('a colour that is not hex, and an object returned without barColor, are refused by name', () => {
-    expect(refusedAs("indicator({ outputs: { c: { type: 'background' } }, compute(bar) { return { c: 'red' } } })").code).toBe('script:colour')
+    expect(refusedAs("indicator({ outputs: { c: { type: 'background' } }, compute(bar) { return { c: 'reddish' } } })").code).toBe('script:colour')   // (2026-12-19) 'red' and rgba() are read now
     expect(refusedAs("indicator({ outputs: { c: {} }, compute(bar) { return { c: { value: 1, color: '#ffffff' } } } })").code).toBe('script:output')
     expect(preludeRefusalOf('Error: UCT-REFUSED[script:object-cap] too many')).toEqual({ guard: 'script:object-cap', message: 'too many' })
   })

@@ -100,17 +100,30 @@ DEEPVUE_JS_TASK = (
     "LOOKS THE SAME: the same lines, colours (rgba(r,g,b,a) becomes '#RRGGBBAA' with AA = round(a*255) in hex), widths, "
     "dashes, fills, labels and settings. It is a port, not a rebuild: keep its formulas, its defaults and its names. "
     "The correspondences: `globalThis.indicator = {...}` is `indicator({...})`; `params` is `inputs` (type 'number' is "
-    "'int' when its step is a whole number and its default whole, else 'float', 'boolean' is 'bool', 'string' with "
-    "options is 'choice'; keep label, default, min, max); `bar.params.<key>` is `bar.input.<key>`; `panel: 'overlay'` "
+    "'int' when its step is a whole number and its default whole, else 'float', 'boolean' is 'bool', 'select' "
+    "(options as strings, or {label, value}: keep each value's text) is 'choice'; keep label, default, min, max); `bar.params.<key>` is `bar.input.<key>`; `panel: 'overlay'` "
     "is `pane: 'price'`, any other panel `pane: 'own'`; an output's `dash: [a, b]` is `style: 'dashed'` (`[1, n]` is "
     "'dotted'); a `fill` keeps `between` and a per-bar `{ color }` it returns is that colour string; a `chars` output "
-    "whose text is set with a `<key>_y` price on the last bar is `bar.label(<key>, bar.index + 1, y, text, { style: "
-    "'none', textColor, size: 'small' })` there, in that output's colour; `showPriceAxisLabel`, `shortName`, `category`, "
-    "`settingsTab`, `group` and `affects` carry nothing here and are dropped silently. A `resolve` read of daily bars "
+    "whose text is set with a `<key>_y` price on the last bar is `bar.label(<key>, bar.index, y, text, { style: "
+    "'none', textColor, size: 'small' })` there, in that output's colour; an output's `showPriceAxisLabel` is "
+    "`axisLabel` (same true or false); `shortName`, `category`, `settingsTab`, `group` and `affects` carry nothing here and "
+    "are dropped silently. A `resolve` read of daily bars "
     "('1D') is `bar.tfTa('D', <name>, <src>, <len>)` / `bar.tf('D', <src>)` with 'D' in `timeframes`: on a daily chart "
     "that is the chart's own bars, below a day the last finished day, so the port reads daily values on every chart; "
     "another timeframe is its own code the same way. Name in `reply` anything with no correspondence, never "
     "dropping it silently, and never add anything the paste does not draw.")
+#: ⭐⭐⭐ (2026-12-19) what the member reads beside a pasted Deepvue program the Deepvue layer runs as written
+DV_PORT_REPLY = ("This is your Deepvue indicator, running as written: its own code, settings, colours and styles, with "
+                 "nothing rewritten. Its values are computed on UCT's data.")
+
+
+def dv_port_reply(notes: Any) -> str:
+    """`DV_PORT_REPLY`, and each place it can differ from Deepvue (no counterpart yet, or a read that is not Deepvue's),
+    named (never dropped silently)."""
+    named = [str(n).strip() for n in (notes or []) if str(n).strip()][:6]
+    return DV_PORT_REPLY + (" Where it can differ from Deepvue: " + "; ".join(named) + "." if named else "")
+
+
 #: what the member reads beside a pasted UCT program opened as written
 JS_PASTE_REPLY = ("This is your JavaScript indicator, opened as you pasted it. The chart's own check decides whether it "
                   "runs, and says what to fix if it does not.")

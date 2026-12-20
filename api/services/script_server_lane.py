@@ -421,6 +421,71 @@ def newest_placed(drawings: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+#: ⭐⭐⭐ (2026-12-19, plan T1/T2) a Deepvue program's container: ``globalThis.indicator = {...}``
+_DV_CONTAINER_RX = re.compile(r"\bglobalThis\s*\.\s*indicator\s*=(?!=)")
+#: what the member reads first in a program the Deepvue layer runs as written
+DV_PORT_BANNER = ("// Deepvue indicator, run as written by UCT's Deepvue layer (jsLane/prelude.js `deepvue`). Its declarations are\n"
+                  "// read off the program, which follows unchanged but for the name of its container (globalThis.__dvDef).\n")
+
+
+def is_deepvue_program(source: Any) -> bool:
+    """Is ``source`` a Deepvue program (one ``globalThis.indicator = {...}``) and not already a UCT one?"""
+    if not isinstance(source, str):
+        return False
+    # comments aside: a note such as "the indicator (no table)" is not a call
+    code = re.sub(r"/\*[\s\S]*?\*/|(?<![:\\])//[^\n]*", "", source)
+    return len(_DV_CONTAINER_RX.findall(code)) == 1 and not re.search(r"(^|[^.\w$])indicator\s*\(", code)
+
+
+_DV_HEADER_LINE_RX = re.compile(r"^var __dvH = (.*);$", re.M)
+#: every other place the program names its own container (``globalThis.indicator.compute(...)``)
+_DV_SELF_RX = re.compile(r"\bglobalThis\s*\.\s*indicator\b")
+_DV_UNREAD_RX = re.compile(r"\bunread:\s*\[([^\]]*)\]")
+_DV_ALIAS_RX = re.compile(r"([A-Za-z_$][\w$]*|\"[^\"]+\")\s*:\s*\{\s*tf:\s*\"")
+
+
+def dv_aliases(source: Any) -> List[str]:
+    """The names a ported Deepvue program reads its resolve() requirements by (``bar.tf('daily')``), upper-cased, read off
+    the port's own header line: each is declared there with its timeframe, so a static reader takes it as declared."""
+    if not isinstance(source, str) or not source.startswith(DV_PORT_BANNER):
+        return []
+    m = _DV_HEADER_LINE_RX.search(source)
+    if not m:
+        return []
+    names = [a.strip('"').upper() for a in _DV_ALIAS_RX.findall(m.group(1))]
+    # (2026-12-20) a requirement at a timeframe this chart does not read is still the program's name (`unread: [...]`):
+    # its read is refused at run time by name, not counted as an undeclared timeframe
+    u = _DV_UNREAD_RX.search(m.group(1))
+    if u:
+        names += [a.upper() for a in re.findall(r'"([^"]+)"', u.group(1))]
+    return names
+
+
+def port_deepvue(source: str) -> Dict[str, Any]:
+    """⭐⭐⭐ (2026-12-19) A Deepvue program as a UCT program that runs IT, with no model: ``{"source", "notes"}``. The
+    program is kept verbatim (its container becomes ``globalThis.__dvDef``, a global, so a container set inside a
+    wrapping function, or named again by the program, is the same one) behind one ``indicator(deepvue(...))`` call
+    whose header (``__dvHeaderText``, computed in the sandbox from the program's own definition) declares its name, pane,
+    timeframes, symbols, settings and outputs. ``notes`` name what has no counterpart yet. Raises ``ScriptRefused``."""
+    import quickjs
+    if not is_deepvue_program(source):
+        raise ScriptRefused(GUARD_RUN, "this is not one Deepvue program (one globalThis.indicator = {...})")
+    m = _DV_CONTAINER_RX.search(source)
+    body = _DV_SELF_RX.sub("globalThis.__dvDef", source[:m.start()] + "globalThis.__dvDef =" + source[m.end():])
+    ctx = quickjs.Context()
+    ctx.set_memory_limit(MEMORY_BYTES)
+    ctx.set_time_limit(TIME_LIMIT_S)
+    try:
+        ctx.eval(prelude())
+        ctx.eval(body)
+        got = json.loads(ctx.eval("__dvHeaderText(globalThis.__dvDef)"))
+    except quickjs.JSException as exc:
+        raise ScriptRefused(GUARD_RUN, f"the Deepvue program could not be read: {str(exc)[:240]}") from exc
+    ported = (DV_PORT_BANNER + "var __dvH = " + got["text"] + ";\n\n" + body.rstrip() + "\n\n"
+              + "indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));\n")
+    return {"source": ported, "notes": [str(n) for n in got.get("notes") or []]}
+
+
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
         raw_drawings: bool = False) -> Dict[str, Any]:

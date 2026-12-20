@@ -93,7 +93,7 @@ import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTrade
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, rangesTogether } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -4121,11 +4121,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     if (a) attempt(() => chart.removeSeries(a.series))
     priceFits.delete(id)
   }
-  /** The binding keys of the lines a SCRIPT draws for this instance (never a built-in's or a Pine script's: their
-   *  place on the scale is their own, `placement`). Off with `window.__uctPriceFitLines === false`. */
+  /** The binding keys of the lines a SCRIPT draws for this instance, JavaScript or Pine (`fitsLinesNearPrice`; never a
+   *  built-in's: its place on the scale is its own, `placement`). Off with `window.__uctPriceFitLines === false`. */
   const scriptLineKeys = (def, inst) => {
     const id = inst.instanceId
-    if (!def || !def.compute || def.compute.kind !== 'script') return []
+    if (!fitsLinesNearPrice(def)) return []
     if (typeof window !== 'undefined' && window.__uctPriceFitLines === false) return []
     const drawn = new Set((def.plots || []).filter((pl) => pl && !plotHiddenAt(pl, def, inst.inputs || {}) && pl.readingOnly !== true
       && (pl.style === 'line' || pl.style === 'stepline' || pl.style === 'step' || pl.style === 'area')).map((pl) => pl.key))
