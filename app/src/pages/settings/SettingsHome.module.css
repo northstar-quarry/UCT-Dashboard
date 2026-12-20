@@ -97,3 +97,9 @@
   .lines .dim { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .tile, .tile:hover, .go { transition: none; transform: none; } }
+
+/* QA pass 1: the Delete account door at the foot of the Settings home. Quiet, never a primary action; 44 px on touch. */
+.footer { display: flex; justify-content: center; padding: 18px 0 8px; }
+.footLink { color: var(--set-faint); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; }
+.footLink:hover { color: var(--set-bright); }
+@media (max-width: 1024px) { .footLink { min-height: var(--tap-min); } }

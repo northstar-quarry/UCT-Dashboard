@@ -110,3 +110,15 @@ describe('the identity card email', () => {
     expect(screen.getByText(user.email).className).toMatch(/email/)
   })
 })
+
+// QA pass 1 (2026-12-20): account deletion is one tap from the Settings home (More, Settings, Delete account in the app).
+describe('the Delete account door', () => {
+  it('is a link to /account/delete at the foot of the home, with or without a router', async () => {
+    const { MemoryRouter } = await import('react-router-dom')
+    const { unmount } = render(<SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={[]} user={base.user} planLine="Pro" onGo={() => {}} />)
+    expect(screen.getByRole('link', { name: 'Delete account' })).toHaveAttribute('href', '/account/delete')
+    unmount()
+    render(<MemoryRouter><SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={[]} user={base.user} planLine="Pro" onGo={() => {}} /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: 'Delete account' })).toHaveAttribute('href', '/account/delete')
+  })
+})

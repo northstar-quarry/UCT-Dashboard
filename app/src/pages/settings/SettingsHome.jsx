@@ -2,6 +2,7 @@
 // way the sidebar thinks (You / Tools / Connected), with the few things worth fixing on top. A tile opens its page.
 // Colours come from the app theme tokens, so a light theme gets a light home.
 import { useState } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import UIcon from '../../components/ui/UIcon'
 import { useAvatarUrl, initialsOf } from './useAvatar'
 import styles from './SettingsHome.module.css'
@@ -16,6 +17,7 @@ export default function SettingsHome({ sections, status, needs, user, planLine, 
   const name = user?.display_name || user?.full_name || 'Your account'
   const [avatarUrl] = useAvatarUrl(user?.id)
   const [asking, setAsking] = useState(false)
+  const inRouter = useInRouterContext()
   // "Allow" asks the browser right here (the one click it promises) instead of sending the member to another page.
   const act = async (n) => {
     if (n.ask === 'notifications' && typeof window !== 'undefined' && 'Notification' in window) {
@@ -102,6 +104,14 @@ export default function SettingsHome({ sections, status, needs, user, planLine, 
           </div>
         </section>
       )}
+
+      {/* QA pass 1 (2026-12-20): account deletion one tap from the Settings home (App Store 5.1.1(v): easy to find). In
+          the phone apps that is More, Settings, Delete account: three taps; it was four, behind Account & security. */}
+      <div className={styles.footer}>
+        {inRouter
+          ? <Link to="/account/delete" className={styles.footLink}>Delete account</Link>
+          : <a href="/account/delete" className={styles.footLink}>Delete account</a>}
+      </div>
     </div>
   )
 }
