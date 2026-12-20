@@ -13,7 +13,15 @@ import { DEFS_URL, getJson } from '../lib/builtWidgets'
 import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, stripScroll } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
-import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
+import { LOOK_FROM_OPTIONS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, isCustom, lookOf, stored } from './workspaceSettings'
+import useJournalLook from './journalLook'
+// The Charts board's look system, shared as is: its stylesheet (data-dn-* hooks), its settings page and their contexts.
+import '../../charts/density/boardDensity.css'
+import BoardPage from '../../charts/density/BoardPage'
+import { WidgetLookContext } from '../../charts/density/WidgetSettingsSection'
+import { WorkspaceContext } from '../../charts/WorkspaceContext'
+import ms from '../../../components/chart/ChartSettingsModal.module.css'
+import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
 import { loadCatalog, loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
@@ -35,14 +43,14 @@ async function vocabulary(url) {
 }
 
 // A floating panel: Escape closes it and focus goes back to whatever opened it.
-function Panel({ title, onClose, children, foot, testId, opener }) {
+function Panel({ title, onClose, children, foot, testId, opener, wide = false }) {
   const ref = useRef(null)
   useEffect(() => {
     ref.current?.querySelector('input, button')?.focus()
     return () => { if (opener?.isConnected) opener.focus() }
   }, [opener])
   return (
-    <div ref={ref} className={s.panel} role="dialog" aria-label={title} data-testid={testId}
+    <div ref={ref} className={`${s.panel}${wide ? ` ${s.panelWide}` : ''}`} role="dialog" aria-label={title} data-testid={testId}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <div className={s.panelHead}>
         <h2 className={s.panelTitle}>{title}</h2>
@@ -89,18 +97,31 @@ function Choice({ name, hint, value, options, onChange }) {
 }
 // The Journal settings window. Each row writes one key of the boards' settings bag (workspaceSettings.js);
 // the page reads them back through lookOf, so a row and what it changes cannot disagree.
-function JournalSettings({ settings, api, onClose, opener }) {
+// The board's look is the Charts board's own settings page (charts/density/BoardPage: Colors, the ready looks, your saved
+// looks, Customize setting by setting), fed through its two contexts with the Journal's look (journalLook.js).
+// A UCT theme here colours every Journal widget; the page's "Match my chart" needs a chart, so it is not offered.
+const NO_CHART_WORKSPACE = Object.freeze({ applyThemeToAllWidgets: () => {} })
+function JournalSettings({ settings, api, onClose, opener, journalLook }) {
   const look = lookOf(settings)
   const set = (key, value) => api.setSetting(...stored(key, value))
   return (
-    <Panel title="Journal settings" onClose={onClose} opener={opener} testId="journal-settings"
+    <Panel title="Journal settings" onClose={onClose} opener={opener} testId="journal-settings" wide
       foot={<><button type="button" className={s.quiet} disabled={!isCustom(settings)} onClick={() => LOOK_KEYS.forEach(k => api.setSetting(k, undefined))}>Restore UCT defaults</button><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
-      <p className={s.group}>Look</p>
+      <p className={s.group}>Style</p>
       <div className={s.card}>
-        <Choice name="Spacing" hint="How much room there is between widgets." value={look.spacing} options={SPACING} onChange={v => set('spacing', v)} />
-        <Choice name="Widget style" value={look.style} options={STYLES} onChange={v => set('style', v)} />
+        <Choice name="Look comes from" hint={look.lookFrom === 'own' ? 'Changes here change the Journal only.' : 'One look for both: a change here changes your Charts board too.'}
+          value={look.lookFrom} options={LOOK_FROM_OPTIONS} onChange={v => set('lookFrom', v)} />
         <Choice name="Up and down colours" hint="Used on charts. A loss is also hatched or points down, never colour alone." value={look.palette} options={PALETTES} onChange={v => set('palette', v)} />
       </div>
+      {journalLook && (
+        <div className={s.lookPage} data-testid="journal-look-page">
+          <WorkspaceContext.Provider value={NO_CHART_WORKSPACE}>
+            <WidgetLookContext.Provider value={journalLook}>
+              <BoardPage ms={ms} />
+            </WidgetLookContext.Provider>
+          </WorkspaceContext.Provider>
+        </div>
+      )}
       <p className={s.group}>Boards</p>
       <div className={s.card}>
         <Choice name="Open the Journal on" hint="For the time of day, set which board is for which part of the day under Boards." value={look.openOn} options={OPEN_ON} onChange={v => set('openOn', v)} />
@@ -479,6 +500,8 @@ export default function JournalWorkspace() {
   const openWidget = open?.kind === 'widget' ? board.widgets.find(w => w.id === open.id) : null
   const openList = open?.kind === 'list' ? LISTS.find(l => l.key === open.id) : null
   const look = lookOf(boards.settings)
+  const jl = useJournalLook(boards.settings)
+  const boardRef = useRef(null)
   const commitSymbol = () => { const v = cleanSymbol(symbol); setSymbol(v); api.setSetting('symbol', v || undefined) }
   // The builder closes the picker's view of things, so what it added is said on the page itself.
   const [built, setBuilt] = useState('')
@@ -497,7 +520,8 @@ export default function JournalWorkspace() {
   }, [board.id, boards.boards.length])
 
   return (
-    <div className={s.page} data-testid="journal-workspace" data-jboard="" data-spacing={look.spacing} data-style={look.style} data-palette={look.palette}>
+    <div ref={boardRef} className={s.page} data-testid="journal-workspace" data-jboard="" data-palette={look.palette} {...jl.attrs}
+      data-themed={jl.themeStyle ? '' : undefined} style={jl.themeStyle || undefined}>
       <div className={s.top}>
         <div className={s.tabs} role="tablist" aria-label="Boards" ref={tabStrip}>
           {boards.boards.map(b => (
@@ -522,6 +546,8 @@ export default function JournalWorkspace() {
           {!phone && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}><UIcon name={boards.edit ? 'check' : 'edit'} size={14} gold={false} />{boards.edit ? 'Done' : 'Customize'}</button>}
           <button type="button" className={s.btn} aria-expanded={open?.kind === 'picker'} onClick={e => show('picker', e)}><UIcon name="plus" size={14} gold={false} />Add widget</button>
           <button type="button" className={s.btn} aria-expanded={open?.kind === 'settings'} onClick={e => show('settings', e)}><UIcon name="sliders" size={14} gold={false} />Settings</button>
+          {/* The Charts board's own screenshot: copy or download the board as a picture. */}
+          {!phone && <span className={s.shot}><WorkspaceShotButton getBoard={() => boardRef.current} layoutName={board.name} /></span>}
         </div>
       </div>
 
@@ -544,10 +570,10 @@ export default function JournalWorkspace() {
       </div>
 
       <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
-        failure={data.error && !data.refreshing ? data.error.message : null} gap={GAPS[look.spacing]} drill={look.drill}
+        failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}
         onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))} />
 
-      {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} />}
+      {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} journalLook={jl.look} />}
       {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} onBuild={build} />}
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
       {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} card={data.cards[openWidget.id]} api={api} onClose={close} opener={open.opener} />}
