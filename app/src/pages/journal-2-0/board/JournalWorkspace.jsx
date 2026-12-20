@@ -21,6 +21,7 @@ import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
 import JournalBoard from './JournalBoard'
 import { groupsFor, lookOf as lookOfWidget, storedLook, kindOf, RESET_LOOK } from './widgetLook'
+import UIcon from '../../../components/ui/UIcon'
 import s from './Board.module.css'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
@@ -515,11 +516,12 @@ export default function JournalWorkspace() {
           ))}
         </div>
         <div className={s.actions}>
-          <button type="button" className={s.btn} aria-expanded={open?.kind === 'boards'} onClick={e => show('boards', e)}>Boards</button>
-          {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}>Undo</button>}
-          {!phone && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}>{boards.edit ? 'Done' : 'Customize'}</button>}
-          <button type="button" className={s.btn} aria-expanded={open?.kind === 'picker'} onClick={e => show('picker', e)}>Add widget</button>
-          <button type="button" className={s.btn} aria-expanded={open?.kind === 'settings'} onClick={e => show('settings', e)}>Settings</button>
+          {/* The Charts board's top bar: a quiet glyph before each word (the glyphs are decoration; the words name them). */}
+          <button type="button" className={s.btn} aria-expanded={open?.kind === 'boards'} onClick={e => show('boards', e)}><UIcon name="board" size={14} gold={false} />Boards</button>
+          {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}><UIcon name="refresh" size={14} gold={false} />Undo</button>}
+          {!phone && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}><UIcon name={boards.edit ? 'check' : 'edit'} size={14} gold={false} />{boards.edit ? 'Done' : 'Customize'}</button>}
+          <button type="button" className={s.btn} aria-expanded={open?.kind === 'picker'} onClick={e => show('picker', e)}><UIcon name="plus" size={14} gold={false} />Add widget</button>
+          <button type="button" className={s.btn} aria-expanded={open?.kind === 'settings'} onClick={e => show('settings', e)}><UIcon name="sliders" size={14} gold={false} />Settings</button>
         </div>
       </div>
 
