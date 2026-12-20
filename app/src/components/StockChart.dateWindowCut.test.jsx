@@ -276,6 +276,8 @@ const sessionOn = (m0, d) => {
 const BEFORE = [13, 14, 15, 16, 19, 20, 21, 22, 23, 26, 27, 28, 29, 30].flatMap((d) => sessionOn(9, d)).concat(sessionOn(10, 2), sessionOn(10, 3))
 const READ = BEFORE.concat(...[4, 5, 6, 9, 10].map((d) => sessionOn(10, d)))
 const ANCHOR_T = BEFORE.at(-1).t
+// the chart hands the library ET wall-clock times (adjustTime): November 2026 is EST, UTC-5
+const LIB = (t) => t - 5 * 3600
 const WIDTH = 100
 
 describe('a date jump hands the library the cut its anchor frame draws (real StockChart)', () => {
@@ -285,14 +287,14 @@ describe('a date jump hands the library the cut its anchor frame draws (real Sto
     T.handed = 0
     T.calls.length = 0
     await T.setAnchor({ date: DATED, width: WIDTH })
-    expect(await until(() => frame()?.last === String(ANCHOR_T), 5000), `NON-VACUITY: framed at the date; ${JSON.stringify(frame())}`).not.toBeNull()
+    expect(await until(() => frame()?.last === String(LIB(ANCHOR_T)), 5000), `NON-VACUITY: framed at the date; ${JSON.stringify(frame())}`).not.toBeNull()
     await wait(200)
     expect(READ.length, 'CONTROL: the read is long').toBeGreaterThan(8000)
     const jump = T.calls.filter((c) => c.n > 0)
     expect(jump.length, 'NON-VACUITY: the jump set the candles').toBeGreaterThan(0)
     // the FIRST rows handed are already the anchor's cut (never the present's cut, then the anchor's: two data passes)
-    expect(jump[0].first, `first cut ${JSON.stringify(jump)}`).toBeLessThanOrEqual(ANCHOR_T - WIDTH * 60)
-    expect(jump[0].last, `first cut ${JSON.stringify(jump)}`).toBeGreaterThanOrEqual(ANCHOR_T)
+    expect(jump[0].first, `first cut ${JSON.stringify(jump)}`).toBeLessThanOrEqual(LIB(ANCHOR_T) - WIDTH * 60)
+    expect(jump[0].last, `first cut ${JSON.stringify(jump)}`).toBeGreaterThanOrEqual(LIB(ANCHOR_T))
     for (const c of jump) expect(c.n, `every cut a few screens: ${JSON.stringify(jump)}`).toBeLessThanOrEqual(1500)
     expect(realCandles().length, 'the library holds a few screens').toBeLessThanOrEqual(1500)
     const f = frame()
