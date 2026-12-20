@@ -337,6 +337,12 @@
 }
 .flagStar:hover { color: var(--ut-gold); }
 .flagStarActive { color: var(--ut-gold); }
+/* QA pass 1 (2026-12-20): the row star was a 30x13 finger target in the phone watchlist (iPhone /charts). On touch its
+   hit area is the row's full 44 px height; the drawn star does not move. */
+@media (max-width: 1024px) {
+  .flagStar { position: relative; }
+  .flagStar::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap-min); transform: translateY(-50%); }
+}
 
 /* Ticker symbols anchor LEFT (they read better left-aligned); all other columns center. */
 .symCell { display: flex; align-items: center; justify-content: flex-start; min-width: 0; overflow: hidden; }
