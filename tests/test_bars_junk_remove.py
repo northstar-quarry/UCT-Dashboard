@@ -280,10 +280,18 @@ def test_a_day_whose_tape_does_not_add_up_to_the_daily_keeps_the_row(junk):
 
 
 def test_a_day_with_no_daily_bar_keeps_the_row(junk):
-    quiet(junk)
+    """N22: no daily bar means nothing proves the day whole, so a row in Massive's silence is never deleted. The rows
+    are asserted FIRST and one by one: the guard is what keeps a real bar, so its kill must be this assertion."""
+    zero, odd = quiet(junk)
     junk["daily"]["QUI"] = {}
     before = everything(bs)
-    assert run(junk, symbols=["QUI"])["tonight"]["incomplete"] == 2 and everything(bs) == before
+    out = run(junk, symbols=["QUI"])
+    assert junk["dailies"] == ["QUI"], "the daily was asked (and held no bar of the day)"
+    five = held("QUI", "5")
+    assert zero[0] in five, "the zero-volume row stays: no daily bar proves the day"
+    assert odd[0] in five, "the odd-lot row stays: no daily bar proves the day"
+    assert everything(bs) == before
+    assert out["tonight"]["incomplete"] == 2 and out["tonight"]["removed"] == 0
 
 
 def test_a_daily_read_that_fails_keeps_the_row_and_the_ticker_is_asked_again(junk):
