@@ -6,10 +6,11 @@
 //   S3 an empty cell: its first ticker is drawn at once (nothing to keep), a cleared one is cleared at once
 //   S4 the chart paints under an identity (the switch then counts the rows THIS cell's view draws)
 //   S5 typing: the device read on the key with no network; the pool's warms on the cell's own timeframe and session
-//   S6 a timeframe button under the pointer: the device read of that timeframe, never of the one shown
+//   S6 a timeframe button the pointer RESTS on (the main chart's ChartTfBar rule): the device read of that timeframe, never of the one shown
 import { describe, it, test, expect, vi, beforeEach } from 'vitest'
 import { useContext } from 'react'
 import { render, screen, act, fireEvent } from '@testing-library/react'
+import { TF_HOVER_REST_MS } from '../../../components/chart/pane/ChartTfBar'
 
 const st = vi.hoisted(() => ({ held: new Set(), land: null, members: [], search: null }))
 const pf = vi.hoisted(() => ({
@@ -117,23 +118,44 @@ describe('ahead of the switch', () => {
     expect(pf.warmTypedSymbol.mock.calls[0]).toEqual(['NVDA', '60', expect.objectContaining({ showExtended: true })])
   })
 
-  it('S6 a timeframe button under the pointer is read from the device; the one shown is not', () => {
-    render(el(cell('SPY')))
-    fireEvent.pointerEnter(screen.getByRole('button', { name: '1D' }))
-    expect(pf.deviceWarm).not.toHaveBeenCalled()
-    fireEvent.pointerEnter(screen.getByRole('button', { name: '1h' }))
-    expect(pf.deviceWarm.mock.calls.map((c) => [c[0], c[1], c[2].background])).toEqual([['SPY', '60', true]])
-  })
+  // (2026-12-19) the cell's timeframe row is ChartPane's own ChartTfBar now (owner: every chart's header the main
+  // chart's), so a button is NAMED by the main chart's rule: a mouse resting TF_HOVER_REST_MS on it (or a press).
+  const withMouse = (fn) => async () => {
+    const saved = window.PointerEvent
+    window.PointerEvent = class extends MouseEvent { constructor(t, i = {}) { super(t, i); this.pointerType = i.pointerType || '' } }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try { await fn() } finally { vi.useRealTimers(); window.PointerEvent = saved }
+  }
+  const rest = (name) => {
+    fireEvent.pointerEnter(screen.getByRole('button', { name }), { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(TF_HOVER_REST_MS) })
+  }
 
-  it('S7 a pointer crossing the timeframe bar: one read at a time, the newest kept, the ones passed dropped', async () => {
+  it('S6 a timeframe button under the pointer is read from the device; the one shown is not', withMouse(() => {
+    render(el(cell('SPY')))
+    rest('1D')
+    expect(pf.deviceWarm).not.toHaveBeenCalled()
+    rest('1h')
+    expect(pf.deviceWarm.mock.calls.map((c) => [c[0], c[1], c[2].background])).toEqual([['SPY', '60', true]])
+  }))
+
+  it('S7 a pointer crossing the timeframe bar: one read at a time, the newest kept, the ones passed dropped', withMouse(async () => {
     let done = null
     pf.deviceWarm.mockImplementationOnce(() => new Promise((r) => { done = r }))
     render(el(cell('SPY')))
-    for (const name of ['1m', '5m', '15m', '30m', '1h']) fireEvent.pointerEnter(screen.getByRole('button', { name }))
+    for (const name of ['1m', '5m', '15m', '30m', '1h']) rest(name)
     expect(pf.deviceWarm.mock.calls.map((c) => c[1])).toEqual(['1'])
     await act(async () => { done(false); await Promise.resolve(); await Promise.resolve() })
     expect(pf.deviceWarm.mock.calls.map((c) => c[1])).toEqual(['1', '60'])
-  })
+  }))
+
+  it('S7b a pointer that passes over a button without resting on it reads nothing (the main chart\'s rule)', withMouse(() => {
+    render(el(cell('SPY')))
+    fireEvent.pointerEnter(screen.getByRole('button', { name: '1h' }), { pointerType: 'mouse' })
+    fireEvent.pointerLeave(screen.getByRole('button', { name: '1h' }), { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(TF_HOVER_REST_MS * 2) })
+    expect(pf.deviceWarm).not.toHaveBeenCalled()
+  }))
 })
 
 test('a warm that throws costs the cell nothing', () => {

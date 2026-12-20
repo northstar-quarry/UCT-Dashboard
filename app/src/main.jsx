@@ -11,11 +11,15 @@ import { installErrorBeacon } from './lib/errorBeacon'
 import { installLayoutShiftDebug } from './lib/clsDebug'
 import { legacyRegistrations } from './utils/webPush'
 import { stampInAppMode } from './lib/inAppMode'
+import { installAiConsentFetch } from './lib/aiConsent'
 
 // Wave 6 (controller wiring, lane F's beacon): window error / unhandledrejection
 // / pagehide listeners, installed BEFORE the first render so a crash during
 // mount is reported too. Scrubbed client-side; POSTs to /api/client-errors.
 installErrorBeacon()
+// App Store 5.1.2(i): a 428 `ai_consent_required` opens the one-time AI consent sheet and, on Allow, sends the same
+// request again (lib/aiConsent.js). Before the first render, so the first AI request of a session is covered.
+installAiConsentFetch()
 // Debug only, off by default: a layout-shift logger behind localStorage `uct.debug.layoutShift` = 1 (lib/clsDebug.js).
 installLayoutShiftDebug()
 // iOS app program: `html[data-native]` before the first paint, so in-app CSS never flashes its browser variant.

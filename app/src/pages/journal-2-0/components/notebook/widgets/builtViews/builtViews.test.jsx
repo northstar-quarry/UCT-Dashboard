@@ -2,7 +2,7 @@
 // Asserted by RENDERED TEXT and by the SVG drawn (sizes in real pixels, shapes, order), never by component state.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Profiler } from 'react'
-import { render, screen, within, fireEvent, act } from '@testing-library/react'
+import { render, screen, within, fireEvent, act, cleanup } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import BuiltWidgetEmbed from '../BuiltWidgetEmbed'
@@ -1481,6 +1481,34 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
   const inRouter = (el) => (
     <MemoryRouter initialEntries={['/journal/notebook?note=here']}>{el}<Where /></MemoryRouter>
   )
+
+  it('a drilled trade or position opens its symbol on Charts; an options row and an odd symbol do not', async () => {
+    drillAnswer([{ id: 't-1', symbol: 'NVDA', side: 'Long', day: '2026-10-20', net: 50 }, { id: 't-2', symbol: 'not a ticker', day: '2026-10-21', net: 1 }])
+    const { onClose } = await openDrill('closed_trades', inRouter)
+    const rows = screen.getByTestId('built-drill-rows')
+    const chart = within(rows).getByRole('link', { name: 'Open NVDA on Charts' })
+    expect(chart).toHaveAttribute('href', '/charts?sym=NVDA')
+    expect(within(rows).queryAllByRole('link', { name: /on Charts$/ })).toHaveLength(1)
+    fireEvent.click(chart)
+    expect(screen.getByTestId('where').textContent).toBe('/charts?sym=NVDA')
+    expect(onClose).toHaveBeenCalled()
+    cleanup()
+    drillAnswer(OPTION_ROWS.map(r => ({ ...r, symbol: 'SPY' })))
+    await openDrill('options_strategies', inRouter)
+    expect(within(screen.getByTestId('built-drill-rows')).queryAllByRole('link', { name: /on Charts$/ })).toHaveLength(0)
+  })
+
+  it('a drill whose rows are all one symbol (a row of a table split by symbol) leads with one link to Charts', async () => {
+    drillAnswer([{ id: 't-1', symbol: 'AMD', day: '2026-10-20', net: 5 }, { id: 't-2', symbol: 'AMD', day: '2026-10-22', net: -3 }])
+    const { onClose } = await openDrill('closed_trades', inRouter)
+    const top = screen.getByTestId('drill-chart-link')
+    expect(top.textContent).toBe('Open AMD on Charts')
+    expect(top).toHaveAttribute('href', '/charts?sym=AMD')
+    expect(within(screen.getByTestId('built-drill-rows')).queryAllByRole('link', { name: /on Charts$/ })).toHaveLength(0)
+    fireEvent.click(top)
+    expect(screen.getByTestId('where').textContent).toBe('/charts?sym=AMD')
+    expect(onClose).toHaveBeenCalled()
+  })
 
   it('drill_options_row_opens_options_drawer', async () => {
     drillAnswer(OPTION_ROWS)

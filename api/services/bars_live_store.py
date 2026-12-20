@@ -3658,6 +3658,13 @@ def _settle_loop() -> None:
             _ymd_due = _dbasis.due(datetime.now(_ET))
             if _ymd_due is not None:
                 _dbasis.run(_ymd_due)
+            # (2026-12-19) then the old W / M rows on another basis than their vendor-proven daily, and the repair-held rows
+            # past the grain (BARS_WM_BASIS_REPAIR / BARS_REGRAIN_HELD: dry, the default; 1; undo; 0)
+            from api.services import wm_basis_repair as _wmb
+            for _wmb_job in _wmb.JOBS:
+                _ymd_due = _wmb.due(datetime.now(_ET), _wmb_job)
+                if _ymd_due is not None:
+                    _wmb.run(_ymd_due, job=_wmb_job)
             # (2026-12-14) then every stored 15m / 30m / 60m that is not its stored base's, once (BARS_DERIVE_FROM_BASE: off)
             from api.services import bars_derive_backfill as _derive_backfill
             _ymd_due = _derive_backfill.due(datetime.now(_ET))

@@ -142,6 +142,20 @@ def _isolate_auth_db(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _ai_consent_granted_by_default(request, monkeypatch):
+    """App Store 5.1.2(i): `api/middleware/ai_consent_gate.py` answers 428 to a member with no AI consent on file,
+    and background jobs skip them. Suites written before the gate test the FEATURE, so every test runs as a member who
+    said yes. Tests of the gate itself carry `@pytest.mark.ai_consent_real` and see the real, fail-closed store
+    (tests/test_ai_consent.py)."""
+    if request.node.get_closest_marker("ai_consent_real"):
+        yield
+        return
+    from api.services import ai_consent as _aic
+    monkeypatch.setattr(_aic, "has_consent", lambda user_id: user_id is not None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _isolate_fundamentals_snapshot_store(tmp_path, monkeypatch):
     """Point the persistent fundamentals snapshot store at a per-test temp DB.
 

@@ -120,16 +120,20 @@ describe('saving it', () => {
     return { made, clicks, urls, env: { document: doc, Blob: class { constructor(parts, o) { this.parts = parts; this.type = o.type } },
       URL: { createObjectURL: (b) => { urls.push(b); return 'blob:x' }, revokeObjectURL: () => {} }, setTimeout: (f) => f() } }
   }
-  it('offers a Markdown file under the stated name', () => {
+  it('offers a Markdown file under the stated name, through the one download door', async () => {
     const e = env()
-    expect(saveTextFile('hello', REFERENCE_FILE_NAME, e.env)).toBe(true)
-    expect(e.clicks).toEqual(['uct-formula-reference.md'])
-    expect(e.urls[0].parts).toEqual(['hello'])
-    expect(e.urls[0].type).toMatch(/^text\/markdown/)
+    const saved = []
+    expect(await saveTextFile('hello', REFERENCE_FILE_NAME, e.env, async (blob, name) => { saved.push([blob, name]) })).toBe(true)
+    expect(saved.map(([, n]) => n)).toEqual(['uct-formula-reference.md'])
+    expect(saved[0][0].parts).toEqual(['hello'])
+    expect(saved[0][0].type).toMatch(/^text\/markdown/)
   })
-  it('says no where the browser cannot make a file', () => {
-    expect(saveTextFile('x', 'a.md', {})).toBe(false)
-    expect(saveTextFile('x', 'a.md', { document: {}, URL: {}, Blob: class {} })).toBe(false)
+  it('says no when the door refuses', async () => {
+    expect(await saveTextFile('x', 'a.md', env().env, async () => { throw new Error('too big') })).toBe(false)
+  })
+  it('says no where the browser cannot make a file', async () => {
+    expect(await saveTextFile('x', 'a.md', {})).toBe(false)
+    expect(await saveTextFile('x', 'a.md', { document: {}, URL: {}, Blob: class {} })).toBe(false)
   })
 })
 

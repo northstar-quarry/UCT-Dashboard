@@ -1,5 +1,6 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, lazy } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
+import DeletionBanner from './DeletionBanner'
 import NavBar from './NavBar'
 import MobileNav from './MobileNav'
 import CommandPaletteGate from './CommandPaletteGate'
@@ -269,6 +270,8 @@ export default function Layout({ children }) {
                   nothing on the page; the slot itself is empty and has no box at all.
                   components/firstRun/firstRunStage.js; rail Layout.firstRunSlot.test.jsx. */}
               <div ref={registerFirstRunSlot} data-first-run-slot="" />
+              {/* iOS PR-7b: "Your account will be deleted on ..." + Cancel deletion, only while scheduled. */}
+              <DeletionBanner />
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
               <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>

@@ -8,6 +8,7 @@ import { holdSignIn, releaseSignIn } from '../components/auth/signInHold'
 import PasswordField from './PasswordField'
 import styles from './AuthForm.module.css'
 import { memberHome } from '../lib/memberHome'
+import { isMobileApp } from '../lib/nativeBridge'
 
 /** How long the mark's success flare plays before the app opens (owner's pick, 2026-12-05). None for reduced motion. */
 export const CELEBRATE_MS = 350
@@ -199,8 +200,13 @@ export default function Login() {
 
       {/* Pre-launch there is nothing to sign up for — point people at the
           waitlist on the holding page instead of a route that redirects. */}
+      {/* ⛔ In the iPhone/iPad app the app is for members only: no launch list, no sign-up (both looped to
+          /login there, behind NoSaleInApp: a dead control on the first screen App Review sees, audit rank 10).
+          /help is public and sells nothing. Browsers and the desktop app keep the lines below. */}
       <p className={styles.switchText}>
-        {COMING_SOON ? (
+        {isMobileApp() ? (
+          <>UCT Intelligence is for members. Questions? <Link to="/help" className={styles.switchLink}>Help and support</Link></>
+        ) : COMING_SOON ? (
           <>Not a member yet? <Link to="/" className={styles.switchLink}>Join the launch list</Link></>
         ) : (
           <>New to UCT? <Link to="/signup" className={styles.switchLink}>Create an account</Link></>

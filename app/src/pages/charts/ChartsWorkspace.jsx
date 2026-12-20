@@ -15,6 +15,7 @@ import 'react-grid-layout/css/styles.css'
 import usePreferences, { parsePref, refreshPreferences, mergeIntoPreferenceCache, settlePreferenceWrites } from '../../hooks/usePreferences'
 import { beginPrefsOp, onPrefsUserChange, prefsUser } from '../../lib/prefsSession'
 import { onWorkspaceConflict, hasWorkspaceConflict } from '../../lib/workspaceConflict'
+import { registerMainChartWriter } from '../../components/chart/pane/mainChartWriter'
 import { markDeskHidden } from './deskKeyGate'
 import { whenWritesSettle } from '../../hooks/usePreferences'
 import useMediaQuery from '../../hooks/useMediaQuery'
@@ -2527,6 +2528,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       return out
     })
   }, [scheduleSave, setPref])
+  // ⭐ (owner 2026-12-19) every surface that draws "my chart" (a popup over this page included) writes
+  // the main chart through THIS writer while the workspace is mounted: the board lives in memory here
+  // and is autosaved, so a write to the layout pref behind its back would be overwritten (mainChartWriter.js).
+  useEffect(() => registerMainChartWriter(writeMainChartSettings), [writeMainChartSettings])
   // What the cells draw, from the board IN MEMORY: the saved pref lags the autosave, and a cell edit read
   // back from it would snap back. The same object the widget holds (identity-stable for StockChart).
   const mainChartSource = useMemo(

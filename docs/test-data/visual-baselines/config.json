@@ -24,6 +24,7 @@
     "[data-testid=\"hub-root\"]",
     "[class*=\"orbCluster\"]",
     "[data-orb-coachmark]",
+    "[class*=\"coachMark\"]",
     "[aria-label=\"Help & Feedback\"]"
   ],
   "routes_override": {},

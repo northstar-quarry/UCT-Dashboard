@@ -272,6 +272,7 @@ describe('every registry function resolves to a real surface', () => {
     const NOT_A_FUNCTION = new Set([
       '/terminal', '/terminal/calendar', '/calendar',          // the shell itself, and its CAL panel
       '/settings', '/support', '/admin',                        // account chrome, not market functions
+      '/account/delete',                                        // account chrome (iOS PR-7b self-serve deletion)
       '/theme-tracker', '/watchlists', '/multi-chart',          // LegacyRedirect into /charts
       '/live-flow', '/educational-videos',                      // <Navigate> redirects
       '/open-flow', '/traders', '/provenance-demo',             // unlisted / demo pages

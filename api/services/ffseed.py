@@ -2467,6 +2467,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
     from api.services import bars_d_basis_repair
     bars_d_basis_repair.before_build(asof)    # (BARS_D_BASIS_REPAIR, dry) the reviewed dailies on the vendor's basis
+    from api.services import wm_basis_repair
+    wm_basis_repair.before_build(asof)    # (BARS_WM_BASIS_REPAIR / BARS_REGRAIN_HELD, dry) old W / M on the vendor's basis
     from api.services import intraday_precision_heal
     intraday_precision_heal.before_build(asof)    # (BARS_PRECISION_HEAL_INTRADAY, off) the 2-decimal rows at the vendor's 4
     from api.services import bars_junk_remove

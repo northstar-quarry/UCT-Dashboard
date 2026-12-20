@@ -10,8 +10,8 @@ import { useIsPhone, useIsTablet } from '../../../hooks/useBreakpoint'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import { DEFS_URL, getJson } from '../lib/builtWidgets'
-import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, stripScroll } from './boardModel'
-import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
+import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, isDocked, isFloating, isPlaced, stripScroll, tabsOf } from './boardModel'
+import { GROUPS, RANGES, TYPES as TYPE_SIZES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
 import { LOOK_FROM_OPTIONS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, isCustom, lookOf, stored } from './workspaceSettings'
 import useJournalLook from './journalLook'
@@ -22,6 +22,7 @@ import { WidgetLookContext } from '../../charts/density/WidgetSettingsSection'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import ms from '../../../components/chart/ChartSettingsModal.module.css'
 import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
+import { isDesktopApp } from '../../../lib/desktopBridge'
 import { loadCatalog, loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
@@ -47,20 +48,20 @@ async function vocabulary(url) {
 }
 
 // A floating panel: Escape closes it and focus goes back to whatever opened it.
-function Panel({ title, onClose, children, foot, testId, opener, wide = false }) {
+function Panel({ title, onClose, children, foot, testId, opener, wide = false, rail = null }) {
   const ref = useRef(null)
   useEffect(() => {
     ref.current?.querySelector('input, button')?.focus()
     return () => { if (opener?.isConnected) opener.focus() }
   }, [opener])
   return (
-    <div ref={ref} className={`${s.panel}${wide ? ` ${s.panelWide}` : ''}`} role="dialog" aria-label={title} data-testid={testId}
+    <div ref={ref} className={`${s.panel}${wide ? ` ${s.panelWide}` : ''}${rail ? ` ${s.panelRail}` : ''}`} role="dialog" aria-label={title} data-testid={testId}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <div className={s.panelHead}>
         <h2 className={s.panelTitle}>{title}</h2>
         <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Close" onClick={onClose}>×</button>
       </div>
-      <div className={s.panelBody}>{children}</div>
+      {rail ? <div className={s.panelSplit}>{rail}<div className={s.panelBody}>{children}</div></div> : <div className={s.panelBody}>{children}</div>}
       {foot && <div className={s.panelFoot}>{foot}</div>}
     </div>
   )
@@ -289,14 +290,23 @@ function useBuildYourOwn({ api, board, uid, navigate, onSaid }) {
   }
 }
 
-function WidgetPicker({ board, api, onClose, opener, onBuild }) {
+// `into`: the widget whose slot the next one goes into as a tab; `onGhost` shows where a widget would land.
+function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = null, onGhost = () => {} }) {
+  const api = useMemo(() => (into
+    ? { ...boardApi, addWidget: (type, extra) => boardApi.addWidget(type, { ...(extra || {}), opts: { ...(extra?.opts || {}), dock: into.id } }) }
+    : boardApi), [boardApi, into])
+  useEffect(() => () => onGhost(null), [])   // eslint-disable-line react-hooks/exhaustive-deps
+  const ghostOf = def => (into || !def ? {} : {
+    onMouseEnter: () => onGhost({ w: def.w, h: def.h }), onFocus: () => onGhost({ w: def.w, h: def.h }),
+    onMouseLeave: () => onGhost(null), onBlur: () => onGhost(null),
+  })
   const [q, setQ] = useState('')
   const [said, setSaid] = useState('')
   const found = searchWidgets(q)
   const full = board.widgets.length >= MAX_WIDGETS
   const onBoard = type => board.widgets.filter(w => w.type === type).length
   const add = (w) => {
-    if (api.addWidget(w.id)) setSaid(`${w.name} added to ${board.name}.`)
+    if (api.addWidget(w.id)) setSaid(into ? `${w.name} added as a tab of ${widgetTitle(into)}.` : `${w.name} added to ${board.name}.`)
     else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
   }
   // The member's own widgets (built in the Notebook's widget builder), read when the picker opens.
@@ -317,7 +327,7 @@ function WidgetPicker({ board, api, onClose, opener, onBuild }) {
     else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
   }
   return (
-    <Panel title="Add a widget" onClose={onClose} opener={opener} testId="widget-picker"
+    <Panel title={into ? `Add a tab to ${widgetTitle(into)}` : 'Add a widget'} onClose={onClose} opener={opener} testId="widget-picker"
       foot={<><span className={s.rowCount}>{`${board.widgets.length} on this board · ${WIDGET_LIST.length} to choose from`}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
       <input className={`${s.input} ${s.search}`} type="search" value={q} placeholder="Find a widget or a stat" aria-label="Find a widget or a stat"
         onChange={e => setQ(e.target.value)} />
@@ -334,7 +344,7 @@ function WidgetPicker({ board, api, onClose, opener, onBuild }) {
               {rows.map((w) => {
                 const n = onBoard(w.id)
                 return (
-                  <button key={w.id} type="button" className={s.row} disabled={full} onClick={() => add(w)} data-widget={w.id}>
+                  <button key={w.id} type="button" className={s.row} disabled={full} onClick={() => add(w)} data-widget={w.id} {...ghostOf(TYPE_SIZES[w.id])}>
                     <span className={s.rowText}><span className={s.rowName}>{w.name}</span><span className={s.rowHint}>{w.blurb}</span></span>
                     {n > 0 && <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span>}
                   </button>
@@ -427,7 +437,68 @@ function WhatThisShows({ card }) {
   )
 }
 
-function WidgetSettings({ widget, card, api, onClose, opener }) {
+// The keys a member sets on a widget. One of them set (or a name of its own) marks it in the rail as changed.
+const CUSTOM_KEYS = new Set([...Object.keys(RESET_LOOK), ...Object.keys(RESET_COLOURS), 'range', 'table', 'drill'])
+const isCustomised = w => Boolean(w.title) || Object.keys(w.opts || {}).some(k => CUSTOM_KEYS.has(k))
+// Every widget on the board, as the Charts settings window's rail lists them: a slot's tabs under it, the floating
+// ones after the grid. A dot marks one that has its own settings (the in-use dot, UCT Signature 2b).
+function WidgetRail({ board, current, onPick }) {
+  const [q, setQ] = useState('')
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const hit = w => words.every(x => `${widgetTitle(w)} ${widgetDef(w.type)?.name || ''}`.toLowerCase().includes(x))
+  const rows = []
+  for (const w of [...board.widgets.filter(isPlaced)].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    rows.push([w, 0])
+    for (const t of tabsOf(board.widgets, w.id).slice(1)) rows.push([t, 1])
+  }
+  for (const w of board.widgets.filter(isFloating)) rows.push([w, 0, 'Floating'])
+  const shown = rows.filter(([w]) => hit(w))
+  return (
+    <nav className={s.rail} aria-label="Widgets on this board">
+      <input className={`${s.input} ${s.search}`} type="search" value={q} placeholder="Find a widget" aria-label="Find a widget on this board" onChange={e => setQ(e.target.value)} />
+      <div className={s.railList}>
+        {shown.map(([w, depth, note]) => (
+          <button key={w.id} type="button" className={s.railRow} aria-current={w.id === current ? 'true' : undefined} data-depth={depth || undefined}
+            onClick={e => onPick(w.id, e.currentTarget)}>
+            <span className={s.railName}>{widgetTitle(w)}</span>
+            {note && <span className={s.rowCount}>{note}</span>}
+            {isCustomised(w) && <span className={s.railDot} data-in-use="" title="Has its own settings" aria-label="has its own settings" />}
+          </button>
+        ))}
+        {!shown.length && <p className={s.wNote}>No widget matches that.</p>}
+      </div>
+    </nav>
+  )
+}
+// Where the widget lives: a slot of its own, a tab in another widget's slot, floating, or its own window.
+function Placement({ widget, board, api, onPop, popped }) {
+  const others = board.widgets.filter(w => isPlaced(w) && w.id !== widget.id && w.id !== widget.opts?.dock)
+  const name = widgetTitle(widget)
+  return (
+    <>
+      <p className={s.group}>Place</p>
+      <div className={s.card} data-testid="widget-place">
+        {others.length > 0 && (
+          <div className={s.row}>
+            <span className={s.rowText}><span className={s.rowName}>Put in a tab of</span><span className={s.rowHint}>Share another widget's place on the board.</span></span>
+            <ChoiceMenu ariaLabel="Put in a tab of" value="" options={[{ value: '', label: 'Choose a widget' }, ...others.map(w => ({ value: w.id, label: widgetTitle(w) }))]}
+              onChange={v => { if (v) api.dockWidget(widget.id, v) }} />
+          </div>
+        )}
+        {isDocked(widget) && <button type="button" className={s.row} onClick={() => api.undockWidget(widget.id)}>
+          <span className={s.rowText}><span className={s.rowName}>Take it out of its tabs</span><span className={s.rowHint}>Back onto the board in a place of its own.</span></span></button>}
+        {!isFloating(widget) && <button type="button" className={s.row} onClick={() => api.floatWidget(widget.id, {})}>
+          <span className={s.rowText}><span className={s.rowName}>Float over the board</span><span className={s.rowHint}>Drag it by its bar; size it from its corner.</span></span></button>}
+        {isFloating(widget) && <button type="button" className={s.row} onClick={() => api.dropFloat(widget.id)}>
+          <span className={s.rowText}><span className={s.rowName}>Put it back on the board</span></span></button>}
+        {onPop && <button type="button" className={s.row} disabled={popped} onClick={() => onPop(widget.id)}>
+          <span className={s.rowText}><span className={s.rowName}>Open in its own window</span><span className={s.rowHint}>{popped ? `${name} is open in its own window.` : 'For a second screen. It closes with this page.'}</span></span></button>}
+      </div>
+    </>
+  )
+}
+
+function WidgetSettings({ widget, card, api, onClose, opener, board, onPick, onShow, onPop, popped = false, phone = false }) {
   const def = widgetDef(widget.type)
   const [title, setTitle] = useState(widget.title || '')
   const name = widgetTitle(widget)
@@ -440,6 +511,7 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
   const setLook = (key, value) => api.setWidget(widget.id, { opts: { [key]: storedLook(key, value) } })
   return (
     <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
+      rail={board && !phone ? <WidgetRail board={board} current={widget.id} onPick={onPick} /> : null}
       foot={<>
         <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined, ...RESET_LOOK, ...RESET_COLOURS } }) }}>Reset</button>
         <span>
@@ -449,6 +521,7 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
         </span>
       </>}>
       <p className={s.wSmall} style={{ padding: '0 4px' }}>{def.blurb}</p>
+      {onShow && <button type="button" className={`${s.quiet} ${s.showOn}`} onClick={() => onShow(widget.id)}>Show on board</button>}
       <WhatThisShows card={card} />
       <p className={s.group}>Name</p>
       <div className={s.card}>
@@ -481,6 +554,7 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
         </div>
       ))}
       <OwnLook widget={widget} api={api} />
+      {board && !phone && <Placement widget={widget} board={board} api={api} onPop={onPop} popped={popped} />}
       <p className={s.group}>Behaviour</p>
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
@@ -488,6 +562,41 @@ function WidgetSettings({ widget, card, api, onClose, opener }) {
         {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>This is the Journal's own view. It keeps its own filters and is not changed by the board's.</p>}
       </div>
     </Panel>
+  )
+}
+
+// A board tab's right-click menu (the Charts layout dock's): rename, duplicate, move, delete. Undo brings back a delete.
+function TabMenu({ menu, boards, api, onRename, onClose }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    ref.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus()
+    const away = (e) => { if (!ref.current?.contains(e.target)) onClose() }
+    window.addEventListener('pointerdown', away)
+    return () => window.removeEventListener('pointerdown', away)
+  }, [onClose])
+  const at = boards.boards.findIndex(b => b.id === menu.id)
+  const full = boards.boards.length >= MAX_BOARDS
+  const run = fn => () => { fn(); onClose() }
+  const items = [
+    ['Rename', false, () => onRename(menu.id)],
+    ['Duplicate', full, () => api.duplicateBoard(menu.id)],
+    ['Move left', at <= 0, () => api.moveBoard(menu.id, at - 1)],
+    ['Move right', at >= boards.boards.length - 1, () => api.moveBoard(menu.id, at + 1)],
+    ['Delete', boards.boards.length <= 1, () => api.deleteBoard(menu.id)],
+  ]
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const live = [...ref.current.querySelectorAll('[role="menuitem"]:not([disabled])')]
+    const i = live.indexOf(document.activeElement)
+    live[(i + (e.key === 'ArrowDown' ? 1 : -1) + live.length) % live.length]?.focus()
+  }
+  return (
+    <div ref={ref} className={s.tabMenu} role="menu" aria-label={`${boards.boards[at]?.name || 'Board'} board`} style={{ left: menu.x, top: menu.y }} onKeyDown={onKey}
+      data-testid="board-tab-menu">
+      {items.map(([name, off, fn]) => <button key={name} type="button" role="menuitem" className={s.tabMenuItem} disabled={off} onClick={run(fn)}>{name}</button>)}
+    </div>
   )
 }
 
@@ -542,9 +651,41 @@ export default function JournalWorkspace() {
   const tablet = useIsTablet()
   const [boards, api] = useJournalBoards(true, tablet ? 'tablet' : null)
   const { accountId } = useJ2SelectedAccount()
-  const [open, setOpen] = useState(null)          // { kind: 'picker' | 'boards' | 'widget' | 'list', id?, opener }
+  const [open, setOpen] = useState(null)          // { kind: 'picker' | 'boards' | 'widget' | 'list', id?, opener, into? }
+  // Widgets open in their own window (this visit only: a window closes with the page), where a new one would land,
+  // and the widget the settings window just showed on the board.
+  const [popped, setPopped] = useState(() => new Set())
+  const [ghost, setGhost] = useState(null)
+  const [focusId, setFocusId] = useState(null)
+  // A widget open in its own window is saved as such (`pop`), so a reload can offer it back. The window closing
+  // with the page does not count as the member closing it (PopoutWindow), so only their own close clears it.
+  const drop = (id) => {
+    setPopped((p) => { const n = new Set(p); n.delete(id); return n })
+    setDeclined(d => new Set(d).add(id))
+  }
+  const pop = (id) => {
+    setPopped(p => new Set(p).add(id))
+    setDeclined((d) => { const n = new Set(d); n.delete(id); return n })
+    api.setWidget(id, { opts: { pop: true } })
+  }
+  const unpop = (id) => { drop(id); api.setWidget(id, { opts: { pop: undefined } }) }
+  const showOnBoard = (id) => {
+    setFocusId(id)
+    requestAnimationFrame(() => boardRef.current?.querySelector('[data-focused]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    setTimeout(() => setFocusId(f => (f === id ? null : f)), 1600)
+  }
   const view = useMemo(() => viewOf(boards.settings, accountId), [boards.settings, accountId])
   const board = boards.board
+  // The desktop app may open windows without a click: there, what was saved as open opens again (unless its window
+  // could not be opened this visit). A browser needs the member's click, so it shows the offer instead.
+  const desktop = !phone && !tablet && isDesktopApp()
+  const [declined, setDeclined] = useState(() => new Set())
+  const openWindows = useMemo(() => {
+    if (!desktop) return popped
+    const n = new Set(popped)
+    for (const w of board.widgets) if (w.opts?.pop === true && !declined.has(w.id)) n.add(w.id)
+    return n
+  }, [desktop, popped, declined, board.widgets])
   const data = useBoardData(board.widgets, view)
   const [symbol, setSymbol] = useState(boards.settings.symbol || '')
   const close = () => setOpen(null)
@@ -565,6 +706,11 @@ export default function JournalWorkspace() {
   // The open board's tab is always in view: a board made, duplicated or opened from the Boards window may sit
   // past the edge of the strip. Only the strip scrolls, never the page.
   const tabStrip = useRef(null)
+  const [tabMenu, setTabMenu] = useState(null)     // { id, x, y }: a board tab's right-click menu
+  const [renaming, setRenaming] = useState(null)   // the board whose tab is a name field
+  const [draftName, setDraftName] = useState('')
+  const startRename = (id) => { setDraftName(boards.boards.find(b => b.id === id)?.name || ''); setRenaming(id) }
+  const endRename = (save) => { if (save && renaming && draftName.trim()) api.renameBoard(renaming, draftName); setRenaming(null) }
   useEffect(() => {
     const strip = tabStrip.current
     const tab = strip?.querySelector('[role="tab"][aria-selected="true"]')
@@ -578,9 +724,15 @@ export default function JournalWorkspace() {
       data-themed={jl.themeStyle ? '' : undefined} style={jl.themeStyle || undefined}>
       <div className={s.top}>
         <div className={s.tabs} role="tablist" aria-label="Boards" ref={tabStrip}>
-          {boards.boards.map(b => (
+          {boards.boards.map(b => (renaming === b.id ? (
+            <input key={b.id} className={`${s.input} ${s.tabName}`} value={draftName} maxLength={MAX_NAME} aria-label="Board name" autoFocus
+              onChange={e => setDraftName(e.target.value)} onBlur={() => endRename(true)}
+              onKeyDown={(e) => { if (e.key === 'Enter') endRename(true); if (e.key === 'Escape') { e.stopPropagation(); endRename(false) } }} />
+          ) : (
             <button key={b.id} type="button" role="tab" className={s.tab} aria-selected={b.id === board.id} tabIndex={b.id === board.id ? 0 : -1}
-              onClick={() => api.pickBoard(b.id)}
+              aria-haspopup="menu" title="Right-click for more, double-click to rename"
+              onClick={() => api.pickBoard(b.id)} onDoubleClick={() => startRename(b.id)}
+              onContextMenu={(e) => { e.preventDefault(); setTabMenu({ id: b.id, x: e.clientX, y: e.clientY }) }}
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
                 const i = boards.boards.findIndex(x => x.id === b.id) + (e.key === 'ArrowRight' ? 1 : -1)
@@ -591,7 +743,7 @@ export default function JournalWorkspace() {
                 api.pickBoard(next.id)
                 requestAnimationFrame(() => row.querySelector('[aria-selected="true"]')?.focus())
               }}>{b.name}</button>
-          ))}
+          )))}
         </div>
         <div className={s.actions}>
           {/* The Charts board's top bar: a quiet glyph before each word (the glyphs are decoration; the words name them). */}
@@ -625,12 +777,19 @@ export default function JournalWorkspace() {
 
       <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
         failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}
-        onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))} />
+        onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))}
+        ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={openWindows} onPop={phone || tablet ? null : pop} onUnpop={unpop} onBlocked={drop}
+        onAddTab={(hostId, el) => setOpen({ kind: 'picker', into: hostId, opener: el })} focusId={focusId}
+        pageLook={{ attrs: { 'data-palette': look.palette, ...jl.attrs }, style: jl.themeStyle }} />
 
+      {tabMenu && <TabMenu menu={tabMenu} boards={boards} api={api} onRename={startRename} onClose={() => setTabMenu(null)} />}
       {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} journalLook={jl.look} />}
-      {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} onBuild={build} />}
+      {open?.kind === 'picker' && <WidgetPicker key={open.into || 'board'} board={board} api={api} onClose={close} opener={open.opener} onBuild={build}
+        into={open.into ? board.widgets.find(w => w.id === open.into) || null : null} onGhost={setGhost} />}
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
-      {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} card={data.cards[openWidget.id]} api={api} onClose={close} opener={open.opener} />}
+      {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} card={data.cards[openWidget.id]} api={api} onClose={close} opener={open.opener}
+        board={board} phone={phone} onPick={id => setOpen(o => ({ kind: 'widget', id, opener: o?.opener || null }))} onShow={showOnBoard}
+        onPop={phone || tablet ? null : pop} popped={openWindows.has(openWidget.id)} />}
       {openList && <ListFilter list={openList} chosen={Array.isArray(boards.settings[openList.key]) ? boards.settings[openList.key] : []}
         onToggle={v => api.setSetting(openList.key, toggled(boards.settings[openList.key], v))} onClose={close} opener={open.opener} />}
     </div>

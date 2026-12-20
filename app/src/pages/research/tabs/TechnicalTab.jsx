@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import StockChart from '../../../components/StockChart'
+import useOwnChartLook from '../../../components/chart/pane/useOwnChartLook'
 import useTechnical from '../hooks/useTechnical'
 import { etCalendarDaysBetween } from '../../../lib/marketClock/etTime'
 import UIcon from '../../../components/ui/UIcon'
@@ -94,6 +95,8 @@ function VerdictCard({ v, selected, onSelect }) {
 
 export default function TechnicalTab({ sym }) {
   const { data, isLoading, error, paywalled, mutate } = useTechnical(sym, 'D')
+  // The member's main chart: its settings, indicators and look (owner 2026-12-19).
+  const ownLook = useOwnChartLook()
   const [searchParams] = useSearchParams()
   const scannerHint = (searchParams.get('setup') || '').trim()
 
@@ -227,7 +230,7 @@ export default function TechnicalTab({ sym }) {
           <section className={styles.card} data-testid="technical-chart">
             <div className={styles.ct}>View on Chart</div>
             <div className={styles.techChart}>
-              <StockChart
+              <StockChart {...ownLook.look} settingsOverride={ownLook.settingsOverride} onSettingsPersist={ownLook.onSettingsPersist} viewLockKey={null}
                 sym={sym}
                 tf="D"
                 showDrawingTools={false}

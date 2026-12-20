@@ -14,6 +14,7 @@ import { useAvatarUrl, initialsOf } from './settings/useAvatar'
 import JoystickSettingsCard from './settings/JoystickSettingsCard'
 // TERM-078: member-visible AI meters (read-only; GET /api/ai-search/meters).
 import AiMetersCard from './settings/AiMetersCard'
+import AiConsentCard from './settings/AiConsentCard'
 import DeviceSyncCard from './settings/DeviceSyncCard'
 import FasterChartsCard from './settings/FasterChartsCard'
 import AppLockCard from './settings/AppLockCard'
@@ -50,6 +51,7 @@ import AppThemePicker from '../components/AppThemePicker'
 import { useVoice } from '../context/VoiceContext'
 import { formatETDate } from '../utils/timeAgo'
 import UIcon from '../components/ui/UIcon'
+import { fetchDeletionStatus, scheduledCopy } from '../lib/accountDeletion'
 import SettingsHome from './settings/SettingsHome'
 import SoundPicker from './settings/SoundPicker'
 import ChartPreview from './settings/ChartPreview'
@@ -1222,6 +1224,34 @@ function TwoFactorPanel() {
 // cookie the power to nuke an account — the two-step is cheap insurance.
 
 function DangerZonePanel() {
+  // iOS PR-7b: with ACCOUNT_SELF_DELETE_ENABLED on, deletion is self-serve on /account/delete
+  // (one page for the web, the desktop app and the iOS app); off, the ticket form below stays.
+  const [selfServe, setSelfServe] = useState(null)
+  useEffect(() => { fetchDeletionStatus().then((s) => setSelfServe(s && s.enabled ? s : null)) }, [])
+  if (selfServe) {
+    const r = selfServe.request
+    return (
+      <div className={styles.section}>
+        {r ? (
+          <SetRow label="Deletion scheduled" hint={scheduledCopy(r.scheduled_for)}>
+            <Link to="/account/delete" className={styles.btn}>Cancel deletion…</Link>
+          </SetRow>
+        ) : (
+          <SetRow
+            label="Delete your account"
+            hint={`Erases your journal, notes, watchlists, alerts and broker connections and cancels your subscription${
+              selfServe.grace_days > 0 ? `. Deleted within ${selfServe.grace_days} days; you can cancel until then` : ''}.`}
+          >
+            <Link to="/account/delete" className={styles.btnDanger}>Delete account…</Link>
+          </SetRow>
+        )}
+      </div>
+    )
+  }
+  return <DangerZoneTicketPanel />
+}
+
+function DangerZoneTicketPanel() {
   const [expanded, setExpanded] = useState(false)
   const [password, setPassword] = useState('')
   const [reason, setReason] = useState('')
@@ -1652,6 +1682,7 @@ const SEARCH_INDEX = [
   { card: 'notifications',  section: 'notifications', title: 'Alert sound and this browser', keywords: 'alert sound tone chime bell browser desktop notification push phone mobile device allow' },
   { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
   { card: 'notifyLists',    section: 'notifications', title: 'Screener and list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
+  { card: 'aiConsent',      section: 'privacy',     title: 'AI features',                keywords: 'ai artificial intelligence consent anthropic openai perplexity claude providers send content compass voice share data allow' },
   { card: 'privacy',        section: 'privacy',     title: 'Download my data',           keywords: 'export download my data json terms privacy policy' },
   { card: 'deviceSync',     section: 'privacy',     title: 'What syncs across your devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
   { card: 'prefsBackup',    section: 'privacy',     title: 'Back up your settings',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
@@ -2412,6 +2443,7 @@ export default function Settings() {
     ],
     privacy: [
       card('privacy', privacyCard),
+      card('aiConsent', <AiConsentCard />),
       // TERM-076: rendered from the persistence census manifest, never typed.
       card('deviceSync', <DeviceSyncCard />),
       card('prefsBackup', <PreferencesBackupCard />),

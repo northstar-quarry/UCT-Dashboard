@@ -15,6 +15,7 @@ from api.services.log_redaction import install as _install_log_redaction
 _install_log_redaction()
 # The default JSON answer is encoded by orjson, not jsonable_encoder on the event loop (api/services/fast_json_response.py).
 from api.services import fast_json_response as _fast_json_response
+from api.services import public_page_head  # the served <head> of /help, /privacy, /terms (spa_index_response)
 _fast_json_response.install()
 
 # ⛔ The front-door service runs this same image. If its own start command is ever not
@@ -377,6 +378,7 @@ from api.routers import market_calendar as market_calendar_router
 from api.routers import single_stock_etfs as single_stock_etfs_router
 from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
+from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
 # calls and the /admin/landing-analytics page had no backend at all.
@@ -10793,7 +10795,10 @@ async def lifespan(app: FastAPI):
                     ).fetchall()
                 finally:
                     conn.close()
+                from api.services import ai_consent as _ai_consent
                 for r in rows:
+                    if not _ai_consent.has_consent(r["user_id"]):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                        continue
                     try:
                         consolidate_memory(r["user_id"])
                     except Exception as e:
@@ -10909,9 +10914,12 @@ async def lifespan(app: FastAPI):
                         "SELECT id, user_id FROM j2_accounts WHERE compass_enabled = 1",
                     ).fetchall()
                     print(f"[scheduler] Compass EOD batch: {len(rows)} eligible accounts on {today_iso}")
+                    from api.services import ai_consent as _ai_consent
                     for row in rows:
                         account_id = row["id"]
                         user_id = row["user_id"]
+                        if not _ai_consent.has_consent(user_id):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                            continue
                         try:
                             result = _coach.generate_eod_recap(
                                 user_id=user_id, account_id=account_id, day=today_iso,
@@ -12018,6 +12026,16 @@ async def lifespan(app: FastAPI):
                 print("[startup] account tombstone sweep registered (every 6h, first in 10 min)")
         except Exception as e:
             print(f"[startup] account tombstone sweep registration failed (non-fatal): {e}")
+        # iOS PR-7b: the self-serve deletion executor (every 15 min, one at a time). Registered
+        # always: with ACCOUNT_SELF_DELETE_ENABLED off no row is ever 'scheduled', so a tick is one
+        # SELECT that finds nothing; a request made while it was on still completes after a
+        # switch-off, because the member was told the date.
+        try:
+            from api.services import account_deletion as _account_deletion
+            _account_deletion.register_jobs(_scheduler)
+            print("[startup] account deletion executor registered (every 15 min)")
+        except Exception as e:
+            print(f"[startup] account deletion executor registration failed (non-fatal): {e}")
         # Community reports (iOS app program PR-5, App Store Guideline 1.2): members are told a
         # moderator reviews every report within 24 hours. Hourly, an open report older than
         # 20 hours pings the ops channel ONCE (claimed per report, so a restart never re-pings).
@@ -12431,6 +12449,12 @@ app.include_router(_open_reads_gate.router)   # GET /api/admin/open-reads-gate (
 # Cache-Control to `private` so an edge cache cannot replay it anonymously).
 app.add_middleware(_open_reads_gate.PrivateCacheForGatedReads)
 app.add_middleware(MaintenanceMiddleware)
+# ⛔ AI CONSENT (App Store 5.1.2(i)): a member with no yes on file gets 428 `ai_consent_required` from every
+# route that sends member content to Anthropic/OpenAI/Perplexity, before the route runs. Fails closed.
+# Added BEFORE the Compass paywall so the paywall (outer) answers an unpaid member first.
+# The rule, the census and the routes: api/services/ai_consent.py; rails: tests/test_ai_consent.py.
+from api.middleware.ai_consent_gate import AIConsentGate as _AIConsentGate  # noqa: E402
+app.add_middleware(_AIConsentGate)
 app.add_middleware(CompassPaywallMiddleware)
 # 🔴 THE FAIL-CLOSED ADMIN GATE. `api/middleware/admin_guard.py` shipped
 # complete, fails closed, and carried 8 passing tests — and this line did not
@@ -13098,6 +13122,7 @@ def _wire_enabled() -> bool:
 app.include_router(insider_router.router)
 app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
+app.include_router(ai_consent_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)
@@ -15726,7 +15751,9 @@ def spa_index_response(full_path: str):
         headers["Link"] = hints
     if is_public_note_path(full_path):
         headers.update(PUBLIC_NOTE_HEADERS)
-    return FileResponse(os.path.join(DIST, "index.html"), headers=headers)
+    # /help, /privacy, /terms get their own title/description in the SERVED html (crawlers, link
+    # previews, App Store review); every other path is the file untouched. api/services/public_page_head.py
+    return public_page_head.shell_response(os.path.join(DIST, "index.html"), full_path, headers)
 
 
 # ── Public landing page: /live-trading-room ─────────────────────────────────

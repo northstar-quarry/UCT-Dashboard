@@ -219,15 +219,14 @@ test('density="mini" fetches fundamentals with enabled=false (it never renders t
   expect(useFundamentalSnapshot).toHaveBeenCalledWith('NVDA', false, expect.any(Function))   // (+ the pane's rest gate)
 })
 
-// --- Owner-feedback Defect 1: the settings gear must not lie about being live ---
-// A surface that IS the user's one chart (stored=null, no onStore) now reads
-// its settings from the /charts workspace layout, so an edit made through this
-// popup's gear would write the lower-priority global chart_settings pref and
-// visibly do nothing. Hide the gear there; keep it wherever a real write sink
-// exists (onStore, i.e. a /charts widget/tab).
-test('stored={null} with no onStore renders no settings gear (a write here would silently no-op)', () => {
+// --- Owner 2026-12-19: every chart carries the main chart's settings, editable there too ---
+// A surface that IS the user's one chart (stored=null, no onStore) reads the main /charts chart's
+// settings and now WRITES them too (mainChartWriter.js, pinned in useChartSurfaceSettings.test.js),
+// so its gear is a live door, not a no-op: it renders, like on /charts. (Before 12-19 it was hidden
+// because the write went to the outranked chart_settings seed.)
+test('stored={null} with no onStore renders the settings gear (its edits write the main chart)', () => {
   render(<ChartPane sym="NVDA" tf="D" onSymbolChange={() => {}} onTfChange={() => {}} stored={null} />)
-  expect(screen.queryByRole('button', { name: 'Chart settings' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Chart settings' })).toBeTruthy()
 })
 
 test('onStore supplied (a /charts widget/tab) still renders the settings gear', () => {

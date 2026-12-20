@@ -1,6 +1,7 @@
 // app/src/components/StockChart.jsx — TradingView Lightweight Charts v5 wrapper
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
+import { saveFileOrSay } from '../lib/saveFile'
 import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
@@ -11187,12 +11188,8 @@ function StockChartBody({
               const canvas = chart.takeScreenshot()
               canvas.toBlob((blob) => {
                 if (!blob) return
-                const url = URL.createObjectURL(blob)
-                const a = document.createElement('a')
-                a.href = url
-                a.download = `${sym || 'chart'}_${resolvedTf || ''}.png`
-                document.body.appendChild(a); a.click(); a.remove()
-                setTimeout(() => URL.revokeObjectURL(url), 1000)
+                // the one download door: the iOS app's share sheet, an anchor download elsewhere
+                saveFileOrSay(blob, `${sym || 'chart'}_${resolvedTf || ''}.png`)
               })
             } catch { /* screenshot unsupported */ }
           }

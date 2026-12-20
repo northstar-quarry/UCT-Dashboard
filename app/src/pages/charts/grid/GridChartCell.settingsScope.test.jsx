@@ -191,12 +191,15 @@ describe('a multi-chart grid cell edits the main chart', () => {
     expect(screen.getByRole('button', { name: 'Chart settings' })).toBeTruthy()
   })
 
-  it('without a writer (the screener) there is no gear, and an edit writes nothing anywhere', () => {
+  // (2026-12-19, owner: every chart carries the main chart's settings, and an edit made on any chart is the main
+  // chart's edit) without a board writer (the screener) the edit reaches the MAIN chart through the own-chart
+  // writer: here, with no /charts board saved, its seed. Never the cell's own settings.
+  it('without a writer (the screener) there is no gear, and an edit writes the main chart, never the cell', () => {
     const onChange = vi.fn()
     renderCell({ id: 'c7', sym: 'AAPL', tf: 'D', chartType: null }, onChange)
     expect(screen.queryByRole('button', { name: 'Chart settings' })).toBeNull()
     pressCtrlI()
-    expect(chartSettingsWrites()).toEqual([])
+    expect(chartSettingsWrites().length).toBe(1)
     expect(onChange.mock.calls.filter(([c]) => c.settings)).toEqual([])
   })
 

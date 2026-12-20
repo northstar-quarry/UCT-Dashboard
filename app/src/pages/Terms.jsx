@@ -11,15 +11,15 @@ export default function Terms() {
       <div className={styles.prose}>
         <h2>1. Acceptance of Terms</h2>
         <p>
-          By accessing or using UCT Intelligence ("the Service"), operated by UCT Intelligence LLC
-          ("we", "us", "our"), you agree to be bound by these Terms of Service. If you do not agree
+          By accessing or using UCT Intelligence ("the Service"), operated by Uncharted Territory LLC,
+          doing business as UCT Intelligence ("we", "us", "our"), you agree to be bound by these Terms of Service. If you do not agree
           to these terms, do not use the Service.
         </p>
 
         <h2>2. Description of Service</h2>
         <p>
           UCT Intelligence provides market analysis tools, data visualizations, and
-          AI-generated trading intelligence for informational and educational purposes.
+          AI-generated market research for informational and educational purposes.
           The Service includes features such as the Morning Wire, UCT 20 portfolio tracker,
           breadth monitor, scanner, theme tracker, trade journal, research notebook, and
           related tools.
@@ -63,7 +63,7 @@ export default function Terms() {
         <h2>5. Intellectual Property</h2>
         <p>
           Except for Your Content (below), all content, data, analysis, and software provided
-          through the Service is owned by UCT Intelligence LLC or its licensors and protected by
+          through the Service is owned by Uncharted Territory LLC or its licensors and protected by
           copyright and intellectual property laws. You may not reproduce, distribute, modify,
           or create derivative works from any of it without prior written consent.
         </p>
@@ -118,7 +118,7 @@ export default function Terms() {
 
         <h2>7. Limitation of Liability</h2>
         <p>
-          To the maximum extent permitted by law, UCT Intelligence LLC shall not be liable
+          To the maximum extent permitted by law, Uncharted Territory LLC shall not be liable
           for any indirect, incidental, special, consequential, or punitive damages, including
           but not limited to loss of profits, data, or trading losses, arising from your use
           of the Service.
@@ -151,7 +151,7 @@ export default function Terms() {
         <p>
           Every post and comment has a Report button. A moderator reviews every report within
           24 hours. To reach us about community content, write to{' '}
-          <a href="mailto:support@uctintelligence.com">support@uctintelligence.com</a>.
+          <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>.
         </p>
 
         <h2>9. Termination</h2>
@@ -179,7 +179,8 @@ export default function Terms() {
         <h2>12. Contact</h2>
         <p>
           Questions about these terms may be directed to{' '}
-          <a href="mailto:support@uctintelligence.com">support@uctintelligence.com</a>.
+          <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>. Help, account
+          deletion and how to report content: <Link to="/help">Help and support</Link>.
         </p>
 
         <h2>13. Third-Party Data — FRED&reg; API</h2>

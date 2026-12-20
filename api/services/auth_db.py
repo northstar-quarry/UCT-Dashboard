@@ -800,6 +800,10 @@ def init_db():
             )
             conn.commit()
 
+        # iOS PR-7b: self-serve deletion columns on deletion_requests (status, scheduled_for, ...).
+        from api.services import account_deletion as _account_deletion
+        _account_deletion.ensure_columns(conn)
+
         # Migration: add email_verified column if missing
         cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
         if "email_verified" not in cols:

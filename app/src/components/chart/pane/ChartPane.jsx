@@ -244,12 +244,9 @@ const SHIFT_F = chordById('SHIFT_F')
  *                          useChartSurfaceSettings: stored=null with no onStore
  *                          means this surface IS the user's one chart — it reads
  *                          the first /charts chart widget's settings (falling
- *                          back to the chart_settings seed) and, because that
- *                          read now outranks the global pref, renders NO
- *                          settings gear (editing here would write a
- *                          lower-priority layer that visibly does nothing —
- *                          settings stay editable on /charts, where they're
- *                          edited anyway); passing onStore isolates this surface
+ *                          back to the chart_settings seed) and WRITES there
+ *                          too (mainChartWriter.js): an edit on any surface is
+ *                          the main chart's edit; passing onStore isolates this surface
  *   chartsTheme            'default' | 'sunrise'
  *   stockChartProps        per-surface StockChart passthrough (crosshair bus,
  *                          hotkey arbitration, priceLines, markers, …)
@@ -326,14 +323,6 @@ function ChartPane({
   // row, no session toggle, no market clock, no settings gear. For ~320px-tall
   // popups where the full shell leaves no room for candles.
   const mini = density === 'mini'
-  // stored=null with no onStore is "this surface IS the user's one chart" (see
-  // useChartSurfaceSettings + the density/stored doc above): its read now
-  // resolves from the /charts workspace, so a settings write here would land
-  // on a lower-priority layer and appear to do nothing. Hide the gear rather
-  // than offer an edit that silently no-ops. A workspace widget/tab ALWAYS
-  // passes onStore (even before its first edit, when stored is still null),
-  // so this must key off both, not `stored` alone.
-  const isOwnChartSurface = stored === null && !onStore
 
   // ⛔⛔ (2026-12-06) A BREADTH ALIAS IS FETCHED BY ITS CANONICAL ID. A host may hold a conventional A/D ticker (`USAD`,
   // `NSAD`, a saved layout, a quick Enter in search): a bare word the edge sends to the stock-bars tier, which answers
@@ -979,7 +968,7 @@ function ChartPane({
   // A click on a stat opens HeaderStatMenu: rename, value / label color, shaded box, size, remove, "+ Add a stat…",
   // "Header settings…". Every write goes through `patchHeader` into the SAME keys Chart Settings → Header & legend
   // edits (statLabels, colors, statStyle, fields). Only where this pane's settings are editable (the gear's rule).
-  const statsEditable = !mini && !compact && !isOwnChartSurface && !isEcon
+  const statsEditable = !mini && !compact && !isEcon
   const [statMenu, setStatMenu] = useState(null)   // { key, el }
   const closeStatMenu = useCallback(() => setStatMenu(null), [])
   const onStatClick = useCallback((key, el) => setStatMenu((m) => (m && m.key === key ? null : { key, el })), [])
@@ -1023,11 +1012,11 @@ function ChartPane({
     if (Object.keys(patch).length) patchHeader(patch)
   }, [statMenuKey, hdr, patchHeader])
   // ⭐ UCT Agent (C1-127): read through refs by the imperative handle, so the Agent's door never goes stale:
-  // is the dialog open NOW (the read-back), and does this pane show the gear at all (not mini, not the own-chart surface)
+  // is the dialog open NOW (the read-back), and does this pane show the gear at all (not mini)
   const settingsOpenRef = useRef(false)
   settingsOpenRef.current = settingsOpen
   const settingsDoorRef = useRef(false)
-  settingsDoorRef.current = !mini && !isOwnChartSurface
+  settingsDoorRef.current = !mini
   // ⭐ A1.2 — the indicator Undo stack this pane's chart shares (StockChart toasts from it).
   // ONLY the Chart Settings modal's own edits are recorded here (and template applies, via
   // `applySettingsRecorded`); `applySettings` stays unrecorded. The Agent writes through
@@ -1848,14 +1837,11 @@ function ChartPane({
           </button>
         )}
         {slots?.tfBarRight}
-        {/* Chart settings gear — omitted for mini (no room, no chrome) and
-            for a surface that IS the user's one chart (stored=null, no
-            onStore): its settings read now resolves from the /charts
-            workspace, so an edit made HERE would write the global
-            chart_settings pref — a layer that read now outranks — and
-            appear to silently do nothing. Settings stay editable on
-            /charts, where they're edited anyway. */}
-        {!mini && !isOwnChartSurface && !integratedHeader && (
+        {/* Chart settings gear — omitted for mini (no room, no chrome). On a
+            surface that IS the member's one chart (stored=null, no onStore) an
+            edit writes the MAIN /charts chart (mainChartWriter.js), so the gear
+            is the same door as on /charts (owner 2026-12-19). */}
+        {!mini && !integratedHeader && (
           <button
             type="button"
             className={styles.chartSettingsBtn}
@@ -1930,7 +1916,7 @@ function ChartPane({
             ? (
               <>
                 {/* Integrated /charts header: the settings gear sits with the window buttons. */}
-                {!mini && !isOwnChartSurface && (
+                {!mini && (
                   <button
                     type="button"
                     className={styles.chartSettingsBtn}
