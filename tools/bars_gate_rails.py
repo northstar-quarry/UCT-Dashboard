@@ -50,7 +50,10 @@ NAMED = ("tests/test_index_developing_bar.py", "tests/test_intraday_tail_current
          # writers born after it (#3411 #3422 #3425 #4556 #5214), and a stub kept answering `True` after #3232 made
          # `_history_keys` answer a dict.
          "tests/test_contract_stamp.py",
-         "tests/test_history_rev_content_base.py")
+         "tests/test_history_rev_content_base.py",
+         # 2026-12-20: bars_fetch's daily tail fill lays a session only on Massive's grouped proof (BARS_YF_TAIL_PROOF,
+         # on by default); its rails are not named test_bars_*, and the old fill stored 393 phantom rows in the replay
+         "tests/test_daily_tail_proof.py")
 REQUIRED = ("tests/test_bar_contract.py", "tests/test_bars_server_include_today.py",
             "tests/test_index_developing_bar.py", "tests/test_intraday_tail_currentness.py")
 #: path -> why it is not gated. Each one is red on a clean runner (`tools/remote_tests.py`), named here so
