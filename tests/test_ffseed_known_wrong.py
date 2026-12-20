@@ -19,9 +19,10 @@ TRUE = next(b for b in ROWS if b["t"] == BAD["t"])
 
 @pytest.fixture
 def listed(tmp_path, monkeypatch):
-    def put(fix=None, out=None):
+    def put(fix=None, out=None, drop=None, served=None):
         p = tmp_path / f"{len(list(tmp_path.iterdir()))}.json"
-        p.write_text(json.dumps({"fix": fix or {}, "out": out or {}}))
+        p.write_text(json.dumps({"fix": fix or {}, "out": out or {}, **({"drop": drop} if drop is not None else {}),
+                                 **({"served": served} if served is not None else {})}))
         monkeypatch.setattr(kw, "PATH", str(p))
     monkeypatch.delenv("FFSEED_KNOWN_WRONG", raising=False)
     return put
@@ -96,10 +97,68 @@ def test_one_bad_entry_costs_that_ticker_its_correction_and_nothing_else(listed,
     listed(fix={"15": {"AAA": entry, "BBB": [[BAD["t"], OHLC(BAD), OHLC(TRUE)]]}}, out={"5": {"AAA": entry}})
     pack, st, _ = build()
     assert st["symbols"] == 2 and high_at(pack, "AAA", BAD["t"])[0] == 140.0
+    listed(drop={"15": {"AAA": entry}}, fix={"15": {"BBB": [[BAD["t"], OHLC(BAD), OHLC(TRUE)]]}})
+    pack, st, _ = build()
+    assert st["symbols"] == 2 and high_at(pack, "AAA", BAD["t"])[0] == 140.0
     assert high_at(pack, "BBB", BAD["t"])[0] == TRUE["h"]
     listed(out={"15": {"AAA": entry, "BBB": [[BAD["t"], OHLC(BAD)]]}})
     _pack, st, _ = build()
     assert st["symbols"] == 1 and st["known_wrong"] == 1
+
+
+def served_times(data, sym):
+    return [b["t"] for b in fmt.read_served(data, sym)]
+
+
+def test_a_dropped_bar_leaves_the_pack_and_the_ticker_stays(listed):
+    """(2026-12-20) A bar the server holds in neither session: gone from the pack, the ticker packed with the rest."""
+    listed(drop={"15": {"AAA": [[BAD["t"], OHLC(BAD)]]}})
+    pack, st, _ = build()
+    aaa, bbb = served_times(pack, "AAA"), served_times(pack, "BBB")
+    assert st["symbols"] == 2 and st["known_wrong"] == 0
+    assert BAD["t"] not in aaa and BAD["t"] in bbb
+    assert sorted(set(bbb) - set(aaa)) == [BAD["t"]], "only the listed bar went"
+
+
+def test_a_drop_compares_first(listed):
+    other = dict(BAD, h=139.0)
+    listed(drop={"15": {"AAA": [[BAD["t"], OHLC(BAD)]]}})
+    pack, st, _ = build(rows=[other if b["t"] == BAD["t"] else b for b in ROWS])
+    assert st["symbols"] == 2 and high_at(pack, "AAA", BAD["t"])[0] == 139.0
+
+
+def test_a_drop_of_the_windows_first_row_leaves_the_ticker_out(listed):
+    listed()
+    t0 = served_times(build()[0], "AAA")[0]                     # the window's first row, with nothing listed
+    first = next(b for b in WRONG if b["t"] == t0)
+    listed(drop={"15": {"AAA": [[first["t"], OHLC(first)]]}})
+    pack, st, counts = build()
+    assert st["symbols"] == 1 and st["known_wrong"] == 1 and set(fmt.read_trailer(pack)["symbols"]) == {"BBB"}
+
+
+def test_a_drop_and_a_fix_of_one_ticker_both_hold(listed):
+    nxt = next(b for b in WRONG if b["t"] > BAD["t"] and ffseed.is_rth_bar(b["t"]))
+    listed(fix={"15": {"AAA": [[BAD["t"], OHLC(BAD), OHLC(TRUE)]]}}, drop={"15": {"AAA": [[nxt["t"], OHLC(nxt)]]}})
+    pack, st, _ = build()
+    assert st["symbols"] == 2 and high_at(pack, "AAA", BAD["t"])[0] == TRUE["h"] and nxt["t"] not in served_times(pack, "AAA")
+
+
+def test_a_served_correction_holds_in_the_pack_and_the_store_job_never_sees_it(listed):
+    """(2026-12-20) `served`: what /api/bars answers for the bar, for the packs only. bars_own_wicks writes `fix` bars into
+    the store; it reads only `fix`."""
+    from api.services import bars_own_wicks as ow
+    listed(served={"15": {"AAA": [[BAD["t"], OHLC(BAD), [*OHLC(TRUE), 77]]]}})
+    pack, st, _ = build()
+    assert st["symbols"] == 2 and high_at(pack, "AAA", BAD["t"]) == (TRUE["h"], TRUE["l"], 77.0)
+    assert ow.listed(BAD["t"] - 1, BAD["t"] + 1) == {}
+    listed(fix={"15": {"AAA": [[BAD["t"], OHLC(BAD), OHLC(TRUE)]]}})
+    assert set(ow.listed(BAD["t"] - 1, BAD["t"] + 1)) == {"AAA"}, "CONTROL: a fix entry is the store job's"
+
+
+def test_a_drop_of_another_timeframe_changes_nothing(listed):
+    listed(drop={"60": {"AAA": [[BAD["t"], OHLC(BAD)]]}})
+    pack, st, _ = build()
+    assert st["symbols"] == 2 and BAD["t"] in served_times(pack, "AAA")
 
 
 def test_the_manifest_says_how_many_were_left_out(listed):
@@ -126,3 +185,14 @@ def test_the_shipped_list_is_whole():
         assert tf in step and len(by) < 1500
         for sym, rows in by.items():
             assert rows and all(ffseed.is_rth_bar(t) and len(o) == 4 for t, o in rows), sym
+    for tf, by in got.get("served", {}).items():
+        assert tf in step and not set(by) & set(got["out"].get(tf, {})) and not set(by) & set(got["fix"].get(tf, {}))
+        for sym, rows in by.items():
+            for t, old, new in rows:
+                o, h, l, c = new[:4]
+                assert ffseed.is_rth_bar(t) and len(old) == 4 and old != new[:4] and len(new) in (4, 5), sym
+                assert 0 < l <= min(o, c) <= max(o, c) <= h, sym
+    for tf, by in got.get("drop", {}).items():
+        assert tf in step and not set(by) & set(got["out"].get(tf, {}))
+        for sym, rows in by.items():
+            assert rows and all(ffseed.is_rth_bar(t) and t % step[tf] == 0 and len(o) == 4 for t, o in rows), sym
