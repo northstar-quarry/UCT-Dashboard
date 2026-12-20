@@ -53,9 +53,9 @@ describe('the typed candidate pool reads in input-quiet time', () => {
 
   it('P3 CONTROL: a quiet page reads a candidate at once', async () => {
     const w = boot()
-    await turns(INPUT_QUIET_MS + 10)
+    vi.setSystemTime(NOW + 60_000)                         // (the page clock is shared: the last key is a minute old)
     w.pf.warmTypedCandidates(['CRM'], '5')
-    await turns(0)
+    await turns(5)                                         // (held, it would wait INPUT_QUIET_MS)
     expect(w.reads('CRM')).toBe(1)
     w.store.dispose()
   })
