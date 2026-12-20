@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CheckGrid, CheckRow, Note, SetRow, SoftCheck } from '../../pages/settings/SettingsKit'
-import { getPushPermission, getPushToken, haptic, onPushToken, registerPush, requestPushPermission } from '../../lib/nativeBridge'
+import { getPushPermission, getPushToken, haptic, nativeDeviceWords, onPushToken, registerPush, requestPushPermission } from '../../lib/nativeBridge'
 
-// ── iOS app PR-9 — "Notifications on this iPhone" ─────────────────────────────────────────────
+// ── iOS app PR-9 — "Notifications on this iPhone" ("on this phone" in the Android app) ──────────
 // The phone app's half of Settings → push. WKWebView has no Web Push, so inside the app this row
 // replaces PushNotificationsRow's browser toggle (PushNotificationsRow picks it by CAPABILITY,
 // `native-push`). Server: /api/app/push/* (api/routers/app_push.py), dark until APP_PUSH_ENABLED:
 // /config answers 404 and this row renders nothing (402 for a free member: nothing either).
 //
 // ⛔ iOS permission is asked ONLY inside the click handler below, never on mount.
+// Words for the device come from nativeDeviceWords() (iPhone / phone); behaviour never branches on platform.
 
 const TOKEN_WAIT_MS = 10000
 
@@ -86,6 +87,8 @@ export default function AppPushRow() {
 
   if (!config) return null
 
+  const words = nativeDeviceWords()
+
   const turnOn = async () => {
     const asked = await requestPushPermission()
     const state = asked?.receive ?? null
@@ -97,9 +100,9 @@ export default function AppPushRow() {
     }
     await registerPush()
     const tok = await waitForToken()
-    if (!tok) { setMsg({ tone: 'bad', text: 'This iPhone did not get a notification address from Apple. Try again in a minute.' }); return }
+    if (!tok) { setMsg({ tone: 'bad', text: `This ${words.device} did not get a notification address from ${words.pushSource}. Try again in a minute.` }); return }
     const ok = await send('/api/app/push/register', 'POST', tok)
-    if (!ok) { setMsg({ tone: 'bad', text: 'Could not save this iPhone. Try again.' }); return }
+    if (!ok) { setMsg({ tone: 'bad', text: `Could not save this ${words.device}. Try again.` }); return }
     tokenRef.current = tok
     setOn(true)
     haptic('success')
@@ -134,10 +137,10 @@ export default function AppPushRow() {
         checked={on}
         onChange={onToggle}
         busy={busy}
-        label="Notifications on this iPhone"
+        label={`Notifications on this ${words.device}`}
         hint={perm === 'denied' && !on
-          ? 'Notifications are off for UCT in the iPhone Settings app. Turn them on there (Settings, UCT, Notifications).'
-          : 'Alerts arrive on this iPhone even when UCT is closed. Choose which kinds below.'}
+          ? words.notificationsOff
+          : `Alerts arrive on this ${words.device} even when UCT is closed. Choose which kinds below.`}
       />
       {on && prefs && (
         <>
@@ -149,13 +152,15 @@ export default function AppPushRow() {
               ))}
             </CheckGrid>
           </SetRow>
-          <CheckRow
-            checked={prefs.time_sensitive !== false}
-            onChange={() => savePrefs({ time_sensitive: prefs.time_sensitive === false })}
-            label="Price and scan alerts break through Focus"
-            hint="Marks them Time Sensitive, so they arrive during a Focus mode that allows it."
-            testId="app-push-time-sensitive"
-          />
+          {words.focus && (
+            <CheckRow
+              checked={prefs.time_sensitive !== false}
+              onChange={() => savePrefs({ time_sensitive: prefs.time_sensitive === false })}
+              label="Price and scan alerts break through Focus"
+              hint="Marks them Time Sensitive, so they arrive during a Focus mode that allows it."
+              testId="app-push-time-sensitive"
+            />
+          )}
           <CheckRow
             checked={!!quiet.enabled}
             onChange={() => savePrefs({ quiet_hours: { enabled: !quiet.enabled } })}

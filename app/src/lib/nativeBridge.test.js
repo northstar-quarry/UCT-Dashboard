@@ -3,7 +3,7 @@ import { isDesktopApp } from './desktopBridge'
 import {
   getNativeInfo, hasNativeCapability, haptic, isMobileApp, isNativeApp, nativeBridgeInfo, nativePlatform,
   getPushToken, getSessionStatus, onPushToken, openExternal, reportAppEvent, sessionRecover, sessionSignOut, share,
-  shellBillingMode,
+  shellBillingMode, nativeDeviceWords,
 } from './nativeBridge'
 
 const desktop = () => ({
@@ -192,5 +192,45 @@ describe('iOS bridge v3 capabilities (badge, session-keeper, push.getToken)', ()
     window.uctNative = v3({ session: { enroll: vi.fn() }, push: v2Push })
     expect(hasNativeCapability('session-keeper')).toBe(false)
     expect(hasNativeCapability('native-push')).toBe(false) // a shell without push.getToken
+  })
+})
+
+describe('the Android app (tests/fixtures/android_bridge.json, bridge v3)', () => {
+  afterEach(() => { delete window.uctNative })
+  // the Android facade carries every method (badge.* reject) but lists only the capabilities it serves
+  const android = (over = {}) => ios({
+    platform: 'android',
+    bridgeVersion: 3,
+    capabilities: ['biometric', 'haptics', 'share', 'saveFile', 'openExternal', 'status-bar', 'app-update',
+      'billing-mode', 'site-events', 'session-keeper'],
+    badge: { set: vi.fn(async () => { throw new Error('unsupported') }), clear: vi.fn() },
+    session: { enroll: vi.fn(), recover: vi.fn(), signOut: vi.fn(), status: vi.fn() },
+    ...over,
+  })
+
+  it('is a mobile app like iOS, never the desktop app', () => {
+    window.uctNative = android()
+    expect(nativePlatform()).toBe('android')
+    expect(isMobileApp()).toBe(true)
+    expect(isDesktopApp()).toBe(false)
+    expect(shellBillingMode()).toBe('none')
+  })
+
+  it('badge is absent on Android even though the methods exist, so a badge control hides', () => {
+    window.uctNative = android()
+    expect(hasNativeCapability('badge')).toBe(false)
+    expect(hasNativeCapability('session-keeper')).toBe(true)
+    expect(hasNativeCapability('native-push')).toBe(false)   // conditional: only a google-services build lists it
+    window.uctNative = android({ capabilities: ['native-push'] })
+    expect(hasNativeCapability('native-push')).toBe(true)
+  })
+
+  it('device words follow the shell: iPhone, phone, else neutral', () => {
+    window.uctNative = android()
+    expect(nativeDeviceWords()).toMatchObject({ device: 'phone', pushSource: 'Google', focus: false })
+    window.uctNative = ios()
+    expect(nativeDeviceWords()).toMatchObject({ device: 'iPhone', pushSource: 'Apple', focus: true })
+    delete window.uctNative
+    expect(nativeDeviceWords()).toMatchObject({ device: 'device', focus: false })
   })
 })
