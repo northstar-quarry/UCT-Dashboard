@@ -6,7 +6,7 @@ import BrandSplash from './BrandSplash'
 // than a second, drifting regex.
 import { normalizeSym } from '../pages/calendar/useEarningsModalRoute'
 import { FREE_PAGES, UPGRADE_PATH } from '../constants/freePages'
-import { quickActionLoginPath } from '../lib/quickActions'
+import { quickActionLoginPath } from '../lib/quickActionsEntry'
 import { takeBootMaintenance, MAINTENANCE_URL, MAINTENANCE_TIMEOUT_MS } from '../lib/bootFetch'
 
 function MaintenancePage() {

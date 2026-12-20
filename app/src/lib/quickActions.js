@@ -18,8 +18,10 @@
 
 export const QA_PARAM = 'qa'
 export const QUICK_ACTIONS = Object.freeze(['search', 'alerts', 'today', 'charts', 'symbol'])
-/** Window event AlertBell listens for: open the alert list. */
-export const QUICK_ACTION_OPEN_ALERTS = 'uct:quick-action-alerts'
+// The two pieces first load needs (AlertBell, AuthGuard) live in quickActionsEntry.js, so this module stays in the
+// listener's lazy chunk: a module any first-load file imports is bundled into first load whole.
+import { QUICK_ACTION_OPEN_ALERTS } from './quickActionsEntry'
+export { QUICK_ACTION_OPEN_ALERTS, quickActionLoginPath } from './quickActionsEntry'
 
 /** The quick action named in a query string, or null. Unknown names are ignored (an older or newer shell). */
 export function readQuickAction(search) {
@@ -37,13 +39,6 @@ export function stripQuickAction(search) {
   p.delete(QA_PARAM)
   const q = p.toString()
   return q ? `?${q}` : ''
-}
-
-/** For a signed-out member opening a quick action: the login page that brings them back to it. Null otherwise.
- *  AuthGuard calls it on first load, so it stays one regex (any `qa=`; the target page ignores an unknown name). */
-export function quickActionLoginPath(location) {
-  if (!location || !/[?&]qa=/.test(location.search || '')) return null
-  return `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`
 }
 
 /** Apply a quick action on this address once (components/NativeRouteListener.jsx): strip `qa` (history.state kept),

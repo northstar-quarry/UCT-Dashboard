@@ -26,7 +26,7 @@ import { renderInlineMarkdown, stripMarkdown } from '../lib/inlineMarkdown'
 import styles from './AlertBell.module.css'
 import { sectionFetcher } from './research/sections/sectionFetch'
 import { setAppBadge } from '../lib/nativeBridge'
-import { QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActions'
+import { QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActionsEntry'
 
 // `credentials: 'same-origin'` is the browser default, stated explicitly
 // because the session cookie is now load-bearing: without it every request is
