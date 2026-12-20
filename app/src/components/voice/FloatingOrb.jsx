@@ -19,6 +19,8 @@ import styles from './FloatingOrb.module.css'
 
 const POS_KEY = 'voice.orb.position'
 const COACHMARK_KEY = 'voice.orb.coachmarkSeen'
+// On touch the "Meet Compass" card shows once and dismisses itself after this long (D16; the hub coach mark's 8 s).
+const COACHMARK_TOUCH_MS = 8000
 const DRAG_THRESHOLD_PX = 5
 const EDGE_PADDING_PX = 8
 const IDLE_TUCK_MS = 4000
@@ -227,7 +229,10 @@ export default function FloatingOrb({ context = 'global' }) {
     if (!window.matchMedia('(max-width: 1024px)').matches) return undefined
     const onPress = () => dismissCoachmark()
     window.addEventListener('pointerdown', onPress, true)
-    return () => window.removeEventListener('pointerdown', onPress, true)
+    // App defect D16 (2026-12-19): nor does it wait for a press. A member who only reads had the card over the lower
+    // part of the page until they touched something; it now leaves by itself after COACHMARK_TOUCH_MS, for good.
+    const timer = setTimeout(dismissCoachmark, COACHMARK_TOUCH_MS)
+    return () => { clearTimeout(timer); window.removeEventListener('pointerdown', onPress, true) }
   }, [coachmarkUp, dismissCoachmark])
   const coachmarkPortal = coachmarkUp
     ? createPortal(<OrbCoachmark onDismiss={dismissCoachmark} />, firstRunSlot)

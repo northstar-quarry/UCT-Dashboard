@@ -4037,11 +4037,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 onClick={() => handleTogglePublic(wl)}
                 title={wl.is_public ? 'Make Private' : 'Share with community'}
               >{wl.is_public ? <UIcon name="unlock" size={13} /> : <UIcon name="lock" size={13} />}</button>
-              <button
+              {/* App defect D15 (2026-12-19): on touch the × sat one tap from deleting a list, always visible. There
+                  the delete lives in the list's long-press menu ("Delete list…", which still confirms); a mouse keeps it. */}
+              {!isTouch && <button
                 className={`${styles.wlActionBtn} ${styles.wlDeleteBtn}`}
                 onClick={() => handleDeleteList(wl.id)}
                 title="Delete watchlist"
-              >×</button>
+              >×</button>}
             </div>
           )}
         </div>
@@ -5064,6 +5066,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               <button className={`${styles.ctxItem} ${styles.ctxItemDanger}`} onClick={() => handleRemoveStarred(ctxMenu.id)}>
                 Remove starred ({getStarredSyms(ctxMenu.id).length})
               </button>
+            )}
+            {isTouch && ctxMenu.isOwner && ctxMenu.id !== 'flagged' && (
+              <button className={`${styles.ctxItem} ${styles.ctxItemDanger}`} data-testid="watchlist-delete-touch" onClick={() => {
+                const id = ctxMenu.id
+                setCtxMenu(null)
+                handleDeleteList(id)
+              }}>Delete list…</button>
             )}
           </>
         )

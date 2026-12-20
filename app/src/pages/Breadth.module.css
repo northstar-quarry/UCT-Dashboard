@@ -1252,3 +1252,5 @@ tbody tr { cursor: pointer; }
 
 /* the Today tab's header, portaled into the tab bar's right side (owner 2026-12-01) */
 .todaySlot { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+/* D13: on a phone the slot may not be wider than the bar, so what it holds wraps inside it (TodayHeader.module.css). */
+@media (max-width: 640px) { .todaySlot { max-width: 100%; flex-wrap: wrap; justify-content: flex-start; } }

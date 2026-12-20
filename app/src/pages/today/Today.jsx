@@ -99,34 +99,74 @@ function WireWidget() {
   )
 }
 
+// "My alerts" (app defect D12, 2026-12-19): the price alerts the member is WATCHING first, then what fired. It read
+// only fired notifications, so an account with three active alerts and nothing fired yet was told "No alerts yet".
 function AlertsWidget() {
   const auth = useContext(AuthContext)
   const userId = auth?.user?.id ?? null
   const navigate = useNavigate()
   // AlertBell's own key: one request between them, and the bell's poll keeps this fresh.
   const { data, error } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => jsonFetcher(url))
-  if (error) return <p className={styles.muted}>Alerts could not be read right now.</p>
-  if (!data) return <div className={styles.skeleton} aria-busy="true" />
-  const items = Array.isArray(data) ? data.slice(0, 4) : []
-  if (!items.length) return <p className={styles.muted}>No alerts yet. Set one from any chart and it lands here and in the bell.</p>
+  // The chart menus' key (hooks/useWatchlistAlerts.js): one request between them.
+  const { data: watching } = useSWR(userId ? '/api/watchlist-alerts' : null, jsonFetcher)
+  const active = Array.isArray(watching) ? watching.filter((x) => x && x.is_active) : []
+  const fired = Array.isArray(data) ? data.slice(0, active.length ? 3 : 4) : []
+  if (error && !active.length) return <p className={styles.muted}>Alerts could not be read right now.</p>
+  if (!data && !watching) return <div className={styles.skeleton} aria-busy="true" />
+  if (!fired.length && !active.length) {
+    return <p className={styles.muted}>No alerts yet. Set one from any chart and it lands here and in the bell.</p>
+  }
   return (
-    <ul className={styles.list}>
-      {items.map((a) => {
-        const to = safeInternalPath(a.data?.research_url)
-        return (
-          <li key={a.id}>
-            <button type="button" className={styles.row} disabled={!to} onClick={() => to && navigate(to)}>
-              <span className={styles.rowMain}>
-                <span className={`${styles.rowTitle} ${!a.read ? styles.unread : ''}`}>{renderInlineMarkdown(a.title)}</span>
-                {a.message && <span className={styles.rowSub}>{renderInlineMarkdown(a.message)}</span>}
-              </span>
-              {a.created_at && <span className={styles.rowMeta}>{timeAgoShort(a.created_at)}</span>}
-            </button>
-          </li>
-        )
-      })}
-    </ul>
+    <div>
+      {active.length > 0 && (
+        <>
+          <div className={styles.kicker}>Watching {active.length}</div>
+          <ul className={styles.list} data-today-alerts-active="">
+            {active.slice(0, 4).map((x) => (
+              <li key={`w${x.id}`}>
+                <button type="button" className={styles.row}
+                  onClick={() => navigate(`/charts?sym=${encodeURIComponent(x.sym)}`)}>
+                  <span className={styles.rowMain}>
+                    <span className={styles.rowTitle}>{x.sym}</span>
+                    <span className={styles.rowSub}>{alertLevelText(x)}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {fired.length > 0 && (
+        <>
+          {active.length > 0 && <div className={styles.kicker}>Fired</div>}
+          <ul className={styles.list}>
+            {fired.map((x) => {
+              const to = safeInternalPath(x.data?.research_url)
+              return (
+                <li key={x.id}>
+                  <button type="button" className={styles.row} disabled={!to} onClick={() => to && navigate(to)}>
+                    <span className={styles.rowMain}>
+                      <span className={`${styles.rowTitle} ${!x.read ? styles.unread : ''}`}>{renderInlineMarkdown(x.title)}</span>
+                      {x.message && <span className={styles.rowSub}>{renderInlineMarkdown(x.message)}</span>}
+                    </span>
+                    {x.created_at && <span className={styles.rowMeta}>{timeAgoShort(x.created_at)}</span>}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </div>
   )
+}
+
+/** "Crosses above $150.00" for a stored price alert. */
+export function alertLevelText(x) {
+  const n = Number(x?.target_price)
+  const price = Number.isFinite(n)
+    ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}` : ''
+  return `Crosses ${x?.direction === 'above' ? 'above' : 'below'} ${price}`.trim()
 }
 
 function QuoteRows({ syms, empty }) {
