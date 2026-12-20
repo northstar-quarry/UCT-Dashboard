@@ -17,6 +17,7 @@ import { readMemberInterestSurfaces } from '../lib/memberInterest'
 import { readCalendarDepth } from '../pages/calendar/depth/calendarDepthFlags'
 import { fetchRiding503, failureDetail } from '../lib/retryAfter503'
 import { sessionRecover, sessionSignOut } from '../lib/nativeBridge'
+import { memberArrived, sealMemberStorage, reloadForNewMember } from '../lib/persistence/memberScope'
 import { unregisterThisDevice } from '../lib/appPush'
 import { BillingUnavailableError, billingMode, setBillingModes } from '../lib/billingMode'
 
@@ -319,6 +320,9 @@ export function AuthProvider({ children }) {
       if (res.ok) {
         const data = await res.json()
         if (fromBoot) noteBootUser(data.user?.id ?? null)
+        // ⛔⛔ (Lane O1) this browser's member data becomes THIS member's before anything renders for them, and BEFORE the
+        // auth record below is rewritten (it is the legacy owner's evidence). Another member held in this page: reload.
+        if (memberArrived(data.user?.id ?? null).reload) reloadForNewMember()
         // ⭐ (2026-11-29, /charts first open) the member is published BEFORE React renders them. The readers gated on
         // the user (usePreferences(!loading && !!user), the board) mount in the commit that sets it, and SWR fetches
         // from a layout effect, which runs before this provider's passive effect below: with the member unpublished
@@ -351,6 +355,8 @@ export function AuthProvider({ children }) {
         // (iOS PR-10) inside the phone app a dropped cookie is not a sign-out: the shell re-signs in with its device
         // credential and reloads the page (at most once a minute; a no-op in a browser and when the feature is dark)
         if (res.status === 401) sessionRecover()
+        // ⛔ (Lane O1) nobody is signed in: the member data on this device is sealed to its owner, never left for the next
+        sealMemberStorage()
         publishPrefsUser(null)
         setSignedInHint(false)
         // ⛔ a seeded member is never left on screen once auth has said no
@@ -379,6 +385,7 @@ export function AuthProvider({ children }) {
     if (!data?.user) return
     provisionalRef.current = true
     seededAtRef.current = Date.now()
+    memberArrived(data.user.id)   // (Lane O1) the seeded member's own data, never the last account's
     publishPrefsUser(data.user.id)
     // a record is only ever written for a member who may enter (lib/authSnapshot.js): the verification state is not kept
     data.user = { ...data.user, email_verified: true }
@@ -490,6 +497,7 @@ export function AuthProvider({ children }) {
     // 2FA accounts don't get a session from the password alone — the caller
     // shows the code step and finishes via verifyTotp.
     if (data.requires_totp) return data
+    if (memberArrived(data.user?.id ?? null).reload) reloadForNewMember()   // (Lane O1) see fetchUser
     setUser(data.user)
     pingOtherTabs()
     setPlan(data.plan)
@@ -515,6 +523,7 @@ export function AuthProvider({ children }) {
       throw e
     }
     const data = await res.json()
+    if (memberArrived(data.user?.id ?? null).reload) reloadForNewMember()   // (Lane O1) see fetchUser
     setUser(data.user)
     pingOtherTabs()
     setPlan(data.plan)
@@ -537,6 +546,7 @@ export function AuthProvider({ children }) {
       throw new Error(err.detail || 'Signup failed')
     }
     const data = await res.json()
+    if (memberArrived(data.user?.id ?? null).reload) reloadForNewMember()   // (Lane O1) see fetchUser
     setUser(data.user)
     pingOtherTabs()
     setPlan(data.plan)
@@ -549,6 +559,9 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     // ⛔ (review of #3518, S2) the device forgets the member FIRST, synchronously: a sign-out held by a deploy and a tab
     // closed meanwhile must never leave the member seeded on a shared device
+    // ⛔⛔ (Lane O1) and the member's data on this device is sealed to them (moved to their vault), before anything is
+    // awaited: the next account to sign in here never reads it, and this member gets it back when they return
+    sealMemberStorage()
     clearAuthSnapshot()
     clearBoardSnapshot()   // (2026-11-29) the member's board copy never outlives their session on this device
     // (2026-12-02) ...nor the kept definitions list: only the 401 path forgot it; a pressed sign-out left it in storage

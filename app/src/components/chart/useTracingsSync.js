@@ -18,6 +18,8 @@ import { useEffect, useRef, useCallback } from 'react'
 import usePreferences, { parsePref } from '../../hooks/usePreferences'
 import * as drawingsStore from './drawingsStore'
 import { TRACINGS_STORE_ENABLED } from './tracingsStoreFlag'
+import { prefsUser } from '../../lib/prefsSession'
+import { OWNER_KEY, readUnclaimedTracings, claimUnclaimedTracings } from '../../lib/persistence/memberScope'
 
 const PREF_KEY = 'tracings_doc'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -50,6 +52,50 @@ export function hasTracingContent(doc) {
   return false
 }
 
+// ─── ONE ACCOUNT'S SHEETS (Lane O1, 2026-12-20) ─────────────────────────────────
+//
+// ⛔⛔ This device's sheets are pushed only into the account they belong to. Before Lane O, account B signing in on a
+// browser account A had used found A's sheets as "this device's copy" and pushed them into B's account. The storage
+// itself is now one account's (lib/persistence/memberScope.js swaps it on every change of member); this is the second
+// lock, at the door that sends: the live keys must not be recorded as ANOTHER account's (or a signed-out one's). Fail
+// closed: nothing is sent, nothing is adopted over them, and the push stays owed.
+function liveSheetsAreForeign() {
+  let mark = null
+  try { mark = localStorage.getItem(OWNER_KEY) } catch { return true }
+  if (mark == null) return false                    // no record at all: storage the reconcile never ran on (tests)
+  const me = prefsUser()
+  return me == null || mark !== String(me)
+}
+
+/** Every id a tracings export names, but the shared default sheet's ('default' is every account's first sheet). */
+function tracingIds(doc, drawingsMaps) {
+  const ids = new Set()
+  for (const t of (doc && Array.isArray(doc.tracings) ? doc.tracings : [])) if (t && t.id && t.id !== 'default') ids.add(String(t.id))
+  for (const m of drawingsMaps) {
+    if (!m || typeof m !== 'object') continue
+    for (const list of Object.values(m)) for (const d of (Array.isArray(list) ? list : [])) if (d && d.id) ids.add(String(d.id))
+  }
+  return ids
+}
+
+/** ⭐ The UNCLAIMED sheets (a browser from before Lane O whose owner nothing on the device recorded) are released to
+ *  this account only when ITS SERVER COPY names the same sheets or drawings: the server says whose they are. */
+export function claimVerifiedTracings(serverDoc) {
+  const raw = readUnclaimedTracings()
+  if (!raw['uct-chart-tracings'] && !raw['uct-chart-drawings']) return false
+  const parse = (v) => { try { return JSON.parse(v || 'null') } catch { return null } }
+  const localDoc = parse(raw['uct-chart-tracings'])
+  const local = tracingIds(localDoc, [parse(raw['uct-chart-drawings']), ...Object.values((localDoc && localDoc.archive) || {})])
+  if (!local.size || !serverDoc) return false
+  const server = tracingIds(serverDoc, Object.values(serverDoc.byTracing || {}))
+  let match = false
+  for (const id of local) if (server.has(id)) { match = true; break }
+  if (!match) return false
+  if (!claimUnclaimedTracings(prefsUser())) return false
+  drawingsStore.reloadFromStorage()
+  return true
+}
+
 function useTracingsSyncViaPreferences() {
   const { prefs, setPref, loading, readFailed } = usePreferences(true, { keys: PREF_KEYS })
   const hydratedRef = useRef(false)
@@ -60,6 +106,8 @@ function useTracingsSyncViaPreferences() {
 
   const flushPush = useCallback(async () => {
     if (pushTimerRef.current) { clearTimeout(pushTimerRef.current); pushTimerRef.current = null }
+    // ⛔ (Lane O1) never another account's sheets: refused, and still owed
+    if (liveSheetsAreForeign()) { dirtyRef.current = true; return }
     // Monotonic timestamp: never emit one <= the last we pushed (clock-skew guard),
     // so our own writes always read as newer than what we last put on the server.
     // Strictly monotonic across ATTEMPTS, not just confirmed pushes: a failed
@@ -121,10 +169,14 @@ function useTracingsSyncViaPreferences() {
     // guess, and the push below stamped this device's (possibly older) tracings `Date.now()` over the account's newer
     // ones, which every other device then adopted as newest. Hydrate waits for a read that answered.
     if (loading || readFailed || hydratedRef.current) return
+    // ⛔ (Lane O1) storage recorded as another account's: nothing is adopted over it or pushed from it
+    if (liveSheetsAreForeign()) return
     hydratedRef.current = true
     const server = parsePref(prefs[PREF_KEY], null)   // { updatedAt, doc } | null
-    const hw = readHW()
     const serverUsable = !!(server && server.doc && typeof server.updatedAt === 'number')
+    // the unclaimed sheets this account's server copy names are this account's (before the mark is read: they bring it)
+    if (serverUsable) claimVerifiedTracings(server.doc)
+    const hw = readHW()
     // ⛔ AND THE REPAIR SHIPS WITH THE ORDERING FIX, because the ordering fix
     // alone helps only browsers that have not already gone wrong. A device whose
     // highwatermark was advanced by the old code is pinned FOREVER by the strict
@@ -216,6 +268,7 @@ function useTracingsSyncViaStore() {
 
   const flushPush = useCallback(async () => {
     if (pushTimerRef.current) { clearTimeout(pushTimerRef.current); pushTimerRef.current = null }
+    if (liveSheetsAreForeign()) { dirtyRef.current = true; return }   // (Lane O1) see the preferences path
     const doc = JSON.stringify(drawingsStore.exportTracings())
     const expectedRevision = lastPushedRevRef.current || null
     let res
@@ -265,13 +318,14 @@ function useTracingsSyncViaStore() {
     let cancelled = false
     ;(async () => {
       const server = await fetchTracings()
-      if (cancelled) return
-      const rev = readRev()
+      if (cancelled || liveSheetsAreForeign()) return
       let parsedDoc = null
       if (server && server.doc) {
         try { parsedDoc = JSON.parse(server.doc) } catch { parsedDoc = null }
       }
       const serverUsable = !!(server && parsedDoc && typeof server.revision === 'number')
+      if (serverUsable) claimVerifiedTracings(parsedDoc)
+      const rev = readRev()
       const serverHasContentWeLack =
         serverUsable && !drawingsStore.hasLocalTracingContent() && hasTracingContent(parsedDoc)
       if (serverUsable && (server.revision > rev || serverHasContentWeLack)) {
