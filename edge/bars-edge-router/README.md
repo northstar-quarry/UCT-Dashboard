@@ -243,7 +243,7 @@ each gzip on its own, in an object written **once** under a new name each time (
 | ask | answer |
 |---|---|
 | `GET .../snap-<SSSS>-<id>.bin` | the whole object as stored (it is not gzip as a whole), `immutable`; the data center keeps a copy for an hour after one R2 read (`X-Bars-Edge: live1m` / `live1m-edge`) |
-| `GET .../snap-<SSSS>-<id>.bin?parts=<offset>:<length>,...` | those byte ranges, read from R2 and joined in the order asked (`X-Bars-Edge: live1m-parts`), not kept. At most 40 ranges, 4 MB each, 16 MB together; a list that is not one is a 400 before R2 is asked, a range R2 answers short is a 416 (never joined), a missing object a 404 |
+| `GET .../snap-<SSSS>-<id>.bin?parts=<offset>:<length>,...` | those byte ranges, read from R2 and joined in the order asked (`X-Bars-Edge: live1m-parts`), not kept. At most 40 ranges, 1 MB each, 4 MB together (ranges that touch are ONE R2 read, and at most 6 reads are in flight); a list that is not one is a 400 before R2 is asked, a range R2 answers short is a 416 (never joined), a missing object a 404 |
 
 A device reads the chain and the shards its charts need in one `?parts=` request (a few hundred KB) and streams the
 whole object behind it (`app/src/lib/minuteFrames/consumer.js`). No new route, cookie scope or binding: the path is
