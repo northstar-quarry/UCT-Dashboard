@@ -4808,6 +4808,46 @@
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-20 (production, round 0 at +23 s after the #5653 deploy): the leader's first sets build ran on a member's thread and the other first readers waited on _SETS_BUILD_LOCK: /api/leadership 13.2 s, /api/rs-rankings 9.5 s, /api/nhnl/live 6.3 s (29.0 / 13.1 s on the deploy before). Rails: tests/test_deal_status_sets_never_wait.py (mutation-proved)."
     },
+    "BOOT_ROUND0_WARM": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/main.py::_round0_warm_enabled, read once in the web lifespan",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) and the 260-day breadth window, one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
+      "note": "Lane Q 2026-12-20 (production post-deploy harness): in round 0 (+23 s) and the next deploys' first rounds, etf-index-symbols 5.6-32.5 s, positioning overview 22.3-41.0 s, breadth brief 7.9-45.8 s. The dashboard chain starts at +20 s and reaches its breadth steps minutes later; it never built the 260-day window or the live payload. Rails: tests/test_round0_warm_carries.py."
+    },
+    "POSITIONING_OVERVIEW_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/services/positioning_service.py::_carry_enabled, read at each overview persist and at a process's first overview read",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each built overview is written to DATA_DIR/positioning_overview.json with its wall-clock build time; a process with no overview adopts it with the life it has left: younger than CACHE_TTL_S is fresh, older is served and refreshed behind the reader, older than 6 h is not adopted; never after clear_cache()); 0 = no carry. The first build of any key is single-flighted regardless.",
+      "note": "Lane Q 2026-12-20: /api/positioning/overview 22.3 s in round 0 of the control run, 38.8-41.0 s in the first rounds of the next two deploys. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
+    "SCAN_ETF_SET_AS_LIST": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/services/scan_volume.py::_etf_as_list, read at each ETF-set fetch",
+      "where": [
+        "web",
+        "worker"
+      ],
+      "default": "unset = on (the ETF exclusion set is cached under scan_etf_set as a sorted list, which cache_snapshot carries; readers get a set); 0 = cached as a Python set as before (not carried). The Polygon fetch is single-flighted regardless.",
+      "note": "Lane Q 2026-12-20: a set is not encodable by cache_snapshot, so every boot's first /api/nhnl/live (and IPO / Top-Gainers scan) paid a paginated Polygon reference listing on a member's thread: nhnl/live 4.5-25.3 s in first rounds on production. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",

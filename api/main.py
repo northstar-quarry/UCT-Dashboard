@@ -1440,6 +1440,65 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
     threading.Thread(target=_delayed, daemon=True, name="research-panel-warmer").start()
 
 
+ROUND0_WARM_STEPS = ("etf-index-symbols", "positioning-overview", "breadth-live", "breadth-260")
+
+
+def _round0_warm_step(label: str):
+    """The callable behind one `ROUND0_WARM_STEPS` label (a test asserts every label resolves)."""
+    def _etf_index():
+        _etf_index_symbols_build()
+
+    def _positioning():
+        from api.services import positioning_service
+        positioning_service.warm()
+
+    def _breadth_live():
+        from api.services import breadth_live
+        breadth_live.warm()
+        breadth_live.compute_live()
+
+    def _breadth_260():
+        from api.routers.breadth_monitor import get_breadth_history
+        get_breadth_history(days=260)
+
+    return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning,
+            "breadth-live": _breadth_live, "breadth-260": _breadth_260}[label]
+
+
+def _round0_warm_enabled() -> bool:
+    return os.environ.get("BOOT_ROUND0_WARM", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _start_round0_warm_background(delay_seconds: float = 0.0) -> None:
+    """⚰️ WHY (lane Q, 2026-12-20, production post-deploy harness). The iOS app's first round of requests after a
+    web deploy lands at ~+23 s, and these reads were each still building there or in the next deploy's first round:
+    `/api/ticker-types/etf-index-symbols` 5.6-32.5 s, `/api/positioning/overview` 22.3-41.0 s, and
+    `/api/breadth-monitor/brief` 7.9-45.8 s (it reads the 260-day window and the live payload). The dashboard chain
+    starts at +20 s and reaches its breadth steps minutes later (behind screener-meta, scatter and sizzle), and it
+    never built the 260-day window or the live payload at all. This thread builds those four at once, one at a time,
+    from the start of the lifespan, so a first reader finds them built or joins the build already running (each is
+    single-flighted). Best effort, each step on its own. `BOOT_ROUND0_WARM=0` = not started."""
+    import threading
+
+    if not _round0_warm_enabled():
+        return
+
+    def _run():
+        import time
+        if delay_seconds:
+            time.sleep(delay_seconds)
+        log = logging.getLogger(__name__)
+        for label in ROUND0_WARM_STEPS:
+            t0 = time.monotonic()
+            try:
+                _round0_warm_step(label)()
+                log.info("[round0-warm] %s ok in %.1fs", label, time.monotonic() - t0)
+            except Exception:
+                log.exception("[round0-warm] %s failed", label)
+
+    threading.Thread(target=_run, daemon=True, name="round0-warmer").start()
+
+
 def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
     """Pre-warm the dashboard/landing-facing caches shortly after boot.
 
@@ -6097,6 +6156,8 @@ async def lifespan(app: FastAPI):
             _start_dashboard_warm_background()
         if not _light_skip("breadth-series-warmer"):
             _start_breadth_series_warm_background()
+        if not _light_skip("round0-warmer"):
+            _start_round0_warm_background()
         if not _light_skip("research-panel-warmer"):
             _start_research_panel_warm_background()
         if not _light_skip("chart-renderer-warmer"):
