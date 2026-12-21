@@ -7,7 +7,10 @@ import { EDGE_GUARD_PX } from './useLongPress'
  * Returns a live `offset` (px, for a translateX transform), the action the release would take now
  * (`pending`: 'left' | 'leftLong' | 'right' | null, for a hint) and pointer props to spread on the
  * element. Crossing `threshold` on release fires the matching callback; crossing `longThreshold`
- * to the left fires `onSwipeLeft(true)` (a long swipe, e.g. "set alert" past "flag").
+ * to the left fires `onSwipeLeft(true)` (a long swipe, e.g. "set alert" past "flag"). So does a
+ * FULL swipe: past `threshold` with the finger within FULL_SWIPE_EDGE_PX of the screen's left edge
+ * (iOS Mail's full swipe). A row's swipe area sits near the left of a phone, so a finger often has
+ * less than `longThreshold` of room to travel left: reaching the edge is the long swipe there.
  * Swipe is an accelerator: always keep a visible fallback (the row menu).
  *
  * It never fights the page (Lane Y5 / continuity analysis X9):
@@ -22,17 +25,19 @@ import { EDGE_GUARD_PX } from './useLongPress'
  *   <div {...props} style={{ transform: `translateX(${offset}px)` }} />
  */
 export const LOCK_PX = 8
+export const FULL_SWIPE_EDGE_PX = 48
 
 export default function useSwipeAction({
   onSwipeLeft, onSwipeRight, threshold = 60, longThreshold = 150, max = 180, enabled = true,
 } = {}) {
-  const st = useRef({ active: false, locked: null, x0: 0, y0: 0, dx: 0, swallow: false })
+  const st = useRef({ active: false, locked: null, x0: 0, y0: 0, dx: 0, edge: false, swallow: false })
   const hasLeft = !!onSwipeLeft
   const hasRight = !!onSwipeRight
   const [offset, setOffset] = useState(0)
+  const [atEdge, setAtEdge] = useState(false)
 
-  const pendingFor = useCallback((dx) => {
-    if (dx <= -longThreshold && hasLeft) return 'leftLong'
+  const pendingFor = useCallback((dx, edge) => {
+    if ((dx <= -longThreshold || (edge && dx <= -threshold)) && hasLeft) return 'leftLong'
     if (dx <= -threshold && hasLeft) return 'left'
     if (dx >= threshold && hasRight) return 'right'
     return null
@@ -43,7 +48,7 @@ export default function useSwipeAction({
     s.swallow = false
     if (!enabled || e.pointerType === 'mouse') return
     if (!(e.clientX >= EDGE_GUARD_PX)) return
-    Object.assign(s, { active: true, locked: null, x0: e.clientX, y0: e.clientY, dx: 0 })
+    Object.assign(s, { active: true, locked: null, x0: e.clientX, y0: e.clientY, dx: 0, edge: false })
   }, [enabled])
 
   const onPointerMove = useCallback((e) => {
@@ -61,7 +66,9 @@ export default function useSwipeAction({
     if (v < 0 && !hasLeft) v = 0
     if (v > 0 && !hasRight) v = 0
     s.dx = v
+    s.edge = e.clientX <= FULL_SWIPE_EDGE_PX
     setOffset(v)
+    setAtEdge(s.edge)
   }, [max, hasLeft, hasRight])
 
   const finish = useCallback((e) => {
@@ -69,12 +76,15 @@ export default function useSwipeAction({
     if (!s.active) return
     s.active = false
     const dx = s.dx
+    const edge = s.edge
     s.dx = 0
+    s.edge = false
     setOffset(0)
+    setAtEdge(false)
     if (s.locked !== 'x') return
     s.swallow = true
     if (e?.type === 'pointercancel') return
-    const what = pendingFor(dx)
+    const what = pendingFor(dx, edge)
     if (!what) return
     impact()
     if (what === 'right') onSwipeRight?.()
@@ -92,7 +102,7 @@ export default function useSwipeAction({
     onPointerDown, onPointerMove, onPointerUp: finish, onPointerCancel: finish, onClickCapture,
   }), [onPointerDown, onPointerMove, finish, onClickCapture])
 
-  return { offset, pending: offset ? pendingFor(offset) : null, props }
+  return { offset, pending: offset ? pendingFor(offset, atEdge) : null, props }
 }
 
 /** Two prop bags on one element: each handler both bags name runs, first `a` then `b`. */
