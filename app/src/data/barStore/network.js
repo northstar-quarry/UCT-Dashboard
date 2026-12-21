@@ -1102,7 +1102,10 @@ export function createNetwork({
     let joinedNow = null
     const joined = new Promise((resolve) => { joinedNow = resolve })
     if (rec) rec.onJoin = () => joinedNow(JOINED)
-    if (warm && !(r.refs > 0) && !rec?.wantPlain) {
+    // ⚡ (2026-12-19) ...unless the warm asked to race (`r.raceWarm`, fetchOnce `race`: the date box's read-ahead, the window Go
+    // reads next): a cold lake answered slower than the origin (12-18: lake 185-400 ms, origin 125-175), and the warm's wait
+    // was Go's. It takes the race below with no head start.
+    if (warm && !(r.refs > 0) && !rec?.wantPlain && !r.raceWarm) {
       const v = await orAbort(Promise.race([lake, joined]))
       if (signal?.aborted) throw abortErr()
       if (v === JOINED) return _windowRace()
@@ -1121,7 +1124,8 @@ export function createNetwork({
     return _windowRace()
     async function _windowRace() {
     let timer = null
-    const head = new Promise((resolve) => { timer = setTimer(() => { timer = null; resolve(HEAD_START) }, bars > WINDOW_RACE_MAX_ROWS ? WINDOW_LAKE_MAX_WAIT_MS : WINDOW_LAKE_HEAD_START_MS) })
+    const headMs = r.raceWarm && warm && !(r.refs > 0) ? 0 : bars > WINDOW_RACE_MAX_ROWS ? WINDOW_LAKE_MAX_WAIT_MS : WINDOW_LAKE_HEAD_START_MS
+    const head = new Promise((resolve) => { timer = setTimer(() => { timer = null; resolve(HEAD_START) }, headMs) })
     const first = await orAbort(Promise.race([lake, head])).finally(() => { if (timer != null) { clearTimer(timer); timer = null } })
     if (signal?.aborted) throw abortErr()
     if (first !== HEAD_START && lakeWhole(first)) { won('lake'); return first }
@@ -3192,9 +3196,13 @@ export function createNetwork({
      * the key — a prefetch or a mounted chart riding the same request never loses it.
      */
     // `beside` (2026-12-14): a `since=` ask that may go out beside a full read in flight (`_besideDelta`)
-    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false } = {}) {
+    // `race` (2026-12-19, the date box's read-ahead: chart/dateWarm): a WARM of a dated window does not wait on the lake first
+    // (`_windowReadOne`): it races the lake against the server's `to=` read at once (`_windowRace`, no head start), the first
+    // whole answer lands. Sticks to the record (a later chart's read of the key races anyway).
+    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false } = {}) {
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
+      if (race) r.raceWarm = true
       r.depth = Math.max(r.depth, depth || 0)
       // ⛔ (review of #3093) THE ONE GUARD: a D/W/M key's cover never sticks beyond one page (DATE_COVER_MAX); the cover page
       // and every tail read it from here, and the deep join brings the rest of a dated need
