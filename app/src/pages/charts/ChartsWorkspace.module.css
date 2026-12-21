@@ -2101,7 +2101,10 @@
   font-weight: 500;
   margin-left: 4px;
 }
-.widgetIntegrated [data-sym-ticker]:not([data-sym-custom]) { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
+/* the built-in title ink: the header scope's (`--chart-title-ink`: white on a dark header, the canvas's strong text on a light
+   one, headerChrome.js); a light frame that sets no title ink falls to its strong text */
+.widgetIntegrated [data-sym-wrap] { color: var(--chart-title-ink, var(--widget-text-strong, var(--text-bright, #f8f7f3))); }   /* a ticker-only title (no split spans); a saved colour is inline and wins */
+.widgetIntegrated [data-sym-ticker]:not([data-sym-custom]) { color: var(--chart-title-ink, var(--widget-text-strong, var(--text-bright, #f8f7f3))); }
 .widgetIntegrated [data-sym-name]:not([data-sym-custom]) { color: var(--widget-text, var(--text-muted, #cfcac0)); }
 .widgetIntegrated .chartHeaderTop .chartDayGain { font-size: 13px; font-weight: 600; }
 .widgetIntegrated .headerTopRight { gap: 12px; cursor: auto; }

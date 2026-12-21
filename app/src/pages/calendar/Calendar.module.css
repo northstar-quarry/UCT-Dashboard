@@ -3288,3 +3288,29 @@
 @media (max-width: 1024px) {
   .ttl { display: none; }
 }
+
+/* Lane Y7: the touch "⋯" doors to the ticker menu (MoreDoor.jsx; hidden on a mouse desktop). */
+/* Day table: at the end of the company cell, so the row's column grid is unchanged. */
+.dtCompany > .dtDoor { margin-left: auto; }
+/* Week tile: the tile is a <button>, so the door is its sibling, its 44 px box centred on the logo's top-right
+   corner (logo 54 px centred in the 84 px tile: x 15..69). The drawn mark is a small chip; the box is the target. */
+.etileItem { position: relative; width: 84px; }
+.etileItem > .etileDoor {
+  position: absolute;
+  top: calc(var(--tap-min) / -2 + 4px);
+  left: calc(69px - var(--tap-min) / 2);
+  margin: 0;
+  z-index: 5;
+}
+.etileItem > .etileDoor > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  font-size: var(--text-md);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text);
+}

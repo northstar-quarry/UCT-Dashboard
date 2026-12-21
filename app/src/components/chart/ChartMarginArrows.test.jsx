@@ -17,7 +17,7 @@ function fakeChart() {
   return { timeScale: () => ts, priceScale: () => ({ width: () => 60 }), panes: () => [] }
 }
 
-function Host({ onCommit, onVerticalStart, handleColor = null }) {
+function Host({ onCommit, onVerticalStart, handleColor = null, registerDoor = null }) {
   const chartRef = useRef(fakeChart())
   const containerRef = useRef(null)
   const seriesRef = useRef({ getPane: () => ({ getHeight: () => 400, paneIndex: () => 0 }) })
@@ -28,7 +28,7 @@ function Host({ onCommit, onVerticalStart, handleColor = null }) {
       <ChartMarginArrows styles={styles} chartRef={chartRef} containerRef={containerRef} candleSeriesRef={seriesRef}
         mainPriceScale={mainPriceScale} ready topPct={20} bottomPct={null} gapBars={null}
         canvasTop="#bfe9e6" canvasBottom="#fdf6e3" handleColor={handleColor}
-        onVerticalStart={onVerticalStart} onCommit={onCommit} />
+        onVerticalStart={onVerticalStart} onCommit={onCommit} registerDoor={registerDoor} />
     </div>
   )
 }
@@ -82,4 +82,23 @@ describe('ChartMarginArrows', () => {
     expect(onVerticalStart).toHaveBeenCalledTimes(1)
     expect(onCommit).toHaveBeenLastCalledWith('rightMargin', null)
   })
+
+  // Lane Y7: the picker's visible touch door. StockChart's chart menu item "Margin arrow color…" calls the door the
+  // arrows register; it opens the SAME picker the hold opens, for that arrow, so its reset is that arrow's margin.
+  it('the registered door opens the same picker as the hold, anchored under the arrow, and is withdrawn on unmount', async () => {
+    let door = null
+    const registerDoor = vi.fn((fn) => { door = fn })
+    const onCommit = vi.fn()
+    const { unmount } = render(<Host onCommit={onCommit} onVerticalStart={vi.fn()} registerDoor={registerDoor} />)
+    expect(typeof door).toBe('function')
+    expect(screen.queryByRole('menu')).toBeNull()
+    await act(async () => { expect(door('top')).toBe(true) })
+    expect(screen.getByRole('menu', { name: 'Margin arrow color' })).toBeTruthy()
+    expect(window.__chartMenu).toBe(0)
+    fireEvent.click(screen.getByText('Reset this margin'))
+    expect(onCommit).toHaveBeenCalledWith('topMargin', null)
+    unmount()
+    expect(door).toBeNull()
+  })
 })
+

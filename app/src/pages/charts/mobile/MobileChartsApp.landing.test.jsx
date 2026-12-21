@@ -498,3 +498,23 @@ describe('Phase 9 — alert management + add-widget feedback', () => {
     expect(screen.getByTestId('widget-body-scanner')).toBeInTheDocument()
   })
 })
+
+// QA pass 3 follow-up (O7): /watchlists on a phone redirects to /charts?ensure=watchlist, and the shell showed the
+// chart alone. The door's widget now opens as the page, once the member's own layout is in.
+describe('a door that names a widget opens it (openOnLand)', () => {
+  test('?ensure=watchlist opens the watchlist page once the layout is in, never on the empty first render', () => {
+    const { rerenderWith } = renderApp([], makeHandlers(), {}, { openOnLand: 'watchlist', layoutReady: true })
+    expect(screen.queryByTestId('widget-body-watchlist')).toBeNull()
+    rerenderWith(HYDRATED)
+    expect(screen.getByTestId('widget-body-watchlist')).toBeInTheDocument()
+  })
+  test('not before layoutReady (a default board\'s id would not survive the saved layout)', () => {
+    renderApp(HYDRATED, makeHandlers(), {}, { openOnLand: 'watchlist', layoutReady: false })
+    expect(screen.queryByTestId('widget-body-watchlist')).toBeNull()
+  })
+  test('CONTROL: no door, the chart stays the landing', () => {
+    renderApp(HYDRATED, makeHandlers(), {}, { layoutReady: true })
+    expect(screen.queryByTestId('widget-body-watchlist')).toBeNull()
+    expect(screen.getByTestId('chart-pane')).toBeInTheDocument()
+  })
+})

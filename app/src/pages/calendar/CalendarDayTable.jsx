@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react'
 import CompanyLogo from '../../components/CompanyLogo'
 import UIcon from '../../components/ui/UIcon'
 import TickerActionsMenu, { useTickerActions } from '../../components/TickerActions'
+import MoreDoor from '../../components/mobile/MoreDoor'
 import { BeatDots, DateMovedChip, MoveUnavailableMark, moveIsUnavailable } from './cardBits'
 import { releaseTime } from '../../lib/releaseTime'
 import { formatCompactTerminal, formatCurrency, formatPercent } from '../../lib/presentation/presentationPrimitives'
@@ -69,7 +70,7 @@ function sortVal(e, key) {
   }
 }
 
-function Row({ e, gap, enrichReady, onSelect, longPressProps }) {
+function Row({ e, gap, enrichReady, onSelect, longPressProps, openMenu }) {
   const reported = e.eps_act != null
   const surp = (reported && e.eps_est != null && e.eps_est !== 0)
     ? ((e.eps_act - e.eps_est) / Math.abs(e.eps_est)) * 100
@@ -92,6 +93,8 @@ function Row({ e, gap, enrichReady, onSelect, longPressProps }) {
         {rt && <span className={styles.dtTime} title={rt.title} data-testid="release-time">{rt.text}</span>}
         {e.name && <span className={styles.dtName}>{e.name}</span>}
         {e.date_moved ? <DateMovedChip moved={e.date_moved} /> : (e.date_est && <span className={styles.dateEst}>est.</span>)}
+        {/* touch door: the same ticker menu the sym's hold opens (Lane Y7) */}
+        {openMenu && <MoreDoor className={styles.dtDoor} label={e.sym} onOpen={(ev) => openMenu(ev, e.sym)} />}
       </span>
       <span className={styles.dtNum}>{fmtCap(e.mc_b)}</span>
       <span className={styles.dtNum}>
@@ -203,7 +206,7 @@ export default function CalendarDayTable({ entries, reactions, enrichReady = tru
             {rows.map(e => (
               <Row key={`${key}-${e.sym}`} e={e} gap={reactions?.[e.sym]}
                    enrichReady={enrichReady} onSelect={onSelect}
-                   longPressProps={ta.longPressProps} />
+                   longPressProps={ta.longPressProps} openMenu={ta.openMenu} />
             ))}
           </div>
         )

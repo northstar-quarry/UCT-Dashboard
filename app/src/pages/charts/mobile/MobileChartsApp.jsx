@@ -94,7 +94,7 @@ const DEFAULT_WIDGET_KEYS = ['charts_default_chart_widget']
 export const PHONE_DEFAULT_CHART = Object.freeze({ id: 'phone-default-chart', type: 'chart', color: 'A', opts: Object.freeze({ tf: 'D' }) })
 
 export default function MobileChartsApp({
-  widgets, onRemove, onColorChange, onOptsChange: onOptsChangeProp, onAddWidget, tablet = false,
+  widgets, onRemove, onColorChange, onOptsChange: onOptsChangeProp, onAddWidget, tablet = false, openOnLand = null,
   layoutReady = false, // ChartsWorkspace: the member's saved board (and the layout templates) have loaded
   /* MOB-01 — passed straight through to MobileLayoutsSheet. These are ChartsWorkspace's
      OWN handlers; this component never touches /api/charts/layouts itself. */
@@ -159,6 +159,10 @@ export default function MobileChartsApp({
   // added, and this flag opens it the moment it lands in `widgets` (the add is
   // async through the layout save path, so the id isn't knowable at tap time).
   const [pendingWatchlistOpen, setPendingWatchlistOpen] = useState(false)
+  // QA pass 3 follow-up (O7): a door that names a widget (/watchlists -> /charts?ensure=watchlist) opens it as the
+  // page, once, the moment it is in `widgets` (ChartsWorkspace seeds a missing one). The phone showed the chart alone,
+  // so "Watchlists" from the More sheet landed on a chart with no list. Read once at mount: the shell remounts per visit.
+  const [landType, setLandType] = useState(() => (typeof openOnLand === 'string' && openOnLand && openOnLand !== 'chart' ? openOnLand : null))
 
   // ⭐ Decision B3 — the floating buttons (voice orb, feedback "?", the joystick
   // hub and its pill) tuck away while a finger is on the CHART and come back a
@@ -207,9 +211,16 @@ export default function MobileChartsApp({
   useChartTouchTuck(chartTouchRef, { enabled: !!chartWidget })
   const otherWidgets = useMemo(() => (widgets || []).filter((w) => w.type !== 'chart'), [widgets])
   const screenWidget = screen ? (widgets || []).find((w) => w.id === screen.id) : null
+  // only once the member's own layout is in (a default board's widget id would not survive its arrival)
+  const landWidget = landType && layoutReady ? (widgets || []).find((w) => w.type === landType) : null
 
   const color = chartWidget?.color || 'A'
   const sym = groupSyms[color] || 'SPY'
+
+  if (landWidget) {
+    setLandType(null)
+    setScreen({ id: landWidget.id, symAtOpen: sym })
+  }
 
   // Every page-open records the chart's symbol at that moment.
   const openWidgetScreen = useCallback((id) => {

@@ -43,6 +43,7 @@ function makeServer({ config = { configured: true, devices: [] }, configStatus =
     const body = opts.body ? JSON.parse(opts.body) : undefined
     calls.push({ url, method, body })
     const ok = (data) => ({ ok: true, status: 200, json: async () => data })
+    if (url === '/api/app/push/available') return ok({ available: configStatus === 200 })
     if (url === '/api/app/push/config') return configStatus === 200 ? ok(config) : { ok: false, status: configStatus, json: async () => ({}) }
     if (url === '/api/app/push/prefs' && method === 'GET') return ok(prefs)
     if (url === '/api/app/push/prefs' && method === 'PUT') {
@@ -111,6 +112,15 @@ describe('AppPushRow (inside the phone app)', () => {
       expect(container.innerHTML).toBe('')
       unmount()
     }
+  })
+
+  it('QA pass 3 follow-up: a dark channel is learned from /available, so the page never asks /config (no 404 per visit)', async () => {
+    server = makeServer({ configStatus: 404 })
+    const { container } = render(<PushNotificationsRow />)
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/app/push/available')).toBe(true))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(container.innerHTML).toBe('')
+    expect(calls.some((c) => c.url === '/api/app/push/config')).toBe(false)
   })
 
   it('an older app without native push gets no row at all (never the browser one)', async () => {

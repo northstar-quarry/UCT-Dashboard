@@ -134,6 +134,17 @@ test('swipe LEFT flags the symbol; a LONG swipe left opens its price alert inste
   expect(await screen.findByText(/Alert for AAPL/)).toBeInTheDocument()
 })
 
+// QA pass 3 follow-up (O4): the long-swipe alert starts at the row's last price (was an empty "$0.00"), and Escape
+// closes it.
+test('a long swipe opens the alert at the last price; Escape closes it', async () => {
+  renderOwned()
+  drag(symCell('AAPL'), 230, 20, 50, 22)
+  expect(await screen.findByText(/Alert for AAPL/)).toBeInTheDocument()
+  expect(screen.getByRole('spinbutton', { name: 'Alert price' })).toHaveValue(101.5)
+  fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Alert price' }), { key: 'Escape' })
+  expect(screen.queryByText(/Alert for AAPL/)).toBeNull()
+})
+
 test('a mostly VERTICAL drag (a scroll) and a press from the iOS back-swipe edge do nothing', () => {
   renderOwned()
   drag(symCell('AAPL'), 100, 20, 160, 140)

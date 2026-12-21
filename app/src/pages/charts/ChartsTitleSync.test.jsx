@@ -4,6 +4,9 @@
 //   C3 anything that is not a plain ticker falls back to the plain Charts title
 //   C4 (2026-12-19, the imperative swap) a group swapped in the press is titled at once, before its write
 import { describe, it, expect, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { useEffect } from 'react'
 import { render, cleanup, act } from '@testing-library/react'
 import ChartsTitleSync from './ChartsTitleSync'
@@ -113,5 +116,18 @@ describe('ChartsTitleSync', () => {
     expect(chartsTitle('<img src=x>')).toBe('Charts — UCT Intelligence')
     expect(chartsTitle(null)).toBe('Charts — UCT Intelligence')
     expect(chartsTitle('A'.repeat(30))).toBe('Charts — UCT Intelligence')
+  })
+})
+
+// QA pass 3 follow-up (O3): the phone and tablet shell (MobileChartsApp) returns from ChartsWorkspace BEFORE the desktop
+// board's ChartsTitleSync, so a phone or iPad visit was recorded as "Charts", never "NVDA 1D chart". Rendering the
+// whole workspace is out of reach here; the rail reads the source: the mobile branch mounts its own sync.
+describe('ChartsTitleSync on the phone and tablet shell', () => {
+  it('the isMobile branch mounts ChartsTitleSync before MobileChartsApp', () => {
+    const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'ChartsWorkspace.jsx'), 'utf8')
+    const start = src.indexOf('  if (isMobile) {')
+    expect(start).toBeGreaterThan(0)
+    const branch = src.slice(start, src.indexOf('<MobileChartsApp', start))
+    expect(branch).toMatch(/<ChartsTitleSync store=\{groupSymsStore\} active=\{!boardHidden\} tf=\{placeTf\} \/>/)
   })
 })

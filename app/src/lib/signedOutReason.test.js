@@ -15,6 +15,7 @@ describe('signedOutReason', () => {
     const text = takeSignedOutReason()
     expect(text).toContain('another web browser')
     expect(text).toContain('Settings')
+    expect(text).toContain('two phone or tablet apps')                // app:2 (SESSION_CLASS_LIMITS): an iPhone and an iPad coexist
     expect(takeSignedOutReason()).toBe('')                    // read once
   })
 
