@@ -849,7 +849,11 @@ describe('TX an exact ticker whose copy covers the view is named without the hol
   it('TX7 an exact text with no guess beside it (its longer ticker is the chart itself) is told exact alone', async () => {
     const BAP = { v: 't', symbols: ['BA', 'BABA'], pop: [100, 90] }
     global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? BAP : { symbols: [] }) }))
-    const { input, onTypedLocal } = await openSearch({ sym: 'BABA' })
+    const onTypedLocal = vi.fn()
+    render(<SymbolSearch sym="BABA" onSymbolChange={vi.fn()} onTypedIntent={vi.fn()} onTypedCandidates={vi.fn()} onTypedLocal={onTypedLocal} />)
+    fireEvent.click(screen.getByRole('button', { name: /BABA — click to search/i }))
+    await wait(10)
+    const input = screen.getByRole('textbox', { name: 'Search symbol or company' })
     fireEvent.change(input, { target: { value: 'B' } }); await wait(5)
     fireEvent.change(input, { target: { value: 'BA' } }); await wait(5)
     const ba = onTypedLocal.mock.calls.filter((c) => c[0] && c[0][0] === 'BA').pop()
