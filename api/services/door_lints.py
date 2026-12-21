@@ -269,9 +269,16 @@ def hardcoded_lengths(lane: str, source: Any) -> List[str]:
 #: it to a quantity a trader tunes: a unit after it (20 day, 3 bars, 5%, 2 ATR, a 50 EMA, the last 8 quarters) or a
 #: comparison or window word before it (above 50, crosses up through 20, last 20, keep 8, RSI 14). Never: a range
 #: ("0 to 100", "-3 to -1"), a chart timeframe ("5 minute"), a year or a date, a number of 2 or less, an ordinal, a
-#: cycle ("the 4-year cycle"), a number inside a script the member pasted (their own code stays theirs), a number some
+#: cycle ("the 4-year cycle"), a number some
 #: setting already holds as its default or names in its title, or a number used in the code only as a `* 100` / `/ 100`
 #: percent, an index (`a[3]`), a colour's transparency or a drawing's width or size.
+#: ⛔⛔ (2026-12-21, rig P5755: pine_edit-D005 went 3 PASS to 3 FAIL) NEVER ON AN EDIT OF A SCRIPT THE MEMBER PASTED. Asked
+#: to move a pasted table and add a "52 week high" row, the build wrote the 52 into a per-timeframe ternary; this lint sent
+#: it back, the repair turned the length into `math.round(input * 252 / 52)` and a `request.security` conversion, the
+#: engine could not run that length and the table cell was lost. An edit keeps the member's structure (`EDIT_SCOPE_RULE`):
+#: a pasted script is not linted here at all, and a number used only where the code converts between timeframes
+#: (`timeframe.isweekly ? 52 : ...`) or inside a list of three or more numbers (a grid's levels, drawing_set-D007: lifted
+#: one by one they became "Level 1 %" ... "Level 7 %") is not a finding on any build.
 _PASTED_CODE = re.compile(r"//@version|\bindicator\s*\(|\bstrategy\s*\(|```")
 _ASKED_NUM = re.compile(r"(?<![\w.:$#/])[+-]?(\d+(?:\.\d+)?)(?![\w:/]|\.\d)")
 _ASKED_RANGE = re.compile(r"[+-]?\d+(?:\.\d+)?\s*%?\s*(?:to|\u2013|\u2014)\s*[+-]?\d+(?:\.\d+)?", re.I)
@@ -288,6 +295,29 @@ _ASKED_TIMEFRAME = re.compile(r"\s*-?\s*(?:min(?:ute)?s?|m|hours?|h|hr|sec(?:ond
 _LOOK_KEY = re.compile(r"\b(?:width|size|linewidth|lineWidth|transp|max_\w+|minval|maxval|step|precision|offset|opacity|"
                        r"alpha|z)\s*[:=]\s*-?\s*$")
 _CODE_NUM = re.compile(r"(?<![\w.$#])(\d+(?:\.\d+)?)(?![\w.])")
+#: a number that is itself an element of a bracketed list (`[30, ...`, `, -10]`, `[[30, '#26a69a'], ...`)
+_LIST_ELEMENT = re.compile(r"[\[,]\s*-?\d+(?:\.\d+)?\s*(?=[,\]])")
+
+
+def _drop_number_lists(body: str) -> str:
+    """``body`` with each outermost bracketed list that holds three or more numbers as elements emptied: a grid's or a
+    table's levels (`[30, 20, 10, -10, -20]`, `[[30, '#26a69a'], [20, ...]]`), never a one-number index (`a[3]`)."""
+    out, i = [], 0
+    while i < len(body):
+        if body[i] != "[":
+            out.append(body[i])
+            i += 1
+            continue
+        depth, j = 0, i
+        while j < len(body):
+            depth += {"[": 1, "]": -1}.get(body[j], 0)
+            if depth == 0 or body[j] == "\n":
+                break
+            j += 1
+        span = body[i:j + 1]
+        out.append("[]" if depth == 0 and len(_LIST_ELEMENT.findall(span)) >= 3 else span)
+        i = j + 1
+    return "".join(out)
 
 
 def asked_numbers(words: Any) -> List[str]:
@@ -331,6 +361,8 @@ def _code_numbers(lane: str, source: str) -> List[float]:
         body = re.sub(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", "''", "\n".join(keep))
         body = re.sub(r"\bcolor\.(?:new|rgb)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)", "c", body)
     body = re.sub(r"#[0-9A-Fa-f]{6,8}\b", "c", body)
+    body = "\n".join("" if "timeframe" in line else line for line in body.split("\n"))   # a timeframe conversion
+    body = _drop_number_lists(body)                                                         # a list of levels
     out: List[float] = []
     for n in _CODE_NUM.finditer(body):
         pre, post, v = body[max(0, n.start() - 30):n.start()], body[n.end():n.end() + 3], float(n.group(1))
@@ -362,14 +394,14 @@ def hardcoded_asked(lane: str, source: Any, words: Any, said: Sequence[str] = ()
     try:
         if lane not in ("js", "pine") or not isinstance(source, str):
             return []
+        if isinstance(words, str) and _PASTED_CODE.search(words):
+            return []                                  # an edit of the member's own pasted script (see above)
         asked = asked_numbers(words)
         if not asked:
             return []
         used = set(_code_numbers(lane, source))
         held, titles = _settings_hold(lane, source)
-        m = _PASTED_CODE.search(words) if isinstance(words, str) else None
-        theirs = set(_code_numbers("pine", words[m.start():])) if m and lane == "pine" else set()
-        out = [t for t in asked if float(t) in used and float(t) not in held and float(t) not in theirs
+        out = [t for t in asked if float(t) in used and float(t) not in held
                and not any(re.search(rf"(?<![\w.]){re.escape(t)}(?![\w.]|\.\d)", x) for x in (titles, *said))]
         return out[:3]
     except Exception:                                  # noqa: BLE001 -- a lint never breaks a turn
@@ -378,11 +410,11 @@ def hardcoded_asked(lane: str, source: Any, words: Any, said: Sequence[str] = ()
 
 #: the repair of a number the member named that the code fixes (`hardcoded_asked`)
 HARDCODED_ASKED_REPAIR = (
-    "A NUMBER THE MEMBER NAMED IS A SETTING: each number listed above that the code writes as a bare number becomes an "
-    "input labelled as a trader says it ('Labels kept', 'Cross level', 'Lookback (weeks)'), with that number as its "
-    "default (Pine `input.int` or `input.float`; JavaScript an `inputs` entry read as bar.input.<key>), and the code reads "
-    "that input everywhere it used the number for that purpose. The same digits used for anything else stay as they are. "
-    "Change nothing else.")
+    "A NUMBER THE MEMBER NAMED IS A SETTING: lift each number listed above to ONE input labelled as a trader says it "
+    "('Labels kept', 'Cross level'), whose default is that same number (a whole number stays a whole number: Pine "
+    "`input.int`; JavaScript an `inputs` entry read as bar.input.<key>), and put the input exactly where the number stood. "
+    "Never work a length out from it (no rounding, scaling, ternary or timeframe conversion of the input). The same digits "
+    "used for anything else stay as they are. Change nothing else.")
 
 
 def inert_settings(lane: str, source: Any) -> List[str]:

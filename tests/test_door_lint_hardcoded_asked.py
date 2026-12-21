@@ -10,6 +10,7 @@ from api.services import door_self_verify as dsv
 PASTED = ('//@version=5\nindicator("Big down days", overlay=true)\nchg = (close / close[1] - 1) * 100\nbig = chg < -3\n'
           'plotshape(big, "Big down", shape.labeldown, location.abovebar, color.red, text="DOWN")\n')
 KEEP_20 = "Swap the plotshape text for real labels that show the close price, and only keep the last 20 of them:\n" + PASTED
+NEW_20 = "Label each big down day with its close, and only keep the last 20 labels"         # a new build: no pasted script
 CAPPED = ('//@version=5\nindicator("Big down days", overlay=true, max_labels_count=500)\nchg = (close / close[1] - 1) * 100\n'
           'big = chg < -3\nvar lbls = array.new_label()\nif big\n    array.push(lbls, label.new(bar_index, high, '
           'str.tostring(close, "#.##"), color=color.new(color.red, 20), textcolor=color.white))\n'
@@ -29,6 +30,13 @@ CROSS_20 = ("indicator({ name: 'RSI cross', pane: 'price', inputs: {}, data: [],
             "  bar.state.p = r\n  return { up: r !== null && p != null && r > 20 && p <= 20 ? 1 : 0 }\n} })")
 FROM_52 = ('//@version=5\nindicator("From high", overlay=false)\nhh = ta.highest(high, 52)\n'
            'plot((close / hh - 1) * 100, "From 52-week high %")\n')
+THREE = ("indicator({ name: 'RSI zones', pane: 'own', inputs: {}, data: [], symbols: [], timeframes: [], "
+         "outputs: { z: { type: 'line', label: 'Zone' } },\ncompute(bar) {\n  const r = bar.ta.rsi('close', bar.input.len || 14)\n"
+         "  return { z: r === null ? null : r > 30 ? 3 : r > 20 ? 2 : r > 10 ? 1 : 0 }\n} })")
+#: (rig P5755, pine_edit-D005, own minimal fixture) the 52 written into a per-timeframe conversion of a lookback
+TF_52 = ('//@version=6\nindicator("Vol table", overlay=true)\nn = timeframe.isweekly ? 52 : timeframe.ismonthly ? 12 : 252\n'
+         'hh = ta.highest(high, n)\nvar table t = table.new(position.bottom_left, 2, 1)\nif barstate.islast\n'
+         '    table.cell(t, 0, 0, str.tostring((close - hh) / hh * 100, "#.##") + "%")\n')
 GRID = ("indicator({ name: 'Grid', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [], outputs: {},\n"
         "compute(bar) {\n  if (bar.isLast) for (const p of [30, 20, 10, -10, -20]) bar.line('g' + p, bar.index - 50, "
         "bar.close * (1 + p / 100), bar.index, bar.close * (1 + p / 100), { color: '#787b86' })\n  return {}\n} })")
@@ -37,23 +45,23 @@ GRID = ("indicator({ name: 'Grid', pane: 'price', inputs: {}, data: [], symbols:
 # ── positives ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("lane,source,words,expected", [
-    ("pine", CAPPED, KEEP_20, ["20"]),                                         # a label cap the member named
+    ("pine", CAPPED, NEW_20, ["20"]),                                          # a label cap the member named
     ("js", LINE_4, "make the line purple and only 4 bars long", ["4"]),       # a line length
     ("js", CROSS_20, "mark on the price chart when it crosses up through 20", ["20"]),   # a cross level
     ("pine", FROM_52, "how far price is from its 52 week high, in %", ["52"]),           # a lookback
-    ("js", GRID, "lines at 10%, 20%, 30% and 40% above the close", ["10", "20", "30"]),   # a grid, at most 3
+    ("js", THREE, "zones above 10, above 20, above 30 and above 40", ["10", "20", "30"]),   # at most 3
 ])
 def test_a_number_the_member_named_and_the_code_fixes_is_found(lane, source, words, expected):
     assert dl.hardcoded_asked(lane, source, words) == expected
 
 
 def test_it_is_one_lint_with_its_own_repair_and_member_words():
-    found = [x for x in dl.lints("pine", CAPPED, KEEP_20) if x.code == "hardcoded-asked"]
+    found = [x for x in dl.lints("pine", CAPPED, NEW_20) if x.code == "hardcoded-asked"]
     assert len(found) == 1
     assert found[0].sentence == "the number 20 you named is fixed in the code, not a setting"
     assert found[0].repair == dl.HARDCODED_ASKED_REPAIR == dl.REPAIRS["hardcoded-asked"]
     assert "input" in dl.HARDCODED_ASKED_REPAIR and "default" in dl.HARDCODED_ASKED_REPAIR
-    two = [x for x in dl.lints("js", GRID, "lines at 10%, 20% and 30% above the close") if x.code == "hardcoded-asked"]
+    two = [x for x in dl.lints("js", THREE, "zones above 10, above 20 and above 30") if x.code == "hardcoded-asked"]
     assert two[0].sentence == "the numbers 10, 20 and 30 you named are fixed in the code, not settings"
     # the repair note carries it (`door_self_verify.repair_note` reads `door_lints.REPAIRS`), and a member may read it
     f = dsv.Finding(found[0].code, "", found[0].sentence)
@@ -64,7 +72,7 @@ def test_it_is_one_lint_with_its_own_repair_and_member_words():
 # ── controls ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_control_a_number_a_setting_holds_is_not_found():
-    assert dl.hardcoded_asked("pine", CAPPED_SET, KEEP_20) == []                       # its default
+    assert dl.hardcoded_asked("pine", CAPPED_SET, NEW_20) == []                        # its default
     assert dl.hardcoded_asked("js", LINE_SET, "make the line only 4 bars long") == []
     titled = FROM_52.replace("hh = ta.highest(high, 52)",
                              'd = input.int(252, "52-week lookback (days)")\nhh = ta.highest(high, timeframe.isweekly ? 52 : d)')
@@ -72,14 +80,40 @@ def test_control_a_number_a_setting_holds_is_not_found():
     # a setting that holds the number while the same digits stay in the code too: silent (which use is the member's cannot
     # be told from the text; a setting nothing reads is `inert-setting`'s to say)
     both = CAPPED.replace('big = chg < -3\n', 'big = chg < -3\nkeep = input.int(20, "Labels kept", minval=1)\nplot(keep)\n')
-    assert dl.hardcoded_asked("pine", both, KEEP_20) == []
-    assert dl.hardcoded_asked("pine", CAPPED, KEEP_20) == ["20"]              # the same build without the setting
+    assert dl.hardcoded_asked("pine", both, NEW_20) == []
+    assert dl.hardcoded_asked("pine", CAPPED, NEW_20) == ["20"]               # the same build without the setting
 
 
-def test_control_a_number_in_the_members_own_pasted_script_stays_theirs():
+def test_control_an_edit_of_a_pasted_script_is_never_linted():
+    """⛔⛔ (rig P5755: pine_edit-D005 3 PASS to 3 FAIL) the repair turned a pasted script's fixed lookback into a length
+    worked out from an input, which the engine could not run, and the member's table lost its cell. A pasted script keeps
+    its structure: nothing is said, whatever its numbers."""
     words = "make the 3% line dashed:\n" + PASTED
     assert dl.asked_numbers(words) == ["3"]
     assert dl.hardcoded_asked("pine", CAPPED, words) == []                    # `-3` is the member's own code
+    assert dl.hardcoded_asked("pine", CAPPED, KEEP_20) == []                  # the same cap, asked as an edit of a paste
+    d005 = "Move this table to the bottom left and add a row for how far price is from its 52 week high in %:\n" + PASTED
+    assert dl.asked_numbers(d005) == ["52"]
+    assert dl.hardcoded_asked("pine", TF_52, d005) == []
+    assert not [x for x in dl.lints("pine", TF_52, d005) if x.code == "hardcoded-asked"]
+
+
+def test_control_a_timeframe_conversion_and_a_list_of_levels_are_not_findings():
+    words = "show how far price is from its 52 week high"
+    assert dl.hardcoded_asked("pine", TF_52, words) == []                     # 52 only converts between timeframes
+    assert dl.hardcoded_asked("pine", FROM_52, words) == ["52"]               # CONTROL: the plain fixed lookback is
+    grid = "lines at 10%, 20%, 30% and 40% above the close"
+    assert dl.hardcoded_asked("js", GRID, grid) == []                         # drawing_set-D007: a grid's levels
+    assert dl.hardcoded_asked("js", GRID.replace("[30, 20, 10, -10, -20]", "[30, -20]"), grid) == ["20", "30"]
+    pairs = GRID.replace("for (const p of [30, 20, 10, -10, -20])",
+                         "for (const [p] of [[30, '#26a69a'], [20, '#26a69a'], [10, '#787b86'], [-10, '#ef5350']])")
+    assert "[[30, " in pairs and dl.hardcoded_asked("js", pairs, grid) == []   # levels with their colours
+
+
+def test_the_repair_lifts_the_number_as_it_is_and_never_computes_a_length():
+    r = dl.HARDCODED_ASKED_REPAIR
+    assert "same number" in r and "exactly where the number stood" in r
+    assert "Never work a length out from it" in r and "timeframe conversion" in r and "Change nothing else." in r
 
 
 @pytest.mark.parametrize("words", [
