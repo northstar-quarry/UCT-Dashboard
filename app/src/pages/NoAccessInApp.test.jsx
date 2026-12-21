@@ -8,6 +8,7 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => auth }))
 
 import NoAccessInApp from './NoAccessInApp'
 import PlanAccess from './settings/PlanAccess'
+import AuthShell from '../components/auth/AuthShell'
 
 const SELLING = /\$|subscribe|pricing|trial|whop|manage billing|upgrade|plans?\b/i
 
@@ -23,10 +24,18 @@ describe('NoAccessInApp', () => {
     const text = document.body.textContent
     expect(text).toMatch(/doesn.t include access/)
     expect(text).not.toMatch(SELLING)
-    // only the shell's own links (logo home, Terms, Privacy): nothing that points to a place to buy
-    expect([...document.querySelectorAll('a')].map((a) => a.getAttribute('href')).sort()).toEqual(['/', '/privacy', '/terms'])
+    // only the shell's own links (logo home, Help, Terms, Privacy): nothing that points to a place to buy. DERIVED from
+    // AuthShell, never restated: the shell gained /help (2fac4e349e, App Store lane G2) and a hand-typed list went red.
+    const hrefs = () => [...document.querySelectorAll('a')].map((a) => a.getAttribute('href')).sort()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Delete account' })).toBeTruthy()
+    const page = hrefs()
+    cleanup()
+    render(<MemoryRouter><AuthShell /></MemoryRouter>)
+    const shell = hrefs()
+    expect(shell).toContain('/terms')   // control: the shell's links were read at all
+    expect(page).toEqual(shell)
+    expect(page.filter((h) => SELLING.test(h))).toEqual([])
   })
 
   it('Delete account sends the same request as Settings, with the password and the typed sentence', async () => {

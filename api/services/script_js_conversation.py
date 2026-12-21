@@ -417,11 +417,20 @@ def declared_pane(source: Any) -> Optional[str]:
     return m.group(1) if m else None
 
 
+def _statements(reply: Any) -> str:
+    """⭐ (2026-12-21, rig M028) the reply without its questions: an offer ("Want markers on the candles when RSI
+    crosses back above 30?") says where a NEXT change would draw, never where this program draws, so it is no claim
+    `with_pane_note` corrects (it put "It draws in its own pane below the price chart" after a reply that had just said so)."""
+    text = reply if isinstance(reply, str) else ""
+    return " ".join(m.group(0) for m in _SENTENCE.finditer(text) if not m.group(0).rstrip().endswith("?"))
+
+
 def with_pane_note(reply: str, source: Any) -> str:
-    """The reply, with `PANE_OWN_NOTE` added when the program draws in its own pane and the reply says it draws on the
-    price chart (the sandbox draws EVERY drawing in the indicator's one pane: `script_lane_contract.md`)."""
+    """The reply, with `PANE_OWN_NOTE` added when the program draws in its own pane and the reply says (in a statement,
+    not an offer) it draws on the price chart (the sandbox draws EVERY drawing in the indicator's one pane:
+    `script_lane_contract.md`)."""
     if (declared_pane(source) == "own" and "price" not in panes_used(source)
-            and _PRICE_PANE_CLAIM.search(reply or "") and PANE_OWN_NOTE not in (reply or "")):
+            and _PRICE_PANE_CLAIM.search(_statements(reply)) and PANE_OWN_NOTE not in (reply or "")):
         return f"{reply} {PANE_OWN_NOTE}".strip()
     return reply
 
@@ -2910,11 +2919,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
                          + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
+                # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
+                # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
+                must = door_self_verify.must_repair(found) and dconv.another_call_fits("js_repair")
                 if (found and not verify_repaired and fallback is None
-                        and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                        and extra_state["attempts"] < MAX_CALLS and (hint_fits or must)):
                     verify_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["verify_repaired"] = [f.code for f in found]
+                    if must and not hint_fits:
+                        trace["js"]["verify_must_repair"] = True
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue

@@ -131,16 +131,20 @@ def _get_json(opener, url: str, timeout: float = 30.0, tries: int = 3):
 
 
 def site_session():
-    email, pw = os.environ.get("BENCH_EMAIL", ""), os.environ.get("BENCH_PASSWORD", "")
-    if not email.endswith("@uctintelligence.internal") or not pw:
-        raise SourceError("no synthetic member login (BENCH_EMAIL must be an @uctintelligence.internal account)")
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
-    body = json.dumps({"email": email, "password": pw}).encode()
-    req = urllib.request.Request(SITE + "/api/auth/login", data=body, method="POST",
-                                 headers={"User-Agent": UA, "Content-Type": "application/json"})
+    # tools/synthetic_session.py signs this session OUT when the run ends, however it ends (2026-12-21: this tool
+    # POSTed /api/auth/login itself and never signed out, leaving a live 30-day login per run).
     try:
-        op.open(req, timeout=30).read()
-    except urllib.error.URLError as e:
+        from tools import synthetic_session as S  # noqa: PLC0415 -- package import
+    except ImportError:
+        import synthetic_session as S  # noqa: PLC0415 -- script import (tools/ on sys.path)
+    try:
+        S.sign_in_urllib(op, SITE, "bench", timeout=30)
+    except S.MissingCredentials:
+        raise SourceError("no synthetic member login (BENCH_EMAIL / BENCH_PASSWORD)")
+    except S.NotSynthetic:
+        raise SourceError("no synthetic member login (BENCH_EMAIL must be an @uctintelligence.internal account)")
+    except (S.SignInError, urllib.error.URLError) as e:
         raise SourceError(f"sign-in failed: {type(e).__name__}")
     me = _get_json(op, SITE + "/api/auth/me")
     if not str((me.get("user") or {}).get("email", "")).endswith("@uctintelligence.internal"):

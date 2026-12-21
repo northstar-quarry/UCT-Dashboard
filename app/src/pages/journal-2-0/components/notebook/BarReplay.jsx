@@ -102,6 +102,8 @@ export default function BarReplay({
   const seriesRef = useRef(null)
   const markersRef = useRef(null)
   const revealedRef = useRef(0)
+  const idxRef = useRef(idx)
+  idxRef.current = idx
   // The window function is the caller's; read it through a ref so a caller passing a fresh
   // closure each render does not refetch.
   const windowRef = useRef(windowBars)
@@ -117,7 +119,14 @@ export default function BarReplay({
         const all = Array.isArray(d?.bars) ? d.bars : []
         const w = windowRef.current ? windowRef.current(all) : { bars: all, startIdx: 0 }
         if (w?.error) { setError(w.error); return }
-        setStartIdx(Math.max(0, Math.min(w.startIdx || 0, w.bars.length)))
+        // ⛔ (2026-12-21) The position is set WITH the bars, in one render. It used to be set by the chart effect
+        // below, a passive effect that ran a commit later: in between, the controls were live at idx 0 (the caller's
+        // status already read "At the note"), and a Step pressed in that gap was then overwritten by the effect's
+        // setIdx(startIdx). ChartPlanPanel.asOfDay.test.jsx lost its step that way in loaded full-suite runs
+        // (49175754772, 48422326410), at different pinned hours: a race, not the clock.
+        const start = Math.max(0, Math.min(w.startIdx || 0, w.bars.length))
+        setStartIdx(start)
+        setIdx(start)
         setBars(w.bars)
       })
       .catch(() => { if (!dead) setError('Couldn’t load bars.') })
@@ -153,9 +162,10 @@ export default function BarReplay({
     // the member.
     series.setData(bars.map(toRow))
     chart.timeScale().setVisibleRange({ from: bars[0].t, to: bars[bars.length - 1].t })
-    series.setData([])           // then blank it — playback reveals from the start index
-    revealedRef.current = 0
-    setIdx(startIdx)
+    // then show only what is revealed (the start index on open; whatever the member had reached if the chart is
+    // rebuilt). Never setIdx here: that would undo a step taken before this effect ran.
+    series.setData(bars.slice(0, idxRef.current).map(toRow))
+    revealedRef.current = idxRef.current
     setPlaying(!!autoplay && !reducedMotion())
     return () => {
       chart.remove()
