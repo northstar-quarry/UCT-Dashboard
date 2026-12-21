@@ -794,6 +794,17 @@ describe('TX an exact ticker whose copy covers the view is named without the hol
     await p.land('MS', false)
     expect(p.publish, 'a copy the device rule does not paint named early').not.toHaveBeenCalled()
   })
+  it('TX3b the name an older text stands on is not taken back at a short exact copy\'s landing, only at the hold\'s end', async () => {
+    const r = rig()
+    r.tl.report(['MSFT'], CTX())
+    await r.land('MSFT'); await r.settle()
+    expect(r.publish.mock.calls, 'NON-VACUITY: the older name stands').toEqual([['AAPL', 'MSFT']])
+    r.tl.report(['MS', 'MSTR'], CTX({ exact: true, covers: (s) => s !== 'MS' }))
+    await r.land('MS')
+    expect(r.publish.mock.calls, 'taken back at the landing of a copy short of the view').toEqual([['AAPL', 'MSFT']])
+    await r.settle()
+    expect(r.publish.mock.calls, 'CONTROL: the hold ends, the older name is taken back').toEqual([['AAPL', 'MSFT'], ['AAPL', null]])
+  })
   it('TX4 BA named early, then BABA typed: BA is never named after BABA', async () => {
     const r = rig()
     r.tl.report(['BA', 'BABA', 'BAC'], CTX({ exact: true }))
@@ -834,5 +845,15 @@ describe('TX an exact ticker whose copy covers the view is named without the hol
     fireEvent.change(input, { target: { value: 'CRM' } }); await wait(5)
     expect(last('CRM'), 'NON-VACUITY: CRM was told').toBeTruthy()
     expect(last('CRM')[1], 'decided: told decided, not exact').toEqual({ decided: true })
+  })
+  it('TX7 an exact text with no guess beside it (its longer ticker is the chart itself) is told exact alone', async () => {
+    const BAP = { v: 't', symbols: ['BA', 'BABA'], pop: [100, 90] }
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? BAP : { symbols: [] }) }))
+    const { input, onTypedLocal } = await openSearch({ sym: 'BABA' })
+    fireEvent.change(input, { target: { value: 'B' } }); await wait(5)
+    fireEvent.change(input, { target: { value: 'BA' } }); await wait(5)
+    const ba = onTypedLocal.mock.calls.filter((c) => c[0] && c[0][0] === 'BA').pop()
+    expect(ba, 'NON-VACUITY: BA was told').toBeTruthy()
+    expect(ba).toEqual([['BA'], { exact: true }])
   })
 })
