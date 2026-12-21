@@ -27,9 +27,10 @@ export function doorEvent(btn) {
   }
 }
 
-export default function MoreDoor({ label, onOpen, className = '', ...rest }) {
+export default function MoreDoor({ label, onOpen, className = '', buttonRef = null, ...rest }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       className={className ? `${styles.door} ${className}` : styles.door}
       aria-label={`More actions for ${label}`}

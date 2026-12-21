@@ -183,6 +183,13 @@ def test_each_door_opens_the_same_menu_as_its_hold():
     assert "pinPressFor((e) => { if (!isProvisional) openPinMenu(e, slot) })" in lp
     sc = (ROOT / "components/StockChart.jsx").read_text(encoding="utf-8")
     assert "openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null)" in sc
+    # the chart door sits LEFT of the price scale (over the plot's top margin), never over the price labels: it reads
+    # the chart's own axis width like the scale toggle, and stays hidden until it has it (live 2026-12-21: at the
+    # wrapper's right edge it covered the top price label)
+    assert "applyPriceAxisW(chartDoorRef.current)" in sc and "buttonRef={chartDoorRefCb}" in sc
+    css = (ROOT / "components/StockChart.module.css").read_text(encoding="utf-8")
+    assert "right: calc(var(--price-axis-w, 56px) + 2px);" in css
+    assert ".wrapper > .chartMoreDoor:not([data-axis-w]) { visibility: hidden; }" in css
 
 
 def test_the_door_is_touch_only_44px_and_named():
