@@ -3037,6 +3037,12 @@
       ],
       "note": "Armed 2026-09-02 on web. Decided rather than left pending: the surface was complete and its safety property was verified against real data before the flip, not assumed. Measured read-only over C:/data/bars.db: 30 symbols x 2024-01-01..2026-06-30 returned a closed coverage receipt (18750 bars in window, 18750 answered, 0 not computable) and reported NO EDGE for close > sma(close,50) - 53.7% strategy against a 53.9% baseline - which is the behaviour of a backtester that is not flattering itself. The lookahead refusal fires by name on every screen reading a scalar we hold no history of (rs_rank, market_cap, pe_ttm), including a bar formula ANDed with one. Bounded and gated: require_paid, INLINE_MAX_SYMBOLS=50 above which it queues off the request thread, and a 1.2M-cell ceiling. The auth rail (tests/test_screener_auth_surface.py) SKIPS while the flag is off, so it was run with the flag on before arming: 213 backtest tests pass in both states, 0 skipped when on. Rollback is this variable alone."
     },
+    "MEMBER_DRAFTS_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-20",
+      "where": [],
+      "note": "Lane X13 server drafts (api/services/member_drafts.py, /api/me/drafts): ON by default, set on no service. A notebook note's unsaved words (the crash draft) and the widget being built are mirrored to the server per device, so a draft started on one device is offered on another. 0 / false / no / off = every route answers 404 and pages stop mirroring until their next load; every stored row is KEPT (a stop is never a delete). Rollback = set 0."
+    },
     "MEMBER_SYNC_PROBE_ENABLED": {
       "status": "armed",
       "since": "2026-12-20",
@@ -4351,7 +4357,7 @@
       "kind": "config",
       "status": "armed",
       "default": "class",
-      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_PER_CLASS_LIMIT each, instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
+      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_CLASS_LIMITS each (app:2,desktop:1,web:1), instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
     },
     "SESSION_PER_CLASS_LIMIT": {
       "repo": "uct-dashboard",
@@ -4359,7 +4365,15 @@
       "kind": "config",
       "status": "armed",
       "default": "1",
-      "note": "Lane X12: how many sessions of ONE device class (desktop app / web browser / phone or tablet app) an account keeps in SESSION_LIMIT_MODE=class. 1 (default, set on no service) is owner decision D2: an iPhone and an iPad are the same class, so signing in on one signs the other out; 2 would keep both."
+      "note": "Lane X12: the FALLBACK count for a device class SESSION_CLASS_LIMITS does not name (today only the App Review probe), and for a malformed entry there. 1 (default, set on no service). The named classes (app, desktop, web) take their counts from SESSION_CLASS_LIMITS, so this knob no longer decides whether an iPhone and an iPad coexist."
+    },
+    "SESSION_CLASS_LIMITS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::class_limit (read per call at sign-in; comma list of class:count, classes app / desktop / web; a count below 1 is 1; an unnamed class or an unparseable count falls back to SESSION_PER_CLASS_LIMIT)",
+      "kind": "config",
+      "status": "armed",
+      "default": "app:2,desktop:1,web:1",
+      "note": "Lane X12b, owner decision 2026-12-20: in SESSION_LIMIT_MODE=class each device class keeps its own count. app (the iPhone/iPad/Android app) = 2, because an iPhone + an iPad together is a normal member setup and must not sign each other out; a third app sign-in replaces the oldest app session and revokes its phone credential. desktop (the desktop app) = 1 and web (a browser) = 1 stay as strict as D2. The default IS the decision, set on no service. Settings -> Active sessions labels the two apart ('UCT iPhone app' / 'UCT iPad app', from the WebView's User-Agent) but they stay one class. Recovery: 'app:1,desktop:1,web:1' puts back one app session."
     },
     "SESSION_DEVICE_LIMIT": {
       "repo": "uct-dashboard",
@@ -4753,6 +4767,32 @@
       "default": "unset = on (on web each ticker of the scan and each phantom/settle tick is one background-lane turn: after the 600 s settle, at the lane's duty share; elsewhere the lane is inactive and it is a pass-through); 0 = the behaviour before 2026-12-20",
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-20: on web the job started 300 s after boot outside the lane and took 64-87% of the leader's CPU from ~+300 s to ~+1000 s (cpu-probe: hot bars-daily-holes 67%, loop lag 811 ms). The job runs once a day inside its quiet windows; at duty 0.2 it still finishes well inside them. Rails: tests/test_boot_member_hold.py."
+    },
+    "MARKET_INDICATORS_BOOT_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/market_indicators/series.py::boot_lane_turn, read per pass of api/main.py::_market_indicator_jobs",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (after a boot that restored the availability snapshot, each pass's Cboe refresh and availability recompute is one background-lane turn: after the 600 s settle, then the lane's duty pause; a boot with no snapshot keeps the immediate pass); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production 0676992c2d): the first pass landed at boot+305-330 s at 71-102% CPU of the leader and that round answered 13 of the iOS app's 55 tab endpoints in over 2 s. Rails: tests/test_market_indicators_library.py (boot_lane_turn)."
+    },
+    "CALENDAR_WEEKLY_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/routers/calendar.py::_weekly_carry_enabled, read per good current-week build and per current-week /api/calendar request",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each good current-week build is also written to the shared cache as calendar_weekly_carry with a 30 min TTL, carried by cache_snapshot; a pod whose stale slot is empty re-seeds it from that copy with its original build time, same Monday and good weeks only); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: _WEEKLY_STALE is a module dict, so every boot started empty and the first /api/calendar and /api/calendar/wire after a deploy paid the provider build plus the 30 s TBD-session resolver on the request path (5-40 s in round 0 of every post-deploy run measured on production). Rails: tests/test_calendar_weekly_carry.py."
     },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",

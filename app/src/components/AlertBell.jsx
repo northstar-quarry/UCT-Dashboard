@@ -11,9 +11,10 @@
 //      a sign-out → sign-in on the same tab would carry the previous member's
 //      seen-id set into the next member's session and chime on their first poll.
 import { useState, useRef, useEffect, useContext } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import useSWR from 'swr'
 import { safeInternalPath } from '../utils/safeInternalPath'
+import { hubLinkHere } from '../lib/hubLink'
 import { ALERTS_PATH } from '../pages/alertsCenterPath'
 import { playAlertSound, showBrowserNotification, requestNotificationPermission } from '../utils/alertSound'
 import usePreferences from '../hooks/usePreferences'
@@ -102,6 +103,11 @@ export default function AlertBell() {
   const auth = useContext(AuthContext)
   const userId = auth?.user?.id ?? null
   const navigate = useNavigate()
+  // Lane Y4: a catalyst / news / filing alert's `/today?hub=SYM` opens the hub over the page the member is on
+  // (lib/hubLink.js). A ref, so a browser notification clicked later uses the page they are on THEN.
+  const location = useLocation()
+  const hereRef = useRef(location)
+  hereRef.current = location
 
   // The SWR key carries the identity. Two consequences, both deliberate:
   // a null key means SWR does not fetch at all while signed out, and a
@@ -195,7 +201,7 @@ export default function AlertBell() {
         const path = safeInternalPath(a.data?.research_url, window.location.origin)
         showBrowserNotification(stripMarkdown(a.title), stripMarkdown(a.message), undefined, {
           tag: a.id != null ? `uct-alert-${a.id}` : undefined,
-          onClick: path ? () => navigate(path) : undefined,
+          onClick: path ? () => navigate(hubLinkHere(path, hereRef.current)) : undefined,
         })
       })
     }
@@ -243,7 +249,7 @@ export default function AlertBell() {
     const url = a.data?.research_url
     if (url) {
       setOpen(false)
-      navigate(url)
+      navigate(hubLinkHere(url, location))
     }
   }
 

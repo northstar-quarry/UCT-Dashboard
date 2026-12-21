@@ -218,7 +218,7 @@ export default function Privacy() {
         <ul>
           <li><strong>Account data</strong> — retained as long as your account is active</li>
           <li><strong>Session tokens</strong> — expire after 30 days and are cleaned up automatically</li>
-          <li><strong>Your content</strong> (notes, trade journal, watchlists, alerts) — retained until you delete it or your account is deleted. A note you delete goes to Trash, where you can restore it for 30 days; after that it is removed permanently.</li>
+          <li><strong>Your content</strong> (notes and their unsaved drafts, trade journal, watchlists, alerts, saved AI Search answers and AI conversation history) — retained until you delete it or your account is deleted. An unsaved draft is kept so you can continue it on another device, and is removed once its words are saved, restored or discarded. A note you delete goes to Trash, where you can restore it for 30 days; after that it is removed permanently.</li>
           <li><strong>Activity data</strong> (a record of the actions you take and pages you open, including the IP address of the request) — kept for 1 year for security and support, then deleted automatically; you can ask us to delete it sooner</li>
           <li>
             <strong>Backups</strong> — we copy our account database about every six hours and

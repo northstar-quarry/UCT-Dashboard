@@ -105,3 +105,42 @@ export function mountSpotlightLine(series, spot, { setTimer = setInterval, clear
     try { series.removePriceLine(line) } catch { /* series gone with it */ }
   }
 }
+
+// ── Lane Y4 (2026-12-20): the spotlight's level is never off-screen ──────────────────────────────────────────────
+// A notification for an alert far from the price (a breakout level 20% above, a stop well below) opened the chart
+// with the gold line outside the visible range: the member saw candles and no alert. While the spotlight holds, the
+// candle series' default fit is widened to include the level (StockChart `candleAutoscaleProvider`).
+
+/** Of the price span, how much room is left beyond the level so its line and axis label sit inside the pane. */
+export const SPOTLIGHT_FIT_PAD = 0.05
+
+/**
+ * An autoscale answer (`{ priceRange: { minValue, maxValue }, margins? }` or null) widened to include `level`, with
+ * `pad` of the new span beyond it. Unchanged (the same object) when the level is already inside, is missing, or the
+ * answer has no range. Pure.
+ */
+export function includeLevelInAutoscale(info, level, pad = SPOTLIGHT_FIT_PAD) {
+  const lv = Number(level)
+  const r = info && info.priceRange
+  if (level == null || !r || !Number.isFinite(lv) || lv <= 0) return info
+  const { minValue: lo, maxValue: hi } = r
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo) return info
+  if (lv >= lo && lv <= hi) return info
+  const span = Math.max(hi, lv) - Math.min(lo, lv)
+  const extra = span * pad
+  return {
+    ...info,
+    priceRange: lv > hi ? { minValue: lo, maxValue: lv + extra } : { minValue: lv - extra, maxValue: hi },
+  }
+}
+
+/** Is `price` outside what `series`' pane shows now (or can the chart not place it yet)? Never throws. */
+export function spotlightOffScreen(series, price) {
+  if (!series || price == null || typeof series.priceToCoordinate !== 'function') return false
+  let y = null
+  let h = 0
+  try { y = series.priceToCoordinate(price) } catch { return false }
+  try { h = series.getPane?.()?.getHeight?.() || 0 } catch { h = 0 }
+  if (y == null || !Number.isFinite(y) || !(h > 0)) return false
+  return y < 0 || y > h
+}

@@ -298,9 +298,6 @@ span.metric:hover { background-color: transparent; }
 .cardSlot > .card { flex: 1 1 auto; }
 .card { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--drill-canvas, var(--bg)); position: relative; }
 .card[data-selected]::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--ut-gold); pointer-events: none; z-index: 4; }
-.cardSym { font-size: 13.5px; font-weight: 700; color: var(--text-bright); }
-.cardPct { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.cardMeta { font-size: 11.5px; color: var(--text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
 .cardChart { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .cardChart > * { flex: 1 1 auto; min-height: 0; }
 .cardEmpty { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 12px; }
@@ -310,36 +307,29 @@ span.metric:hover { background-color: transparent; }
 .cardFloat[data-selected] { border-color: var(--ut-gold); }
 .cardFloat[data-selected]::after { border-radius: 8px; box-shadow: inset 0 0 0 1px var(--ut-gold); }
 .cardFloat:not([data-selected]):hover { border-color: var(--dr-outline); }
-.floatHead {
-  display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; flex-shrink: 0;
-  border-bottom: 1px solid var(--border);
+/* (owner 2026-12-20) A card's header is the chart header the other chart spots wear: the `.widgetIntegrated` scope
+   (ChartsWorkspace.module.css) sets its inks, sizes and zoom; this only seats it in the card, as the multi chart cell's
+   `.cellHead` does. A press on it (not on a button) selects the card. */
+.scanHead { flex: 0 0 auto; min-width: 0; border: none; border-radius: 0; box-shadow: none; border-bottom: 1px solid var(--border); cursor: pointer; }
+.scanHead [data-chrome="chart-head"] { cursor: inherit; }
+.scanHeadMeta {
+  min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--widget-text, var(--text-muted)); font-weight: 500; opacity: 0.85;
 }
-.floatIdBtn {
-  display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; height: 100%; padding: 0;
-  background: transparent; border: 0; color: var(--text); font-family: var(--font-sans); text-align: left; cursor: pointer;
+/* The header's icon button (Enlarge / Back), the multi chart cell's maximize look. */
+.cellIconBtn {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; flex-shrink: 0;
+  background: transparent; border: 1px solid transparent; border-radius: 5px;
+  color: var(--widget-text, var(--text-muted)); cursor: pointer;
+  transition: color 120ms, background 120ms, border-color 120ms;
 }
-.floatIdBtn:hover .cardSym { color: var(--dr-bright, var(--text-bright)); text-decoration: underline; text-underline-offset: 2px; }
-.floatIdBtn:focus-visible { outline: 2px solid var(--dr-ring); outline-offset: -2px; border-radius: 4px; }
-.floatId { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
-.floatLine { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; }
-.floatLine > :not(.cardMeta) { flex-shrink: 0; }
-.metaDash { margin-right: 6px; opacity: 0.6; }
-.floatPx { font-size: 12.5px; color: var(--text); font-variant-numeric: tabular-nums; }
-.expandBtn, .expandClose {
-  flex-shrink: 0; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer;
-}
-.expandBtn:hover, .expandClose:hover { color: var(--dr-text, var(--text)); background: var(--dr-soft, color-mix(in srgb, var(--text-bright) 6%, transparent)); }
-.expandBtn:focus-visible, .expandClose:focus-visible { outline: 2px solid var(--dr-ring); outline-offset: 1px; }
-.floatHead .expandBtn { width: 24px; height: 24px; }
+.cellIconBtn:hover { color: var(--ut-gold); border-color: var(--border); background: color-mix(in srgb, var(--ut-gold) 8%, transparent); }
 /* Enlarged chart: fills the grid area, the classic always-on UCT legend. */
 .expanded {
   position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column;
   background: var(--drill-canvas, var(--bg)); border: 1px solid var(--dr-outline); border-radius: 9px; overflow: hidden;
   box-shadow: var(--dr-shadow-menu);
 }
-.expandedHead { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 8px 0 14px; flex-shrink: 0; border-bottom: 1px solid var(--border); }
-.expandedSym { font-size: 16px; font-weight: 700; color: var(--text-bright); }
 .expandedChart { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .expandedChart > * { flex: 1 1 auto; min-height: 0; }
 

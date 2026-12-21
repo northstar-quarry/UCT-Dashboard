@@ -852,6 +852,13 @@ def init_db():
         except Exception as _e:  # noqa: BLE001
             print(f"[auth] member_sync schema skipped: {_e}")
 
+        # Lane X13 (2026-12-20): the member's server drafts, one row per device (api/services/member_drafts.py).
+        try:
+            from api.services import member_drafts as _member_drafts
+            _member_drafts.ensure_schema(conn)
+        except Exception as _e:  # noqa: BLE001
+            print(f"[auth] member_drafts schema skipped: {_e}")
+
         # Migration: add email_verified column if missing
         cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
         if "email_verified" not in cols:
