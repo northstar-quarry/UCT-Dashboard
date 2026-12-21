@@ -121,6 +121,24 @@ The snapshot is read in a CHILD process every `MINUTE_FRAMES_DAILY_POLL_S` (defa
 during that window only: parsing ~13k tickers holds the GIL 150-230 ms (measured on bars-api), which
 the reader's loop must never pay.
 
+⭐ THE DAY SNAPSHOT (2026-12-21, MINUTE_FRAMES_SNAPSHOT, default ON; the format and the why: minute_snapshot.py). A
+page opened mid-session read today.bin (62 MB at 14:30 ET, 50 MB on the wire) before any device copy was current.
+The publisher now also keeps the day SYMBOL-MAJOR (`SnapWriter`) and, every MINUTE_FRAMES_SNAP_EVERY frames (default
+1), writes it out as `live1m/<date>/snap-<SSSS>-<id>.bin`: the frame chain, and every symbol's rows and newest daily
+row in 256 shards a device can ask for a few at a time (8.5 MB for the day today.bin holds in 44).
+⛔ NONE OF IT ON THE ENCODE THREAD: a frame's upload and head never wait for it. `encode_pending` only hands the
+frame's bytes (and a copy of the daily rows sent as of it) to the SNAPSHOT WORKER, a thread of its own that takes them
+in order: the frame's records into the writer (read from the frame's own bytes, 10-35 ms), then the join (~0.2 s)
+and the compression (~0.7 s). The snapshot is uploaded and NAMED BY THE NEXT HEAD written after it is in the queue
+(`snap`: {v, seq, name, hdr, chain, shards, bytes}), never before, so a head names a snapshot a second or two older
+than itself. Written ONCE under a new name (the newest SNAP_KEEP / SNAP_KEEP_MIN minutes stay, older ones are deleted,
+best effort).
+⛔ A snapshot is the day through its `seq` as today.bin holds it, or it is not named: after a restart, or a repair
+(which rewrites frames inside the day), the writer is rebuilt from the day's frames by that worker (~5 s for a day at
+14:30), and until it holds every frame again the head names none (`snap`: null) and devices read today.bin as
+before. Any failure of it (a frame it cannot follow, a build that raises) turns it off for the day: frames, today.bin
+and the head go on.
+
 COST ON THE READER'S LOOP. `on_am` is a dict write per event. The encode (~10-40 ms for a busy
 full-market minute) and the gzip run on a worker thread; uploads run on a worker thread.
 """
@@ -133,10 +151,12 @@ import collections
 import json
 import logging
 import os
+import threading
 import time
 from typing import Callable, Optional
 
 from api.services import minute_frames as mf
+from api.services import minute_snapshot as msnap
 from api.services.vendor_symbols import app_symbol as _vendor_app_symbol
 
 _log = logging.getLogger(__name__)
@@ -168,6 +188,21 @@ def _with_av() -> bool:
 
 def _with_daily() -> bool:
     return _flag("MINUTE_FRAMES_WITH_DAILY", "1")
+
+
+def _snapshot_on() -> bool:
+    """MINUTE_FRAMES_SNAPSHOT (default ON): the day snapshot a device reads in part (see the header)."""
+    return _flag("MINUTE_FRAMES_SNAPSHOT", "1")
+
+
+#: a snapshot is written every this many frames (MINUTE_FRAMES_SNAP_EVERY). ONE: a device then reads at most the one
+#: or two minute files published since (a minute file is ~145 KB on the wire, each one a part of every page open),
+#: for one 8 MB upload a minute off the encode thread. A slower cadence costs every mid-session open those files.
+SNAP_EVERY = 1
+#: the newest snapshots left in the bucket: at least this many, and at least this many minutes' worth (a device that
+#: read a head a while ago, or is still reading its shards on a slow line, still finds its own)
+SNAP_KEEP = 3
+SNAP_KEEP_MIN = 15
 
 
 def _repair_on() -> bool:
@@ -276,6 +311,11 @@ def today_key(day: int, prefix: Optional[str] = None) -> str:
     return f"{prefix or _prefix()}{_iso(day)}/today.bin"
 
 
+def snap_key(day: int, name: str, prefix: Optional[str] = None) -> str:
+    """A day snapshot's object (minute_snapshot.snap_name: its newest seq and the ms it was written)."""
+    return f"{prefix or _prefix()}{_iso(day)}/{name}"
+
+
 def head_key(day: int, prefix: Optional[str] = None) -> str:
     return f"{prefix or _prefix()}{_iso(day)}/head.json"
 
@@ -298,7 +338,10 @@ class Publisher:
                  daily: Optional[Callable[[int], Optional[dict]]] = None,
                  repair: Optional[Callable[[dict, Callable[[dict], None]], None]] = None,
                  early_s: Optional[float] = None,
-                 interest: Optional[Callable[[], object]] = None):
+                 interest: Optional[Callable[[], object]] = None,
+                 snapshot: Optional[bool] = None, snap_every: Optional[int] = None,
+                 snap_spawn: Optional[Callable[[Callable[[], None]], None]] = None,
+                 delete: Optional[Callable[[str], bool]] = None):
         self.put = put
         self.get = get
         self.live = live or (lambda: True)
@@ -358,6 +401,26 @@ class Publisher:
         self._patch_inbox: collections.deque = collections.deque()
         self.patches: list = []
         self._last_head: Optional[dict] = None
+        # THE DAY SNAPSHOT (see the header; minute_snapshot.py). Off unless asked for (production: `publisher()`, by
+        # MINUTE_FRAMES_SNAPSHOT). `snap_spawn(fn)` runs the rebuild and the compression off this thread (default:
+        # inline, as the tests drive it); `delete(key)` removes a snapshot older than the newest SNAP_KEEP.
+        self.snapshot = bool(snapshot)
+        self.snap_every = max(1, int(_env_float("MINUTE_FRAMES_SNAP_EVERY", SNAP_EVERY) if snap_every is None else snap_every))
+        self._snap_spawn = snap_spawn or (lambda fn: fn())
+        self.delete = delete
+        self.deletes: list = []                    # keys to delete once every queued upload is written
+        self._snap_lock = threading.Lock()
+        self._snap: Optional[msnap.SnapWriter] = None
+        self._snap_gen = 0                         # a new day, a repair: work begun for an older one is dropped
+        self._snap_ready = False                   # the writer holds every frame of the day (False: being rebuilt)
+        self._snap_q: collections.deque = collections.deque()   # the worker's jobs, in order: a rebuild, then frames
+        self._snap_working = False                 # the worker runs
+        self._snap_force = False                   # written with the next frame (a rebuild just ended)
+        self._snap_done: Optional[tuple] = None    # (gen, body, meta): compressed, queued by the next encode
+        # the snapshots left in the bucket: SNAP_KEEP of them, and never less than SNAP_KEEP_MIN minutes' worth
+        self.snap_keep = max(SNAP_KEEP, -(-SNAP_KEEP_MIN // self.snap_every))
+        self.snap_meta: Optional[dict] = None      # head.json's `snap`: the newest one in the upload queue
+        self._snap_keys: list = []                 # this epoch's snapshot keys, oldest first
 
     # ── ingest (the reader's loop; must stay O(1)) ────────────────────────────────
 
@@ -442,8 +505,10 @@ class Publisher:
         if old["day"] != day or not old["frames"]:
             return prepared
         present, incomplete = set(), set()
+        frames_raw = []                            # (the day snapshot is rebuilt from them: start_day)
         for seq, frame in _today_entries(buf):
             writer.add(frame, seq)
+            frames_raw.append(frame)
             present.add(seq)
             if frame[5] & mf.FLAG_INCOMPLETE:
                 incomplete.add(seq)
@@ -475,6 +540,7 @@ class Publisher:
                     frame = None
                 if frame is not None:
                     writer.add(frame, seq)
+                    frames_raw.append(frame)
                     floor, resumed = seq, resumed + 1
                     present.add(seq)
                     if frame[5] & mf.FLAG_INCOMPLETE:
@@ -482,6 +548,8 @@ class Publisher:
         # every seq through the floor that is not PROVEN: never published (a restart, a late first frame) or INCOMPLETE
         unproven = {s for s in range(floor + 1) if s not in present} | incomplete
         prepared.update(floor=floor, resumed=resumed, unproven=unproven)
+        if self.snapshot:
+            prepared["frames_raw"] = frames_raw
         _log.info("[minute-frames] resuming %s: %d frame(s) through seq %d, %d unproven", _iso(day), resumed, floor,
                   len(unproven))
         return prepared
@@ -507,6 +575,7 @@ class Publisher:
         self.late.clear()
         self.replace.clear()
         self.daily_sent = {}
+        self._snap_reset(prepared.get("frames_raw") or [])
 
     def _first_minute(self, now: int) -> Optional[int]:
         if self.last_minute is not None:
@@ -684,14 +753,16 @@ class Publisher:
         # result is applied (the child hands every batch in before its answer)
         patched = self._publish_patches()
         frames, self._enc = self._enc, []
-        if patched and not frames and self._last_head is not None and self._last_head.get("day") == self.day:
-            # no frame this time: the newest head again, naming them (written after the patches: the queue is in order)
-            head = {**self._last_head, "at_ms": self._now(), "patches": self.patches,
-                    "patching": self.repair_job is not None}
-            self.uploads.append((head_key(head["day"], self.prefix),
-                                 json.dumps(head, separators=(",", ":")).encode(), "application/json"))
         if frames and self.repair_result is not None:
             self._apply_repair()                    # before the frame, which then rolls today.bin (a new today_seq)
+        # ...and a day snapshot that finished compressing (see the header): queued here, named by the next head
+        snapped = self._snap_publish()
+        if (patched or snapped) and not frames and self._last_head is not None and self._last_head.get("day") == self.day:
+            # no frame this time: the newest head again, naming them (written after the patches: the queue is in order)
+            head = {**self._last_head, "at_ms": self._now(), "patches": self.patches,
+                    "patching": self.repair_job is not None, "snap": self.snap_meta}
+            self.uploads.append((head_key(head["day"], self.prefix),
+                                 json.dumps(head, separators=(",", ":")).encode(), "application/json"))
         for fr in frames:
             t0 = time.perf_counter()
             daily = self._daily_rows(fr["day"], fr["seq"])
@@ -708,6 +779,7 @@ class Publisher:
                 self.today = mf.TodayWriter(day=fr["day"], epoch=self.epoch)
             self.today.add(raw, fr["seq"])
             self.uploads.append((frame_key(fr["day"], fr["seq"], self.prefix), gz, "application/octet-stream"))
+            self._snap_add(raw, fr)
             rolled = False
             if (fr["seq"] % self.roll_every == self.roll_every - 1 or fr["seq"] == mf.SESSION_MINUTES - 1
                     or self.force_roll):
@@ -726,7 +798,9 @@ class Publisher:
                     # the repair, declared (see the header): what is still unproven today, and when it last repaired
                     "unproven": _ranges(self.unproven), "repaired_at_ms": self.repaired_at_ms,
                     # ...and the patches it has published so far (see the header)
-                    "patches": self.patches, "patching": self.repair_job is not None}
+                    "patches": self.patches, "patching": self.repair_job is not None,
+                    # ...and the day snapshot a device reads in part (see the header; None: read today.bin)
+                    "snap": self.snap_meta}
             self._last_head = head
             self.uploads.append((head_key(fr["day"], self.prefix),
                                  json.dumps(head, separators=(",", ":")).encode(), "application/json"))
@@ -734,6 +808,137 @@ class Publisher:
         if frames:
             self._maybe_start_repair(frames[-1])
         return len(frames)
+
+    # ── the day snapshot (see the header; minute_snapshot.py) ────────────────────────
+
+    def _snap_reset(self, frames: list) -> None:
+        """A new day, or a day whose frames changed (a repair): a new writer, rebuilt from `frames` (the day's RAW
+        frames, in order) by the snapshot worker. Until it holds them all the head names no snapshot."""
+        with self._snap_lock:
+            self._snap_gen += 1
+            gen = self._snap_gen
+            self._snap_q.clear()
+            self._snap_done = None
+            self._snap_force = False
+            self.snap_meta = None
+            if not self.snapshot or self.day is None:
+                self._snap, self._snap_ready = None, False
+                return
+            self._snap = msnap.SnapWriter(day=self.day, epoch=self.epoch)
+            self._snap_ready = not frames
+            if frames:
+                self._snap_q.append(("day", gen, frames))
+        self._snap_kick()
+
+    def _snap_off(self, gen: int, why: str) -> None:
+        """The snapshot cannot be vouched for: none is written or named for the rest of the day."""
+        with self._snap_lock:
+            if gen != self._snap_gen:
+                return
+            self._snap, self._snap_ready = None, False
+            self._snap_q.clear()
+            self._snap_done = None
+            self.snap_meta = None
+        self.stats["snap_off"] = str(why)[:160]
+        _log.warning("[minute-frames] day snapshot off for the day: %s", why)
+
+    def _snap_due(self, seq: int) -> bool:
+        return seq % self.snap_every == self.snap_every - 1 or seq == mf.SESSION_MINUTES - 1
+
+    def _snap_add(self, raw: bytes, fr: dict) -> None:
+        """ENCODE THREAD, O(1): hand the frame just encoded to the snapshot worker, with the daily rows sent as of it
+        when a snapshot may be written through it. The frame's own upload and head never wait for any of it."""
+        if self._snap is None:
+            return
+        seq = fr["seq"]
+        daily = dict(self.daily_sent) if (self._snap_due(seq) or self._snap_force or not self._snap_ready) else None
+        with self._snap_lock:
+            if self._snap is None:
+                return
+            self._snap_q.append(("frame", self._snap_gen, raw, seq, daily))
+        self._snap_kick()
+
+    def _snap_kick(self) -> None:
+        """Start the snapshot worker when there is work and none runs (one at a time, in the order queued)."""
+        with self._snap_lock:
+            if self._snap_working or not self._snap_q:
+                return
+            self._snap_working = True
+            gen = self._snap_gen
+        try:
+            self._snap_spawn(self._snap_work)
+        except Exception as e:  # noqa: BLE001
+            with self._snap_lock:
+                self._snap_working = False
+            self._snap_off(gen, f"spawn: {e}")
+
+    def _snap_work(self) -> None:
+        """THE SNAPSHOT WORKER (its own thread in production): the day's frames into the writer (a rebuild), then each
+        frame as it was encoded, in order, so the writer is exactly the day through the frame it just took; and, when
+        one is due, the snapshot through that frame, joined and compressed here (`_snap_publish` queues it)."""
+        while True:
+            with self._snap_lock:
+                if not self._snap_q:
+                    self._snap_working = False
+                    return
+                job = self._snap_q.popleft()
+                gen, writer = job[1], self._snap
+                if gen != self._snap_gen or writer is None:
+                    continue
+                more = any(j[0] == "frame" for j in self._snap_q)
+            try:
+                if job[0] == "day":
+                    done = True
+                    for raw in job[2]:
+                        if gen != self._snap_gen:
+                            done = False
+                            break
+                        writer.add_frame(raw)
+                    with self._snap_lock:
+                        if done and gen == self._snap_gen:
+                            self._snap_ready = True
+                            self._snap_force = True          # written with the next frame, not at the next cadence
+                    continue
+                _kind, _gen, raw, seq, daily = job
+                t0 = time.perf_counter()
+                writer.add_frame(raw)
+                self.stats["snap_add_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+                if not (self._snap_ready and (self._snap_due(seq) or self._snap_force)):
+                    continue
+                if daily is None or more:
+                    # (a newer frame is already queued, or this one came without its daily rows: the next one writes it)
+                    self._snap_force = True
+                    continue
+                t0 = time.perf_counter()
+                parts = writer.parts(daily)
+                t1 = time.perf_counter()
+                body, meta = msnap.assemble(parts)
+                self.stats["snap_join_ms"] = round((t1 - t0) * 1000, 1)
+                self.stats["snap_gzip_ms"] = round((time.perf_counter() - t1) * 1000, 1)
+                with self._snap_lock:
+                    if gen == self._snap_gen:
+                        self._snap_done = (gen, body, meta)
+                        self._snap_force = False
+            except Exception as e:  # noqa: BLE001 - never the frames' problem
+                self._snap_off(gen, f"{job[0]}: {e}")
+
+    def _snap_publish(self) -> bool:
+        """ENCODE THREAD: queue the snapshot that finished compressing; from here every head names it."""
+        with self._snap_lock:
+            done, self._snap_done = self._snap_done, None
+            if not done or done[0] != self._snap_gen or self.day is None:
+                return False
+        _gen, body, meta = done
+        name = msnap.snap_name(meta["seq"], self._now())
+        key = snap_key(self.day, name, self.prefix)
+        self.uploads.append((key, body, "application/octet-stream"))
+        self.snap_meta = {**meta, "name": name}
+        self._snap_keys.append(key)
+        while len(self._snap_keys) > self.snap_keep:
+            self.deletes.append(self._snap_keys.pop(0))
+        self.stats["snapshots"] = self.stats.get("snapshots", 0) + 1
+        self.stats["snap_bytes"] = len(body)
+        return True
 
     # ── the hole repair (encode thread; the fetch runs in a child process) ──────────
 
@@ -889,10 +1094,15 @@ class Publisher:
             return False
         writer = mf.TodayWriter(day=job["day"], epoch=self.epoch)
         prev = mf.NO_SEQ
+        day_frames = []
         for s in sorted(merged):
-            writer.add(relink(merged[s], prev), s)
+            raw = relink(merged[s], prev)
+            writer.add(raw, s)
+            day_frames.append(raw)
             prev = s
         self.today = writer
+        # the day's frames changed: the snapshot is rebuilt from them, and none is named until it is (see the header)
+        self._snap_reset(day_frames)
         self.unproven -= set(job["seqs"])
         self.repaired_at_ms = self._now()
         self.force_roll = True
@@ -932,6 +1142,14 @@ class Publisher:
         while len(self.uploads) > max_queue:
             self.uploads.pop(0)
             self.stats["uploads_dropped"] += 1
+        # a snapshot older than the newest SNAP_KEEP goes once everything queued is written (best effort, once)
+        while self.deletes and not self.uploads:
+            key = self.deletes.pop(0)
+            try:
+                if self.delete is not None:
+                    self.delete(key)
+            except Exception:  # noqa: BLE001 - the bucket's own expiry takes it
+                self.stats["snap_delete_errors"] = self.stats.get("snap_delete_errors", 0) + 1
         return done
 
     def status(self) -> dict:
@@ -945,6 +1163,10 @@ class Publisher:
                 "grace_s": self.grace_ms / 1000, "early_s": self.early_ms / 1000,
                 "unproven": _ranges(self.unproven), "repair_in_flight": self.repair_job is not None,
                 "repaired_at_ms": self.repaired_at_ms, "patch_jobs": self.patches,
+                "snapshot": {"on": self.snapshot, "ready": self._snap_ready, "working": self._snap_working,
+                             "seq": (self.snap_meta or {}).get("seq"), "name": (self.snap_meta or {}).get("name"),
+                             "bytes": (self.snap_meta or {}).get("bytes"), "every": self.snap_every,
+                             "queued": len(self._snap_q)},
                 "am_first_lag_ms": dict(zip([f"<={e}" for e in FIRST_LAG_EDGES_MS] + [f">{FIRST_LAG_EDGES_MS[-1]}"],
                                             self.first_lag)),
                 **self.stats}
@@ -1390,6 +1612,19 @@ def _default_put(key: str, body: bytes, ctype: str) -> bool:
     return True
 
 
+def _default_delete(key: str) -> bool:
+    cl, bucket = _r2_client(), _bucket()
+    if cl is None or not bucket:
+        return False
+    cl.delete_object(Bucket=bucket, Key=key)
+    return True
+
+
+def _thread_spawn(fn: Callable[[], None]) -> None:
+    """The day snapshot's rebuild and compression: a thread of their own, off the serving CPU."""
+    threading.Thread(target=_cpu_pin.bg(fn), daemon=True, name="minute-frames-snapshot").start()
+
+
 def _default_get(key: str) -> Optional[bytes]:
     cl, bucket = _r2_client(), _bucket()
     if cl is None or not bucket:
@@ -1607,7 +1842,8 @@ def publisher() -> Publisher:
             except Exception as e:  # noqa: BLE001 - no daily section, the frames go on
                 _log.warning("[minute-frames] daily feed did not start: %s", e)
         _publisher = Publisher(put=_default_put, get=_default_get, live=_socket_live, daily=daily,
-                               repair=spawn_repair if _repair_on() else None)
+                               repair=spawn_repair if _repair_on() else None,
+                               snapshot=_snapshot_on(), snap_spawn=_thread_spawn, delete=_default_delete)
     return _publisher
 
 
@@ -1630,7 +1866,7 @@ async def _run(p: Publisher) -> None:
             if day is not None:
                 p.start_day(await asyncio.to_thread(p.load_day, day))
             built = p.tick()
-            if built or p._enc or p._early or p._patch_inbox:
+            if built or p._enc or p._early or p._patch_inbox or p._snap_done:
                 await asyncio.to_thread(p.encode_pending)
             if p.uploads:
                 await asyncio.to_thread(p.flush_uploads)
