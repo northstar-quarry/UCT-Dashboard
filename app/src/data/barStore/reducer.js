@@ -1611,6 +1611,30 @@ function _pushedBehind(dev, p, rows, devIn) {
   for (let i = rows.length - 1; i >= 0 && rows[i].t >= dev.t; i--) if (rows[i].t === dev.t) return true
   return false
 }
+/**
+ * (`_applyLocal`, a device copy landing) ...AND THE ROWS SUCH A BAR BECAME. A pushed bar the stream closed by opening the
+ * next bucket with no final, and a bar a tick opened or touched, are held as closed rows (`push`, `tick`: devToRow). Both
+ * are what was seen of the bucket while it ran, never its settled bar, and both outrank the device copy's rows in the
+ * merge (`_wins`: a `rev` the copy's rows lack; the tick's rank), so the copy's COMPLETE row of the bucket lost to a part
+ * of it, or to a tick's flat open. `working` without the held `push` / `tick` rows that are, both:
+ *   older   written before the moment the copy is complete to (`rev` against `through`, as `_pushedBehind`; none: older).
+ *           A bucket the copy holds closed ended at or before that moment, so only a frame written after it can be newer.
+ *   held    of a bucket the copy holds CLOSED (`rows`: its closed rows).
+ * A stream FINAL and a server row are the bucket's settled bar and are never touched; nor is anything without a stamp.
+ */
+function _withoutLiveBehind(working, rows, through) {
+  const held = working.bars
+  if (through == null || !held.length || !rows.length) return working
+  const lo = rows[0].t, at = through * 1000
+  let has = null, out = null
+  for (let i = held.length - 1; i >= 0 && held[i].t >= lo; i--) {
+    const b = held[i]
+    if ((b.src !== 'push' && b.src !== 'tick') || revOf(b.rev) >= at) continue
+    if (!has) { has = new Set(); for (const r of rows) has.add(r.t) }
+    if (has.has(b.t)) (out ??= new Set()).add(b)
+  }
+  return out ? { ...working, bars: Object.freeze(held.filter((b) => !out.has(b))) } : working
+}
 function applyLocal(state, action, ctx, source) {
   const out = _applyLocal(state, action, ctx, source)
   if (out === state) return state
@@ -1863,6 +1887,8 @@ function _applyLocal(state, action, ctx, source) {
   const lastRow = rows[rows.length - 1]
   const namedForming = source === 'device' && numOrNull(p.forming_t) === lastRow.t
   if (!lastRow._sealed && (namedForming || bucketEnd(lastRow.t, working) > nowSec)) { devIn = lastRow; rows = rows.slice(0, -1) }
+  // (a device copy: a closed row the stream or a tick left behind yields to the copy's closed row of its bucket)
+  if (source === 'device') working = _withoutLiveBehind(working, rows, numOrNull(p.through))
   let bars = mergeRows(working, rows)
   if (spans !== state.sealedSpans) {
     // Absences inside a restored span are the server's: drop earlier local-only rows there.
