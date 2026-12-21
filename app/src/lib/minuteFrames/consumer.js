@@ -91,6 +91,21 @@
 // (deviceStore/liveFeed.js), which now holds the repaired minutes, so its overlay is whole again. A head that does not
 // name a repair (an older publisher) changes nothing. tailOnly never reads the head, so never takes one.
 //
+// ⭐ ...AND ITS PATCHES, SYMBOL BY SYMBOL (2026-12-21). The whole repair reads ~12k symbols strictly (~20 minutes at its
+// pace), and until it lands every intraday copy of every symbol was refused (12-21: one minute, 10:21 ET, after a
+// stream-ingest deploy). The publisher now publishes each batch it proves as a PATCH (members' symbols first): head.json
+// lists them (`patches`: [{id, n, minutes}], `patching` while the repair runs), each `patch-<id>-<k>.json` names the
+// symbols proven and their vendor rows for the hole's NEVER-PUBLISHED minutes. While this device holds such a gap
+// (`not-published`, `before-first-frame`) it reads the head every PATCH_CHECK_MS while `patching`, and for PATCH_EAGER_MS
+// after it found such a gap (the repair starts its settle, ~2 minutes, after the hole; else every `repairCheckMs`), and at
+// every catch-up, fetches the patches it has not read, and hands each symbol's rows to the rollup
+// (`applyProven`), which tells the sink (`proven`): the device store serves THAT symbol again (deviceStore/live.js).
+// Never an `incomplete` gap (its frame's partial rows are applied here; only the whole repaired frame replaces them).
+// The EARLY file of the hole's minute, applied here before the hole (see below), is handed along (`olds`): a patch row
+// replaces its row exactly, and a symbol it gave a bar the patch does not is not taken. A patch that is not there (an
+// edge without the route: a 404) PATCH_MISSES_OFF times and none is asked again today. tailOnly never reads one. The
+// whole repair, when declared, still re-syncs through today.bin as before.
+//
 // ⭐ THE EARLY FILE (2026-12-15, perf/closed-minute-at-boundary). The frame waits the publisher's whole grace (5 s) for the
 // LAST symbol's bar, so every symbol's closed minute reached the device ~6-7 s after the boundary (the rig, 12-14/12-15:
 // `lastAppliedAt` 5.9-6.8 s after each close), and every switch onto a 1m copy (a 5m-60m one at its bucket's end) in those
@@ -154,11 +169,51 @@ export const FEED_FETCH_PRIORITY = 'low'
 export const PUBLISHER_GAPS = new Set(['not-published', 'incomplete', 'before-first-frame'])
 /** While such a gap is held: how often head.json is read for a repair (ms). */
 export const REPAIR_CHECK_MS = 60_000
+/** ...and while the head says the repair is publishing PATCHES (see the header), or for PATCH_EAGER_MS after such a gap
+ *  was found here. */
+export const PATCH_CHECK_MS = 15_000
+export const PATCH_EAGER_MS = 10 * 60_000
+/** The gaps a patch proves (minutes NO frame was published for; see the header). */
+export const PATCH_GAPS = new Set(['not-published', 'before-first-frame'])
+/** Patches not there (404) after which none is asked for again today (an edge without the route). */
+export const PATCH_MISSES_OFF = 3
+/** At most this many patches of one repair are read (the publisher writes ~15 for a whole market). */
+export const PATCHES_PER_JOB_MAX = 64
 /** The timed catch-ups `status()` keeps (see the header). */
 export const CATCHUP_LOG = 8
 
 class HttpError extends Error {
   constructor(status, url) { super(`${status} ${url}`); this.status = status }
+}
+class PatchError extends Error {}
+
+/** A patch's bytes (see the header) -> { ranges, symbols, bySym: sym -> [[minute, o, h, l, c, v]] }, or PatchError when
+ *  it is not the patch `id` / `k` names, or a row is not one of its symbols' in its minutes. */
+export function parsePatch(bytes, id, k) {
+  let o
+  try { o = JSON.parse(new TextDecoder().decode(bytes)) } catch { throw new PatchError('unreadable') }
+  if (!o || o.v !== 1 || o.id !== id || o.k !== k || !Array.isArray(o.symbols) || !Array.isArray(o.minutes) || !o.rows || typeof o.rows !== 'object') {
+    throw new PatchError('not the patch named')
+  }
+  const ranges = []
+  for (const r of o.minutes) {
+    if (!Array.isArray(r) || r.length !== 2 || !Number.isInteger(r[0]) || !Number.isInteger(r[1]) || r[0] > r[1]) throw new PatchError('minutes')
+    ranges.push([r[0], r[1]])
+  }
+  const symbols = o.symbols.filter((x) => typeof x === 'string' && x)
+  const names = new Set(symbols)
+  const bySym = new Map()
+  for (const [mk, by] of Object.entries(o.rows)) {
+    const m = Number(mk)
+    if (!Number.isInteger(m) || !ranges.some(([a, b]) => m >= a && m <= b) || !by || typeof by !== 'object') throw new PatchError('row minute')
+    for (const [sym, r] of Object.entries(by)) {
+      if (!names.has(sym) || !Array.isArray(r) || r.length !== 5 || !r.every(Number.isFinite)) throw new PatchError('row')
+      let list = bySym.get(sym)
+      if (!list) { list = []; bySym.set(sym, list) }
+      list.push([m, r[0], r[1], r[2], r[3], r[4]])
+    }
+  }
+  return { ranges, symbols, bySym }
 }
 
 /**
@@ -227,6 +282,15 @@ export function createMinuteFrameConsumer({
   /** The publisher gaps this device holds today ({fromSeq, toSeq}) and when the head was last read for their repair. */
   const pubGaps = []
   let repairCheckedAt = -Infinity
+  /** THE PATCHES (see the header): read ones by `${id}-${k}` (parsed, or 'bad'), those applied since the gaps last
+   *  changed, and the head's `patching`. */
+  const pat = { cache: new Map(), done: new Set(), gapsN: 0, misses: 0, off: false, patching: false, gapAt: -Infinity, applied: 0, symbols: 0, fetched: 0 }
+  /** The EARLY file applied for the minute after the newest frame ({seq, minute, f}), and those a gap then covered
+   *  (minute -> f): a patch replaces their rows (see the header). */
+  let earlyHeld = null
+  const earlyInGap = new Map()
+  /** The head the newest catch-up read (its patches are taken once its frames are applied). */
+  let lastHead = null
 
   const visible = () => {
     // A gate that THROWS: the device store's consumer goes on as it always did (its gate is only "is a tab visible").
@@ -253,7 +317,9 @@ export function createMinuteFrameConsumer({
   function gap(fromSeq, toSeq, reason, minuteOf) {
     if (toSeq < fromSeq) return
     const info = { day, fromSeq, toSeq, reason }
-    if (PUBLISHER_GAPS.has(reason)) pubGaps.push({ fromSeq, toSeq })
+    if (PUBLISHER_GAPS.has(reason)) pubGaps.push({ fromSeq, toSeq, reason, fromMinute: minuteOf(fromSeq), toMinute: minuteOf(toSeq) })
+    if (PATCH_GAPS.has(reason)) pat.gapAt = now()
+    if (earlyHeld && earlyHeld.seq >= fromSeq && earlyHeld.seq <= toSeq) earlyInGap.set(earlyHeld.minute, earlyHeld.f)
     st.gaps.push(info)
     if (st.gaps.length > 50) st.gaps.shift()
     rollup.markGap(minuteOf(fromSeq), minuteOf(toSeq), info)
@@ -302,6 +368,7 @@ export function createMinuteFrameConsumer({
       }
     }
     lastSeq = f.seq
+    if (earlyHeld && f.seq >= earlyHeld.seq) earlyHeld = null      // its frame came, or a gap took it (gap above)
     if (Number.isFinite(f.minute) && (lastMinute == null || f.minute > lastMinute)) lastMinute = f.minute
     st.frames++
     st.lastAppliedAt = now()
@@ -325,6 +392,10 @@ export function createMinuteFrameConsumer({
     st.gaps = []
     pubGaps.length = 0
     repairCheckedAt = -Infinity
+    Object.assign(pat, { cache: new Map(), done: new Set(), gapsN: 0, misses: 0, off: false, patching: false, gapAt: -Infinity })
+    earlyHeld = null
+    earlyInGap.clear()
+    lastHead = null
     early.off = false
     early.misses = 0
     sink.reset?.({ day: d })
@@ -349,8 +420,77 @@ export function createMinuteFrameConsumer({
     repairCheckedAt = now()
     if (tailOnly || !repairCovers(head)) return false
     st.repairs = (st.repairs || 0) + 1
-    sink.repaired?.({ day, repairedAt: head.repaired_at_ms, todaySeq: head.today_seq, gaps: pubGaps.map((g) => ({ ...g })) })
+    sink.repaired?.({ day, repairedAt: head.repaired_at_ms, todaySeq: head.today_seq, gaps: pubGaps.map((g) => ({ fromSeq: g.fromSeq, toSeq: g.toSeq })) })
     return true
+  }
+
+  /** THE PATCHES (see the header): read the ones `head` lists that touch a gap held here, and hand each symbol's rows to
+   *  the rollup. Resolves how many symbols' minutes were newly proven. Never throws. */
+  async function takePatches(head) {
+    pat.patching = head?.patching === true
+    if (tailOnly || pat.off || !head || !Array.isArray(head.patches) || !day) return 0
+    if (head.day != null && String(head.day) !== day.replaceAll('-', '')) return 0
+    const held = pubGaps.filter((g) => PATCH_GAPS.has(g.reason))
+    if (!held.length) return 0
+    if (pat.gapsN !== pubGaps.length) { pat.done.clear(); pat.gapsN = pubGaps.length }
+    let n = 0
+    for (const job of head.patches.slice(-8)) {
+      if (!job || !Number.isSafeInteger(job.id) || !Number.isInteger(job.n) || job.n < 0 || !Array.isArray(job.minutes)) continue
+      if (!job.minutes.some((r) => Array.isArray(r) && held.some((g) => !(r[1] < g.fromMinute || r[0] > g.toMinute)))) continue
+      for (let k = 0; k < Math.min(job.n, PATCHES_PER_JOB_MAX); k++) {
+        const key = `${job.id}-${k}`
+        if (pat.done.has(key)) continue
+        let p = pat.cache.get(key)
+        if (p === undefined) {
+          try {
+            p = parsePatch(await getBytes(`${base}/${day}/patch-${key}.json`), job.id, k)
+            pat.fetched++
+          } catch (e) {
+            if (e?.status === 404 && ++pat.misses >= PATCH_MISSES_OFF) pat.off = true
+            if (e?.status === 404 || !(e instanceof PatchError)) break        // not there yet, or the network: next time
+            p = 'bad'
+          }
+          pat.cache.set(key, p)
+          if (day == null || pat.off) return n
+        }
+        if (p !== 'bad') n += applyPatch(p, held)
+        pat.done.add(key)
+      }
+    }
+    return n
+  }
+
+  /** One patch's symbols into the rollup, for the minutes of it inside the gaps `held` (see the header). */
+  function applyPatch(p, held) {
+    const ranges = []
+    for (const [a, b] of p.ranges) {
+      for (const g of held) { const lo = Math.max(a, g.fromMinute), hi = Math.min(b, g.toMinute); if (lo <= hi) ranges.push([lo, hi]) }
+    }
+    if (!ranges.length) return 0
+    // the early file's rows of those minutes, by symbol (built once per minute, only when a gap took one)
+    const earlyBy = []
+    for (const [m, f] of earlyInGap) if (ranges.some(([a, b]) => m >= a && m <= b)) earlyBy.push([m, earlyRows(f)])
+    let n = 0
+    for (const sym of p.symbols) {
+      let olds = null
+      for (const [m, by] of earlyBy) { const r = by.get(sym); if (r) (olds ??= new Map()).set(m, r) }
+      if (rollup.applyProven(sym, p.bySym.get(sym) || [], ranges, olds) > 0) n++
+    }
+    pat.applied++
+    pat.symbols += n
+    return n
+  }
+
+  /** An early file's own-minute rows: sym -> [o, h, l, c, v] (cached on it). */
+  function earlyRows(f) {
+    if (f._rows) return f._rows
+    const out = new Map()
+    for (const blk of f.blocks) {
+      if (blk.kind !== KIND_ONTIME || blk.minute !== f.minute) continue
+      for (let r = blk.start; r < blk.end; r++) out.set(f.symbols[f.sym[r]], [f.o[r], f.h[r], f.l[r], f.c[r], f.v[r]])
+    }
+    f._rows = out
+    return out
   }
 
   /** A head naming the publisher's grace times the reads from it (see the header); a caller's own delay wins. */
@@ -459,7 +599,12 @@ export function createMinuteFrameConsumer({
   async function catchUp() {
     _cuBegin()
     const mine = cu
-    try { return await _catchUp() } finally { _cuEnd(mine) }
+    try {
+      const r = await _catchUp()
+      // its head's patches, now that its frames (and the gaps they show) are applied (see the header)
+      if (lastHead) { const h = lastHead; lastHead = null; try { await takePatches(h) } catch { /* next time */ } }
+      return r
+    } finally { _cuEnd(mine) }
   }
 
   async function _catchUp() {
@@ -475,6 +620,7 @@ export function createMinuteFrameConsumer({
       throw e
     } finally { if (rec) rec.headMs = Math.round(stamp() - h0) }
     learnTiming(head)
+    lastHead = head
     if (keep) {
       const rep = Number.isFinite(head.repaired_at_ms) ? head.repaired_at_ms : 0
       await loadKept(rep, rec)              // (before noteHead: a hole it holds is answered by this head)
@@ -571,6 +717,7 @@ export function createMinuteFrameConsumer({
     early.applied++
     early.rows += n
     early.lastAt = now()
+    earlyHeld = { seq, minute: f.minute, f }        // a gap that takes this minute keeps its rows (see the header)
     sink.early?.({ day, seq, minute: f.minute, rows: n })
     return true
   }
@@ -603,13 +750,16 @@ export function createMinuteFrameConsumer({
     if (tailOnly) return stepTail()
     const d = etDateLabel(Math.floor(now() / 1000))
     if (d !== day || lastSeq == null) return catchUp()
-    if (pubGaps.length && now() - repairCheckedAt >= repairCheckMs) {
-      // a publisher gap is held: has the publisher repaired it? (see the header) A failed read is asked next time.
+    const eager = pat.patching || now() - pat.gapAt < PATCH_EAGER_MS
+    if (pubGaps.length && now() - repairCheckedAt >= (eager ? Math.min(repairCheckMs, PATCH_CHECK_MS) : repairCheckMs)) {
+      // a publisher gap is held: has the publisher repaired it, or patched more of it? (see the header) A failed read
+      // is asked next time.
       repairCheckedAt = now()
       try {
         const head = await getJson(`${base}/${day}/head.json`)
         learnTiming(head)
         if (noteHead(head)) return { current: true, repaired: true }
+        await takePatches(head)
       } catch { /* the step goes on */ }
     }
     const due = dueSeq(now())
@@ -722,6 +872,7 @@ export function createMinuteFrameConsumer({
     /** Apply one already-decoded frame (tests, or a frame the device got another way). */
     applyFrame: (f) => applyChecked(f),
     status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, early: { ms: earlyMs, ...early }, ...st, gaps: st.gaps.map((g) => ({ ...g })),
+      patches: { fetched: pat.fetched, applied: pat.applied, symbols: pat.symbols, misses: pat.misses, off: pat.off, patching: pat.patching },
       rollup: rollup.stats(), catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
     _step: step,
   }

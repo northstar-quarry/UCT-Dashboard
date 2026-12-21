@@ -98,6 +98,8 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       early: (info) => { if (live()) overlay.sink.early?.(info) },
       // the server's day rows after the close (codec FLAG_DAILY; live.js)
       daily: (info) => { if (live()) overlay.sink.daily?.(info) },
+      // a patch proved this symbol's part of a publisher hole (consumer.js, rollup.applyProven): it reads again (live.js)
+      proven: (...a) => { if (live()) overlay.sink.proven?.(...a) },
       // the publisher repaired the hole this device holds (consumer.js): start over from the day file that has it
       repaired: (info) => { if (live()) Promise.resolve().then(() => onRepaired(info)).catch(() => {}) },
       gap(info) {

@@ -2061,28 +2061,9 @@ def _in_daily_window(now: datetime) -> bool:
     return 400 <= hm < 2000
 
 
-def daily_rows_from_snapshot(tickers: Iterable[dict], today_ymd: int) -> list[tuple]:
-    """Today's daily bar per ticker from the provider's whole-market snapshot `day`.
-    A ticker with no regular-session print yet (zeros) gets no row: its newest stored
-    daily bar (yesterday) is then the truth, exactly as the provider's daily series."""
-    from api.services.bars_fetch import _px
-    from api.services.vendor_symbols import app_symbol
-    out = []
-    for t in tickers:
-        # ⛔ `BCpC` (Brunswick's preferred C) is not `BCPC` (Balchem): a lowercase-marked vendor
-        # ticker has no app key. Upper-cased, the preferred's day bar replaced Balchem's on every
-        # poll (2026-11-16/17: 20.55 against 171.48; api/services/vendor_symbols.py).
-        sym = app_symbol(t.get("ticker"))
-        day = t.get("day") or {}
-        try:
-            o, h, l, c, v = (float(day.get(k) or 0) for k in ("o", "h", "l", "c", "v"))
-        except (TypeError, ValueError):
-            continue
-        o, h, l, c = _px(o), _px(h), _px(l), _px(c)   # the store's grain, so `_seed_last_from_store` compares like with like
-        if not sym or min(o, h, l, c) <= 0:
-            continue
-        out.append((sym, today_ymd, o, h, l, c, int(v)))
-    return out
+# Today's daily row per ticker from the snapshot `day`: ONE parser, moved to its own pure module (2026-12-21) so
+# stream-ingest runs it without watching (and redeploying on) this module. Re-exported here, unchanged.
+from api.services.snapshot_daily import daily_rows_from_snapshot  # noqa: E402,F401
 
 
 # ⭐ THE FIRST POLL AFTER A RESTART WRITES ONLY WHAT MOVED TOO (2026-12-01, measured on production). `last` lives in the
