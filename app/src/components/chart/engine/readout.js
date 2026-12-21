@@ -274,8 +274,15 @@ export function chipValueText(chip) {
   }
   if (chip.compact === true) return compactValue(chip.value)
   // ⭐ visual step 12 — an output a member reads as a percent (its value is already in percent units)
-  if (chip.percent === true) return `${chip.value.toFixed(Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)}%`
-  return chip.value.toFixed(Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)
+  if (chip.percent === true) return `${fixedText(chip.value, Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)}%`
+  return fixedText(chip.value, Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)
+}
+
+/** A number at `decimals` places. ⭐ (2026-12-21) One that ROUNDS to zero is zero: -0.004 at two places is "0.00", never
+ *  "-0.00" (`toFixed` keeps the sign of what it rounded away), as the axis already writes it (`pool.percentText`). */
+function fixedText(value, decimals) {
+  const s = value.toFixed(decimals)
+  return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s
 }
 
 /** The name a PANE STRIP should print for an instance: its compact identity when
@@ -1046,6 +1053,10 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   const entries = (Array.isArray(bindings) ? bindings : [])
     .filter(b => b && b.series)
     .map(b => ({ defId: b.defId, plotKey: b.plotKey, series: b.series, lastValue: b.lastValue, instanceId: b.instanceId,
+      // ⭐ (2026-12-21) the newest point's colour travels with its value. ⚰️ The binder recorded it and `chipsFrom` read it,
+      // and this list named every field but that one: off the crosshair, a line coloured bar by bar kept its declared colour
+      // in the legend (three slope-coloured averages read yellow, purple and cyan beside green and red lines).
+      ...(typeof b.lastColor === 'string' && b.lastColor ? { lastColor: b.lastColor } : {}),
       ...(b.millions === true ? { millions: true } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
       ...(typeof b.frame === 'string' && b.frame ? { frame: b.frame } : {}),
