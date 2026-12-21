@@ -619,8 +619,10 @@ def _clean_host(host: Any) -> str:
     if "://" in h:
         h = (urlsplit(h).hostname or "")
     if not HOST_RE.match(h):
+        # The example is a placeholder host, never a real vendor's: an FMP host literal in api/ is what
+        # tests/test_fmp_guard_census.py reads as an unguarded FMP call (the form's own placeholder shows a real one).
         raise MemberSeriesError(400, "Name the vendor's web address the key is for, for example "
-                                     "financialmodelingprep.com.")
+                                     "api.vendor.com.")
     return h
 
 
