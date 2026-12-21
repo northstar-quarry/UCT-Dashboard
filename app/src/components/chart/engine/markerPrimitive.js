@@ -286,8 +286,21 @@ export { marks }
  *  1.2M, 45.6K, 2.5B from 1,000 up, the number itself to two decimals below. */
 export function compactValue(v) {
   if (!Number.isFinite(v)) return ''
-  return Math.abs(v) >= 1000 ? formatCompact(v, { trim: true, absent: '' }) : formatNumberMax(v, { maxDecimals: 2, absent: '' })
+  if (Math.abs(v) >= 1000) return formatCompact(v, { trim: true, absent: '' })
+  // (2026-12-21, capability N535: a result of -0.004 was written "-0") a value that rounds to nothing is 0
+  const said = formatNumberMax(v, { maxDecimals: 2, absent: '' })
+  return said === '-0' ? '0' : said
 }
+
+/** ⭐⭐ (2026-12-21, capability N535: a trade's result on its exit marker read "0", "0.17", "-0.54") a PERCENT written on a
+ *  marker (`marker.textFormat`, from a percent output): two decimals and the % sign, so a small result is 0.17% and one
+ *  that rounds to nothing is 0.00% (never -0.00%); `signed` adds the + of a gain. */
+export function percentText(v, signed = false) {
+  if (!Number.isFinite(v)) return ''
+  const body = Math.abs(v).toFixed(2)
+  return `${Number(body) === 0 ? '' : v < 0 ? '-' : signed ? '+' : ''}${body}%`
+}
+const MARKER_TEXT = Object.freeze({ pct: (v) => percentText(v, false), signedPct: (v) => percentText(v, true) })
 
 export function markersFor({ column, times, marker, color,
   condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null,
@@ -333,7 +346,8 @@ export function markersFor({ column, times, marker, color,
     if (marker.text) m.text = marker.text
     // ⭐⭐ (2026-11-29) the label's value on THIS bar (`marker.textFrom`); a bar with no value keeps the fixed text only
     if (textColumn && i < textColumn.length && Number.isFinite(textColumn[i])) {
-      m.text = marker.text ? `${marker.text} ${compactValue(textColumn[i])}` : compactValue(textColumn[i])
+      const said = (MARKER_TEXT[marker.textFormat] || compactValue)(textColumn[i])
+      m.text = marker.text ? `${marker.text} ${said}` : said
     }
     if (Number.isFinite(marker.size)) m.size = marker.size
     // (2026-12-20, N041) where the host has no point on this bar, the value the glyph stands on (`binder.glyphStandColumn`)

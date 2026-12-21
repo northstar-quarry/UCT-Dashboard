@@ -39,7 +39,7 @@ Output types: `line`, `histogram` (a number per bar), `marker` (true/false per b
 `position` `'above'` or `'below'` (on its bar), or `'top'` / `'bottom'` (one row along the pane's top or bottom edge whatever the bars do: "dots along the top of the chart"); `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'`, `'triangleUp'`, `'triangleDown'`,
 `'diamond'`, `'cross'`, `'xcross'`, `'flag'`, `'labelUp'`, `'labelDown'` (the twelve the chart draws; with no shape, an
 arrow pointing at the bar);
-`text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
+`text: '<key>'` writes that output's value on each marker, compactly, as 1.2M; as 3.20% when that output is declared `format: 'percent'`, and with its sign, +0.17% or -0.54%, under `format: 'signedPercent'`), and
 `value` (a number per bar that is NOT drawn: the source of a marker's text; it is NOT in the legend either, unless it
 declares `legend: true`: then the legend reads it under its `label` beside the indicator's name and nothing is drawn.
 Give an indicator that only draws (levels, zones, boxes, a table) one or two such readings of what it found, e.g.
