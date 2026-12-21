@@ -1844,8 +1844,11 @@ export default function NoteEditorPage({
   const settleMirroredDraft = (forNote, { offered = false } = {}) => {
     clearTimeout(mirrorTimerRef.current)
     const uid = draftUidRef.current
-    const remote = offered && offeredRemoteRef.current?.noteId === forNote ? offeredRemoteRef.current : null
-    if (offered) offeredRemoteRef.current = null
+    // An offered row settles when the member decides (Discard, a direct Restore), or, when the Restore was ADOPTED
+    // through this editor's own save (a draft with a known base), when that save lands (`adopted`).
+    const cur = offeredRemoteRef.current?.noteId === forNote ? offeredRemoteRef.current : null
+    const remote = cur && (offered || cur.adopted) ? cur : null
+    if (remote) offeredRemoteRef.current = null
     const own = mirroredRef.current.has(forNote)
     mirroredRef.current.delete(forNote)
     if (uid == null || (!own && !remote)) return
@@ -2058,6 +2061,8 @@ export default function NoteEditorPage({
     if (recovery?.base) {
       const decision = recovery
       const savedAt = pendingDraft.savedAt ?? null
+      // Lane X13: an offered draft from another device settles when this adoption's save lands, not before.
+      if (offeredRemoteRef.current?.noteId === noteId) offeredRemoteRef.current = { ...offeredRemoteRef.current, adopted: true }
       setPendingDraft(null)
       setRecovery(null)
       setPendingAdoption({

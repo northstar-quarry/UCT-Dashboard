@@ -1,6 +1,9 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createFakeIndexedDbFactory, settleIdb } from '../../lib/offline/__fixtures__/fakeIndexedDb'
+import { __resetNotebookConnections } from '../../lib/offline/useDurableNote'
+import { OFFLINE_FLAG_KEY } from '../../lib/offline/offlineFlag'
 
 // Lane X13: the crash draft also lives on the server, per device (lib/serverDrafts.js), so a draft started on one
 // device is OFFERED on another through the same recovery decision. Real editor, real keystrokes; the network is a
@@ -55,6 +58,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  delete globalThis.indexedDB
   vi.unstubAllGlobals()
   vi.clearAllMocks()
   localStorage.clear()
@@ -90,6 +94,29 @@ describe('NoteEditorPage — server drafts across devices (X13)', () => {
     await act(async () => { vi.advanceTimersByTime(800) })
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Typed on the phone' }), expect.anything()))
+  })
+
+  it("a Restore adopted through this editor's own save (a draft with a known base) settles THAT device's row once the save lands", async () => {
+    // Found live 2026-12-20: a real crash draft carries `baseUpdatedAt`, so Restore goes through the adoption path,
+    // which saved the words but left the other device's row behind (offered again on its next open).
+    remote = {
+      kind: 'note', key: 'n1', device: PHONE, rev: 2,
+      payload: { title: 'Typed on the phone', subtitle: '', bodyJson: NOTE.bodyJson, savedAt: Date.now(),
+                 baseUpdatedAt: NOTE.updatedAt },
+    }
+    // The offline layer on (as in production): a crash draft's base is provable only with it.
+    localStorage.setItem(OFFLINE_FLAG_KEY, '1')
+    __resetNotebookConnections()
+    globalThis.indexedDB = createFakeIndexedDbFactory()
+    await renderEditor()
+    await act(async () => { await settleIdb(4) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+    await act(async () => { await settleIdb(4) })
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    await act(async () => { await settleIdb(4) })
+    await waitFor(() => expect(updateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Typed on the phone' }), expect.anything()))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url.includes(`device=${PHONE}`))).toBe(true))
   })
 
   it("this device's own row is not offered back to it", async () => {
