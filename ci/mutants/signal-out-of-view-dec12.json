@@ -6,7 +6,7 @@
    "id": "SV-1",
    "mutant": "a signal in view is called out of view",
    "file": "api/services/door_self_verify.py",
-   "from": "all(e.get(\"back\", 0) >= first for e in said if e[\"count\"])",
+   "from": "all(e.get(\"back\", 0) >= first for e in marked)",
    "to": "True",
    "rail": "python -m pytest -q tests/test_door_self_verify.py",
    "expectRed": "further_back_than_the_chart_first_shows"

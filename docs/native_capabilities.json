@@ -69,10 +69,21 @@
         "android"
       ],
       "gap": {
-        "desktop": "Electron has no push service: the desktop app shows alerts through the page's Notification API only while it runs (tray residency keeps it running); nothing arrives once it is quit. Members cover it with the phone app or email alerts."
+        "desktop": "Electron has no push service. Since 0.1.22 the desktop app covers alerts with its own mechanism (capability alert-notify): it stays running in the tray when its window is closed and one tab keeps reading the bell, so alerts arrive with no window open. What remains: nothing arrives once the member QUITS the app (tray menu Quit, or Windows sign-out until 'Start with Windows' is on), like Slack or Discord desktop. Members cover that with the phone app or email alerts."
       },
       "web_fallback": "Web Push (utils/webPush.js) where the browser supports it; in-app and email alerts otherwise.",
       "added": "2026-12-19; push.getToken 2026-12-19 (ios bridge v3); android 2026-12-20 CONDITIONAL (bridge.android.json `conditional`: only a build with google-services.json reports it; server sender api/services/fcm.py, inert until FCM_SERVICE_ACCOUNT_JSON + FCM_PROJECT_ID)"
+    },
+    "alert-notify": {
+      "platforms": [
+        "desktop"
+      ],
+      "not_applicable": {
+        "ios": "OS push delivers alerts when the app is closed (native-push, APNs) and the bell's page path covers the foreground; a phone has no tray to stay resident in.",
+        "android": "OS push delivers alerts when the app is closed (native-push, FCM, conditional) and the bell's page path covers the foreground."
+      },
+      "web_fallback": "The bell's own Notification API toast while the tab is open (utils/alertSound.js showBrowserNotification), and Web Push (utils/webPush.js) when it is closed.",
+      "added": "2026-12-21 (desktop 0.1.22, contract method showNotification): AlertBell asks the shell for each new alert; the shell shows each tag once across tabs (a silent OS notification, the page plays the member's chime only when it was new), and a click brings the desk forward from the tray or minimized and routes the tab on screen in place. With tray residency on (0.1.22 default) one tab, the Web Locks 'voice' (hooks/useAlertVoice.js), keeps polling the bell while the desk is hidden."
     },
     "biometric": {
       "platforms": [
@@ -153,16 +164,14 @@
     },
     "badge": {
       "platforms": [
-        "ios"
+        "ios",
+        "desktop"
       ],
       "not_applicable": {
         "android": "Android has no app icon badge count API; launchers show a dot from delivered notifications (uct-ios contract `unsupported`)."
       },
-      "gap": {
-        "desktop": "A Windows taskbar overlay badge for the unread count is possible (BrowserWindow.setOverlayIcon) and not built."
-      },
       "web_fallback": "No icon badge: a browser tab has none (the bell count shows in the page).",
-      "added": "2026-12-19 (ios bridge v3); android: UNSUPPORTED (bridge.android.json `unsupported`), so hasNativeCapability('badge') is false there and any badge control hides; 2026-12-20 the count is the bell's unread alerts: APNs aps.badge from api/services/app_push.py, and the site's AlertBell calls badge.set on every change (ios app keeps it once the site has set it)"
+      "added": "2026-12-19 (ios bridge v3); android: UNSUPPORTED (bridge.android.json `unsupported`), so hasNativeCapability('badge') is false there and any badge control hides; 2026-12-20 the count is the bell's unread alerts: APNs aps.badge from api/services/app_push.py, and the site's AlertBell calls badge.set on every change (ios app keeps it once the site has set it); desktop 2026-12-21 (0.1.22, contract method setBadge): a taskbar overlay badge (BrowserWindow.setOverlayIcon, uct-desktop src/main/badge.ts) and the tray tooltip, set by the same AlertBell call (lib/nativeBridge.js setAppBadge), kept current while the desk is hidden by the alert voice tab"
     },
     "session-keeper": {
       "platforms": [
@@ -200,13 +209,33 @@
     "quick-actions": {
       "platforms": [
         "ios",
+        "android",
+        "desktop"
+      ],
+      "web_fallback": "No icon menu: a browser has none. The same screens are one tap away in the page (tab bar, search, the alert bell).",
+      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0); desktop 2026-12-21 (0.1.22, contract method onOpenPath): a Windows Jump List with the same four actions and the same `qa=` paths (uct-desktop src/main/jump-list.ts; --uct-open=<path> runs or starts the app on that path), and the path of a clicked alert notification, both routed in place by NativeRouteListener (onNativeRoute). Not on desktop yet: the last viewed symbols in the Jump List (the phone method quickActions.setRecent has no desktop counterpart)"
+    },
+    "widgets": {
+      "platforms": [
+        "ios",
         "android"
       ],
-      "gap": {
-        "desktop": "A Windows Jump List (Electron app.setUserTasks) with the same quick actions (Search, Alerts, Today, Charts, last symbols) is possible and not built; queued in the mobile continuity analysis section 4 'Desktop parity gaps' (Jump List, post-launch)."
+      "not_applicable": {
+        "desktop": "A Windows desktop has no Home Screen widget surface; the desktop app's own window and tray are the glanceable view."
       },
-      "web_fallback": "No icon menu: a browser has none. The same screens are one tap away in the page (tab bar, search, the alert bell).",
-      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0)"
+      "web_fallback": "No widget: a browser has no Home Screen. The same data is the Today page (exposure, indexes) and the watchlist on Charts; the PWA icon opens it in one tap.",
+      "added": "2026-12-21 (ios + android bridge v5: widgets.reload; lane X11 Home Screen widgets Watchlist + Market pulse, data from GET /api/app/widget/summary behind APP_EXTENSIONS_ENABLED)"
+    },
+    "share-target": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "Desktop apps take a link by paste or the browser extension; there is no OS share sheet into a desktop app on Windows that UCT would register with."
+      },
+      "web_fallback": "The installed PWA's share_target (manifest.json -> /journal/share) is the web twin; Android's app opens that same page, iOS saves through POST /api/app/share (the same Notebook doors).",
+      "added": "2026-12-21 (ios + android bridge v5, no methods; lane X11 share extension / share target into the Notebook import flow)"
     }
   }
 }
