@@ -29,14 +29,36 @@
 //                                D); final = the bucket is closed. Same (sym, tf, t) = replace.
 //   stale(sym, tf, t)            the rollup can no longer vouch for that bucket
 //   gap(info)                    { day, fromMinute, toMinute, reason }: minutes this device lacks
+//   proven(sym, ranges)          (2026-12-21) the publisher PROVED `sym`'s minutes in `ranges` ([[from, to]], unix
+//                                minutes inside a gap): its rows for them were applied (`applyProven`), so its
+//                                buckets there are whole again (deviceStore/live.js rebuilds the ones no longer held)
 //   reset({ day })               a new trading day starts (the consumer calls it)
+//
+// ⭐ A HOLE PROVEN SYMBOL BY SYMBOL (2026-12-21; api/services/minute_frame_publisher.py "...AND PUBLISHES IT AS IT
+// PROVES IT"). The publisher's repair patches a NEVER-PUBLISHED minute one batch of symbols at a time: their vendor rows
+// (or none: proven quiet). `applyProven` merges those rows exactly as a late minute (the buckets still held), and from
+// then on a bucket of that symbol is partial only for a gap NOT proven for it. Regular-session timeframes only (1 5 15
+// 30 60): D and the 60e clock grid stay partial until the whole repair (their volume and extended minutes are not in
+// a patch), and every other symbol keeps the gap.
 
 import { bucketStartUnix, isRthBar, etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { KIND_REPLACE } from './codec'
 
 export const ROLLUP_TFS = Object.freeze(['1', '5', '15', '30', '60', '60e', 'D'])
+/** The timeframes a symbol's proven hole makes whole again (see the header): the regular-session grids. */
+export const PROVABLE_TFS = Object.freeze(['1', '5', '15', '30', '60'])
+const _PROVABLE = new Set(PROVABLE_TFS)
 const SESSION_END_MIN = 20 * 60
+
+/** Is unix minute `m` inside one of `ranges` ([[from, to]])? */
+const inRanges = (ranges, m) => !!ranges && ranges.some(([a, b]) => m >= a && m <= b)
+/** Sorted minutes -> [[from, to]] runs. */
+function runsOf(minutes) {
+  const out = []
+  for (const m of minutes) { const last = out[out.length - 1]; if (last && m === last[1] + 1) last[1] = m; else out.push([m, m]) }
+  return out
+}
 
 function dateLabelToUnix(iso) {
   const [y, m, d] = iso.split('-').map(Number)
@@ -92,9 +114,21 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
   const open = new Map(higher.map((tf) => [tf, new Map()]))
   /** [fromMinute, toMinute] ranges this device lacks, for the current day */
   let gaps = []
-  const stats = { minutes: 0, repeats: 0, replaced: 0, late: 0, stale: 0, closed: 0 }
+  /** sym -> [[fromMinute, toMinute]] of gap minutes PROVEN for it (applyProven; see the header) */
+  const provenBy = new Map()
+  const stats = { minutes: 0, repeats: 0, replaced: 0, late: 0, stale: 0, closed: 0, proven: 0 }
 
   const gapOverlaps = (start, end) => gaps.some(([a, b]) => a * 60 < end && (b + 1) * 60 > start)
+  /** Does a gap NOT proven for `sym` touch [start, end) of `tf`? (Every gap for a timeframe no patch makes whole.) */
+  function gapOverlapsFor(sym, tf, start, end) {
+    const mine = _PROVABLE.has(tf) ? provenBy.get(sym) : null
+    if (!mine) return gapOverlaps(start, end)
+    for (const [a, b] of gaps) {
+      const lo = Math.max(a, start / 60), hi = Math.min(b, end / 60 - 1)
+      for (let m = lo; m <= hi; m++) if (!inRanges(mine, m)) return true
+    }
+    return false
+  }
 
   function stateOf(sym) {
     let s = syms.get(sym)
@@ -138,7 +172,7 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
       }
       slot.prev = slot.cur
       slot.cur = newAgg(start, end)
-      if (gapOverlaps(start, end)) slot.cur.partial = true
+      if (gapOverlapsFor(sym, tf, start, end)) slot.cur.partial = true
       markOpen(tf, sym, slot.cur)
       return slot.cur
     }
@@ -259,6 +293,63 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
     }
   }
 
+  /** ⭐ A HOLE PROVEN FOR ONE SYMBOL (see the header): the publisher's patch proved `sym`'s minutes in `ranges`, and
+   *  `rows` ([[minute, o, h, l, c, v]]) are its vendor bars in them (a proven minute with no row: it did not trade).
+   *  Only minutes inside a gap held here and not proven for it yet are taken (applying a patch twice changes nothing).
+   *  `olds` (Map minute -> [o, h, l, c, v]): rows this device applied for those minutes from an EARLY file before the
+   *  hole (consumer.js): a patch row REPLACES one exactly as a correction does; a minute the early file gave a bar and
+   *  the patch gives none cannot be taken back here, so then NOTHING is taken for `sym` (its hole stays; the whole repair
+   *  re-syncs it). Returns how many minutes were proven. */
+  function applyProven(sym, rows, ranges, olds = null) {
+    if (accept && !accept(sym)) return 0
+    const mine = provenBy.get(sym) || []
+    const fresh = []
+    for (const [a, b] of ranges || []) {
+      for (let m = a; m <= b; m++) if (inRanges(gaps, m) && !inRanges(mine, m) && !fresh.includes(m)) fresh.push(m)
+    }
+    if (!fresh.length) return 0
+    fresh.sort((x, y) => x - y)
+    const got = new Map()
+    for (const r of rows || []) if (fresh.includes(r[0])) got.set(r[0], r.slice(1, 6))
+    const held = syms.get(sym)
+    for (const m of fresh) if (((olds && olds.has(m)) || (held && held.recent.has(m))) && !got.has(m)) return 0
+    provenBy.set(sym, [...mine, ...runsOf(fresh)])
+    const s = stateOf(sym)
+    for (const m of fresh) {
+      const row = got.get(m)
+      if (!row) continue
+      const [o, h, l, c, v] = row
+      const old = (olds && olds.get(m)) || s.recent.get(m) || null
+      if (s.recent.has(m) || (s.newest != null && m > s.newest - recentMinutes)) s.recent.set(m, [o, h, l, c, v, null])
+      if (s.newest == null || m > s.newest) s.newest = m
+      if (emit1) sink.upsert(sym, '1', { t: m * 60, o, h, l, c, v }, true)
+      for (const tf of s.tfs) if (_PROVABLE.has(tf)) mergeProven(sym, s, tf, m, [o, h, l, c, v, null], old)
+    }
+    // its held buckets are whole now unless another gap, not proven for it, touches them
+    for (const tf of s.tfs) {
+      if (!_PROVABLE.has(tf)) continue
+      const slot = s.b[tf]
+      for (const a of [slot?.cur, slot?.prev]) {
+        if (a && a.partial && !gapOverlapsFor(sym, tf, a.t, a.end)) { a.partial = false; emit(sym, tf, a) }
+      }
+    }
+    stats.proven += fresh.length
+    sink.proven?.(sym, runsOf(fresh))
+    return fresh.length
+  }
+
+  /** One proven minute into the `tf` bucket holding it, when that bucket is held (as a late minute, or as a correction
+   *  of `old`); a bucket newer than the held one begins. An older one is not held any more: nothing here (the device
+   *  store rebuilds it from its 1m bars, deviceStore/live.js). */
+  function mergeProven(sym, s, tf, minute, row, old) {
+    const t = minute * 60
+    const [start] = bucketOf(t, tf)
+    const slot = s.b[tf]
+    const held = slot && ((slot.cur && slot.cur.t === start) || (slot.prev && slot.prev.t === start))
+    if (old && held) { mergeReplace(sym, s, tf, minute, row, old); return }
+    if (held || !slot || !slot.cur || start > slot.cur.t) mergeNew(sym, s, tf, minute, row)
+  }
+
   /** Minutes [fromMinute, toMinute] are missing for the whole universe: every bucket spanning
    *  them is PARTIAL from now on, and the sink is told once. */
   function markGap(fromMinute, toMinute, info = {}) {
@@ -277,10 +368,13 @@ export function createMinuteRollup({ sink, tfs = ROLLUP_TFS, dailyVolume = 'auto
     syms.clear()
     for (const m of open.values()) m.clear()
     gaps = []
+    provenBy.clear()
   }
 
   return {
-    applyMinute, applyFrame, advanceTo, markGap, reset,
+    applyMinute, applyFrame, advanceTo, markGap, reset, applyProven,
+    /** The gap minutes proven for `sym` ([[from, to]]; see the header). */
+    provenOf: (sym) => (provenBy.get(sym) || []).map((r) => [...r]),
     stats: () => ({ ...stats, symbols: syms.size, gaps: gaps.map((g) => [...g]) }),
     /** The held buckets of one symbol (tests and diagnostics). */
     peek: (sym, tf) => { const sl = syms.get(sym)?.b[tf]; return sl ? { cur: sl.cur && { ...sl.cur }, prev: sl.prev && { ...sl.prev } } : null },

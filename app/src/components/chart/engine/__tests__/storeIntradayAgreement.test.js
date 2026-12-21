@@ -175,8 +175,12 @@ describe('C41 · storeIntradayAgreement — the comparison itself (controls on t
     expect(compareIntraday(vol, base).totals.fields.v.differ).toBe(1)
   })
 
-  it('⭐ e98 — the JS grain is the server\'s: STORE_PRICE_DP equals api/services/bars_fetch.py PRICE_DP', () => {
-    const py = fs.readFileSync(path.join(REPO, 'api/services/bars_fetch.py'), 'utf8')
+  it('⭐ e98 — the JS grain is the server\'s: STORE_PRICE_DP equals api/services/price_grain.py PRICE_DP', () => {
+    // (2026-12-21) the ONE declaration moved to price_grain.py (stream-ingest reads it there); bars_fetch imports it
+    const fetchPy = fs.readFileSync(path.join(REPO, 'api/services/bars_fetch.py'), 'utf8')
+    expect(fetchPy, 'bars_fetch takes PRICE_DP from price_grain, never a second value').toMatch(/^from api\.services\.price_grain import PRICE_DP\b/m)
+    expect(fetchPy).not.toMatch(/^PRICE_DP\s*=/m)
+    const py = fs.readFileSync(path.join(REPO, 'api/services/price_grain.py'), 'utf8')
       .split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
     const m = /^PRICE_DP\s*=\s*(\d+)\s*$/m.exec(py)
     expect(m, 'PRICE_DP is declared on one line').toBeTruthy()
