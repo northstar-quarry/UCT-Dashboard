@@ -48,7 +48,9 @@ describe('Settings controls are 44 px finger targets on the touch tier', () => {
   })
 
   it('a checkbox or radio row is 44 tall, the voice "Hear" button and the footer links too', () => {
-    expect(ruleFor(body, 'label:has(input[type=checkbox]')).toMatch(/min-height:\s*var\(--tap-min,\s*44px\)/)
+    // the 22 px box plus 11 px above and below makes its row 44 tall (no `:has()`: src/styles/hasOverBoardSubtree.test.js)
+    expect(ruleFor(body, 'input[type=checkbox], input[type=radio]')).toMatch(/height:\s*22px[\s\S]*margin-block:\s*11px/)
+    expect(body).not.toMatch(/:has\(/)
     expect(ruleFor(body, '.voicePlay')).toMatch(/min-width:\s*var\(--tap-min,\s*44px\)/)
     expect(ruleFor(body, '.footerLink')).toMatch(/min-height:\s*var\(--tap-min,\s*44px\)/)
   })
