@@ -11,7 +11,8 @@
 //      (`newerThan` the copy held, the background lane), joined the moment a look finds it
 //   T3 the watch ends DEVICE_TAIL_WATCH_MS after the switch's last look, and at DEVICE_TAIL_LOOKS_MAX looks
 //   T4 a minute the device says did not trade is not a hole: the bar after it joins (the device is complete through the roll)
-//   T5 the server keeps the last word: its own row of that minute replaces the joined one
+//   T5 the server keeps the last word: its own row of that minute replaces the joined one; an answer STILL without the
+//      minute (the chart's own first ask, bars-api not there yet) leaves the joined bar in place: it never pops out
 //   T6 a forming bar the answer left for a closed minute is closed by the device's bar of that minute
 // Each of these REFUSES, the entry untouched and still behind (the hold stands exactly as before):
 //   R1 the device copy is not complete through the roll (the frame's stamp: this symbol's minute is not vouched for)
@@ -210,6 +211,13 @@ describe('the minute that just closed joins a held answer from the device', () =
     w.look()
     await vi.advanceTimersByTimeAsync(0)
     expect(w.last()).toMatchObject({ t: M, src: 'final' })
+    // the chart's own ask, answered while bars-api still lacks the minute: the joined bar stays (no bar pops out)
+    const joined = w.last()
+    w.state.since = [w.state.bars[w.state.bars.length - 1]]
+    await w.store.ensure(w.key, { session: 'rth', until: [] })
+    expect(w.request.mock.calls.length, 'NON-VACUITY: the server was asked again').toBeGreaterThan(w.asked)
+    expect(w.last(), 'still the joined bar').toMatchObject({ t: M, v: joined.v, c: joined.c, src: 'final' })
+    expect(w.pf.peekDisplayable('ACTV', '1', RTH)).toBe(true)
     const server = { ...row(M, 559), v: 4242 }
     w.state.since = [w.state.bars[w.state.bars.length - 1], server]
     await w.store.ensure(w.key, { session: 'rth', until: [] })
