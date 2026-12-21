@@ -7,6 +7,7 @@ import { cache as swrCache } from 'swr/_internal'
 import usePreferences, { __resetRevisionStateForTests } from '../hooks/usePreferences'
 import { startMemberSync, PROBE_URL } from './memberSync'
 import { REMOTE_FOCUS_EVENT } from './remoteFocus'
+import { setDeskHidden, __resetDeskVisibility } from './deskVisibility'
 import { publishPrefsUser, __resetPrefsSessionForTests } from './prefsSession'
 import { FLAGGED_OWNER_KEY, readFlagged } from '../hooks/flaggedStore'
 
@@ -157,6 +158,24 @@ describe('memberSync: another device changed something', () => {
     await waitFor(() => expect(calls.filter((c) => String(c).startsWith(PROBE_URL)).length).toBe(1))
     await act(async () => { await stop.probe(); window.dispatchEvent(new Event('focus')) })
     expect(calls.filter((c) => String(c).startsWith(PROBE_URL)).length).toBe(1)
+  })
+
+  it('M8 the desktop desk coming back probes at once, even when the window\'s focus arrived first (refused while hidden)', async () => {
+    await loaded()
+    const probes = () => calls.filter((c) => String(c).includes(PROBE_URL)).length
+    const stop = startMemberSync({ cache: swrCache, origin: Date.now() })
+    try {
+      await waitFor(() => expect(probes()).toBe(1))
+      setDeskHidden(true)
+      await new Promise((r) => setTimeout(r, 1600)) // past the 1.5 s gap
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      expect(probes()).toBe(1) // the control: focus while the desk is still hidden is refused
+      await act(async () => { setDeskHidden(false) })
+      await waitFor(() => expect(probes()).toBe(2))
+    } finally {
+      stop()
+      __resetDeskVisibility()
+    }
   })
 
   it('M7 nothing lands before the page\'s own first read, and the counter waits for it', async () => {

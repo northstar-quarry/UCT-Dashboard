@@ -27,7 +27,7 @@ import IntroAnimation from './components/intro/IntroAnimation'
 import AiConsentHost from './components/AiConsentHost'
 import LogoPrewarm from './components/LogoPrewarm'
 import { isDesktopApp } from './lib/desktopBridge'
-import { isMobileApp } from './lib/nativeBridge'
+import { isNativeApp } from './lib/nativeBridge'
 import VideoLayerGate from './components/video/VideoLayerGate'
 // Journal 2.0 P4 runtime shell kill-switch (Task A1). Eager (tiny — only imports
 // react) so window.__uctJ2Shell is wired at app boot and the /journal selector
@@ -491,7 +491,8 @@ export default function App() {
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
         <Suspense fallback={null}><MemberSync /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
-        {isMobileApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}
+        {/* parity:counterpart every app shell gets its own update path here: phones the store, desktop restart/download */}
+        {isNativeApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}
         {/* X1: a tapped notification navigates in this page (capability-gated inside; a no-op without native-push). */}
         <Suspense fallback={null}><NativePushTapRouter /></Suspense>
         {/* Persistent Desk video player — one instance, survives all routing. */}

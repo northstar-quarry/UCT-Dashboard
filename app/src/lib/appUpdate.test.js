@@ -25,10 +25,19 @@ describe('appUpdate', () => {
     expect(appUpdateState({ platform: 'android', appVersion: '0.0.1' }, cfg).required).toBe(false) // no minimum
   })
 
-  it('never blocks what it cannot read, nor a browser or the desktop app', () => {
+  it('never blocks what it cannot read, nor a browser', () => {
     expect(appUpdateState({ platform: 'ios' }, cfg).required).toBe(false)              // no version
     expect(appUpdateState({ platform: 'ios', appVersion: '1.0.0' }, null).required).toBe(false)
-    expect(appUpdateState({ platform: 'desktop', appVersion: '0.0.1' }, cfg)).toEqual({ required: false })
+    expect(appUpdateState({ platform: 'desktop', appVersion: '0.0.1' }, cfg).required).toBe(false) // no desktop floor
+    expect(appUpdateState({ platform: 'browser', appVersion: '0.0.1' }, cfg)).toEqual({ required: false })
     expect(appUpdateState(null, cfg)).toEqual({ required: false })
+  })
+
+  it('the desktop app has its own floor (APP_MIN_VERSION_DESKTOP), never another platform\'s', () => {
+    const d = { min_version: { ios: '9.0.0', android: '9.0.0', desktop: '0.1.22' }, store_url: { desktop: 'https://github.com/x/releases/latest' } }
+    expect(appUpdateState({ platform: 'desktop', appVersion: '0.1.21' }, d)).toEqual(
+      { required: true, platform: 'desktop', minVersion: '0.1.22', storeUrl: 'https://github.com/x/releases/latest' })
+    expect(appUpdateState({ platform: 'desktop', appVersion: '0.1.22' }, d).required).toBe(false)
+    expect(appUpdateState({ platform: 'desktop', appVersion: '0.1.21' }, { min_version: { ios: '9.0.0' } }).required).toBe(false)
   })
 })
