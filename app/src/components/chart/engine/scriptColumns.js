@@ -241,6 +241,22 @@ export function readSupply(def, bars, ctx, computeFor) {
     }
     const { sym, tf, field, back, inside } = k
     if (missing.includes(sym)) return { v: new Array(bars.length).fill(null) }
+    if (k.raw) {
+      // ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays, and the day each chart bar is inside (`READ_RAW`)
+      if (!frame || typeof frame.place !== 'function') {
+        return { guard: DAILY_READ_NO_DAILY_BARS, message: "This indicator walks the daily bars (the timeframe 'D') on a "
+          + 'chart below a day, and this view holds no daily bars beside the chart\'s, so it is not computed' }
+      }
+      const rows = frame.bars
+      if (field === 'index') {
+        const placed = frame.place(Float64Array.from(rows, (_, j) => j), bars, String(ctx.tf), { inside: true })
+        return { v: Array.from(placed, (j) => (Number.isInteger(j) && j >= 0 ? j : -1)) }
+      }
+      return { v: rows.map((row) => {
+        const x = field === 'time' ? barTimeMs(row.t) : row[DAY_FIELD[field]]
+        return Number.isFinite(x) ? x : null
+      }) }
+    }
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
       const v = dailyBack(field, back)
       if (v.length === bars.length) return { v }

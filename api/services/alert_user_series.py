@@ -1875,6 +1875,8 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
 
     def read(key: str) -> dict:
         k_own = ssl.parse_read_key(key)
+        if k_own and k_own.get("raw"):
+            return _daily_raw_read(k_own, read_fns, bars, tf, sym)
         if k_own and ssl.own_timeframe_read(k_own["tf"], tf):
             # ⭐⭐ (2026-12-19) a read at the alert's own timeframe is its own bars (``ssl.own_timeframe_read``)
             own_key = f"{key}#own"
@@ -1907,6 +1909,34 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
             return {"guard": ssl.GUARD_RUN, "message": f"the read {key} is {len(col)} long for {len(bars)} bars"}
         return {"v": [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]}
     return {"symbols": symbols, "timeframes": timeframes, "read": read}
+
+
+def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list, tf: Optional[str],
+                    sym: Optional[str]) -> dict:
+    """⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays (``script_server_lane.READ_RAW``), the twin of the chart's
+    (``scriptColumns.js``): each field one value per finished daily bar, ``index`` per alert bar the day it is inside."""
+    from api.services import script_server_lane as ssl
+    from api.services import ast_interpret as _lane
+    from api.services import alert_daily_supply
+    if k["base"] not in read_fns:
+        return {"guard": ssl.GUARD_READS_UNDECLARED, "message": "the daily bars are read without declaring the timeframe 'D'"}
+    if not _lane.is_below_a_day(tf) or not sym:
+        return {"guard": _lane.DAILY_READ_NO_DAILY_BARS, "message": "this indicator walks the daily bars (the timeframe 'D') "
+                "on a chart below a day, and this run holds no daily bars beside its own"}
+    frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
+    if why is not None:
+        return {"guard": why[0], "message": why[1]}
+    rows = frame["bars"]
+    field = k["field"]
+    if field == "index":
+        at, _stale = _lane.daily_read_placement(rows, list(bars or []), tf, frame.get("newestFinal") is True, inside=True)
+        return {"v": [j if isinstance(j, int) and j >= 0 else -1 for j in at]}
+    short = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}.get(field)
+    out = []
+    for r in rows:
+        x = ssl._ms(r.get("t")) if field == "time" else r.get(short)
+        out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
+    return {"v": out}
 
 
 def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,

@@ -426,6 +426,22 @@ function __dvAccessor(bar, q) {
     volume: at("volume"), time: bar.time, ta: ta };
   // another symbol at the chart's own timeframe, or this symbol at it: its bars ARE the chart's bars, so its raw series is its column, by the
   // chart's bar index (a coarser timeframe's column repeats each period's value: no raw series is given for it)
+  // ⭐⭐ (2026-12-20, SEC-06) ON AN INTRADAY CHART THE DAILY ACCESSOR WALKS THE DAILY BARS' OWN ARRAYS, as Deepvue's does:
+  // daily.series is one value per DAILY bar and daily.index the day this bar is inside (the same day its values are,
+  // SEC-15), read off the daily frame the host holds (scriptReads.js READ_RAW). A check run (no reads) holds no days.
+  if (inside) {
+    var dcols = null;
+    var draw = function (f) { return __readsSupplied === null ? [] : __readCol("", "D", f, "raw"); };
+    var di = __readsSupplied === null ? null : __num(draw("index")[__i]);
+    acc.index = di === null || di < 0 || close === null ? -1 : di;
+    if (acc.index >= 0 && typeof draw("time")[acc.index] === "number") acc.time = draw("time")[acc.index];
+    Object.defineProperty(acc, "series", { enumerable: true, get: function () {
+      if (dcols) return dcols;
+      dcols = {};
+      __READ_FIELDS.concat(["time"]).forEach(function (f) { dcols[f] = draw(f); });
+      return dcols;
+    } });
+  }
   var own = ownTf;
   if ((sym && (!code || own) || code && !sym && own) && __readsSupplied !== null) {
     acc.index = close === null ? -1 : __i;
@@ -845,8 +861,9 @@ function __dvHeaderOf(dv) {
     timeframes: [], symbols: [], inputs: {}, outputs: {}, chars: {}, tables: {}, markers: {}, palettes: {}, fillPairs: {}, columns: {}, drawOuts: {}, bands: {}, reqs: {}, consts: {}, choiceValues: {}, unread: [] };
   var params = dv.params && typeof dv.params === "object" ? dv.params : {};
   var defaults = {};
-  // (SEC-06, open) a program that walks ANOTHER read's own bars (ref.series.time, not bar.series) is given those only at
-  // the chart's own timeframe, so a timeframe setting it has stays at its default rather than offering a choice that stops
+  // (SEC-06) a program that walks ANOTHER read's own bars (ref.series.time, not bar.series) is given those at the chart's
+  // own timeframe and, since 2026-12-20, the daily bars on an intraday chart (READ_RAW): never a weekly or monthly frame,
+  // so a timeframe setting it has stays at its default rather than offering a choice that stops
   var walksRaw = false;
   Object.keys(dv).forEach(function (fk) {
     if (typeof dv[fk] !== "function") return;
@@ -1323,7 +1340,7 @@ var __readsPending = false;
 var __readsSupplied = null;   // {symbols, timeframes} the host supplies this run, or null (a check run: every read is null)
 function __readCol(sym, tf, field, back) {
   // (2026-12-20) back "now": the day the bar is inside (a Deepvue daily read on an intraday chart, scriptReads.js::READ_INSIDE)
-  var key = sym + "|" + tf + "|" + field + (back === "now" ? "|now" : back > 0 ? "|" + back : "");
+  var key = sym + "|" + tf + "|" + field + (back === "now" ? "|now" : back === "raw" ? "|raw" : back > 0 ? "|" + back : "");
   if (key in __readCols) return __readCols[key];
   var r = JSON.parse(__hostRead(key));
   // (2026-12-13) a read the host has not computed yet: this bar asks for every read it needs, then the run stops
