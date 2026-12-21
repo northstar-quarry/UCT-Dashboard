@@ -22,11 +22,6 @@ installErrorBeacon()
 // App Store 5.1.2(i): a 428 `ai_consent_required` opens the one-time AI consent sheet and, on Allow, sends the same
 // request again (lib/aiConsent.js). Before the first render, so the first AI request of a session is covered.
 installAiConsentFetch()
-// Hardware-keyboard detection (lib/hardwareKeyboard.js: key hints come back on an iPad with a keyboard) is LAZY: first-open
-// bytes are a budget (CLAUDE.md rule 5), and nothing needs the answer before the first idle moment.
-;(window.requestIdleCallback || ((cb) => setTimeout(cb, 1500)))(() => {
-  import('./lib/hardwareKeyboard').then((m) => m.installHardwareKeyboardDetect()).catch(() => {})
-})
 // Debug only, off by default: a layout-shift logger behind localStorage `uct.debug.layoutShift` = 1 (lib/clsDebug.js).
 installLayoutShiftDebug()
 // iOS app program: `html[data-native]` before the first paint, so in-app CSS never flashes its browser variant.

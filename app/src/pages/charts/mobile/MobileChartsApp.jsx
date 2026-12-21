@@ -41,6 +41,7 @@ import { tracingLabel } from '../../../components/chart/drawingsStore'
 import { listRecents, pushRecent } from './mobileRecents'
 import { setQuickActionSymbols, haptic } from '../../../lib/nativeBridge'
 import { watchlistOrder, stepThrough } from '../../../lib/watchlistOrder'
+import { installHardwareKeyboardDetect } from '../../../lib/hardwareKeyboard'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { isInstanceTombstone } from '../../../components/chart/instanceShape'
 import { CARVED_OUT_ROWS } from '../../../components/chart/indicatorCatalog'
@@ -353,6 +354,9 @@ export default function MobileChartsApp({
   // Swipe the symbol strip (Lane Y5 / X9): a review walks its own set; otherwise the watchlist the member last had
   // on screen (lib/watchlistOrder.js), else Flagged. Same door as a search pick, so recents and the app menu follow.
   const { flagged: flaggedSyms } = useFlagged()
+  // The touch chart shell starts the hardware-keyboard detector (an iPad with a keyboard gets its key hints back, e.g.
+  // the indicator palette's key column). Here, not in main.jsx: first-open bytes are a budget.
+  useEffect(() => { installHardwareKeyboardDetect() }, [])
   const onStripSwipe = useCallback((step) => {
     if (review.position.total > 0) {
       const t = step > 0 ? review.next() : review.prev()
