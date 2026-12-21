@@ -1011,7 +1011,7 @@ function __dvHeaderOf(dv) {
     if (o.precision !== undefined && m.decimals === undefined && typeof o.precision === "number") m.decimals = o.precision;
     // hidden until the member shows it, in Deepvue: computed here and not drawn (its default look), and said
     // ⭐ (2026-12-20, OUT-36) ...and a switch of its own, off, so the member can show it as in Deepvue
-    // ⭐ (2026-12-20, OUT-37) ...and Deepvue's `switchable: true` (the member may switch a shown output off): the same
+    // ⭐ (2026-12-20, OUT-37) ...and Deepvue's 'switchable: true' (the member may switch a shown output off): the same
     // switch, on. Nothing to say: it draws as in Deepvue and can be switched off as there
     var plotLike = m.type === "line" || m.type === "step" || m.type === "histogram" || m.type === "area";
     if (plotLike && (o.visible === false || o.switchable === true)) {
