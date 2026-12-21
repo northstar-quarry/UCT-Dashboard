@@ -1926,17 +1926,7 @@ def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: lis
     frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
     if why is not None:
         return {"guard": why[0], "message": why[1]}
-    rows = frame["bars"]
-    field = k["field"]
-    if field == "index":
-        at, _stale = _lane.daily_read_placement(rows, list(bars or []), tf, frame.get("newestFinal") is True, inside=True)
-        return {"v": [j if isinstance(j, int) and j >= 0 else -1 for j in at]}
-    short = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}.get(field)
-    out = []
-    for r in rows:
-        x = ssl._ms(r.get("t")) if field == "time" else r.get(short)
-        out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
-    return {"v": out}
+    return {"v": ssl.daily_raw_column(k["field"], frame["bars"], list(bars or []), tf, frame.get("newestFinal") is True)}
 
 
 def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,

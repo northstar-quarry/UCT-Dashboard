@@ -195,3 +195,16 @@ def test_a_raw_daily_read_on_a_daily_alert_is_refused_by_name(monkeypatch):
     assert got["guard"] == ast_interpret.DAILY_READ_NO_DAILY_BARS
     undeclared = aus._script_reads_supply(definition, {"|W|close": object()}, daily, "5", "NVDA")["read"]("|D|index|raw")
     assert undeclared["guard"] == ssl.GUARD_READS_UNDECLARED
+
+
+def test_the_doors_self_check_answers_the_raw_daily_reads_as_the_alert_lane_does(monkeypatch):
+    """(2026-12-20, SEC-06) the door runs a daily-reading script on the symbol's daily bars too: ``|D|index|raw`` raised
+    ``unknown name 'index'`` there (the door would have called a working indicator broken) and ``|D|close|raw`` came back
+    one value per CHART bar. Both are now the one shared answer (``script_server_lane.daily_raw_column``)."""
+    from api.services import door_self_verify as dsv
+    _days, daily, five = _five_and_days()
+    monkeypatch.setattr(dsv, "daily_supply", lambda a, sym, syms, rows: {"dailyBars": {sym: daily}, "dailyNewestFinal": True})
+    read = dsv.js_daily_supply("NVDA", "5")(five)["reads"]["read"]
+    assert read("|D|index|raw")["v"] == [2, 2, 2, 3, 3, 3, 4, 4, 4]
+    assert read("|D|close|raw")["v"] == [r["c"] for r in daily]
+    assert len(read("|D|close")["v"]) == len(five)                            # CONTROL: the ordinary read is per chart bar
