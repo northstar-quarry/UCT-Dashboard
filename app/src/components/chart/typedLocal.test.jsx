@@ -739,3 +739,46 @@ describe('TLK the linked charts of a typed name', () => {
     expect(publish, 'CONTROL').not.toHaveBeenCalled()
   })
 })
+
+describe('TR the diag record says why the device lane did not name', () => {
+  beforeEach(() => { delete window.__uctTypedLocal })
+  afterEach(() => { delete window.__uctTypedLocal })
+  const last = () => window.__uctTypedLocal.log[window.__uctTypedLocal.log.length - 1]
+
+  it('TR1 each refusing condition is named by itself, and a name says named', async () => {
+    const r = rig({ diag: true })
+    let cover = false
+    r.tl.report(['MSFT'], CTX({ covers: () => cover }))
+    await r.land('MSFT'); await r.settle()
+    expect(r.publish).not.toHaveBeenCalled()
+    expect(last()).toMatchObject({ top: 'MSFT', why: 'covers', dp: true })
+    r.tl.report(['NVDA'], CTX())
+    await r.land('NVDA', false); await r.settle()
+    expect(last()).toMatchObject({ top: 'NVDA', why: 'paints', dp: false })
+    r.tl.report(['AMZN'], CTX({ live: () => false }))
+    await r.land('AMZN'); await r.settle()
+    expect(last()).toMatchObject({ top: 'AMZN', why: 'live' })
+    cover = true
+    r.tl.report(['META'], CTX({ covers: () => cover }))
+    await r.settle()
+    expect(last()).toMatchObject({ top: 'META', why: 'unlanded' })
+    await r.land('META')
+    expect(r.publish).toHaveBeenCalledWith('AAPL', 'META')
+    expect(last()).toMatchObject({ top: 'META', why: 'named' })
+    expect(last().land).not.toBeNull()
+    expect(window.__uctTypedLocal.why).toMatchObject({ covers: 1, paints: 1, live: 1, unlanded: 1, named: 1 })
+  })
+
+  it('TR2 a text superseded before any check stays wait; diag off keeps nothing', async () => {
+    const r = rig({ diag: true })
+    r.tl.report(['MSFT'], CTX())
+    r.tl.report(['MSTR'], CTX())
+    expect(window.__uctTypedLocal.log.map((x) => [x.top, x.why])).toEqual([['MSFT', 'wait'], ['MSTR', 'wait']])
+    delete window.__uctTypedLocal
+    const off = rig({ diag: false })
+    off.tl.report(['MSFT'], CTX())
+    await off.land('MSFT'); await off.settle()
+    expect(off.publish).toHaveBeenCalledWith('AAPL', 'MSFT')
+    expect(window.__uctTypedLocal).toBeUndefined()
+  })
+})

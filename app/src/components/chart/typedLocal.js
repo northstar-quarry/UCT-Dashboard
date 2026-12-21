@@ -36,6 +36,7 @@ import { canonicalTicker } from './symbolSearchModel'
 import { isKnownTicker, rankedCompletions, uniqueCompletion, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
+import { deviceDiagOn } from '../../data/deviceStore/diag'
 
 /** How many completions are read from the device per text. */
 export const TYPED_LOCAL_K = 3
@@ -221,6 +222,27 @@ function _clock(sym, lane, readAt = null, landAt = null) {
 }
 
 /**
+ * (the rig, a tester's page only: the device store's diag flag, read ONCE at load) WHY THE DEVICE LANE NAMED OR DID NOT, per
+ * text: `window.__uctTypedLocal` = { why: {reason: count}, log: [{top, dec, at, why, land, held, dp, hp}] } (the newest 300).
+ * `why` is the first condition of maybeName that refused at its LAST check ('wait' = never checked: superseded or closed
+ * before its read landed and its hold ran). Off (every member): `_diagRec` answers null and nothing is kept.
+ */
+const TYPED_LOCAL_DIAG = (() => { try { return deviceDiagOn() } catch { return false } })()
+function _diagRec(on, top, dec) {
+  if (!on || typeof window === 'undefined') return null
+  const D = window.__uctTypedLocal || (window.__uctTypedLocal = { why: {}, log: [] })
+  const rec = { top, dec: !!dec, at: Math.round(_perfNow()), why: 'wait', land: null, held: null, dp: null, hp: null }
+  D.log.push(rec)
+  if (D.log.length > 300) D.log.splice(0, D.log.length - 300)
+  return rec
+}
+function _diagWhy(rec, why) {
+  if (!rec) return
+  rec.why = why
+  try { const W = window.__uctTypedLocal.why; W[why] = (W[why] || 0) + 1 } catch { /* a measurement only */ }
+}
+
+/**
  * ChartPane's half.
  * @param {object} o
  * @param {(sym, tf, opts) => Promise<boolean>} o.deviceWarm     prefetch.deviceWarm: the URGENT device read (no network)
@@ -231,9 +253,10 @@ function _clock(sym, lane, readAt = null, landAt = null) {
  * @param {number} [o.settleMs]   the hold before the name (default: TYPED_LOCAL_SETTLE_MS, or on a busy page with a slow
  *                                 typist longer than the typist's gap, ./typedPace typedGateMs, read at each report)
  * @param {{set: Function, clear: Function}} [o.timers]
+ * @param {boolean} [o.diag]      keep window.__uctTypedLocal (default: the device store's diag flag at load)
  */
 export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devicePaints, heldPaints = null, publish, k = TYPED_LOCAL_K,
-  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, deviceAhead = null } = {}) {
+  settleMs = null, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) }, deviceAhead = null, diag = TYPED_LOCAL_DIAG } = {}) {
   // ⭐ (2026-12-14, ./typedPace) THE HOLD IS THE TYPIST'S OWN ON A BUSY PAGE: at ~4x the keys came 97-105 ms apart, past the
   // 80 ms hold, so every prefix (G, GL on the way to GLD) was named (a hidden draw per linked chart in front of the next key)
   // and had its second and third completions read. A caller's fixed `settleMs` stays fixed.
@@ -307,19 +330,27 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       const top = syms[0]
       let landed = false
       let held = false
+      const rec = _diagRec(diag, top, decided)
       // the device rule paints its copy, or (2026-12-11) the switch paints the copy the store holds (`heldPaints`)
       const paints = () => devicePaints(top, tf, opts) === true || (typeof heldPaints === 'function' && heldPaints(top, tf, opts) === true)
       const ready = () => { try { return paints() && covers(top) === true } catch { return false } }
       const maybeName = () => {
-        if (cur !== mine || !landed || !held) return
+        if (rec) { const t = Math.round(_perfNow()) - rec.at; if (landed && rec.land == null) rec.land = t; if (held && rec.held == null) rec.held = t }
+        if (cur !== mine || !landed || !held) { if (rec) _diagWhy(rec, cur !== mine ? 'stale' : !landed ? 'unlanded' : 'unheld'); return }
         let on = false
         try { on = live(top) !== false } catch { on = false }
-        if (!on || !ready() || !typedNameable(top, decided)) return
+        if (rec && on && !ready()) {
+          try { rec.dp = devicePaints(top, tf, opts) === true; rec.hp = typeof heldPaints === 'function' ? heldPaints(top, tf, opts) === true : null } catch { /* a measurement only */ }
+          _diagWhy(rec, rec.dp || rec.hp ? 'covers' : 'paints')
+        }
+        if (!on || !ready() || !typedNameable(top, decided)) { if (rec && (!on || ready())) _diagWhy(rec, !on ? 'live' : 'nameable'); return }
         // ⛔ `named` ONLY WHEN THIS LANE PUBLISHED (review of #3723, B). A publish skipped because the name already stands
         // (publishTypedLocal answers false) is the OTHER lane's name: end() must not take it back.
         // (a decided name says so: the hidden layers it aims draw it on a busy page too, useDoubleBuffer typedNow)
         _clock(top, decided ? 'device-decided' : 'device', readAt, landAt)
-        try { if ((decided ? publish(c, top, { decided: true }) : publish(c, top)) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
+        let told = false
+        try { if ((decided ? publish(c, top, { decided: true }) : publish(c, top)) !== false) { named = { center: c, sym: top }; told = true } } catch { /* the name is a hint */ }
+        if (rec) _diagWhy(rec, told ? 'named' : 'standing')
       }
       const tfsAll = [...new Set([tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])].filter(Boolean).map(String))]
       const readAt = _perfNow()
