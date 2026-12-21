@@ -2503,6 +2503,15 @@ def each_session(fired: Sequence[int], bars: Sequence[Mapping[str, Any]]) -> boo
     return days >= EACH_SESSION_MIN and sessions_in([bars[i] for i in fired if 0 <= i < len(bars)]) >= EACH_SESSION_SHARE * days
 
 
+def _said_on(on: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[str]:
+    """The day an event last fired, as the check line says it: "4 Dec", with the year when it is not the newest bar's
+    (2026-12-12: "20 Dec" of last year read as this month). One place for a marker and an alert (ci mutant CL-3)."""
+    last = _day(on) if on else None
+    if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
+        last = f"{last} {on.year}"
+    return last
+
+
 def _alert_event(alerts: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     """⭐ (2026-12-20, set m M028 / set d alerts-D004: 50 grade notes "neither the self-check nor the oracle reports the alert
     firing") THE BARS A SCRIPT'S `bar.alert(...)` WAS CALLED ON, as one more event: "`Alert` fired 12 times, most recently
@@ -2512,10 +2521,7 @@ def _alert_event(alerts: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dic
     fired = sorted(i for i, said in alerts.items() if isinstance(i, int) and 0 <= i < len(bars) and said)
     if not fired:
         return None
-    on = bar_date(bars[fired[-1]].get("t"))
-    last = _day(on) if on else None
-    if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
-        last = f"{last} {on.year}"
+    last = _said_on(bar_date(bars[fired[-1]].get("t")), bars)
     # ⭐ (2026-12-21, rig P5663mx6: 5 of 6 grades "tells the member to scroll back on the chart to see an alert that draws
     # nothing") an alert puts nothing on the chart, so `unmarked` keeps it out of the "scroll back ... to see" clause
     return {"key": "__alert", "label": "Alert", "count": len(fired), "on": len(fired), "last": last, "unmarked": True,
@@ -2530,9 +2536,7 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
         if spec.get("type") in EVENT_TYPES and not spec.get("hidden"):
             fired = _fired(columns.get(key))
             on = bar_date(bars[fired[-1]].get("t")) if fired and fired[-1] < len(bars) else None
-            last = _day(on) if on else None
-            if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
-                last = f"{last} {on.year}"                     # (2026-12-12) "20 Dec" of last year read as this month
+            last = _said_on(on, bars)
             # ⭐⭐ (2026-12-16, dev ask L016: "`Last hour` fired 180 times" over about 15 shaded sessions) a shading is on
             # for a stretch of bars: it is counted by its stretches, and `on` keeps its bars (`STATE_SHARE`)
             count = _stretches(fired) if spec.get("type") == "background" else len(fired)
