@@ -12782,6 +12782,11 @@ function StockChartBody({
         { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars, memberGapBars: c.memberGapBars,
           visibleBarsOverride: c.visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
     anchorRangeRef.current = { from, to }
+    // ⚡ (2026-12-20, GO TO A DATE) a date-box frame with no bar inside the render window re-places the window for it (one
+    // re-set of a few screens), never extends it: an extension re-set every series with every row from the date to the
+    // window's end, 34-75 ms before the chart's draw (chart/windowedChart.js replaceFor). A window that holds the frame
+    // already (this pass cut it there: the render window decision above) is left alone.
+    if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to) } catch { /* the window's own */ } }
     try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { _noteFrame(where, 'threw'); return false }
     _noteFrame(where, 'framed', { from, to })
     scheduleAnchorReassert()
@@ -13126,18 +13131,41 @@ function StockChartBody({
       // the chart exists, else right after this pass creates it (the page's first chart).
       const _rwWhole = _pinnedFull || _overlayActive || _pinnedOverride
       const _rwSig = `${_pwKey}|${_rwWhole ? 'whole' : 'win'}`
-      if (!_pw.rw || _pw.rw.sig !== _rwSig) {
+      // the date box's anchor on THIS pass's rows (null: none, or the member has taken the view): see the cut below
+      const _ac = anchorCfgRef.current
+      const _nRows = __heavy.committed.filteredBars.length
+      const _rwAnch = _ac && _ac.anchorWidth > 0 && _ac.anchorDate && _ac.anchorIdx >= 0 && _ac.anchorIdx < _nRows
+        && _ac.barsLen === _nRows && !userViewMovedRef.current ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null
+      // ...and a NEW anchor on NEW rows (a date jump: the window key at the date, the rows read there) decides the window
+      // again, as a new load does. Never on rows already placed (D/W/M keep the plain key at a date: no pass hands them
+      // again, so a decision made there would wait for a setData that never comes; the facade re-places for that frame).
+      const _rwNewAnchor = !!_pw.rw && _rwAnch != null && _pw.rw.anch !== _rwAnch && _pw.rw.bars !== __heavy.committed.filteredBars
+      if (!_pw.rw || _pw.rw.sig !== _rwSig || _rwNewAnchor) {
         let _span = 0
         try {
           const _r0 = chartRef.current?.timeScale().getVisibleLogicalRange()
           if (_r0 && _r0.to > _r0.from) _span = _r0.to - _r0.from
         } catch { /* no view yet */ }
         const _geom = paintedGeomRef.current
-        const _left = _geom && Number.isFinite(_geom.width) && Number.isFinite(_geom.ro) ? _geom.width - _geom.ro : 0
+        let _left = _geom && Number.isFinite(_geom.width) && Number.isFinite(_geom.ro) ? _geom.width - _geom.ro : 0
         // (`tail`: bars right of the view's right edge, so a view scrolled back in history is cut on the right too)
-        const _tail = _geom && Number.isFinite(_geom.ro) && _geom.ro < 0 ? -_geom.ro : 0
-        _pw.rw = { sig: _rwSig, rows: _rwWhole ? null : renderWindowRows(_span, _left), span: _span, tail: _tail, applied: false }
+        let _tail = _geom && Number.isFinite(_geom.ro) && _geom.ro < 0 ? -_geom.ro : 0
+        // ⚡ (2026-12-20, GO TO A DATE: 34-75 ms of every series re-set in the Enter's task or the scheduler task right
+        // after it, before the chart's draw) A LOAD THAT OPENS AT THE DATE BOX'S ANCHOR IS CUT AROUND THE ANCHOR'S FRAME,
+        // never around the view it leaves. Cut from the outgoing view (the present), the window held the newest rows; the
+        // anchor frame (this pass's own, then the anchor effect's) lay left of it, and the facade's extension re-set EVERY
+        // series with every row from the anchor to the window's end: a second data pass in the same frame. The frame is
+        // known here (anchorCfgRef: the anchor bar on THIS pass's rows and the member's span), so the one setData is the cut
+        // the frame draws. (chart/windowedChart.js re-places rather than extends for any other frame that lands clear of
+        // the window, e.g. a date jump on a key whose window is already decided.)
+        if (_rwAnch != null) {
+          _span = _ac.anchorWidth
+          _left = Math.max(0, _nRows - 1 - (_ac.anchorIdx + 0.5 - _ac.anchorWidth))
+          _tail = Math.max(0, _nRows - 1 - (_ac.anchorIdx + 0.5))
+        }
+        _pw.rw = { sig: _rwSig, rows: _rwWhole ? null : renderWindowRows(_span, _left), span: _span, tail: _tail, applied: false, anch: _rwAnch }
       }
+      _pw.rw.bars = __heavy.committed.filteredBars
       applyRenderWindow(chartRef.current, _pw.rw)
     }
     let _cfgSig
