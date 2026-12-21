@@ -59,6 +59,7 @@ export default function MobileDrawBar({
   activeTool, setActiveTool,
   onUndo, onRedo, canUndo = false, canRedo = false,
   magnet, setMagnet,
+  angleSnap = false, setAngleSnap = null,
   repeatMode, setRepeatMode,
   sheetClassName = '',
 }) {
@@ -161,6 +162,19 @@ export default function MobileDrawBar({
         >
           <UIcon name="magnet" size={17} gold={false} />
         </button>
+        {/* Lane Y5 (X9): TradingView's 45° snap for a finger (a keyboard holds Shift). Lines only. */}
+        {setAngleSnap && (
+          <button
+            type="button"
+            className={`${styles.ctl} ${angleSnap ? styles.ctlOn : ''}`}
+            onClick={() => { haptics.tap(); setAngleSnap(!angleSnap) }}
+            aria-label="Snap lines to 45 degrees"
+            aria-pressed={!!angleSnap}
+            data-testid="draw-angle-snap"
+          >
+            <span className={styles.glyph} aria-hidden="true" style={{ fontSize: 12, fontWeight: 700 }}>45°</span>
+          </button>
+        )}
       </div>
 
       <MobileToolPicker

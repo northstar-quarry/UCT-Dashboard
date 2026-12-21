@@ -20,6 +20,8 @@
 import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import useLongPress from '../../../components/mobile/useLongPress'
+import MoreDoor from '../../../components/mobile/MoreDoor'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -106,6 +108,8 @@ function SurgeFlash({ flash }) {
 // in its tier colour (TC2000-style filled block, dark ink), the rest stay dark. On
 // each price tick the row flashes. Clicking charts the ticker.
 function Row({ e, onPick, logos, onContext }) {
+  // Right-click, or a 500 ms hold on touch (iOS never fires contextmenu): the row's list menu.
+  const rowPress = useLongPress((ev) => onContext?.(ev, e.sym))
   // `pending` = a name just added to a custom list, shown INSTANTLY before its first
   // server reading lands (placeholder row so the add feels immediate).
   const cls = e.pending
@@ -118,14 +122,14 @@ function Row({ e, onPick, logos, onContext }) {
   const desc = e.pending
     ? `${e.sym} — added to your list (waiting for the first reading)`
     : `${e.sym} — ${e.rvol}× relative volume (last ~10m)${e.rvol_day != null ? `, ${e.rvol_day}× on the day` : ''}${e.burst ? `, ${e.burst}× burst` : ''}, ${fmtPct(e.move)} in the last few min (${fmtPct(e.pct)} on day) at $${fmtPrice(e.price)}${e.dvol ? ` · ${fmtDollar(e.dvol)} traded in the last min` : ''}${e.lit ? '' : ' — below criteria'}`
-  return (
+  const row = (
     <button
       type="button"
-      role="listitem"
+      role={onContext ? undefined : 'listitem'}
       className={`${styles.row} ${cls}`}
       data-chrome-row=""
       onClick={() => onPick(e.sym)}
-      onContextMenu={onContext ? (ev) => onContext(ev, e.sym) : undefined}
+      {...(onContext ? rowPress : {})}
       aria-label={desc}
     >
       {!e.pending && <SurgeFlash flash={e.flash} />}
@@ -142,6 +146,14 @@ function Row({ e, onPick, logos, onContext }) {
         )}
       </span>
     </button>
+  )
+  if (!onContext) return row
+  // A list's row has a menu: on touch its visible ⋯ door opens it (the same onContext the hold and right-click run).
+  return (
+    <div role="listitem" className={styles.rowItem}>
+      {row}
+      <MoreDoor className={styles.rowDoor} label={e.sym} onOpen={(ev) => onContext(ev, e.sym)} />
+    </div>
   )
 }
 

@@ -189,6 +189,8 @@ const AUDIT = {
     'uct.notebook.sidebar.moreOpen', 'uct.notebook.sidebar.tagsOpen', 'uct.notebook.tickersOpen', 'uct.rslane.tfs',
     'uct.screener.drawer.*', 'uct.screener.rail.*', 'uct.terminal.focusPanel', 'voice.dictation.hintSeen',
     'voice.orb.coachmarkSeen', 'voice.orb.minimized',
+    // Lane Y4: a time only (the newest Pick up place dismissed here), no member content
+    'uct.pickup.dismissedAt',
     // sessionStorage
     'uct_intro_seen_session', 'uct:notebook-tour-offer', 'uct.authIntro', 'uct.indicatorDoor.pending',
     'uct.indicators.unavailable.dismissed.v1:*', 'uct.nb.pendingNotice', 'uct.pendingShare.v1', 'uct.quietReload.restore',

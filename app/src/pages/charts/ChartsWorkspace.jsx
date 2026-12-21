@@ -1065,6 +1065,10 @@ function TbItem({ icon, label, hint = null, on = false, sub = false }) {
 
 export default function ChartsWorkspace({ hidden = false, routeHidden = false, routeLayer = false, disposeRef = null }) {
   const generation = useSyncExternalStore(onPrefsUserChange, prefsGeneration, prefsGeneration)
+  // Lane Y5 / X9: the hardware-keyboard detector (lib/hardwareKeyboard.js), so an iPad with a keyboard gets the key
+  // hints the touch tier hides. A DYNAMIC import on purpose: a static one makes it a shared chunk whose name lands in
+  // the entry chunk's preload lists, and first-open bytes are a budget.
+  useEffect(() => { import('../../lib/hardwareKeyboard').then((m) => m.installHardwareKeyboardDetect()).catch(() => {}) }, [])
   return <ChartsWorkspaceBoard key={generation} boardHidden={hidden === true} routeHidden={routeHidden === true} routeLayer={routeLayer === true} disposeRef={disposeRef} />
 }
 
@@ -2559,6 +2563,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   useEffect(() => registerMainChartWriter(writeMainChartSettings), [writeMainChartSettings])
   // What the cells draw, from the board IN MEMORY: the saved pref lags the autosave, and a cell edit read
   // back from it would snap back. The same object the widget holds (identity-stable for StockChart).
+  // Lane Y4: the timeframe of the board's main chart (group A's, else the first chart's; the phone's default chart is
+  // daily), for the member's place on their other devices ("NVDA 1D chart", lib/places.js via ChartsTitleSync).
+  const placeTf = useMemo(() => {
+    const charts = (layout?.widgets || []).filter((w) => w && w.type === 'chart')
+    const main = charts.find((w) => (w.color || 'A') === 'A') || charts[0]
+    return main?.opts?.tf || 'D'
+  }, [layout?.widgets])
   const mainChartSource = useMemo(
     () => resolveOwnChartSettingsSource(layout, prefs?.charts_default_chart_widget ?? null),
     [layout, prefs?.charts_default_chart_widget],
@@ -5629,7 +5640,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     <WidgetLookContext.Provider value={widgetLook}>
     <WidgetDockContext.Provider value={widgetDock}>
       {/* the page title names the linked symbol: "Charts · QQQ" (renders nothing) */}
-      <ChartsTitleSync store={groupSymsStore} active={!boardHidden} />
+      <ChartsTitleSync store={groupSymsStore} active={!boardHidden} tf={placeTf} />
       <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress

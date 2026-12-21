@@ -39,7 +39,9 @@ import { useVersionHistoryAvailable } from '../VersionHistory'
 import useTracings from '../../../components/chart/useTracings'
 import { tracingLabel } from '../../../components/chart/drawingsStore'
 import { listRecents, pushRecent } from './mobileRecents'
-import { setQuickActionSymbols } from '../../../lib/nativeBridge'
+import { setQuickActionSymbols, haptic } from '../../../lib/nativeBridge'
+import { watchlistOrder, stepThrough } from '../../../lib/watchlistOrder'
+import { useFlagged } from '../../../hooks/useFlagged'
 import { isInstanceTombstone } from '../../../components/chart/instanceShape'
 import { CARVED_OUT_ROWS } from '../../../components/chart/indicatorCatalog'
 import { liveOverlayList } from '../../../components/chart/chartDefaults'
@@ -348,6 +350,19 @@ export default function MobileChartsApp({
     setQuickActionSymbols(pushRecent(t))
     setSheet(null)
   }, [color, setGroupSym])
+  // Swipe the symbol strip (Lane Y5 / X9): a review walks its own set; otherwise the watchlist the member last had
+  // on screen (lib/watchlistOrder.js), else Flagged. Same door as a search pick, so recents and the app menu follow.
+  const { flagged: flaggedSyms } = useFlagged()
+  const onStripSwipe = useCallback((step) => {
+    if (review.position.total > 0) {
+      const t = step > 0 ? review.next() : review.prev()
+      if (t) { setGroupSym(color, t); haptic('selection') }
+      return
+    }
+    const order = watchlistOrder().length ? watchlistOrder() : Array.from(flaggedSyms || [])
+    const t = stepThrough(order, groupSyms?.[color], step)
+    if (t) { handleSymbolPick(t); haptic('selection') }
+  }, [review, setGroupSym, color, flaggedSyms, groupSyms, handleSymbolPick])
   // ...and on arrival, so an app whose menu was emptied (a sign-out) gets this member's recents back.
   useEffect(() => { setQuickActionSymbols(listRecents()) }, [])
 
@@ -522,6 +537,10 @@ export default function MobileChartsApp({
     verticalLegend: false,
     alwaysShowLegend: false,
     showRangeSelector: false,
+    // Lane Y5 (plan P0): the watermark is the symbol and timeframe only, small and at most 6% opacity, in the
+    // top-left corner of the price scale's top margin, never over the candles (COMPACT_WATERMARK). Phone and iPad
+    // shell alike: the touch tier's acceptance is opacity ≤ 0.08.
+    watermarkCompact: true,
     // Wave 10: tap a study's legend chip → its mobile editor (TradingView's
     // tap-the-legend-name). Stable callback, so the memo key stays the widget.
     onLegendStudyTap: legendStudyTap,
@@ -566,7 +585,7 @@ export default function MobileChartsApp({
       {chartWidget ? (
         <>
           <div className={styles.chartCol}>
-          <MobileSymbolStrip sym={sym} onOpenSearch={() => setSheet('symbol')} tf={tf} onOpenTf={() => setSheet('tf')} />
+          <MobileSymbolStrip sym={sym} onOpenSearch={() => setSheet('symbol')} tf={tf} onOpenTf={() => setSheet('tf')} onSwipe={onStripSwipe} />
           <div className={styles.chartArea}>
             {(review.position.total > 0 || navProbe) && (
               <ReviewNavControl

@@ -103,6 +103,25 @@ def per_class_limit() -> int:
         return 1
 
 
+# SESSION_CLASS_LIMITS names: "app" is the phone/tablet app class (iPhone + iPad together are normal).
+_CLASS_LIMIT_NAMES = {"app": "phone_app", "desktop": "desktop_app", "web": "web"}
+
+
+def class_limit(cls: str) -> int:
+    """Sessions of class ``cls`` kept (the new one included). ``SESSION_CLASS_LIMITS`` names app/desktop/web;
+    a class it does not name (the probe), or a malformed entry, falls back to ``per_class_limit()``."""
+    raw = str(os.environ.get("SESSION_CLASS_LIMITS", "app:2,desktop:1,web:1"))
+    for part in raw.split(","):
+        name, sep, value = part.partition(":")
+        if not sep or _CLASS_LIMIT_NAMES.get(name.strip().lower()) != cls:
+            continue
+        try:
+            return max(1, int(value.strip()))
+        except ValueError:
+            break
+    return per_class_limit()
+
+
 def session_class(user_agent: str | None) -> str:
     """desktop_app / phone_app / web / probe, from a session's stored User-Agent."""
     ua = user_agent or ""
@@ -156,7 +175,7 @@ def _surplus_sessions(conn, user_id: str, keep_token: str, limit: int) -> list:
     """(token, ip_address, user_agent) of every session the new one replaces.
 
     ``limit`` is the flat pool (``SESSION_DEVICE_LIMIT``); 0 turns the guard off in either mode. In class mode
-    only sessions of the new session's class compete, ``per_class_limit()`` of them kept (the new one included).
+    only sessions of the new session's class compete, ``class_limit(cls)`` of them kept (the new one included).
     """
     if limit <= 0:
         return []
@@ -171,7 +190,7 @@ def _surplus_sessions(conn, user_id: str, keep_token: str, limit: int) -> list:
     _ip, new_ua = _session_ip(conn, keep_token)
     mine = session_class(new_ua)
     same = [r for r in rows if session_class(r[2]) == mine]
-    return same[per_class_limit() - 1:]
+    return same[class_limit(mine) - 1:]
 
 
 def note_evicted(conn, user_id: str, tokens: list, reason: str, by_class: str | None) -> None:

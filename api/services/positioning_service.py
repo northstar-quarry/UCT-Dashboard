@@ -25,6 +25,7 @@ import datetime as _dt
 import json
 import logging
 import math
+import os
 import threading
 import time
 from typing import Callable, Optional
@@ -288,11 +289,97 @@ _cache_lock = threading.Lock()
 _refreshing: set = set()
 
 
+_build_locks: dict[str, threading.Lock] = {}
+
+
+def _build_lock(key: str) -> threading.Lock:
+    with _cache_lock:
+        lock = _build_locks.get(key)
+        if lock is None:
+            lock = _build_locks[key] = threading.Lock()
+        return lock
+
+
+# ── the overview survives a restart (lane Q, 2026-12-20) ──────────────────────
+# ⚰️ WHY. `_cache` is per process, so after every web deploy the first `/api/positioning/overview` built it on a
+# member's thread (`warm()` runs only after the deep breadth-series warm), and concurrent first readers each built
+# it: 22.3 s in round 0 of the control run on production and 38.8-41.0 s in the first rounds of the next two deploys.
+# Each built overview is now written to the volume with its build time (wall clock); a process with no overview
+# adopts it with the life it has LEFT (younger than CACHE_TTL_S = fresh; older = served at once and refreshed behind
+# the reader, the ordinary stale-while-revalidate); past CARRY_MAX_AGE_S it is not adopted (built as before).
+# The first build of a key is also single-flighted. POSITIONING_OVERVIEW_CARRY=0 = no carry.
+CARRY_FILE = "positioning_overview.json"
+CARRY_MAX_AGE_S = 6 * 3600.0
+_carry_tried = {"v": False}
+
+
+def _carry_enabled() -> bool:
+    return os.environ.get("POSITIONING_OVERVIEW_CARRY", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _carry_path() -> str:
+    # ⛔ under pytest never the default volume: this PC has a real C:/data (a test names its own DATA_DIR)
+    if not os.environ.get("DATA_DIR") and os.environ.get("PYTEST_CURRENT_TEST"):
+        return ""
+    return os.path.join(os.environ.get("DATA_DIR") or "/data", CARRY_FILE)
+
+
+def _persist_overview(val) -> None:
+    """Best effort: temp file then os.replace. Only a value that round-trips through JSON unchanged. Never raises."""
+    path = _carry_path()
+    if not path or not _carry_enabled() or not isinstance(val, dict):
+        return
+    try:
+        import json
+        text = json.dumps({"built_at": time.time(), "overview": val})
+        if json.loads(text)["overview"] != val:
+            return
+        d = os.path.dirname(path)
+        if not os.path.isdir(d):
+            return
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except Exception:  # noqa: BLE001
+        _log.warning("positioning: overview not persisted", exc_info=True)
+
+
+def _adopt_carried_overview() -> None:
+    """Once per process, before its first overview build."""
+    with _cache_lock:
+        if _carry_tried["v"]:
+            return
+        _carry_tried["v"] = True
+        if "overview" in _cache:
+            return
+    path = _carry_path()
+    if not path or not _carry_enabled():
+        return
+    try:
+        import json
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        val, built_at = doc["overview"], float(doc["built_at"])
+        if not isinstance(val, dict):
+            return
+    except Exception:  # noqa: BLE001 -- no file or unreadable: build as before
+        return
+    age = time.time() - built_at
+    if age < 0 or age > CARRY_MAX_AGE_S:
+        return
+    with _cache_lock:
+        if "overview" not in _cache:
+            _cache["overview"] = (time.monotonic() - age, val)
+
+
 def _refresh(key: str, fn: Callable[[], object]) -> None:
     try:
         val = fn()
         with _cache_lock:
             _cache[key] = (time.monotonic(), val)
+        if key == "overview":
+            _persist_overview(val)
     except Exception as exc:  # noqa: BLE001 - the stale answer stays; the next ask tries again
         _log.warning("positioning: refresh %s failed (%s)", key, type(exc).__name__)
     finally:
@@ -304,6 +391,8 @@ def _cached(key: str, fn: Callable[[], object], ttl: float = CACHE_TTL_S):
     """(owner 2026-12-10, "load instantly") STALE WHILE REVALIDATE: an expired answer is still returned at once and
     rebuilt on a background thread (one at a time per key), so a member never waits on the rebuild; only the very
     first ask of a process builds in the request (`warm()` does that at boot)."""
+    if key == "overview":
+        _adopt_carried_overview()
     now = time.monotonic()
     with _cache_lock:
         hit = _cache.get(key)
@@ -314,9 +403,16 @@ def _cached(key: str, fn: Callable[[], object], ttl: float = CACHE_TTL_S):
             threading.Thread(target=_refresh, args=(key, fn), name=f"positioning-{key}"[:30], daemon=True).start()
         if hit:
             return hit[1]
-    val = fn()
-    with _cache_lock:
-        _cache[key] = (now, val)
+    with _build_lock(key):              # the first build: one at a time, later readers take its answer
+        with _cache_lock:
+            hit = _cache.get(key)
+        if hit:
+            return hit[1]
+        val = fn()
+        with _cache_lock:
+            _cache[key] = (time.monotonic(), val)
+    if key == "overview":
+        _persist_overview(val)
     return val
 
 
@@ -333,6 +429,7 @@ def clear_cache() -> None:
     with _cache_lock:
         _cache.clear()
         _refreshing.clear()
+        _carry_tried["v"] = True          # a clear means rebuild: the persisted copy is never adopted after one
 
 
 def full_series(key: str) -> list[dict]:

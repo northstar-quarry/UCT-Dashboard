@@ -2372,6 +2372,7 @@ export default function ModelBook() {
             <div
               style={{ position: 'fixed', inset: 0, zIndex: 999 }}
               onClick={() => setStockCtx(null)}
+              // touch-menu: the backdrop only CLOSES the stock menu (stockLongPress is the touch door)
               onContextMenu={(e) => { e.preventDefault(); setStockCtx(null) }}
             />
             <div

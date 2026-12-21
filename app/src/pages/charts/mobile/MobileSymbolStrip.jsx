@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { EDGE_GUARD_PX } from '../../../components/mobile/useLongPress'
 import CompanyLogo from '../../../components/CompanyLogo'
 import UIcon from '../../../components/ui/UIcon'
 import useTickerMeta from '../../../hooks/useTickerMeta'
@@ -24,7 +25,38 @@ const fmtPrice = (p) => (p >= 1000 ? p.toLocaleString('en-US', { minimumFraction
  * for shortcut tools instead. `tf`/`onOpenTf` are optional so the strip still
  * renders without them (tests, or a surface with no timeframe door).
  */
-export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpenTf = null }) {
+// A horizontal flick across the strip steps through the active watchlist (Lane Y5 / X9; TradingView phone):
+// left = next symbol, right = previous. At least SWIPE_MIN_PX across, mostly sideways, within SWIPE_MAX_MS, and
+// never from the screen's left-edge strip (the iOS back-swipe owns it). A swipe never also opens the search.
+export const SWIPE_MIN_PX = 48
+export const SWIPE_MAX_MS = 700
+
+export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpenTf = null, onSwipe = null }) {
+  const swipeRef = useRef(null)
+  const swallowClickRef = useRef(false)
+  const onSwipeDown = useCallback((e) => {
+    swallowClickRef.current = false
+    if (e.pointerType === 'mouse' || !(e.clientX >= EDGE_GUARD_PX)) { swipeRef.current = null; return }
+    swipeRef.current = { x: e.clientX, y: e.clientY, t: performance.now() }
+  }, [])
+  const onSwipeUp = useCallback((e) => {
+    const s = swipeRef.current
+    swipeRef.current = null
+    if (!s || !onSwipe) return
+    const dx = e.clientX - s.x
+    const dy = e.clientY - s.y
+    if (Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) > 1.5 * Math.abs(dy) && performance.now() - s.t <= SWIPE_MAX_MS) {
+      swallowClickRef.current = true
+      onSwipe(dx < 0 ? 1 : -1)
+    }
+  }, [onSwipe])
+  const onSwipeCancel = useCallback(() => { swipeRef.current = null }, [])
+  const onSwipeClickCapture = useCallback((e) => {
+    if (!swallowClickRef.current) return
+    swallowClickRef.current = false
+    e.preventDefault()
+    e.stopPropagation()
+  }, [])
   // The app-menu door on the chart screen. The top bar (and its hamburger)
   // hides itself while the chart shell is mounted, and the bottom tab bar is
   // gone app-wide — so this top-left button is how a member LEAVES /charts.
@@ -72,7 +104,11 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
   }
 
   return (
-    <div className={styles.symStrip}>
+    <div className={styles.symStrip}
+      onPointerDown={onSwipe ? onSwipeDown : undefined} onPointerUp={onSwipe ? onSwipeUp : undefined}
+      onPointerCancel={onSwipe ? onSwipeCancel : undefined} onClickCapture={onSwipe ? onSwipeClickCapture : undefined}
+      data-swipe-strip={onSwipe ? '' : undefined}
+      style={onSwipe ? { touchAction: 'pan-y' } : undefined}>
       {openMoreSheet && (
         <button
           type="button"

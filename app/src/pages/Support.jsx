@@ -476,7 +476,7 @@ export const FAQS = [
     group: 'trouble',
     q: 'A chart is blank, stuck, or showing wrong prices — what should I do?',
     keywords: 'chart blank stuck frozen wrong price bar candle stale broken empty',
-    a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R). Ninety-plus
+    a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R; in the phone app, close it and open it again). Ninety-plus
       percent of chart oddities are resolved the moment a fresh bundle loads.
       Still broken? Open a ticket with the ticker and a screenshot; we
       attach your browser info so we can reproduce it.</>,
@@ -487,8 +487,8 @@ export const FAQS = [
     group: 'trouble',
     q: 'A whole page (Journal / Charts / Options Flow) won\'t load',
     keywords: 'page load loading blank white screen broken crash error 404 500',
-    a: <>First try a hard refresh (Ctrl+Shift+R). If a single tab is broken but
-      others work, the SPA state is stuck — refresh from the URL bar. If
+    a: <>First try a hard refresh (Ctrl+Shift+R; in the phone app, close it and open it again). If a single
+      page is broken but others work, its state is stuck: reload it. If
       everything is down, check the service status at the top of this page: if
       we're investigating, you'll see it there.</>,
   },
@@ -596,7 +596,7 @@ export const FAQS = [
     group: 'tools',
     q: 'How do price alerts and notification sounds work?',
     keywords: 'alert notification sound tone browser email discord price target ticker',
-    a: <>Right-click any ticker anywhere in the app to set a price alert. Delivery
+    a: <>Right-click any ticker anywhere in the app (on a phone or tablet, press and hold it) to set a price alert. Delivery
       and alert tones are in <Link to="/settings?section=notifications">Settings → Notifications</Link>.</>,
   },
   // ── The Notebook (wave 8, lane 8C, C1) ────────────────────────────────────

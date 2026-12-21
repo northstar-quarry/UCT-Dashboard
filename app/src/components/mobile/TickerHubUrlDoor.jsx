@@ -6,23 +6,8 @@
 import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTickerHub } from './TickerHubContext'
-
-export const HUB_PARAM = 'hub'
-const TICKER_RE = /^[A-Z0-9^][A-Z0-9.\-^/=]{0,14}$/
-
-/** The ticker a query string asks the hub for, or null. Pure. */
-export function readHubParam(search) {
-  const s = (new URLSearchParams(String(search || '')).get(HUB_PARAM) || '').trim().toUpperCase()
-  return TICKER_RE.test(s) ? s : null
-}
-
-/** The same query string without the instruction. Pure. */
-export function stripHubParam(search) {
-  const p = new URLSearchParams(String(search || ''))
-  p.delete(HUB_PARAM)
-  const q = p.toString()
-  return q ? `?${q}` : ''
-}
+// The param's spelling and its pure helpers live in lib/hubLink.js (no React: the top bar's bell uses them too).
+import { HUB_PARAM, readHubParam, stripHubParam } from '../../lib/hubLink'
 
 export default function TickerHubUrlDoor() {
   const { openTicker } = useTickerHub()

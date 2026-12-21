@@ -57,3 +57,23 @@ def test_THE_FINDING_belongs_to_the_reply_it_was_read_from_and_is_said_once(monk
     said_no_more = dsv.verify_formula({**offers, "reply": "Built the ATR."}, ask, chart)
     assert "part-offered" not in [f.code for f in said_no_more.findings]
     assert kept.findings == []
+
+
+# ⭐⭐ (2026-12-20, set N N148 x4) "Want the dashboard added next?" after a build the member asked a dashboard of
+N148_ASK = ("Pane that measures where each day closes inside its range, weighted by volume and smoothed with 10 and 20 bar "
+            "averages, with strong and weak lines at 60 and 40, a percentile rank, divergence marks and a small dashboard")
+
+
+@pytest.mark.parametrize("reply, noun", [
+    ("A green triangle marks a bullish divergence. You can change the averages in the settings. Want the dashboard added next?",
+     "dashboard"),
+    ("The two averages and the levels are drawn. Would you like the percentile rank as well?", "percentile"),
+])
+def test_N148_an_asked_dashboard_or_percentile_offered_is_found(reply, noun):
+    got = dsv.offered_parts(reply, N148_ASK)
+    assert [f.code for f in got] == ["part-offered"] and got[0].key == noun
+
+
+def test_N148_CONTROL_a_dashboard_the_reply_says_is_built_is_not():
+    reply = "The small dashboard in the top right shows the reading. Want the dashboard moved to the bottom?"
+    assert dsv.offered_parts(reply, N148_ASK) == []

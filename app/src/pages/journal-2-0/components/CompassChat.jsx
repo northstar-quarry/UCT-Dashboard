@@ -18,6 +18,7 @@ import useRealtimeSession from '../../../hooks/useRealtimeSession'
 import styles from './CompassChat.module.css'
 import Textarea from '../../../components/ui/Textarea'
 import { useHasNoHover } from '../../../hooks/useBreakpoint'
+import useHardwareKeyboard from '../../../hooks/useHardwareKeyboard'
 
 const SUGGESTED_PROMPTS = [
   'How am I doing this week?',
@@ -45,7 +46,9 @@ export default function CompassChat({ accountId }) {
   const [input, setInput] = useState('')
   // QA pass 1 (2026-12-20): a phone or tablet has no Cmd key; the shortcut hint is for a keyboard and pointer only.
   const noHover = useHasNoHover()
-  const composerHint = noHover ? 'Type to Compass…' : 'Type to Compass… (Cmd+Enter to send)'
+  // …unless that touch screen has a hardware keyboard (an iPad with a keyboard attached: Lane Y5 / X9).
+  const hwKeyboard = useHardwareKeyboard()
+  const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : 'Type to Compass… (Cmd+Enter to send)'
   const scrollerRef = useRef(null)
   const [showMenu, setShowMenu] = useState(false)
   const [ttsEnabled, setTtsEnabled] = useState(() => {

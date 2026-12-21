@@ -32,8 +32,11 @@ export function Sample({ kind, color, down, width = 2, dash, shape, className })
         <g key={x} fill={fill}><rect x={x + 2.6} y={y - 3} width="1.2" height={h + 6} /><rect x={x} y={y} width="6.400" height={h} /></g>))}
       {kind === 'marker' && (/down/i.test(shape || '') ? <path d="M24 17 30 6H18z" fill={c} />
         : /up/i.test(shape || '') ? <path d="M24 5 30 16H18z" fill={c} />
-          : /square|flag/i.test(shape || '') ? <rect x="19" y="6" width="10" height="10" fill={c} />
-            : /cross/i.test(shape || '') ? <path d="M19 6 29 16M29 6 19 16" stroke={c} strokeWidth="2.4" />
+          // (2026-12-20, set n N118: "the flag marker shows as a square in the settings preview") a flag is a pole and a pennant
+          : /flag/i.test(shape || '') ? <g data-shape="flag"><path d="M20 4V18" stroke={c} strokeWidth="1.6" /><path d="M20.800 4 30 7.500 20.800 11z" fill={c} /></g>
+          : /square/i.test(shape || '') ? <rect x="19" y="6" width="10" height="10" fill={c} />
+            : /^xcross$/i.test(shape || '') ? <path d="M19 6 29 16M29 6 19 16" stroke={c} strokeWidth="2.4" />
+            : /cross/i.test(shape || '') ? <path data-shape="cross" d="M24 5V17M18 11H30" stroke={c} strokeWidth="2.4" />
               : /diamond/i.test(shape || '') ? <path d="M24 4.500 30.500 11 24 17.500 17.500 11z" fill={c} />
               : <circle cx="24" cy="11" r="4.200" fill={c} />)}
       {kind === 'background' && <><rect x="4" y="2" width="16" height="18" fill={c} opacity="0.45" /><rect x="28" y="2" width="16" height="18" fill={d} opacity="0.45" /></>}
