@@ -32,6 +32,10 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+# side effect: every *_DB_PATH / *_DIR the api package would open points at an isolated sandbox. This tool reads the bar
+# store only through its own read-only connection (--bars), and api only for the pure port.
+import conftest  # noqa: E402,F401
+
 from api.services import script_server_lane as ssl  # noqa: E402
 
 MEASURE = "src/components/chart/engine/deepvueScorecard.measure.test.js"
