@@ -285,12 +285,13 @@ def test_the_deploy_freeze_self_check_passes_and_reads_the_same_window():
 
 
 def test_the_promotion_workflow_has_no_window_catch_up_cron():
-    # owner ruling 2026-11-27: no time hold, so no catch-up crons; the backup resume is hourly, in its own workflow
+    # owner ruling 2026-11-27: no time hold, so no catch-up crons; the backup resume is in its own workflow, every
+    # 15 minutes since 2026-11-29 (1261751bda; test_promote_catchup pins the exact schedule)
     wf = (ROOT / ".github" / "workflows" / "promote-production.yml").read_text(encoding="utf-8")
     assert "python tools/deploy_freeze.py" in wf
     assert "cron:" not in wf
     hourly = (ROOT / ".github" / "workflows" / "promote-resume-hourly.yml").read_text(encoding="utf-8")
-    assert "cron: '17 * * * *'" in hourly
+    assert "cron: '2,17,32,47 * * * *'" in hourly
 
 
 def test_the_one_off_extra_window_2026_10_13_is_a_full_window():
