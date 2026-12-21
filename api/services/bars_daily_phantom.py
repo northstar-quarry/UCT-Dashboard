@@ -20,7 +20,10 @@ THE RULE. A stored D row of session S of ticker T is REMOVED only when ALL hold:
   5. the row is a FLAT no-trade row (no volume, o = h = l = c: Yahoo's own "it did not trade"), OR T is GONE
      (`daily_tail_proof.decide`, the tail fill's own rule): the vendor's reference says T is inactive, delisted no more
      than DELISTED_SLACK_DAYS before its per-ticker daily ends, and no ticker of the grouped answers equals T's priced
-     rows (o, h, l, c within 0.5%, volume within 2x) as an heir of the issuer by CIK or, over 3 rows or more, uniquely.
+     rows (o, h, l, c within 0.5%, volume within 2x) as an heir of the issuer by CIK or, over 3 rows or more, uniquely,
+     and the issuer has no active ticker by CIK at all (an heir equal on ANY row, or heirs equal on none: kept).
+     (2026-12-21: `successor` intersected the matches over EVERY row, so one differing first-day row of the new ticker
+     marked MGPI (CASK), SCVL (SHOE), TCBI (TXCP), VBNK (VRSA) gone; counted per row now.)
      (2026-12-20, review of the replay's 32 symbols: 21 had a priced Yahoo tail that IS a live security under the
      vendor's new ticker, MSGS->MSGK, ARKB->TBIT, BBBY->NXH, BKH->HZN ...; their rows are kept, `kept_renamed`, and an
      active / unreferenced ticker's priced rows are kept too, `kept_live`.)
@@ -41,7 +44,8 @@ once a day. Bounded: MAX_READS per-ticker reads (paced by the settle's bucket) a
 condition is checked before every read and every ticker.
 
 ONE SWITCH: BARS_DAILY_PHANTOM = "dry" (default: the same reads; the counts and the first tickers logged on
-`[daily-phantom] dry`; the list kept in DATA_DIR/bars_daily_phantom.json; writes nothing) | "1" | "0" (off: no read).
+`[daily-phantom] dry`; the list kept in DATA_DIR/bars_daily_phantom.json; writes nothing) | "flat" (removes ONLY rule 5's
+FLAT rows: every priced row is kept, counted `kept_priced`, and no reference is read) | "1" | "0" (off: no read).
 BY HAND: `python -m api.services.bars_daily_phantom report` (the last day's list), `... undo ...`.
 """
 from __future__ import annotations
@@ -76,8 +80,10 @@ _status: dict = {"running": False, "ended": None}
 
 
 def mode() -> str:
-    """"off" | "dry" | "on"."""
+    """"off" | "dry" | "flat" | "on"."""
     v = os.environ.get(ENV, "dry").strip().lower()
+    if v == "flat":
+        return "flat"
     return "on" if v in ("1", "on", "true", "yes") else "off" if v in ("0", "off", "false", "no") else "dry"
 
 
@@ -392,7 +398,7 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
     cands, n, same = find(sessions, grouped=grouped, stored=stored, ask=ask, go=go)
     n.update(tickers=len(cands), rows=sum(len(v) for v in cands.values()), read=0, unconfirmed=0, vendor_has=0,
              removed=0, to_remove=0, raced=0, failed=0, wm_rewritten=0, wm_left=0, rebuilt=0, kept_live=0,
-             kept_renamed=0, kept_pending=0, ended="done")
+             kept_renamed=0, kept_pending=0, kept_priced=0, ended="done")
     renamed: Dict[str, str] = {}
     lo = date(min(sessions) // 10000, min(sessions) // 100 % 100, min(sessions) % 100) - timedelta(days=LOOKBACK_DAYS)
     listed: Dict[str, List[str]] = {}
@@ -417,7 +423,10 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
             rows = {d: r for d, r in cands[sym].items() if d not in have}
             n["vendor_has"] += len(cands[sym]) - len(rows)
             priced = sorted(d for d, r in rows.items() if not flat(r))
-            if priced:
+            if priced and how == "flat":           # the safe scope: flat rows only, a priced row is never removed
+                n["kept_priced"] += len(priced)
+                rows = {d: r for d, r in rows.items() if d not in set(priced)}
+            elif priced:
                 try:
                     who = ident(sym)
                 except Exception as e:  # noqa: BLE001 - not known: its priced rows are kept
@@ -435,7 +444,7 @@ def run(today: date, how: str, *, grouped: Callable[[int], Dict[str, tuple]],
             p, left = plan(sym, sorted(rows))
             n["wm_left"] += left
             listed[sym] = [_iso(d) for d in sorted(rows)]
-            if how == "on":
+            if how in ("on", "flat"):
                 if write(sym, night, rows, p):
                     n["removed"] += len(rows)
                     n["wm_rewritten"] += sum(len(v) for v in p.values())
@@ -474,10 +483,10 @@ def tick(now: datetime) -> Optional[dict]:
         _log.warning("[daily-phantom] %s %s on %s: %d sessions judged (%d unread, %d short); %d stored D rows of %d tickers "
                      "the vendor's grouped daily lacks; %d per-ticker reads: %d %s, %d the per-ticker daily has, %d "
                      "tickers the vendor answers nothing for (left; %d more not asked again), priced rows kept: %d live, %d renamed, "
-                     "%d not known; %d raced, %d failed, %d W/M rewritten, %d W/M left; %s; e.g. %s; renamed %s", today, how, rec["server"], n["sessions"], n["unread"], n["short"], n["rows"],
-                     n["tickers"], n["read"], n["removed"] if how == "on" else n["to_remove"],
-                     "removed" if how == "on" else "to remove", n["vendor_has"], n["unconfirmed"], n["skipped"], n["kept_live"],
-                     n["kept_renamed"], n["kept_pending"], n["raced"],
+                     "%d not known, %d by the flat-only mode; %d raced, %d failed, %d W/M rewritten, %d W/M left; %s; e.g. %s; renamed %s", today, how, rec["server"], n["sessions"], n["unread"], n["short"], n["rows"],
+                     n["tickers"], n["read"], n["removed"] if how in ("on", "flat") else n["to_remove"],
+                     "removed" if how in ("on", "flat") else "to remove", n["vendor_has"], n["unconfirmed"], n["skipped"], n["kept_live"],
+                     n["kept_renamed"], n["kept_pending"], n["kept_priced"], n["raced"],
                      n["failed"], n["wm_rewritten"], n["wm_left"], n["ended"],
                      "; ".join(f"{s} {','.join(v[-3:])}" for s, v in list(rec["tickers"].items())[:SHOWN]),
                      ", ".join(f"{s}->{t}" for s, t in list(rec["renamed"].items())[:SHOWN]) or "none")

@@ -579,7 +579,8 @@ def _label(key: str, spec: Mapping[str, Any]) -> str:
 
 
 def bar_date(t: Any) -> Optional[_dt.date]:
-    """A bar key as a date: ``YYYYMMDD`` (daily store), unix seconds, or unix milliseconds."""
+    """A bar key as a date: ``YYYYMMDD`` (daily store), unix seconds, or unix milliseconds; an intraday bar's date is its
+    New York session day."""
     if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t):
         return None
     if 19000101 <= t <= 99991231:
@@ -590,8 +591,13 @@ def bar_date(t: Any) -> Optional[_dt.date]:
             return None
     secs = t / 1000.0 if t > 1e11 else float(t)
     try:
-        return _dt.datetime.fromtimestamp(secs, tz=_dt.timezone.utc).date()
-    except (OverflowError, OSError, ValueError):
+        at = _dt.datetime.fromtimestamp(secs, tz=_dt.timezone.utc)
+        # (2026-12-20, set n N118: a distribution day marked on Dec 10's last bar was said as "11 Dec") an intraday bar is
+        # dated by its session in New York, where a late bar is past midnight UTC; a bar at midnight UTC is a daily one
+        if at.hour or at.minute or at.second:
+            return at.astimezone(zoneinfo.ZoneInfo("America/New_York")).date()
+        return at.date()
+    except (OverflowError, OSError, ValueError, zoneinfo.ZoneInfoNotFoundError):
         return None
 
 
