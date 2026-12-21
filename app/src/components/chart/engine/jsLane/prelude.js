@@ -125,8 +125,17 @@ function __cssHex(s) {
   var aa = Math.round(a * 255).toString(16).toUpperCase();
   return a === 1 ? hex : hex + (aa.length < 2 ? "0" + aa : aa);
 }
+// (2026-12-21) a run names few colours and asks for them on every bar (a fill's rgba() built each bar): each spelling that IS
+// a colour is read once. A spelling that is not one is never kept, so it refuses with its caller's name every time.
+var __colourMemo = Object.create(null), __colourMemoN = 0, __packMemo = Object.create(null), __packMemoN = 0;
 function __colour(c, who) {
   if (c === undefined || c === null) return null;
+  if (typeof c === "string" && __colourMemo[c] !== undefined) return __colourMemo[c];
+  var hex = __colourOf(c, who);
+  if (typeof c === "string" && __colourMemoN < 4096) { __colourMemo[c] = hex; __colourMemoN++; }
+  return hex;
+}
+function __colourOf(c, who) {
   var s = typeof c === "string" ? c.trim() : "";
   if (!__HEX.test(s) && __cssHex(s) !== null) s = __cssHex(s);
   if (!__HEX.test(s)) __refuse("script:colour", who + ": " + JSON.stringify(c) + " is not a colour; write '#RRGGBB', or '#RRGGBBAA' where AA is the opacity (00 clear, FF solid)");
@@ -138,6 +147,13 @@ function __colour(c, who) {
 // a colour output's column holds THIS number, so the chart paints it and an alert reads the same number
 function __pack(hex) {
   if (hex === null) return null;
+  var hit = __packMemo[hex];
+  if (hit !== undefined) return hit;
+  var w = __packOf(hex);
+  if (__packMemoN < 4096) { __packMemo[hex] = w; __packMemoN++; }
+  return w;
+}
+function __packOf(hex) {
   var r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
   var tb = hex.length === 9 ? 255 - parseInt(hex.slice(7, 9), 16) : 0;
   return tb * 16777216 + b * 65536 + g * 256 + r;
@@ -392,6 +408,10 @@ function __dvAccessor(bar, q) {
   // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
   var inside = code === "D" && !sym && __dvResolution().isintraday === true;
   var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src); };
+  // (2026-12-21) its helpers depend on the symbol and timeframe alone (and the run's one bar object): made once a run for each
+  // accessor, where a program calling bar.tf('daily') on every bar made some twenty functions each time
+  var taKey = (sym || "") + "|" + (code || ""), taHit = __dvTaOnce[taKey];
+  if (taHit && taHit.bar === bar && taHit.inside === inside) return __dvAccessorOn(bar, q, code, sym, inside, at, taHit.ta);
   var ta = {};
   __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : __tfTa(code, n, src === undefined ? "close" : src, len, inside); }; });
   ta.smma = ta.rma;
@@ -421,6 +441,12 @@ function __dvAccessor(bar, q) {
     ta.smma = function (src, len) { return symTa("rma", src, len); };
     __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return symTa(n, len); }; });
   }
+  __dvTaOnce[taKey] = { bar: bar, inside: inside, ta: ta };
+  return __dvAccessorOn(bar, q, code, sym, inside, at, ta);
+}
+var __dvTaOnce = {};
+function __dvAccessorOn(bar, q, code, sym, inside, at, ta) {
+  var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   var close = at("close");
   var acc = { index: close === null ? -1 : 0, open: at("open"), high: at("high"), low: at("low"), close: close,
     volume: at("volume"), time: bar.time, ta: ta };
@@ -1433,9 +1459,10 @@ function __tfTa(code, name, a, b, inside) {
   var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
   if (!kind) throw new Error("bar.tfTa computes " + Object.keys(__READ_HELPERS).join(", ") + " on a higher timeframe, not " + JSON.stringify(name));
   var src = kind === "src" ? (a === undefined ? "close" : a) : null, len = kind === "src" ? b : a;
-  var who = "bar.tfTa(" + JSON.stringify(f) + ", " + JSON.stringify(name) + (kind === "src" ? ", " + JSON.stringify(src) : "") + ", " + JSON.stringify(len) + ")";
-  if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
-  if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
+  // (2026-12-21) the call's own name is spelled only for a refusal: it was built on every call, every bar
+  var who = function () { return "bar.tfTa(" + JSON.stringify(f) + ", " + JSON.stringify(name) + (kind === "src" ? ", " + JSON.stringify(src) : "") + ", " + JSON.stringify(len) + ")"; };
+  if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who() + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
+  if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who() + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
   if (__readsSupplied === null) return null;
   return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && f === "D" ? "now" : 0)[__i]);
 }
