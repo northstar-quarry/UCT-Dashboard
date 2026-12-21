@@ -888,6 +888,46 @@ export function eventGlyphHosts(bind, settled, { isCondition = isConditionOutput
   })
 }
 
+/**
+ * ⭐⭐ (2026-12-20, set n capability-N041: "a marker set to 'above' in its own pane only draws on bars where another series
+ * has a value") WHERE AN EVENT GLYPH STANDS ON A BAR ITS HOST HAS NO VALUE. A glyph riding a sibling (`eventGlyphHosts`)
+ * takes its y from the host's point on its bar, and a bar the host leaves blank (a histogram of only the big days) drew no
+ * glyph. Per bar: the highest (above) or lowest (below) value the instance's other visible lines on that pane and scale
+ * hold there; with none, a histogram host's own base (0 unless the plot names one). `null` where nothing stands: no glyph,
+ * as before. Only for a sibling host; the price host is every bar's candle.
+ */
+export function glyphStandColumn(bind, settled, i, columns, n, position) {
+  const b = bind[i]
+  const pl = settled[i]
+  const host = b && pl ? eventGlyphHosts(bind, settled)[i] : null
+  if (!Number.isInteger(host)) return null
+  const cols = []
+  for (let j = 0; j < bind.length; j++) {
+    const o = bind[j]
+    const op = settled[j]
+    if (j === i || !o || !op || o.instanceId !== b.instanceId) continue
+    if (!o.plot || plotHiddenAt(o.plot, o.def, o.inst && o.inst.inputs) || o.plot.style === 'markers') continue
+    if (!GLYPH_HOST_POOLS.has(o.poolKey)) continue
+    if (op.paneIndex !== pl.paneIndex || op.scaleId !== pl.scaleId) continue
+    const c = columns.get(o.key)
+    if (c) cols.push(c)
+  }
+  const h = bind[host]
+  const base = h && (h.poolKey === 'histogram' || h.poolKey === 'columns')
+    ? (Number.isFinite(h.plot && h.plot.base) ? h.plot.base : 0) : null
+  const below = position === 'belowBar'
+  const out = new Array(n).fill(null)
+  for (let k = 0; k < n; k++) {
+    let v = null
+    for (const c of cols) {
+      const x = k < c.length ? c[k] : NaN
+      if (Number.isFinite(x) && (v === null || (below ? x < v : x > v))) v = x
+    }
+    out[k] = v !== null ? v : base
+  }
+  return out
+}
+
 /** `time -> 'Aug 2026'` for an economic column, one per (column, adjustTime). */
 const observationMemo = new WeakMap()
 function observationAtOf(column, bars, adjustTime) {
@@ -3772,6 +3812,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // ⭐ (2026-12-13, M3) a marker AT A VALUE: the price each mark sits at (`plots[].marker.at`), shifted as its marks are
             atColumn: markerSpec.at
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.at)), markShift) : null,
+            // (2026-12-20, N041) where a sibling host has no value on a marked bar, what the glyph stands on there
+            standColumn: siblingHost ? displacedColumn(glyphStandColumn(bind, settled, p.bi, columns, bars.length,
+              markerSpec.position || 'aboveBar'), markShift) : null,
           })))
         }
       }

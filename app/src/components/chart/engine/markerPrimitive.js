@@ -131,7 +131,10 @@ export function paintGlyphMarkers(ctx, markers, m) {
       ctx.restore()
       continue
     }
-    const bar = m.barAt(mk.time)
+    const held = m.barAt(mk.time)
+    // a host point with no value (whitespace) is no point: the glyph stands on `mk.stand` there, if it has one
+    const valued = held && (Number.isFinite(held.high) || Number.isFinite(held.low) || Number.isFinite(held.value))
+    const bar = valued ? held : (Number.isFinite(mk.stand) ? { high: mk.stand, low: mk.stand, value: mk.stand } : null)
     if (x == null || !bar) continue
     const s = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
     const hi = Number.isFinite(bar.high) ? bar.high : bar.value
@@ -285,7 +288,7 @@ export function compactValue(v) {
 
 export function markersFor({ column, times, marker, color,
   condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null,
-  scaleColumn = null, atColumn = null }) {
+  scaleColumn = null, atColumn = null, standColumn = null }) {
   const out = []
   if (!column || !times || !marker) return out
   // ⭐ (visual step 14) Pine's plotarrow: |value| / the largest |value| of the column, between min and max px
@@ -330,6 +333,8 @@ export function markersFor({ column, times, marker, color,
       m.text = marker.text ? `${marker.text} ${compactValue(textColumn[i])}` : compactValue(textColumn[i])
     }
     if (Number.isFinite(marker.size)) m.size = marker.size
+    // (2026-12-20, N041) where the host has no point on this bar, the value the glyph stands on (`binder.glyphStandColumn`)
+    if (standColumn && i < standColumn.length && Number.isFinite(standColumn[i])) m.stand = standColumn[i]
     if (arrow) {
       m.shape = marker.shape === 'arrowDown' ? 'pineArrowDown' : 'pineArrowUp'
       const r = arrowMax > 0 ? Math.min(1, Math.abs(column[i]) / arrowMax) : 0
