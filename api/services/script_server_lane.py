@@ -572,6 +572,13 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     else:
         raise ScriptRefused(GUARD_READ_ROUNDS, "the script kept asking for reads it had already been given")
     parsed = json.loads(out)
+    # (2026-12-21, capability N535) the run's bar.trade book as the engine kept it: the closed trades (their entry and exit
+    # bars, newest 500) and the one still open, so a check can tell the bars a position was held on
+    try:
+        book = json.loads(ctx.eval("JSON.stringify(typeof __trades === 'object' ? "
+                                   "{closed: __trades.api.trades(500), open: __trades.api.open} : null)"))
+    except Exception:  # noqa: BLE001 -- a book the context cannot hand over is no book
+        book = None
     cols = {}
     for k, col in (parsed.get("columns") or {}).items():
         cols[k] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
@@ -586,6 +593,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     alerts = {int(k): [str(m) for m in said] for k, said in said_by_bar.items()
               if str(k).isdigit() and isinstance(said, list)}
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
+            "trades": book if isinstance(book, dict) else None,
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),

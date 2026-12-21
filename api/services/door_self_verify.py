@@ -1564,6 +1564,104 @@ def check_rearms(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Fi
     return out
 
 
+#: ⭐⭐ (2026-12-21, capability N535, an intraday opening-range backtest) A POSITION KEPT BY HAND BESIDE bar.trade. The build
+#: kept its own "in a trade" flag in bar.state and cleared it only when `bar.trade.last` closed on the current bar; a trade
+#: closed at the session's end is recorded on the bar BEFORE, so the flag never cleared: no entry for a month, and the
+#: dashed stop line kept drawing a stale level on almost every bar. The check passed it. A trade's own line (a stop, a
+#: target, an entry, a position) is drawn while the engine holds a trade; drawn on every bar of a long last stretch the
+#: engine held none, after a run where it followed the trades, it is a position the engine does not know of.
+TRADE_LINE_RX = re.compile(r"(?<![a-z])(?:stops?|stop[ _-]?loss|trail(?:ing)?(?:[ _-]?stop)?|targets?|entry|entries|"
+                           r"positions?|in[ _-]?trade)(?![a-z])", re.I)
+#: the line types a level is drawn with (a marker is an event, a value is not drawn)
+TRADE_LINE_TYPES = ("line", "step", "area")
+#: the last stretch with no trade held is this many bars at least, and this share of the bars the book covers
+HAND_KEPT_MIN_BARS = 50
+HAND_KEPT_MIN_SHARE = 0.2
+#: the line is drawn on this share of that stretch's bars, and on at most this share of the earlier bars with no trade held
+HAND_KEPT_DRAWN_SHARE = 0.9
+HAND_KEPT_EARLIER_SHARE = 0.1
+#: the book the run hands over: its newest closed trades (`script_server_lane.run`); older bars are not judged
+BOOK_MAX = 500
+HAND_KEPT_REPAIR = ("A position is never kept by hand in bar.state beside bar.trade: the engine closes trades the script "
+                    "does not see close (a stop, a target, the session's end, which is recorded on the bar before). Read "
+                    "the position from bar.trade.open (null when no trade is held; its side, entry and stop when one is), "
+                    "enter only when bar.trade.open is null, and draw the stop (or target or entry) only while "
+                    "bar.trade.open is set, from bar.trade.open.stop; remove the hand-kept flag and level.")
+
+
+def _held_bars(book: Any, n: int) -> Optional[tuple]:
+    """The bars ``book`` (`script_server_lane.run`'s ``trades``) held a trade on, each closed trade from its entry bar to
+    the bar after its exit (the bar the script is first told of a close), an open one to the newest bar; the first bar
+    the book covers (the oldest returned trade's entry when the book is cut at `BOOK_MAX`); and the bar after the newest
+    close (None while a trade is still open). None when the run took no trade."""
+    if not isinstance(book, Mapping):
+        return None
+    closed = [t for t in book.get("closed") or [] if isinstance(t, Mapping)
+              and isinstance(t.get("bar"), int) and isinstance(t.get("exitBar"), int)]
+    held_open = book.get("open") if isinstance(book.get("open"), Mapping) else None
+    if not closed and held_open is None:
+        return None
+    held: set = set()
+    for t in closed:
+        held.update(range(max(0, t["bar"]), min(n, t["exitBar"] + 2)))
+    if held_open is not None and isinstance(held_open.get("bar"), int):
+        held.update(range(max(0, held_open["bar"]), n))
+    known_from = min(t["bar"] for t in closed) if len(closed) >= BOOK_MAX else 0
+    after = None if held_open is not None or not closed else max(t["exitBar"] for t in closed) + 2
+    return held, known_from, after
+
+
+def check_hand_kept_position(meta: Mapping[str, Any], columns: Mapping[str, Any], book: Any) -> List[Finding]:
+    """⭐⭐ (2026-12-21, capability N535) A TRADE'S LINE DRAWN WHILE NO TRADE IS HELD. L is a drawn line whose key or label
+    names a trade's level (`TRADE_LINE_RX`), in a run whose bar.trade took a trade. A finding when, after the engine's
+    newest close, at least `HAND_KEPT_MIN_BARS` bars and `HAND_KEPT_MIN_SHARE` of the bars pass with no trade held, L is
+    drawn on `HAND_KEPT_DRAWN_SHARE` of them, and before that L was drawn on at most `HAND_KEPT_EARLIER_SHARE` of the
+    bars no trade was held on (it followed the trades, then kept a position the engine no longer held). A line drawn on
+    every bar (a stop level shown at all times) and a stop drawn from bar.trade.open never fire. Never raises."""
+    try:
+        outs = _outputs(meta)
+        n = max((len(columns.get(k) or []) for k in outs), default=0)
+        known = _held_bars(book, n)
+        if known is None:
+            return []
+        held, known_from, after = known
+        if after is None:
+            return []
+        tail = range(after, n)
+        if len(tail) < HAND_KEPT_MIN_BARS or len(tail) < HAND_KEPT_MIN_SHARE * (n - known_from):
+            return []
+        out: List[Finding] = []
+        for key, spec in outs.items():
+            if (spec.get("type") not in TRADE_LINE_TYPES or spec.get("hidden")
+                    or not (TRADE_LINE_RX.search(str(key)) or TRADE_LINE_RX.search(_label(key, spec)))):
+                continue
+            col = columns.get(key) or []
+
+            def drawn(i: int) -> bool:
+                v = col[i] if i < len(col) else None
+                return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            stale = [i for i in tail if drawn(i)]
+            earlier = [i for i in range(known_from, after) if i not in held]
+            if (len(stale) < HAND_KEPT_DRAWN_SHARE * len(tail)
+                    or sum(1 for i in earlier if drawn(i)) > HAND_KEPT_EARLIER_SHARE * len(earlier)):
+                continue
+            out.append(Finding("trade-hand-kept", key,
+                               f"`{_label(key, spec)}` is drawn on {len(stale)} of the last {len(tail)} bars, where no "
+                               f"trade is open and no new trade is taken, so it shows a level for a trade that has "
+                               f"already closed", bars=[stale[0], stale[-1]], detail=HAND_KEPT_REPAIR))
+        return out
+    except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
+        return []
+
+
+def with_long_hand_kept(findings: List[Finding], again: Optional[List[Finding]]) -> List[Finding]:
+    """A position kept by hand is judged on the chart's longer history where that ran (``again`` not None): a stuck flag
+    may start before the check's short window, where that window holds no trade at all. Never raises."""
+    if again is None:
+        return findings
+    return [f for f in findings if f.code != "trade-hand-kept"] + [f for f in again if f.code == "trade-hand-kept"]
+
+
 #: ⭐⭐ (2026-12-13, set d state_machine-D005) THE CHART'S OWN CANDLE COLOURS: UCT's up / down candles, and TradingView's,
 #: which a model copies from Pine. A bar colour in one of them paints a candle the colour it already has.
 CANDLE_COLOURS = {(0x26, 0xA6, 0x9A): "the chart's own up-candle green", (0xEF, 0x53, 0x50): "the chart's own down-candle red",
@@ -1734,7 +1832,7 @@ EMPTY_SAID = ("plots-empty", "never-fires", "drawings-none")
 
 
 def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
-              intent: Intent, prefix: Optional[Mapping[str, Any]], drawings: Any) -> List[Finding]:
+              intent: Intent, prefix: Optional[Mapping[str, Any]], drawings: Any, book: Any = None) -> List[Finding]:
     """The JavaScript lane's checks of one run: `run_checks`, its drawings (`check_js_drawings`), and an empty pane
     (`check_pane_empty`) where nothing else has said so."""
     if isinstance(meta, Mapping) and not _outputs(meta):
@@ -1743,6 +1841,7 @@ def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], 
         return [Finding("chart-refuses", NO_OUTPUT_GUARD, NO_OUTPUT_SAID)]
     found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
     found += check_rearms(meta, columns)               # (2026-12-19, dev asks M035, M036) a cancel that re-arms at once
+    found += check_hand_kept_position(meta, columns, book)   # (2026-12-21, capability N535) a position kept by hand
     # ⭐⭐ (2026-12-19, dev ask J028: a table in the price pane, a line added in a pane of its own; "the price pane holds
     # only `ADR`, which is not drawn, so that pane would be empty; draw something there" was said under a table that
     # draws) a program's DRAWINGS stand in its own pane: that pane is not empty while the run drew any
@@ -1964,6 +2063,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
+        "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE)},
 }
@@ -2982,7 +3082,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 prefix = (ssl.run(source, rows[:-LOOKAHEAD_CUT], **supply(rows[:-LOOKAHEAD_CUT])) or {}).get("columns") or {}
             except ssl.ScriptRefused:
                 prefix = None
-        v.findings = js_checks(source, meta, cols, rows, intent_of(message), prefix, full.get("drawings"))
+        v.findings = js_checks(source, meta, cols, rows, intent_of(message), prefix, full.get("drawings"),
+                               full.get("trades"))
         if work is not None:
             v.findings.append(work)
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
@@ -3000,7 +3101,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 try:
                     full2 = ssl.run(source, longer, **supply(longer))
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
-                    again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"))
+                    again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"),
+                                      full2.get("trades"))
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
                                "results": result_rows(full2.get("drawings")),
@@ -3014,6 +3116,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                                     (list(v.findings) if len(longer) <= len(rows) else None)), again)
             v.findings = within_held(v.findings, longer if len(longer) > len(rows) else rows, tf)
             v.findings = with_long_rearms(v.findings, again)
+            v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
         # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
         reach = unseen_states(reached[0], reached[1], message)
