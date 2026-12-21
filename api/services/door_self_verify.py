@@ -3227,7 +3227,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return held["rows"]
         try:
             try:
-                given = supply(rows)
+                from api.services import door_selfcheck_data
+                given = door_selfcheck_data.gathered(supply, rows, sym)   # (2026-12-21) figures on their way are waited for
             except der.NotSupplied as why:             # the figures are not in hand yet: not run, nothing said
                 return _skip(v, "supply-missing", str(why)[:120])
             run_started = time.perf_counter()      # (`time.monotonic` steps 16 ms at a time on Windows)
