@@ -55,8 +55,17 @@ export function recoverFromStaleChunk(err, {
   storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null,
   reload = () => window.location.reload(),
   now = () => Date.now(),
+  isOnline = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
+  onOnline = (fn) => window.addEventListener('online', fn, { once: true }),
 } = {}) {
   if (!isStaleChunkError(err)) return false
+  // ⛔ QA pass 3 (2026-12-21): OFFLINE, a page whose chunk this tab never loaded fails exactly like a stale chunk
+  // (WebKit: "Importing a module script failed"). Reloading then cannot work: it spent the one reload, and in the
+  // phone app it threw the member out of the page. Offline, wait for the connection and reload then, unstamped.
+  if (!isOnline()) {
+    onOnline(() => reload())
+    return false
+  }
   // Pop-outs open (or this is one): never reload on the member's behalf. Ask, via the toast.
   if (shouldDeferReload()) {
     announceUpdateRequired()

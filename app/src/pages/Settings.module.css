@@ -653,3 +653,19 @@
 
 /* A card whose panel renders nothing (feature off for this member) takes no room, anchor and gap included. */
 .cardAnchor:has(> [data-tile-skin='signature'] > [data-tile-body]:empty) { display: none; }
+
+/* ── QA pass 3 (2026-12-21): on the touch tier (the phone and tablet apps) every Settings control is a 44 px finger
+   target. Measured on the live iPhone app before this: about 150 controls under 44 across the ten pages (28 px
+   choice pills, 18 px checkboxes on 20 px label rows, 16 px voice radios, 26 px "Hear" buttons, 32-36 px fields,
+   20 px Terms / Privacy links, 27 px Appearance tabs). min-height only, at zero specificity (:where), so a control
+   that draws a fixed shape (a switch, a color swatch) is left alone. Rail: Settings.touchTargets.test.js. */
+@media (max-width: 1024px) {
+  .content :where(button:not([role=switch]):not([class*=swatch]), select,
+    input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file])) {
+    min-height: var(--tap-min, 44px);
+  }
+  .content :where(input[type=checkbox], input[type=radio]) { width: 22px; height: 22px; flex: none; }
+  .content :where(label:has(input[type=checkbox], input[type=radio])) { min-height: var(--tap-min, 44px); display: inline-flex; align-items: center; gap: 8px; }
+  .voicePlay { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); }
+  .footerLink { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
+}
