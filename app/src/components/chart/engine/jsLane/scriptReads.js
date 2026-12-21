@@ -119,6 +119,12 @@ export const readKey = (sym, tf, field, back = 0, inside = false) =>
  *  read only): a Deepvue program's daily accessor on an intraday chart, which Deepvue gives each bar its own day's values
  *  (a past day's final ones, the forming day's so far). Asked only by the Deepvue layer (`prelude.js::__dvAccessor`). */
 export const READ_INSIDE = 'now'
+/** ⭐⭐ (2026-12-20, SEC-06) THE DAILY BARS' OWN ARRAYS on an intraday chart (Deepvue's `daily.series`, `daily.index`):
+ *  `|D|<field>|raw` is the chart symbol's daily frame, one value per DAILY bar (`time` in ms), and `|D|index|raw` is, per
+ *  chart bar, the index of the day it is inside (READ_INSIDE's placement), -1 where that day is not held. Allowed wherever
+ *  the daily read is declared (`scriptColumns.js` answers it off `ctx.dailyFrame`). */
+export const READ_RAW = 'raw'
+export const SCRIPT_RAW_FIELDS = Object.freeze(['open', 'high', 'low', 'close', 'volume', 'time', 'index'])
 
 /** `{base, sym, tf, field, back}` of a read key (`back` 0 for the last closed period), or null for one that is not a key.
  *  `base` is the key of the same read at back 0: what the declaration supplies. */
@@ -167,6 +173,10 @@ export function parseReadKey(key) {
   }
   // a helper on a higher timeframe is allowed wherever that timeframe's own read is (its base is the close's)
   if (parts.length === 3 && tf && readHelperOf(field)) return { base: `${sym}|${tf}|close`, sym, tf, field, back: 0 }
+  if (parts.length === 4 && parts[3] === READ_RAW) {
+    return !sym && tf === 'D' && SCRIPT_RAW_FIELDS.includes(field)
+      ? { base: `|${tf}|close`, sym, tf, field, back: 0, raw: true } : null
+  }
   if (parts.length === 4 && parts[3] === READ_INSIDE) {
     if (tf !== 'D') return null
     return { base: readHelperOf(field) ? `${sym}|${tf}|close` : `${sym}|${tf}|${field}`, sym, tf, field, back: 0, inside: true }
