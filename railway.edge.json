@@ -23,6 +23,7 @@
       "api/services/bar_validation.py",
       "api/services/bars_disk_cache.py",
       "api/services/bars_fetch.py",
+      "api/services/price_grain.py",
       "api/services/bars_hot_tier.py",
       "api/services/bars_liveness.py",
       "api/services/bars_sqlite.py",
