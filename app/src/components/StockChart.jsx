@@ -6152,6 +6152,9 @@ function StockChartBody({
     if (el && want && priceAxisRealRef.current && !el.hasAttribute('data-axis-w')) el.setAttribute('data-axis-w', '')
   }, [])
   const scaleToggleRefCb = useCallback((el) => { scaleToggleRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
+  // the ⋯ chart-menu door (touch) sits at the plot's top-right, left of the price scale: a third reader of the width
+  const chartDoorRef = useRef(null)
+  const chartDoorRefCb = useCallback((el) => { chartDoorRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
 
   // Reserve the right price-axis width for the HORIZONTAL legend so a long MA row
   // wraps to the next line before reaching the price scale (instead of the last
@@ -6186,6 +6189,7 @@ function StockChartBody({
       priceAxisRealRef.current = aw > 0 || axisOff
       applyPriceAxisW(rangeBarRef.current)
       applyPriceAxisW(scaleToggleRef.current)
+      applyPriceAxisW(chartDoorRef.current)
     }
     try { ts.subscribeSizeChange(onSize) } catch { return undefined }
     onSize()
@@ -23004,7 +23008,7 @@ function StockChartBody({
       />
       {/* Touch: the visible door to the chart's menu (a hold on the plot is invisible). Hidden on a mouse desktop. */}
       {!(showFatalError || showNoData || showWarmingTimedOut || selectedRangeEmpty) && (
-        <MoreDoor className={styles.chartMoreDoor} label={`${sym} chart`}
+        <MoreDoor className={styles.chartMoreDoor} label={`${sym} chart`} buttonRef={chartDoorRefCb}
           onOpen={(e) => chartMenuDoorRef.current?.(e.currentTarget)} />
       )}
       {/* The "Pre"/"Post" word above the orange ext price label, on the price scale.
