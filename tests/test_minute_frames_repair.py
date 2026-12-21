@@ -816,3 +816,18 @@ def test_r11_the_order_is_member_interest_then_dollar_volume():
     got = [s for s, _ in mfp.repair_order(universe, snap, ["ZZZ", "BRK.B", "NOPE", "ZZZ"])]
     assert got == ["ZZZ", "BRK-B", "BBB", "CCC", "AAA"]
     assert [len(x) for x in mfp.repair_batches(list(range(2600)))] == [100, 200, 400, 800, 1000, 100]
+
+
+def test_r12_a_batch_that_is_not_its_repairs_is_never_written(monkeypatch):
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch)
+    job_id, minute = calls[0]["id"], M0 + 6
+    n0 = b.patches[0]["n"]
+    good = {"batch": 9, "id": job_id, "day": DAYI, "symbols": ["X"], "rows": {minute: {"X": (1.0, 1.0, 1.0, 1.0, 1.0)}}}
+    for bad in ({**good, "id": job_id + 1}, {**good, "day": DAYI + 1},
+                {**good, "rows": {M0 + 8: {"X": (1.0, 1.0, 1.0, 1.0, 1.0)}}},      # an INCOMPLETE minute: never patched
+                {**good, "rows": {minute: {"Y": (1.0, 1.0, 1.0, 1.0, 1.0)}}},      # a row of a symbol not proven
+                {**good, "rows": {minute: {"X": (1.0, 1.0, 1.0, 1.0)}}}):
+        b._repair_done(bad)
+    assert b._publish_patches() == 0 and b.stats["patches_dropped"] == 5 and b.patches[0]["n"] == n0
+    b._repair_done(good)
+    assert b._publish_patches() == 1 and b.patches[0]["n"] == n0 + 1
