@@ -824,7 +824,7 @@ function ExampleBlock({ ex, isAdmin, onChanged }) {
           watermarkX={0}
           watermarkY={0}
           watermarkPad={24}
-          watermarkCenterX={175}
+          watermarkFixed
           onWatermarkCommit={saveWatermark}
           watermarkName={ex.company || null}
           watermarkSector={ex.sector || null}

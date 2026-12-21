@@ -70,7 +70,24 @@ describe('AppLockCard', () => {
     expect(screen.getByText(/Set up Face ID or a passcode/)).toBeTruthy()
   })
 
+  it('in the Android app: names a fingerprint and points at the phone settings, never at iPhone', async () => {
+    window.uctNative = { ...iosShell({ biometryType: 3 }), platform: 'android' }
+    render(<AppLockCard />)
+    const box = await screen.findByRole('checkbox', { name: 'Require your fingerprint to open UCT' })
+    expect(box).toBeTruthy()
+    expect(screen.getByText(/Your fingerprint stays on this device/)).toBeTruthy()
+    cleanup()
+    window.uctNative = { ...iosShell({ available: false, biometryType: 0 }), platform: 'android' }
+    render(<AppLockCard />)
+    await screen.findByRole('checkbox', { name: 'Require your passcode to open UCT' })
+    expect(screen.getByText(/fingerprint, face unlock or a screen lock in your phone's settings/)).toBeTruthy()
+    expect(screen.queryByText(/iPhone|Face ID/)).toBeNull()
+  })
+
   it('names the method the device has', () => {
+    expect(lockMethodName(3)).toBe('your fingerprint')
+    expect(lockMethodName(4)).toBe('face unlock')
+    expect(lockMethodName(6)).toBe('your fingerprint or face')
     expect(lockMethodName(2)).toBe('Face ID')
     expect(lockMethodName(1)).toBe('Touch ID')
     expect(lockMethodName(0)).toBe('your passcode')

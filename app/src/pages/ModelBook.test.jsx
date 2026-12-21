@@ -121,6 +121,23 @@ test('hub renders the My Playbook card; the three dim cards remain', () => {
   expect(screen.getByText(/reference manual of setups/i)).toBeInTheDocument()
 })
 
+// QA pass 1 (2026-12-20, lib/unfinished.js): inside the iOS / Android app the hub draws only the built sections:
+// no "Coming soon" card for app review to find, every built one still there.
+test('in the phone app the hub shows no Coming soon card, and every built section stays', () => {
+  mockMbView = null
+  window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+  try {
+    render(<ModelBook />)
+    expect(screen.queryByText(/coming soon/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /corrections/i })).toBeNull()
+    for (const name of [/throughout the years/i, /^setups/i, /bottoms/i, /my playbook/i]) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+  } finally {
+    delete window.uctNative
+  }
+})
+
 test('Setups opens the Setup Library; a card opens the detail scaffold', () => {
   mockMbView = 'setups'
   render(<ModelBook />)

@@ -316,3 +316,57 @@ def test_a_reference_404_is_an_answer_and_any_other_failure_is_not(monkeypatch):
     client.code = 503
     with pytest.raises(Err):
         tp._ref_get("/v3/reference/tickers/AES")
+
+
+# ---- one row that differs does not hide the heir (2026-12-21, MGPI / SCVL / TCBI / VBNK marked gone) ----------------
+
+def _rows(n):
+    return [{"t": f"2026-11-{2 + i:02d}", "o": 10 + i, "h": 11 + i, "l": 9 + i, "c": 10.5 + i, "v": 1000 + i}
+            for i in range(n)]
+
+
+def _eq(y):
+    return (y["o"], y["h"], y["l"], y["c"], y["v"])
+
+
+DELISTED = {"state": "inactive", "delisted": 20261101}
+
+
+def test_an_heir_equal_on_three_of_four_rows_is_the_successor():                # MGPI -> CASK
+    ys = _rows(4)
+    matches = [{"CASK"} if i else set() for i in range(4)]                         # day 1 differs (another open)
+    assert all(tp.same_bar(_eq(y), y) for y in ys)
+    assert tp.successor("MGPI", matches, ["CASK"]) == ("CASK", False)
+    assert tp.decide("MGPI", 20261031, {**DELISTED, "heirs": ["CASK"]}, matches) == "renamed:CASK"
+
+
+def test_a_ticker_equal_on_every_row_but_the_first_is_the_successor_without_an_heir():   # VBNK -> VRSA
+    matches = [set(), set()] + [{"VRSA"}] * 5
+    assert tp.decide("VBNK", 20261031, {**DELISTED, "heirs": []}, matches) == "renamed:VRSA"
+    assert tp.decide("VBNK", 20261031, {**DELISTED, "heirs": []}, [set()] + [{"VRSA"}] * 2) == "gone"   # under 3 rows
+
+
+def test_heirs_that_equal_no_row_keep_the_rows():
+    assert tp.decide("SCVL", 20261031, {**DELISTED, "heirs": ["SHOE"]}, [set()] * 6) == "live"
+    assert tp.decide("SCVL", 20261031, {**DELISTED, "heirs": ["SHOE"]}, []) == "live"
+
+
+def test_a_true_delisted_repeat_is_still_gone():                                   # AES-like: Yahoo repeats the last bar
+    assert tp.decide("AES", 20261031, {**DELISTED, "heirs": []}, [set()] * 5) == "gone"
+    assert tp.decide("AES", 20261031, {**DELISTED, "heirs": []}, [{"X"}, {"Y"}, {"Z"}, set()]) == "gone"
+
+
+def test_an_heir_beats_a_stranger_and_two_strangers_on_three_rows_are_ambiguous():
+    assert tp.successor("T", [{"A", "H"}, {"A"}, {"A"}], ["H"]) == ("H", False)
+    assert tp.successor("T", [{"A", "B"}] * 3, []) == (None, True)
+    assert tp.decide("T", 20261031, {**DELISTED, "heirs": []}, [{"A", "B"}] * 3) == "live"
+
+
+def test_the_tail_keeps_a_renamed_tickers_rows_when_its_first_day_differs():
+    first, rest = YAHOO_TAIL[0], YAHOO_TAIL[1:]
+    new = {20261216: {"MSGK": (first["o"] * 1.05, first["h"], first["l"], first["c"], first["v"])},
+           **{d: {"MSGK": _eq(y)} for d, y in zip((20261217, 20261218), rest)}}
+    got, counts = lay({**GONE, "heirs": ["MSGK"]}, look=published(new))
+    assert got == ["2026-12-16", "2026-12-17", "2026-12-18"] and counts.get("renamed") == 1
+    got, counts = lay({**GONE, "heirs": ["MSGK"]})                                 # heirs, none equal: kept
+    assert got == ["2026-12-16", "2026-12-17", "2026-12-18"] and counts.get("live") == 1

@@ -13,6 +13,10 @@
       "count": 1,
       "why": "The \"UCT\" wordmark green is sampled from the compass logo PNG (a fixed asset), so it is a fixed hex on every theme."
     },
+    "components/brand/Mark3D.jsx": {
+      "count": 8,
+      "why": "Brand artwork: the UCT compass as a 3D object (b67f31fddd, owner's \"machined satin\" pick 2026-12-13). Its satin gradients and side walls are the logo's own #67DB44 / #E23E23 lit from the top-left, a fixed mark on every theme like CompassOrb.jsx and UIcon's gold emboss. Reaches the Terminal through the nav rail (NavBar.jsx)."
+    },
     "components/calendar/TranscriptSearchAll.jsx": {
       "count": 3,
       "why": "Categorical hues for arbitrary search terms (no direction); the chart host nudges each to 3:1 on the live surface."
@@ -94,7 +98,7 @@
       "why": "Link-group (A-H, N) identity colours: a group is recognised by its hue across every widget and stored in the layout, like boardModel.js's link groups and a member-picked tag colour."
     },
     "pages/charts/widgetChrome.js": {
-      "count": 2,
+      "count": 1,
       "why": "The /charts workspace \"sunrise\" chart-theme variant ([data-charts-theme='sunrise']), a palette of its own that only the /charts workspace (or a popped-out widget window) stamps; the terminal mounts these widgets with no [data-charts-theme] ancestor, so none of it applies there."
     },
     "pages/charts/widgets/AiSearchWidget.module.css": {
@@ -204,8 +208,8 @@
       "why": "Breadth's Signature charts, lab charts, scan deck and the UT mark used on its share cards. Recorded 2026-12-05: these literals shipped with the UCT Signature restyle (docs/uct-signature-style.md, graphite panels #111214/#1a1b1f, #ededed/#a9a59b text; /charts Releases 1-2, 2026-11-15/16, and the screener and breadth Signature passes after it) and reach the Terminal through the Breadth page panel (surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets) and the charts widgets. The rail had been red on them since then. They should follow the theme once Signature has theme tokens; shrink-only until then."
     },
     "components/mobile/ContextPopover.module.css": {
-      "count": 8,
-      "why": "Shared chrome reached through the Breadth panel (the touch context menu, the trader archive tags) in fixed colours. Recorded 2026-12-05: these literals shipped with the UCT Signature restyle (docs/uct-signature-style.md, graphite panels #111214/#1a1b1f, #ededed/#a9a59b text; /charts Releases 1-2, 2026-11-15/16, and the screener and breadth Signature passes after it) and reach the Terminal through the Breadth page panel (surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets) and the charts widgets. The rail had been red on them since then. They should follow the theme once Signature has theme tokens; shrink-only until then."
+      "count": 2,
+      "why": "Shared chrome reached through the Breadth panel (the touch context menu, the trader archive tags) in fixed colours. Recorded 2026-12-05: these literals shipped with the UCT Signature restyle (docs/uct-signature-style.md, graphite panels #111214/#1a1b1f, #ededed/#a9a59b text; /charts Releases 1-2, 2026-11-15/16, and the screener and breadth Signature passes after it) and reach the Terminal through the Breadth page panel (surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets) and the charts widgets. The rail had been red on them since then. They should follow the theme once Signature has theme tokens; shrink-only until then. (2026-12-21: 15 -> 2. The 7 literals the UCT RS menu's panel-ink remap added, and the panel/row inks, now read the --signature-* tokens (tokens.css, dark-only, same values, so nothing repaints); the two left are #6e6e75, the disabled-row ink, which has no Signature token yet.)"
     },
     "components/wire/WireIndicatorStrip.module.css": {
       "count": 3,
@@ -281,10 +285,6 @@
     },
     "pages/charts/widgets/CalendarWidget.module.css": {
       "count": 3,
-      "why": "/charts and its widgets' settings panels and menus in the UCT Signature palette. Recorded 2026-12-05: these literals shipped with the UCT Signature restyle (docs/uct-signature-style.md, graphite panels #111214/#1a1b1f, #ededed/#a9a59b text; /charts Releases 1-2, 2026-11-15/16, and the screener and breadth Signature passes after it) and reach the Terminal through the Breadth page panel (surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets) and the charts widgets. The rail had been red on them since then. They should follow the theme once Signature has theme tokens; shrink-only until then."
-    },
-    "pages/charts/widgets/ChartDayGain.jsx": {
-      "count": 4,
       "why": "/charts and its widgets' settings panels and menus in the UCT Signature palette. Recorded 2026-12-05: these literals shipped with the UCT Signature restyle (docs/uct-signature-style.md, graphite panels #111214/#1a1b1f, #ededed/#a9a59b text; /charts Releases 1-2, 2026-11-15/16, and the screener and breadth Signature passes after it) and reach the Terminal through the Breadth page panel (surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets) and the charts widgets. The rail had been red on them since then. They should follow the theme once Signature has theme tokens; shrink-only until then."
     },
     "pages/charts/widgets/FundamentalsSettingsPanel.module.css": {

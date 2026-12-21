@@ -137,3 +137,27 @@ test('the enlarged chart has a settings gear; a change there reaches the host', 
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(screen.getByRole('dialog', { name: 'S0 chart' })).toBeTruthy()
 })
+
+// (owner 2026-12-20) a card's header is the chart header the other chart spots wear: the shared identity row in the
+// `.widgetIntegrated` scope, with the DRILL DAY's move in the header's day-change form and sector · industry kept.
+test('a card header is the shared chart header, with the drill day move "+abs (+pct%)"', () => {
+  const { container } = render(<ScanGrid rows={[{ sym: 'CABO', name: 'Cable One', pct: 50.6, price: 3.78, sector: 'Communication', industry: 'Telecom' }]} />)
+  const head = container.querySelector('[data-scan-head]')
+  expect(head).toBeTruthy()
+  expect(head.querySelector('[data-chrome="chart-head"]')).toBeTruthy()
+  const gain = head.querySelector('[data-day-gain="up"]')
+  expect(gain?.textContent).toContain('+1.27 (+50.60%)')
+  expect(head.textContent).toContain('Communication · Telecom')
+  expect(screen.getByRole('button', { name: 'Enlarge CABO chart' })).toBeTruthy()
+})
+
+test('a press on the header (not its buttons) selects the card', () => {
+  const onSelect = vi.fn()
+  const { container } = render(<ScanGrid rows={rows(2)} onSelect={onSelect} />)
+  fireEvent.click(container.querySelectorAll('[data-scan-head]')[1])
+  expect(onSelect).toHaveBeenCalledWith('S1')
+  // Enlarge selects the card it opens (its own handler), once: the header's select does not fire for its button too
+  onSelect.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: 'Enlarge S0 chart' }))
+  expect(onSelect.mock.calls).toEqual([['S0']])
+})

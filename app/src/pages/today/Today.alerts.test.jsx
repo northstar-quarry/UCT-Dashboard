@@ -9,14 +9,16 @@ vi.mock('../../components/MoversSidebar', () => ({ default: () => <div /> }))
 vi.mock('../../components/tiles/CatalystTable', () => ({ default: () => <div /> }))
 
 let watching = []
+let fired = []
 beforeEach(() => {
   watching = []
+  fired = []
   global.fetch = vi.fn(async (url) => {
     const u = String(url)
     if (u.includes('/api/auth/me')) return new Response(JSON.stringify({ user: { id: 7, email: 'm@t.test', role: 'user' } }), { status: 200 })
     if (u.includes('/api/auth/preferences')) return new Response('{}', { status: 200 })
     if (u.includes('/api/watchlist-alerts')) return new Response(JSON.stringify(watching), { status: 200 })
-    if (u.includes('/api/alerts')) return new Response('[]', { status: 200 })
+    if (u.includes('/api/alerts')) return new Response(JSON.stringify(fired), { status: 200 })
     return new Response('[]', { status: 200 })
   })
 })
@@ -42,6 +44,23 @@ describe('Today "My alerts"', () => {
   test('control: with nothing watched and nothing fired it still says "No alerts yet"', async () => {
     renderWithProviders(<Today />)
     await waitFor(() => expect(card()?.textContent).toMatch(/No alerts yet/))
+  })
+
+  // Lane Y4: `safeInternalPath` was called without the origin, so it answered null for every row and every fired
+  // alert was a disabled button. A catalyst alert's hub link and a price alert's chart link are both live now.
+  test('a fired alert row opens its link (it was always disabled)', async () => {
+    fired = [
+      { id: 'a', title: 'NVDA catalyst', message: 'm', read: false, data: { research_url: '/today?hub=NVDA' } },
+      { id: 'b', title: 'AKAM crossed', message: 'm', read: true, data: { research_url: '/charts?sym=AKAM&alert=a1' } },
+      { id: 'c', title: 'Breadth shift', message: 'm', read: true, data: {} },
+    ]
+    renderWithProviders(<Today />)
+    await waitFor(() => expect(card()?.textContent).toMatch(/AKAM crossed/))
+    const rows = [...card().querySelectorAll('li button')]
+    const byText = (t) => rows.find((b) => b.textContent.includes(t))
+    expect(byText('NVDA catalyst').disabled).toBe(false)
+    expect(byText('AKAM crossed').disabled).toBe(false)
+    expect(byText('Breadth shift').disabled, 'a row with no link stays inert').toBe(true)
   })
 
   test('alertLevelText', () => {

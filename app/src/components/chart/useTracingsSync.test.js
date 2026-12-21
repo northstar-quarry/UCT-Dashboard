@@ -338,3 +338,44 @@ describe('useTracingsSync', () => {
     expect(setPref).toHaveBeenCalledTimes(1)           // flushed on unmount
   })
 })
+
+// Lane X2 (2026-12-20): lib/memberSync.js re-reads `tracings_doc` when another device changed it, while this page is
+// open. The board adopts a newer copy at once, and never over a drawing of this device the server has not confirmed.
+describe('useTracingsSync: another device drew while this page is open (Lane X2)', () => {
+  const doc = (updatedAt, price) => ({ tracings_doc: JSON.stringify({ updatedAt, doc: serverBlob(price) }) })
+
+  it('X2a a newer copy that lands after the hydrate is adopted, and is not pushed back', () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    mockPrefs = doc(5000, 42)
+    const { rerender } = renderHook(() => useTracingsSync())
+    expect(drawingsStore.peekDrawings('NVDA')[0].points[0].price).toBe(42)
+    mockPrefs = doc(9000, 77)
+    rerender()
+    expect(drawingsStore.peekDrawings('NVDA')[0].points[0].price).toBe(77)
+    expect(Number(localStorage.getItem('uct-tracings-sync-hw'))).toBe(9000)
+    vi.advanceTimersByTime(10_000)
+    expect(setPref).not.toHaveBeenCalled()
+  })
+
+  it('X2b a drawing made here and not yet confirmed is never overwritten; its push goes', () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    mockPrefs = doc(5000, 42)
+    const { rerender } = renderHook(() => useTracingsSync())
+    drawingsStore.addDrawing('NVDA', hz(11))               // the push is scheduled, not yet sent
+    mockPrefs = doc(9000, 77)
+    rerender()
+    expect(drawingsStore.peekDrawings('NVDA').some((d) => d.points[0].price === 11)).toBe(true)
+    expect(drawingsStore.peekDrawings('NVDA').some((d) => d.points[0].price === 77)).toBe(false)
+    vi.advanceTimersByTime(10_000)
+    expect(setPref.mock.calls.some(([, v]) => JSON.stringify(v).includes('"price":11'))).toBe(true)
+  })
+
+  it('X2c CONTROL: a copy no newer than what this browser has seen changes nothing', () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    mockPrefs = doc(5000, 42)
+    const { rerender } = renderHook(() => useTracingsSync())
+    mockPrefs = doc(5000, 77)
+    rerender()
+    expect(drawingsStore.peekDrawings('NVDA')[0].points[0].price).toBe(42)
+  })
+})

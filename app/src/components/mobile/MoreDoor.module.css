@@ -1,0 +1,36 @@
+/* The visible "⋯" door to a long-press menu (MoreDoor.jsx). Hidden on a mouse desktop (right-click is its
+   door); drawn wherever the primary input is a finger: a coarse pointer, or no hover at all. A narrow desktop
+   window (pointer: fine, hover) keeps the right-click and draws nothing. */
+.door {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  /* A 44 px target that does not grow the bar or row it sits in: the box overhangs a short host by up to
+     8 px above and below instead of pushing it taller. */
+  margin-block: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.glyph {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.door:active { background: var(--bg-hover); color: var(--text); }
+.door:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+@media (pointer: coarse), (hover: none) {
+  .door { display: inline-flex; }
+}

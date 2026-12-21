@@ -93,7 +93,7 @@ import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTrade
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, rangesTogether } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -143,6 +143,7 @@ import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
 import { aheadSig, drawnHidden, drawnSig, withAheadStyled, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
+import { LISTING_LATER_NOTES } from './ast/interpret'
 import { runtimeFormingIdsOf } from './runtimeKill'
 
 import { ThinVolumeSeries } from '../thinVolumeSeries'
@@ -710,6 +711,21 @@ export function bandColoursFor(plot, instanceId, columns, n, unknownNone = false
  * `.at(-1)?.value` means: a column that ends in whitespace has no fallback and
  * the chip is dropped, as it is for legacy.
  */
+/**
+ * ⭐ (2026-12-20, set M M026 x5, multi_part-D007) A SERIES WITH NO VALUE ON THE NEWEST BAR WRITES NO VALUE TAG. The library
+ * tags a series' last VALUED point, so an up-volume histogram on a down day kept yesterday's "38.08M" on the axis beside
+ * the live tag, and an output blank on the last bar showed a stale number. True when the column, aligned to the bars,
+ * has no finite value on the newest bar. False for a candle payload, a plot drawn displaced (its newest point is
+ * elsewhere by design) and a column not one row per bar (nothing to tell).
+ */
+export function newestBarEmpty(b, rawColumn, nBars) {
+  if (!rawColumn || isOhlcPayload(rawColumn) || typeof rawColumn.length !== 'number' || rawColumn.length === 0) return false
+  if (rawColumn.length !== nBars) return false
+  const plot = b && b.plot
+  if (plot && ((Number.isInteger(plot.displace) && plot.displace !== 0) || plot.displaceInput)) return false
+  const v = rawColumn[rawColumn.length - 1]
+  return !(typeof v === 'number' && Number.isFinite(v))
+}
 function lastPointValue(points) {
   if (!Array.isArray(points) || points.length === 0) return undefined
   const last = points[points.length - 1]
@@ -1339,11 +1355,38 @@ export function __resetPaneHeightAlerts() {
  *  reader (a test double) contributes nothing. ONE reader: the binder publishes it, and
  *  the vendor harness asks it which paints are withheld BY NAME (G5). */
 export function plotStripNoticesOf(registry, def, cols) {
+  const clock = registry && typeof registry.chartClockReport === 'function'
+    ? ((registry.chartClockReport(cols) || {}).withheld || []) : []
   return [
-    ...(registry && typeof registry.chartClockReport === 'function'
-      ? ((registry.chartClockReport(cols) || {}).withheld || []) : []),
+    ...(importedDocument(def) ? clock : plainEarlyBars(clock)),
     ...(registry && typeof registry.externalReadNotices === 'function' ? registry.externalReadNotices(def, cols) : []),
   ]
+}
+
+/** ⭐ (2026-12-20) WHAT A MEMBER'S OWN INDICATOR SAYS ABOUT ITS FIRST BARS. The left-edge notes (`LISTING_LATER_NOTES`)
+ *  explain a Pine transfer's withheld bars against TradingView, captures and listing dates included; an indicator built
+ *  here from plain words was never a copy of anything, so it says it in one plain sentence, once.
+ *  ⚰️ "TradingView's `ta.highest`, `ta.lowest` ... captures `vw-cs2-holed-highest-*`" stood under a member's ATR alert. */
+export const EARLY_BARS_PLAIN = 'The first bars of this indicator are left blank on this chart: its lookback reaches back '
+  + 'before the oldest bar loaded here.'
+const EARLY_BAR_CODES = new Set(LISTING_LATER_NOTES)
+/** A document translated from elsewhere (Pine, another platform), whose notes keep their full wording. */
+function importedDocument(def) {
+  const m = def && def.meta
+  return !!(m && (m.recurrenceOrigin || m.importedFrom || m.import))
+}
+function plainEarlyBars(rows) {
+  let one = null
+  const out = []
+  for (const r of rows) {
+    if (!r || !EARLY_BAR_CODES.has(r.code)) { out.push(r); continue }
+    // the plots each note withholds stay named, on the one row
+    const plots = Array.isArray(r.plots) ? r.plots : []
+    if (one) { for (const k of plots) if (!one.plots.includes(k)) one.plots.push(k); continue }
+    one = { ...r, reason: EARLY_BARS_PLAIN, plots: [...plots] }
+    out.push(one)
+  }
+  return out
 }
 
 // (`onSeriesSet(series)`: told after every setData the binder makes itself, outside the chart's own `applyData`, so the
@@ -3278,7 +3321,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         ? ctx.paneLayout.priceIndex : 0
       const _onCandleAxis = scaleId === 'right' && paneIndex === _priceIdx
 
-      const options = seriesOptionsForPlot(b.plot, {
+      let options = seriesOptionsForPlot(b.plot, {
         scaleId,
         // B3 carry #1: a SERIES option that only PLACEMENT knows the answer to.
         // Placement returns a string; `pool` owns the two function singletons.
@@ -3321,6 +3364,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           : null,
       })
       if (!options) { orphan(b); continue }
+      if (options.lastValueVisible === true && newestBarEmpty(b, columns.get(b.key), bars.length)) {
+        options = { ...options, lastValueVisible: false }
+      }
 
       let series = b.series
       let guideHandles = (b.from && b.from.guideHandles) || []
@@ -4169,7 +4215,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           const candles = candlesInView(a.bars, view.from, view.to)
           const drawn = L && typeof L.state === 'function' ? drawingsRangeNearPrice(L.state(), view.from, view.to, candles) : null
           const cols = (a.lineKeys || []).map((k) => (pointMemo.get(k) || {}).column).filter(Boolean)
-          return rangesTogether(drawn, cols.length ? linesRangeNearPrice(cols, view.from, view.to, candles) : null)
+          return rangesTogether(drawn, cols.length
+            ? linesRangeNearPrice(cols, view.from, view.to, candles, NEAR_PRICE_REACH, { whole: a.whole === true }) : null)
         }
         const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
         if (!made.ok || !made.value) continue
@@ -4179,6 +4226,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       keep.add(id)
       a.bars = bars
       a.lineKeys = lineKeys
+      a.whole = fitsWholeLines(def)            // a Deepvue port fits every line, as Deepvue does
       const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
       if (times !== a.times) {
         a.times = times

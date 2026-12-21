@@ -163,11 +163,13 @@ export function followOpts(opts, isList, appTheme, chartSeed) {
   return { ...o, settings, look: { app, sig: sig(settings) } }
 }
 
-/** The board with every widget following `appTheme` (same object if unchanged). */
-export function followAppTheme(board, appTheme, chartSeed) {
+/** The board with every widget following `appTheme` (same object if unchanged). `chart: false`: the chart widget is
+ *  left alone (the breadth drill's chart draws the member's main chart, theme included: 2026-12-20). */
+export function followAppTheme(board, appTheme, chartSeed, { chart = true } = {}) {
   if (!board?.widgets) return board
   let changed = false
   const widgets = board.widgets.map((w) => {
+    if (!chart && w.id !== LIST_WIDGET_ID) return w
     const next = followOpts(w.opts, w.id === LIST_WIDGET_ID, appTheme, chartSeed)
     if (next === w.opts) return w
     changed = true

@@ -56,6 +56,11 @@ export const NEAR_PRICE_TOUCH = 0.1
 //   NEAR_PRICE_BAND_STEP   ...if no bar-to-bar step of it in view is over a quarter of that range (it never jumps)
 export const NEAR_PRICE_BAND_REACH = 1
 export const NEAR_PRICE_BAND_STEP = 0.25
+//   NEAR_PRICE_PCT  a script LINE within this fraction of price is near whatever the candles' range in view. (2026-12-20, drive
+//                   HL1220 multi_timeframe-D005 / ambiguous_clarify-D007: on a 5-minute chart the candles in view spanned
+//                   ~9 points, so yesterday's S1 2.5% under price was "1.8 ranges away" and drawn off the pane; TradingView
+//                   and Deepvue fit it. A level 30% away, a cumulative line, are still far.)
+export const NEAR_PRICE_PCT = 0.03
 
 /**
  * @param state    the layer's render state (`objectRenderState.toRenderState`)
@@ -126,6 +131,20 @@ export function fitsLinesNearPrice(def) {
 }
 
 /**
+ * ⭐⭐ (2026-12-20, owner's ruling: a pasted Deepvue indicator "looks the same") A DEEPVUE INDICATOR RUN BY UCT'S DEEPVUE
+ * LAYER FITS EVERY LINE IT DRAWS, AS DEEPVUE DOES. Measured: the owner's ATR% cloud on AMD 5m, Deepvue's scale ran 420 to 820
+ * to hold the 7X..13X levels while the candles sat near 215; UCT's near-price rule (which never squashes the candles for a
+ * far line) left the cloud off the pane. Only a Deepvue port is fitted whole; every other script keeps the near-price
+ * rule. The port is known by the layer's own registration, written by `script_server_lane.port_deepvue`
+ * (`tests/test_deepvue_port_fit_mark.py` holds the server's port to this mark).
+ */
+export const DEEPVUE_PORT_MARK = /\bindicator\(\s*deepvue\(/
+export function fitsWholeLines(def) {
+  const c = def && def.compute
+  return !!c && c.kind === 'script' && typeof c.source === 'string' && DEEPVUE_PORT_MARK.test(c.source)
+}
+
+/**
  * ⭐⭐ (2026-12-19, eleven grader notes: L012, L026, M029, J023, K029 and others, "the price scale does not stretch to include
  * the build's levels, so two of the four lines are off screen") THE LINES A SCRIPT PLOTS ON THE PRICE CHART, NEAR PRICE.
  * A script's plotted line takes no part in the candles' scale (`placement`: a guest never stretches it), so a previous-day
@@ -136,12 +155,13 @@ export function fitsLinesNearPrice(def) {
  * @param columns  per-bar value arrays (NaN / null where blank), each as long as the bars
  * @returns {{min:number,max:number}|null}
  */
-export function linesRangeNearPrice(columns, from, to, candles, reach = NEAR_PRICE_REACH) {
+export function linesRangeNearPrice(columns, from, to, candles, reach = NEAR_PRICE_REACH, { whole = false } = {}) {
   if (!Array.isArray(columns) || !columns.length || !candles) return null
   if (!(Number.isFinite(from) && Number.isFinite(to) && to > from)) return null
   if (!(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
   const span = candles.max - candles.min
-  const room = span * reach
+  const pctRoom = Math.abs((candles.max + candles.min) / 2) * NEAR_PRICE_PCT
+  const room = Math.max(span * reach, pctRoom)
   const lo = candles.min - room
   const hi = candles.max + room
   // ⭐⭐ (2026-12-19, the owner's ATR% cloud vs Deepvue: the 13X line and its label ran under the toolbar) A LINE THAT RIDES
@@ -174,7 +194,7 @@ export function linesRangeNearPrice(columns, from, to, candles, reach = NEAR_PRI
     if (cmin > cmax) continue
     const near = cmin >= lo && cmax <= hi
     const rides = cmin >= bandLo && cmax <= bandHi && step <= stepMax
-    if (!near && !rides) continue
+    if (!whole && !near && !rides) continue      // a Deepvue port's lines all count (`fitsWholeLines`)
     if (cmin < min) min = cmin
     if (cmax > max) max = cmax
   }

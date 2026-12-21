@@ -23,6 +23,7 @@ from api.limiter import limiter
 from api.routers.waitlist import coming_soon_mode
 from api.services import totp_service
 from api.services import app_config
+from api.services import client_platform
 # Wave 8 seam S8-1: the ONE parse for every Notebook capability flag. The truthy /
 # falsy sets live there now; `_breadth_dc_flags` below reads the same two sets.
 from api.services.notebook_flags import FALSY as _FALSY, TRUTHY as _TRUTHY, flag_on
@@ -1458,6 +1459,12 @@ def export_user_data(user: dict = Depends(get_current_user)):
         "trades": trades,
         "watchlists": watchlists,
     }
+    # Lane Y4 (D5): the places recorded for "Pick up where you left off" (api/services/member_places.py).
+    try:
+        from api.services import member_places as _places
+        export["places"] = _places.export_rows(user["id"])
+    except Exception:
+        export["places"] = []
 
     from fastapi.responses import Response
     return Response(
@@ -2168,9 +2175,16 @@ def _record_deletion_tombstone_or_refuse(conn, user_id: str) -> dict:
 #: `DELETE FROM users`. ⛔ Never in `account_purge`, which runs BEFORE this: a cascade that
 #: then failed would leave a LIVE account, password-only, with its second factor gone.
 #: `tools/account_deletion_manifest.py` reads this tuple by AST.
+#:
+#: The cross-device change counter (member_sync.py, Lane X2) is here too, for a different reason: its
+#: rows are WRITTEN BY TRIGGERS on `user_preferences`, `watchlists` and `watchlist_items`, and this
+#: cascade's own walk deletes the member's watchlists (FK to users) AFTER `account_purge` has run. A
+#: delete of the counter any earlier is undone by those triggers; here it runs after the last of them.
 DELETED_WITH_THE_ACCOUNT_ROW = (
     "user_totp",           # totp_service.py -- the member's 2FA secret
     "user_backup_codes",   # totp_service.py -- their 2FA backup codes
+    "member_sync_head",    # member_sync.py -- their change counter
+    "member_sync_scope",   # member_sync.py -- which of their keys/lists changed when, and on which device class
 )
 
 
@@ -3042,6 +3056,10 @@ def list_my_sessions(request: Request, user: dict = Depends(get_current_user)):
         tok = d.pop("token")
         d["short_id"] = tok[-6:] if tok else ""
         d["is_current"] = bool(current_token and tok == current_token)
+        # 'UCT Android app 1.0.0' / 'UCT iPhone app 1.0.0' / 'UCT iPad app 1.0.0' for a phone-app session (the
+        # UCTApp/<platform>/<semver> user agent), None for a browser: one label authority
+        # (client_platform), so the page never re-parses the app's user agent itself.
+        d["app_label"] = client_platform.label_for_session(d.get("user_agent"))
         out.append(d)
     return {"sessions": out}
 
@@ -4008,6 +4026,25 @@ def get_preferences(response: Response, user: dict = Depends(get_current_user), 
     return prefs
 
 
+@router.get("/preferences/version")
+def preferences_version(user: dict = Depends(get_current_user), since: Optional[int] = None,
+                        at: Optional[int] = None):
+    """Lane X2 freshness probe: `{v, changed, src}`, what changed in this member's account (preference keys, and
+    `@watchlists` / `@flagged`) after counter `since`, or at/after unix-ms `at` (a page's first probe). One indexed
+    read, no preference values. 404 while MEMBER_SYNC_PROBE_ENABLED=0 (the page stops asking). See member_sync.py."""
+    from api.services import member_sync
+    if not member_sync.probe_enabled():
+        raise HTTPException(status_code=404, detail="Not found")
+    from api.services.auth_db import get_connection
+    conn = get_connection()
+    try:
+        return member_sync.changes(conn, user["id"], since=since, at=at)
+    except Exception:  # noqa: BLE001 - a store without the tables yet: nothing to report, never a 500 loop
+        return {"v": 0, "changed": []}
+    finally:
+        conn.close()
+
+
 #: The response header each board's read-new stamp rides (`X-Workspace-Doc` is the Charts
 #: board's, unchanged, and is what `app/src/lib/workspaceDoc.js` reads).
 _WORKSPACE_DOC_HEADERS = {
@@ -4017,12 +4054,16 @@ _WORKSPACE_DOC_HEADERS = {
 
 
 @router.post("/preferences")
-def upsert_preference(req: SetPreferenceRequest, user: dict = Depends(get_current_user)):
+def upsert_preference(req: SetPreferenceRequest, request: Request, user: dict = Depends(get_current_user)):
     # Speed follow-up 2026-11-16: a save slower than save_timing.SLOW_S logs its steps (wall and
     # this thread's CPU per step; the key and the value's size, nothing about the member).
     ph = save_timing.Phases()
     try:
-        return _upsert_preference(req, user, ph)
+        out = _upsert_preference(req, user, ph)
+        # Lane X2: which kind of device made this change ("On your iPhone: AAPL" on the member's other devices)
+        from api.services import member_sync
+        member_sync.stamp_source(user["id"], req.key, member_sync.client_class(request.headers.get("user-agent")))
+        return out
     finally:
         ph.report(req.key, len(req.value or ""))
 

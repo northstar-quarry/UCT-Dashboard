@@ -34,9 +34,12 @@ is GONE, and its rows refused, only when ALL hold:
   * the vendor's reference (`read_identity`) says it is INACTIVE with a `delisted_utc` no more than DELISTED_SLACK_DAYS
     before Massive's newest bar of it (an active ticker, one with no reference, or a much older delisting of a reused
     ticker: LIVE);
+  * the issuer has NO active ticker by CIK (`heirs`): with one, the rows are kept (`renamed` when an heir's grouped bar
+    equals any of them, else `live`);
   * no SUCCESSOR: no ticker of the grouped answers whose bar equals Yahoo's (o, h, l, c within MATCH, volume within 2x)
-    on every in-window untraded session Yahoo prices, the ticker one of the issuer's active tickers by CIK (`heirs`) or,
-    with at least 3 such sessions, the only one (a $10 SPAC unit can equal several tickers on one day);
+    on at least 3 in-window untraded sessions Yahoo prices and the only such one (a $10 SPAC unit can equal several
+    tickers on one day). Counted per row, never over every row (2026-12-21: one row that differs hid MGPI->CASK,
+    TCBI->TXCP, VBNK->VRSA);
   * the identity is known: until its background read lands (or on a follower, or when it failed) the rows are KEPT.
 A successor is logged (`[yf-tail] renamed`), the mapping a later change can serve.
 The grouped answer is read ONCE per session per process (LRU of KEEP sessions), never on the request thread: an
@@ -259,22 +262,34 @@ def same_bar(b, y: dict) -> bool:
 
 
 def successor(sym: str, matches: List[set], heirs: List[str]) -> Tuple[Optional[str], bool]:
-    """(the successor, ambiguous) from the tickers whose grouped bar equals each Yahoo row (`matches`, one set per row):
-    one in all of them that is an heir, or with at least 3 rows the only one. `ambiguous`: several equal every row."""
+    """(the successor, ambiguous) from the tickers whose grouped bar equals each Yahoo row (`matches`, one set per row).
+    COUNTED PER ROW, never intersected (2026-12-21): Yahoo's first sessions under a new ticker often carry another open
+    or a partial volume (MGPI->CASK equal on 3 of 4 rows, TCBI->TXCP on 18 of 20, VBNK->VRSA only from 11-18), so one
+    row that differs must not hide the heir.
+      * an HEIR of the issuer by CIK equal on ANY row: the successor (the one equal on the most rows). One bar equal in
+        o, h, l, c AND volume to the same issuer's active ticker is the security, and a row an heir does not equal is
+        never cut on that account (`decide`: heirs alone keep the rows);
+      * else the ONE ticker equal on at least 3 rows (a $10 SPAC unit can equal several tickers on a day, not one ticker
+        on three); several equal on 3 or more: ambiguous."""
     if not matches:
         return None, False
-    every = set.intersection(*[set(m) for m in matches]) - {str(sym).upper()}
-    named = sorted(every & set(heirs))
+    me = str(sym).upper()
+    hits: Dict[str, int] = {}
+    for m in matches:
+        for t in set(m) - {me}:
+            hits[t] = hits.get(t, 0) + 1
+    named = sorted((t for t in heirs if hits.get(t)), key=lambda t: (-hits[t], t))
     if named:
         return named[0], False
-    if len(matches) >= 3 and len(every) == 1:
-        return next(iter(every)), False
-    return None, len(matches) >= 3 and len(every) > 1
+    often = sorted(t for t, k in hits.items() if k >= 3)
+    if len(often) == 1:
+        return often[0], False
+    return None, len(often) > 1
 
 
 def decide(sym: str, massive_max: int, ident: Optional[dict], matches: List[set]) -> str:
-    """"pending" (identity not known) | "live" (active, no reference, an old delisting, or ambiguous) |
-    "renamed:<T>" | "gone"."""
+    """"pending" (identity not known) | "live" (active, no reference, an old delisting, ambiguous, or the issuer has
+    active tickers by CIK none of which equals a row) | "renamed:<T>" | "gone" (delisted lately, NO heir, no successor)."""
     if ident is None:
         return "pending"
     if ident.get("state") != "inactive" or not ident.get("delisted"):
@@ -286,10 +301,13 @@ def decide(sym: str, massive_max: int, ident: Optional[dict], matches: List[set]
             return "live"
     except ValueError:
         return "live"
-    heir, ambiguous = successor(sym, matches, ident.get("heirs") or [])
+    heirs = ident.get("heirs") or []
+    heir, ambiguous = successor(sym, matches, heirs)
     if heir:
         return f"renamed:{heir}"
-    return "live" if ambiguous else "gone"
+    # the issuer still trades under another ticker: its rows are not proven a phantom by matching nothing (a row of
+    # the old name can differ on every session read), so they are kept
+    return "live" if ambiguous or heirs else "gone"
 
 
 # ---- the verdicts ----------------------------------------------------------------------------------------------

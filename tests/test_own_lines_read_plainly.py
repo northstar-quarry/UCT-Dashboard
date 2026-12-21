@@ -14,9 +14,9 @@ from api.services import data_catalogue as cat, door_self_verify as v, reply_cla
 DAILY = {"sym": "AAPL", "tf": "D", "bars": 1499, "from": "2020-12-15", "to": "2026-12-03", "lines": 3,
          "lookahead_checked": True}
 TABLE = [["Trades", "26"], ["Win rate", "30.77%"], ["Total return", "+14.67%"]]
-#: K001's own line, as sent on 2026-12-19
-K001 = ("On the chart: the table gives Trades, Win rate and Total return, counted over all the history the chart has "
-        "loaded. On the last 1499 daily bars, ending 3 Dec, the newest `Entry` is on 31 Aug; the newest `Exit` is on 11 Aug.")
+#: K001's own line, as sent on 2026-12-19 (its window wording as of 2026-12-20)
+K001 = ("On the chart: the table gives Trades, Win rate and Total return, counted over every bar the indicator is "
+        "calculated on. On the last 1499 daily bars, ending 3 Dec, the newest `Entry` is on 31 Aug; the newest `Exit` is on 11 Aug.")
 #: M008's and L016's own lines, as sent
 M008 = ("On the last 1499 daily bars, ending 3 Dec, `New 6-month low` fired 18 times, most recently 8 Apr 2025; scroll "
         "back on the chart to see them.")

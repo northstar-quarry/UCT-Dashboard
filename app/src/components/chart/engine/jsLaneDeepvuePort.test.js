@@ -11,6 +11,7 @@ import { validateDefinition } from './defSchema'
 import { resetScriptColumns, warmScriptLane } from './scriptColumns'
 import { checkJs, definitionFromScript, storedInputOf } from '../builder/authoring/jsScriptAnswer.js'
 import { fieldFromInput } from '../indicatorRegistry'
+import { runtimeObjectsOf } from './runtime/runtimeObjects.js'
 import './jsLane/install.js'
 
 const BARS = []
@@ -92,5 +93,23 @@ describe('a ported Deepvue program on the chart', () => {
     expect(fieldFromInput(inp).type).toBe('text')
     // CONTROL: a text past the setting's length is not a text setting
     expect(storedInputOf('c', { type: 'text', default: 'x'.repeat(65) })).toBe(null)
+  })
+})
+
+describe('a Deepvue program\'s drawings past the chart\'s cap', () => {
+  // a label on every bar (more than the chart keeps at once) and a table of its own name: Volume Pro's shape
+  const MANY = PORTED.replace("if (bar.isLast) bar.label(bar.index, bar.high, p.caption, { labelStyle: 'label_down', size: 11 })",
+    "bar.label(bar.index, bar.high, 'v' + bar.index, { labelStyle: 'label_down' }); if (bar.isLast) bar.table('summary', 'top_right', 2, 1).cell(0, 0, 'Avg').cell(1, 0, '1.0M')")
+  it('the oldest label gives way to its named table, as the labels give way to each other: the run is not refused', async () => {
+    expect(MANY).not.toBe(PORTED)
+    const bars = Array.from({ length: 700 }, (_, i) => ({ t: new Date(Date.UTC(2023, 0, 2) + i * 864e5).toISOString().slice(0, 10), o: 10, h: 11, l: 9, c: 10, v: 1 }))
+    const d = await stored(MANY, 'u_dvcap')
+    const c = computeFor(d, bars, {}, CTX())
+    expect(columnErrors(c)).toEqual({})
+    const live = runtimeObjectsOf(c).live
+    expect(live.some((o) => o.family === 'table')).toBe(true)
+    const labels = live.filter((o) => o.family === 'label').map((o) => o.props.text)
+    expect(labels).toContain('v699')                                    // the newest stays
+    expect(labels).not.toContain('v0')                                  // the oldest gave way
   })
 })

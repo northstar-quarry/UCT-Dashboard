@@ -298,6 +298,8 @@ _DIRECT_USER_TABLES = (
     # no foreign key (owner-approved 2026-10-30, the census in tests/test_alert_erasure.py):
     # each is the member's own saved state, keyed by their user_id, self-ensured by its module.
     "screener_saved_screens",          # screener/saved_screens.py -- their saved screens
+    "ai_consent",                      # ai_consent.py -- their AI features yes/no (2026-12-20: a leaving
+                                       # member keeps no record of what they chose; a returning one is asked again)
     # Community scan-board layouts (screener_layout_gallery.py, auth.db): the layouts the member
     # shared, the reports they filed and the record of which layouts they loaded. What OTHER
     # members recorded about a leaving author's layouts goes in the join pass below. A layout
@@ -320,6 +322,9 @@ _DIRECT_USER_TABLES = (
     "upb_note_links",
     "user_preferences",                # auth_db.py -- every preference they saved
     "import_sessions",                 # auth_db.py -- their trade-import history
+    "session_evictions",               # auth_db.py (Lane X12) -- why the device guard signed each of their sessions
+                                       # out: their id, the reason and the device class. Ages out in 30 days; an
+                                       # account deletion does not wait for that.
     # The journal's change counter (journal_two/data_version.py). LAST ON PURPOSE: the deletes
     # above fire the triggers that write this row, so purging it any earlier lets a later
     # delete put it back. Rail: tests/test_journal_data_version.py.

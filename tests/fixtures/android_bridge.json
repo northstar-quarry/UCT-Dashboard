@@ -1,7 +1,8 @@
 {
   "platform": "android",
   "global": "uctNative",
-  "bridgeVersion": 1,
+  "origin": "https://uctintelligence.com",
+  "bridgeVersion": 5,
   "properties": [
     "platform",
     "bridgeVersion",
@@ -9,7 +10,131 @@
     "capabilities",
     "billingMode"
   ],
-  "methods": [],
-  "capabilities": [],
-  "features": {}
+  "methods": [
+    "ready",
+    "getAppInfo",
+    "onRoute",
+    "onResume",
+    "onPause",
+    "push.getPermission",
+    "push.requestPermission",
+    "push.register",
+    "push.onToken",
+    "push.onRegistrationError",
+    "push.onTap",
+    "push.onForeground",
+    "push.clearDelivered",
+    "push.getToken",
+    "biometric.isAvailable",
+    "biometric.getLock",
+    "biometric.setLock",
+    "haptics.impact",
+    "haptics.notify",
+    "haptics.select",
+    "share",
+    "saveFile",
+    "openExternal",
+    "statusBar.setStyle",
+    "openAppStore",
+    "reportEvent",
+    "badge.set",
+    "badge.clear",
+    "session.enroll",
+    "session.recover",
+    "session.signOut",
+    "session.status",
+    "quickActions.setRecent",
+    "widgets.reload"
+  ],
+  "capabilities": [
+    "biometric",
+    "haptics",
+    "share",
+    "saveFile",
+    "openExternal",
+    "status-bar",
+    "app-update",
+    "billing-mode",
+    "site-events",
+    "session-keeper",
+    "quick-actions",
+    "widgets",
+    "share-target"
+  ],
+  "unsupported": {
+    "badge": "Android has no app icon badge count API; launchers show a dot from delivered notifications"
+  },
+  "conditional": {
+    "native-push": "only in a build with google-services.json (FCM); the server needs an FCM sender (uct-dashboard push_fanout)"
+  },
+  "features": {
+    "core": [
+      "ready",
+      "getAppInfo",
+      "onRoute",
+      "onResume",
+      "onPause"
+    ],
+    "native-push": [
+      "push.getPermission",
+      "push.requestPermission",
+      "push.register",
+      "push.onToken",
+      "push.onRegistrationError",
+      "push.onTap",
+      "push.onForeground",
+      "push.clearDelivered",
+      "push.getToken"
+    ],
+    "biometric": [
+      "biometric.isAvailable",
+      "biometric.getLock",
+      "biometric.setLock"
+    ],
+    "haptics": [
+      "haptics.impact",
+      "haptics.notify",
+      "haptics.select"
+    ],
+    "share": [
+      "share"
+    ],
+    "saveFile": [
+      "saveFile"
+    ],
+    "openExternal": [
+      "openExternal"
+    ],
+    "status-bar": [
+      "statusBar.setStyle"
+    ],
+    "app-update": [
+      "openAppStore"
+    ],
+    "billing-mode": [],
+    "site-events": [
+      "reportEvent"
+    ],
+    "badge": [
+      "badge.set",
+      "badge.clear"
+    ],
+    "session-keeper": [
+      "session.enroll",
+      "session.recover",
+      "session.signOut",
+      "session.status"
+    ],
+    "quick-actions": [
+      "quickActions.setRecent"
+    ],
+    "widgets": [
+      "widgets.reload"
+    ],
+    "share-target": []
+  },
+  "values": {
+    "platform": "android",
+    "billingMode": "none"
+  }
 }

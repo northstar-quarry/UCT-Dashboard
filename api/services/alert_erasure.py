@@ -240,6 +240,11 @@ STORES: tuple[Store, ...] = (
 BY_NAME = {s.name: s for s in STORES}
 
 
+#: A join's parent table whose own key column is not `id` (a JOIN tuple stays `(table, key column, parent)`, so
+#: every reader of the tuples is unchanged): ai_search_member.db's `ais_threads` is keyed by `thread_id`.
+JOIN_PARENT_KEYS = {"ais_threads": "thread_id"}
+
+
 def _rowcount(cur) -> int:
     return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
@@ -267,7 +272,8 @@ def purge_store_rows(store: Store, user_id: str, conn: sqlite3.Connection) -> di
     # conversation, then by its own `user_id`), and its count is both deletes.
     for table, fk, parent in store.joins:
         deleted[table] = deleted.get(table, 0) + _run(
-            table, f"DELETE FROM {table} WHERE {fk} IN (SELECT id FROM {parent} WHERE user_id = ?)")
+            table, f"DELETE FROM {table} WHERE {fk} IN "
+                   f"(SELECT {JOIN_PARENT_KEYS.get(parent, 'id')} FROM {parent} WHERE user_id = ?)")
     for table in store.tables:
         deleted[table] = deleted.get(table, 0) + _run(table, f"DELETE FROM {table} WHERE user_id = ?")
     try:

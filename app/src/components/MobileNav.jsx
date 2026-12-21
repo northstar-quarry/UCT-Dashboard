@@ -63,6 +63,9 @@ const ROUTE_TITLES = {
   '/catalysts': 'Catalysts',
   '/formulas/reference': 'Formula reference',
   '/formulas/library': 'Formula library',
+  // QA pass 3 (2026-12-21): the top bar read "UCT" on these two
+  '/alerts': 'Price alerts',
+  '/account/delete': 'Delete account',
   '/portfolio-heat': 'Portfolio Risk',
   '/methodology': 'Methodology',
   '/journal-2-0': 'Journal',

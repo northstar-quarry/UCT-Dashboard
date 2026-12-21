@@ -12,13 +12,20 @@ import { useEffect, useState } from 'react'
 import TileCard from '../../components/TileCard'
 import { CheckRow, Note } from './SettingsKit'
 import { getBiometricAvailability, getBiometricLock, hasNativeCapability, setBiometricLock } from '../../lib/nativeBridge'
+import { nativeDeviceWords } from '../../lib/nativeDeviceWords'
 
 export const TITLE = 'App lock'
 
-// @capgo/capacitor-native-biometric BiometryType: 1 Touch ID, 2 Face ID (iOS); anything else = the passcode.
+// @capgo/capacitor-native-biometric BiometryType: 1 Touch ID, 2 Face ID (iOS); 3 fingerprint, 4 face,
+// 5 iris, 6 several (Android); anything else = the passcode / screen lock. The type number alone says
+// which phone it is, so no platform is read here.
 export function lockMethodName(biometryType) {
   if (biometryType === 2) return 'Face ID'
   if (biometryType === 1) return 'Touch ID'
+  if (biometryType === 3) return 'your fingerprint'
+  if (biometryType === 4) return 'face unlock'
+  if (biometryType === 5) return 'iris unlock'
+  if (biometryType === 6) return 'your fingerprint or face'
   return 'your passcode'
 }
 
@@ -61,8 +68,8 @@ export default function AppLockCard() {
 
   const label = `Require ${state.method === 'your passcode' ? 'your passcode' : state.method} to open UCT`
   const hint = state.available
-    ? `Asks for ${state.method} when you open the app and after a minute in the background. ${state.method === 'your passcode' ? 'Your passcode' : state.method} stays on this device: UCT never receives it.`
-    : 'Set up Face ID or a passcode in the iPhone Settings app to use this.'
+    ? `Asks for ${state.method} when you open the app and after a minute in the background. ${state.method.charAt(0).toUpperCase()}${state.method.slice(1)} stays on this device: UCT never receives it.`
+    : nativeDeviceWords().lockSetup
 
   return (
     <TileCard icon="lock" title={TITLE}>

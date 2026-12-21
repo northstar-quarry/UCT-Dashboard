@@ -78,6 +78,7 @@ GUARDED: tuple[tuple[str, str], ...] = (
     # UCT Agent
     ("POST", r"/api/agent/turn(/step|/resume|/stream)?"),
     # Indicator builder, Pine, vision, natural-language compilers (Anthropic)
+    # (`/open-paste` is NOT here: it serves only a bare pasted script, with no model call, `paste_open.py`)
     ("POST", r"/api/user-definitions/(converse|propose)"),
     ("POST", r"/api/pine/translate"),
     ("POST", r"/api/indicator-vision/candidates"),
@@ -110,13 +111,9 @@ def _ensure(conn) -> None:
     if _ready:
         return
     with _ready_lock:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS ai_consent ("
-            " user_id TEXT PRIMARY KEY,"
-            " granted INTEGER NOT NULL,"
-            " version TEXT NOT NULL,"
-            " decided_at INTEGER NOT NULL,"
-            " client TEXT)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS ai_consent (
+            user_id TEXT PRIMARY KEY, granted INTEGER NOT NULL, version TEXT NOT NULL,
+            decided_at INTEGER NOT NULL, client TEXT)""")
         conn.commit()
         _ready = True
 

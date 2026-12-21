@@ -143,7 +143,10 @@ def test_a_new_day_is_backed_up_built_published_and_proven_on_the_bucket(tmp_pat
     assert any("fetch_splits.py" in c for c in flat)
     build = next(c for c in calls if any(x.endswith("build.py") for x in c))
     assert "heavy_lock.py" in " ".join(build) and build[build.index("--days") + 1] == "2026-11-16"
+    # production work queues as "high" on the shared heavy lock (never behind test runs), build AND publish
+    assert build[build.index("--priority") + 1] == "high"
     pub = next(c for c in calls if any(x.endswith("publish.py") for x in c))
+    assert pub[pub.index("--priority") + 1] == "high"
     assert pub[pub.index("--as-of") + 1] == "2026-11-16" and "--force-since" in pub and "--upload" in pub
     # only the packs this run rebuilt are checked (the rest were checked when written)
     assert pub[pub.index("--check-since") + 1] == pub[pub.index("--force-since") + 1] and "--no-check" not in pub

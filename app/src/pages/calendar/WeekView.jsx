@@ -46,7 +46,7 @@ function WeekRow({ e, isFeatured, onSelect }) {
   )
 }
 
-function WeekSessionGroup({ label, icon, hdClass, rows, onSelect, onMore, moreCount, longPressProps }) {
+function WeekSessionGroup({ label, icon, hdClass, rows, onSelect, onMore, moreCount, longPressProps, openMenu }) {
   // An empty session renders NOTHING — no header, no dash.
   if (!rows.length) return null
   return (
@@ -59,7 +59,7 @@ function WeekSessionGroup({ label, icon, hdClass, rows, onSelect, onMore, moreCo
       <div className={styles.wtileGrid}>
         {rows.map(e => (
           <EarningsTile key={`${e.sym}-${e._timing}`} e={e} onSelect={onSelect} size={54}
-                        longPressProps={longPressProps} />
+                        longPressProps={longPressProps} openMenu={openMenu} />
         ))}
       </div>
       {moreCount > 0 && (
@@ -157,15 +157,15 @@ export default function WeekView({ weekDates, days, filters, eventTypes, onSelec
                 <WeekSessionGroup label="BMO" icon="sun" hdClass={styles.bmoHd}
                   rows={bmo.slice(0, MAX_ROWS_PER_SESSION)} tiers={tiers} onSelect={onSelect}
                   onMore={openDrawer} moreCount={Math.max(bmo.length - MAX_ROWS_PER_SESSION, 0)}
-                  longPressProps={ta.longPressProps} />
+                  longPressProps={ta.longPressProps} openMenu={ta.openMenu} />
                 <WeekSessionGroup label="AMC" icon="moon" hdClass={styles.amcHd}
                   rows={amc.slice(0, MAX_ROWS_PER_SESSION)} tiers={tiers} onSelect={onSelect}
                   onMore={openDrawer} moreCount={Math.max(amc.length - MAX_ROWS_PER_SESSION, 0)}
-                  longPressProps={ta.longPressProps} />
+                  longPressProps={ta.longPressProps} openMenu={ta.openMenu} />
                 <WeekSessionGroup label="TIME TBD" icon="clock" hdClass={styles.tbdHd}
                   rows={tbd.slice(0, MAX_ROWS_PER_SESSION)} tiers={tiers} onSelect={onSelect}
                   onMore={openDrawer} moreCount={Math.max(tbd.length - MAX_ROWS_PER_SESSION, 0)}
-                  longPressProps={ta.longPressProps} />
+                  longPressProps={ta.longPressProps} openMenu={ta.openMenu} />
               </>
             )}
           </div>

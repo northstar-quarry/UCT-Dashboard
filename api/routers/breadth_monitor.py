@@ -749,6 +749,43 @@ def _build_history_body(days: int, end: str, anchor: str, *, timed: bool,
     return {"body": body, "nrows": len(rows), "gen": gen, "gen_end": gen_end}
 
 
+def _stale_seed_enabled() -> bool:
+    """`BREADTH_STALE_SEED_ON_HIT` (default on; 0 = the slot fills only from a build, the behaviour before)."""
+    return os.environ.get("BREADTH_STALE_SEED_ON_HIT", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _seed_stale_from_hit(bk: str, body) -> None:
+    """Give a body-cache HIT a last-good slot, so the entry's expiry is answered stale while one refresh runs.
+
+    ⚰️ WHY (lane Q, 2026-12-20, production 857f84ef): the slot above filled only from a BUILD. After a deploy the
+    body comes back from the cache snapshot, every request is a hit, no build runs, and the slot stays empty; at the
+    first expiry (~11 minutes after boot) a member's request rebuilt the 260-day window itself (reader 9.3 s,
+    +250 MB) and the Breadth endpoints read 4-13 s meanwhile.
+
+    ⛔ SAFE BY THE SAME GENERATION RULE AS A BUILD: the generation is read FIRST, then the entry, and the entry must
+    be the very object just served. Every writer deletes `breadth_history_` (the body AND the generation), so a body
+    still present after the generation read was written by no later writer; a writer that runs after it wipes the
+    generation, and the route forgets the slot at its next peek. The slot's age counts from the body's BUILD
+    (expiry - _BODY_CACHE_TTL), so seeding never extends how long a body can be served. Never raises."""
+    if not _stale_seed_enabled():
+        return
+    try:
+        stale = _history_stale()
+        if stale.peek(bk)[0] is not None:
+            return
+        gen = _history_generation(create=True)
+        ent = cache.entry(bk)
+        if ent is None or ent[0][0] is not body:
+            return
+        (b, nrows), expires_at = ent
+        if not nrows:
+            return
+        stale.remember(bk, {"body": b, "nrows": nrows, "gen": gen, "gen_end": gen},
+                       at=float(expires_at) - _BODY_CACHE_TTL)
+    except Exception:  # noqa: BLE001 - a seed is an optimisation, never a failed request
+        return
+
+
 def _fresh_body(bk: str):
     """The body cache, in the slot-record shape. Module-level on purpose: every
     `return` inside the route must stay a `Response` (test_breadth_preserialised)."""
@@ -851,6 +888,7 @@ def get_breadth_history(days: int = Query(default=90, ge=1, le=8000),
             # single request. Nothing about that work depended on the request.
             body, nrows = cached
             breadth_timing.note(cache="hit", cache_tier="body", rows=nrows, body_cache="hit")
+            _seed_stale_from_hit(bk, body)
             breadth_timing.mark("route_return")
             return Response(content=body, media_type="application/json")
 

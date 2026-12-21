@@ -1,6 +1,5 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, lazy } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
-import DeletionBanner from './DeletionBanner'
 import NavBar from './NavBar'
 import MobileNav from './MobileNav'
 import CommandPaletteGate from './CommandPaletteGate'
@@ -14,6 +13,7 @@ import { OTHER_TOURS } from '../pages/journal-2-0/components/notebook/onboarding
 import FeedbackWidget from './FeedbackWidget'
 import { registerFirstRunSlot } from './firstRun/firstRunStage'
 import ChartsDeskHost from '../pages/charts/ChartsDeskHost'
+import RouteErrorBoundary from './RouteErrorBoundary'
 import { usePageKey } from '../lib/routePageKey'
 import HubRoot from '../hub/HubRoot'
 import NotebookHubSection from '../hub/sections/NotebookHubSection'
@@ -36,11 +36,21 @@ import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
 import { syncStatusBar } from '../lib/statusBar'
+import { hasNativeCapability } from '../lib/nativeBridge'
+// X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
+// carries neither (ContinuityHost.jsx)
+const ContinuityHost = lazy(() => import('./ContinuityHost'))
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
 const AccountHours = lazy(() => import('./AccountHours').catch(() => ({ default: () => null })))
 const UpdateReadyToast = lazy(() => import('./UpdateReadyToast').catch(() => ({ default: () => null })))
+// The phone app's home-screen quick actions and in-place links (lib/quickActions.js). Off first load like the two above:
+// it costs the Notebook's byte budget nothing, and it mounts only in a shell with the `quick-actions` capability.
+// The scheduled-deletion notice renders nothing for nearly every member, so it is off first load too (it made room in
+// the Notebook's byte budget for the quick actions above: first open read 1,233 B under master on a local build).
+const DeletionBanner = lazy(() => import('./DeletionBanner').catch(() => ({ default: () => null })))
+const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
   const location = useLocation()
@@ -271,7 +281,7 @@ export default function Layout({ children }) {
                   components/firstRun/firstRunStage.js; rail Layout.firstRunSlot.test.jsx. */}
               <div ref={registerFirstRunSlot} data-first-run-slot="" />
               {/* iOS PR-7b: "Your account will be deleted on ..." + Cancel deletion, only while scheduled. */}
-              <DeletionBanner />
+              <Suspense fallback={null}><DeletionBanner /></Suspense>
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
               <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>
@@ -287,7 +297,10 @@ export default function Layout({ children }) {
                 {/* ⭐ (2026-11-30, page switches) the PAGE is remounted per path here, under this boundary, not the whole
                     shell above it (lib/routePageKey.js): this boundary stays mounted, so a switch to a page whose chunk is
                     still loading keeps the page it leaves on screen (a transition) instead of painting an empty <main>. */}
-                <Fragment key={pageKey}>{children ?? <Outlet />}</Fragment>
+                {/* QA pass 3 follow-up (O12): the page's own error boundary, INSIDE the shell. App.jsx's boundary sits
+                    above Layout, so offline (a page whose code was never fetched) its "You are offline" page took the
+                    top bar and the tab bar with it. Here the bars stay; a tab tap tries the next page. */}
+                <RouteErrorBoundary inShell><Fragment key={pageKey}>{children ?? <Outlet />}</Fragment></RouteErrorBoundary>
               </Suspense>
             </main>
             {/* Backdrop dim behind the desktop nav while it is hovered-open, so the
@@ -331,7 +344,10 @@ export default function Layout({ children }) {
           <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} />
           <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubSheet />
+          {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
+          <Suspense fallback={null}><ContinuityHost /></Suspense>
           <CommandPaletteGate ref={paletteRef} />
+          {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

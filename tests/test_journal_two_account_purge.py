@@ -203,6 +203,7 @@ _SELF_ENSURED_ELSEWHERE = {
     "app_device_credentials": "api/services/device_login.py",
     "app_session_handoffs": "api/services/device_login.py",
     "screener_saved_screens": "api/services/screener/saved_screens.py",
+    "ai_consent": "api/services/ai_consent.py",
     "user_totp": "api/services/totp_service.py",
     "user_backup_codes": "api/services/totp_service.py",
     "ics_export_token_state": "api/services/ics_export_token.py",
