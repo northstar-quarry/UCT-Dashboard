@@ -11,6 +11,7 @@ import { prefetchBars, prefetchBarsToIDB } from '../utils/barsWarm'
 import { parseBarsCsv, resampleWeekly } from '../utils/barsCsv'
 import { captureChartPng } from '../utils/chartCapture'
 import { useAuth } from '../context/AuthContext'
+import { showUnfinished } from '../lib/unfinished'
 import { useIsPhone, useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import { SETUP_GROUPS, SETUPS, GRADES } from '../constants/setupGroups'
@@ -155,7 +156,8 @@ function ModelBookHub({ onPick }) {
           </p>
         </div>
         <div className={styles.hubGrid}>
-          {MB_HUB_OPTIONS.map((o, i) => (
+          {/* QA pass 1: the phone apps draw only the sections that are built (lib/unfinished.js). */}
+          {MB_HUB_OPTIONS.filter((o) => o.available || showUnfinished()).map((o, i) => (
             <button
               key={o.view}
               type="button"
@@ -2370,6 +2372,7 @@ export default function ModelBook() {
             <div
               style={{ position: 'fixed', inset: 0, zIndex: 999 }}
               onClick={() => setStockCtx(null)}
+              // touch-menu: the backdrop only CLOSES the stock menu (stockLongPress is the touch door)
               onContextMenu={(e) => { e.preventDefault(); setStockCtx(null) }}
             />
             <div

@@ -38,12 +38,20 @@ _lock = threading.Lock()
 
 
 def _cached(key: str, loader: Callable[[], object]):
+    """``key``'s value, loaded at most once a ``TTL``. ⭐ (2026-12-20) Under HELD DATA ONLY (`held_only`: the door's
+    self-check reading a series a build declares) a value this process holds is served at any age (no network, and a
+    daily series a few minutes old checks the build the same), and a miss there is NEVER remembered: R2 is not asked
+    under it (`data_sync._client`), so storing its None would serve members' own charts nothing for a ``TTL``."""
+    from api.services import held_only
+    held = held_only.active()
     now = time.time()
     with _lock:
         hit = _cache.get(key)
-        if hit and now - hit[0] < TTL:
+        if hit and (now - hit[0] < TTL or (held and hit[1] is not None)):
             return hit[1]
     val = loader()
+    if held and val is None:
+        return None
     with _lock:
         _cache[key] = (now, val)
         if len(_cache) > _MAX_ENTRIES:                   # bounded: drop the oldest quarter

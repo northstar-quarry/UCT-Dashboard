@@ -43,6 +43,7 @@ function makeServer({ config = { configured: true, devices: [] }, configStatus =
     const body = opts.body ? JSON.parse(opts.body) : undefined
     calls.push({ url, method, body })
     const ok = (data) => ({ ok: true, status: 200, json: async () => data })
+    if (url === '/api/app/push/available') return ok({ available: configStatus === 200 })
     if (url === '/api/app/push/config') return configStatus === 200 ? ok(config) : { ok: false, status: configStatus, json: async () => ({}) }
     if (url === '/api/app/push/prefs' && method === 'GET') return ok(prefs)
     if (url === '/api/app/push/prefs' && method === 'PUT') {
@@ -71,6 +72,30 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('AppPushRow (inside the Android app)', () => {
+  const FCM = { value: 'fAk3_T0ken:APA91b' + 'Xy-_9'.repeat(28), platform: 'android', environment: 'production',
+    bundleId: 'com.uctintelligence.app', appVersion: '1.0.0' }
+
+  it('says phone and Google, posts the FCM token as is, and hides the iOS-only Focus switch', async () => {
+    window.uctNative = shell = { ...makeShell({ token: FCM }), platform: 'android' }
+    render(<PushNotificationsRow />)
+    const sw = await screen.findByRole('checkbox', { name: 'Notifications on this phone' })
+    expect(screen.queryByText(/iPhone/)).toBeNull()
+    fireEvent.click(sw)
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/app/push/register')).toBe(true))
+    expect(calls.find((c) => c.url === '/api/app/push/register').body).toEqual(FCM)
+    await screen.findByTestId('app-push-categories')
+    expect(screen.queryByTestId('app-push-time-sensitive')).toBeNull()
+  })
+
+  it('a refused permission points at the phone settings, not the iPhone Settings app', async () => {
+    window.uctNative = shell = { ...makeShell({ token: FCM, after: 'denied' }), platform: 'android' }
+    render(<PushNotificationsRow />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Notifications on this phone' }))
+    expect(await screen.findByText(/Settings, Apps, UCT Intelligence, Notifications/)).toBeTruthy()
+  })
+})
+
 describe('AppPushRow (inside the phone app)', () => {
   it('replaces the browser toggle and never shows the Home Screen instruction', async () => {
     render(<PushNotificationsRow />)
@@ -87,6 +112,15 @@ describe('AppPushRow (inside the phone app)', () => {
       expect(container.innerHTML).toBe('')
       unmount()
     }
+  })
+
+  it('QA pass 3 follow-up: a dark channel is learned from /available, so the page never asks /config (no 404 per visit)', async () => {
+    server = makeServer({ configStatus: 404 })
+    const { container } = render(<PushNotificationsRow />)
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/app/push/available')).toBe(true))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(container.innerHTML).toBe('')
+    expect(calls.some((c) => c.url === '/api/app/push/config')).toBe(false)
   })
 
   it('an older app without native push gets no row at all (never the browser one)', async () => {

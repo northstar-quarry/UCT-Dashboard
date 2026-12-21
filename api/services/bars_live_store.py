@@ -2138,12 +2138,102 @@ def _seed_last_from_store(last: dict, cand: list, today: int) -> int:
     return n
 
 
+# ⛔⛔ THE WHOLE-MARKET SNAPSHOT HOLDS NO OTC TICKER (2026-12-21, measured read only on bars-api's pod): the vendor's
+# `/v2/snapshot/locale/us/markets/stocks/tickers` leaves OTC out unless asked (`include_otc`), whole-market AND by name:
+# 13,262 tickers, NTDOY / PCRHY / RHHBY / CAJPY / TKOMY / MKTAY / NSANY / DWAHY / SFTBY absent; `tickers=NTDOY,...` answered
+# AAPL only, the same ask with `include_otc=true` answered all four. So this poll never wrote an OTC ADR's daily row, the
+# ticker was never `_daily_seen` (never `covered(t, "D")`), and its row for today was whatever the READ PATH's delta last
+# fetched, at the moment a member happened to open the chart, never re-read after: NTDOY 12-16 stored L 12.75 C 12.763
+# v 58,275 (the vendor's final, and our own 5m: L 12.65 C 12.72 v ~1.45M), PCRHY 12-16 v 38,918 against 583,574.
+# `[daily-settle]` leaves a ticker's NEWEST row alone, so the wrong bar stood as the chart's most visible one for a day
+# and a half. Now the tickers this store HOLDS a recent daily of that the whole-market answer lacks (DAILY_EXTRA_DAYS
+# back; found once a day, at most DAILY_EXTRA_MAX, the most recently traded first) are asked BY NAME with `include_otc`,
+# DAILY_EXTRA_BATCH a call, every DAILY_EXTRA_POLL_S, and their `day` joins the poll's rows and its `seen` exactly as a
+# listed ticker's does. Only names the store already holds: the whole OTC market (tens of thousands of names no member
+# opened) is never asked, parsed or written.
+DAILY_EXTRA_DAYS = 10
+DAILY_EXTRA_MAX = int(os.environ.get("BARS_LIVE_DAILY_EXTRA_MAX", "1000"))
+DAILY_EXTRA_BATCH = 200
+DAILY_EXTRA_POLL_S = float(os.environ.get("BARS_LIVE_DAILY_EXTRA_POLL_S", "30"))
+_extra: dict = {"day": None, "names": [], "at": None, "asked": 0, "got": 0}
+
+
+def _daily_extra_names(seen: set, today: int) -> list:
+    """The tickers whose daily this store holds a row of in the last DAILY_EXTRA_DAYS (before today) that the whole-market
+    snapshot lacks (`seen`, app symbols): found once per day and kept. [] when the store cannot be read."""
+    if _extra["day"] == today:
+        return _extra["names"]
+    from api.services import bars_sqlite
+    since = int((datetime.strptime(str(today), "%Y%m%d") - timedelta(days=DAILY_EXTRA_DAYS)).strftime("%Y%m%d"))
+    names: list = []
+    try:
+        newest: dict = {}
+        for t, ts in bars_sqlite._conn().execute(
+                "SELECT ticker, ts FROM ohlcv WHERE tf='D' AND ts>=? AND ts<?", (since, today)).fetchall():
+            if t not in seen and int(ts) > newest.get(t, 0):
+                newest[t] = int(ts)
+        names = sorted(newest, key=lambda t: (-newest[t], t))[:max(0, DAILY_EXTRA_MAX)]
+    except Exception as e:  # noqa: BLE001 - no extra names, the whole-market poll goes on as before
+        _log.info("[bars-live] daily extra names unreadable: %s", type(e).__name__)
+    _extra.update(day=today, names=names, at=None)
+    _log.info("[bars-live] daily extra names %s: %d held, not in the whole-market snapshot", today, len(names))
+    return names
+
+
+def _daily_extra_tickers(seen: set, today: int) -> list:
+    """The by-name snapshot (`include_otc`) of `_daily_extra_names`, every DAILY_EXTRA_POLL_S: [] between asks or when
+    there are none. A failed batch costs only its own names this time."""
+    names = _daily_extra_names(seen, today)
+    if not names:
+        return []
+    now = time.monotonic()
+    if _extra["at"] is not None and now - _extra["at"] < DAILY_EXTRA_POLL_S:
+        return []
+    _extra["at"] = now
+    from api.services import massive_adapter
+    out: list = []
+    for i in range(0, len(names), DAILY_EXTRA_BATCH):
+        part = names[i:i + DAILY_EXTRA_BATCH]
+        try:
+            data = massive_adapter.get(
+                "/v2/snapshot/locale/us/markets/stocks/tickers", data_class="bars",
+                activity="bars_live_store.daily_poll_extra",
+                params={"tickers": ",".join(s.replace("-", ".") for s in part), "include_otc": "true"}).value or {}
+        except Exception as e:  # noqa: BLE001
+            _log.info("[bars-live] daily extra snapshot failed: %s", type(e).__name__)
+            continue
+        out.extend(t for t in (data.get("tickers") or []) if isinstance(t, dict))
+    _extra["asked"] += len(names)
+    _extra["got"] += len(out)
+    return out
+
+
+def _write_daily(rows: list) -> int:
+    """Today's daily `rows` in short transactions (the two blocks above `_seed_last_from_store`). Returns rows written."""
+    n = 0
+    from api.services import rth_write_budget as _rth
+    paced = bool(rows) and _rth.in_market_hours()    # the slice sized by its own hold (block above DAILY_WRITE_CHUNK)
+    size = min(DAILY_WRITE_CHUNK, _rth.SLICE_FIRST_ROWS) if paced else DAILY_WRITE_CHUNK
+    i = 0
+    while i < len(rows):
+        if i:
+            time.sleep(DAILY_WRITE_REST_S)              # let the writers that queued behind this slice in
+        part = rows[i:i + size]
+        t0 = time.monotonic()
+        n += _write_rows("D", part)
+        i += len(part)
+        if paced:
+            size = min(DAILY_WRITE_CHUNK, _rth.next_slice_rows(len(part), time.monotonic() - t0))
+    return n
+
+
 def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
-    """One whole-market snapshot -> today's daily rows. Returns (rows written, every
-    ticker seen). Runs in the CHILD process (`_daily_child`): parsing a ~13k-ticker
+    """One whole-market snapshot (and the by-name OTC one, `_daily_extra_tickers`) -> today's daily rows. Returns (rows
+    written, every ticker seen). Runs in the CHILD process (`_daily_child`): parsing a ~13k-ticker
     snapshot holds the GIL for 150-230 ms, and in the serving process that stalled
     every chart read queued behind it (measured 2026-10-14 against bars-api /health)."""
     from api.services import massive_adapter
+    from api.services.vendor_symbols import app_symbol
     last = _last_daily if last is None else last
     data = massive_adapter.get(
         "/v2/snapshot/locale/us/markets/stocks/tickers", data_class="bars",
@@ -2152,6 +2242,8 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     if not tickers:
         return 0, set()
     today = int(datetime.now(_ET).strftime("%Y%m%d"))
+    seen = {s for s in (app_symbol(t.get("ticker")) for t in tickers) if s}
+    tickers = list(tickers) + _daily_extra_tickers(seen, today)
     # ⛔ NO ROW BEFORE TODAY'S REGULAR SESSION HAS OPENED. The poll runs from 04:00, and before
     # the open the snapshot's `day` can still hold the PRIOR session (2026-09-04, 2026-09-11:
     # the same object stamped with today's date drew a second copy of yesterday's candle on
@@ -2168,25 +2260,79 @@ def _daily_poll_once(last: Optional[dict] = None) -> tuple[int, set]:
     if cand and not last:
         _seed_last_from_store(last, cand, today)
     rows = [r for r in cand if last.get(r[0]) != r]
-    n = 0
-    from api.services import rth_write_budget as _rth
-    paced = bool(rows) and _rth.in_market_hours()    # the slice sized by its own hold (block above DAILY_WRITE_CHUNK)
-    size = min(DAILY_WRITE_CHUNK, _rth.SLICE_FIRST_ROWS) if paced else DAILY_WRITE_CHUNK
-    i = 0
-    while i < len(rows):
-        if i:
-            time.sleep(DAILY_WRITE_REST_S)              # let the writers that queued behind this slice in
-        part = rows[i:i + size]
-        t0 = time.monotonic()
-        n += _write_rows("D", part)
-        i += len(part)
-        if paced:
-            size = min(DAILY_WRITE_CHUNK, _rth.next_slice_rows(len(part), time.monotonic() - t0))
+    n = _write_daily(rows)
     for r in rows:
         last[r[0]] = r
-    from api.services.vendor_symbols import app_symbol
     seen = {s for s in (app_symbol(t.get("ticker")) for t in tickers) if s}
     return n, seen
+
+
+# ⭐ AFTER THE CLOSE, TODAY'S ROWS TAKE THE VENDOR'S OWN DAILY BAR (2026-12-21). The snapshot's `day` keeps a print the
+# vendor later takes back (SXTC 12-17: stored low 0.25, the vendor's 0.50; BRZE 12-14), and the poll stops at 20:00 with
+# whatever it last saw; `[daily-settle]` leaves a ticker's NEWEST row alone, so that bar stood until the next session's
+# evening settle. Once a session day, from FINAL_FROM_MIN (after the extended session's 20:00 close), the child reads the
+# vendor's GROUPED daily of today, unadjusted (the snapshot's basis; a split effective tomorrow is never in it) and with
+# OTC, ONE call; every row the store holds for today that differs from it is rewritten to it (same short transactions,
+# same impossible-bar gate). A store row the answer lacks is left (the phantom pass's). An answer that is not proven to be
+# today's whole market (status, a row of another session, fewer than FINAL_MIN_SHARE of the rows held) writes nothing and
+# is asked again FINAL_RETRY_S later, until FINAL_UNTIL_MIN.
+FINAL_FROM_MIN = 20 * 60 + 10
+FINAL_UNTIL_MIN = 23 * 60 + 30
+FINAL_RETRY_S = 600.0
+FINAL_MIN_SHARE = 0.8
+_final: dict = {"day": None, "tried_at": None, "written": 0, "differed": 0, "result": None}
+
+
+def _daily_final_due(now: datetime) -> bool:
+    if now.weekday() >= 5 or not (FINAL_FROM_MIN <= now.hour * 60 + now.minute < FINAL_UNTIL_MIN):
+        return False
+    today = int(now.strftime("%Y%m%d"))
+    try:
+        from api.services.bars_fetch import _is_nyse_holiday
+        if _is_nyse_holiday(today):
+            return False
+    except Exception:
+        pass
+    if _final["day"] == today:
+        return False
+    t = _final["tried_at"]
+    return t is None or time.monotonic() - t >= FINAL_RETRY_S
+
+
+def _daily_final_once(last: Optional[dict] = None, now: Optional[datetime] = None) -> int:
+    """The post-close re-read of today's daily rows (block above). Returns rows written; -1 when the answer was not
+    proven (nothing written, asked again later)."""
+    from api.services import bars_sqlite, massive_adapter
+    from api.services.bars_daily_holes import session_of_grouped_row
+    from api.services.vendor_symbols import app_symbol
+    last = _last_daily if last is None else last
+    now = now or datetime.now(_ET)
+    today = int(now.strftime("%Y%m%d"))
+    _final["tried_at"] = time.monotonic()
+    iso = now.strftime("%Y-%m-%d")
+    data = massive_adapter.get(
+        f"/v2/aggs/grouped/locale/us/market/stocks/{iso}", data_class="bars",
+        activity="bars_live_store.daily_final",
+        params={"adjusted": "false", "include_otc": "true"}).value or {}
+    got = data.get("results") or []
+    stored = {t: (float(o), float(h), float(l), float(c), int(v or 0)) for t, o, h, l, c, v in bars_sqlite._conn().execute(
+        "SELECT ticker, o, h, l, c, v FROM ohlcv WHERE tf='D' AND ts=?", (today,)).fetchall()}
+    if (data.get("status") != "OK" or data.get("next_url") or not got
+            or len(got) < FINAL_MIN_SHARE * len(stored)
+            or any(session_of_grouped_row(r) != iso for r in got)):
+        _final["result"] = f"unproven ({len(got)} rows, {len(stored)} held)"
+        _log.info("[bars-live] daily final %s: %s", today, _final["result"])
+        return -1
+    vendor = daily_rows_from_snapshot(
+        ({"ticker": r.get("T"), "day": {k: r.get(k) for k in ("o", "h", "l", "c", "v")}} for r in got), today)
+    rows = [r for r in vendor if r[0] in stored and stored[r[0]] != tuple(r[2:7])]
+    n = _write_daily(rows)
+    for r in rows:
+        last[r[0]] = r
+    _final.update(day=today, written=n, differed=len(rows), result="ok")
+    _log.info("[bars-live] daily final %s: %d of %d held rows differed from the vendor's, %d written",
+              today, len(rows), len(stored), n)
+    return n
 
 
 # ⭐ THE POLL WRITES TODAY'S BAR WITHOUT LOOKING BEHIND IT (2026-12-10): a ticker whose stored daily stopped days ago is
@@ -2269,6 +2415,8 @@ def _daily_child(q, poll_s: float) -> None:
                     reported |= fresh
                     q.put(("ok", n, sorted(fresh)))
                 _report_behind(q, last, told)
+            elif enabled() and _daily_final_due(datetime.now(_ET)):
+                _daily_final_once(last)
         except Exception as e:  # noqa: BLE001
             try:
                 q.put(("err", 0, str(e)[:200]))
@@ -4173,6 +4321,8 @@ def _reset_for_tests() -> None:
         _contig.clear()
         _last_daily.clear()
         _gap_from.clear()
+        _extra.update(day=None, names=[], at=None, asked=0, got=0)
+        _final.update(day=None, tried_at=None, written=0, differed=0, result=None)
         _b0_stream.clear()
         _b0_provider.clear()
         _urgent.clear()

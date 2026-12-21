@@ -17,9 +17,8 @@ import json
 import logging
 import os
 import sqlite3
-import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 
 log = logging.getLogger("darkpool_records")
 _UA = "UCT-Massive/1.0 (+https://uctintelligence.com)"
@@ -27,6 +26,22 @@ _UA = "UCT-Massive/1.0 (+https://uctintelligence.com)"
 
 def _enabled() -> bool:
     return os.getenv("DARKPOOL_RECORDS_ENABLED", "0") == "1"
+
+
+def _min_multiple() -> float:
+    """A record must beat its own prior by at least this factor to be worth a ping.
+    ALL at 1.01x and MNST at 1.01x (12/18/2026) are rounding, not news."""
+    try:
+        return float(os.getenv("DARKPOOL_RECORDS_MIN_MULTIPLE", "1.15"))
+    except (TypeError, ValueError):
+        return 1.15
+
+
+def _card_cap() -> int:
+    try:
+        return max(1, int(os.getenv("DARKPOOL_RECORDS_CARD_CAP", "10")))
+    except (TypeError, ValueError):
+        return 10
 
 
 def _alert_floor() -> float:
@@ -177,13 +192,14 @@ def _apply(prints: list[tuple]) -> list[dict]:
 
 
 # ── Discord alert (text ping, hand-rolled over stdlib urllib) ───────────────
-def _post_text(content: str) -> None:
+def _post_embed(embed: dict) -> bool:
+    """One rich embed, same channel as the EOD card."""
     from api.darkpool_eod import _webhook
     wh = _webhook()
     if not wh:
-        return
+        return False
     data = json.dumps({
-        "content": content[:1900],
+        "embeds": [embed],
         "username": "UCT Intelligence · Dark Pool",
         "allowed_mentions": {"parse": []},
     }).encode("utf-8")
@@ -192,26 +208,140 @@ def _post_text(content: str) -> None:
         headers={"Content-Type": "application/json", "User-Agent": _UA})
     try:
         urllib.request.urlopen(req, timeout=15)
+        return True
     except Exception as e:  # noqa: BLE001
         log.warning("[darkpool-records] alert post failed: %s", e)
+        return False
 
 
-def _alert(events: list[dict]) -> int:
-    from api.darkpool_eod import _fmt_n
-    floor = _alert_floor()
-    sent = 0
-    for e in sorted(events, key=lambda x: x["notional"] or 0, reverse=True):
-        if (e["notional"] or 0) < floor:
+def rank_records(events: list[dict], floor: float, min_mult: float) -> tuple:
+    """Pure — split record events into (ranked, marginal, resets).
+
+    Ranked by MULTIPLE over the ticker's own prior record, not by absolute size.
+    On 12/18/2026 the old notional sort led with AVGO at $6.89B (2.6x its prior)
+    while LNG, which beat its prior by 12.0x, sat near the bottom of a 25-message
+    wall. `resets` are same-session re-records: ROIV fired twice that day, its
+    second alert beating a "prior" it had set hours earlier."""
+    ranked, marginal, resets = [], [], []
+    for e in events:
+        if (e.get("notional") or 0) < floor:
             continue
-        px = e.get("price")
-        _at = f" @ ${px:,.2f}" if px else ""
-        if e.get("prev_notional"):
-            _prev = f" — beats {_fmt_n(e['prev_notional'])}" + (f" ({e['prev_date']})" if e.get("prev_date") else "")
-        else:
-            _prev = ""
-        _post_text(f"🚨 **{e['ticker']}** set a new dark-pool record: **{_fmt_n(e['notional'])}**{_at}{_prev}")
-        sent += 1
-    return sent
+        prev = e.get("prev_notional") or 0
+        if prev and e.get("prev_date") and e.get("prev_date") == e.get("date"):
+            resets.append(e)            # already pinged this ticker this session
+            continue
+        e["multiple"] = (e["notional"] / prev) if prev > 0 else None
+        if e["multiple"] is not None and e["multiple"] < min_mult:
+            marginal.append(e)
+            continue
+        ranked.append(e)
+    # A first-ever record (no prior) sorts above the merely-large.
+    ranked.sort(key=lambda x: (x["multiple"] is not None, x["multiple"] or 0,
+                               x.get("notional") or 0),
+                reverse=True)
+    return ranked, marginal, resets
+
+
+def _build_embed(ranked: list[dict], marginal: list[dict], resets: list[dict],
+                 ctx: dict, now_iso: str) -> dict:
+    from api.darkpool_eod import _fmt_n
+    cap = _card_cap()
+    shown, extra = ranked[:cap], max(0, len(ranked) - cap)
+    rows = []
+    for e in shown:
+        tk = (e.get("ticker") or "").upper()
+        d = ctx.get(tk) or {}
+        e["_mult"] = f"{e['multiple']:.1f}x" if e.get("multiple") else "first"
+        e["_new"] = _fmt_n(e.get("notional"))
+        e["_prev"] = _fmt_n(e["prev_notional"]) if e.get("prev_notional") else "-"
+        e["_where"] = _fmt_where_rec(d, e.get("price"))
+        e["_win"] = _fmt_window_rec(d)
+        e["_close"] = (d.get("close_pct") or 0) >= 90
+        rows.append(e)
+
+    # Floor each width at its HEADER label (see darkpool_bigblock._build_embed).
+    tw = max([len("TICKER")] + [len(r["ticker"]) for r in rows])
+    nw = max([len("NEW")] + [len(r["_new"]) for r in rows])
+    pw = max([len("PRIOR")] + [len(r["_prev"]) for r in rows])
+    ww = max([len("WHERE")] + [len(r["_where"]) for r in rows])
+    head = (f"{'MULT':>6} {'TICKER':<{tw}} {'NEW':>{nw}} {'PRIOR':>{pw}}  "
+            f"{'WHERE':<{ww}}  {'WINDOW':<11}").rstrip()
+    lines = [head]
+    for r in rows:
+        tail = " close" if r["_close"] else ""
+        lines.append((f"{r['_mult']:>6} {r['ticker']:<{tw}} {r['_new']:>{nw}} "
+                      f"{r['_prev']:>{pw}}  {r['_where']:<{ww}}  "
+                      f"{r['_win']:<11}{tail}").rstrip())
+
+    n = len(ranked)
+    parts = [f"**{n} ticker{'s' if n != 1 else ''} set an all-time dark-pool record.** "
+             f"Ranked by how far each beat its own prior, not by size.",
+             "```\n" + "\n".join(lines) + "\n```"]
+    if extra:
+        parts.append(f"+{extra} more above {_min_multiple():.2f}x · "
+                     f"[open the dashboard →]({_dashboard_url()})")
+    if marginal:
+        names = ", ".join((e.get("ticker") or "") for e in marginal[:12])
+        parts.append(f"{len(marginal)} marginal (<{_min_multiple():.2f}x prior) "
+                     f"suppressed: {names}")
+    if resets:
+        names = ", ".join(sorted({(e.get("ticker") or "") for e in resets})[:12])
+        parts.append(f"{len(resets)} same-session re-record"
+                     f"{'s' if len(resets) != 1 else ''} suppressed: {names}")
+    desc = "\n\n".join(parts)
+    if len(desc) > 4096:
+        desc = desc[:4000].rstrip() + f"\n\n… truncated · [open the dashboard →]({_dashboard_url()})"
+    return {
+        "title": "🚨 New dark-pool records",
+        "description": desc,
+        "color": 0xED4245,
+        "footer": {"text": "UCT Intelligence · Dark Pool"},
+        "timestamp": now_iso,
+    }
+
+
+def _fmt_where_rec(d: dict, price) -> str:
+    lo, hi, n = d.get("lo"), d.get("hi"), d.get("prints") or 0
+    if lo is None or hi is None:
+        try:
+            return f"{float(price):,.2f}"
+        except (TypeError, ValueError):
+            return ""
+    if abs(hi - lo) < 0.005:
+        return f"{lo:,.2f}" + (f" x{n}" if n > 1 else "")
+    return f"{lo:,.2f}-{hi:,.2f}"
+
+
+def _fmt_window_rec(d: dict) -> str:
+    t0, t1 = d.get("t0"), d.get("t1")
+    if t0 is None or t1 is None:
+        return ""
+    return f"{t0 // 60:02d}:{t0 % 60:02d}-{t1 // 60:02d}:{t1 % 60:02d}"
+
+
+def _dashboard_url() -> str:
+    return os.getenv("DARKPOOL_ALERT_DASHBOARD_URL",
+                     "https://uctintelligence.com").rstrip("/")
+
+
+def _alert(events: list[dict], source: str = "darkpool_today",
+           date: str | None = None) -> int:
+    """ONE ranked embed per refresh (was one Discord message per record, unbatched
+    and uncapped — 25 near-identical siren lines on 12/18/2026). Returns the number
+    of records represented in the posted card, 0 if nothing qualified or the post
+    failed."""
+    ranked, marginal, resets = rank_records(events, _alert_floor(), _min_multiple())
+    if not ranked:
+        return 0
+    try:
+        from api.darkpool_bigblock import print_context
+        ctx = print_context(source, date, [e.get("ticker") for e in ranked])
+    except Exception:  # noqa: BLE001
+        log.warning("[darkpool-records] print context unavailable", exc_info=True)
+        ctx = {}
+    embed = _build_embed(ranked, marginal, resets, ctx,
+                         datetime.now(timezone.utc).isoformat())
+    return len(ranked) if _post_embed(embed) else 0
 
 
 # ── entry points (called from the ingest paths; fail-soft) ──────────────────
@@ -224,7 +354,8 @@ def _refresh(source: str, date: str | None) -> dict:
             seed_from_trades()          # first-ever: capture the baseline silently
             just_seeded = True
         events = _apply(_max_per_ticker(source, date))
-        sent = 0 if just_seeded else _alert(events)   # never alert on the seed cycle
+        # never alert on the seed cycle
+        sent = 0 if just_seeded else _alert(events, source, date)
         return {"ok": True, "source": source, "new_records": len(events),
                 "alerts_sent": sent, "seeded": just_seeded}
     except Exception as e:  # noqa: BLE001

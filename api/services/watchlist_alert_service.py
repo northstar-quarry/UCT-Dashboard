@@ -16,6 +16,7 @@ from api.services.alerts import (
     CHANNEL_IN_APP, CHANNEL_DISCORD, CHANNEL_EMAIL,
 )
 from api.services.email_service import send_email, _wrap_html
+from api.services import view_urls
 
 _logger = logging.getLogger(__name__)
 _check_lock = threading.Lock()
@@ -68,6 +69,26 @@ def _push_channel(user_id, title: str, message: str, url: str | None,
         push_fanout.dispatch(user_id, title, message, url=url, tag=tag, category=category)
     except Exception as e:
         _logger.warning("push channel failed (%s: %s)", type(e).__name__, e)
+
+
+def _price_alert_url(alert: dict) -> str:
+    """D3: where a price alert's notification opens -- the chart, on this alert
+    (`/charts?sym=SYM&alert=<id>`). Falls back to the research page for a symbol the chart
+    URL refuses (never None: every push door and the bell want a path)."""
+    sym = str(alert.get("sym") or "").upper()
+    return view_urls.chart_url(sym, alert_id=alert.get("id")) or f"/research/{sym}"
+
+
+def _email_chart_button(path: str | None) -> str:
+    """An "Open on the chart" link for an alert email (an absolute https link: on a phone with
+    the app it opens the app, else the site). Empty when there is no usable path."""
+    from html import escape
+    url = view_urls.absolute(path)
+    if not url:
+        return ""
+    href = escape(url, quote=True)
+    return ('<p style="margin:0 0 16px;"><a href="' + href + '" style="color:#c9a84c;'
+            'font-size:14px;font-weight:600;">Open on the chart</a></p>')
 
 
 def create_alert(user_id: str, sym: str, target_price: float, direction: str,
@@ -143,6 +164,48 @@ def delete_alert(user_id: str, alert_id: str) -> bool:
         )
         conn.commit()
         return result.rowcount > 0
+    finally:
+        conn.close()
+
+
+#: `edit_alert`'s refusals, in the member's words (the router turns each into a 409).
+EDIT_REFUSED_OFF = "This alert already went off. Set it again at a new level instead."
+EDIT_REFUSED_BOUND = "This alert follows a line on your chart. Move the line to change it."
+
+
+def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: str):
+    """X1 (2026-12-20): change an ARMED alert's level and side in place -- the chart's alert card
+    and the bell edit through here.
+
+    Returns the updated row, None when the member has no such alert, or one of the
+    ``EDIT_REFUSED_*`` sentences:
+
+    ⛔ A TRIGGERED ALERT IS NEVER EDITED. It is a record ("NVDA crossed 140 on Tuesday", the same
+    rule `resync_bound_alerts` keeps); "set it again" creates a NEW alert. The UPDATE is a
+    compare-and-set on ``is_active = 1``, so an alert that fires between the read and the write is
+    refused too, never rewritten after the member was told about it.
+    ⛔ A BOUND OR SLOPED ALERT IS NEVER EDITED HERE. Its level belongs to its drawing (the chart
+    re-pushes it whenever the line moves), so a typed number would be overwritten at the next move.
+    """
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM watchlist_alerts WHERE id = ? AND user_id = ?",
+                           (alert_id, user_id)).fetchone()
+        if row is None:
+            return None
+        row = dict(row)
+        # (no separate "is it still armed?" check: the UPDATE below is the one guard for that, race included)
+        if row.get("drawing_id") or row.get("alert_type") == "trendline":
+            return EDIT_REFUSED_BOUND
+        cur = conn.execute(
+            "UPDATE watchlist_alerts SET target_price = ?, direction = ? "
+            "WHERE id = ? AND user_id = ? AND is_active = 1 AND drawing_id IS NULL",
+            (float(target_price), direction, alert_id, user_id),
+        )
+        conn.commit()
+        if cur.rowcount != 1:
+            return EDIT_REFUSED_OFF
+        return dict(conn.execute("SELECT * FROM watchlist_alerts WHERE id = ?", (alert_id,)).fetchone())
     finally:
         conn.close()
 
@@ -395,7 +458,9 @@ def _deliver_earlier(user_id: str, items: list, now_sec: float, via_s7: bool) ->
         data = {"crossed_earlier": True, "symbols": [a["sym"] for a, _p, _l in items]}
         if n == 1:
             data.update({"symbol": first["sym"], "target_price": first["target_price"], "current_price": items[0][1],
-                         "direction": first["direction"], "research_url": f"/research/{first['sym'].upper()}"})
+                         "direction": first["direction"],
+                         # D3: the click-through opens the chart on this alert (view_urls.py)
+                         "research_url": _price_alert_url(first)})
         report = _deliver_notice(
             user_id, title, "; ".join(lines) + (". This alert is now off." if n == 1 else ". These alerts are now off."),
             data, lines, None if rule is None else rule.channels_allowed(), tag=f"price-earlier-{first.get('id')}")
@@ -587,10 +652,11 @@ def _deliver_alert(alert: dict, current_price: float, *,
             data={
                 "symbol": sym, "target_price": target, "current_price": current_price,
                 "direction": direction,
-                # Alert Return-to-Research Consistency V1 — same reuse of S7's
-                # f"/research/{sym}" convention; `sym` is a real, already-fired
-                # chart-alert ticker (required non-null column at creation).
-                "research_url": f"/research/{sym.upper()}",
+                # ⭐ D3 (owner, 2026-12-20): the click-through opens the CHART with this
+                # alert's line highlighted and the alert editable there
+                # (`/charts?sym=SYM&alert=<id>`, view_urls.py), never /research/SYM.
+                # The key keeps its name: it is every reader's click-through key.
+                "research_url": _price_alert_url(alert),
             },
             user_id=alert["user_id"],
             channels=channels,
@@ -628,8 +694,9 @@ def _deliver_alert(alert: dict, current_price: float, *,
                 <p style="color:#e8e0d0;font-size:14px;margin:0 0 16px;">
                     Current price: <strong>{price_text(sym, current_price)}</strong>
                 </p>
+                {_email_chart_button(_price_alert_url(alert))}
                 <p style="color:#6b6a60;font-size:12px;margin:0;">
-                    This alert has been deactivated. Set a new one in your Watchlists.
+                    This alert is now off. Open it on the chart to set it again.
                 </p>
             """)
             # ⭐ `send_email` HAS RETURNED A BOOL SINCE IT WAS WRITTEN, and this
@@ -670,7 +737,7 @@ def _deliver_alert(alert: dict, current_price: float, *,
     if channels_allowed is not None and "push" not in channels_allowed:
         return _delivery_report(True, channels, errors)
     _push_channel(alert["user_id"], f"Alert: {sym} {price_text(sym, current_price)}", msg,
-                  f"/research/{sym.upper()}", tag=f"price-{alert.get('id')}", category="price_alerts")
+                  _price_alert_url(alert), tag=f"price-{alert.get('id')}", category="price_alerts")
     return _delivery_report(True, channels, errors)
 
 
@@ -784,6 +851,14 @@ def deliver_alert_payload(
     # its own research_url via extra_data (document_arrival's own fires) wins
     # unchanged. "MARKET" excluded — catalyst_digest's own fallback for a
     # multi-name digest with no single ticker — never a real security.
+    # ⭐ D3 (2026-12-20): an indicator alert was set ON A CHART at a timeframe, so it opens
+    # that chart at that timeframe (view_urls.py); every other source keeps /research/SYM.
+    if source == "indicator_alert" and view_urls.chart_url(sym):
+        data.setdefault("research_url", view_urls.chart_url(sym, tf=data.get("tf")))
+    # ⭐ Lane Y4 (2026-12-20): a catalyst, news or filing alert opens the ticker hub over the member's page
+    # (`/today?hub=SYM`, view_urls.HUB_SOURCES), never a trip to /research/SYM.
+    if source in view_urls.HUB_SOURCES and view_urls.hub_url(sym):
+        data.setdefault("research_url", view_urls.hub_url(sym))
     if sym and sym.upper() != "MARKET":
         data.setdefault("research_url", f"/research/{sym.upper()}")
 

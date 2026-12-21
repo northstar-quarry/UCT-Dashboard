@@ -202,6 +202,22 @@ function useTracingsSyncViaPreferences() {
     if (drawingsStore.hasLocalTracingContent()) schedulePush()
   }, [loading, readFailed, prefs, schedulePush])
 
+  // ⭐ (Lane X2, 2026-12-20) ANOTHER DEVICE'S NEWER SHEETS, WHILE THIS PAGE IS OPEN. lib/memberSync.js re-reads
+  // `tracings_doc` when another device changed it; a copy newer than every stamp this browser has seen or sent is
+  // adopted under the same newer-wins gate as the hydrate. ⛔ Never over a drawing of this device's that the server has
+  // not confirmed (a push scheduled or owed): that push goes, and the newest document wins, as before. An import is
+  // not a local edit, so it never echoes back as a push (drawingsStore does not bump the change signal for it).
+  useEffect(() => {
+    if (!hydratedRef.current || loading || readFailed) return
+    if (pushTimerRef.current || dirtyRef.current || liveSheetsAreForeign()) return
+    const server = parsePref(prefs[PREF_KEY], null)
+    if (!server || !server.doc || typeof server.updatedAt !== 'number') return
+    if (server.updatedAt <= readHW() || server.updatedAt <= lastAttemptedRef.current) return
+    drawingsStore.importTracings(server.doc)
+    writeHW(server.updatedAt)
+    lastPushedRef.current = server.updatedAt
+  }, [loading, readFailed, prefs])
+
   // Push on any local change (debounced), and flush a pending push on unmount.
   useEffect(() => {
     const unsub = drawingsStore.subscribeAnyChange(() => {

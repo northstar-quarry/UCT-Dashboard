@@ -783,6 +783,22 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         door_speed.end(fast)
 
 
+@router.post("/open-paste")
+def open_paste_definition(body: ConverseIn, user: dict = Depends(require_paid),
+                          _dark: dict = Depends(require_admin_dark_rollout)):
+    """⭐⭐ (2026-12-20, owner's ruling) A BARE PASTED SCRIPT, OPENED WITH NO MODEL CALL (`paste_open.open_paste`).
+
+    The browser sends the same turn here when `/converse` answered 428 (AI features off): Pine, a UCT JavaScript
+    program or a Deepvue program pasted with no words of the member's own comes back as written, in the converse
+    answer's shape. Anything else is `ok: False` (gate `paste:needs-agent`) and the browser says AI features are off.
+    ⛔ NOT on the consent list (`ai_consent.GUARDED`) BECAUSE NOTHING IT RUNS CALLS A MODEL; the same access and the
+    same hourly window as `/converse`. Stores nothing."""
+    _charge_propose(str(user["id"]))
+    from api.services import paste_open
+    answer = paste_open.open_paste(body.message, view=body.view, accepts=body.accepts)
+    return answer if answer is not None else paste_open.refused()
+
+
 def _converse_turn(body: ConverseIn, user: dict) -> dict:
     from api.services import definition_conversation, indicator_memory
     # ⭐ P2X owner decision 1: an ADMIN (the `require_admin` rule, role ==

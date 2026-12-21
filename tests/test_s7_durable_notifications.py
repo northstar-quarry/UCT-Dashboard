@@ -115,7 +115,7 @@ class TestDurability:
         rows = _s7_rows("u_a")
         assert len(rows) == 1, f"fire did not survive simulated cache loss via the durable path: {rows}"
         assert rows[0]["data"]["sym"] == "MSFT"
-        assert rows[0]["data"]["research_url"] == "/research/MSFT"
+        assert rows[0]["data"]["research_url"] == "/today?hub=MSFT"
 
     def test_no_duplicate_while_both_stores_hold_the_same_fire(self, monkeypatch):
         _register_and_fire(monkeypatch, "NVDA", "u_a")

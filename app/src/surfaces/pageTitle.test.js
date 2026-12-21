@@ -9,7 +9,7 @@
 import { describe, it, test, expect } from 'vitest'
 import { MANIFEST } from './manifest.js'
 import { NAV_ITEMS } from '../components/NavBar.jsx'
-import { titleForPath, APP_BRAND, SURFACE_PATHS, noteDocumentTitle, EXPLICIT_TITLES } from './pageTitle.js'
+import { titleForPath, APP_BRAND, SURFACE_PATHS, noteDocumentTitle, EXPLICIT_TITLES, MEMBER_PAGE_TITLES } from './pageTitle.js'
 
 const NAV_LABEL_BY_PATH = new Map(NAV_ITEMS.map((i) => [i.to, i.label]))
 
@@ -47,6 +47,8 @@ describe('S1 CP2 — the title is derived from the manifest + NAV_ITEMS, never g
   })
 
   it('a non-surface path with NO surface ancestor returns null (child/redirect/admin)', () => {
+    // (QA pass 3: /alerts and /research/:sym are NAMED on purpose -- EXPLICIT_TITLES -- and are railed below.)
+    const named = EXPLICIT_TITLES.map(([p]) => p)
     // Excludes 'detail' rows nested under a real surface path (/desk/article/:slug
     // under /desk) — those correctly inherit the parent surface's title, tested
     // separately below. A 'child' row is a relative route SEGMENT (e.g. "trades"),
@@ -54,7 +56,7 @@ describe('S1 CP2 — the title is derived from the manifest + NAV_ITEMS, never g
     const other = MANIFEST.filter((m) => {
       if (m.kind === 'surface') return false
       const parent = SURFACE_PATHS.find((p) => m.path === p || m.path.startsWith(`${p}/`))
-      return !parent
+      return !parent && !named.some((p) => m.path === p || m.path.startsWith(`${p}/`))
     })
     expect(other.length).toBeGreaterThan(0) // non-vacuity
     for (const m of other) expect(titleForPath(m.path), `${m.path} (${m.kind})`).toBeNull()
@@ -121,5 +123,28 @@ describe('fix round 1: an open note owns the tab', () => {
     expect(titleForPath('/journal/notebook', '?note=n1')).toBeNull()
     expect(titleForPath('/journal/notebook', '?view=all&note=n1')).toBeNull()
     expect(titleForPath('/journal/notebook', '?view=all')).toBe('Notebook · UCT Intelligence')
+  })
+})
+
+// ⛔ QA pass 3 (2026-12-21): Today kept index.html's "UCT Intelligence: Coming soon" and /alerts, /research/NVDA,
+// /setup-library and /formulas/library kept the previous page's title. The place recorder reads document.title, so
+// "Pick up where you left off" showed those words on the member's other devices (App Review reads "Coming soon").
+describe('QA pass 3: every member page the phone app opens names itself', () => {
+  it.each([
+    ['/today', 'Today'],
+    ['/alerts', 'Price alerts'],
+    ['/setup-library', 'Setup Library'],
+    ['/formulas/library', 'Formula library'],
+    ['/research/NVDA', 'Research'],
+    ['/account/delete', 'Delete account'],
+  ])('%s is "%s — UCT Intelligence"', (path, label) => {
+    expect(titleForPath(path)).toBe(`${label} — ${APP_BRAND}`)
+  })
+  it('no member page title is the pre-launch build title', () => {
+    for (const [p] of MEMBER_PAGE_TITLES) expect(titleForPath(p), p).not.toMatch(/coming soon/i)
+  })
+  it('CONTROL: a path that only starts with the same letters is not named', () => {
+    expect(titleForPath('/todayx')).toBeNull()
+    expect(titleForPath('/researcher')).toBeNull()
   })
 })

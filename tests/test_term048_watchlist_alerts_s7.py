@@ -205,7 +205,8 @@ def test_FLAG_OFF_fires_exactly_as_today_and_never_touches_the_S7_store(env, mon
     assert kwargs["user_id"] == env["user"] and kwargs["severity"] == "warning"
     assert kwargs["data"] == {"symbol": "AKAM", "target_price": 95.0,
                               "current_price": 96.0, "direction": "above",
-                              "research_url": "/research/AKAM"}
+                              # D3 (2026-12-20): the click-through opens the chart on this alert
+                              "research_url": f"/charts?sym=AKAM&alert={a['id']}"}
     (to, subject, _html), = env["calls"]["email"]
     assert (to, subject) == ("member@test", "UCT Alert: AKAM hit $95.00")
 
@@ -224,19 +225,24 @@ def test_FLAG_OFF_dedup_is_todays_one_shot(env):
 
 def test_flag_ON_tells_the_member_the_SAME_thing_as_flag_OFF(env):
     """Member content parity: the S7 route changes the receipt, never the words."""
-    wls.create_alert(env["user"], "AKAM", 95.0, "above")
+    a_off = wls.create_alert(env["user"], "AKAM", 95.0, "above")
     off_reports: list = []
     wls.check_alerts_against_prices({"AKAM": 96.0}, reports=off_reports)
 
     _flag_on(env)
-    wls.create_alert(env["user"], "AKAM", 95.0, "above")
+    a_on = wls.create_alert(env["user"], "AKAM", 95.0, "above")
     on_reports: list = []
     wls.check_alerts_against_prices({"AKAM": 96.0}, reports=on_reports)
 
+    # D3 (2026-12-20): each message links to ITS OWN alert on the chart; that id is the one
+    # difference the two alerts may have, so it is named out before the words are compared.
+    def _same(x, alert_id):
+        return repr(x).replace(alert_id, "<id>")
     off_call, on_call = env["calls"]["add_alert"]
-    assert off_call == on_call
+    assert a_off["id"] in repr(off_call) and a_on["id"] in repr(on_call)
+    assert _same(off_call, a_off["id"]) == _same(on_call, a_on["id"])
     (_, s_off, h_off), (_, s_on, h_on) = env["calls"]["email"]
-    assert (s_off, h_off) == (s_on, h_on)
+    assert (s_off, _same(h_off, a_off["id"])) == (s_on, _same(h_on, a_on["id"]))
     assert off_reports == on_reports == [_TODAY_REPORT]
 
 

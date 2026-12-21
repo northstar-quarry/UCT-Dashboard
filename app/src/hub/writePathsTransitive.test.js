@@ -120,6 +120,14 @@ const ENTRIES = [
       inModule: 'lib/responseBody.js',
       revalidatesVia: 'readSuccessBody',
       why: 'parses the sync POST\'s own response body. It makes no request.',
+    }, {
+      // Lane X11 (2026-12-21): after an acknowledged flag change the phone app refreshes its Home Screen widget.
+      name: 'reloadNativeWidgets',
+      from: '../lib/nativeBridge',
+      inModule: 'lib/nativeBridge.js',
+      revalidatesVia: 'reloadNativeWidgets',
+      why: 'asks the phone shell (window.uctNative.widgets.reload) to refresh its widgets; the shell fetches its own '
+         + 'read-only summary with its own token. The page makes no request; a no-op off the phone app.',
     }],
   },
   {

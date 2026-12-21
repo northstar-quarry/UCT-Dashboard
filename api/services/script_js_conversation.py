@@ -2480,11 +2480,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         verify_repaired = False
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
 
+        # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
+        asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
+                        and isinstance(t.get("text"), str)]
+
         def verified(source: str) -> Any:
             """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
             if source not in verdicts:
                 verdicts[source] = door_self_verify.edit_keeps_colours(
-                    door_self_verify.verify_js(source, message, chart), (prior or {}).get("source") if prior else None)
+                    door_self_verify.verify_js(source, message, chart, earlier=asked_before),
+                    (prior or {}).get("source") if prior else None)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
@@ -2534,6 +2539,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
                 said = said or door_reply(source)
             from api.services import script_conversation as _sc
+            offer = reply_voice.closing_offer(said)    # (2026-12-20) kept last, after every door line below
             # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
             drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source")))   # an edit: only what is new
             legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source)
@@ -2581,6 +2587,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
+            said = reply_voice.offer_last(said, offer)
             from api.services import reply_says_once
             once = reply_says_once.once(said, message, turns)
             if once != said:

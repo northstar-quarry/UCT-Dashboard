@@ -1,3 +1,4 @@
+import { reloadNativeWidgets } from '../lib/nativeBridge'
 import { useState, useEffect, useCallback, useMemo, useRef, useContext } from 'react'
 import { AuthContext } from '../context/AuthContext'
 import { readSuccessBody } from '../lib/responseBody'
@@ -43,6 +44,7 @@ function flushFlagOps() {
       if (!_syncUser || _syncUser.id !== userId) return res
       if (res.ok && res.body && Array.isArray(res.body.items)) {
         ackFlagOps(sent)
+        if (add.length || remove.length) reloadNativeWidgets() // Flagged is the phone widget's list
         applyServerFlagged(res.body.items.map((i) => i?.sym).filter(Boolean), userId)
         _hydratedFor = userId
         if (_flushAgain || hasPendingFlagOps()) { _flushAgain = false; scheduleFlush() }

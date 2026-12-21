@@ -12,7 +12,9 @@
 //
 // ⛔ A MISSING DATE IS AN ABSENCE, NEVER A NEIGHBOUR. The server answers
 // `held: false` for a date it does not hold, and the tile says so in words.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { readWireDate, findWireSection } from '../../lib/wireLink'
+import { markSegmentHeadings } from './segmentHeadings'
 import useSWR from 'swr'
 import TileCard from '../TileCard'
 import jsonFetcher from '../../utils/jsonFetcher'
@@ -45,12 +47,25 @@ function Coverage({ coverage }) {
 
 function WireArchivePanel() {
   const { data: index, error: indexError } = useSWR(INDEX_URL, jsonFetcher)
-  const [picked, setPicked] = useState('')
+  // X7 (2026-12-20): `/morning-wire?date=2026-12-18[#top-picks]` opens THIS tile on that morning (lib/wireLink.js).
+  const [picked, setPicked] = useState(() => (typeof window !== 'undefined' ? readWireDate(window.location.search) || '' : ''))
+  const linkedRef = useRef(picked ? { date: picked, done: false } : null)
+  const replayRef = useRef(null)
   const { data: issue, error: issueError } = useSWR(
     picked ? `${INDEX_URL}/${picked}` : null, jsonFetcher,
   )
   // Memoized identity: React diffs dangerouslySetInnerHTML by object identity.
   const issueHtml = useMemo(() => ({ __html: issue?.html || '' }), [issue?.html])
+  // The linked issue, once it is written: its segments get the same ids as today's, and the page scrolls to the
+  // linked segment (else to the replay itself). Once: picking another date afterwards scrolls nothing.
+  useEffect(() => {
+    const link = linkedRef.current
+    if (!link || link.done || !issue?.held || issue.date !== link.date || !replayRef.current) return
+    link.done = true
+    markSegmentHeadings(replayRef.current)
+    const target = findWireSection(replayRef.current, window.location.hash) || replayRef.current
+    try { target.scrollIntoView({ block: 'start' }) } catch { /* no layout (tests) */ }
+  }, [issue])
 
   let body
   if (indexError) {
@@ -87,7 +102,7 @@ function WireArchivePanel() {
           <p className={styles.absent}>No wire in the archive for {picked}.</p>
         )}
         {picked && !issueError && issue && issue.date === picked && issue.held && (
-          <div className={styles.replay}>
+          <div className={styles.replay} ref={replayRef}>
             <div className={styles.replayLabel}>Replaying the wire of {issue.date}</div>
             <div className={wireStyles.rundownWrap} dangerouslySetInnerHTML={issueHtml} />
           </div>

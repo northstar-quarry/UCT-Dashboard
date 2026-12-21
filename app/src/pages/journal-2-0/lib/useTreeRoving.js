@@ -203,6 +203,7 @@ export default function useTreeRoving({ onMenu } = {}) {
   // The menu key also makes the browser raise its OWN context menu (a `contextmenu` event,
   // after the key). Left alone it opens over the row's menu and takes the keyboard with it.
   // Held back only right after the menu key: a right-click still gets the browser's menu.
+  // touch-menu: holds the browser's menu back after the menu key only (no menu of its own)
   const onContextMenu = useCallback((e) => {
     if (Date.now() - menuKeyAt.current < 1000) e.preventDefault()
   }, [])

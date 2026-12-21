@@ -15,6 +15,7 @@ import JoystickSettingsCard from './settings/JoystickSettingsCard'
 // TERM-078: member-visible AI meters (read-only; GET /api/ai-search/meters).
 import AiMetersCard from './settings/AiMetersCard'
 import AiConsentCard from './settings/AiConsentCard'
+import PlacesCard from './settings/PlacesCard'
 import DeviceSyncCard from './settings/DeviceSyncCard'
 import FasterChartsCard from './settings/FasterChartsCard'
 import AppLockCard from './settings/AppLockCard'
@@ -315,14 +316,17 @@ function CompassVoicePicker({ value, onChange, enabled }) {
             onClick={() => enabled && onChange(v.id)}
           >
             <div className={styles.voiceCardTop}>
-              <Radio
-                name="compass-voice"
-                aria-label={v.label}
-                checked={selected}
-                onChange={() => enabled && onChange(v.id)}
-                disabled={!enabled}
-                onClick={(e) => e.stopPropagation()}
-              />
+              {/* QA pass 3 follow-up: a 44 px hit box around the 22 px radio, drawn at 22 px (styles.hitBox) */}
+              <label className={styles.hitBox} onClick={(e) => e.stopPropagation()}>
+                <Radio
+                  name="compass-voice"
+                  aria-label={v.label}
+                  checked={selected}
+                  onChange={() => enabled && onChange(v.id)}
+                  disabled={!enabled}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </label>
               <span className={styles.voiceName}>{v.label}</span>
               <button
                 type="button"
@@ -624,7 +628,7 @@ function ChartSettingsSection({ prefs, setPref }) {
         <SetGroup label="Moving averages" aside={<span className={styles.chartMiniLabel}>Also editable from the chart's Indicators tab</span>}>
           {averageSlotView(cs).map((ov, i) => ov && (
             <div key={i} className={styles.overlayRow}>
-              <Checkbox aria-label={`Show moving average ${i + 1}`} checked={ov.enabled} onChange={e => updateOverlay(i, 'enabled', e.target.checked)} />
+              <label className={styles.hitBox}><Checkbox aria-label={`Show moving average ${i + 1}`} checked={ov.enabled} onChange={e => updateOverlay(i, 'enabled', e.target.checked)} /></label>
               <span className={styles.maBar} style={{ background: ov.color, opacity: ov.enabled ? 1 : .35 }} aria-hidden="true" />
               <Select
                 aria-label={`Moving average ${i + 1} type`}
@@ -914,10 +918,12 @@ function ActiveSessionsPanel() {
       <p className={styles.lede}>Every device signed in to your account right now. Sign out anything you don't recognize.</p>
       <div className={styles.sessionList}>
         {sessions.map(s => {
-          const label = deviceLabelFromUA(s.user_agent)
+          // phone-app sessions carry the server's label (api/services/client_platform.py), e.g.
+          // 'UCT Android app 1.0.0'; a browser session is described from its user agent here
+          const label = s.app_label || deviceLabelFromUA(s.user_agent)
           return (
             <div key={s.short_id} className={`${styles.sessionRow} ${s.is_current ? styles.sessionRowCurrent : ''}`}>
-              <span className={styles.sessionIcon}><UIcon name={/iOS|Android/.test(label) ? 'pill' : 'columns'} size={15} gold={false} /></span>
+              <span className={styles.sessionIcon}><UIcon name={s.app_label || /iOS|Android/.test(label) ? 'pill' : 'columns'} size={15} gold={false} /></span>
               <div className={styles.sessionInfo}>
                 <div className={styles.sessionLabel}>
                   {label}
@@ -1683,6 +1689,7 @@ const SEARCH_INDEX = [
   { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
   { card: 'notifyLists',    section: 'notifications', title: 'Screener and list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
   { card: 'aiConsent',      section: 'privacy',     title: 'AI features',                keywords: 'ai artificial intelligence consent anthropic openai perplexity claude providers send content compass voice share data allow' },
+  { card: 'places',         section: 'privacy',     title: 'Pick up where you left off', keywords: 'pick up where you left off continue last place places viewing other devices handoff recent history track record privacy delete' },
   { card: 'privacy',        section: 'privacy',     title: 'Download my data',           keywords: 'export download my data json terms privacy policy' },
   { card: 'deviceSync',     section: 'privacy',     title: 'What syncs across your devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
   { card: 'prefsBackup',    section: 'privacy',     title: 'Back up your settings',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
@@ -2283,7 +2290,7 @@ export default function Settings() {
   const tagsCard = (
         <TileCard icon="tag" title="Color tags">
           <div className={styles.section}>
-            <p className={styles.lede}>Name your tags. Right-click any ticker to give it one.</p>
+            <p className={styles.lede}>Name your tags. Right-click a ticker, or press and hold it on a phone or tablet, to give it one.</p>
             {tagColors.map(tc => (
               <div key={tc.key} className={styles.tagRow}>
                 <span className={styles.tagDot} style={{ background: tc.hex }} aria-hidden="true" />
@@ -2393,7 +2400,7 @@ export default function Settings() {
   const sessionCard = (
         <TileCard icon="unlock" title="Sign out">
           <div className={styles.section}>
-            <SetRow label="Sign out of this browser" hint={user?.email ? `Signed in as ${user.email}.` : undefined}>
+            <SetRow label="Sign out on this device" hint={user?.email ? `Signed in as ${user.email}.` : undefined}>
               <button type="button" className={styles.btn} onClick={handleLogout}>
                 Sign out
               </button>
@@ -2444,6 +2451,8 @@ export default function Settings() {
     privacy: [
       card('privacy', privacyCard),
       card('aiConsent', <AiConsentCard />),
+      // Lane Y4 (D5): the member's last places for their other devices, with the opt-out (deletes them).
+      card('places', <PlacesCard />),
       // TERM-076: rendered from the persistence census manifest, never typed.
       card('deviceSync', <DeviceSyncCard />),
       card('prefsBackup', <PreferencesBackupCard />),

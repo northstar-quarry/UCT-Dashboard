@@ -210,7 +210,9 @@ def _run(cmd: List[str], log: Callable[[str], None], *, low_priority: bool = Fal
 
 
 def _locked(label: str, cmd: List[str], timeout_s: int) -> List[str]:
-    return [sys.executable, str(HEAVY_LOCK), "--timeout", str(timeout_s), "--label", label, "run", "--"] + cmd
+    # (2026-12-21) queue class "high": this is production work (members' history lake). At "normal" it waited 1.5 h+
+    # behind chart test runs on 12-20/21, inside a 4 h lock timeout, so a busy night could skip a day's publish.
+    return [sys.executable, str(HEAVY_LOCK), "--timeout", str(timeout_s), "--label", label, "--priority", "high", "run", "--"] + cmd
 
 
 def _bucket_index(bucket: str, prefix: str, symbol: str) -> Optional[dict]:

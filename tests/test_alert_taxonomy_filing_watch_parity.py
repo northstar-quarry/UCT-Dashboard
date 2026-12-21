@@ -375,7 +375,7 @@ class TestDelivery:
         assert call["message"] == f"{_COMPANY} filed a {_NEW_FORM} on {_NEW_FILED}."
 
         extra = call["extra_data"]
-        for key, expected in (("sym", _SYM), ("research_url", f"/research/{_SYM}"),
+        for key, expected in (("sym", _SYM), ("research_url", f"/today?hub={_SYM}"),
                               ("filing_url", _NEW_URL), ("accession", _NEW_ACCESSION),
                               ("form", _NEW_FORM)):
             assert extra[key] == expected, f"extra_data[{key!r}] drifted"
@@ -428,7 +428,7 @@ class TestDelivery:
         assert alert["severity"] == "info"
         assert alert["read"] is False
         assert alert["data"]["accession"] == _NEW_ACCESSION
-        assert alert["data"]["research_url"] == f"/research/{_SYM}"
+        assert alert["data"]["research_url"] == f"/today?hub={_SYM}"
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -464,7 +464,7 @@ class TestReceiptsAndReadState:
         assert not missing_data, f"reconstruction dropped alert.data fields: {missing_data}"
         assert data["symbol"] == data["sym"] == _SYM
         assert data["source"] == "document_arrival"
-        assert data["research_url"] == f"/research/{_SYM}"
+        assert data["research_url"] == f"/today?hub={_SYM}"
         assert data["filing_url"] == _NEW_URL
         assert data["accession"] == _NEW_ACCESSION
         assert data["form"] == _NEW_FORM

@@ -372,37 +372,68 @@ def heal_date(date_str: str, force: bool = False,
             "up_4pct_today": metrics.get("up_4pct_today")}
 
 
-def heal_recent(days: int = 10) -> dict:
+def _per_day_turns_enabled() -> bool:
+    """BREADTH_HEAL_PER_DAY_TURNS (default on): one background-lane turn per session, not one per pass."""
+    return os.environ.get("BREADTH_HEAL_PER_DAY_TURNS", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _turn(lane: Optional[str]):
+    if not lane:
+        import contextlib
+        return contextlib.nullcontext()
+    from api.services import bg_lane
+    return bg_lane.turn(lane)
+
+
+def heal_lane_pass(lane: str, days: int = 10) -> dict:
+    """`heal_recent` as background-lane work on the web pod.
+
+    ⚡ 2026-12-21 (production `/api/health` bg_lane stats): the boot pass ran as ONE lane item of
+    115.2 s (+610 to +726 s), so the lane's one-item-then-pause bound (`bg_lane` duty 0.2, pause
+    capped at 5 s) did not bound it, and every member request in those two minutes queued behind it.
+    Each session is now its own turn: the same work, with the lane's pause between sessions.
+    BREADTH_HEAL_PER_DAY_TURNS=0 restores one turn around the whole pass."""
+    if _per_day_turns_enabled():
+        return heal_recent(days, lane=lane)
+    with _turn(lane):
+        return heal_recent(days)
+
+
+def heal_recent(days: int = 10, lane: Optional[str] = None) -> dict:
     """Scan the last `days` collected sessions and heal any that are degraded.
     (A MISSING recent day is left to the collector / deep-history reconstruction;
-    this targets rows that exist but are bad.)"""
+    this targets rows that exist but are bad.) `lane`: run each session as its own
+    turn of that background lane (`heal_lane_pass`)."""
     if not _ENABLED:
         return {"ok": False, "reason": "disabled"}
     if not _LOCK.acquire(blocking=False):
         return {"ok": True, "busy": True}
     try:
         from api.services import breadth_monitor as bm
-        expected = _expected_universe()
+        with _turn(lane):
+            expected = _expected_universe()
+            dates = _recent_dates(days)
         results = []
         repaired = []
-        for i, d in enumerate(_recent_dates(days)):
-            # ALWAYS repair a stripped universe_list first — it's load-bearing for
-            # the live path and its absence otherwise HIDES the row from _needs_heal
-            # (an empty newest list drives _expected_universe to 0).
-            if ensure_universe_list(d):
-                repaired.append(d)
-            m = bm.raw_row(d)
-            # The newest COLLECTOR days also get a bars-recompute divergence check —
-            # this catches a corrupt collection the cheap signature gate misses
-            # (2026-09-01). A day already healed by us, or already confirmed to agree
-            # this process, is skipped so we don't recompute it every loop.
-            div = (i < _DIVERGENCE_CHECK_DAYS and isinstance(m, dict)
-                   and not m.get("_healed") and d not in _DIV_OK)
-            if _needs_heal(m, expected) or div:
-                res = heal_date(d, check_divergence=div)
-                results.append(res)
-                if div and res.get("skipped") == "recompute agrees":
-                    _DIV_OK.add(d)
+        for i, d in enumerate(dates):
+            with _turn(lane):
+                # ALWAYS repair a stripped universe_list first — it's load-bearing for
+                # the live path and its absence otherwise HIDES the row from _needs_heal
+                # (an empty newest list drives _expected_universe to 0).
+                if ensure_universe_list(d):
+                    repaired.append(d)
+                m = bm.raw_row(d)
+                # The newest COLLECTOR days also get a bars-recompute divergence check —
+                # this catches a corrupt collection the cheap signature gate misses
+                # (2026-09-01). A day already healed by us, or already confirmed to agree
+                # this process, is skipped so we don't recompute it every loop.
+                div = (i < _DIVERGENCE_CHECK_DAYS and isinstance(m, dict)
+                       and not m.get("_healed") and d not in _DIV_OK)
+                if _needs_heal(m, expected) or div:
+                    res = heal_date(d, check_divergence=div)
+                    results.append(res)
+                    if div and res.get("skipped") == "recompute agrees":
+                        _DIV_OK.add(d)
         return {"ok": True, "checked": days, "ul_repaired": repaired,
                 "healed": [r for r in results if r.get("healed")], "attempts": results}
     finally:
@@ -436,9 +467,7 @@ def maybe_auto_heal() -> None:
             # every event-loop stall capture from +3 to +18 min on 2026-11-17. It is a repair: an
             # agreeing recompute writes nothing, and waiting for the settle window means the bars
             # it needs are warm (the reason this hook exists).
-            from api.services import bg_lane
-            with bg_lane.turn("breadth-auto-heal"):
-                heal_recent(5)
+            heal_lane_pass("breadth-auto-heal", 5)      # one lane turn per session
         except Exception as e:
             print(f"[breadth-heal] auto-heal error (non-fatal): {e}")
 
@@ -454,9 +483,7 @@ def start_background_heal(delay_seconds: int = 40) -> None:
     def _run():
         time.sleep(max(0, delay_seconds))
         try:
-            from api.services import bg_lane    # see maybe_auto_heal
-            with bg_lane.turn("breadth-self-heal-boot"):
-                res = heal_recent(10)
+            res = heal_lane_pass("breadth-self-heal-boot", 10)    # see maybe_auto_heal
             print(f"[breadth-heal] boot pass: "
                   f"{len(res.get('healed', []))} healed of last 10")
         except Exception as e:

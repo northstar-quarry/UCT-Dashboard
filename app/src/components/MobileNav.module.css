@@ -52,6 +52,13 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .topBar { background: rgb(26, 28, 23); }
 }
+/* QA pass 3 (2026-12-21): the bar's material above is dark, but the page title is the theme's --text-bright, so with
+   the Light theme every phone page title ("Today", "Journal", ...) was dark text on the dark bar. A light theme
+   gets its own light material. */
+:global([data-theme='light']) .topBar { background: rgba(244, 245, 246, 0.96); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :global([data-theme='light']) .topBar { background: var(--bg-surface, #f4f5f6); }
+}
 
 .pageTitle {
   flex: 1;

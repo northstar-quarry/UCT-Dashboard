@@ -23,6 +23,7 @@ import { sessionState, nextBoundary } from '../lib/marketClock/marketClock'
 import { useNeighborWarm } from '../hooks/useNeighborWarm'
 import { fetchTf } from '../components/chart/timeframes'
 import TickerActionsMenu, { useTickerActions } from '../components/TickerActions'
+import MoreDoor from '../components/mobile/MoreDoor'
 import UIcon from '../components/ui/UIcon'
 import { useChartsSym } from './charts/ChartsSymContext'
 import usePreferences, { parsePref } from '../hooks/usePreferences'
@@ -387,6 +388,8 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
               {showLogos && <span className={styles.stockLogo} data-logo-slot=""><CompanyLogo sym={h.sym} name={h.name} size={logoSize} round /></span>}
               {getTag && getTag(h.sym) && <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: TAG_BY_KEY[getTag(h.sym)]?.hex, marginRight: 4 }} />}
               <span className={styles.sym}>{h.sym}</span>
+              {/* touch door: the same ticker menu the row's hold opens (Lane Y7) */}
+              {tickerActions && !editing && <MoreDoor className={styles.rowDoor} label={h.sym} onOpen={(ev) => tickerActions.openMenu(ev, h.sym)} />}
             </span>
             {editing && onRemoveSym ? (
               <button

@@ -114,8 +114,8 @@
    "id": "JR13",
    "mutant": "the read key is split in the wrong order (the symbol read as the timeframe)",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "    const { sym, tf, field, back } = k\n",
-   "to": "    const { tf: sym, sym: tf, field, back } = k\n",
+   "from": "    const { sym, tf, field, back, inside } = k\n",
+   "to": "    const { tf: sym, sym: tf, field, back, inside } = k\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
    "expectRed": "the ratio"
   },

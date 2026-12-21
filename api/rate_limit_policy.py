@@ -298,6 +298,11 @@ FAMILIES: dict[str, Family] = {
          "/api/pre-trade-checklist", "/api/psychology-events", "/api/coaching-notes",
          "/api/skill-assessments", "/api/wire-feedback", "/api/charts",
          "/api/workspace", "/api/tracings", "/api/address",
+         # The member's AI features yes/no (ai_consent.py): one read per load, one write per choice.
+         "/api/ai-consent",
+         # Lane Y4 (D5): the member's last places. One write per settled navigation (debounced 2 s,
+         # plus one on hide), one read per Today open, and the Settings switch.
+         "/api/me/places",
          # COV-06 version history of the member's own screens/layouts/watchlists, and the
          # member's saved option spreads.
          "/api/artifact-versions", "/api/options/spread-book",

@@ -114,7 +114,8 @@ def test_semantic_rules_catch_what_the_schema_cannot():
 
 def _long_press_ms_in_the_hook():
     src = (ROOT / "app" / "src" / "components" / "mobile" / "useLongPress.js").read_text(encoding="utf-8")
-    m = re.search(r"\{\s*ms\s*=\s*(\d+)", src)
+    # The default is the exported constant (`ms = LONG_PRESS_MS` in the options), so read the constant.
+    m = re.search(r"export const LONG_PRESS_MS\s*=\s*(\d+)", src) or re.search(r"\{\s*ms\s*=\s*(\d+)", src)
     assert m, "useLongPress declares its default ms"
     return int(m.group(1))
 
@@ -130,7 +131,7 @@ def test_the_phone_readout_step_long_presses_the_chip_and_desktop_still_clicks()
 
 
 def test_the_long_press_outlasts_use_long_press():
-    assert cap.LONG_PRESS_MIN_MS == _long_press_ms_in_the_hook() == 450
+    assert cap.LONG_PRESS_MIN_MS == _long_press_ms_in_the_hook() == 500
     assert cap.LONG_PRESS_MS == 600
 
 

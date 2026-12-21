@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { vi, describe, beforeEach } from 'vitest'
+import { vi, describe, beforeEach, beforeAll } from 'vitest'
 
 const navigateMock = vi.fn()
 vi.mock('react-router-dom', async (orig) => ({ ...(await orig()), useNavigate: () => navigateMock }))
@@ -44,6 +44,11 @@ vi.mock('../chart/SymbolSearch', () => ({
 
 import { TickerHubProvider, useTickerHub } from './TickerHubContext'
 import TickerHubSheet from './TickerHubSheet'
+
+// The real ChartPane is a large module graph: its first import takes ~20 s in this environment, longer than any
+// reasonable findBy wait, so the sheet's lazy chart sat on "Loading chart…" and the test below never saw it. Load it
+// once up front; the sheet's own lazy() then resolves at once and the test still checks the REAL pane (its TF row).
+beforeAll(async () => { await import('../chart/pane/ChartPane') }, 120000)
 
 function Opener() {
   const { openTicker } = useTickerHub()
@@ -89,7 +94,9 @@ test('opens with header, action buttons, TF chips and Compass', async () => {
   // headroom before asserting on timeframe labels it renders.
   await screen.findByTestId('stock-chart', {}, { timeout: 8000 })
   expect(screen.getByText('1W')).toBeInTheDocument()
-  expect(screen.getByText('🧭 Ask Compass about AAPL')).toBeInTheDocument()
+  // The Compass button's label carries the app's compass icon, never an emoji.
+  const ask = screen.getByRole('button', { name: 'Ask Compass about AAPL' })
+  expect(ask.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
 })
 
 test('Chart action navigates to /charts', () => {

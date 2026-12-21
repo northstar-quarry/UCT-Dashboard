@@ -106,7 +106,8 @@ class TestEnroll:
         assert e.value.status == 400
 
     def test_one_live_credential_per_device_and_three_per_member(self, monkeypatch):
-        monkeypatch.setenv("SESSION_DEVICE_LIMIT", "20")   # not the device limit's kick under test here
+        monkeypatch.setenv("SESSION_LIMIT_MODE", "flat")   # the device limit's kick is not under test here:
+        monkeypatch.setenv("SESSION_DEVICE_LIMIT", "20")   # a flat pool of 20 keeps every session
         u = _member()
         a = dl.enroll(u, _session(u["id"]), device_id=DEV)
         b = dl.enroll(u, _session(u["id"]), device_id=DEV)
@@ -278,7 +279,8 @@ def _live(cid):
 
 
 class TestRevocation:
-    def test_password_change_revokes_every_other_device_but_keeps_the_callers(self):
+    def test_password_change_revokes_every_other_device_but_keeps_the_callers(self, monkeypatch):
+        monkeypatch.setenv("SESSION_LIMIT_MODE", "flat")   # two phone apps at once: the flat pool keeps both (Lane X12)
         u = _member()
         t1, t2 = _session(u["id"]), _session(u["id"])
         mine = dl.enroll(u, t1, device_id=DEV)
@@ -329,8 +331,9 @@ class TestRevocation:
         assert dl.revoke_all_for_user(u["id"], "x") == 0
         assert _rows("SELECT name FROM sqlite_master WHERE name='app_device_credentials'") == []
 
-    def test_routes(self, on):
+    def test_routes(self, on, monkeypatch):
         from api.main import app
+        monkeypatch.setenv("SESSION_LIMIT_MODE", "flat")   # two phone apps at once: the flat pool keeps both (Lane X12)
         u = _member()
         t_this, t_other = _session(u["id"]), _session(u["id"])
         this = dl.enroll(u, t_this, device_id=DEV)
@@ -440,7 +443,9 @@ class TestRoutes:
 
     def test_the_browser_cannot_use_the_doors(self, client, on):
         u, tok, cred = _enrolled()
-        client.cookies.set("uct_session", _session(u["id"]))
+        # the browser's own session (a web session: per device class it does not replace the phone app's, Lane X12)
+        client.cookies.set("uct_session", auth_service.create_session(u["id"], user_agent=WEB_UA,
+                                                                      ip_address="203.0.113.5"))
         assert client.post("/api/app/device-login/enroll", headers={"User-Agent": WEB_UA},
                            json={"device_id": DEV2}).status_code == 403
         code = dl.login(cred["credential_id"], cred["secret"], device_id=DEV)["code"]
@@ -477,3 +482,63 @@ class TestRoutes:
     def test_next_is_same_origin_only(self, nxt, expect):
         from api.routers.device_login import safe_next
         assert safe_next(nxt) == expect
+
+
+# ── Android (the twin shell, same protocol and gate) ────────────────────────────────────────────
+
+ANDROID_UA = ("Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Version/4.0 Chrome/131.0.6778.200 Mobile Safari/537.36 UCTApp/android/1.0.0")
+
+
+class TestAndroid:
+    @pytest.fixture
+    def client(self):
+        from api.main import app
+        return TestClient(app)
+
+    def test_android_is_404_while_the_gate_is_off(self, client):
+        r = client.post("/api/app/device-login/enroll", headers={"User-Agent": ANDROID_UA},
+                        json={"device_id": DEV, "platform": "android", "device_label": "UCT Android app"})
+        assert r.status_code == 404
+
+    def test_round_trip_and_settings_label(self, client, on):
+        u = _member()
+        tok = auth_service.create_session(u["id"], user_agent=ANDROID_UA, ip_address="203.0.113.7")
+        client.cookies.set("uct_session", tok)
+        r = client.post("/api/app/device-login/enroll", headers={"User-Agent": ANDROID_UA},
+                        json={"device_id": DEV, "platform": "android", "device_label": "UCT Android app",
+                              "app_version": "1.0.0"})
+        assert r.status_code == 200, r.text
+        cred = r.json()
+        client.cookies.clear()
+        r = client.post("/api/app/device-login", headers={"User-Agent": ANDROID_UA},
+                        json={"credential_id": cred["credential_id"], "secret": cred["secret"],
+                              "device_id": DEV, "app_version": "1.0.0"})
+        assert r.status_code == 200, r.text
+        r = client.get(f"/api/app/session/claim?code={r.json()['code']}&next=/charts",
+                       headers={"User-Agent": ANDROID_UA}, follow_redirects=False)
+        assert r.status_code == 303
+        client.cookies.set("uct_session", r.cookies.get("uct_session"))
+        (row,) = client.get("/api/app/device-login").json()["credentials"]
+        assert row["platform"] == "android" and row["device_label"] == "UCT Android app"
+        # Settings > Active sessions: the claimed session reads as the Android app, not "Chrome on Android"
+        sessions = client.get("/api/auth/sessions").json()["sessions"]
+        current = [s for s in sessions if s["is_current"]]
+        assert current and current[0]["app_label"] == "UCT Android app 1.0.0"
+
+    def test_an_unlabelled_android_enrol_still_reads_as_the_android_app(self):
+        u = _member()
+        tok = _session(u["id"])
+        dl.enroll(u, tok, device_id=DEV, platform="android", device_label="something else")
+        assert _rows("SELECT device_label FROM app_device_credentials")[0]["device_label"] == "UCT Android app"
+        tok2 = _session(u["id"])
+        dl.enroll(u, tok2, device_id=DEV2, platform="ios")
+        labels = {r["device_label"] for r in _rows("SELECT device_label FROM app_device_credentials")}
+        assert labels == {"UCT Android app", None}
+
+    def test_a_browser_session_has_no_app_label(self, client):
+        u = _member()
+        tok = auth_service.create_session(u["id"], user_agent=WEB_UA, ip_address="203.0.113.8")
+        client.cookies.set("uct_session", tok)
+        (s,) = client.get("/api/auth/sessions").json()["sessions"]
+        assert s["app_label"] is None

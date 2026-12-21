@@ -163,3 +163,48 @@ def test_a_read_that_hangs_does_not_hold_the_member():
 
 def test_the_limit_is_a_few_seconds():
     assert 0 < dsv.LOOKUP_LIMIT_S <= 3
+
+
+# ⭐ (2026-12-20, headline HL1220 breadth-D001: a build reading `ECON:UST10Y2Y` and `FRED:DFF` was never checked) an economic
+# series is read off the econ service's process cache: a value it holds at any age, never R2, and a miss never remembered
+@pytest.mark.parametrize("key", ["ECON:UST10Y2Y", "FRED:DFF"])
+def test_an_economic_series_is_read_by_the_check(key):
+    assert dsv.market_read(key)
+
+
+def test_a_held_economic_document_is_served_past_its_ttl_and_a_miss_is_never_remembered(monkeypatch, started):
+    from api.services.econ import serving
+    monkeypatch.setattr(serving, "_cache", {})
+    loads: list = []
+
+    def load_from_r2():
+        loads.append(held_only.active())
+        return None if held_only.active() else {"doc": 1}       # under held_only R2 is never asked: the miss
+    with held_only.reading():
+        assert serving._cached("art:x", load_from_r2) is None
+    assert "art:x" not in serving._cache                          # MUTATION: remembered, the member's chart reads nothing
+    assert serving._cached("art:x", load_from_r2) == {"doc": 1}   # the member's own read, outside the check
+    serving._cache["art:x"] = (0.0, {"doc": 1})                   # far past its TTL
+    with held_only.reading():
+        assert serving._cached("art:x", load_from_r2) == {"doc": 1}
+    assert loads == [True, False]                                 # the held value served, nothing loaded
+    assert started == []
+
+
+def test_CONTROL_outside_the_check_a_stale_economic_document_is_reloaded(monkeypatch):
+    from api.services.econ import serving
+    monkeypatch.setattr(serving, "_cache", {"art:x": (0.0, {"doc": "old"})})
+    assert serving._cached("art:x", lambda: {"doc": "new"}) == {"doc": "new"}
+
+
+def test_a_fred_series_not_held_is_never_asked_for_by_the_check(monkeypatch, started):
+    from api.services import fred_series
+    asked: list = []
+    monkeypatch.setattr(fred_series, "read_doc", lambda sid: None)
+    monkeypatch.setattr(fred_series, "read_status", lambda: {"keyConfigured": True})
+    monkeypatch.setattr(fred_series, "ask", lambda sid, now=None: asked.append(sid) or True)
+    with held_only.reading():
+        assert fred_series.build_bars("FRED:DFF")["bars"] == []
+    assert asked == []
+    fred_series.build_bars("FRED:DFF")
+    assert asked == ["DFF"]                                       # CONTROL: the chart's own read still asks

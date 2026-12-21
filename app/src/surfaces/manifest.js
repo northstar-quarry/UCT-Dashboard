@@ -53,6 +53,7 @@ export const MANIFEST = [
   // ⭐ ADDED 2026-12-19: the mobile Today page (phone, tablet and app home, feat/mobile-today) landed in App.jsx
   // without a row here. Telemetry has not measured it, so `order` is null.
   r("/today", "Today", "surface"),
+  r("/alerts", "AlertsCenter", "detail"),
   r("/morning-wire", "MorningWire", "surface", 8),
   r("/uct-20", "UCT20", "surface"),
   r("/charts", "ChartsWorkspace", "surface", 5),
