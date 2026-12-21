@@ -8803,6 +8803,9 @@ function StockChartBody({
     return () => { alive = false; cancelAfterPaint(startH); fl.stop(); try { unsubRange() } catch { /* gone */ } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [_toPresent, chartReady])
+  // Set by ChartMarginHandles while the margin arrows are mounted: (which) => opens that arrow's color picker (Lane Y7).
+  const marginArrowsDoorRef = useRef(null)
+  const registerMarginArrowsDoor = useCallback((fn) => { marginArrowsDoorRef.current = fn }, [])
   const buildRegionSections = useCallback((region, clickPrice) => {
     const setCs = (path, value) => {
       const next = { ...cs }
@@ -9122,6 +9125,9 @@ function StockChartBody({
       items.push(indicatorsItem)
       if (addIndicatorItem) items.push(addIndicatorItem)
       if (volumeOverlayItem) items.push(volumeOverlayItem)
+      // The margin-arrow color picker's visible door (Lane Y7): on touch its only other way in is a hold on an arrow.
+      // Present only while the arrows are mounted (ChartMarginHandles sets the ref); opens the arrow's own picker.
+      if (marginArrowsDoorRef.current) items.push({ id: 'pr-arrow-color', label: 'Margin arrow color…', onSelect: () => marginArrowsDoorRef.current?.('top') })
       secs.push({ id: 'region', title: 'Chart', items })
       if (tfSection) secs.push(tfSection)
       secs.push(ctSection)
@@ -23307,6 +23313,7 @@ function StockChartBody({
       {/* (owner 12-03) only in the TC2000 movement style; the classic style shows no arrows. */}
       {!showFatalError && chartReady && !hideScaleToggle && !exactDateRange && !compactAxes && navStyle === 'arrows' && !frozen && (
         <ChartMarginArrows
+          registerDoor={registerMarginArrowsDoor}
           styles={styles}
           chartRef={chartRef}
           containerRef={containerRef}
