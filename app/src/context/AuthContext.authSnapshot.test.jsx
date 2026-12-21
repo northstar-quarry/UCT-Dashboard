@@ -206,6 +206,10 @@ describe('a warm reload renders the held member while /me is out', () => {
     act(() => { S.seen.logout() })            // its request never answers (a deploy)
     expect(localStorage.getItem(AUTH_SNAPSHOT_KEY), 'the kept answer outlived a held sign-out').toBeNull()
     expect(localStorage.getItem('uct.signedIn.v1'), 'the signed-in mark outlived a held sign-out').toBeNull()
+    // Isolation: logout() goes on (seal, shell sign-out, device unregister) and only THEN sends its request. Ending the
+    // test before that let the request leave after afterEach unstubbed fetch: Node's own fetch then threw
+    // ERR_INVALID_URL on '/api/auth/logout' into a later test (a flaky shard). Wait until it reaches the held request.
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u) === '/api/auth/logout')).toBe(true))
   })
 
   it('AS13 (Lane O1) no seed over ANOTHER account\'s data on this browser: the page waits for /me', async () => {

@@ -240,6 +240,15 @@ EXEMPT: dict[str, str] = {
                                "dark behind SCREENER_LAYOUT_GALLERY_ENABLED (42a1d76998)",
     "tsdr_lessons": "not-a-saved-object: the owner's #tsdr Discord voice lessons in the recap pipeline (posted to "
                     "Discord and YouTube); author_id is a Discord author, no member's data lives here (5a4b067ae6)",
+    # 2026-12-20 (Lane Z): two tables the saved-indicator work added. Door evidence: no app/src route or URL
+    # parameter opens either (searchParams/useParams; SavedIndicatorScans.jsx opens a scan by click only).
+    "indicator_scan_saved": "no-door: a member's saved indicator scan is opened from the scanner's Saved scans "
+                            "list (screener/indicatorScan/SavedIndicatorScans.jsx), never by URL; give it a kind "
+                            "when a link opens one (68bf02d1dc)",
+    "definition_version_labels": "not-a-saved-object: a label a member put on one stored version of their saved "
+                                 "indicator; it is history of that indicator, reached from its version list",
+    "member_places": "not-a-saved-object: a place the member visited, recorded for 30 days for the Today card's "
+                     "Pick up where you left off (#5669, Lane Y4); each row IS a view URL already, nothing to address",
     "txn_collections": "no-door: a Research Library collection is opened inside the Trade Exchange News "
                        "collections widget on /charts (TradeExchangeNewsCollections.jsx), never by URL (#548)",
 }

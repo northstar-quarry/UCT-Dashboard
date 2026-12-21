@@ -98,7 +98,9 @@ describe('editing a tracker', () => {
   it('tracker_kind_fixed_after_create', async () => {
     const { onSaved } = mount({ trackerId: 't1' })
     expect(await screen.findByRole('heading', { name: 'Edit tracker' })).toBeTruthy()
-    expect(radio('Number').checked).toBe(true)
+    // The title is up before the tracker has loaded; its form follows the GET. Wait for the form, not the title
+    // (a slow remote shard read the radios before they existed: "Unable to find ... radio ... Number").
+    expect((await screen.findByRole('radio', { name: 'Number' })).checked).toBe(true)
     expect(screen.getByText(S_KIND_FIXED)).toBeTruthy()
     for (const k of ['Yes / no', 'Number', '1-5 scale', 'Duration']) {
       expect(radio(k).getAttribute('aria-disabled')).toBe('true')

@@ -2175,9 +2175,16 @@ def _record_deletion_tombstone_or_refuse(conn, user_id: str) -> dict:
 #: `DELETE FROM users`. ⛔ Never in `account_purge`, which runs BEFORE this: a cascade that
 #: then failed would leave a LIVE account, password-only, with its second factor gone.
 #: `tools/account_deletion_manifest.py` reads this tuple by AST.
+#:
+#: The cross-device change counter (member_sync.py, Lane X2) is here too, for a different reason: its
+#: rows are WRITTEN BY TRIGGERS on `user_preferences`, `watchlists` and `watchlist_items`, and this
+#: cascade's own walk deletes the member's watchlists (FK to users) AFTER `account_purge` has run. A
+#: delete of the counter any earlier is undone by those triggers; here it runs after the last of them.
 DELETED_WITH_THE_ACCOUNT_ROW = (
     "user_totp",           # totp_service.py -- the member's 2FA secret
     "user_backup_codes",   # totp_service.py -- their 2FA backup codes
+    "member_sync_head",    # member_sync.py -- their change counter
+    "member_sync_scope",   # member_sync.py -- which of their keys/lists changed when, and on which device class
 )
 
 

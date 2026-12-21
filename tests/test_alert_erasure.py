@@ -794,6 +794,63 @@ def test_2FA_goes_IF_AND_ONLY_IF_the_account_row_goes(tmp_path, monkeypatch):
         conn.close()
 
 
+def _with_sync_and_evictions(conn):
+    """Lane X2's cross-device change counter (its triggers live) and Lane X12's eviction notes, for
+    both members: a preference, a watchlist with a row, and one note of a signed-out session each."""
+    from api.services import member_sync
+    from api.services.auth_db import ensure_session_evictions
+    member_sync.ensure_schema(conn)
+    ensure_session_evictions(conn)
+    for uid in (GONE, STAYS):
+        conn.execute("INSERT INTO user_preferences (id, user_id, pref_key, pref_value) VALUES (?, ?, 'today_layout', '1')",
+                     (f"p-{uid}", uid))
+        conn.execute("INSERT INTO watchlists (id, user_id, name) VALUES (?, ?, 'mine')", (f"w-{uid}", uid))
+        conn.execute("INSERT INTO watchlist_items (id, watchlist_id, sym) VALUES (?, ?, 'AAPL')", (f"i-{uid}", f"w-{uid}"))
+        conn.execute("INSERT INTO session_evictions (token_hash, user_id, reason, by_class) VALUES (?, ?, 'cap', 'iphone')",
+                     (f"t-{uid}", uid))
+    conn.commit()
+
+
+def _sync_and_evictions(conn, uid):
+    return tuple(conn.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id = ?", (uid,)).fetchone()[0]
+                 for t in ("member_sync_head", "member_sync_scope", "session_evictions"))
+
+
+def test_the_change_counter_and_eviction_notes_leave_with_the_account_and_stay_gone(tmp_path, monkeypatch):
+    """Apple 5.1.1(v). `member_sync_*` (the member's id, the keys and lists they changed, the device class
+    that changed them) is written by TRIGGERS, and the cascade's own walk deletes the member's watchlists
+    after the purge ran: a counter deleted by the purge comes straight back. So it goes beside the account
+    row, after the last trigger; `session_evictions` goes in the purge. The same two calls are the
+    tombstone replay on a restored backup (`account_tombstones.replay_on_db`)."""
+    from api.routers.auth import _cascade_delete_user
+    from api.services import account_tombstones as at
+    from api.services.journal_two import account_purge
+    monkeypatch.setenv(at.LOCAL_STORE_ENV, str(tmp_path / "tombs"))
+    conn = _auth_db(tmp_path)
+    try:
+        _with_sync_and_evictions(conn)
+        before = _sync_and_evictions(conn, STAYS)
+        assert _sync_and_evictions(conn, GONE)[0] == 1 and min(before) > 0, before   # non-vacuous
+        account_purge.purge_user_data(GONE, conn)
+        _cascade_delete_user(conn, GONE)
+        assert _row(conn, "SELECT id FROM users WHERE id = ?", GONE) is None
+        assert _sync_and_evictions(conn, GONE) == (0, 0, 0), _sync_and_evictions(conn, GONE)
+        assert _sync_and_evictions(conn, STAYS) == before
+    finally:
+        conn.close()
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    conn = _auth_db(restored)
+    try:
+        _with_sync_and_evictions(conn)
+        rep = at.replay_on_db(conn, [GONE])
+        assert rep["replayed"] == [GONE] and not rep["still_present"], rep
+        assert _sync_and_evictions(conn, GONE) == (0, 0, 0), _sync_and_evictions(conn, GONE)
+        assert min(_sync_and_evictions(conn, STAYS)) > 0
+    finally:
+        conn.close()
+
+
 # ── 8. every delete the sweep runs by member is an INDEXED lookup ──────────────────────────
 
 def _plan(conn, sql, *args) -> str:

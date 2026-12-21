@@ -2263,8 +2263,8 @@
   pointer-events: none; white-space: nowrap; z-index: 2;
 }
 .swipeHint[data-kind="left"] { color: var(--ut-gold, #c9a84c); }
-.swipeHint[data-kind="leftLong"] { color: #7fb4ff; }
-.swipeHint[data-kind="right"] { color: #ff7a7f; }
+.swipeHint[data-kind="leftLong"] { color: var(--info); }
+.swipeHint[data-kind="right"] { color: var(--danger-ink); }
 .changeCell[data-chg-cycle] { cursor: pointer; }
 .swipeUndo {
   position: fixed; left: 50%; transform: translateX(-50%);
