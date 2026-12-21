@@ -11,6 +11,10 @@
 //   Q4 an INCOMPLETE gap is never patched (its frame's partial rows are on the device); tailOnly never reads a patch
 //   Q6 the hole's minute had an EARLY file applied here before the hole: a patch row REPLACES its row exactly (the copy is
 //      a whole device's); a symbol it gave a bar the patch says did not trade is NOT taken (it keeps the gap)
+//   Q7 (review of #5720) TWO holes, a patch for one: the symbol still refuses until the other is proven too; then exact
+//   Q8 an INCOMPLETE gap beside a patched one: the symbol still refuses (only the whole repair replaces partial rows)
+//   Q9 a device gap WIDER than the patch's minutes: the symbol still refuses (a minute no patch proved)
+//   Q10 a patch read resets the 404 count: PATCH_MISSES_OFF counts misses IN A ROW
 //   Q5 while the head says `patching`, or for PATCH_EAGER_MS after the gap, it is read every PATCH_CHECK_MS, else every
 //      repairCheckMs
 import { describe, it, expect } from 'vitest'
@@ -69,6 +73,19 @@ function holeRows(sym) {
   return out
 }
 const JOB = 1_796_830_000_000
+/** `holeRows` for any seqs: { minute: { sym: row } } of `syms`. */
+function rowsAt(syms, seqs) {
+  const rows = {}
+  for (const s of seqs) {
+    const f = decodeFrame(FRAMES[s])
+    for (const b of f.blocks) {
+      if (b.kind !== KIND_ONTIME || b.minute !== f.minute) continue
+      for (let r = b.start; r < b.end; r++) { const sym = f.symbols[f.sym[r]]; if (syms.includes(sym)) (rows[String(b.minute)] ??= {})[sym] = [f.o[r], f.h[r], f.l[r], f.c[r], f.v[r]] }
+    }
+  }
+  return rows
+}
+const minuteOfSeq = (s) => decodeFrame(FRAMES[s]).minute
 function patchOf(k, symbols, extra = {}) {
   const rows = {}
   for (const sym of symbols) for (const [m, r] of Object.entries(holeRows(sym))) (rows[m] ??= {})[sym] = r
@@ -309,5 +326,94 @@ describe('a publisher hole patched symbol by symbol', () => {
     const ref = await reference(through)
     expect(view(r.overlay, 'DENSE')).toEqual(view(ref.overlay, 'DENSE'))
     expect(r.overlay.why('RTHONLY', '5', PREV)).toBe('gap')
+  })
+
+  /** A device current through 13:54 at 13:55:08, then caught up at 14:00:08 through 599 on an edge holding `files`. */
+  async function gapped(files, head) {
+    const st = { head: { day: 20261118, seq: 594, today_seq: 594 }, today: FRAMES.slice(0, 595), files: filesOf(FRAMES, 594), patches: {} }
+    const r = rig(st)
+    r.clock.ms = at(13, 55, 8)
+    r.feed.visible(true)
+    await r.feed.start()
+    await r.round()
+    Object.assign(st, { head: { day: 20261118, seq: 599, today_seq: 594, ...head }, files })
+    r.clock.ms = at(14, 0, 8)
+    r.feed.visible(true)
+    await r.round()
+    return { r, st }
+  }
+
+  it('Q7 two holes, a patch for one: still refused; the second job\'s patch lifts it, exactly', async () => {
+    const files = filesOf(FRAMES, 599, [595, 596, 598])
+    files[597] = rewrite(FRAMES[597], { prevSeq: 594 })
+    files[599] = rewrite(FRAMES[599], { prevSeq: 597 })
+    const J2 = JOB + 300_000
+    const { r, st } = await gapped(files, { patches: [{ id: JOB, n: 1, minutes: [[M595, M596]] }], patching: true })
+    st.patches[`patch-${JOB}-0.json`] = { ...patchOf(0, ['DENSE']) }
+    r.clock.ms += PATCH_CHECK_MS + 1000
+    r.feed.visible(true)
+    await r.round()
+    expect(r.feed.status().consumer.gaps.map((g) => [g.fromSeq, g.toSeq, g.reason])).toEqual([[595, 596, 'not-published'], [598, 598, 'not-published']])
+    expect(r.feed.status().consumer.patches.applied, 'NON-VACUITY: the first hole\'s patch was applied').toBe(1)
+    for (const tf of TFS) expect(r.overlay.why('DENSE', tf, PREV), tf).toBe('gap')
+    const m598 = minuteOfSeq(598)
+    st.head = { ...st.head, patches: [{ id: JOB, n: 1, minutes: [[M595, M596]] }, { id: J2, n: 1, minutes: [[m598, m598]] }] }
+    st.patches[`patch-${J2}-0.json`] = { v: 1, day: 20261118, id: J2, k: 0, minutes: [[m598, m598]], symbols: ['DENSE'], rows: rowsAt(['DENSE'], [598]) }
+    r.clock.ms += PATCH_CHECK_MS + 1000
+    r.feed.visible(true)
+    await r.round()
+    expect(r.feed.status().consumer.patches.applied).toBe(2)
+    const ref = await reference()
+    expect(view(r.overlay, 'DENSE')).toEqual(view(ref.overlay, 'DENSE'))
+  })
+
+  it('Q8 an incomplete gap beside a patched one: still refused', async () => {
+    const files = filesOf(HOLED, 599, [595, 596])
+    files[598] = rewrite(FRAMES[598], { incomplete: true })
+    const { r, st } = await gapped(files, { patches: [{ id: JOB, n: 1, minutes: [[M595, M596]] }], patching: true })
+    st.patches[`patch-${JOB}-0.json`] = patchOf(0, ['DENSE'])
+    r.clock.ms += PATCH_CHECK_MS + 1000
+    r.feed.visible(true)
+    await r.round()
+    expect(r.feed.status().consumer.gaps.map((g) => g.reason).sort()).toEqual(['incomplete', 'not-published'])
+    expect(r.feed.status().consumer.patches.applied, 'NON-VACUITY').toBe(1)
+    for (const tf of TFS) expect(r.overlay.why('DENSE', tf, PREV), tf).toBe('gap')
+  })
+
+  it('Q9 a device gap wider than the patch\'s minutes: still refused', async () => {
+    const files = filesOf(FRAMES, 599, [595, 596, 597])
+    files[598] = rewrite(FRAMES[598], { prevSeq: 594 })
+    const { r, st } = await gapped(files, { patches: [{ id: JOB, n: 1, minutes: [[M595, M596]] }], patching: true })
+    st.patches[`patch-${JOB}-0.json`] = patchOf(0, ['DENSE'])
+    r.clock.ms += PATCH_CHECK_MS + 1000
+    r.feed.visible(true)
+    await r.round()
+    expect(r.feed.status().consumer.gaps.map((g) => [g.fromSeq, g.toSeq])).toEqual([[595, 597]])
+    expect(r.feed.status().consumer.patches.applied, 'NON-VACUITY').toBe(1)
+    for (const tf of TFS) expect(r.overlay.why('DENSE', tf, PREV), tf).toBe('gap')
+  })
+
+  it('Q10 a patch read resets the 404 count: misses count IN A ROW', async () => {
+    const st = {
+      head: { day: 20261118, seq: 599, today_seq: 594, patches: [{ id: JOB, n: 1, minutes: [[M595, M596]] }], patching: true },
+      today: FRAMES.slice(0, 595), files: filesOf(HOLED, 599, [595, 596]), patches: {},
+    }
+    const r = rig(st)
+    r.feed.visible(true)
+    await r.feed.start()
+    await r.round()
+    const tick = async () => { r.clock.ms += PATCH_CHECK_MS + 1000; r.feed.visible(true); await r.round() }
+    const misses = () => r.feed.status().consumer.patches.misses
+    for (let i = 0; i < 20 && misses() < PATCH_MISSES_OFF - 1; i++) await tick()   // one short of off
+    expect(r.feed.status().consumer.patches).toMatchObject({ misses: PATCH_MISSES_OFF - 1, off: false })
+    st.patches[`patch-${JOB}-0.json`] = patchOf(0, ['DENSE'])
+    await tick()
+    expect(r.feed.status().consumer.patches).toMatchObject({ fetched: 1, misses: 0, off: false })
+    st.head = { ...st.head, patches: [{ id: JOB, n: 2, minutes: [[M595, M596]] }] }   // patch 1 listed, never there
+    for (let i = 0; i < 20 && misses() < PATCH_MISSES_OFF - 1; i++) await tick()
+    expect(r.feed.status().consumer.patches).toMatchObject({ misses: PATCH_MISSES_OFF - 1, off: false })
+    st.patches[`patch-${JOB}-1.json`] = patchOf(1, ['THIN'])
+    await tick()
+    expect(r.feed.status().consumer.patches).toMatchObject({ fetched: 2, off: false })
   })
 })

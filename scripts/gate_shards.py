@@ -475,8 +475,10 @@ GATE_READ_PATHS = (
     "api/services/journal_two/note_connectors/test_connector_corpora.py",
     "api/services/uct_agent/scan/eval/composition_flatten_cases.json",
     # ⛔ READ BY app/src/components/chart/engine/__tests__/storeIntradayAgreement.test.js (train e98, #2769): it
-    # pins the witness's price grain to `PRICE_DP` in this file. Exact path.
+    # pins the witness's price grain to `PRICE_DP` in price_grain.py (the one declaration, 2026-12-21) and that
+    # bars_fetch.py imports it from there. Exact paths.
     "api/services/bars_fetch.py",
+    "api/services/price_grain.py",
     # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#3793): ledgered `keep`
     # for its hand-listed price calls. Exact path.
     "api/services/own_data_units.py",

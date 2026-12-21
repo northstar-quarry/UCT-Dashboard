@@ -831,3 +831,18 @@ def test_r12_a_batch_that_is_not_its_repairs_is_never_written(monkeypatch):
     assert b._publish_patches() == 0 and b.stats["patches_dropped"] == 5 and b.patches[0]["n"] == n0
     b._repair_done(good)
     assert b._publish_patches() == 1 and b.patches[0]["n"] == n0 + 1
+
+
+def test_r13_a_hole_longer_than_patch_minutes_max_is_not_patched_the_whole_repair_covers_it(monkeypatch):
+    """(review of #5720) A patch's size grows with the hole: a hole of more never-published minutes than
+    PATCH_MINUTES_MAX gets no patches at all (no patch written, none listed); the whole repair is unchanged."""
+    assert mfp.PATCH_MINUTES_MAX == 3
+    monkeypatch.setattr(mfp, "PATCH_MINUTES_MAX", 1)                    # this day's hole has 2 never-published minutes
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch)
+    assert len(calls) == 1 and calls[0]["patch_minutes"] == [] and b.stats.get("repaired") == 1
+    assert b.stats.get("patch_skipped_long_hole") == 1
+    assert b.patches == [] and not any("/patch-" in k for k in r2.objects) and _head(r2)["patches"] == []
+    # CONTROL: at the hole's own length it is patched
+    monkeypatch.setattr(mfp, "PATCH_MINUTES_MAX", 2)
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch)
+    assert calls[0]["patch_minutes"] == [M0 + 6, M0 + 7] and b.patches[0]["n"] == 3

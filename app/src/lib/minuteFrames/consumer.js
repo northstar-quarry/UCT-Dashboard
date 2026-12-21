@@ -103,8 +103,10 @@
 // Never an `incomplete` gap (its frame's partial rows are applied here; only the whole repaired frame replaces them).
 // The EARLY file of the hole's minute, applied here before the hole (see below), is handed along (`olds`): a patch row
 // replaces its row exactly, and a symbol it gave a bar the patch does not is not taken. A patch that is not there (an
-// edge without the route: a 404) PATCH_MISSES_OFF times and none is asked again today. tailOnly never reads one. The
-// whole repair, when declared, still re-syncs through today.bin as before.
+// edge without the route: a 404) PATCH_MISSES_OFF times IN A ROW (a patch read resets the count) and none is asked again
+// today. A parsed patch is applied and let go (only a refused one is remembered). tailOnly never reads one. The publisher
+// patches a hole of at most PATCH_MINUTES_MAX (3) never-published minutes; a longer one waits for the whole repair, which,
+// when declared, still re-syncs through today.bin as before.
 //
 // ⭐ THE EARLY FILE (2026-12-15, perf/closed-minute-at-boundary). The frame waits the publisher's whole grace (5 s) for the
 // LAST symbol's bar, so every symbol's closed minute reached the device ~6-7 s after the boundary (the rig, 12-14/12-15:
@@ -440,17 +442,20 @@ export function createMinuteFrameConsumer({
       for (let k = 0; k < Math.min(job.n, PATCHES_PER_JOB_MAX); k++) {
         const key = `${job.id}-${k}`
         if (pat.done.has(key)) continue
+        // (review of #5720) only a REFUSED patch is remembered; a parsed one is applied and let go (a later gap that needs
+        // it again reads it again: the file is immutable, the browser's cache answers)
         let p = pat.cache.get(key)
         if (p === undefined) {
           try {
             p = parsePatch(await getBytes(`${base}/${day}/patch-${key}.json`), job.id, k)
             pat.fetched++
+            pat.misses = 0                                          // the route answers: PATCH_MISSES_OFF counts in a row
           } catch (e) {
             if (e?.status === 404 && ++pat.misses >= PATCH_MISSES_OFF) pat.off = true
             if (e?.status === 404 || !(e instanceof PatchError)) break        // not there yet, or the network: next time
             p = 'bad'
+            pat.cache.set(key, p)
           }
-          pat.cache.set(key, p)
           if (day == null || pat.off) return n
         }
         if (p !== 'bad') n += applyPatch(p, held)

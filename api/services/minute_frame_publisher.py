@@ -96,7 +96,9 @@ runs). A device holding that hole applies a patch's rows to those symbols alone 
 (consumer.js / deviceStore/live.js): the names members look at come back in ~2 minutes, the rest as the batches land.
 ⛔ Same strictness: a symbol is in a patch only when every page of its answer was proven; silence never proves "no
 trade". An INCOMPLETE frame's minute is never patched (the device applied its partial rows: only the whole repaired
-frame replaces them). The full repair is unchanged and still the end of it: today.bin, `repaired_at_ms`, the re-sync.
+frame replaces them). A hole of more than PATCH_MINUTES_MAX never-published minutes is not patched (a patch's size
+grows with it; review of #5720). The full repair is unchanged and still the end of it: today.bin, `repaired_at_ms`,
+the re-sync.
 ⛔ A HANDOVER CANNOT CLOSE THE HOLE BY OVERLAP: Massive allows one socket, so a new deployment waits
 INGEST_CONNECT_GRACE_S before it connects (overlapSeconds 0, railway.ingest.json), and two publishers would race the
 same seqs and today.bin. The repair is what covers a restart.
@@ -206,6 +208,11 @@ REPAIR_BATCH_MAX = 1000
 REPAIR_FIRST_MAX = 2000
 #: the repairs whose patches head.json lists (a day has at most REPAIR_MAX_PER_DAY per process)
 PATCH_JOBS_KEPT = 8
+#: (review of #5720) a hole of more never-published minutes than this is NOT patched: the whole repair alone covers it.
+#: A patch carries a row per symbol per minute, so its size (and the JSON the ENCODE thread builds, and what every gapped
+#: device downloads and parses) grows with the hole; a restart's hole is one or two minutes (12-21: one). At 3 minutes a
+#: patch is at most REPAIR_BATCH_MAX x 3 rows (~150 KB of JSON, ~50 KB gzipped).
+PATCH_MINUTES_MAX = 3
 
 
 def repair_rate(now_ms: int) -> float:
@@ -757,6 +764,9 @@ class Publisher:
         # THE PATCHES (see the header): only the minutes NO frame was published for (an incomplete frame's partial rows
         # are on every device; only the whole repaired frame replaces them)
         patch_minutes = [mf.minute_of_seq(day, s) for s in seqs if s not in have]
+        if len(patch_minutes) > PATCH_MINUTES_MAX:
+            self.stats["patch_skipped_long_hole"] = self.stats.get("patch_skipped_long_hole", 0) + 1
+            patch_minutes = []
         job = {"day": day, "seqs": seqs, "epochs": epochs,
                "originals": {s: have[s] for s in seqs if s in have},
                "symbols": sorted(set().union(*(mf.frame_symbols(raw) for _, raw in entries)) if entries else ()),
