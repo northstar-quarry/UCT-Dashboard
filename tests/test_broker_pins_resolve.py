@@ -258,7 +258,13 @@ def test_u14_rule_vocabulary_is_read_off_brokerRules():
     # 64 since 2026-11-19 (the strategy-only daily window): B-START-DEEP (unpinned until Q-SU-7 / Q-SU-8)
     # 68 since 2026-12-06 (coverage C, W9-X1 / W9-X2): B-ROUND-TRAIL, B-TRAIL-PLACED, B-EXIT-GAP-ORDER, B-EXIT-QTY-BASE
     # (strategiesAreRuled.test.js has pinned 68 since that commit; this copy was left at 64)
-    assert len(BROKER_RULE_IDS) == 68 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
+    # 83 since 2026-12-12 (3a3bd91eeb, strategies on a stock that has split: the AAPL captures' rules): B-CLOSE-ENTER,
+    # B-IMMEDIATE-MISS, B-LEVEL-TICK, B-LIMIT-ENTRY, B-PAST-AT-ENTRY, B-QTY-COMM, B-QTY-LEVEL, B-QTY-OPEN, B-QTY-SLIP,
+    # B-ROUND-ENTRY, B-ROUND-LIMIT, B-ROUND-LONG, B-ROUND-QTY, B-SLIP-PRICE, B-TICK-PRICES (named, 2026-12-21)
+    assert len(BROKER_RULE_IDS) == 83 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
+    assert {"B-CLOSE-ENTER", "B-IMMEDIATE-MISS", "B-LEVEL-TICK", "B-LIMIT-ENTRY", "B-PAST-AT-ENTRY", "B-QTY-COMM",
+            "B-QTY-LEVEL", "B-QTY-OPEN", "B-QTY-SLIP", "B-ROUND-ENTRY", "B-ROUND-LIMIT", "B-ROUND-LONG", "B-ROUND-QTY",
+            "B-SLIP-PRICE", "B-TICK-PRICES"} <= set(RULE_IDS)
     assert "B-ROUND" in RULE_IDS and "B-TXT-CLOSE-ID" in RULE_IDS and "B-PYR-PRICE" in RULE_IDS
     assert "B-FUNDS" in RULE_IDS
     assert {"B-ROUND-TRAIL", "B-TRAIL-PLACED", "B-EXIT-GAP-ORDER", "B-EXIT-QTY-BASE"} <= set(RULE_IDS)
