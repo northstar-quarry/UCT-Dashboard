@@ -28,6 +28,6 @@ export function takeSignedOutReason() {
   }
   const where = PLACE[v.by] || 'another device'
   return `You were signed out here because this account signed in on ${where}. One web browser, the desktop app and `
-    + 'the phone or tablet app can be signed in at the same time. Sign in again to use this one; '
+    + 'two phone or tablet apps can be signed in at the same time. Sign in again to use this one; '
     + 'you can see every signed-in device in Settings.'
 }

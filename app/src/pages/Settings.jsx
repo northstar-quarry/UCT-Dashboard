@@ -2287,7 +2287,7 @@ export default function Settings() {
   const tagsCard = (
         <TileCard icon="tag" title="Color tags">
           <div className={styles.section}>
-            <p className={styles.lede}>Name your tags. Right-click any ticker to give it one.</p>
+            <p className={styles.lede}>Name your tags. Right-click a ticker, or press and hold it on a phone or tablet, to give it one.</p>
             {tagColors.map(tc => (
               <div key={tc.key} className={styles.tagRow}>
                 <span className={styles.tagDot} style={{ background: tc.hex }} aria-hidden="true" />
@@ -2397,7 +2397,7 @@ export default function Settings() {
   const sessionCard = (
         <TileCard icon="unlock" title="Sign out">
           <div className={styles.section}>
-            <SetRow label="Sign out of this browser" hint={user?.email ? `Signed in as ${user.email}.` : undefined}>
+            <SetRow label="Sign out on this device" hint={user?.email ? `Signed in as ${user.email}.` : undefined}>
               <button type="button" className={styles.btn} onClick={handleLogout}>
                 Sign out
               </button>
