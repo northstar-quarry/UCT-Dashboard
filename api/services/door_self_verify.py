@@ -1839,6 +1839,10 @@ def _cell_facts(facts: Dict[str, Any], cells: Any, columns: Mapping[str, Any]) -
     return {**facts, "cells": len(cells), "blank": [_cell_name(c) for c in blank_cells(cells, columns)]}
 
 
+#: (2026-12-21) at most this many marks that never fired are said beyond the two the line names first (`verified_line`)
+SILENT_MARKS_SAID = 2
+
+
 #: the engine's name for a running total or extreme it cannot know: its source, or its first reset, is before the first bar
 UNKNOWN_START = "vwap:before-first-anchor"
 UNKNOWN_START_HINT = ("A running total or an all-time extreme (cumSince, cummax, cummin) stays unknown for ever when its source "
@@ -1895,6 +1899,14 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
         events = [e for e in facts.get("events") or [] if not (bars and e.get("on", e["count"]) > STATE_SHARE * bars)]
         named = [e for e in events if not _RAW_NAME.search(str(e["label"]))]
         said = named[:2] or (events[:1] if len(events) == 1 else [])
+        # ⭐⭐ (2026-12-21, shortfall triage #9: capability-N118, N496, strategy-D004) A MARK THAT NEVER FIRED IS SAID, wherever
+        # it sits in the build's list. The reply describes every mark the build declares ("yellow flags mark follow-through
+        # days", "a red X a stop-out"), and only the first two were said here: the third, which drew nothing on these bars,
+        # went unmentioned under a reply that promised it. An alert draws nothing on the chart, so it is not one of these.
+        # (one the states line below already names, "`Follow-through day` never showed; the other two did", is left to it)
+        silent = [e for e in named[2:] if not e["count"] and not e.get("unmarked")
+                  and str(e["label"]) not in [str(u) for u in facts.get("unseen") or []]][:SILENT_MARKS_SAID]
+        said = said + silent
         parts = []
         for e in said:
             name = f"`{e['label']}`" if e in named else "it"
@@ -1907,6 +1919,12 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
         results = facts.get("results") or []
         if results and bars and facts.get("tf"):
             longer = bars >= (CONFIRM_CAP.get(str(facts["tf"]).upper()) or CONFIRM_INTRADAY_CAP) - 1
+            # ⭐⭐ (2026-12-21, shortfall triage #9: capability-N535, 31 of 31 rig replies) ...AND ON AN INTRADAY CHART THEY ARE
+            # NEVER SAID. The member's chart loads `CHART_INTRADAY_BARS` by itself and calculates on its own newest bars, while
+            # this run reads what the bar store holds (4,019 five-minute bars on the rig): "the table reads Trades 80, Win rate
+            # 36.25%" sat under a stats panel reading 19 trades. A short intraday run is not the whole history, so the reply
+            # says where the numbers are, as it does for a capped daily run.
+            longer = longer or str(facts["tf"]).upper() not in CONFIRM_CAP
             names = [a for a, _ in results]
             reads = names if longer else [f"{a} {b}" for a, b in results]
             listed = ", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0]
@@ -1938,7 +1956,10 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             # ⭐⭐ (2026-12-19, dev ask L016) ...unless every one of them recurs each session (`EACH_SESSION_SHARE`)
             away = away and not all(e.get("each_session") for e in marked)
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in marked) == 1 else "them") if away else ""
-            out.append(_checked_on(facts) + "; ".join(parts) + see + ".")
+            # (a mark that never fired comes after "scroll back ... to see them": there is nothing of it to scroll back for)
+            quiet = parts[len(parts) - len(silent):] if silent else []
+            out.append(_checked_on(facts) + "; ".join(parts[:len(parts) - len(quiet)]) + see
+                       + "".join("; " + q for q in quiet) + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
             # ⭐⭐ (2026-12-16) a build that only draws: where its newest drawing is, said only when the chart first shows none
             drawn, first = facts["drawn"], FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
