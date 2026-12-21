@@ -49,6 +49,14 @@
 }
 .row > .symCell,
 .row > .surge { position: relative; z-index: 1; }
+/* A list row with a menu: the row and its touch-only ⋯ door (components/mobile/MoreDoor) side by side. */
+.rowItem { display: flex; align-items: stretch; min-width: 0; }
+.rowItem > .row { flex: 1 1 auto; min-width: 0; }
+.rowItem > .rowDoor {
+  margin-block: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--nh-divider, var(--widget-divider, var(--wl-divider, color-mix(in srgb, var(--text) 6%, transparent))));
+}
 
 /* Symbol column = optional company logo + ticker, kept tight so it stays thin. */
 .symCell {

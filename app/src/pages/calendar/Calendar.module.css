@@ -1036,6 +1036,27 @@
   font-family: var(--font-sans);
 }
 
+/* In a Terminal board panel on a phone (Calendar.jsx adds `pageInPanel`). The board fixes the panel's height (436 px at
+   390x844, 507 at 412x915) and the shell's panel body is itself a scroller. On a phone the header's controls stack to
+   ~400 px (their own <=640 px media rules), and `.body`, a shrinkable overflow:auto flex child, was squeezed into what was
+   left: 37 px at 390, under a 32 px sticky day header, so no row could be tapped (live 2026-12-21). On a phone the whole
+   calendar flows and the PANEL scrolls it: the body is not a second scroller, and the sticky day headers stick to the
+   panel's scrollport. The tier is the VIEWPORT's, the same one that stacks the header: a 486 px panel on an iPad has a
+   218 px header and keeps, like desktop, the pinned header and the body's own scroller. Rails:
+   tests/test_terminal_calendar_panel_layout.py (a real browser) and Calendar.panelLayout.test.js. */
+@media (max-width: 640px) {
+  .pageInPanel > .body {
+    overflow: visible;   /* not a second scroller: min-height:auto keeps it its rows' height, so it never shrinks */
+    max-height: none;    /* and every row inside its own box (the page cap, 100vh - 200px, would spill them) */
+    background: var(--bg);
+    /* and room to scroll past the end: fixed edge controls (the joystick hub's 44 px "Show joystick" tab sits on the
+       right edge, mid-screen) would otherwise park over the LAST row's "..." with no way to move it out (live
+       2026-12-21: a one-row Wire put EBF's door under the tab, and a finger could not reach it). Three tap targets
+       lets any row scroll clear of a 44 px control. */
+    padding-bottom: calc(var(--tap-min) * 3);
+  }
+}
+
 .error {
   padding: 32px;
   color: var(--danger-ink);
@@ -3287,4 +3308,52 @@
    desktop tier (>=1025, no top bar) keeps it. */
 @media (max-width: 1024px) {
   .ttl { display: none; }
+}
+
+/* Lane Y7: the touch "⋯" doors to the ticker menu (MoreDoor.jsx; hidden on a mouse desktop). */
+/* Day table: at the end of the company cell, so the row's column grid is unchanged. */
+.dtCompany > .dtDoor { margin-left: auto; }
+/* Phone (2026-12-21): the company cell is ~150-170 px at 390-412, and logo + ticker + time already take ~155, so the door
+   and the date-moved chip ran over the Cap and EPS cells. Where the door is drawn (a finger: coarse pointer or no hover,
+   MoreDoor.module.css), it gets its own 44 px gutter at the row's right edge, and the head takes the same gutter so the
+   columns stay aligned. The chip wraps to a line of its own, drops its leading "date" (the title keeps the sentence) and
+   is clipped to the cell rather than ever covering a number. Rail: tests/test_terminal_calendar_panel_layout.py. */
+@media (max-width: 640px) and (pointer: coarse), (max-width: 640px) and (hover: none) {
+  .dtHead, .dtRow { padding-right: calc(var(--panel-inset) + var(--tap-min)); }
+  .dtRow { position: relative; }
+  .dtCompany > .dtDoor {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    margin: 0;
+    transform: translateY(-50%);
+  }
+}
+@media (max-width: 640px) {
+  .dtCompany { flex-wrap: wrap; row-gap: 2px; }
+  .dtCompany > .dtName { flex: 1 1 0; }
+  .dtCompany > .dateMoved { margin-top: 0; max-width: 100%; overflow: hidden; }
+  .dateMovedLead { display: none; }
+}
+/* Week tile: the tile is a <button>, so the door is its sibling, its 44 px box centred on the logo's top-right
+   corner (logo 54 px centred in the 84 px tile: x 15..69). The drawn mark is a small chip; the box is the target. */
+.etileItem { position: relative; width: 84px; }
+.etileItem > .etileDoor {
+  position: absolute;
+  top: calc(var(--tap-min) / -2 + 4px);
+  left: calc(69px - var(--tap-min) / 2);
+  margin: 0;
+  z-index: 5;
+}
+.etileItem > .etileDoor > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  font-size: var(--text-md);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text);
 }

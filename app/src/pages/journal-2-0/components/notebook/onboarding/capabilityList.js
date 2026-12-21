@@ -90,6 +90,9 @@ export const CAPABILITY_PREVIEW = Object.freeze([
     flag: 'notebook_terminal_links_enabled',
     label: 'Terminal commands in notes',
     line: 'Paste a Terminal command such as NVDA GRADE into a note. It becomes a link, and Ctrl or Cmd+click opens the Terminal.',
+    // QA pass 3 follow-up (O8): a touch screen has no Ctrl or Cmd. linkClickOpen.js's touch door is a second tap on
+    // the link the caret is already in.
+    touchLine: 'Paste a Terminal command such as NVDA GRADE into a note. It becomes a link, and tapping it twice opens the Terminal.',
   },
   {
     id: 'compass-notes',
@@ -140,6 +143,11 @@ export const PREVIEW_COPY = Object.freeze({
 
 /** The lines armed for this member, in list order: the line's own flag and every one it `requires`.
  *  `flag` is injectable for rails only. */
+/** The line to show: `touchLine` on a screen without hover (the phone and tablet apps, a phone browser), else `line`. */
+export function capabilityLine(c, touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches) {
+  return touch && c.touchLine ? c.touchLine : c.line
+}
+
 export function armedCapabilities(flag = notebookFlag) {
   return CAPABILITY_PREVIEW.filter((c) => [c.flag, ...(c.requires || [])].every((f) => flag(f) === true))
 }

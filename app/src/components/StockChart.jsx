@@ -84,6 +84,7 @@ import {
 // right-click menu rather than silently not being offered at all.
 const LEGEND_MODE_MENU_LABELS = { always: 'Always', hold: 'Hold to peek', off: 'Off' }
 import { LONG_PRESS_MS } from './mobile/useLongPress'
+import MoreDoor from './mobile/MoreDoor'
 import { readAngleSnap, saveAngleSnap } from './chart/angleSnap'
 import { haptic } from '../lib/nativeBridge'
 import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
@@ -6151,6 +6152,9 @@ function StockChartBody({
     if (el && want && priceAxisRealRef.current && !el.hasAttribute('data-axis-w')) el.setAttribute('data-axis-w', '')
   }, [])
   const scaleToggleRefCb = useCallback((el) => { scaleToggleRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
+  // the ⋯ chart-menu door (touch) sits at the plot's top-right, left of the price scale: a third reader of the width
+  const chartDoorRef = useRef(null)
+  const chartDoorRefCb = useCallback((el) => { chartDoorRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
 
   // Reserve the right price-axis width for the HORIZONTAL legend so a long MA row
   // wraps to the next line before reaching the price scale (instead of the last
@@ -6185,6 +6189,7 @@ function StockChartBody({
       priceAxisRealRef.current = aw > 0 || axisOff
       applyPriceAxisW(rangeBarRef.current)
       applyPriceAxisW(scaleToggleRef.current)
+      applyPriceAxisW(chartDoorRef.current)
     }
     try { ts.subscribeSizeChange(onSize) } catch { return undefined }
     onSize()
@@ -8798,6 +8803,9 @@ function StockChartBody({
     return () => { alive = false; cancelAfterPaint(startH); fl.stop(); try { unsubRange() } catch { /* gone */ } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [_toPresent, chartReady])
+  // Set by ChartMarginHandles while the margin arrows are mounted: (which) => opens that arrow's color picker (Lane Y7).
+  const marginArrowsDoorRef = useRef(null)
+  const registerMarginArrowsDoor = useCallback((fn) => { marginArrowsDoorRef.current = fn }, [])
   const buildRegionSections = useCallback((region, clickPrice) => {
     const setCs = (path, value) => {
       const next = { ...cs }
@@ -9117,6 +9125,9 @@ function StockChartBody({
       items.push(indicatorsItem)
       if (addIndicatorItem) items.push(addIndicatorItem)
       if (volumeOverlayItem) items.push(volumeOverlayItem)
+      // The margin-arrow color picker's visible door (Lane Y7): on touch its only other way in is a hold on an arrow.
+      // Present only while the arrows are mounted (ChartMarginHandles sets the ref); opens the arrow's own picker.
+      if (marginArrowsDoorRef.current) items.push({ id: 'pr-arrow-color', label: 'Margin arrow color…', onSelect: () => marginArrowsDoorRef.current?.('top') })
       secs.push({ id: 'region', title: 'Chart', items })
       if (tfSection) secs.push(tfSection)
       secs.push(ctSection)
@@ -12777,6 +12788,11 @@ function StockChartBody({
         { dailyDefaultBars: c.dailyDefaultBars, leftBarPad: c.leftBarPad, rightPadBars: c.rightPadBars, memberGapBars: c.memberGapBars,
           visibleBarsOverride: c.visibleBarsOverride, plotWidthPx: plotWidthOf(chart, containerRef.current) })
     anchorRangeRef.current = { from, to }
+    // ⚡ (2026-12-20, GO TO A DATE) a date-box frame with no bar inside the render window re-places the window for it (one
+    // re-set of a few screens), never extends it: an extension re-set every series with every row from the date to the
+    // window's end, 34-75 ms before the chart's draw (chart/windowedChart.js replaceFor). A window that holds the frame
+    // already (this pass cut it there: the render window decision above) is left alone.
+    if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to) } catch { /* the window's own */ } }
     try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { _noteFrame(where, 'threw'); return false }
     _noteFrame(where, 'framed', { from, to })
     scheduleAnchorReassert()
@@ -13121,18 +13137,41 @@ function StockChartBody({
       // the chart exists, else right after this pass creates it (the page's first chart).
       const _rwWhole = _pinnedFull || _overlayActive || _pinnedOverride
       const _rwSig = `${_pwKey}|${_rwWhole ? 'whole' : 'win'}`
-      if (!_pw.rw || _pw.rw.sig !== _rwSig) {
+      // the date box's anchor on THIS pass's rows (null: none, or the member has taken the view): see the cut below
+      const _ac = anchorCfgRef.current
+      const _nRows = __heavy.committed.filteredBars.length
+      const _rwAnch = _ac && _ac.anchorWidth > 0 && _ac.anchorDate && _ac.anchorIdx >= 0 && _ac.anchorIdx < _nRows
+        && _ac.barsLen === _nRows && !userViewMovedRef.current ? `${_ac.anchorDate}|${_ac.anchorWidth}` : null
+      // ...and a NEW anchor on NEW rows (a date jump: the window key at the date, the rows read there) decides the window
+      // again, as a new load does. Never on rows already placed (D/W/M keep the plain key at a date: no pass hands them
+      // again, so a decision made there would wait for a setData that never comes; the facade re-places for that frame).
+      const _rwNewAnchor = !!_pw.rw && _rwAnch != null && _pw.rw.anch !== _rwAnch && _pw.rw.bars !== __heavy.committed.filteredBars
+      if (!_pw.rw || _pw.rw.sig !== _rwSig || _rwNewAnchor) {
         let _span = 0
         try {
           const _r0 = chartRef.current?.timeScale().getVisibleLogicalRange()
           if (_r0 && _r0.to > _r0.from) _span = _r0.to - _r0.from
         } catch { /* no view yet */ }
         const _geom = paintedGeomRef.current
-        const _left = _geom && Number.isFinite(_geom.width) && Number.isFinite(_geom.ro) ? _geom.width - _geom.ro : 0
+        let _left = _geom && Number.isFinite(_geom.width) && Number.isFinite(_geom.ro) ? _geom.width - _geom.ro : 0
         // (`tail`: bars right of the view's right edge, so a view scrolled back in history is cut on the right too)
-        const _tail = _geom && Number.isFinite(_geom.ro) && _geom.ro < 0 ? -_geom.ro : 0
-        _pw.rw = { sig: _rwSig, rows: _rwWhole ? null : renderWindowRows(_span, _left), span: _span, tail: _tail, applied: false }
+        let _tail = _geom && Number.isFinite(_geom.ro) && _geom.ro < 0 ? -_geom.ro : 0
+        // ⚡ (2026-12-20, GO TO A DATE: 34-75 ms of every series re-set in the Enter's task or the scheduler task right
+        // after it, before the chart's draw) A LOAD THAT OPENS AT THE DATE BOX'S ANCHOR IS CUT AROUND THE ANCHOR'S FRAME,
+        // never around the view it leaves. Cut from the outgoing view (the present), the window held the newest rows; the
+        // anchor frame (this pass's own, then the anchor effect's) lay left of it, and the facade's extension re-set EVERY
+        // series with every row from the anchor to the window's end: a second data pass in the same frame. The frame is
+        // known here (anchorCfgRef: the anchor bar on THIS pass's rows and the member's span), so the one setData is the cut
+        // the frame draws. (chart/windowedChart.js re-places rather than extends for any other frame that lands clear of
+        // the window, e.g. a date jump on a key whose window is already decided.)
+        if (_rwAnch != null) {
+          _span = _ac.anchorWidth
+          _left = Math.max(0, _nRows - 1 - (_ac.anchorIdx + 0.5 - _ac.anchorWidth))
+          _tail = Math.max(0, _nRows - 1 - (_ac.anchorIdx + 0.5))
+        }
+        _pw.rw = { sig: _rwSig, rows: _rwWhole ? null : renderWindowRows(_span, _left), span: _span, tail: _tail, applied: false, anch: _rwAnch }
       }
+      _pw.rw.bars = __heavy.committed.filteredBars
       applyRenderWindow(chartRef.current, _pw.rw)
     }
     let _cfgSig
@@ -20272,6 +20311,8 @@ function StockChartBody({
     }
   }, [showRangeSelector, showVolLegend, verticalLegend, paneLegendKeys, pinPaneLegend, pinPriceChrome, pinPriceTable, pinEndLabel, chartReady])
 
+  // The ⋯ door's opener (set by the effect below while the chart has a menu to open; null otherwise).
+  const chartMenuDoorRef = useRef(null)
   useEffect(() => {
     const el = containerRef.current
     const chart = chartRef.current
@@ -20533,6 +20574,18 @@ function StockChartBody({
       if (Math.abs(e.clientX - lpStart.x) > 10 || Math.abs(e.clientY - lpStart.y) > 10) clearLp()
     }
 
+    // The chart's visible ⋯ door (touch only, MoreDoor below the plot element): the SAME openMenuAt, at a point just
+    // inside the price pane's top-right corner beside the door, so it reads the main pane (never the price axis).
+    chartMenuDoorRef.current = (btn) => {
+      const rect = el.getBoundingClientRect()
+      let aw = 0
+      try { aw = (mainPriceScale()?.width?.()) ?? chart.priceScale('right').width() } catch { aw = 0 }
+      const b = btn?.getBoundingClientRect?.()
+      const x = Math.min(b ? b.left - 8 : rect.right, rect.right - (aw || 0) - 8)
+      const y = Math.min(b ? b.bottom + 4 : rect.top + 48, rect.bottom - 8)
+      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null)
+    }
+
     // touch-menu: the long-press above (onPointerDown) opens the same menu on touch
     el.addEventListener('contextmenu', onContextMenu)
     el.addEventListener('pointerdown', onPointerDown)
@@ -20546,6 +20599,7 @@ function StockChartBody({
       el.removeEventListener('pointerup', clearLp)
       el.removeEventListener('pointercancel', clearLp)
       clearLp()
+      chartMenuDoorRef.current = null
     }
   }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections])
 
@@ -22986,6 +23040,11 @@ function StockChartBody({
                 : themeColors.background),
         }}
       />
+      {/* Touch: the visible door to the chart's menu (a hold on the plot is invisible). Hidden on a mouse desktop. */}
+      {!(showFatalError || showNoData || showWarmingTimedOut || selectedRangeEmpty) && (
+        <MoreDoor className={styles.chartMoreDoor} label={`${sym} chart`} buttonRef={chartDoorRefCb}
+          onOpen={(e) => chartMenuDoorRef.current?.(e.currentTarget)} />
+      )}
       {/* The "Pre"/"Post" word above the orange ext price label, on the price scale.
           Positioned by the rAF effect (sessionExtChipRef); hidden until measured. */}
       {sessionExtChipOn && !showFatalError && (
@@ -23254,6 +23313,7 @@ function StockChartBody({
       {/* (owner 12-03) only in the TC2000 movement style; the classic style shows no arrows. */}
       {!showFatalError && chartReady && !hideScaleToggle && !exactDateRange && !compactAxes && navStyle === 'arrows' && !frozen && (
         <ChartMarginArrows
+          registerDoor={registerMarginArrowsDoor}
           styles={styles}
           chartRef={chartRef}
           containerRef={containerRef}

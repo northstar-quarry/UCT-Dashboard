@@ -36,6 +36,7 @@ export function SymbolLabel({ displayLabel, logoSym = null, brandLogo = false, s
   return (
     <span
       className={styles.labelWrap}
+      data-sym-wrap=""
       style={{ ...(fullLabel ? { maxWidth: 'none' } : null), ...(labelColor ? { color: labelColor } : null) }}
     >
       {logoSym ? (

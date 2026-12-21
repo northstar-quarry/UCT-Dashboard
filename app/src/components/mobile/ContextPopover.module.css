@@ -132,7 +132,7 @@
 /* `.sigFlat` = every signature popover (ContextPopover sets it). (0,3,0), the specificity the `:has()` form
    had, so every rule below still outranks what it outranked. */
 .menu.signature.sigFlat {
-  background: #111214; border: 1px solid #383b41; border-radius: 10px; padding: 5px; gap: 0;
+  background: var(--signature-panel); border: 1px solid var(--signature-outline); border-radius: 10px; padding: 5px; gap: 0;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); color-scheme: dark;
 }
 /* ⭐ (owner 12-17) THE PANEL'S OWN INKS FOR WHAT IT HOLDS. Content inside the panel that paints with the page-theme
@@ -140,14 +140,15 @@
    fixed graphite. Remapped here, once, so every page of the popover reads like the Signature rows around it.
    `.themed` (Breadth) keeps the active theme's own tokens, which match its own surface. */
 .menu.signature.sigFlat:not(.themed) {
-  --text-bright: #f8f7f3; --text: #ededed; --text-secondary: #a9a59b; --text-muted: #93939a; --ink-faint: #6e6e75;
-  --border: #2a2c31; --bg-hover: #1a1b1f;
+  --text-bright: var(--signature-bright); --text: var(--signature-text); --text-secondary: var(--signature-dim);
+  --text-muted: var(--signature-faint); --ink-faint: #6e6e75;
+  --border: var(--signature-line); --bg-hover: var(--signature-card);
 }
 .menu.signature.sigFlat .item {
-  gap: 0; color: #ededed; font-family: var(--font-sans); font-size: 13px; padding: 6px 10px; border-radius: 6px;
+  gap: 0; color: var(--signature-text); font-family: var(--font-sans); font-size: 13px; padding: 6px 10px; border-radius: 6px;
 }
-.menu.signature.sigFlat .item:hover:not(:disabled), .menu.signature.sigFlat .item:focus-visible { background: #1a1b1f; }
-.menu.signature.sigFlat .item:not(.danger):hover:not(:disabled), .menu.signature.sigFlat .item:not(.danger):focus-visible { color: #f8f7f3; }
+.menu.signature.sigFlat .item:hover:not(:disabled), .menu.signature.sigFlat .item:focus-visible { background: var(--signature-card); }
+.menu.signature.sigFlat .item:not(.danger):hover:not(:disabled), .menu.signature.sigFlat .item:not(.danger):focus-visible { color: var(--signature-bright); }
 .menu.signature.sigFlat .item.danger { color: var(--danger-ink); }
 .menu.signature.sigFlat .item:disabled { opacity: 1; color: #6e6e75; }
 .menu.signature.sigFlat .icon { width: auto; margin-right: 8px; font-size: 13px; }
@@ -157,8 +158,8 @@
    every svg in it: trace 46277921028), so every `:has()` re-check anywhere restyled its anchor's whole subtree: pan
    trace 46967344880, 4,632 elements per re-check of the app shell. Rail: styles/hasNoTypeOnRight.test.js. */
 .menu.signature.sigFlat .icon > * { width: 13px; height: 13px; }
-.menu.signature.sigFlat .groupLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); color: #93939a; opacity: 1; }
-.menu.signature.sigFlat .separator { background: #2a2c31; margin: 4px 6px; }
+.menu.signature.sigFlat .groupLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); color: var(--signature-faint); opacity: 1; }
+.menu.signature.sigFlat .separator { background: var(--signature-line); margin: 4px 6px; }
 /* a checked toggle row ("Value in header"): bold label, white ✓ (spec "Floating menu"; gold ✓ is for a chosen option, §2b.3) */
 .signature .item[aria-checked="true"] .label, .signature .item[aria-pressed="true"] .label { font-weight: 600; }
 

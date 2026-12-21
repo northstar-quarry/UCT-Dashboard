@@ -3,6 +3,7 @@ import CompanyLogo from '../../components/CompanyLogo'
 import UIcon from '../../components/ui/UIcon'
 import { useTickerActions } from '../../components/TickerActions'
 import TickerActionsMenu from '../../components/TickerActions'
+import MoreDoor from '../../components/mobile/MoreDoor'
 import { BeatDots, ReactionSpark, ExpectedMovePair, DateMovedChip } from './cardBits'
 import { isReportingNow } from './calendarTime'
 import { releaseTime } from '../../lib/releaseTime'
@@ -97,6 +98,8 @@ export default function EarningsCard({ entry, timing, livePrice, liveSnap, react
             <div className={styles.nm}>{entry.name || ''}</div>
             <DateMovedChip moved={entry.date_moved} />
           </div>
+          {/* touch door: the same ticker menu the card's hold opens (Lane Y7) */}
+          <MoreDoor label={entry.sym} onOpen={(ev) => openMenu(ev, entry.sym)} />
           {isReportingNow(entry) ? (
             <span className={styles.reportingChip} title="In its reporting window now — results expected shortly">
               REPORTING

@@ -115,7 +115,7 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: var(--tap-min, 44px); /* QA pass 3: the watch chips were 36 px tall */
   padding: 0 12px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.05);
@@ -184,3 +184,9 @@
   font: inherit;
   cursor: pointer;
 }
+
+/* QA pass 3 (2026-12-21): with the Light theme the cards and the Customize button kept the dark Signature card
+   (the Signature tokens are dark-only, styles/tokens.css) under the theme's dark text: "Pick up where you left off",
+   the Wire card and the watch chips were dark text on dark. In a light theme they sit on the theme's surface. */
+:global([data-theme='light']) :is(.card, .customize) { background: var(--bg-surface, #f4f5f6); }
+:global([data-theme='light']) .chip { background: rgba(0, 0, 0, 0.05); }

@@ -186,7 +186,10 @@ export default function ChartIdentityRow({
             logoSym={logoSym}
             brandLogo={brandLogo}
             displayLabel={displayLabel}
-            labelColor={labelColor || defaultLabelColor /* SymbolSearch only paints it (Notebook first-open bytes: no second prop there) */}
+            // On the chart header's look (integratedLook) only a SAVED title colour is passed: the built-in one is the header
+            // scope's title ink (CSS `--chart-title-ink`), which follows the header's canvas; passing the white default marked
+            // the title custom and kept it white on a light header (12-20). Elsewhere the default is painted inline as before.
+            labelColor={integratedLook ? labelColor : (labelColor || defaultLabelColor) /* SymbolSearch only paints it (Notebook first-open bytes: no second prop there) */}
             boundsRef={boundsRef}
             themeVars={themeVars}
             economic={economic}
@@ -197,7 +200,7 @@ export default function ChartIdentityRow({
           integratedLook ? (
             // (2026-12-19) the chart header's look: the search button's own badge, logo and split label, read-only
             <StaticSymbolBadge displayLabel={displayLabel} logoSym={logoSym} brandLogo={brandLogo} splitLabel
-              reserveName={reserveName || false} labelColor={labelColor || defaultLabelColor} />
+              reserveName={reserveName || false} labelColor={labelColor || null} />
           ) : (
             <span
               data-testid="sym-label"

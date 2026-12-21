@@ -23,6 +23,12 @@
   flex-shrink: 0;
   transition: border-color 0.15s, transform 0.1s;
 }
+/* QA pass 3 follow-up: on a touch screen the 22 px swatch answers a 44 px finger (an invisible box centred on it). */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .swatch { position: relative; }
+  .swatch::before { content: ''; position: absolute; width: 44px; height: 44px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+}
+
 .swatch:hover {
   border-color: rgba(255, 255, 255, 0.35);
   transform: scale(1.1);

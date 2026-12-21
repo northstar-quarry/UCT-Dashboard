@@ -2192,3 +2192,17 @@ div.legAboutTitle {
 }
 .marginGuide[data-show] { display: block; }
 .marginGuide[data-vert] { border-top: none; border-left: 1px dashed var(--text-muted, #9aa0a6); }
+
+/* The chart menu's touch-only ⋯ door (components/mobile/MoreDoor): the plot's top-right corner, just left of the
+   price scale (StockChart publishes --price-axis-w on it, as on the scale toggle), inside the price pane's top margin,
+   so it covers neither a price label nor, normally, a candle. Hidden until it carries the chart's own axis width. */
+.wrapper > .chartMoreDoor {
+  position: absolute;
+  top: 2px;
+  right: calc(var(--price-axis-w, 56px) + 2px);
+  margin: 0;
+  z-index: 45;
+  background: var(--chart-panel-bg-low, var(--bg-elevated));
+  color: var(--text-muted);
+}
+.wrapper > .chartMoreDoor:not([data-axis-w]) { visibility: hidden; }
