@@ -618,7 +618,8 @@ describe('TP the predicted name', () => {
     const { input, onTypedLocal } = await openSearch()
     fireEvent.change(input, { target: { value: 'goog' } })
     await wait(20)
-    expect(onTypedLocal.mock.calls.at(-1)).toEqual([['GOOG', 'GOOGL'], { ahead: 'GOOGL' }])
+    // (2026-12-21, typedExact) ...and says the text IS its top ticker
+    expect(onTypedLocal.mock.calls.at(-1)).toEqual([['GOOG', 'GOOGL'], { ahead: 'GOOGL', exact: true }])
     fireEvent.change(input, { target: { value: 'googl' } })
     await wait(20)
     expect(onTypedLocal.mock.calls.at(-1), 'CONTROL: nothing longer, decided: no guess').toEqual([['GOOGL'], { decided: true }])
