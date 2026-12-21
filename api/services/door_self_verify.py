@@ -3274,7 +3274,9 @@ _VS_ASK = re.compile(r"\b(?:vs\.?|versus|compared\s+(?:to|with)|relative\s+to|ag
 _COMPARISON_OUT = re.compile(r"\b(?:ratios?|divided|spread|difference|gap|relative|percent(?:age)?|z-?scores?)\b", re.I)
 #: the parts an ask names and an offer may name back
 _PART_NOUNS = ("ratio", "spread", "difference", "z-score", "zscore", "percent", "percentage", "table", "label",
-               "marker", "arrow", "fill", "band", "histogram", "signal line", "median", "divergence", "midline")
+               "marker", "arrow", "fill", "band", "histogram", "signal line", "median", "divergence", "midline",
+               # (2026-12-20, set N N148 x4: "Want the dashboard added next?" passed as a finished build)
+               "dashboard", "panel", "percentile", "percentile rank", "heatmap", "background")
 
 
 def _named(text: str, noun: str) -> bool:
