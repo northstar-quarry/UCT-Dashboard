@@ -63,12 +63,12 @@ export default function Comment({ postId, comment, dispatch, me, depth = 0, isAn
               {comment.chart && <ChartCard {...comment.chart} height={170} />}
               <div className="c-actions">
                 <span className="c-vote">
-                  <button className={`up ${v === 1 ? 'on' : ''}`}
+                  <button className={`up ${v === 1 ? 'on' : ''}`} aria-label="Upvote" aria-pressed={v === 1}
                     onClick={() => dispatch({ type: 'VOTE_COMMENT', postId, commentId: comment.id, dir: 1 })}>
                     <IconUp size={16} />
                   </button>
                   <span className={`n ${v === 1 ? 'up' : ''}`}>{comment.votes}</span>
-                  <button className={`down ${v === -1 ? 'on' : ''}`}
+                  <button className={`down ${v === -1 ? 'on' : ''}`} aria-label="Downvote" aria-pressed={v === -1}
                     onClick={() => dispatch({ type: 'VOTE_COMMENT', postId, commentId: comment.id, dir: -1 })}>
                     <IconDown size={16} />
                   </button>

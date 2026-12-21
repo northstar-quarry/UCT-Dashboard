@@ -183,7 +183,7 @@ function notebookNoteRowsMatch(q) {
 // ⛔ ONE LABEL PER KIND. This used to be a single ticker template applied to
 // every row, so a screen reader announced a note or a command as
 // "undefined. Enter for Research…" — invisible on screen, wrong out loud.
-function rowAriaLabel(r) {
+export function rowAriaLabel(r) {
   if (r._typed) return undefined // the visible "Go to NVDA" text is the name
   if (r.kind === 'saved') return `${r.kindLabel}: ${r.name}. Enter to open.`
   if (r.kind === 'command') return r.label
@@ -195,7 +195,10 @@ function rowAriaLabel(r) {
     const found = r.inText ? `, found in note text` : ''
     return `Note: ${r.title}${found}${where}${badge}. Enter to open.`
   }
-  return `${r.ticker}${r.name ? ` — ${r.name}` : ''}. Enter for Research, Ctrl or Cmd Enter for Ask the UCT Agent.`
+  // QA pass 2 (2026-12-21): a touch screen (no hover: the phone and iPad apps, a phone browser) has no Ctrl or Cmd
+  // key, so the row says only what a tap does. Read at render: the palette re-renders its rows on every keystroke.
+  const touch = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches
+  return `${r.ticker}${r.name ? ` — ${r.name}` : ''}. ${touch ? 'Opens Research.' : 'Enter for Research, Ctrl or Cmd Enter for Ask the UCT Agent.'}`
 }
 
 /**

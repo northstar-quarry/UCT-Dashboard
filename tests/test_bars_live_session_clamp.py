@@ -319,6 +319,56 @@ def test_a_locked_cursor_write_is_retried_so_the_next_boot_resumes(store, monkey
     assert rest["complete"] and first["tickers"] + rest["tickers"] == 3, (first, rest)
 
 
+def test_a_pass_stopped_mid_way_keeps_its_checkpoint(store, monkeypatch):
+    """2026-12-20 (production 435a271f): the next deploy's SIGTERM stopped the pass at "EP" before its end-of-pass
+    cursor write, so the following boot began again at "A". With a checkpoint every N seconds, a pass that dies after
+    BBB resumes at CCC."""
+    sq = store
+    for sym in ("AAA", "BBB", "CCC", "DDD"):
+        sq.put_bars(sym, "60", [_bar(_s(2026, 11, 11, 20, 0))])
+    clock = {"t": 0.0}
+
+    def _mono():
+        clock["t"] += 1.0
+        return clock["t"]
+    import types, time as _time
+    monkeypatch.setattr(sq, "time", types.SimpleNamespace(monotonic=_mono, time=_time.time, sleep=lambda s: None))
+    monkeypatch.setenv("BARS_OFF_SESSION_CHECKPOINT_S", "1")
+    real = sq.purge_off_session_intraday
+
+    def _dies_on_ccc(tkr, *a, **k):
+        if tkr == "CCC":
+            raise SystemExit("SIGTERM")            # not an Exception: the pass's per-ticker guard does not catch it
+        return real(tkr, *a, **k)
+    monkeypatch.setattr(sq, "purge_off_session_intraday", _dies_on_ccc)
+    import pytest
+    with pytest.raises(SystemExit):
+        sq.purge_off_session_pass(budget_s=None, mode="apply")
+    import json
+    assert json.loads(sq._cursor_get(sq._conn()))["after"] == "BBB"
+    monkeypatch.setattr(sq, "purge_off_session_intraday", real)
+    rest = sq.purge_off_session_pass(budget_s=None, mode="apply")
+    assert rest["complete"] and rest["tickers"] == 2, rest
+
+
+def test_checkpoint_zero_writes_no_cursor_until_the_pass_ends(store, monkeypatch):
+    sq = store
+    for sym in ("AAA", "BBB", "CCC"):
+        sq.put_bars(sym, "60", [_bar(_s(2026, 11, 11, 20, 0))])
+    monkeypatch.setenv("BARS_OFF_SESSION_CHECKPOINT_S", "0")
+    real = sq.purge_off_session_intraday
+
+    def _dies_on_ccc(tkr, *a, **k):
+        if tkr == "CCC":
+            raise SystemExit("SIGTERM")
+        return real(tkr, *a, **k)
+    monkeypatch.setattr(sq, "purge_off_session_intraday", _dies_on_ccc)
+    import pytest
+    with pytest.raises(SystemExit):
+        sq.purge_off_session_pass(budget_s=None, mode="apply")
+    assert not sq._cursor_get(sq._conn()), "0 = the behaviour before 2026-12-20: no checkpoint"
+
+
 def test_a_cursor_that_cannot_be_written_never_raises_past_the_totals(store, monkeypatch, caplog):
     import logging, sqlite3
     sq = store

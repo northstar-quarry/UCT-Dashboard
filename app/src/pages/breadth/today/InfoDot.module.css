@@ -37,3 +37,10 @@
 .followRow b[data-tone='loss'] { color: var(--br-down); }
 
 :global([data-theme='light']) .pop { background: var(--bg-elevated); }
+
+/* QA pass 1 (2026-12-20): the ⓘ was a 20x20 finger target on touch. Its hit area is the 44 px floor tall and 32 px
+   wide (wider would reach over the title beside it); the drawn dot does not move. */
+@media (max-width: 1024px) {
+  .dot { position: relative; }
+  .dot::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: var(--tap-min); transform: translate(-50%, -50%); }
+}

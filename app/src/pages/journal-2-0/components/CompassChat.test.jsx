@@ -143,4 +143,23 @@ describe('CompassChat', () => {
     expect(screen.queryByText(/BEGIN_ONBOARDING_INTERVIEW/)).not.toBeInTheDocument()
     expect(screen.getByText(/Welcome!/)).toBeInTheDocument()
   })
+
+  // QA pass 1 (2026-12-20): a touch screen (no hover) has no Cmd key, so the composer drops the shortcut hint there.
+  it('the composer hint names Cmd+Enter only where there is a pointer to hover with', () => {
+    useJ2CoachChat.mockReturnValue(_hookReturn())
+    const real = window.matchMedia
+    const at = (noHover) => (q) => ({ matches: noHover && /hover:\s*none/.test(q), media: q, onchange: null,
+      addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false } })
+    try {
+      window.matchMedia = at(false)
+      const { unmount } = render(<CompassChat accountId="acc1" />)
+      expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Cmd+Enter to send)')
+      unmount()
+      window.matchMedia = at(true)
+      render(<CompassChat accountId="acc1" />)
+      expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass…')
+    } finally {
+      window.matchMedia = real
+    }
+  })
 })

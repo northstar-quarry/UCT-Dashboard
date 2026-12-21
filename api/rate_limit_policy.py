@@ -298,6 +298,8 @@ FAMILIES: dict[str, Family] = {
          "/api/pre-trade-checklist", "/api/psychology-events", "/api/coaching-notes",
          "/api/skill-assessments", "/api/wire-feedback", "/api/charts",
          "/api/workspace", "/api/tracings", "/api/address",
+         # The member's AI features yes/no (ai_consent.py): one read per load, one write per choice.
+         "/api/ai-consent",
          # COV-06 version history of the member's own screens/layouts/watchlists, and the
          # member's saved option spreads.
          "/api/artifact-versions", "/api/options/spread-book",

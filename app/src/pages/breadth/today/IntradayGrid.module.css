@@ -313,3 +313,11 @@
   .head > .actions .iconAction { width: var(--tap-min); height: var(--tap-min); }
   .head > .actions { height: var(--tap-min); margin-right: -10px; }
 }
+
+/* QA pass 1 (2026-12-20, app emulation): on touch the panel header's metric title and universe chip were 20 px tall
+   finger targets (iPhone /breadth: 119x20, 51x20). Each hit area grows to the 44 px floor vertically with a
+   pseudo-element; nothing drawn moves, and the hit areas do not widen into their neighbours. */
+@media (max-width: 1024px) {
+  .quietBtn, .uniChip { position: relative; }
+  .quietBtn::after, .uniChip::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap-min); transform: translateY(-50%); }
+}

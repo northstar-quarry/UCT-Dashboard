@@ -533,8 +533,10 @@ def _session_rows(auth_db):
         conn.close()
 
 
-def test_i3_a_shifted_boot_keeps_every_session_row_and_mints_only_for_its_group(auth_store, tmp_path):
+def test_i3_a_shifted_boot_keeps_every_session_row_and_mints_only_for_its_group(auth_store, tmp_path, monkeypatch):
     from api.services import auth_service
+    # the product's device limit is not under test here (r2 and its control are): the pool the rail was written for
+    monkeypatch.setenv("SESSION_LIMIT_MODE", "flat")
     members = {}
     for pid in ("P13", "P37", "P01"):
         u = auth_service.create_user(f"clock-{pid.lower()}@local.dev", "pw-123456!")

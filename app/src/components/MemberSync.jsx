@@ -1,0 +1,17 @@
+// app/src/components/MemberSync.jsx
+//
+// Null-rendering leaf at the app root (lazy, beside DeskUsageReporter): while a member is signed in, this page asks
+// what changed on their other devices and re-reads only that (lib/memberSync.js, Lane X2). A change of member starts
+// over with that member's counter; signed out, nothing runs.
+import { useEffect } from 'react'
+import { useSWRConfig } from 'swr'
+import { useAuth } from '../context/AuthContext'
+import { startMemberSync } from '../lib/memberSync'
+
+export default function MemberSync() {
+  const { user, loading } = useAuth()
+  const { cache } = useSWRConfig()
+  const id = !loading && user ? user.id : null
+  useEffect(() => (id == null ? undefined : startMemberSync({ cache })), [id, cache])
+  return null
+}

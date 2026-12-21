@@ -1,6 +1,6 @@
 """Native push endpoints for the UCT phone apps (iOS app program PR-8), DARK.
 
-  GET  /api/app/push/config      -> {"configured", "environments", "topic", "categories": [...]}
+  GET  /api/app/push/config      -> {"configured", "platforms", "environments", "topic", "categories": [...]}
   POST /api/app/push/register    -> {token, platform, environment, bundle_id, app_version}
   POST /api/app/push/unregister  -> {token}
   GET  /api/app/push/prefs       -> the member's categories, quiet hours, Time Sensitive choice
@@ -10,17 +10,24 @@
 Unset `APP_PUSH_ENABLED` => every route answers 404 BEFORE identity is read. Paid-gated (402)
 exactly like `/api/push/*` (web push); owner-scoped: every write names the session's own user id,
 never one from the body. Plain `def` handlers: they touch SQLite, so they run on the threadpool.
-The shell calls these from the live page (same-origin, the member's cookie), never natively.
+The shell calls these from the live page (same-origin, the member's cookie), never natively,
+except GET /config, which both phone shells call natively before the push pre-prompt (200 = ask).
+
+PLATFORMS: iOS rows go through APNs (`apns.py`), Android rows through FCM (`fcm.py`). `configured`
+answers for the CALLER's platform (the `UCTApp/<platform>/` user agent; a browser or iOS reads
+APNs). An Android app asking while FCM is not configured gets 404 from /config, so it never asks
+the member for a permission nothing could use, and /register refuses `platform='android'` with
+400 "Android push is not available yet" (the answer from before the FCM sender existed).
 """
 from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
-from api.services import apns
+from api.services import apns, client_platform, fcm
 from api.services import app_push as svc
 
 router = APIRouter(prefix="/api/app/push", tags=["app-push"])
@@ -34,7 +41,7 @@ def _armed() -> None:
 def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
     """Paid gate for push notifications (the web push router's sentence)."""
     if not is_paid_user(user):
-        raise HTTPException(status_code=402, detail="Push notifications require a paid plan")
+        raise HTTPException(status_code=402, detail="Phone app notifications require a paid plan")
     return user
 
 
@@ -44,7 +51,8 @@ class RegisterBody(BaseModel):
     snake_case names, so the page can post what the shell hands it."""
     model_config = ConfigDict(populate_by_name=True)
 
-    token: str = Field(..., max_length=400, validation_alias=AliasChoices("token", "value"))
+    # APNs: 64 hex today; FCM: about 160 today, and Google promises no length (the shell allows 4096)
+    token: str = Field(..., max_length=4096, validation_alias=AliasChoices("token", "value"))
     platform: str = Field(..., max_length=16)
     environment: str = Field("production", max_length=16)
     bundle_id: str = Field(..., max_length=160, validation_alias=AliasChoices("bundle_id", "bundleId"))
@@ -53,7 +61,7 @@ class RegisterBody(BaseModel):
 
 
 class UnregisterBody(BaseModel):
-    token: str = Field(..., max_length=400)
+    token: str = Field(..., max_length=4096)
 
 
 class QuietHours(BaseModel):
@@ -75,16 +83,24 @@ def _categories() -> list[dict]:
 
 
 @router.get("/config", dependencies=[Depends(_armed)])
-def app_push_config(user: dict = Depends(require_paid)):
-    cfg = apns.config()
-    return {"configured": cfg is not None, "environments": list(apns.allowed_environments()),
+def app_push_config(request: Request, user: dict = Depends(require_paid)):
+    platforms = {"ios": apns.config() is not None, "android": fcm.config() is not None}
+    caller = client_platform.platform_of(request)
+    if caller == "android" and not platforms["android"]:
+        # the Android shell reads only the status: 404 = do not ask for notification permission
+        raise HTTPException(status_code=404, detail="Not Found")
+    configured = platforms["android"] if caller == "android" else platforms["ios"]
+    return {"configured": configured, "platforms": platforms,
+            "environments": list(apns.allowed_environments()),
             "topic": apns.topic(), "categories": _categories(),
             "devices": svc.public_devices(user["id"])}
 
 
 @router.post("/register", dependencies=[Depends(_armed)])
 def app_push_register(body: RegisterBody, user: dict = Depends(require_paid)):
-    if apns.config() is None:
+    # iOS needs APNs (503 without it, as before). Android's sender (FCM) is checked inside
+    # svc.register, which refuses with 400 "Android push is not available yet" while it is unset.
+    if body.platform != "android" and apns.config() is None:
         raise HTTPException(status_code=503, detail="App notifications are not configured yet")
     try:
         return svc.register(user["id"], body.token, platform=body.platform, environment=body.environment,

@@ -1,0 +1,40 @@
+/* X7 — /alerts. One column list; 44 px rows on touch (canonical breakpoints only: 1024). */
+.page { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 20px 24px 40px; color: var(--text-bright, #e8e6df); }
+.title { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
+.sub { margin: 0 0 16px; color: var(--text-muted, #9a9890); font-size: 13px; }
+.note { margin: 0 0 12px; color: var(--loss, #f87171); font-size: 13px; }
+.empty { padding: 24px 0; color: var(--text, #c9c7bf); font-size: 14px; }
+.h2 { margin: 20px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-muted, #9a9890); }
+.list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border, #2a3340); }
+.row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border, #2a3340); }
+.open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 4px;
+  color: inherit;
+  text-decoration: none;
+}
+.open:hover .sym, .open:focus-visible .sym { text-decoration: underline; }
+.sym { flex: 0 0 auto; min-width: 64px; font-family: var(--font-mono, monospace); font-weight: 700; color: var(--ut-gold, #c9a84c); }
+.what { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.del {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border, #2a3340);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #9a9890);
+  font-size: 12px;
+  cursor: pointer;
+}
+.del:disabled { opacity: 0.5; cursor: default; }
+
+@media (max-width: 1024px) {
+  .page { padding: 16px var(--m-gutter, 16px) 24px; }
+  .open { min-height: var(--tap-min, 44px); align-items: center; }
+  .del { min-height: var(--tap-min, 44px); }
+}

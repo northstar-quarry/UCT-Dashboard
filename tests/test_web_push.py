@@ -297,7 +297,7 @@ class TestAlertPath:
         wls._deliver_alert({"id": "a1", "user_id": "u9", "sym": "nvda", "direction": "above",
                             "target_price": 100.0}, 101.0)
         assert wls._order == ["in_app", "email", "push"]
-        assert calls == [("u9", "/research/NVDA")]
+        assert calls == [("u9", "/charts?sym=NVDA&alert=a1")]  # D3 (2026-12-20): the chart, on this alert
 
     def test_a_raising_push_changes_nothing_about_the_report(self, wls, monkeypatch):
         def boom(*a, **k):

@@ -4,6 +4,7 @@ import usePreferences from '../../../hooks/usePreferences'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
 import { widgetOwnChrome, chartTypeCanvasEntry } from '../../charts/widgetChrome'
+import { uctDefaultTabSettings } from '../../charts/chartTabs'
 import { applyTfPresses, createTfPressQueue } from '../../charts/tfPressQueue'
 import { afterPaint } from '../../../utils/afterPaint'
 import { sameStructure } from '../../../components/chart/pane/samePaneProps'
@@ -34,7 +35,7 @@ import useReading from './reading/useReading'
 import HistoryDrawer, { HISTORY_DRAWER_ATTR } from './reading/HistoryDrawer'
 import { universeLabel } from '../monitorUniverses'
 import { resetDrillSort } from './drillListCols'
-import { followAppTheme } from './drillTheme'
+import { followAppTheme, followOpts } from './drillTheme'
 import styles from './BreadthDrillModal.module.css'
 import { longHistoryCache, loadLongHistory, mergeHistory } from './longHistory'
 
@@ -237,9 +238,14 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
     () => ({ chart: chartTypeCanvasEntry(prefs?.chart_settings, chartsTheme) }),
     [prefs?.chart_settings, chartsTheme],
   )
-  // ONE canvas for the whole window: the chart's (its own settings when it has
-  // them, else the member's /charts default). The list is given the same entry,
-  // so list and chart read as one panel rather than two widgets side by side.
+  // ⭐ (owner 2026-12-20) THE WINDOW'S FRAME KEEPS THE SCAN LOOK; ONLY THE CHART IS THE MEMBER'S. The header strip
+  // (`--drill-canvas`) and the list wear the canvas of the built-in scan look (a new /charts tab's settings, following the
+  // app theme), as before the chart followed the main chart. Taking the CHART's canvas gave a member with a light main
+  // chart a cream frame under the app theme's pale text. The chart widget keeps its own (main chart) canvas.
+  const frameEntry = useMemo(() => {
+    const seed = uctDefaultTabSettings()
+    return widgetOwnChrome({ type: 'chart', opts: followOpts({ settings: seed }, false, appTheme, seed) }, chartsTheme)
+  }, [appTheme, chartsTheme])
   // Held by content, as on /charts: it is part of the workspace value, and a board write that changes no canvas (a timeframe
   // press) must not render every widget that reads the workspace.
   const ownCanvasById = useMemo(() => {
@@ -248,14 +254,15 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
       const entry = widgetOwnChrome(w, chartsTheme)
       if (entry) out[w.id] = entry
     }
-    const chartEntry = out[CHART_WIDGET_ID] || widgetCanvasByType.chart
-    if (chartEntry) out[LIST_WIDGET_ID] = chartEntry
+    const listEntry = frameEntry || out[CHART_WIDGET_ID] || widgetCanvasByType.chart
+    if (listEntry) out[LIST_WIDGET_ID] = listEntry
     return out
-  }, [mainBoard.widgets, chartsTheme, widgetCanvasByType])
+  }, [mainBoard.widgets, chartsTheme, widgetCanvasByType, frameEntry])
   const [heldCanvasById, setHeldCanvasById] = useState(ownCanvasById)
   const widgetCanvasById = sameStructure(heldCanvasById, ownCanvasById) ? heldCanvasById : ownCanvasById
   if (widgetCanvasById !== heldCanvasById) setHeldCanvasById(widgetCanvasById)
-  const drillCanvas = widgetCanvasById[CHART_WIDGET_ID]?.canvas || widgetCanvasByType.chart?.canvas || null
+  const chartCanvas = widgetCanvasById[CHART_WIDGET_ID]?.canvas || widgetCanvasByType.chart?.canvas || null
+  const drillCanvas = frameEntry?.canvas || chartCanvas
 
   const firstSym = drill?.items?.[0]?.t || null
   const baseWorkspace = useDrillWorkspace({
@@ -281,7 +288,7 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   const markOn = board.markDay !== false
   const replayOn = !!board.replay
   const dayIso = drill?.date || null
-  const markColor = markColorFor(drillCanvas)
+  const markColor = markColorFor(chartCanvas)
   const { markDay, replayCutoff } = scanDayView({ markDay: markOn, replay: replayOn, date: dayIso, live: !!drill?.live })
   const setDayPref = useCallback((k, v) => {
     onBoardChange(b => ({ ...b, [k]: v }))

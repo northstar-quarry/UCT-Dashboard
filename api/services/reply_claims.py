@@ -737,6 +737,38 @@ def dropped_settings_line(prior_source: Any, source: Any) -> str:
         return ""
     gone = [name for key, name in before.items() if key not in after and name not in after.values()]
     return DROPPED_SETTINGS_LINE.format(names=", ".join(f"`{n}`" for n in gone[:6])) if gone else ""
+#: ⭐ (2026-12-20, drives DV5502 + HL1220: pine_edit-D003/D004, three grader notes) "labels show the close to two decimals"
+#: over `str.tostring(close, '#.##')`: a `#` decimal is dropped when it is zero, so a round close reads "340", not "340.00".
+_OPTIONAL_DECIMALS = re.compile(r"""['"]#[#,]*\.(#+)['"]""")
+_FIXED_DECIMALS = re.compile(r"""['"][#0,]*\.0+['"]|format\.mintick""")
+_DECIMALS_SAID = re.compile(r"\b(?:to|with|at|in)\s+(two|2|three|3|one|1)\s+decimal(?:\s+places|s)\b", re.I)
+_NUM_WORD = {"one": 1, "two": 2, "three": 3, "1": 1, "2": 2, "3": 3}
+
+
+def decimals_said_truly(reply: Any, source: Any) -> Any:
+    """The reply with "to two decimals" said as "with up to two decimals (a round price reads 340)" where the script
+    formats its numbers with optional `#` decimals of that count and nowhere with fixed ones. Never raises."""
+    if not isinstance(reply, str) or not reply or not isinstance(source, str):
+        return reply
+    try:
+        code = re.sub(r"//[^\n]*", "", source)
+        if _FIXED_DECIMALS.search(code):
+            return reply
+        counts = {len(m.group(1)) for m in _OPTIONAL_DECIMALS.finditer(code)}
+        if not counts:
+            return reply
+
+        def said(m: "re.Match[str]") -> str:
+            n = _NUM_WORD[m.group(1).lower()]
+            if n not in counts or re.search(r"\bup(?:\s+to)?\s*$", reply[:m.start()], re.I):
+                return m.group(0)
+            word = {1: "one decimal", 2: "two decimals", 3: "three decimals"}[n]
+            return f"with up to {word} (a round price reads 340)"
+        return _DECIMALS_SAID.sub(said, reply)
+    except Exception:                                  # noqa: BLE001
+        return reply
+
+
 #: A purpose the model gives a hidden plot: "so the script can be used in alerts", "there for alerts".
 _ALERT_PURPOSE = re.compile(
     r",?\s*(?:(?:so|in\s+order)\s+(?:that\s+)?(?:the\s+script|the\s+indicator|it|this|they|you)\s+can\s+"
