@@ -192,6 +192,33 @@ def intrabar_column(chart_rows: Sequence[Mapping[str, Any]], day_rows: Sequence[
     return out
 
 
+def read_ahead() -> int:
+    """(2026-12-20, set n capability-N118) the days after a read k back computed in the same round
+    (``crossContext.json::scriptReadAhead``, ``jsWorkerClient.js::withReadsAhead``)."""
+    return int(_cross_context()["scriptReadAhead"])
+
+
+_PLAIN_READ = re.compile(r"^([^|]*)\|([^|]+)\|(open|high|low|close|volume)(?:\|([1-9][0-9]*))?$")
+
+
+def with_reads_ahead(keys: Sequence[str]) -> List[str]:
+    """Each key, then for a plain read k periods back the same field's next ``read_ahead()`` periods (to the bound): a loop
+    over days stops at its first missing value, so each round named one more day (82 rounds on N118). Never raises."""
+    out: List[str] = []
+    for key in keys:
+        if key not in out:
+            out.append(key)
+        m = _PLAIN_READ.match(str(key))
+        if not m:
+            continue
+        back = int(m.group(4) or 0)
+        for k in range(back + 1, min(read_back_max(), back + read_ahead()) + 1):
+            nk = f"{m.group(1)}|{m.group(2)}|{m.group(3)}|{k}"
+            if nk not in out:
+                out.append(nk)
+    return out
+
+
 def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     """``{base, sym, tf, field, back}`` of a read key, or None (``scriptReads.js::parseReadKey``): ``base`` is the same read
     at back 0, the key a declaration supplies."""
@@ -611,6 +638,12 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         if need:
             for key in need:
                 supply(str(key))
+            for key in with_reads_ahead([str(k) for k in need]):   # the days after a read k back, in the same round
+                if key not in data:
+                    try:
+                        supply(key)
+                    except ScriptRefused:                      # a day ahead the reader refuses is asked for, if ever, by name
+                        pass
             continue
         if failure is not None:
             msg = str(failure)
