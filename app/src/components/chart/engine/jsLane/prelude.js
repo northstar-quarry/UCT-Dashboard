@@ -583,6 +583,10 @@ function deepvue(dvOf, h) {
   var drawn = [], drawAt = -1, drawN = 0;
   // a UTC day's calendar parts, kept for the last two days asked (this bar's and the bar before's)
   var calA = null, calB = null;
+  var paramsFor = null, paramsOf = null;
+  var NO_PALETTE = {};
+  // a colour as a palette key or as itself
+  var colourIn = function (pv, c) { return typeof c !== "string" ? null : (Object.prototype.hasOwnProperty.call(pv, c) ? pv[c] : c); };
   // (2026-12-21) what is the same on every bar of a run, made once
   var cur = { bar: null, live: null, tf0: null, sym0: null, tables: null };   // the bar being computed, for 'once'
   var accessorFor = function (name, alias, src, args, base) {
@@ -746,7 +750,7 @@ function deepvue(dvOf, h) {
     var dvp = program();
     if (typeof dvp.resolve !== "function") return reqs;
     // (2026-12-21) the settings are the same on every bar of a run: compared value by value, never serialised per bar
-    if (liveKey && sameParams(liveKey, p)) return liveVal;
+    if (liveKey && (liveKey === p || sameParams(liveKey, p))) return liveVal;
     liveKey = p;
     var got = null;
     try { got = __dvReqsOf(dvp.resolve(p)); } catch (e) { got = null; }
@@ -755,12 +759,18 @@ function deepvue(dvOf, h) {
   };
   var def = { name: h.name, pane: h.pane, inputs: h.inputs || {}, outputs: h.outputs,
     compute: function (bar) {
-      var p = {}, k;
-      for (k in consts) p[k] = consts[k];
-      for (k in def.inputs) {
-        var v = bar.input[k];
-        p[k] = values[k] && Object.prototype.hasOwnProperty.call(values[k], v) ? values[k][v] : v;
+      // (2026-12-21) the settings are one object for the whole run: resolved once, and each bar has its own copy of them (a
+      // program that writes to bar.params changes only that bar's, as before)
+      if (paramsFor !== bar.input) {
+        var q = {}, k;
+        for (k in consts) q[k] = consts[k];
+        for (k in def.inputs) {
+          var v = bar.input[k];
+          q[k] = values[k] && Object.prototype.hasOwnProperty.call(values[k], v) ? values[k][v] : v;
+        }
+        paramsFor = bar.input; paramsOf = q;
       }
+      var p = Object.assign({}, paramsOf);
       var tf0 = bar.tf;
       var vb = Object.create(bar), own = {};
       own.params = p;
@@ -801,7 +811,7 @@ function deepvue(dvOf, h) {
       own.isintraday = res.isintraday; own.isdaily = res.isdaily; own.isweekly = res.isweekly; own.ismonthly = res.ismonthly; own.isdwm = res.isdwm;
       var dw = drawingsOf(bar);
       own.label = dw.label; own.line = dw.line; own.box = dw.box;
-      cur.live = liveReqs(p); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
+      cur.live = liveReqs(paramsOf); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
       own.tf = once.tf;
       // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
       own.symbol = once.symbol;
@@ -872,8 +882,7 @@ function deepvue(dvOf, h) {
       // markers: Deepvue's number (or true) shows one, null hides it; at an absolute location the number is its price.
       // <key>_color colours a line, step, histogram or marker on this bar; a barcolor is a colour or a palette key
       for (var ok2 in def.outputs) {
-        var od2 = def.outputs[ok2], pv = palettes[ok2] || {}, col = r[ok2 + "_color"];
-        var colourOf = function (c) { return typeof c !== "string" ? null : (Object.prototype.hasOwnProperty.call(pv, c) ? pv[c] : c); };
+        var od2 = def.outputs[ok2], pv = palettes[ok2] || NO_PALETTE, col = r[ok2 + "_color"];
         if (od2.type === "marker" && r[ok2] !== undefined) {
           var mv = r[ok2];
           r[ok2] = markers[ok2] && markers[ok2].absolute ? (typeof mv === "number" && isFinite(mv) ? mv : null)
@@ -881,11 +890,11 @@ function deepvue(dvOf, h) {
         }
         if (od2.type === "barcolor") {
           var bv = r[ok2];
-          r[ok2] = typeof bv === "string" ? colourOf(bv) : (bv === null || bv === false || bv === undefined ? (col !== undefined && col !== null ? colourOf(col) : bv) : bv);
+          r[ok2] = typeof bv === "string" ? colourIn(pv, bv) : (bv === null || bv === false || bv === undefined ? (col !== undefined && col !== null ? colourIn(pv, col) : bv) : bv);
           continue;
         }
         if (od2.barColor && col !== undefined && col !== null && r[ok2] !== null && r[ok2] !== undefined && typeof r[ok2] !== "object") {
-          var cc = colourOf(col);
+          var cc = colourIn(pv, col);
           if (cc) r[ok2] = { value: r[ok2], color: cc };
         }
       }

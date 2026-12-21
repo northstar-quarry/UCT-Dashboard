@@ -113,3 +113,15 @@ describe('a Deepvue program\'s drawings past the chart\'s cap', () => {
     expect(labels).not.toContain('v0')                                  // the oldest gave way
   })
 })
+
+describe('a Deepvue program\'s settings on each bar', () => {
+  it('are its own: a program that writes to bar.params on one bar does not change the next bar\'s (resolved once a run)', async () => {
+    const W = PORTED.replace("const mid = bar.ta.sma('close', p.len)",
+      "const seen = p.len; if (bar.index === 5) p.len = 999; const mid = seen")
+    expect(W).not.toBe(PORTED)
+    const d = await stored(W, 'u_dvparams')
+    const c = computeFor(d, BARS, {}, CTX())
+    expect(columnErrors(c)).toEqual({})
+    expect(Array.from(c.mid).slice(0, 10)).toEqual(Array(10).fill(10))
+  })
+})
