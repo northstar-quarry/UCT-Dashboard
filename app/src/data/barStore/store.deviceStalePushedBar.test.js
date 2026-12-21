@@ -15,10 +15,17 @@
 //       forward-move in between
 //   SP3 (red first) the entry that held ONLY the pushed bar (persist `_liveStub`): seeded beneath a bar already behind,
 //       the forming bar is the device's; seeded beneath a current one, the closed bar past the roll is the device's
+// ...and the rows such a bar became before the device's copy came (reducer `_withoutLiveBehind`):
+//   SP4 (red first) a pushed bar the stream itself closed by opening the next bucket, with no final (a `push` row): the
+//       device's complete row of the bucket replaces it
+//   SP5 (red first) a bar a TICK opened and the next tick closed (a `tick` row, a flat open): the same
 // CONTROLS (the stream's bar stands, as before):
 //   SC1 a bar pushed AFTER the moment the copy is complete to stays the forming bar, and the stream's own final closes it
 //   SC2 a copy that holds no row of the pushed bar's bucket takes nothing away
 //   SC3 a copy with no stamp judges nothing (the reducer alone)
+//   SC4 a `push` row written AFTER the moment the copy is complete to (a late frame of the closed bucket) stays
+//   SC5 the stream's FINAL of a bucket stays over the device's closed row of it
+//   SC6 a `push` row of a bucket the copy holds no closed row of stays, though the copy spans it
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -135,6 +142,34 @@ describe('a pushed bar the stream left behind yields to the device’s row of it
   })
 })
 
+describe('a closed row the stream or a tick left behind yields to the device’s closed row of its bucket', () => {
+  it('SP4 a pushed bar the stream closed by opening the next bucket (no final): the device’s complete row replaces it', async () => {
+    const b = await warmed()
+    pushAt(b, et(11, 2, 20))
+    pushAt(b, et(11, 5, 2), T1105, { o: 71, h: 71.1, l: 70.9, c: 71, v: 12 })   // the stream moves on: 11:00 closes as it last stood
+    expect(row(b.store.peek(b.key), T11), 'NON-VACUITY: a `push` row, the partial bucket').toMatchObject({ src: 'push', ...PUSHED })
+    const s = await look(b, et(11, 6, 30), rolled(et(11, 6)))
+    expect(row(s, T11), 'the device’s complete bucket').toMatchObject({ t: T11, ...px(T11) })
+    expect(row(s, T11).src).not.toBe('push')
+    expect(s.bars.length).toBe(78 + 19)
+    b.store.dispose()
+  })
+
+  it('SP5 a bar a tick opened and the next tick closed (a flat open): the device’s complete row replaces it', async () => {
+    const b = await warmed()
+    vi.setSystemTime(et(11, 2, 20) * 1000)
+    b.store.registry.dispatch(b.key, { type: ACTION.TICK_FALLBACK, key: b.key, event: { sym: 'NEWB', price: 55.1, ts: et(11, 2, 20) * 1000 } })
+    vi.setSystemTime(et(11, 5, 10) * 1000)
+    b.store.registry.dispatch(b.key, { type: ACTION.TICK_FALLBACK, key: b.key, event: { sym: 'NEWB', price: 55.4, ts: et(11, 5, 10) * 1000 } })
+    const flat = row(b.store.peek(b.key), T11)
+    expect(flat, 'NON-VACUITY: a `tick` row, a flat open').toMatchObject({ src: 'tick', o: 55.1, h: 55.1, l: 55.1, c: 55.1 })
+    const s = await look(b, et(11, 6, 30), rolled(et(11, 6)))
+    expect(row(s, T11), 'the device’s complete bucket').toMatchObject({ t: T11, ...px(T11) })
+    expect(row(s, T11).src).not.toBe('tick')
+    b.store.dispose()
+  })
+})
+
 describe('...and the stream’s bar stands wherever it is the newer word', () => {
   it('SC1 a bar pushed after the moment the copy is complete to stays the forming bar; the stream’s final closes it', async () => {
     const b = await warmed()
@@ -157,6 +192,42 @@ describe('...and the stream’s bar stands wherever it is the newer word', () =>
     pushAt(b, et(11, 2, 20))
     const s = await look(b, et(11, 4, 40), copy(et(11, 4), false))   // complete to 11:04, and no 11:00 row (its minute not in the copy)
     expect(s.developing).toMatchObject({ t: T11, src: DEV_SRC.PUSH, ...PUSHED })
+    b.store.dispose()
+  })
+
+  it('SC4 a `push` row written after the moment the copy is complete to stays', async () => {
+    const b = await warmed()
+    pushAt(b, et(11, 2, 20))
+    pushAt(b, et(11, 5, 2), T1105, { o: 71, h: 71.1, l: 70.9, c: 71, v: 12 })
+    const LATE = { o: 70, h: 71.2, l: 69.4, c: 70.8, v: 9100 }
+    pushAt(b, et(11, 6, 10), T11, LATE)                           // a late frame of the closed 11:00 bucket, after the device's 11:06 stamp
+    expect(row(b.store.peek(b.key), T11), 'NON-VACUITY: the late frame is the held row').toMatchObject({ src: 'push', ...LATE })
+    const s = await look(b, et(11, 6, 30), rolled(et(11, 6)))
+    expect(row(s, T11)).toMatchObject({ t: T11, src: 'push', ...LATE })
+    b.store.dispose()
+  })
+
+  it('SC5 the stream’s final of a bucket stays over the device’s closed row of it', async () => {
+    const b = await warmed()
+    pushAt(b, et(11, 2, 20))
+    const FINAL = { o: 70, h: 71, l: 69.5, c: 70.9, v: 9000 }
+    vi.setSystemTime(et(11, 5, 1) * 1000)
+    b.store.registry.dispatch(b.key, { type: ACTION.PUSH_FINAL, key: b.key, event: { sym: 'NEWB', t: T11, ...FINAL, rev: et(11, 5, 1) * 1000, final: true } })
+    expect(row(b.store.peek(b.key), T11), 'NON-VACUITY: the final is the held row').toMatchObject({ src: 'final', ...FINAL })
+    const s = await look(b, et(11, 6, 30), rolled(et(11, 6)))
+    expect(row(s, T11)).toMatchObject({ t: T11, src: 'final', ...FINAL })
+    b.store.dispose()
+  })
+
+  it('SC6 a `push` row of a bucket the copy does not hold closed stays', async () => {
+    const b = await warmed()
+    pushAt(b, et(11, 2, 20))
+    pushAt(b, et(11, 5, 2), T1105, { o: 71, h: 71.1, l: 70.9, c: 71, v: 12 })
+    // the device: complete to 11:06, 11:05 forming, and no row of 11:00 at all (its minutes are not in the copy)
+    const c = { rows: [...rth(THU), ...rth(FRI, 18), { t: T1105, o: 61, h: 62, l: 60, c: 61, v: 77 }], through: et(11, 6), savedAt: et(11, 6) * 1000, formingT: T1105 }
+    const s = await look(b, et(11, 6, 30), c)
+    expect(s.deviceThrough, 'NON-VACUITY: the copy landed').toBe(et(11, 6))
+    expect(row(s, T11)).toMatchObject({ t: T11, src: 'push', ...PUSHED })
     b.store.dispose()
   })
 
