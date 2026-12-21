@@ -25,7 +25,7 @@ import { WHATS_NEW_COPY } from './journal-2-0/components/notebook/onboarding/tou
 import FeatureStatusStrip from '../components/featureStatus/FeatureStatusStrip'
 import { SkipLinkPortal } from '../components/skipLinks'
 import { tourProgress, TOUR_PROGRESS } from './journal-2-0/components/notebook/onboarding/tourProgress'
-import { armedCapabilities, PREVIEW_COPY } from './journal-2-0/components/notebook/onboarding/capabilityList'
+import { armedCapabilities, capabilityLine, PREVIEW_COPY } from './journal-2-0/components/notebook/onboarding/capabilityList'
 import {
   ANSWER_PREFIX, HELP_SEARCH_ID, NEW_TICKET_HREF, QUICK_ANSWERS_ID, WALKTHROUGHS_ID,
 } from '../components/helpAnchors'
@@ -432,7 +432,7 @@ export function NotebookCapabilitiesSection() {
       <ul className={styles.capabilityList}>
         {lines.map((c) => (
           <li key={c.id} className={styles.capabilityRow}>
-            <strong>{c.label}.</strong> {c.line}
+            <strong>{c.label}.</strong> {capabilityLine(c)}
           </li>
         ))}
       </ul>

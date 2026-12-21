@@ -570,6 +570,14 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
 // and makes fast scanning lag. React.memo + all-primitive props + stable callbacks means a
 // selection change only re-renders the TWO rows whose `selected` flipped (see WatchlistWidget
 // setSym stability + the stable onRow* callbacks + memoized orderedKeys in the parent).
+/** QA pass 3 follow-up (O4): a new price alert starts at the row's last price, never an empty "$0.00" box. Cents for
+ *  a price of $1 or more, four significant digits under $1 (a penny stock, a coin). '' when there is no live price. */
+export function alertPriceDefault(q) {
+  const p = Number(q?.price)
+  if (!Number.isFinite(p) || p <= 0) return ''
+  return p >= 1 ? p.toFixed(2) : String(Number(p.toPrecision(4)))
+}
+
 const WatchRow = React.memo(function WatchRow({
   sym, name, price, changePct, volume, flagged, selected, orderedKeys, brandMark = false,
   displayName = null,
@@ -1865,6 +1873,18 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const [comparePopover, setComparePopover] = useState(null) // { sym, x, y }
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
+  // QA pass 3 follow-up (O4): Escape closes the price-alert form and the row menu (a keyboard on an iPad, a desktop).
+  const alertOrMenuOpen = !!alertPopover || !!ctxMenu
+  useEffect(() => {
+    if (!alertOrMenuOpen) return undefined
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      setAlertPopover(null)
+      setCtxMenu(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [alertOrMenuOpen])
 
   // In scan mode, only the symbols in the virtualized visible window are live-streamed
   // (a ~5,000-row scan can't stream every row). The ScanRows virtualizer reports them here.
@@ -3637,7 +3657,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Handlers that read mutable render state reach it through a ref, so the callback identity
   // never changes even as the underlying value does. ──
   const rowStateRef = useRef({})
-  rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat, handleRemoveSym, setSwipeUndo, setAlertPopover, setAlertPrice, setAlertDir }
+  rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat, handleRemoveSym, setSwipeUndo, setAlertPopover, setAlertPrice, setAlertDir, pricesRef }
   // ── Lane Y5 (X9): touch row actions ──
   // Swipe right removes; the undo toast puts it back through the same add door a typed add uses.
   const onRowSwipeRemove = useCallback((sym, wlId) => {
@@ -3651,7 +3671,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const r = rowStateRef.current
     const w = typeof window !== 'undefined' ? window.innerWidth : 390
     r.setAlertPopover({ sym, x: Math.max(8, Math.round(w / 2) - 120), y: 120 })
-    r.setAlertPrice('')
+    r.setAlertPrice(alertPriceDefault(r.pricesRef?.current?.[sym]))
     r.setAlertDir('above')
   }, [])
   const onCycleChg = useCallback(() => {
@@ -5076,7 +5096,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-menu-id="alert"
               onClick={() => {
                 setAlertPopover({ sym: ctxMenu.sym, x: ctxMenu.x, y: ctxMenu.y })
-                setAlertPrice('')
+                setAlertPrice(alertPriceDefault(pricesRef.current?.[ctxMenu.sym]))
                 setAlertDir('above')
                 setCtxMenu(null)
               }}

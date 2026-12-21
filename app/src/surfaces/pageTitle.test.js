@@ -136,6 +136,7 @@ describe('QA pass 3: every member page the phone app opens names itself', () => 
     ['/setup-library', 'Setup Library'],
     ['/formulas/library', 'Formula library'],
     ['/research/NVDA', 'Research'],
+    ['/account/delete', 'Delete account'],
   ])('%s is "%s — UCT Intelligence"', (path, label) => {
     expect(titleForPath(path)).toBe(`${label} — ${APP_BRAND}`)
   })

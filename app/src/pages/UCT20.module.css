@@ -392,6 +392,14 @@
      container tiers. */
   .caret { position: relative; }
   .caret::after { content: ''; position: absolute; left: 50%; top: 50%; width: var(--tap-min); height: var(--tap-min); transform: translate(-50%, -50%); }
+  /* QA pass 3 follow-up: the sort headers (#, PRICE, CHG, RATING) were 18-21 px tall. The header row holds a 44 px
+     band and each header answers a finger across it (a box centred on the label); the labels do not move. */
+  .headerRow { min-height: var(--tap-min); }
+  .sortHead { position: relative; }
+  /* a one-letter ticker ("S") was a 22 px wide trigger: its hit area (never its box) reaches 44 px from its left edge.
+     Scoped to this table: the ticker column has room after the name, a dense tile elsewhere may not. */
+  .tickerInner > :first-child::after { content: ''; position: absolute; left: 0; top: 50%; width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translateY(-50%); }
+  .sortHead::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%); }
 }
 
 /* Inside a UCT Terminal panel the shell insets the body (--panel-inset); the page's own
