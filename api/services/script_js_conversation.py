@@ -2921,8 +2921,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-21, rig grades "found, and shipped unrepaired") an output that shows nothing on the whole
                 # history (`door_self_verify.SHOWS_NOTHING_CODES`) is repaired whenever a repair call fits the turn, not
                 # only inside the hint budget; this program is the fallback, and its note is said only then
+                from api.services import door_selfcheck_slots   # noqa: PLC0415 -- one guard, read where it is used
                 if (not hint_fits and not verify_repaired and fallback is None and extra_state["attempts"] < MAX_CALLS
-                        and door_self_verify.shows_nothing(verdict.findings) and dconv.another_call_fits("js_repair")):
+                        and (door_self_verify.shows_nothing(verdict.findings)
+                             # (2026-12-21) ...and drawings that never appear, unless they wait on the member's own
+                             # settings (`door_selfcheck_slots`: a planner whose slots start empty)
+                             or door_selfcheck_slots.draws_nothing(verdict.findings, source))
+                        and dconv.another_call_fits("js_repair")):
                     verify_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["verify_repaired"] = [f.code for f in found]
