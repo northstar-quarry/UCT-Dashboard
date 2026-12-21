@@ -1444,7 +1444,10 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
 # Cheapest first (2026-12-20, production boot log: etf-index 2.2 s, breadth-live 0.1 s; the positioning overview took
 # 39.3 s at 41-66% of the leader through the first round of member requests on a boot with no carried copy, so it
 # goes last; from the next boot on it is adopted from the volume in milliseconds).
-ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "positioning-overview")
+# "rs-rankings-body" (2026-12-21, first market-hours deploy): the rankings come back from the cache snapshot
+# (`register_extra`) but their JSON bytes are held per process and were first made at boot+660 s (`WARM_BOOT_DELAY_S`),
+# so round 0 made them inside a member's request (12.5 s at +29 s). Made here they cost ~1.5 s, off the request path.
+ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "rs-rankings-body", "positioning-overview")
 
 
 def _round0_warm_step(label: str):
@@ -1465,7 +1468,11 @@ def _round0_warm_step(label: str):
         from api.routers.breadth_monitor import get_breadth_history
         get_breadth_history(days=260)
 
-    return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning,
+    def _rs_body():
+        from api.routers.rs_ranking import warm_body
+        warm_body()
+
+    return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning, "rs-rankings-body": _rs_body,
             "breadth-live": _breadth_live, "breadth-260": _breadth_260}[label]
 
 
