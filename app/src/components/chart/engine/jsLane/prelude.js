@@ -1011,12 +1011,15 @@ function __dvHeaderOf(dv) {
     if (o.precision !== undefined && m.decimals === undefined && typeof o.precision === "number") m.decimals = o.precision;
     // hidden until the member shows it, in Deepvue: computed here and not drawn (its default look), and said
     // ⭐ (2026-12-20, OUT-36) ...and a switch of its own, off, so the member can show it as in Deepvue
-    if (o.visible === false && (m.type === "line" || m.type === "step" || m.type === "histogram" || m.type === "area")) {
+    // ⭐ (2026-12-20, OUT-37) ...and Deepvue's `switchable: true` (the member may switch a shown output off): the same
+    // switch, on. Nothing to say: it draws as in Deepvue and can be switched off as there
+    var plotLike = m.type === "line" || m.type === "step" || m.type === "histogram" || m.type === "area";
+    if (plotLike && (o.visible === false || o.switchable === true)) {
       var swKey = "show" + k.charAt(0).toUpperCase() + k.slice(1), shown = String(o.label || k);
       while (h.inputs[swKey] || params[swKey]) swKey += "_";
-      h.inputs[swKey] = { type: "bool", "default": false, label: ("Show " + shown).slice(0, 60) };
+      h.inputs[swKey] = { type: "bool", "default": o.visible !== false, label: ("Show " + shown).slice(0, 60) };
       m.showWhen = swKey;
-      notes.push("the output '" + shown + "' starts hidden, as in Deepvue: 'Show " + shown + "' in its settings draws it");
+      if (o.visible === false) notes.push("the output '" + shown + "' starts hidden, as in Deepvue: 'Show " + shown + "' in its settings draws it");
     }
     // Deepvue colours any of these bar by bar with <key>_color (a colour or a palette key)
     if (m.type === "line" || m.type === "step" || m.type === "histogram" || m.type === "marker") m.barColor = true;
