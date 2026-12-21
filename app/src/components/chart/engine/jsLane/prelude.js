@@ -539,7 +539,7 @@ function __dvResolutionOf() {
   var r = { isintraday: gap < day * 0.9, isdaily: gap >= day * 0.9 && gap < day * 3, isweekly: gap >= day * 3 && gap < day * 20, ismonthly: gap >= day * 20 && gap !== Infinity };
   r.isdwm = r.isdaily || r.isweekly || r.ismonthly;
   // bar.interval and bar.timeframe as Deepvue spells them: 5 and '5m', 1 and '1D', 1 and '1W', 1 and '1M'
-  if (r.isintraday) { var mins = Math.max(1, Math.round(gap / 60000)); r.interval = mins % 60 === 0 && mins >= 60 ? mins / 60 : mins; r.timeframe = r.interval + (mins % 60 === 0 && mins >= 60 ? "H" : "m"); }
+  if (r.isintraday) { var mins = Math.max(1, Math.round(gap / 60000)); r.minutes = mins; r.interval = mins % 60 === 0 && mins >= 60 ? mins / 60 : mins; r.timeframe = r.interval + (mins % 60 === 0 && mins >= 60 ? "H" : "m"); }
   else { r.interval = 1; r.timeframe = r.isweekly ? "1W" : r.ismonthly ? "1M" : "1D"; }
   return r;
 }
@@ -550,6 +550,17 @@ function __dvSessionOf(j) {
   if (!s) return undefined;
   if (s.minute === null || s.minute === undefined) return "regular";
   return s.minute < 570 ? "pre" : s.minute < 960 ? "regular" : "post";
+}
+// (2026-12-21, rig P5712) bar j is its regular session's LAST bar: a regular bar of an intraday chart whose span [minute,
+// minute + the bar's length) reaches the 16:00 close (the 15:55 bar of a 5-minute chart, 15:45 of a 15-minute one, 15:00 of an
+// hourly one stamped on the clock hour, 15:30 of one stamped from the open). Read off the clock, never off the bar after it,
+// which a live chart does not have yet. A half day's 13:00 close is not known here (there is no exchange calendar): such a
+// session's last bar is found on the bar after it (bar.trade's flat: 'session')
+function __sessionEnds(j) {
+  var s = __sessionAt ? __sessionAt(j) : null;
+  if (!s || !s.regular || s.minute === null || s.minute === undefined) return false;
+  var res = __dvResolution();
+  return !!res.isintraday && s.minute + res.minutes >= 960;
 }
 // a time as its exchange's (New York) wall clock, in a Date read with getUTC*: a bar a day or longer is stamped at UTC
 // midnight of its trading date, so its date IS that date
@@ -3454,6 +3465,19 @@ var __trades = (function () {
         if (hit0) { close(hit0 === "stop" ? f.stop : f.target, hit0); st.last.exitBar = st.last.bar; st.last.bars = 0; return; }
       }
     }
+    // ⭐ (2026-12-20, set N N535 x3: "intraday trades are held overnight and stops fill on after-hours bars") flat: 'session'
+    // closes the trade at the close of its regular session's last bar on an intraday chart, never at a gap or an after-hours
+    // print. That bar is known by the clock and the trade is closed ON it (below, after the stop and the target). (2026-12-21,
+    // rig P5712) THIS IS THE FALLBACK, for a last bar the clock could not name (a half day's 12:55, a session whose last bars
+    // are missing): told on the first bar after it, recorded on that last bar (exitBar), so it is bar.trade.last HERE while
+    // its exitBar is the bar before
+    if (t.flat && __sessionAt && __i > 0 && __dvResolution().isintraday) {
+      var sp = __sessionAt(__i - 1), sn = __sessionAt(__i);
+      if (sp && sp.regular && (!sn || !sn.regular || sn.day !== sp.day) && t.bar <= __i - 1) {
+        var cp = __at("close", __i - 1);
+        if (cp !== null) { close(cp, "session"); st.last.exitBar = __i - 1; st.last.bars = __i - 1 - st.last.bar; return; }
+      }
+    }
     var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
     var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
     if (stopGap) return close(o, "stop");
@@ -3464,6 +3488,15 @@ var __trades = (function () {
     var was = { left: t.left, eq: st.eq };
     if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) { was.px = t.stop; was.reason = "stop"; close(t.stop, "stop"); st.last.inside = was; return; }
     if (t.target !== null && (long ? h >= t.target : l <= t.target)) { was.px = t.target; was.reason = "target"; close(t.target, "target"); st.last.inside = was; return; }
+    // ⭐⭐ (2026-12-21, rig P5712: a backtest looked for its exit with exitBar === bar.index, never saw a session close, and
+    // kept a stale stop and took no entry for the rest of the month) flat: 'session' closes ON the regular session's last bar,
+    // at its close: told on that bar (bar.trade.last, exitBar === bar.index, reason 'session'). After the stop and the target,
+    // which the bar reached first; an exit the script makes at this bar's open is taken ahead of it (exit, below). Never on the
+    // newest bar, which may still be forming: a live chart closes nothing early (the next run, with the bar complete, does)
+    if (t.flat && __i < __n - 1 && __sessionEnds(__i)) {
+      var cs = __at("close", __i);
+      if (cs !== null) { was.px = cs; was.reason = "session"; close(cs, "session"); st.last.inside = was; return; }
+    }
     if (t.maxBars !== null && __i - t.bar >= t.maxBars) { var c = __at("close", __i); if (c !== null) return close(c, "time"); }
     if (t.trail !== null || t.trailPct !== null) { t.best = long ? Math.max(t.best, h) : Math.min(t.best, l); trailTo(t, t.best); }
   }
@@ -3505,12 +3538,17 @@ var __trades = (function () {
       // (2026-12-16, K006 again: 73 of 177 gap days opened at their low and were left out of "buy every gap, stop at the day's low")
       // a stop AT the fill is a stop with nothing to lose, not a wrong one: the trade is taken and the stop is tested from the next bar
       if ((stop !== null && (side === "long" ? stop > px : stop < px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      // (2026-12-20, N535) flat: 'session' trades the regular session only: no entry on a pre-market or after-hours bar
+      if (o.flat !== undefined && o.flat !== null && o.flat !== "session") __refuse("script:object", who + "'s flat is 'session' (close at the regular session's last bar), got " + JSON.stringify(o.flat));
+      var flat = o.flat === "session" && __dvResolution().isintraday;
+      // (2026-12-21, rig P5712) nor one filled at the close of the session's last bar, where it would be closed at once
+      if (flat) { var sc = __sessionAt ? __sessionAt(__i) : null; if (!sc || !sc.regular || (px === c && __sessionEnds(__i))) { st.skipped += 1; return false; } }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
       // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
       var size = share(o.size, who + "'s size");
       st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
-                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
+                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0, flat: flat };
       if (trail !== null || trailPct !== null) trailTo(st.open, px);
       if (atOpen && (st.open.stop !== null || target !== null)) st.open.first = { stop: st.open.stop, target: target };
       return true;

@@ -2910,11 +2910,17 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
                          + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
+                # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
+                # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
+                must = door_self_verify.must_repair(found) and dconv.another_call_fits("js_repair")
                 if (found and not verify_repaired and fallback is None
-                        and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                        and extra_state["attempts"] < MAX_CALLS and (hint_fits or must)):
                     verify_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["verify_repaired"] = [f.code for f in found]
+                    if must and not hint_fits:
+                        trace["js"]["verify_must_repair"] = True
                     messages = _with_repair(messages, tool_use_id, answer,
                                             door_self_verify.repair_note(verdict.facts, found))
                     continue
