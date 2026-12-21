@@ -1,11 +1,11 @@
-"""The served <head> of the three public legal pages: /help, /privacy and /terms.
+"""The served <head> of the public legal pages: /help, /privacy, /terms and /delete-account.
 
 WHY. The app shell (`app/dist/index.html`) carries ONE title and description for every
 path. While the site is pre-launch (`VITE_COMING_SOON=1`), the build rewrites them to
 "UCT Intelligence: Coming soon" (app/vite.config.js `comingSoonMeta`), so a crawler or
 link preview that reads the served HTML without running JS saw "Coming soon" for the
-App Store Support URL (/help), the Privacy Policy URL (/privacy) and the Terms (/terms),
-even though the page itself renders the real text once the script runs. App Store review
+App Store Support URL (/help), the Privacy Policy URL (/privacy), the Terms (/terms) and
+Google Play's Data deletion URL (/delete-account), even though the page itself renders the real text once the script runs. App Store review
 and search engines both open those URLs signed out.
 
 WHAT. For exactly these paths the shell is served with the page's own title, description,
@@ -42,6 +42,11 @@ PUBLIC_PAGE_HEADS: dict[str, tuple[str, str]] = {
         "Terms of Service | UCT Intelligence",
         "The terms for using UCT Intelligence, a market research and education service "
         "operated by Uncharted Territory LLC.",
+    ),
+    "/delete-account": (
+        "Delete your account | UCT Intelligence",
+        "How to delete your UCT Intelligence account and data, in the app, on the web or by email: "
+        "the steps, what is deleted, what is kept and for how long. Operated by Uncharted Territory LLC.",
     ),
 }
 

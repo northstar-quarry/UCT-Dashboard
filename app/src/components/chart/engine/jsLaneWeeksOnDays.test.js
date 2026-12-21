@@ -5,6 +5,11 @@
 // hours on) and the EMA began where the chart's history did. Deepvue (and TradingView) read real weekly bars. Now the
 // read is computed on the symbol's daily bars, the official closes, and placed on the day each chart bar is inside: on a
 // daily chart each day shows the last COMPLETED week, so every 5 minute bar shows the last completed week, as before.
+//
+// ✅ MEASURED ON DEEPVUE 2026-12-21 (do not flip this to "the week the bar is inside"): community 284 run as written on
+// a GME 1 minute chart, Monday 21 Dec 2:59 PM, read weekly EMA 8 / 9 = 23.68 / 23.74. Computed from GME's official daily
+// closes: the last COMPLETED week gives 23.68 / 23.74 (to the cent); the week the bar is inside (with Monday's 20.32)
+// gives 22.94 / 23.06. A chart's OWN DAILY read below a day is the other way, the day the bar is inside (SEC-15).
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { computeFor, columnErrors } from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane } from './scriptColumns'

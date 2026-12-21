@@ -84,6 +84,21 @@ in place (and the frames after them relinked through `prev_seq`, so the chain is
 and head.json names `repaired_at_ms` and what is still `unproven`. A device holding a publisher gap reads the head and,
 when none of its gap is unproven any more, re-syncs through today.bin (consumer.js / liveFeed.js): `gapRth` lifts. The
 minute FILES are never rewritten (immutable at the edge): the repair lives in today.bin.
+⭐ ...AND PUBLISHES IT AS IT PROVES IT, SYMBOL BY SYMBOL (2026-12-21). The repair is ~12k strict reads at 600/min, so a
+one-minute hole cost EVERY member's device copies ~20 minutes (12-21: stream-ingest redeployed 15:14Z, hole 10:21 ET,
+every chart asked bars-api until the repair landed: 72% of that session's extra switch delay). A symbol's proof does
+not depend on any other symbol's, so the child now reads in MEMBER-INTEREST order (the symbols members' live charts
+hold on this service, `set_interest`, then the snapshot's day dollar volume) in batches (REPAIR_BATCHES), and hands
+each proven batch back (`{"batch": ...}` through the same `done`): the publisher writes it as a PATCH,
+`live1m/<date>/patch-<job id>-<k>.json` (gzip JSON, written once: the symbols proven, and their vendor rows for the
+hole's NEVER-PUBLISHED minutes), and head.json lists them (`patches`: [{id, n, minutes}], `patching` while a repair
+runs). A device holding that hole applies a patch's rows to those symbols alone and serves them again
+(consumer.js / deviceStore/live.js): the names members look at come back in ~2 minutes, the rest as the batches land.
+⛔ Same strictness: a symbol is in a patch only when every page of its answer was proven; silence never proves "no
+trade". An INCOMPLETE frame's minute is never patched (the device applied its partial rows: only the whole repaired
+frame replaces them). A hole of more than PATCH_MINUTES_MAX never-published minutes is not patched (a patch's size
+grows with it; review of #5720). The full repair is unchanged and still the end of it: today.bin, `repaired_at_ms`,
+the re-sync.
 ⛔ A HANDOVER CANNOT CLOSE THE HOLE BY OVERLAP: Massive allows one socket, so a new deployment waits
 INGEST_CONNECT_GRACE_S before it connects (overlapSeconds 0, railway.ingest.json), and two publishers would race the
 same seqs and today.bin. The repair is what covers a restart.
@@ -114,6 +129,7 @@ from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the s
 
 import asyncio
 import bisect
+import collections
 import json
 import logging
 import os
@@ -184,6 +200,19 @@ REPAIR_BACKOFF_S = (1.0, 4.0, 10.0)
 REPAIR_TRIES = 3
 #: a local bucket that never refills is a broken process: this many waits for one read, then it is unproven
 REPAIR_LOCAL_SHED_MAX = 600
+#: THE PATCHES (see the header): the first batches' sizes, then REPAIR_BATCH_MAX each. Small first, so the names members
+#: look at (first in the order) are published within a minute of the repair's start.
+REPAIR_BATCHES = (100, 200, 400, 800)
+REPAIR_BATCH_MAX = 1000
+#: the interest symbols put first, at most
+REPAIR_FIRST_MAX = 2000
+#: the repairs whose patches head.json lists (a day has at most REPAIR_MAX_PER_DAY per process)
+PATCH_JOBS_KEPT = 8
+#: (review of #5720) a hole of more never-published minutes than this is NOT patched: the whole repair alone covers it.
+#: A patch carries a row per symbol per minute, so its size (and the JSON the ENCODE thread builds, and what every gapped
+#: device downloads and parses) grows with the hole; a restart's hole is one or two minutes (12-21: one). At 3 minutes a
+#: patch is at most REPAIR_BATCH_MAX x 3 rows (~150 KB of JSON, ~50 KB gzipped).
+PATCH_MINUTES_MAX = 3
 
 
 def repair_rate(now_ms: int) -> float:
@@ -238,6 +267,11 @@ def early_key(day: int, seq: int, prefix: Optional[str] = None) -> str:
     return f"{prefix or _prefix()}{_iso(day)}/{mf.hhmm_of_seq(seq)}.early.bin"
 
 
+def patch_key(day: int, job_id: int, k: int, prefix: Optional[str] = None) -> str:
+    """A repair's k-th PATCH (see the header): written once, never rewritten (the job id is its start, in ms)."""
+    return f"{prefix or _prefix()}{_iso(day)}/patch-{int(job_id)}-{int(k)}.json"
+
+
 def today_key(day: int, prefix: Optional[str] = None) -> str:
     return f"{prefix or _prefix()}{_iso(day)}/today.bin"
 
@@ -263,7 +297,8 @@ class Publisher:
                  now_ms: Optional[Callable[[], int]] = None,
                  daily: Optional[Callable[[int], Optional[dict]]] = None,
                  repair: Optional[Callable[[dict, Callable[[dict], None]], None]] = None,
-                 early_s: Optional[float] = None):
+                 early_s: Optional[float] = None,
+                 interest: Optional[Callable[[], object]] = None):
         self.put = put
         self.get = get
         self.live = live or (lambda: True)
@@ -317,6 +352,12 @@ class Publisher:
         self.repair_last_ms = -10 ** 15
         self.repaired_at_ms: Optional[int] = None  # the newest repair today (head.json: devices re-sync on it)
         self.force_roll = False
+        # THE PATCHES (see the header): the batches a repair proved, handed in from any thread, written by the encode
+        # thread; `patches` is head.json's list of today's repairs that publish them ({id, n, minutes})
+        self.interest = interest if interest is not None else (lambda: _interest_fn() if _interest_fn else ())
+        self._patch_inbox: collections.deque = collections.deque()
+        self.patches: list = []
+        self._last_head: Optional[dict] = None
 
     # ── ingest (the reader's loop; must stay O(1)) ────────────────────────────────
 
@@ -420,6 +461,8 @@ class Publisher:
         rep = head.get("repaired_at_ms")
         if isinstance(rep, (int, float)) and not isinstance(rep, bool):
             prepared["repaired_at_ms"] = rep
+        # ...and so do its PATCHES (see the header): each proves its symbols' never-published minutes whoever wrote it
+        prepared["patches"] = _valid_patches(head.get("patches"))
         newest = head.get("seq")
         if isinstance(newest, int) and newest > floor:
             for seq in range(floor + 1, min(newest, floor + 4 * self.roll_every) + 1):
@@ -457,6 +500,9 @@ class Publisher:
         self.repair_attempts = 0
         self.repaired_at_ms = prepared.get("repaired_at_ms")
         self.force_roll = False
+        self.patches = list(prepared.get("patches") or ())
+        self._patch_inbox.clear()
+        self._last_head = None
         self.published.clear()
         self.late.clear()
         self.replace.clear()
@@ -634,7 +680,16 @@ class Publisher:
                                  "application/octet-stream"))
             self.stats["early_files"] += 1
             self.stats["early_rows"] += len(e["blocks"][0][2])
+        # the PATCHES proven so far (see the header), before the frame whose head lists them, and before a final repair
+        # result is applied (the child hands every batch in before its answer)
+        patched = self._publish_patches()
         frames, self._enc = self._enc, []
+        if patched and not frames and self._last_head is not None and self._last_head.get("day") == self.day:
+            # no frame this time: the newest head again, naming them (written after the patches: the queue is in order)
+            head = {**self._last_head, "at_ms": self._now(), "patches": self.patches,
+                    "patching": self.repair_job is not None}
+            self.uploads.append((head_key(head["day"], self.prefix),
+                                 json.dumps(head, separators=(",", ":")).encode(), "application/json"))
         if frames and self.repair_result is not None:
             self._apply_repair()                    # before the frame, which then rolls today.bin (a new today_seq)
         for fr in frames:
@@ -669,7 +724,10 @@ class Publisher:
                     "epoch": self.epoch, "at_ms": self._now(), "complete": fr["complete"],
                     "rolled": rolled, "grace_ms": self.grace_ms, "early_ms": self.early_ms,
                     # the repair, declared (see the header): what is still unproven today, and when it last repaired
-                    "unproven": _ranges(self.unproven), "repaired_at_ms": self.repaired_at_ms}
+                    "unproven": _ranges(self.unproven), "repaired_at_ms": self.repaired_at_ms,
+                    # ...and the patches it has published so far (see the header)
+                    "patches": self.patches, "patching": self.repair_job is not None}
+            self._last_head = head
             self.uploads.append((head_key(fr["day"], self.prefix),
                                  json.dumps(head, separators=(",", ":")).encode(), "application/json"))
             self.stats["last_frame_at_ms"] = self._now()
@@ -703,10 +761,19 @@ class Publisher:
             i = bisect.bisect_right(order, s)
             src = s if s in have else (order[i] if i < len(order) else None)
             epochs[s] = struct_u32(have[src], 20) if src is not None else self.epoch
+        # THE PATCHES (see the header): only the minutes NO frame was published for (an incomplete frame's partial rows
+        # are on every device; only the whole repaired frame replaces them)
+        patch_minutes = [mf.minute_of_seq(day, s) for s in seqs if s not in have]
+        if len(patch_minutes) > PATCH_MINUTES_MAX:
+            self.stats["patch_skipped_long_hole"] = self.stats.get("patch_skipped_long_hole", 0) + 1
+            patch_minutes = []
         job = {"day": day, "seqs": seqs, "epochs": epochs,
                "originals": {s: have[s] for s in seqs if s in have},
                "symbols": sorted(set().union(*(mf.frame_symbols(raw) for _, raw in entries)) if entries else ()),
-               "per_min": repair_rate(now), "started_ms": now}
+               "per_min": repair_rate(now), "started_ms": now,
+               "id": now, "patch_minutes": patch_minutes, "first": self._interest_now()}
+        if patch_minutes:
+            self.patches = (self.patches + [{"id": now, "n": 0, "minutes": _ranges(patch_minutes)}])[-PATCH_JOBS_KEPT:]
         # from here the stream's late news for these minutes is not carried (on_am): the repair owns them
         self.repairing = self.repairing | {mf.minute_of_seq(day, s) for s in seqs}
         self.repair_job = job
@@ -721,9 +788,62 @@ class Publisher:
             self._repair_done({"ok": False, "why": f"start: {e}"[:200]})
         return True
 
+    def _interest_now(self) -> list:
+        """The symbols members' live charts hold now (`set_interest`), first in the repair's order. Never raises."""
+        try:
+            out = []
+            for s in self.interest() or ():
+                if isinstance(s, str) and s:
+                    out.append(s)
+                    if len(out) >= REPAIR_FIRST_MAX:
+                        break
+            return out
+        except Exception:  # noqa: BLE001 - a set changing under us, a broken hook: no order, never no repair
+            return []
+
     def _repair_done(self, result: dict) -> None:
-        """ANY THREAD: the repair's answer. Applied with the next frame (`encode_pending`)."""
+        """ANY THREAD: the repair's answer, applied with the next frame (`encode_pending`); or one of its proven
+        BATCHES (`{"batch": ...}`), published as a patch at the next encode (see the header)."""
+        if isinstance(result, dict) and "batch" in result:
+            self._patch_inbox.append(result)
+            return
         self.repair_result = result if isinstance(result, dict) else {"ok": False, "why": "no answer"}
+
+    def _publish_patches(self) -> int:
+        """ENCODE THREAD: write every proven batch handed in as the next PATCH of its repair (see the header). A batch
+        of a repair head.json does not list, of another day, or not shaped as one is dropped (counted). Returns how
+        many were written."""
+        n = 0
+        while self._patch_inbox:
+            msg = self._patch_inbox.popleft()
+            entry = next((p for p in self.patches if p["id"] == msg.get("id")), None)
+            try:
+                if entry is None or int(msg.get("day")) != self.day:
+                    raise ValueError("not a repair of today's")
+                minutes = {m for a, b in entry["minutes"] for m in range(a, b + 1)}
+                syms = sorted({str(s) for s in msg["symbols"]})
+                rows: dict = {}
+                for m, by in (msg.get("rows") or {}).items():
+                    m = int(m)
+                    if m not in minutes:
+                        raise ValueError(f"minute {m} is not one the repair patches")
+                    for s, r in by.items():
+                        if s not in syms or len(r) != 5:
+                            raise ValueError(f"row {s} is not one of the batch's symbols")
+                        rows.setdefault(str(m), {})[s] = [float(x) for x in r]
+            except (KeyError, TypeError, ValueError) as e:
+                self.stats["patches_dropped"] = self.stats.get("patches_dropped", 0) + 1
+                _log.warning("[minute-frames] repair batch dropped: %s", str(e)[:160])
+                continue
+            body = {"v": 1, "day": self.day, "id": entry["id"], "k": entry["n"], "minutes": entry["minutes"],
+                    "symbols": syms, "rows": rows}
+            self.uploads.append((patch_key(self.day, entry["id"], entry["n"], self.prefix),
+                                 mf.gzip_bytes(json.dumps(body, separators=(",", ":")).encode()), "application/json"))
+            entry["n"] += 1
+            n += 1
+            self.stats["patches"] = self.stats.get("patches", 0) + 1
+            self.stats["patched_symbols"] = self.stats.get("patched_symbols", 0) + len(syms)
+        return n
 
     def _apply_repair(self) -> bool:
         """ENCODE THREAD: put a proven repair into today.bin, or record why not. Returns True if it was applied."""
@@ -824,7 +944,7 @@ class Publisher:
                 "daily_feed": getattr(self.daily, "counts", None),
                 "grace_s": self.grace_ms / 1000, "early_s": self.early_ms / 1000,
                 "unproven": _ranges(self.unproven), "repair_in_flight": self.repair_job is not None,
-                "repaired_at_ms": self.repaired_at_ms,
+                "repaired_at_ms": self.repaired_at_ms, "patch_jobs": self.patches,
                 "am_first_lag_ms": dict(zip([f"<={e}" for e in FIRST_LAG_EDGES_MS] + [f">{FIRST_LAG_EDGES_MS[-1]}"],
                                             self.first_lag)),
                 **self.stats}
@@ -860,6 +980,69 @@ def relink(raw: bytes, prev_seq: int) -> bytes:
     struct.pack_into("<I", b, 16, prev_seq & 0xFFFFFFFF)
     struct.pack_into("<I", b, len(b) - 4, zlib.crc32(bytes(b[:-4])) & 0xFFFFFFFF)
     return bytes(b)
+
+
+def _valid_patches(v) -> list:
+    """head.json's `patches`, read back at a restart: the well-formed entries only (newest PATCH_JOBS_KEPT)."""
+    out = []
+    for p in v if isinstance(v, list) else ():
+        try:
+            ok = (isinstance(p, dict) and type(p.get("id")) is int and type(p.get("n")) is int and p["n"] >= 0
+                  and isinstance(p.get("minutes"), list) and p["minutes"]
+                  and all(isinstance(r, list) and len(r) == 2 and all(type(x) is int for x in r) and r[0] <= r[1]
+                          for r in p["minutes"]))
+        except (KeyError, TypeError):
+            ok = False
+        if ok:
+            out.append({"id": p["id"], "n": p["n"], "minutes": [list(r) for r in p["minutes"]]})
+    return out[-PATCH_JOBS_KEPT:]
+
+
+#: the symbols members' live charts hold on this service, first in a repair's order (see the header); stream-ingest's
+#: runtime sets it (ingest_runtime.IngestRuntime.attach). Read on the encode thread.
+_interest_fn: Optional[Callable[[], object]] = None
+
+
+def set_interest(fn: Optional[Callable[[], object]]) -> None:
+    global _interest_fn
+    _interest_fn = fn
+
+
+def repair_order(universe: dict, snap, first=()) -> list:
+    """The repair's reads, MEMBER INTEREST FIRST (see the header): `first` (the symbols members' live charts hold), then
+    the snapshot's day dollar volume (the prior day's when today has none), then the name. [(app symbol, vendor)]."""
+    weight: dict = {}
+    for t in (snap.get("tickers") or []) if isinstance(snap, dict) else ():
+        try:
+            sym = _vendor_app_symbol(t.get("ticker"))
+            d = t.get("day") or {}
+            w = float(d.get("v") or 0) * float(d.get("c") or 0)
+            if w <= 0:
+                p = t.get("prevDay") or {}
+                w = float(p.get("v") or 0) * float(p.get("c") or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if sym:
+            weight[sym] = w
+    lead: list = []
+    for s in first or ():
+        s = s if s in universe else _vendor_app_symbol(s)
+        if s in universe and s not in lead:
+            lead.append(s)
+    seen = set(lead)
+    rest = sorted((s for s in universe if s not in seen), key=lambda s: (-weight.get(s, 0.0), s))
+    return [(s, universe[s]) for s in lead + rest]
+
+
+def repair_batches(items: list) -> list:
+    """`items` cut into the repair's batches: REPAIR_BATCHES first, then REPAIR_BATCH_MAX each."""
+    out, i = [], 0
+    sizes = list(REPAIR_BATCHES)
+    while i < len(items):
+        n = max(1, int(sizes.pop(0) if sizes else REPAIR_BATCH_MAX))
+        out.append(items[i:i + n])
+        i += n
+    return out
 
 
 def _ranges(seqs) -> list:
@@ -988,10 +1171,13 @@ def _same_frame(raw: bytes, want: dict) -> bool:
 
 
 def build_repair(job: dict, *, get, get_next, to_vendor, workers: int = REPAIR_WORKERS,
-                 per_min: Optional[float] = None, clock=time.monotonic, sleep=time.sleep) -> dict:
+                 per_min: Optional[float] = None, clock=time.monotonic, sleep=time.sleep, on_batch=None) -> dict:
     """THE REPAIR (child process; pure apart from `get` / `get_next`, the vendor reads, and the clock). -> {"ok": True,
     "frames": {seq: raw}, ...} or {"ok": False, "why"}. Strict: every symbol proven, every frame verified, or nothing.
-    Paced (REPAIR_PER_MIN_RTH), and it stops at the first symbol that stays unproven."""
+    Paced (REPAIR_PER_MIN_RTH), and it stops at the first symbol that stays unproven.
+    Read in member-interest order (`repair_order`), batch by batch (`repair_batches`): after each, `on_batch` is given the
+    symbols of it that are PROVEN and their rows for the job's `patch_minutes` (see the header: the patches). A batch
+    with an unproven symbol still hands over the ones proven before the repair stops."""
     import threading
     from concurrent.futures import ThreadPoolExecutor
     t0 = clock()
@@ -1021,8 +1207,10 @@ def build_repair(job: dict, *, get, get_next, to_vendor, workers: int = REPAIR_W
     for s in job.get("symbols") or ():
         universe.setdefault(s, to_vendor(s))         # in today's frames, not in the snapshot: read too
     # ⛔ EVERY symbol is read (review of #4396): no snapshot field is a documented, fresh-checked proof that a ticker
-    # did not print in the hole, and a skip on a lagging snapshot would publish a frame missing a trade, as proven
-    reads = sorted(universe.items())
+    # did not print in the hole, and a skip on a lagging snapshot would publish a frame missing a trade, as proven.
+    # (2026-12-21) The ORDER is member interest first, so the patches reach the names members look at first.
+    reads = repair_order(universe, snap, job.get("first"))
+    patch_minutes = {int(m) for m in job.get("patch_minutes") or ()} & minutes
     stop = threading.Event()
 
     def one(item):
@@ -1039,21 +1227,36 @@ def build_repair(job: dict, *, get, get_next, to_vendor, workers: int = REPAIR_W
     rows = {m: {} for m in minutes}
     unproven = []
     with ThreadPoolExecutor(max(1, int(workers)), initializer=_cpu_pin.to_background) as ex:
-        for sym, bars, why in ex.map(one, reads):
-            if bars is None:
-                if why:
-                    unproven.append((sym, why))
-                continue
-            try:
-                for b in bars:
-                    m = int(b["t"]) // 60000
-                    if m in minutes:
-                        if sym in rows[m]:
-                            raise RepairUnproven("two aggregates for one minute")
-                        rows[m][sym] = server_minute_row(b)
-            except Exception as e:  # noqa: BLE001 - a bar the server could not store either
-                stop.set()
-                unproven.append((sym, f"{type(e).__name__}: {e}"[:120]))
+        for k, batch in enumerate(repair_batches(reads)):
+            proven = []
+            for sym, bars, why in ex.map(one, batch):
+                if bars is None:
+                    if why:
+                        unproven.append((sym, why))
+                    continue
+                try:
+                    mine = {}
+                    for b in bars:
+                        m = int(b["t"]) // 60000
+                        if m in minutes:
+                            if m in mine:
+                                raise RepairUnproven("two aggregates for one minute")
+                            mine[m] = server_minute_row(b)
+                except Exception as e:  # noqa: BLE001 - a bar the server could not store either
+                    stop.set()
+                    unproven.append((sym, f"{type(e).__name__}: {e}"[:120]))
+                    continue
+                for m, r in mine.items():
+                    rows[m][sym] = r
+                proven.append(sym)
+            if on_batch is not None and patch_minutes and proven:
+                try:
+                    on_batch({"batch": k, "id": job.get("id"), "day": day, "symbols": proven,
+                              "rows": {m: {s: rows[m][s] for s in proven if s in rows[m]} for m in sorted(patch_minutes)}})
+                except Exception:  # noqa: BLE001 - a patch that cannot be handed over costs the patch, never the repair
+                    pass
+            if unproven:
+                break
     fetch_s = round(clock() - t0, 1)
     stats = {"requests": counts["requests"], "fetch_s": fetch_s, "symbols": len(universe),
              "per_min": per_min}
@@ -1101,13 +1304,14 @@ def _repair_child(q, job: dict, workers: int) -> None:
                                             timeout=20).value
 
         q.put(build_repair(job, get=get, get_next=get_next, to_vendor=massive.to_polygon_symbol, workers=workers,
-                           per_min=per_min))
+                           per_min=per_min, on_batch=q.put))     # each proven batch first (the patches), then the answer
     except Exception as e:  # noqa: BLE001
         q.put({"ok": False, "why": f"child: {type(e).__name__}: {e}"[:200]})
 
 
 def spawn_repair(job: dict, done: Callable[[dict], None]) -> None:
-    """Run one repair in a child process; `done(result)` is called once, from a waiter thread (REPAIR_MAX_S at most)."""
+    """Run one repair in a child process; `done(batch)` for each proven batch it hands over (the patches), then
+    `done(result)` once, from a waiter thread (REPAIR_MAX_S at most in all)."""
     import multiprocessing as mp
     import threading
     ctx = mp.get_context("spawn")
@@ -1117,10 +1321,23 @@ def spawn_repair(job: dict, done: Callable[[dict], None]) -> None:
     proc.start()
 
     def wait():
-        try:
-            res = q.get(timeout=REPAIR_MAX_S)
-        except Exception:  # noqa: BLE001 - no answer in time: the repair failed
-            res = {"ok": False, "why": f"no answer in {REPAIR_MAX_S:.0f}s"}
+        deadline = time.monotonic() + REPAIR_MAX_S
+        while True:
+            try:
+                res = q.get(timeout=max(0.05, deadline - time.monotonic()))
+            except Exception:  # noqa: BLE001 - no answer in time: the repair failed
+                res = {"ok": False, "why": f"no answer in {REPAIR_MAX_S:.0f}s"}
+                break
+            if isinstance(res, dict) and "batch" in res:
+                try:
+                    done(res)                # a proven batch (a patch); the answer is still to come
+                except Exception:  # noqa: BLE001
+                    pass
+                if time.monotonic() >= deadline:
+                    res = {"ok": False, "why": f"no answer in {REPAIR_MAX_S:.0f}s"}
+                    break
+                continue
+            break
         try:
             if proc.is_alive():
                 proc.terminate()
@@ -1200,7 +1417,7 @@ def _daily_poll_s() -> float:
 def snapshot_daily_rows(snapshot: dict, day: int) -> dict:
     """{sym: (o, h, l, c, v)} for `day` from a whole-market snapshot: bars-api's own parser
     (`bars_live_store.daily_rows_from_snapshot`), so these are the rows /api/bars?tf=D serves."""
-    from api.services.bars_live_store import daily_rows_from_snapshot
+    from api.services.snapshot_daily import daily_rows_from_snapshot   # (bars_live_store re-exports it: one parser)
     tickers = snapshot.get("tickers") or []
     # + the snapshot's prevDay close (FLAG_DAILY_PREV): the prior session's close on TODAY's basis, so a device can see
     # a split its seed does not know (the seed's last close is on the old basis) and refuse the row (review of PR 3.4)
@@ -1413,7 +1630,7 @@ async def _run(p: Publisher) -> None:
             if day is not None:
                 p.start_day(await asyncio.to_thread(p.load_day, day))
             built = p.tick()
-            if built or p._enc or p._early:
+            if built or p._enc or p._early or p._patch_inbox:
                 await asyncio.to_thread(p.encode_pending)
             if p.uploads:
                 await asyncio.to_thread(p.flush_uploads)
@@ -1446,3 +1663,4 @@ def _reset_for_tests() -> None:
     _publisher = None
     _task = None
     _r2["client"] = None
+    set_interest(None)

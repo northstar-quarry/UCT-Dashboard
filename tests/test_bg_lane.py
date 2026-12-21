@@ -254,10 +254,12 @@ def test_the_split_heal_and_breadth_heal_run_inside_a_turn():
     job = heal[heal.index("def _job():"):][:900]
     assert job.index('bg_lane.turn("intraday-split-heal")') < job.index("res = heal_ticker(tk)")
     bsh = (ROOT / "api" / "services" / "breadth_self_heal.py").read_text(encoding="utf-8")
+    # 2026-12-21: the breadth heal takes one turn PER SESSION (heal_lane_pass; behaviour railed in
+    # tests/test_breadth_self_heal.py), so every caller goes through heal_lane_pass with its lane name.
     auto = bsh[bsh.index("def maybe_auto_heal"):bsh.index("def start_background_heal")]
-    assert auto.index('bg_lane.turn("breadth-auto-heal")') < auto.index("heal_recent(5)")
+    assert 'heal_lane_pass("breadth-auto-heal", 5)' in auto
     boot = bsh[bsh.index("def start_background_heal"):]
-    assert boot.index('bg_lane.turn("breadth-self-heal-boot")') < boot.index("res = heal_recent(10)")
+    assert 'res = heal_lane_pass("breadth-self-heal-boot", 10)' in boot
     main = (ROOT / "api" / "main.py").read_text(encoding="utf-8")
     loop = main[main.index("def _breadth_heal_loop():"):][:700]
-    assert loop.index('bg_lane.turn("breadth-self-heal-loop")') < loop.index("heal_recent(10)")
+    assert 'heal_lane_pass("breadth-self-heal-loop", 10)' in loop
