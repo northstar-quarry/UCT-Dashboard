@@ -141,8 +141,8 @@ export default function Calendar({ mine = false } = {}) {
   usePanelFreshness(data && !error && data.source !== 'error' && data.source !== 'range_error'
     ? panelAsOf('EarningsWhispers, Finviz and Finnhub (earnings dates)', data.as_of)
     : null)
-  // In a Terminal board panel the page takes `pageInPanel`: a NARROW panel (a phone) lets the whole calendar flow in
-  // the panel's own scroller instead of squeezing its body scroller under the stacked header (Calendar.module.css).
+  // In a Terminal board panel the page takes `pageInPanel`: on a phone the whole calendar flows in the panel's own
+  // scroller instead of squeezing its body scroller under the stacked header (Calendar.module.css).
   const pageClass = useInTerminalPanel() ? `${styles.page} ${styles.pageInPanel}` : styles.page
   const { data: mySets } = useCalendarMySets()
   // Calendar depth (Lane R): each surface behind its own server flag, read `=== true`

@@ -1036,18 +1036,16 @@
   font-family: var(--font-sans);
 }
 
-/* In a Terminal board panel (Calendar.jsx adds `pageInPanel`). The board fixes the panel's height (436 px at 390x844, 507 at
-   412x915) and the shell's panel body is itself a scroller. In a NARROW panel the header's controls stack to ~400 px, and
-   `.body`, a shrinkable overflow:auto flex child, was squeezed into what was left: 37 px at 390, under a 32 px sticky day
-   header, so no row could be tapped (live 2026-12-21). There the whole calendar flows and the PANEL scrolls it: the body
-   is not a second scroller, and the sticky day headers stick to the panel's scrollport. A wide panel (desktop) keeps the
-   pinned header and the body's own scroller. Rails: tests/test_terminal_calendar_panel_layout.py (a real browser) and
-   Calendar.panelLayout.test.js. */
-.pageInPanel {
-  container: calPanel / inline-size;
-}
-@container calPanel (max-width: 640px) {
-  .body {
+/* In a Terminal board panel on a phone (Calendar.jsx adds `pageInPanel`). The board fixes the panel's height (436 px at
+   390x844, 507 at 412x915) and the shell's panel body is itself a scroller. On a phone the header's controls stack to
+   ~400 px (their own <=640 px media rules), and `.body`, a shrinkable overflow:auto flex child, was squeezed into what was
+   left: 37 px at 390, under a 32 px sticky day header, so no row could be tapped (live 2026-12-21). On a phone the whole
+   calendar flows and the PANEL scrolls it: the body is not a second scroller, and the sticky day headers stick to the
+   panel's scrollport. The tier is the VIEWPORT's, the same one that stacks the header: a 486 px panel on an iPad has a
+   218 px header and keeps, like desktop, the pinned header and the body's own scroller. Rails:
+   tests/test_terminal_calendar_panel_layout.py (a real browser) and Calendar.panelLayout.test.js. */
+@media (max-width: 640px) {
+  .pageInPanel > .body {
     overflow: visible;   /* not a second scroller: min-height:auto keeps it its rows' height, so it never shrinks */
     max-height: none;    /* and every row inside its own box (the page cap, 100vh - 200px, would spill them) */
     background: var(--bg);

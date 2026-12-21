@@ -7,7 +7,7 @@ controls stack to ~400 px on a phone, and its `.body` (a shrinkable overflow:aut
 This rail lays out the REAL stylesheets (app/src/pages/calendar/Calendar.module.css and the shell's `.panelBody` rule
 from TerminalShell.module.css, class names unhashed) in Chromium, in a panel the measured size, with a header the
 measured height, and asserts a row can be hit at its centre and that a phone screen's worth of rows can be on screen.
-It also holds the wide-panel (desktop) behaviour: the header stays pinned and the body is its own scroller.
+It also holds the desktop and tablet behaviour: the header stays pinned and the body is its own scroller.
 
 jsdom cannot answer any of this (it lays nothing out), so the rail needs Playwright's Chromium. Without it the rail
 SKIPS, unless UCT_REQUIRE_BROWSER_RAILS=1, which makes a missing browser a failure.
@@ -100,8 +100,8 @@ def browser():
         b.close()
 
 
-def _layout(browser, width, panel_h, header_h, row, in_panel=True):
-    pg = browser.new_page(viewport={"width": width, "height": 900})
+def _layout(browser, width, panel_h, header_h, row, in_panel=True, viewport_w=None):
+    pg = browser.new_page(viewport={"width": viewport_w or width, "height": 900})
     pg.set_content(_html(width, panel_h, header_h, in_panel))
     out = pg.evaluate(PROBE_JS, row)
     pg.close()
@@ -134,6 +134,14 @@ def test_a_wide_panel_keeps_the_pinned_header_and_the_body_scroller(browser):
     m = _layout(browser, 690, 374, 219, 0)
     assert m["bodyScrolls"] and not m["panelScrolls"], m
     assert m["bodyH"] == 374 - 219, m
+
+
+def test_a_tablet_panel_keeps_the_pinned_header_and_the_body_scroller(browser):
+    # iPad app 1032 wide, measured live: a 486 x 612 panel (narrower than a phone tier's 640) with a 218 px header,
+    # body 394 and its own scroller. The rule keys on the VIEWPORT tier that stacks the header, not the panel width.
+    m = _layout(browser, 486, 612, 218, 0, viewport_w=1032)
+    assert m["bodyScrolls"] and not m["panelScrolls"], m
+    assert m["bodyH"] == 612 - 218, m
 
 
 def test_the_rail_fails_the_old_layout(browser):

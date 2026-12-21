@@ -1,12 +1,12 @@
 // Calendar in a Terminal board panel on a phone (2026-12-21). The board fixes the panel's height, the
 // calendar header stacks to ~400 px at 390 wide, and `.body` (its own scroller) got the leftover: 37 px,
-// all of it under the sticky day header, so no row could be tapped. The fix: in a panel, the page is a
-// `calPanel` container, and when that container is narrow `.body` stops being a scroller, so the whole
-// calendar scrolls in the panel's own `.panelBody`.
+// all of it under the sticky day header, so no row could be tapped. The fix: in a panel, the page carries
+// `pageInPanel`, and at the phone tier (<=640 px, the tier that stacks the header) `.body` stops being a
+// scroller, so the whole calendar scrolls in the panel's own `.panelBody`.
 //
 // The layout itself is railed in a real browser (tests/test_terminal_calendar_panel_layout.py). This rail
 // runs in every CI lane and holds the WIRING that browser harness takes as given: the page reads the
-// panel context, every page branch carries the class, and the CSS still names the container it queries.
+// panel context, every page branch carries the class, and the CSS rule still targets it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,10 +28,9 @@ describe('Calendar page in a Terminal panel', () => {
     expect(JSX).not.toMatch(/<div className=\{styles\.page\}>/)
   })
 
-  it('declares the container and the narrow-panel body rule', () => {
-    expect(CSS).toMatch(/\.pageInPanel\s*\{\s*container:\s*calPanel\s*\/\s*inline-size;\s*\}/)
-    const m = CSS.match(/@container calPanel \(max-width: 640px\) \{\s*\.body \{([^}]*)\}/)
-    expect(m, 'the @container calPanel (max-width: 640px) { .body { ... } } rule').not.toBeNull()
+  it('declares the phone-tier rule that stops the body being a second scroller in a panel', () => {
+    const m = CSS.match(/@media \(max-width: 640px\) \{\s*\.pageInPanel > \.body \{([^}]*)\}/)
+    expect(m, 'the @media (max-width: 640px) { .pageInPanel > .body { ... } } rule').not.toBeNull()
     expect(m[1]).toMatch(/overflow:\s*visible;/)
     expect(m[1]).toMatch(/max-height:\s*none;/)
   })
