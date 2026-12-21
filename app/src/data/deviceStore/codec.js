@@ -15,6 +15,9 @@
 //
 // ⭐ PLUGGABLE where the format says it may vary: the blob compression (`registerComp`), and the version
 // (the magic's trailing digit: a `UFFSEED2` is refused until a reader for it exists).
+// ⭐ TRAILER VERSION 2 (2026-12-19) = version 1 + `t_base` (tBaseOf): a D / W / M symbol whose series starts before 1970
+// holds its times as `t - SEED_T_BASE`; decodeRecord adds the base back after the record is proven. Same framing and
+// magic; a version-1-only reader refuses the trailer whole, so a stored time is never read as a true one.
 // The inflate is SYNCHRONOUS (fflate, already an app dependency): the worker's read path is a sync
 // positioned read, and the format doc measured a sync gunzip at 0.04-0.10 ms a symbol.
 
@@ -33,6 +36,9 @@ export const PACK_TAIL_BYTES = 16
 export const SEED_FIELDS = Object.freeze(['off', 'len', 'bars', 'first', 'last', 'asof', 'crc', 'body', 'pscale', 'vscale'])
 /** tf → tunit (seconds), format section 1. */
 export const SEED_TUNIT = Object.freeze({ 1: 60, 5: 300, 15: 900, 30: 1800, 60: 1800, D: 86400, W: 86400, M: 86400 })
+/** The one time base a record may be stored at (1800-01-01 UTC, unix s; api/services/ffseed_format.py `T_BASE`). */
+export const SEED_T_BASE = -5364662400
+const DATE_TFS = new Set(['D', 'W', 'M'])
 const MAGIC_BYTES = new TextEncoder().encode(SEED_MAGIC)
 const POWERS_OF_TEN = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9]
 const _utf8 = new TextDecoder('utf-8', { fatal: true })
@@ -81,7 +87,7 @@ export function trailerLengthOf(tail, fileSize) {
 export function parseTrailer(bytes, dataEnd, { tf = null } = {}) {
   let tr
   try { tr = JSON.parse(_utf8.decode(bytes)) } catch { fail('pack: trailer is not JSON') }
-  if (!tr || typeof tr !== 'object' || tr.v !== 1 || tr.kind !== 'ffseed') fail('pack: not an ffseed v1 trailer')
+  if (!tr || typeof tr !== 'object' || (tr.v !== 1 && tr.v !== 2) || tr.kind !== 'ffseed') fail('pack: not an ffseed v1 / v2 trailer')
   if (!Array.isArray(tr.fields) || tr.fields.length !== SEED_FIELDS.length || tr.fields.some((f, i) => f !== SEED_FIELDS[i])) {
     fail('pack: unknown entry fields')
   }
@@ -105,7 +111,38 @@ export function parseTrailer(bytes, dataEnd, { tf = null } = {}) {
     row.set(syms[i], i)
   }
   return { tf: T, tunit: tr.tunit, comp: tr.comp, build: tr.build ?? null, asof: tr.asof ?? null, count: n, row, ...cols,
-    ...wholeOf(tr, 'pack'), ...rthWholeOf(tr, 'pack', row), ...seriesFromOf(tr, 'pack', row), ...endedOf(tr, 'pack', row) }
+    ...wholeOf(tr, 'pack'), ...rthWholeOf(tr, 'pack', row), ...seriesFromOf(tr, 'pack', row), ...endedOf(tr, 'pack', row),
+    ...withRowBase(tBaseOf(tr, 'pack', row, tr.v === 2), row, n) }
+}
+
+/** {tBase, rowBase}: `rowBase` the time base of each row (Float64Array), or null when no row has one. */
+function withRowBase({ tBase }, row, n) {
+  if (!tBase.size) return { tBase, rowBase: null }
+  const rowBase = new Float64Array(n)
+  for (const [s, b] of tBase) rowBase[row.get(s)] = b
+  return { tBase, rowBase }
+}
+
+/**
+ * T_BASE (2026-12-19; the server's `ffseed_format.time_base_for`): symbol -> the time base its record is stored at (always
+ * SEED_T_BASE), for a D / W / M series that starts before 1970. Every number of the record (body, first / last, column CRC) is
+ * of stored times; decodeRecord adds the base. `required`: the trailer's version says the key is there (pack v2, delta v3);
+ * it is there exactly then, else the file is refused, as it is for a malformed key or a name the file does not hold.
+ * Returns {tBase: Map} for an index.
+ */
+export function tBaseOf(tr, what, row = null, required = false) {
+  const has = Object.hasOwn(tr, 't_base')
+  if (has !== required) fail(`${what}: version and t_base disagree`)
+  if (!has) return { tBase: new Map() }
+  const m = tr.t_base
+  if (!m || typeof m !== 'object' || Array.isArray(m) || !DATE_TFS.has(String(tr.tf))) fail(`${what}: t_base`)
+  const out = new Map()
+  for (const [k, v] of Object.entries(m)) {
+    if ((row && !row.has(k)) || v !== SEED_T_BASE) fail(`${what}: t_base`)
+    out.set(k, v)
+  }
+  if (!out.size) fail(`${what}: t_base`)
+  return { tBase: out }
 }
 
 /**
@@ -210,6 +247,9 @@ export function decodeRecord(index, i, blob) {
   let d
   try { d = decodeBody(header, body) } catch (e) { fail(`record: ${e?.message || e}`) }
   const ps = index.pscale[i]
+  // the record is proven (decodeBody: first / last / column CRC, all of STORED times): its true times now
+  const base = index.rowBase ? index.rowBase[i] : 0
+  if (base) for (let k = 0; k < d.t.length; k++) d.t[k] += base
   return {
     t: d.t,
     o: _scaleInPlace(d.o, ps), h: _scaleInPlace(d.h, ps), l: _scaleInPlace(d.l, ps), c: _scaleInPlace(d.c, ps),

@@ -60,6 +60,7 @@ memory.max "max"): 1 (serial), never the host's totals. `FFSEED_PARALLEL_MAX=1` 
 from __future__ import annotations
 
 import contextlib
+import copy
 import contextvars
 import hashlib
 import logging
@@ -227,6 +228,23 @@ class OneMin:
             from api.services import ffseed_onemin
             self._fn = ffseed_onemin.known_complete(self.asof)
         return self._fn(sym)
+
+
+class OneMinQuiet:
+    """(2026-12-20) A QUIET SESSION'S 1m (`ffseed_onemin.known_quiet(asof)`), as `OneMin`: a child loads its own."""
+
+    def __init__(self, asof, loaded: Optional[Callable[[str, int], bool]] = None):
+        self.asof = asof
+        self._fn = loaded
+
+    def __getstate__(self):
+        return {"asof": self.asof, "_fn": None}
+
+    def __call__(self, sym: str, t1: int) -> bool:
+        if self._fn is None:
+            from api.services import ffseed_onemin
+            self._fn = ffseed_onemin.known_quiet(self.asof)
+        return self._fn(sym, t1)
 
 
 # --------------------------------------------------------------------------------------------
@@ -649,6 +667,27 @@ class PackPool:
                         key, ", ".join(spliced), said or "metadata or ledgers")
             LAST["spliced"][key] = spliced
         return None
+
+    def v1_of(self, key: str, data: bytes, stats: dict) -> Optional[Tuple[bytes, dict]]:
+        """(2026-12-19, DUAL-PUBLISH: ffseed.V2_DIR) The format version 1 copy of `key`'s pack `data` (version 2) and its
+        stats: each symbol its `t_base` names built again here as version 1 builds it (build_tf `v1=True`: clipped at 1970,
+        partial) and spliced in (ffseed_format.splice: byte for byte what one PackBuilder given those series writes), its
+        counts moved as an audit's are. None when `data` names no `t_base` (version 1 IS version 2 then)."""
+        from api.services import ffseed
+        from api.services import ffseed_format as fmt
+        syms = sorted(fmt.read_trailer(data).get("t_base") or ())
+        if not syms:
+            return None
+        spec = _only(self._specs[key], syms)
+        c2: dict = {}
+        c1: dict = {}
+        with self._read_with():
+            _run_spec(spec, c2)                                    # what those symbols added to `stats` (version 2)
+            args, kw, _claim = spec
+            d1, _s1 = ffseed.build_tf(*args, per_symbol=c1, v1=True, **kw)
+        res = {"data": data, "stats": copy.deepcopy(stats), "counts": c2, "packed": None}
+        _take_symbols(res, d1, c1, syms)
+        return res["data"], res["stats"]
 
     def _again(self, key: str, syms: List[str], n: int) -> bytes:
         """`syms` of `key`'s pack from a FRESH child, handed the state this build's children were handed."""

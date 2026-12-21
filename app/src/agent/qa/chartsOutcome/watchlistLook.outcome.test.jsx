@@ -33,7 +33,18 @@ const data = vi.hoisted(() => ({ prefs: {}, flaggedName: 'Flagged', renames: [] 
 const PAPER = { id: 'tpl-paper', name: 'Paper', settings: { bgMode: 'solid', bg: '#ffffff', textColor: '#1f2328', upColor: '#17a917', downColor: '#db000b', showLogos: false, tintEnabled: false } }
 // the preference store the widget's own hooks read and write (useWatchlistTemplates: `watchlist_templates`)
 vi.mock('../../../hooks/usePreferences', () => ({
-  default: () => ({ prefs: data.prefs, setPref: (k, v) => { data.prefs = { ...data.prefs, [k]: v } }, loading: false }),
+  // (Lane O2) templates are saved MERGED onto the stored list (setPrefMerged: updater(current parsed) -> next)
+  default: () => ({
+    prefs: data.prefs,
+    setPref: (k, v) => { data.prefs = { ...data.prefs, [k]: v } },
+    setPrefMerged: async (k, fn) => {
+      let cur; try { cur = data.prefs[k] == null ? undefined : JSON.parse(data.prefs[k]) } catch { cur = undefined }
+      const next = fn(cur)
+      if (next === undefined) return
+      data.prefs = { ...data.prefs, [k]: typeof next === 'string' ? next : JSON.stringify(next) }
+    },
+    loading: false,
+  }),
   parsePref: (raw, fallback) => { try { return raw == null ? fallback : JSON.parse(raw) } catch { return fallback } },
 }))
 vi.mock('../../../hooks/usePlacedTheme', () => ({ default: () => null }))

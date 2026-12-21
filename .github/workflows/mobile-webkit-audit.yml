@@ -1,0 +1,248 @@
+# promotion-gate: no — ADVISORY until it has been SEEN RED ONCE (on a real regression) AND SEEN GREEN ONCE
+#   (ruling D-A2, the precedent notebook-a11y.yml followed). It never holds, refuses or deploys.
+#
+# ─── THE iPHONE / iPAD LANE (iOS app plan v2 section 7.4, lane E, 2026-12) ────────────────────────────────────
+#
+# The iOS app is a native shell around this website, so every merged web change reaches iPhone members at the
+# next deploy. This lane looks at a pull request's front end the way an iPhone and an iPad do: Playwright's
+# WebKit (Safari's engine) at 390x844 and 820x1180, signed in, over the member routes. ONE job, ONE build, ONE
+# local server, three checks; each check is its own step so one red does not hide the others:
+#
+#   1. QUALITY GATE  tools/mobile_audit.py --engine webkit --gate --axe: horizontal overflow, hit areas under
+#      44 and 32 px, text under 11 px, inputs under 16 px (iOS zooms), fixed controls in the status-bar and
+#      home-indicator bands, hover-only affordances, exactly one h1, uncaught page errors, and axe-core WCAG 2
+#      A/AA (contrast, names, labels). RATCHET: docs/test-data/mobile-webkit/audit-baseline.json holds today's
+#      counts per route and viewport; a count may stay or shrink, never grow. Page errors fail at any count.
+#   2. VISUAL        tools/visual_regression.py: phone 390, tablet 820, desktop 1440 and the iPad APP at 1032x1376
+#      and 1376x1032 (the shell's bridge mocked: lib/appViewport.js gives it the touch tier) screenshots of the main
+#      routes against docs/test-data/visual-baselines/, with a tolerance. Why it does not flake on live data:
+#      the module doc of that tool (local server, empty data, outbound blocked, frozen clock, masks, a double
+#      capture that reports an unstable route instead of comparing it).
+#   3. PHONE PERF    tools/phone_perf_budgets.py: gzip JS bytes of the entry and of each route against
+#      docs/test-data/phone-perf-budgets.json, and an in-app route-switch smoke in WebKit at iPhone size.
+#
+# THE SERVER is this pull request's own backend, booted by scripts/hub_sandbox_boot.py (the sandbox launcher:
+# every data path pinned under a temp folder by the AST census, schedulers and webhooks killed, model keys
+# blanked, --block-outbound so nothing leaves the runner), serving this pull request's own build. The signed-in
+# account is minted on that throwaway server (an admin by ADMIN_EMAILS, so it sees every route). No secret is
+# needed or read on a pull request.
+#
+# workflow_dispatch target=production audits the LIVE site instead (checks 1 and 3's switch smoke; no visual
+# compare, live data moves). It signs in with the repository secret MOBILE_AUDIT_STORAGE_STATE: a base64
+# Playwright storageState JSON of the synthetic smoke account (never a member). The OWNER creates it; when it is
+# not set the run says so and skips cleanly (green, nothing measured, stated in the summary).
+#
+# UPDATING BASELINES (after an intended change): every run uploads `visual-candidates` (its screenshots) and
+# `mobile-webkit-report` (the audit report, gate.json, and a fresh audit-baseline.json). Then on your branch:
+#   python tools/visual_regression.py adopt --from-run <run id>                   # screenshots
+#   gh run download <run id> -n mobile-webkit-report -D tmp && copy tmp/audit-baseline.json
+#     docs/test-data/mobile-webkit/audit-baseline.json                            # ratchet counts
+# and commit both with the reason. A baseline is never captured on Windows (fonts differ).
+#
+# MAKING IT REQUIRED (owner step, after one real red and one green): add a `merge_group` twin plus a PR poster
+# (the gate-rails-queue.yml + gate-rails-queue-pr.yml pattern), then add the check name to the ruleset's
+# required checks and flip the marker above to `yes`. Not inside gate-rails-queue.yml itself (that file's jobs
+# are held equal to the deploy gate).
+#
+# COST: one standard ubuntu-24.04 job (free on this public repo; NOT the paid larger runner), ~15 min, only when
+# the front end or this lane's own files change. A newer push cancels the older PR run.
+# CAVEAT: Playwright WebKit is CURRENT WebKit, not iOS 16's. The old-engine floor stays with
+# app/src/pages/journal-2-0/lib/iteratorGlobalFloor.test.js.
+name: mobile webkit audit
+
+on:
+  pull_request:
+    paths:
+      - 'app/src/**'
+      - 'app/public/**'
+      - 'app/index.html'
+      - 'app/vite.config.js'
+      - 'app/package-lock.json'
+      - 'tools/mobile_audit.py'
+      - 'tools/visual_regression.py'
+      - 'tools/phone_perf_budgets.py'
+      - 'docs/test-data/**'
+      - '.github/workflows/mobile-webkit-audit.yml'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "local = this ref's build on a throwaway server (default); production = the live site, signed in with MOBILE_AUDIT_STORAGE_STATE"
+        default: local
+        type: choice
+        options: [local, production]
+
+# CI COST (2026-11-06, owner): a newer push to the same PR cancels that PR's older run of this
+# workflow. Every other event (master push, dispatch, schedule) is grouped by its own commit SHA and
+# is never cancelled: promotion reads the master runs for a SHA. tests/test_ci_cost_rails.py pins this.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    name: mobile webkit audit
+    runs-on: ubuntu-24.04  # pinned with the Playwright pin below (tests/test_ci_browser_runner_images.py)
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'local' }}
+      OUT: ${{ github.workspace }}/mobile-webkit-out
+      CI_EMAIL: ci-webkit@local.dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Production target needs its secret
+        id: prod
+        if: env.TARGET == 'production'
+        env:
+          STATE_B64: ${{ secrets.MOBILE_AUDIT_STORAGE_STATE }}
+        run: |
+          if [ -z "$STATE_B64" ]; then
+            echo "::notice::SKIPPED: target=production needs the repository secret MOBILE_AUDIT_STORAGE_STATE (base64 storageState of the smoke account). Nothing was measured."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            echo "### mobile webkit audit: SKIPPED (no MOBILE_AUDIT_STORAGE_STATE secret), nothing measured" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          umask 077
+          echo "$STATE_B64" | base64 -d > "$RUNNER_TEMP/state.json"
+          python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$RUNNER_TEMP/state.json" || { echo "::error::MOBILE_AUDIT_STORAGE_STATE is not base64 JSON"; exit 1; }
+          echo "skip=0" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.prod.outputs.skip != '1'
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install and build the front end
+        if: steps.prod.outputs.skip != '1'
+        working-directory: app
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/setup-python@v5
+        if: steps.prod.outputs.skip != '1'
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install the server and WebKit
+        if: steps.prod.outputs.skip != '1'
+        run: |
+          python -m pip install --quiet -r requirements.txt pytest tzdata 'playwright==1.58.0'
+          python -m playwright install --with-deps webkit
+
+      - name: Boot this pull request's server (sandbox, outbound blocked) and mint the account
+        if: env.TARGET == 'local'
+        run: |
+          # production code paths default to /data; the sandbox pins them away, the tripwire refuses the rest
+          sudo mkdir -p /data && sudo chown "$(id -u):$(id -g)" /data
+          python scripts/hub_sandbox_boot.py --data-dir "$RUNNER_TEMP/uct-data" --port 8077 --host 127.0.0.1 \
+            --test-email "$CI_EMAIL" --block-outbound --no-shared-root-snapshot --log-dir "$RUNNER_TEMP" \
+            > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 120); do
+            curl -fsS http://127.0.0.1:8077/api/health >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8077/api/health >/dev/null || { tail -80 "$RUNNER_TEMP/server.log"; exit 1; }
+          PW="ci-$(openssl rand -hex 12)A1!"
+          echo "::add-mask::$PW"
+          code=$(curl -s -o "$RUNNER_TEMP/signup.json" -w '%{http_code}' -X POST http://127.0.0.1:8077/api/auth/signup \
+            -H 'Content-Type: application/json' \
+            -d "{\"email\":\"$CI_EMAIL\",\"password\":\"$PW\",\"display_name\":\"CI WebKit\"}")
+          echo "signup HTTP $code"
+          [ "$code" -lt 300 ] || { cat "$RUNNER_TEMP/signup.json"; tail -40 "$RUNNER_TEMP/server.log"; exit 1; }
+          {
+            echo "MOBILE_AUDIT_EMAIL=$CI_EMAIL"
+            echo "MOBILE_AUDIT_PASSWORD=$PW"
+            echo "BASE=http://127.0.0.1:8077"
+            echo "SIGNIN=--auth"
+          } >> "$GITHUB_ENV"
+
+      - name: Production base
+        if: env.TARGET == 'production' && steps.prod.outputs.skip != '1'
+        run: |
+          echo "BASE=https://uctintelligence.com" >> "$GITHUB_ENV"
+          echo "SIGNIN=--storage-state $RUNNER_TEMP/state.json" >> "$GITHUB_ENV"
+
+      - name: 1. Quality gate (WebKit iPhone 390 + iPad 820, axe-core)
+        id: audit
+        if: steps.prod.outputs.skip != '1'
+        continue-on-error: true
+        run: |
+          python tools/mobile_audit.py --base "$BASE" $SIGNIN --engine webkit --viewport phone390 tablet \
+            --routes /morning-wire /charts /screener /breadth /calendar /journal /journal/notebook \
+                     /community /options-flow /settings /support \
+            --gate --axe app/node_modules/axe-core/axe.min.js \
+            --baseline docs/test-data/mobile-webkit/audit-baseline.json \
+            --write-baseline "$OUT/audit/audit-baseline.json" --out "$OUT/audit"
+
+      - name: 2. Visual regression (phone 390, tablet 820, desktop 1440, iPad app portrait + landscape)
+        id: visual
+        if: env.TARGET == 'local'
+        continue-on-error: true
+        run: |
+          rc=0
+          python tools/visual_regression.py capture --base "$BASE" --auth --out "$OUT/visual-candidates" || rc=1
+          python tools/visual_regression.py compare --candidates "$OUT/visual-candidates" --report "$OUT/visual-report" || rc=1
+          exit $rc
+
+      - name: 3. Phone perf budgets (gzip bytes + WebKit route switch)
+        id: perf
+        if: steps.prod.outputs.skip != '1'
+        continue-on-error: true
+        run: |
+          python tools/phone_perf_budgets.py --dist app/dist --base "$BASE" $SIGNIN --json "$OUT/perf.json"
+
+      - name: Upload the report
+        if: always() && steps.prod.outputs.skip != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-webkit-report
+          path: |
+            ${{ env.OUT }}/audit/report.md
+            ${{ env.OUT }}/audit/report.json
+            ${{ env.OUT }}/audit/gate.json
+            ${{ env.OUT }}/audit/audit-baseline.json
+            ${{ env.OUT }}/audit/phone390/
+            ${{ env.OUT }}/audit/tablet/
+            ${{ env.OUT }}/visual-report/
+            ${{ env.OUT }}/perf.json
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload the visual candidates (adopt with tools/visual_regression.py adopt --from-run)
+        if: always() && env.TARGET == 'local'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-candidates
+          path: ${{ env.OUT }}/visual-candidates/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Verdict
+        if: always() && steps.prod.outputs.skip != '1'
+        run: |
+          {
+            echo "### mobile webkit audit ($TARGET)"
+            echo "- quality gate: ${{ steps.audit.outcome }}"
+            echo "- visual: ${{ steps.visual.outcome }}"
+            echo "- phone perf: ${{ steps.perf.outcome }}"
+            [ -f "$OUT/audit/gate.json" ] && python3 -c "import json,sys; g=json.load(open(sys.argv[1])); [print('  - REGRESSION: '+r) for r in g['regressions']+g['unmeasured']]" "$OUT/audit/gate.json"
+            [ -f "$OUT/visual-report/report.md" ] && sed 's/^/  /' "$OUT/visual-report/report.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.audit.outcome }}" = failure ] || [ "${{ steps.visual.outcome }}" = failure ] || [ "${{ steps.perf.outcome }}" = failure ]; then
+            echo "::error::A mobile check failed: the step summary names it; the report artifact has the details. ADVISORY: this does not block a merge yet."
+            exit 1
+          fi
+
+      - name: Server log on failure
+        if: failure() && env.TARGET == 'local'
+        run: tail -120 "$RUNNER_TEMP/server.log" || true

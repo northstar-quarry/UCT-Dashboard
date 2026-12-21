@@ -151,3 +151,24 @@ describe('a long reply is shown in paragraphs', () => {
     expect(r.text.split('\n\n')[1]).toBe(chose.trim())
   })
 })
+
+// (2026-12-19, dev asks M001, M036, K006, K018) where to look is never one press away
+describe('where to look stays in view', () => {
+  const filler = (n) => Array.from({ length: n }, (_, i) => `Detail number ${i + 1} explains one more setting of this build at some length for the reader.`).join(' ')
+  it('keeps the newest-date sentence and the scroll-back sentence out of the fold', async () => {
+    const { foldReply } = await import('./foldReply.js')
+    const where = 'The newest follow-through day is on 24 Apr 2025, so scroll back to see it.'
+    const reply = `A green triangle marks each follow-through day. ${filler(12)} ${where} ${filler(3)}`
+    const out = foldReply(reply)
+    expect(out.more).not.toBe('')
+    expect(out.text).toContain(where)
+    expect(out.more).not.toContain(where)
+  })
+  it('is no rule about any sentence with a date or the word last', async () => {
+    const { foldReply } = await import('./foldReply.js')
+    const plain = 'Detail of the last 20 bars and their average is used for the baseline in every case here.'
+    const reply = `A green triangle marks each follow-through day. ${filler(14)} ${plain} ${filler(3)}`
+    const out = foldReply(reply)
+    expect(out.more).toContain(plain)
+  })
+})

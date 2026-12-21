@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Avatar, Author, RenderDoc, timeAgo, isFresh, countComments } from './util'
-import { IconUp, IconDown, IconReply, IconCheck } from './icons'
+import { IconUp, IconDown, IconReply, IconCheck, IconFlag } from './icons'
 import Reactions from './Reactions'
 import ReplyBox from './ReplyBox'
 import ChartCard from './ChartCard'
@@ -12,13 +12,15 @@ export default function Comment({ postId, comment, dispatch, me, depth = 0, isAn
   const v = comment.myVote
   const childCount = countComments(comment.replies)
 
-  if (comment.deleted) {
+  if (comment.deleted || comment.blocked) {
     return (
       <div className="comment">
         <div className="comment-inner">
           <div className="thread-rail"><div className="thread-line" /></div>
           <div style={{ minWidth: 0 }}>
-            <div className="c-body" style={{ color: 'var(--text-faint)', fontStyle: 'italic' }}>[deleted]</div>
+            <div className="c-body" style={{ color: 'var(--text-faint)', fontStyle: 'italic' }}>
+              {comment.blocked ? 'Hidden — you blocked this member' : '[deleted]'}
+            </div>
             {comment.replies.length > 0 && (
               <div className="replies">
                 {comment.replies.map((r) => (
@@ -61,12 +63,12 @@ export default function Comment({ postId, comment, dispatch, me, depth = 0, isAn
               {comment.chart && <ChartCard {...comment.chart} height={170} />}
               <div className="c-actions">
                 <span className="c-vote">
-                  <button className={`up ${v === 1 ? 'on' : ''}`}
+                  <button className={`up ${v === 1 ? 'on' : ''}`} aria-label="Upvote" aria-pressed={v === 1}
                     onClick={() => dispatch({ type: 'VOTE_COMMENT', postId, commentId: comment.id, dir: 1 })}>
                     <IconUp size={16} />
                   </button>
                   <span className={`n ${v === 1 ? 'up' : ''}`}>{comment.votes}</span>
-                  <button className={`down ${v === -1 ? 'on' : ''}`}
+                  <button className={`down ${v === -1 ? 'on' : ''}`} aria-label="Downvote" aria-pressed={v === -1}
                     onClick={() => dispatch({ type: 'VOTE_COMMENT', postId, commentId: comment.id, dir: -1 })}>
                     <IconDown size={16} />
                   </button>
@@ -78,6 +80,12 @@ export default function Comment({ postId, comment, dispatch, me, depth = 0, isAn
                   reactions={comment.reactions}
                   onToggle={(emoji) => dispatch({ type: 'REACT_COMMENT', postId, commentId: comment.id, emoji })}
                 />
+                {comment.author !== me?.id && (
+                  <button className="mini-btn" aria-label="Report this comment"
+                    onClick={() => dispatch({ type: 'REPORT', target: { kind: 'post', id: comment.id }, authorId: comment.author })}>
+                    <IconFlag size={14} /> Report
+                  </button>
+                )}
                 {canMark && (
                   <button className={`mini-btn ${isAnswer ? 'answer-active' : ''}`} onClick={() => onMarkAnswer(comment.id)}>
                     <IconCheck size={14} /> {isAnswer ? 'Unmark answer' : 'Mark as answer'}

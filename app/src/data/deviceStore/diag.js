@@ -10,7 +10,7 @@
 //     painted  what the chart's first frame is built from: 'device' | 'server' | another store source | 'none'
 //     reason   the device rule's verdict (barStore/prefetch.deviceVerdict): 'paints', or the rule that refused
 //     why      when the device copy was not the paint, the WORKER's rule (engine.why, asynchronously):
-//              'ok' | 'seed-only:<overlay rule>' | seed-short | no-file | missing | split | bad | no-engine | no-client
+//              'ok' (also the seed alone while nothing newer exists: engine._seedOnlyWhy) | 'seed-only:<overlay rule>' | seed-short | no-file | missing | split | bad | no-engine | no-client
 //              | no-ext-file; a symbol the EXT pack holds reads the same rule behind 'ext:' ('ext:seed-only:minute')
 //     pack     which file holds the symbol (packOfWhy, from the worker's rule; asked for a device paint too):
 //              'main' | 'ext' | 'missing' (a main pack is held, the symbol is in neither) | 'no-ext-file' (not in the
@@ -39,13 +39,19 @@
 //              out; `ms` from the race's start. null: no intraday prepare raced
 //     ops      (2026-12-09) what the worker still owed the page (client.pendingOps): {sent: [{op, sym, tf, ms, pos}], sentN,
 //              waiting, mine}; `pos` 0 is the oldest message sent, `mine` the position of this switch's own read (null: none)
+//     rt       (2026-12-19) where this chart's own device reads of the last 5 s spent their time (client.opTimes): a list,
+//              oldest first, of {op, sym, tf, u, n, bg, at, q, sv, open, read, out, dl, cont, tot, pc}; null: none
 //     join     (2026-12-10) what became of the device copies just offered to this chart's key (persist.deviceTrailOf): a list,
 //              oldest first, of {ago, why, vouched, through, last, tail, dev}; null: none in the last 5 s
 //     bars     (2026-12-10) the bars the page's store held at the commit: {held (a chart or a pin on them: no budget may drop
 //              them), idle, keys, budget} (barStore/prefetch barsNow): `held` past `budget` drops every idle copy at once
 //     hold     (2026-12-10) of a 'hang' or 'chain' on the 'prepare' route: what kept its rows off the screen (useSymbolHandoff
 //              holdReason): 'unreported' (see `wait`) | 'short:<rows>/<need>' | 'behind:<rule>' (prefetch.newestBarWhy:
-//              no-proof | proof-short | open | gap | active | printing | reread | unanswered). null otherwise
+//              no-proof | proof-short | open | gap | active | printing | reread | unanswered). (2026-12-19) Any other
+//              'prepare' record: 'prep:<prep>' (below). null otherwise
+//     prep     (2026-12-19) of every 'prepare' route: why the switch went to the intraday prepare, read when its route was
+//              decided (useSymbolHandoff prepWhy): 'behind:<rule>' | 'empty' | 'short:<rows>/<need>:whole=<proof>' (the
+//              rows the view draws, and prefetch.wholeSeriesWhy: 'yes' | 'no(from=..,first=..,src=..,rth=0|1)')
 //     outcome  'hang': its own HANDOFF_HANG_MS passed; 'chain' (2026-12-09): forced earlier by the bound of a run of requests
 //              this chart left unshown (useSymbolHandoff, handoffBudget CHAIN_MIN_OWN_MS)
 //              'left' (2026-12-09): the switch was left (a newer symbol, unmount) before it committed: painted 'none', no

@@ -28,7 +28,7 @@ const RANGES = [
   { label: '3M', period: '3M' },
   { label: 'YTD', period: 'YTD' },
   { label: '1Y', period: '1Y' },
-  { label: 'ALL', period: 'ALL' },
+  { label: 'All', period: 'ALL' },
 ]
 
 /** Map a 0..1 pointer fraction across the chart to a clamped data index. */

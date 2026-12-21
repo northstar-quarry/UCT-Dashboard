@@ -24,6 +24,34 @@ const _waits = new WeakMap()
 // (useSymbolHandoff `unshownSinceRef`), so presses faster than the wait never renew it.
 export const FLIP_WAIT_MS = 40
 
+// ⚡⚡ (2026-12-19, the flip's React render: ~60-70 ms of a flip at 3x CPU went to the board rendering the group symbol before
+// the swap could paint) THE IMPERATIVE SWAP. `member`'s double buffer can SHOW the layer it proved for `sym` itself, in the
+// press's own handler: the layers' visibility swapped in the DOM and on their handles, the board's React update following
+// after the frame (hooks/handoffGroups.js decideGroupShow, pages/charts/ChartsWorkspace.jsx setGroupSym). `api.can(sym)`
+// answers whether it would (pure); `api.apply(sym)` does it and answers true. Registered by useDoubleBuffer; a member
+// without one is never swapped imperatively.
+const _swaps = new WeakMap()
+/** `member`'s double buffer swaps imperatively through `{ can(sym) -> boolean, apply(sym) -> boolean }`; null takes it away. */
+export function setFlipSwap(member, api) {
+  if (!member || typeof member !== 'object') return
+  if (api && typeof api.can === 'function' && typeof api.apply === 'function') _swaps.set(member, api)
+  else _swaps.delete(member)
+}
+/** Would `member`'s double buffer swap to `sym` now, by itself (a flip it proved, nothing that needs React to frame it)? */
+export function flipSwapCan(member, sym) {
+  if (!member || typeof member !== 'object' || !sym) return false
+  const api = _swaps.get(member)
+  if (!api) return false
+  try { return api.can(sym) === true } catch { return false }
+}
+/** Swap `member`'s layers to `sym` now (only after flipSwapCan said yes, in the same task). True when it did. */
+export function flipSwapApply(member, sym) {
+  if (!member || typeof member !== 'object' || !sym) return false
+  const api = _swaps.get(member)
+  if (!api) return false
+  try { return api.apply(sym) === true } catch { return false }
+}
+
 /** `member`'s double buffer answers flipReadyFor through `fn(sym) -> boolean`; null takes it away. `soon(sym) -> boolean`
  *  (optional) answers flipSoonFor. */
 export function setFlipProbe(member, fn, soon = null) {

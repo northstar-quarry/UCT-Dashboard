@@ -155,7 +155,12 @@ describe('B3 · the phone chart stops above the hub (bottom inset)', () => {
   // ⭐ DERIVED FROM THE HUB'S AND THE TOOLBAR'S OWN DECLARATIONS, never re-typed here,
   // so moving either one without moving the inset fails by name.
   const hub = SRC('hub/HubRoot.jsx')
-  const hubBottom = Number(/bottom: 'calc\(env\(safe-area-inset-bottom\) \+ (\d+)px\)'/.exec(hub)[1])
+  // The hub anchors on `var(--m-hub-base, env(safe-area-inset-bottom))` since #5493 (it clears the phone tab bar).
+  // On the phone chart shell there is no tab bar and styles/mobileTokens.css sets --m-hub-base back to
+  // env(safe-area-inset-bottom, 0px) under :root[data-mobile-chart-shell], the base the inset below is written against.
+  const hubBottom = Number(/bottom: 'calc\(var\(--m-hub-base, env\(safe-area-inset-bottom\)\) \+ (\d+)px\)'/.exec(hub)[1])
+  const shellTokens = /:root\[data-mobile-chart-shell\]\s*\{([^}]*)\}/.exec(css('styles/mobileTokens.css'))
+  expect(shellTokens && shellTokens[1], 'the chart shell resets the hub anchor').toMatch(/--m-hub-base:\s*env\(safe-area-inset-bottom, 0px\)/)
   const hubRoot = hub.slice(hub.indexOf('data-testid="hub-root"'))
   const hubHeight = Number(/height: '(\d+)px'/.exec(hubRoot)[1])
   const shellCss = css('pages/charts/mobile/MobileCharts.module.css')

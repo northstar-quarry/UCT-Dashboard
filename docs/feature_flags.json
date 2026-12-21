@@ -72,6 +72,12 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "ACCOUNT_SELF_DELETE_ENABLED": {"status": "dark", "since": "2026-12-19", "where": [], "exposure": "members", "default": "0", "values": ["0", "1"], "note": "iOS app program PR-7b (App Store Guideline 5.1.1(v): an account made in the app can be deleted in the app). Read by api/services/account_deletion.py::enabled, per request. 1 = POST /api/auth/delete-account (password, the typed sentence 'delete my account', and the 2FA code when 2FA is on), POST /api/auth/delete-account/cancel and GET /api/auth/delete-account/status answer (off: 404 / enabled:false); /request-deletion (the in-app no-access screen) forwards to it; /account/delete, Settings > Delete account, the subscribe page link and the site banner switch to self-serve. A request records a 'scheduled' deletion_requests row for ACCOUNT_DELETION_GRACE_DAYS, signs the member out on every device (sessions, web push, app push registrations), stops Stripe renewal, emails the date and pings the owner's Discord. The 15-minute account_deletion_executor then deletes through account_deletion.delete_account_now (the ONE door the admin deletes use too: tombstone first, broker + journal + community purge, Stripe cancelled now with no refund, cascade), emails 'deleted', and on a failure pings ops once and retries. Floor posts stay as 'Former member' (PR-7a). Signing in does NOT cancel: the member presses Cancel deletion. 0 = the ticket form exactly as before; a deletion already scheduled still runs on its date (the member was told it). Rails: tests/test_account_self_delete.py, tests/test_account_deletion_one_door.py."},
+    "UGC_BLOCK_ENABLED": {"status": "dark", "since": "2026-12-19", "where": [], "exposure": "members", "default": "0", "values": ["0", "1"], "note": "iOS app program PR-6 (App Store Guideline 1.2: a member can block an abusive member). Read by api/routers/community.py::_blocks_on, per request. 1 = GET/POST/DELETE /api/community/blocks answer (off: 404), /status carries block_enabled (the Report sheet's 'Also block this member' box and Settings > Profile > Blocked members appear), and a member's blocks hide the blocked member's content from THEM ONLY on: the board thread list and thread view, the Floor feed, Floor post view (the post 404s; a blocked member's reply collapses to 'Hidden — you blocked this member'), Floor search, notifications, activity, chat messages, chat search, chat @-autocomplete, the mention inbox and the member profile card ('unavailable'); no notification or mention (row or email) reaches a member from someone they blocked; the live chat stream is filtered in the client (lib/chatStreamManager.js, the block set fetched on connect and after each change). Mentors (admins) cannot be blocked. Cap 500 per member. Data: community.db member_blocks (erased both ways with the account, community_erasure.COMMUNITY_KEYED). Admin > Community shows the most-blocked members. 0 = every read exactly as before (the stored blocks are kept, not deleted). Arm AFTER UGC_FILTER_ENABLED. Rails: tests/test_ugc_block.py."},
+    "UGC_FILTER_ENABLED": {"status": "dark", "since": "2026-12-19", "where": [], "exposure": "members", "default": "0", "values": ["0", "1"], "note": "iOS app program PR-6 (App Store Guideline 1.2: a method for filtering objectionable material). Read by api/services/ugc_filter.py::enabled, per write. 1 = every new Floor post, comment and title, board thread and post, chat message and chat edit is checked against api/data/ugc_filter_terms.json (SHA-256 hashes of normalised terms only: the repo is public; built by tools/build_ugc_filter.py from the owner's private list outside the repo) after NFKC, lower case, zero-width removal and leetspeak mapping, plus spam signals (invite links to other communities; more than 3 links from an account under 7 days old; the same 20+ character text 3 times in 10 minutes, counted per process). What happens on a hit is UGC_FILTER_MODE (knob): log (default) records it in community.db ugc_filter_hits (list, category, surface, a 12-character hash prefix; no text) and publishes; enforce answers 400 'This post can't be published: it breaks the community standards.' for a block-list hit and files a report (reporter 'system:ugc-filter') for a review-list hit. Mentors are never filtered. Admin > Community shows the week's hits. Arm with mode log, read a week of hits, then set enforce. 0 = nothing runs. Rails: tests/test_ugc_filter.py."},
+    "APP_REVIEW_CHECK_ENABLED": {"status": "dark", "since": "2026-12-19", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/app_review_check.py; iOS app lane E). 1 = from the hourly desktop-telemetry tick (api/main.py), from 06:00 ET until it passes once that day, sign in to the public site AS the App Review demo account (APP_REVIEW_EMAIL / APP_REVIEW_PASSWORD), check it is paid, verified, not admin, joystick hub off, has a watchlist and a note, then sign out; a failure posts ONE ops message a day (alert_destination.ops_webhook). Flag on with the credentials unset = an alert (a check that cannot run says so). GET /api/admin/app-review-check runs it on demand with the flag off. Rollback = unset."},
+    "CLIENT_SCORECARD_ENABLED": {"status": "dark", "since": "2026-12-19", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/client_scorecard.py; iOS app lane E). 1 = on Mondays from 08:00 ET, the hourly desktop-telemetry tick posts ONE weekly scorecard per ISO week to the ops channel: speed (perf_beacon p75 by client and form factor), client errors by client (browser / desktop / ios / android, from the stored user agent) and app health (desktop_events). Counts only, never member data. GET /api/admin/client-scorecard reads it any time with the flag off. Rollback = unset."},
+    "SENTRY_FORWARD_ENABLED": {"status": "pending", "since": "2026-12-19", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/sentry_forward.py; iOS app lane E). 1 AND a well-formed SENTRY_DSN_WEB = each client error row client_errors.py just STORED (already scrubbed: message template, digit-masked frames, route as /word/:id, kind, client from the user agent) is queued to a daemon thread and sent to Sentry as an envelope; never a member id, email, IP, query string or token. Bounded: 200 queued, 600/hour per process, 5 s timeout, failures logged and dropped. PENDING: needs the owner's Sentry project (DSN). Rollback = unset either variable."},
     "CHART_DATA_INVARIANT_ENABLED": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "bars-api only (api/services/chart_data_invariant.py; ROADMAP-100 P2). 1 = from the settle loop, in the leader, at most every 5 min, keep one row per as-of session of pack reconcile's unexplained flags after arbitration (target 0), the one-writer install totals and the settle / spike share counts in DATA_DIR/chart_data_invariant.json. Reads only the JSON files those services already write; no store, R2 or vendor access. The read (bars-api GET /internal/data-invariant, service bearer; web GET /api/admin/charts/daily, admin) works with the flag off (rows computed from the files, nothing written). Rollback = unset; the file stays."},
     "CHART_FIELD_DIGEST_ENABLED": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "web only (api/services/chart_field_digest.py; ROADMAP-100 P1). 1 = from perf_beacon's housekeeping beat, digest every trading day of the last 7 that is over (members' switch share under 60 ms by client / trigger / tf / route / store / session, the 20 slowest with their recorded ds / hold causes, held:no-room switches) into DATA_DIR/chart_field_digest.json, and for a day under CHART_FIELD_DIGEST_TARGET_PCT (default 100) with at least CHART_FIELD_DIGEST_MIN_SWITCHES switches (default 50) raise ONE WARNING in the ops alert feed (chart_health_alerts; GET /api/admin/bars/alerts): a warning never pages Discord or emails. The read GET /api/admin/charts/daily (admin) computes unstored days with the flag off and sends nothing. Rollback = unset; the file stays."},
     "ONE_WRITER_PUBLISH": {"status": "dark", "since": "2026-12-12", "where": [], "exposure": "internal", "default": "0", "values": ["0", "1"], "note": "Worker-only (api/services/one_writer.py, docs/charts/one-writer.md). 1 = after each device-pack build, publish the worker's raw stored rows the published 5m/15m/30m/60m packs were built from (one-writer/<build>/<tf>.ndjson.gz, then one-writer/index.json) to the data_sync bucket, for bars-api's ONE_WRITER_INSTALL to measure (dry) or install (1). INTERNAL exposure: only bars-api reads the objects; nothing serves them to members and no edge route keys them. Never set yet (2026-12-12). Rollback = unset; published objects are left in place."},
@@ -2363,6 +2369,15 @@
       "where": ["web"],
       "note": "BRK-04 (roadmap RM-L04, owner ruling 2026-10-02 'Yes, build it'): Web Push (W3C Push API + VAPID) as an alert channel. Settings > Notifications > 'Push notifications to this device' asks for browser permission only on that click, registers app/public/push-sw.js (scope /push/, push + notificationclick only, no fetch handler, no caching, never touches /sw.js) and stores the subscription in auth.db web_push_subscriptions via POST /api/push/subscribe (paid-gated, owner-scoped). Delivery: watchlist_alert_service calls web_push.dispatch AFTER in-app/email/Discord in both _deliver_alert (price alerts) and deliver_alert_payload (S7, indicator, catalyst, calendar, awareness); dispatch only reads env and submits to the module's own 2-thread executor, never raises, and is NOT a key in the channel report. 404/410 from the push service prunes the row. Payload encryption RFC 8291 aes128gcm + VAPID ES256 on the existing cryptography pin (no pywebpush). ENABLEMENT GATE, default OFF, read per call: unset = /api/push/* 404 before identity, the Settings row is absent, dispatch returns before touching the DB and no thread is created (tests/test_web_push.py). Also INERT without WEB_PUSH_VAPID_PUBLIC_KEY / WEB_PUSH_VAPID_PRIVATE_KEY / WEB_PUSH_VAPID_SUBJECT (one log line). Arm (owner): python tools/gen_vapid_keys.py, then railway variables --service web --set the three VAPID vars and WEB_PUSH_ENABLED=1. iOS: home-screen-installed web app on iOS 16.4+ only. Rollback = unset WEB_PUSH_ENABLED; subscriptions stay in the table, nothing is sent. ARMED 2026-10-11T02:51:30Z on web by owner ruling 2026-10-10 (\"everything on the list\"); value read 1 in the running process (web, worker) or service config (cron monitor, flow-worker)."
     },
+    "APP_DEVICE_LOGIN_ENABLED": {"status": "dark", "since": "2026-12-19", "where": [], "owner_decision": "2026-12-19: owner approved the iOS app (UCT iOS app plan v2): Face ID required after sign-in, 60 s re-lock, 2 devices per account. Arm only after TestFlight proves the re-login end to end.", "note": "iOS app PR-10 (website-build-spec section 3): the phone app stays signed in past a dropped cookie. After a full sign-in the app enrols a per-device credential (POST /api/app/device-login/enroll, session at most 10 min old, UCTApp user agent, at most 3 live per member, one per device) and keeps its secret in the Keychain; later it trades it for a one-time code (POST /api/app/device-login, secret rotated each time, the previous secret coming back = replay: revoked + its sessions signed out + ops ping; 5 failures revoke; device_id must match) that the WebView opens at GET /api/app/session/claim (single use, 60 s, sets uct_session, 303 to a same-origin path, logged device_login so the sharing alarm never counts it). Secrets and codes are stored as sha256 only. Revoked by sign-out, removing the session, password change/reset and revoke-others, 2FA on/off, a deletion request, the device limit's kick and the sharing alarm. Tables app_device_credentials + app_session_handoffs (auth.db, purge + sweep), sessions.device_credential_id. Every route 404 while off (the shell treats 404 as feature off). Code: api/services/device_login.py, api/routers/device_login.py; tests/test_device_login.py."},
+    "APP_EXTENSIONS_ENABLED": {"repo": "uct-dashboard", "read_at": "api/services/app_extensions.py::is_enabled (read per request; only 0/false/no/off disables)", "kind": "kill-switch", "status": "armed", "since": "2026-12-21", "default": "on", "where": ["web"], "note": "2026-12-21 lane X11 (owner rule: no members yet, arm fully). The phone apps' Home Screen widgets (iOS WidgetKit, Android App Widget) and share sheet (iOS share extension, Android share target): POST/DELETE /api/app/extensions/token, GET /api/app/widget/summary, POST /api/app/share. Every route 404s when set off, which the shells read as 'dark this run' (widgets show 'Open UCT', the share sheet says it can't save now). The token is bound to the minting session and dies with it. Code: api/services/app_extensions.py, api/routers/app_extensions.py; tests/test_app_extensions.py. Shell protocol: uct-ios docs/server-endpoints.md."},
+    "APP_PUSH_ENABLED": {
+      "status": "dark",
+      "since": "2026-12-19",
+      "where": [],
+      "owner_decision": "2026-12-19: owner approved the iOS app (UCT iOS app plan v2). Arm only after TestFlight proves push end to end (plan v2 section 6.3), and only once the Apple APNs key exists.",
+      "note": "iOS app PR-8 (website-build-spec section 2): native push for the UCT phone app, because WKWebView has no Web Push. Routes /api/app/push/{config,register,unregister,prefs,test} (api/routers/app_push.py; paid-gated 402 like /api/push, owner-scoped). Devices in auth.db app_push_devices (token hash is the key; at most 10 per member; a token moves to whoever registered it last), per-category switches in app_push_prefs (11 categories, community replies OFF by default), quiet hours and the Time Sensitive downgrade in app_push_settings; all three are in account_purge and the tombstone sweep. Sender api/services/apns.py: ES256 provider token signed with cryptography and cached 50 minutes, one httpx HTTP/2 client per process (new pin h2), 410 or 400 BadDeviceToken/DeviceTokenNotForTopic/Unregistered deletes the device, 403 Expired/InvalidProviderToken re-mints once. Every alert now goes through api/services/push_fanout.py::dispatch (watchlist_alert_service._push_channel, study_jobs reminders): OFF = it hands the call to web_push.dispatch unchanged, so browser members see no difference; ON and configured = APNs first, then web push, and while the member has an iPhone app registered in the last APP_PUSH_DEDUPE_DAYS the *.push.apple.com web push endpoints (that iPhone's home-screen web app) are skipped (app wins). ENABLEMENT GATE, default OFF, read per call (app_push.is_enabled): unset = every route 404 before identity, dispatch returns before touching the DB and no thread is created. Also INERT without APNS_KEY_ID + team id (APNS_TEAM_ID or APPLE_TEAM_ID) + APNS_PRIVATE_KEY (one log line). /api/app/config and /api/auth/me carry app.features.push. Arm (owner): set the APNS_* knobs on web, then APP_PUSH_ENABLED=1. Rollback = unset; devices stay in the table and nothing is sent. Rails: tests/test_app_push.py, tests/test_push_fanout.py. ANDROID (2026-12-20): the same flag arms Android push; its sender is FCM HTTP v1 (api/services/fcm.py), inert until FCM_SERVICE_ACCOUNT_JSON (or _B64) + FCM_PROJECT_ID. Either sender alone arms the app channel (push_fanout keeps the web-push-only path only when NEITHER is configured). Android rows are never sent through APNs, iOS rows never through FCM."
+    },
     "RESEARCH_PEOPLE_ENABLED": {
       "status": "armed",
       "since": "2026-10-02",
@@ -3023,6 +3038,18 @@
       ],
       "note": "Armed 2026-09-02 on web. Decided rather than left pending: the surface was complete and its safety property was verified against real data before the flip, not assumed. Measured read-only over C:/data/bars.db: 30 symbols x 2024-01-01..2026-06-30 returned a closed coverage receipt (18750 bars in window, 18750 answered, 0 not computable) and reported NO EDGE for close > sma(close,50) - 53.7% strategy against a 53.9% baseline - which is the behaviour of a backtester that is not flattering itself. The lookahead refusal fires by name on every screen reading a scalar we hold no history of (rs_rank, market_cap, pe_ttm), including a bar formula ANDed with one. Bounded and gated: require_paid, INLINE_MAX_SYMBOLS=50 above which it queues off the request thread, and a 1.2M-cell ceiling. The auth rail (tests/test_screener_auth_surface.py) SKIPS while the flag is off, so it was run with the flag on before arming: 213 backtest tests pass in both states, 0 skipped when on. Rollback is this variable alone."
     },
+    "MEMBER_DRAFTS_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-20",
+      "where": [],
+      "note": "Lane X13 server drafts (api/services/member_drafts.py, /api/me/drafts): ON by default, set on no service. A notebook note's unsaved words (the crash draft) and the widget being built are mirrored to the server per device, so a draft started on one device is offered on another. 0 / false / no / off = every route answers 404 and pages stop mirroring until their next load; every stored row is KEPT (a stop is never a delete). Rollback = set 0."
+    },
+    "MEMBER_SYNC_PROBE_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-20",
+      "where": [],
+      "note": "Lane X2 freshness (api/services/member_sync.py, GET /api/auth/preferences/version): ON by default, set on no service. Every open page (browser, desktop app, iPhone/iPad/Android app) asks what changed in the member's account on focus, app resume and every 60 s while visible, then re-reads only those preference keys / watchlists / flags (app/src/lib/memberSync.js). 0 / false / no / off = the probe answers 404 and each page stops asking until its next load (kill switch, read per request). Rollback = set 0."
+    },
     "SESSION_SHARING_GUARD_ENABLED": {
       "status": "armed",
       "since": "2026-10-12",
@@ -3657,6 +3684,14 @@
       "values": ["0", "1"],
       "note": "Desktop plan 5.1 (v2 Task 30): the KILL SWITCH for the desktop app's telemetry door, POST /api/desktop/event (api/routers/desktop_events.py, mounted in api/main.py). SHIPS ON BY DEFAULT as a rollback switch: unset or any value but 0/false/no/off means the web service stores reports; 0/false/no/off answers {enabled: false}, writes nothing, and the hourly alert job (desktop_events_alerts) posts nothing. Read per request in api/services/desktop_events.py::enabled(). Turning it off stops COLLECTION and never deletes a stored row. ENUM-ONLY: every stored field is a fixed set or a digits-and-dots pattern (event, shell_version, os, error_code), an optional random install id stored only as a salted hash, and a signed-in flag; never a message, URL, path, member id or IP. Session optional because launch and crash events happen before sign-in. Own store DESKTOP_EVENTS_DB_PATH (default /data/desktop_events.db), 90-day retention, hard cap 100,000 rows. Halt triggers (same crash or update_error on 2+ machines in 24 h, or a launch-failure loop) post once to the OPS destination; one digest a day after 07:00 ET. Rails: tests/test_desktop_events.py."
     },
+    "APP_TELEMETRY_ENABLED": {
+      "status": "dark",
+      "since": "2026-12-19",
+      "where": [],
+      "default": "1",
+      "values": ["0", "1"],
+      "note": "iOS app program PR-3: the KILL SWITCH for the iOS and Android apps' telemetry, POST /api/app/event (api/routers/desktop_events.py) with client ios or android. SHIPS ON BY DEFAULT as a rollback switch, the same rule as DESKTOP_TELEMETRY_ENABLED: unset or any value but 0/false/no/off stores reports; 0/false/no/off answers {enabled: false}, writes nothing, and the hourly alert job leaves the phone rows out of its halts and digest. It never touches the desktop: desktop rows, through /api/app/event (client desktop) or the /api/desktop/event alias, answer DESKTOP_TELEMETRY_ENABLED only. Read per request in api/services/desktop_events.py::enabled(client). Same store, limits and enum-only fields as the desktop (one row per event with a `client` column; phone events MOBILE_EVENTS, OS ios-<n>/ipados-<n>/android-<n>). Turning it off stops COLLECTION and never deletes a stored row. Rails: tests/test_desktop_events.py."
+    },
     "PERF_BEACON_ENABLED": {
       "status": "dark",
       "since": "2026-11-11",
@@ -4140,6 +4175,38 @@
   },
   "knobs": {
     "_readme": "X-16 (TERMINAL-NEXT ledger hygiene, 2026-10-02). Env vars that DECIDE behaviour but that `flags` cannot hold, because its rail admits only names the AST index classifies as a gate (ENABLED/DISABLE/_ON), a visibility flag or a *_MODE_FLAGS entry: a CUTOVER switch, a SAMPLE RATE, and a gate that lives in ANOTHER REPO. Each row says where it is read and what its unset value does. tests/test_flag_ledger_knobs.py holds every `repo: uct-dashboard` row to the AST scan (a name the code no longer reads fails) and every row to the same status vocabulary as `flags`.",
+    "ACCOUNT_DELETION_GRACE_DAYS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/account_deletion.py::grace_days, read per request", "kind": "config", "status": "dark", "where": [], "default": "unset = 30 (owner decision 2026-12-19)", "values": ["0 = delete inside the request", "1-30 days (above 30 is clamped to 30; malformed reads as 30)"], "owner": "iOS app program (lane B3, PR-7b)", "note": "Days between a self-serve deletion request and the erase, while ACCOUNT_SELF_DELETE_ENABLED=1. The member can cancel until then by signing in and pressing Cancel deletion. Changing it moves only new requests: a scheduled row keeps the date the member was emailed."},
+    "UGC_FILTER_MODE": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/ugc_filter.py::mode, read per write while UGC_FILTER_ENABLED=1", "kind": "config", "status": "dark", "where": [], "default": "unset = log (record hits, publish everything)", "values": ["log", "enforce (anything else reads as log)"], "owner": "iOS app program (lane B3, PR-6)", "note": "What the content filter does on a hit. log: records it in ugc_filter_hits and lets the post through. enforce: a block-list hit (slurs, threats, invite spam, link spam from a new account, repeated text) is refused with 'This post can't be published: it breaks the community standards.'; a review-list hit (strong profanity) is published and a report is filed so a moderator looks within 24 hours. Arming order: UGC_FILTER_ENABLED=1 with this unset for 7 days, read Admin > Community's 'Content filter, last 7 days', then enforce. Rollback: unset (log)."},
+    "UGC_AUTO_HIDE_REPORTS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/ugc_reports.py::auto_hide_threshold, read per report (POST /api/community/reports and /api/community/chat/reports)", "kind": "config", "status": "dark", "where": [], "default": "unset = 3 (an item reported by 3 different members is hidden from members until a moderator decides)", "values": ["0 = auto-hide off", "2-50 (1 is raised to 2: one member alone can never hide a post)"], "owner": "iOS app program (lane B3, PR-5)", "note": "App Store Guideline 1.2. When this many distinct members have an OPEN report on one Floor post, Floor comment, board thread or chat message, the item is HELD (deleted=2: gone from every member read, body kept) until a moderator acts in Admin -> Community: Hide removes it for good, Dismiss puts it back unchanged; either closes every open report on it. A mentor's (admin's) or system post is never held. Every report also pings the ops channel (alert_destination.ops_webhook, no member content), and the hourly ugc_report_sla_tick pings once for a report still open after 20 hours (members are promised 24). Status dark = set on no service; the default is the decision. Rollback: set 0 (no restart needed; already-held items stay held until a moderator acts). Rails: tests/test_ugc_reports.py."},
+    "APP_MIN_VERSION_IOS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_config.py::min_version, read per request to /api/app/config and /api/auth/me", "kind": "config", "status": "pending", "where": [], "default": "unset = no minimum (no app is told to update)", "owner": "iOS app lane E", "note": "The lowest iOS app version (MAJOR.MINOR.PATCH) allowed to run. The shell compares its own version at launch and shows a full-screen update screen below it. A malformed value is ignored (never blocks). Raise ONLY for a broken or unsafe old binary (docs/ios/release-checklist.md)."},
+    "APP_MIN_VERSION_ANDROID": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_config.py::min_version, read per request", "kind": "config", "status": "pending", "where": [], "default": "unset = no minimum", "owner": "iOS app lane E", "note": "As APP_MIN_VERSION_IOS, for a future Android shell."},
+    "APP_STORE_URL_IOS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_config.py::store_url, read per request", "kind": "config", "status": "pending", "where": [], "default": "unset = an App Store search link for UCT Intelligence", "owner": "iOS app lane E", "note": "Where the update screen sends the member. https only; anything else falls back to the default. Set to the app's apps.apple.com URL once the listing exists."},
+    "APP_STORE_URL_ANDROID": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_config.py::store_url, read per request", "kind": "config", "status": "pending", "where": [], "default": "unset = the Play listing for com.uctintelligence.app", "owner": "iOS app lane E", "note": "As APP_STORE_URL_IOS, for Android."},
+    "APP_MIN_VERSION_DESKTOP": {"repo": "uct-dashboard", "since": "2026-12-21", "read_at": "api/services/app_config.py::min_version, read per request to /api/app/config and /api/auth/me", "kind": "config", "status": "pending", "where": [], "default": "unset = no minimum (no desktop app is told to update)", "owner": "Lane D (desktop parity)", "note": "The lowest desktop app version (MAJOR.MINOR.PATCH) allowed to run. The page (components/PhoneAppUpdate.jsx) shows a full-screen 'Update UCT Intelligence' screen below it in EVERY installed desktop shell, old ones included: 'Restart to update' once the app has downloaded the update, else 'Download the latest version' (APP_STORE_URL_DESKTOP). A 0.1.22+ shell also fetches the update at once at launch when below it (uct-desktop checkMinShell). Malformed is ignored (never blocks). Raise ONLY for a broken or unsafe old build, and only after that version is live on the update feed."},
+    "APP_STORE_URL_DESKTOP": {"repo": "uct-dashboard", "since": "2026-12-21", "read_at": "api/services/app_config.py::store_url, read per request", "kind": "config", "status": "pending", "where": [], "default": "unset = https://github.com/unchartedterritory5995-cyber/uct-desktop-releases/releases/latest (the update feed's newest installer)", "owner": "Lane D (desktop parity)", "note": "Where the desktop update screen's 'Download the latest version' goes while the app has not downloaded the update itself. https only; anything else falls back to the default."},
+    "APP_REVIEW_EMAIL": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_review_check.py::run_check, read per run", "kind": "config", "status": "pending", "where": [], "default": "unset = the check reports it cannot run", "owner": "iOS app lane E", "note": "The App Review demo account's email (with APP_REVIEW_PASSWORD, a Railway variable on web set by the owner, never in the repo). Read only when APP_REVIEW_CHECK_ENABLED=1 or an admin runs the check."},
+    "APP_REVIEW_PASSWORD": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_review_check.py::run_check, read per run", "kind": "config", "status": "pending", "where": [], "default": "unset = the check reports it cannot run", "owner": "iOS app lane E", "note": "The demo account's password: a secret, Railway only, never logged or committed."},
+    "APP_REVIEW_CHECK_BASE": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_review_check.py::run_check, read per run", "kind": "config", "status": "armed", "where": ["web"], "default": "unset = https://uctintelligence.com", "owner": "iOS app lane E", "note": "The site the demo-account check signs in to. Left unset in production: the point is to go through Cloudflare like the reviewer does."},
+    "SENTRY_DSN_WEB": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/sentry_forward.py::enabled / _send, read per report", "kind": "config", "status": "pending", "where": [], "default": "unset = nothing is sent", "owner": "iOS app lane E", "note": "The Sentry project DSN for the website's client errors (owner creates the project). Malformed = off. Only read with SENTRY_FORWARD_ENABLED=1."},
+    "SENTRY_ENVIRONMENT": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/sentry_forward.py::build_event", "kind": "config", "status": "armed", "where": ["web"], "default": "unset = production", "owner": "iOS app lane E", "note": "The environment tag on forwarded events."},
+    "APP_BILLING_MODE_IOS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/billing_mode.py (app_mode('ios'), read per call: the auth payload's billing.app_modes and the /api/auth/checkout + /portal refusal)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (none: the iOS app shows no price, trial, subscribe button, billing portal or Whop link, and checkout/portal answer 403 to a UCTApp/ios user agent)",
+      "where": [],
+      "note": "iOS app program PR-2 (2026-12-19). web | none | iap | linkout; anything else reads as none (fail closed). Browsers and the desktop app are ALWAYS web, whatever this says. Client gate: app/src/lib/billingMode.js (PurchaseSurface, NoSaleInApp, NoAccessInApp); rail tests/test_billing_mode_surfaces.py. iap (v1.1, RevenueCat) and linkout (v1.2, US link) are reserved: setting them today only hides the web checkout (only web opens Stripe from inside the app). Leave unset for the v1.0 App Store review."
+    },
+    "APP_BILLING_MODE_ANDROID": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/billing_mode.py (app_mode('android'), read per call)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (none: the Android app sells nothing; checkout/portal answer 403 to a UCTApp/android user agent)",
+      "where": [],
+      "note": "Android twin of APP_BILLING_MODE_IOS (2026-12-19). Same values and the same fail-closed rule. No Android app exists yet."
+    },
     "COINGECKO_PLAN": {
       "repo": "uct-dashboard",
       "read_at": "api/services/coingecko.py (plan_name(), read once at process start: PLAN picks the row of PLAN_BUDGETS that sets DAILY_CALL_CAP, STREAM_DAILY_CREDIT_CAP and PLAN_MONTHLY_CREDITS)",
@@ -4279,13 +4346,45 @@
       "default": "1",
       "note": "2026-11-14: the two rating reads a chart's RS answer makes (rs_history.read_fields for one ticker and rs_history.rating_series) run on a per-thread, read-only (query_only, autocommit) connection to screener.db that is opened once and kept (snapshot_db.read_on_reader), instead of a connection opened for each read. Production's own Server-Timing on a fast scan of the Nasdaq 100 showed the rating stage at a median 185 ms of a 408 ms computed RS answer; measured with the web pod's switch interval beside 30 busy threads an open and its two PRAGMAs cost 17 ms and each statement 6 to 14 ms however little it reads, because the thread waits to get the GIL back after every one. The same change makes the narrow ask one statement instead of four (that half is not behind this knob). Nothing is remembered by the connection: every statement reads the newest committed data. The file's identity is checked once a minute, so a database replaced by hand reopens the reader. Off under pytest. Rollback: set SCREENER_KEPT_READER=0 and redeploy; no data is involved."
     },
+    "MEMBER_SYNC_TRIGGERS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/member_sync.py::triggers_wanted (read once at start-up by auth_db.init_db -> ensure_schema)",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "Lane X2: the SQLite triggers on user_preferences / watchlists / watchlist_items that count a member's changes for the freshness probe. 1 (default, set on no service) creates them; 0 DROPS them at the next start (the tables stay, the probe then reports nothing new). The recovery path and the re-enable path are this one switch plus a restart."
+    },
+    "SESSION_LIMIT_MODE": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::limit_mode (read per call at sign-in; 'class' or 'flat'; anything else means the default)",
+      "kind": "config",
+      "status": "armed",
+      "default": "class",
+      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_CLASS_LIMITS each (app:2,desktop:1,web:1), instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
+    },
+    "SESSION_PER_CLASS_LIMIT": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::per_class_limit (read per call at sign-in; integer >= 1; blank or unparseable means the default)",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "Lane X12: the FALLBACK count for a device class SESSION_CLASS_LIMITS does not name (today only the App Review probe), and for a malformed entry there. 1 (default, set on no service). The named classes (app, desktop, web) take their counts from SESSION_CLASS_LIMITS, so this knob no longer decides whether an iPhone and an iPad coexist."
+    },
+    "SESSION_CLASS_LIMITS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::class_limit (read per call at sign-in; comma list of class:count, classes app / desktop / web; a count below 1 is 1; an unnamed class or an unparseable count falls back to SESSION_PER_CLASS_LIMIT)",
+      "kind": "config",
+      "status": "armed",
+      "default": "app:2,desktop:1,web:1",
+      "note": "Lane X12b, owner decision 2026-12-20: in SESSION_LIMIT_MODE=class each device class keeps its own count. app (the iPhone/iPad/Android app) = 2, because an iPhone + an iPad together is a normal member setup and must not sign each other out; a third app sign-in replaces the oldest app session and revokes its phone credential. desktop (the desktop app) = 1 and web (a browser) = 1 stay as strict as D2. The default IS the decision, set on no service. Settings -> Active sessions labels the two apart ('UCT iPhone app' / 'UCT iPad app', from the WebView's User-Agent) but they stay one class. Recovery: 'app:1,desktop:1,web:1' puts back one app session."
+    },
     "SESSION_DEVICE_LIMIT": {
       "repo": "uct-dashboard",
       "read_at": "api/services/session_guard.py::device_limit (read per call at sign-in from auth_service; integer >= 0; blank or unparseable means the default)",
       "kind": "config",
       "status": "armed",
       "default": "2",
-      "note": "OD-SEAT (2026-10-12 audit): how many signed-in devices one member account keeps. The default IS the decision: 2, set on no service. A sign-in beyond the limit signs the account's oldest other sessions out (enforce_device_limit); accounts on @uctintelligence.internal are exempt. 0 turns the limit off (kill switch, read per call). The Terms say an account 'may be suspended' for sharing; the code never suspends, it signs devices out and alerts."
+      "note": "Since Lane X12 (2026-12-20) the size of the FLAT pool, used only with SESSION_LIMIT_MODE=flat; in the default per-class mode only its 0 (off) is read. OD-SEAT (2026-10-12 audit): how many signed-in devices one member account keeps. The default IS the decision: 2, set on no service. A sign-in beyond the limit signs the account's oldest other sessions out (enforce_device_limit); accounts on @uctintelligence.internal are exempt. 0 turns the limit off (kill switch, read per call). The Terms say an account 'may be suspended' for sharing; the code never suspends, it signs devices out and alerts."
     },
     "SOCIAL_TEXT_RETENTION_DAYS": {
       "repo": "uct-dashboard",
@@ -4482,7 +4581,11 @@
     },
     "BARS_15M_FROM_5M": {"repo": "uct-dashboard", "read_at": "api/services/bars_15m_from_5m.py::mode, read per minute of bars-api's settle loop (the leader) and per run", "kind": "gate", "status": "dark", "since": "2026-12-13", "where": [], "default": "unset = 0 (off): nothing is read or written", "values": ["1", "dry", "undo", "0"], "owner": "owner", "note": "DARK until the owner runs dry first. bars-api only, the leader's settle loop, after the night fill and the own-wicks pass, quiet hours only (never 04:00-20:00 ET), once per settled day and mode, over the last BARS_15M_FROM_5M_SESSIONS (3) sessions: a stored 15m whose three 5m are all stored, on their basis (open and close within 0.5%), not spike-repaired, and different from their resample (o/h/l/c at 4 dp or volume past the settle's floor) becomes that resample, and the 30m / 60m holding it are re-derived (AZO 2026-12-10 19:00 ET: a 15m high of 3162.05 over 5m highs of 3154.99). Compare-and-set, history_rev moves, every row logged to DATA_DIR/bars_15m_from_5m_log.jsonl before it is written. dry: logs [15m-from-5m] (dry) lines, writes nothing. undo: puts back, once, every logged row still as written. At most BARS_15M_FROM_5M_MAX_ROWS (20000) rows a night. No vendor call. Turn PACK_RECONCILE_HL on with it, or a device paints the pack's old bar first and then redraws. Rails: tests/test_bars_15m_from_5m.py."},
     "BARS_DERIVE_FROM_BASE": {"repo": "uct-dashboard", "read_at": "api/services/bars_fetch.py::derive_mode, read per call on bars-api AND worker (every 5m / 15m put_bars, the delta heal, the full-history fetch, the settle, settle_share.apply_day, ffseed_intraday.tf_roles / _derive, pack_reconcile._vendor_day / _vendor_series) and api/services/bars_derive_backfill.py::mode per night", "kind": "gate", "status": "dark", "since": "2026-12-14", "where": [], "default": "unset = 0 (off): every path byte-identical to before", "values": ["1", "dry", "undo", "0"], "owner": "owner", "note": "DARK until the owner runs dry first, on bars-api AND worker (set the SAME value on both). ONE RULE FOR A DERIVED BAR, so the device packs (worker) and /api/bars (bars-api) never disagree on one: a stored 15m bucket IS the resample of the stored 5m under it, a stored 30m / 60m bucket the resample of the stored 15m under it (bars_fetch._resample_derived). WHY: pack_reconcile 2026-12-14 ~03:40Z flagged 231,925 ext 30m bars (196,832 high / low) and 135,282 60m, ~20x their own 5m / 15m: the worker stored the vendor's NATIVE 15m (late prints its 5m never had, bars_own_wicks WHY) and bars-api derived 30m / 60m out of step with its own stored 15m (the full-history fetch from an unsaved 15m read, the delta heal inside the heal floor only, the settle only _material-ly). 1: every 5m / 15m put_bars rebuilds the 15m / 30m / 60m buckets above it in the same call (batched: a constant 13 range reads per call, tests/test_bars_derive_from_base.py measures it on 23,040 rows); the delta heal and the settle rebuild their whole window (no heal floor, no _material gate); the full-history 30m / 60m fetch saves its 15m first and answers from the stored base; settle_share.apply_day ends with the rule; the worker's intraday pass derives its 15m from its 5m (tf_roles: 5 the only provider timeframe); pack_reconcile arbitrates on the 5m-made family only (no native 15m read). Left as they are, counted: a bucket with no base rows under it (never deleted), still forming, the base starting inside it (head), another basis (open / close beyond 0.5%), a 15m the spike repair changed, a missing bucket outside its series' stored span. dry: computes and logs only ([derive-from-base] (dry) every BARS_DERIVE_FROM_BASE_LOG_S (300) s: planned changes per tf, each key once, the 20 largest), writes nothing. The one-off sweep of what is stored (bars_derive_backfill, the same switch): bars-api's settle loop and the worker's seed build (before the packs), quiet hours only, resumable (DATA_DIR/bars_derive_backfill.json), at most BARS_DERIVE_BACKFILL_MAX_ROWS (200000) rows and BARS_DERIVE_BACKFILL_BUDGET_S (1800) s a night over the last BARS_DERIVE_BACKFILL_DAYS (400), compare-and-set, every row logged to DATA_DIR/bars_derive_backfill_log.jsonl first; dry logs [derive-backfill] (dry) per night (per_tf, top 20). undo: the sweep puts back, once, every logged row still as written (the write path is off under it). No vendor call. THE BASE GUARD (2026-12-15, bars_fetch._derive_guard; the first bars-api dry line imported stray prints of a stored 5m / 15m into thin extended-hours buckets, AAON 15m 2026-05-07 07:15 ET high 120 -> 143): on an extended-hours bucket only, (a) a rebuilt high / low from ONE base row that is an isolated outlier (past the stored bar and every base row within an hour by more than spike_repair.flag_threshold) leaves the stored row whole (spike_base); (b) a thin bucket (stored or rebuilt volume under BARS_DERIVE_THIN_VOL, 50,000 shares) is never widened by its base (thin_widen) and narrowed only where its stored extreme is itself such an outlier (thin_narrow); the regular session follows the rule as before. Counted in the dry lines' skipped; the backfill's dry line lists the largest refused rows (refused_top). bars_15m_from_5m runs (a) and (b)'s no-widening too. Arm: dry on both, read the lines, then 1 on both. Rails: tests/test_bars_derive_from_base.py, tests/test_bars_derive_base_guard.py."},
+    "BARS_SPLIT_AUTO_ALONE": {"repo": "uct-dashboard", "read_at": "api/services/split_auto.py::alone, read per ticker the split check refuses (split_auto.check), on bars-api's leader and on the worker", "kind": "gate", "status": "dark", "since": "2026-12-19", "where": [], "default": "unset = dry: the split check's line names the timeframes it WOULD write alone; nothing of a refused ticker is written (all of a ticker or nothing, as before)", "values": ["1", "dry", "0"], "owner": "owner", "note": "Acts only where BARS_SPLIT_AUTO=1 (both tiers are dry today). 1: a ticker whose DAILY the split check proved, but which it refused for another timeframe (an intraday 15m/30m/60m stretch it cannot prove, or a W/M on another basis than its daily), has every PROVEN timeframe written (the same writer, undo log, batches, cache drop) and the refused ones left as stored; the ticker stays 'refused' (alerted, re-read every pass, held by bars_regrain). Never alone: a refused daily, a split not to be believed, tonight's cap, a failed write. Why: the 12-19 dry pass refused 12 of the 42 thin names whose 2026 split is in one store and missing from the other's D and W (CBRX, INLF, LEUX, ONDU, SMTK, SMU, XNDX, ARCX for an intraday stretch; GMHS, INEO, VIVK, PARA for a W/M) with their daily proven. 0: all of a ticker or nothing. Rails: tests/test_split_auto.py (alone)."},
     "BARS_REGRAIN": {"repo": "uct-dashboard", "read_at": "api/services/bars_regrain.py::mode, read per minute of bars-api's settle loop (the leader), per worker seed build (ffseed._nightly) and per run", "kind": "gate", "status": "dark", "since": "2026-12-13", "where": [], "default": "unset = 0 (off): nothing is read or written", "values": ["1", "dry", "undo", "0"], "owner": "owner", "note": "DARK until the owner runs dry first, on bars-api AND worker (each re-grains its OWN store: bars-api's is what /api/bars serves, the worker's what the device packs are built from). One pass, once: every stored row past the store's grain (a price with more than bars_fetch.PRICE_DP = 4 decimals, a volume that is not whole shares), any timeframe incl. D / W / M, becomes the same row at the grain (Python's round: 0.270001 -> 0.27, FFR 0.43615 -> 0.4361, OTGAW 0.30995 -> 0.31, volume 925.276412 -> 925; a 4-decimal price never moves, no price moves more than 0.00005). The 12-12/13 sweeps found 57 such rows, all dated on or before 2026-12-09 (before 25a3d5530b); since this change the write door (bars_sqlite.put_bars / put_bars_many / replace_ticker_tf_rows) stores every new row at the grain, and a device pack refuses a symbol whose prices need a scale past 1e4 (ffseed_format.OffGrainError, counted skipped.off_grain). Left as they are and counted: a row an un-reverted split / basis repair wrote (repair_held: split_heal_undo, split_repair_undo, junction_repair_undo, wm_rewrite_undo), a ticker whose split the split check has not finished or was told to leave (split_pending), a row whose price would round to 0 (zero). bars-api: the leader's settle loop, beside the 15m-from-5m repair; worker: its nightly seed build, BEFORE the packs (that night's packs carry the grained rows). Quiet hours only (never 04:00-20:00 ET, never beside the night fill or a split run), once per night and mode, at most BARS_REGRAIN_CAP (50000) rows and BARS_REGRAIN_BUDGET_S (600) seconds a night, resumable (DATA_DIR/bars_regrain.json, the cursor per mode; delete it to start a pass again). dry: the same scan, writes nothing, one line [regrain] (dry) {...} per night (counts, per_tf, top: the 20 largest changes). 1: compare-and-set, the pre / post image of every row to regrain_undo (bars.db) in the same transaction, history_rev moved ONCE per changed series, served caches dropped. undo: puts back, once, every logged row still as written. No vendor call. Rails: tests/test_bars_regrain.py."},
+    "BARS_D_BASIS_REPAIR": {"repo": "uct-dashboard", "read_at": "api/services/bars_d_basis_repair.py::mode, read per minute of bars-api's settle loop (the leader), per worker seed build (ffseed._nightly) and per run", "kind": "gate", "status": "armed", "since": "2026-12-19", "where": [], "default": "unset = dry: the scan runs and logs, nothing is written", "values": ["1", "dry", "undo", "0"], "owner": "owner", "note": "Stored DAILY rows on another basis than the vendor's (Massive adjusted=true). A stored session (not the newest) whose four prices sit at ONE ratio k to the vendor's adjusted daily (four ratios within 0.5%, |k-1| > 1%), on a run of at least 3 consecutive stored sessions at that ratio, is moved to prices / k (at the grain), volume x k. WRITTEN ONLY for the tickers in bars_d_basis_repair.REVIEWED (XLF, IHG, ITUB, SWBI on the worker; POST, SKM, CIG, BEP on both stores: a spin-off taken as a split), each with its evidence: the vendor is not always right (BAM: the symbol was reassigned, its adjusted series misses the predecessor's splits), so every other ticker the rule would move is only NAMED (unreviewed) in the dry line. Tickers are found by the vendor's grouped adjusted closes of the first session of each quarter since 1998 (read once a pass, DATA_DIR/d_basis_samples.json), then one vendor daily read per suspect. Left and counted: lone (a shorter run), no-vendor, corrected (a corrections-ledger entry in a run: the ticker is left), rebuilt (served from bars_rebuild), split_pending. Each tier repairs its own store (bars-api: settle loop after bars_regrain; worker: before its packs). Quiet hours, once per night and mode, BARS_D_BASIS_CAP rows (200000), BARS_D_BASIS_VENDOR_CAP vendor reads (600), BARS_D_BASIS_BUDGET_S seconds (600) a night, resumable (DATA_DIR/d_basis_repair.json). 1: compare-and-set, any holding repair's post-image carried in the same transaction, pre / post image to d_basis_undo (bars.db), history_rev once per series, served caches dropped. undo: puts back every logged row still as written. The W / M built from such a daily follow through wm_basis_repair (BARS_WM_BASIS_REPAIR, #5486). Rails: tests/test_bars_d_basis_repair.py."},
+    "BARS_WM_BASIS_REPAIR": {"repo": "uct-dashboard", "read_at": "api/services/wm_basis_repair.py::mode('basis'), read per minute of bars-api's settle loop (the leader), per worker seed build (ffseed._nightly) and per run", "kind": "gate", "status": "armed", "since": "2026-12-19", "where": [], "default": "unset = dry: the scan runs and logs, nothing is written", "values": ["1", "dry", "undo", "0"], "owner": "owner", "note": "Old W / M rows on another corporate-action basis than their own store's daily, where the VENDOR proves the daily (Massive adjusted=true W / M aggregate of the period within 1% of the daily's resample on all four prices, or the ticker is in wm_basis_repair.PROVEN_DAILY: BAM). A completed period whose stored row sits at ONE ratio k to the daily's resample (four ratios within 0.5%, |k-1| > 1%) is rewritten to prices / k (at the grain), volume x k. Found 2026-12-19 behind the seed build's 45 W `seam` refusals: worker W of LGND (/1.6), CASS (/1.44), CIG (/1.3), BAM (/1.5 before 2020-03-20), GP, CTNT, AUUD, AGRZ, RPGL, ZBAO, ZCSH, ELPW; bars-api M of ACMR (x3). A DAILY that is not the vendor's (XLF / IHG / ITUB / SWBI worker; POST / SKM / CIG / BEP both stores) is never spread: counted daily-off. Each tier repairs its own store (bars-api: settle loop after bars_regrain; worker: before its packs). Quiet hours, once per night and mode, BARS_WM_BASIS_CAP rows (50000), BARS_WM_BASIS_VENDOR_CAP vendor reads (600), BARS_WM_BASIS_BUDGET_S seconds (600) a night, resumable (DATA_DIR/wm_basis_repair.json). 1: compare-and-set, any holding repair's post-image (wm_rewrite_undo, junction_repair_undo, split_repair_undo, split_heal_undo) carried in the same transaction, pre / post image to wm_basis_undo (bars.db), history_rev once per series, served caches dropped. undo: puts back every logged row still as written. Rails: tests/test_wm_basis_repair.py."},
+    "BARS_REGRAIN_HELD": {"repo": "uct-dashboard", "read_at": "api/services/wm_basis_repair.py::mode('held'), as BARS_WM_BASIS_REPAIR", "kind": "gate", "status": "armed", "since": "2026-12-19", "where": [], "default": "unset = dry: the scan runs and logs, nothing is written", "values": ["1", "dry", "undo", "0"], "owner": "owner", "note": "The rows past the store's grain that BARS_REGRAIN leaves as repair_held (an un-reverted split / basis repair wrote them; the worker's dry pass: 7,155 in A..AVA, ~171 tickers' W refused from device packs as OffGrainError, ALLY 12-09 high 37.560326). Each becomes the same row at the grain (bars_regrain.regrained), and the holding repair's post-image moves to it IN THE SAME TRANSACTION, so that repair's compare-and-set undo still finds what it wrote. bars_regrain's zero / subpenny rules hold. Same write, log (wm_basis_undo, kind held), schedule and knobs as BARS_WM_BASIS_REPAIR; state DATA_DIR/regrain_held.json. Log line [regrain-held] (dry) {...}: rows, held_moved. Rails: tests/test_wm_basis_repair.py."},
     "WORKSPACE_PRUNE_EVERY": {
       "repo": "uct-dashboard",
       "read_at": "api/services/workspace_doc_store.py::_prune_every, read per append by _prune_due (write_pref_checked and finish_pref_write).",
@@ -4510,6 +4613,8 @@
     "FFSEED_WM": {"repo": "uct-dashboard", "read_at": "api/services/ffseed.py::wm_enabled (through publish_tfs) and wm_exceptions_enabled, read per build on the worker and per minute by bars-api's wm_served loop", "kind": "kill switch", "status": "armed", "since": "2026-12-02", "where": [], "default": "unset = 1 (on): the W / M exceptions packs; 0 turns them off; full = the packs of every served row instead", "values": ["1", "0", "full"], "owner": "owner", "note": "KILL SWITCH for the W and M seed packs alone, default ON (unset = on), read PER BUILD on the WORKER. NOT SET ANYWHERE. On (2026-12-10, api/services/ffseed_wm_exceptions.py): after each seed build is published, W and M packs of only the server's weekly / monthly bars the devices' daily does not give (main and ext tickers together) are added to its manifest, proven per ticker against the rows bars-api serves, which bars-api publishes each evening from 20:45 ET, after its split pass (api/services/wm_served.py, R2 wm-served/); a ticker with a split in the last 130 days only where both stores agree. No number changes; a device builds a W / M from its D copy only for a ticker in them. Nothing waits for them and no failure of theirs touches the build. full (the packs of 2026-12-02, no device reads them): the nightly seed build (FFSEED_ENABLED) also builds a W and an M pack after the six first-frame packs: the served weekly / monthly rows, the periods from the one holding the as-of session onward being the stored daily's derivation; a symbol whose tail is not is left out and counted (manifest tfs.W.skipped.underived, underived_why: daily-behind = the stored daily is not through the as-of session; basis-unknown = cold metadata the build's split list did not clear; stale-tail = cold metadata and a newest stored W / M row older than that list's span; overlay = the serve path's overlay refused, and beside it overlay-<reason> says which of its rules (a subdivision of overlay, not more symbols: overlay-no-source, overlay-daily-empty = no stored daily from the start of the stored tail's period, overlay-daily-hole = that daily is not exactly the sessions, overlay-no-period, overlay-tail-period = the newest derived period is not the as-of session's, overlay-ahead-range = the stored row of the period in progress has a higher high or lower low than the daily derives, overlay-ahead-volume = more volume and another open, high, low or close (the same four prices with only more volume are packed), overlay-basis = a split-sized step, overlay-error, overlay-unknown); seam = a refused seam). W / M can never stop the build: an unfit pack or any error building or uploading one is recorded under the manifest's refused_wm and the other timeframes publish. One extra reference read per build, shared by W and M (the vendor's split list of the last 130 days; 20 s a page, 60 s for the whole read, past which it counts as unavailable). 0: neither; a device then asks the server for every W / M as soon as it holds the next build's D pack (its W / M copy must be of the same build). KILL: railway variable set FFSEED_WM=0 --service worker, and bars-api (takes effect at the next build; no client change). Rails: tests/test_ffseed_wm.py, tests/test_ffseed_wm_exceptions.py, app/src/data/deviceStore/resample.exceptions.test.js."},
     "BARS_D_PRECISION_HEAL": {"repo": "uct-dashboard", "read_at": "api/services/daily_precision_heal.py::mode, read per minute of bars-api's settle loop (the leader) and per run", "kind": "gate", "status": "dark", "since": "2026-12-13", "where": [], "default": "unset = 0 (off): nothing is read, written or uploaded", "values": ["1", "dry", "0"], "owner": "owner", "note": "DARK until the owner runs dry first. The stored daily rows written before the store went 4-decimal (production: before ~2026-08-07/12) are 2-decimal, and a device's W / M resample of them differs from the server's 4-decimal W / M by a half-cent (CVX W 143.04 vs 143.045, DHR M 232.34 vs 232.345). bars-api only, the leader's settle loop, after the vendor check, quiet hours (never 04:00-20:00 ET, never while a settle runs), once per settled day, at most BARS_D_PRECISION_HEAL_CAP (1500) tickers a night, resumable (DATA_DIR/d_precision_heal.json): one vendor daily-aggregate call per ticker (daily_basis_rewrite.vendor_bars, paced by reseal_backfill._take: the backfill share of the Massive budget, 75 a minute at 300 x 0.25); a stored D row before BARS_D_PRECISION_HEAL_UNTIL (2026-08-13) that is a 2-decimal copy of the vendor's bar becomes a ledger SET row (src store, per-field old). dry: counts only, lines [d-precision] (dry). 1: the rows go to DATA_DIR/d_precision_heal_rows.jsonl and, each night, gzipped to the bucket (daily-corrections-heal/d-precision.jsonl.gz, summary .json); the LEDGER IS NOT PUBLISHED by this job: the operator loads them (tools/history_lake/daily_corrections.py rows) and publishes a version, which moves each ticker's D history_rev. Vendor cost: about 12,000 calls for a full pass (dry costs the same). BARS_WM_FROM_D must stay off until that version is published. Rails: tests/test_daily_precision_heal.py."},
     "BARS_PRECISION_HEAL_INTRADAY": {"repo": "uct-dashboard", "read_at": "api/services/intraday_precision_heal.py::mode, read per minute of bars-api's settle loop (the leader), per worker seed build (ffseed._nightly) and per run", "kind": "gate", "status": "dark", "since": "2026-12-18", "where": [], "default": "unset = 0 (off): no vendor call, nothing read or written", "values": ["1", "dry", "0"], "owner": "owner", "note": "DARK until the owner runs dry first, on bars-api AND worker (each heals its OWN store: bars-api's is what /api/bars serves, the worker's what the device packs are built from; set the SAME value on both). The intraday rows (1m / 5m / 15m / 30m / 60m) written before a9f070cabc (2026-08-09, the store went 4-decimal) are still 2-decimal: up to 1.7% of a sub-$1 price (0.34 stored, the vendor's 0.345), and the worker's store and bars-api's differ wherever one was re-read. Per ticker, LOWEST PRICE FIRST, its rows before BARS_PRECISION_HEAL_INTRADAY_UNTIL (2026-08-13, ET) against Massive's bars over the same span read PROVEN complete (bars_night_fill.read_proven: every page OK, every page read; 1m from its 1m, 5m from its 5m, 15m / 30m / 60m made from that 5m as the store makes them); every read of a ticker is made before any write, so a failed, empty or partial answer changes nothing. A field moves ONLY when the stored price EQUALS the vendor's rounded to 2 decimals and differs from its 4-decimal value; a row only when every o / h / l / c is the vendor's at 4 decimals or such a copy, and the result is a possible bar. The volume is never written. Left and counted: repair-held rows, spike-repaired keys, unpriced rows, a ticker whose split is pending. bars-api: the leader's settle loop, LAST, only while no other night pass is due; worker: its nightly seed build, BEFORE the packs. Quiet hours only, once per night and mode, resumable (DATA_DIR/precision_heal_intraday.json). Bounds: BARS_PRECISION_HEAL_INTRADAY_MAX_CALLS (3000) vendor pages a night at the settle's vendor pace, BARS_PRECISION_HEAL_INTRADAY_BUDGET_S (1200, bars-api) / BARS_PRECISION_HEAL_INTRADAY_WORKER_BUDGET_S (600, worker) seconds a night, 10 failed tickers in a row stop the night; a failed ticker is asked again (3 attempts). dry: the same reads, writes nothing, one line [i-precision] (dry) {...} per night (counts, per_tf) plus the 20 largest changes. 1: compare-and-set, each row's pre / post image to precision_heal_undo (bars.db) before its UPDATE in the same transaction, history_rev moved ONCE per changed series (devices re-read it), served caches dropped. UNDO on the tier that wrote it: python -m api.services.intraday_precision_heal undo <night>. Arm: dry on both for one night, read the counts, then 1 on both. Rails: tests/test_intraday_precision_heal.py."},
+    "BARS_JUNK_REMOVE": {"repo": "uct-dashboard", "read_at": "api/services/bars_junk_remove.py::mode, read per minute of bars-api's settle loop (the leader) and per run", "kind": "gate", "status": "dark", "since": "2026-12-19", "where": [], "default": "unset = dry: the same vendor reads, counts and logs per series ([junk-remove] (dry)), writes nothing", "values": ["dry", "1", "0"], "owner": "owner", "note": "DRY BY DEFAULT on bars-api (the WORKER has its own switch, BARS_JUNK_REMOVE_WORKER, off by default). Removes the intraday rows (1m-60m, never D/W/M) of the fallback vendor (Yahoo/FMP) keyed before the tier's #4511 deploy (BARS_JUNK_REMOVE_BEFORE; defaults bars-api 2026-12-10T06:30Z, worker 13:30Z) that Massive never printed: Massive (read PROVEN complete) holds no bar in the bucket, Massive is PROVEN to cover it (BRACKET: bars within BARS_JUNK_REMOVE_COVER_MIN (120) minutes on BOTH sides that day; or COMPLETE DAY: the day's whole-date tape's volume-eligible prints add up to Massive's DAILY bar's volume, so the tape settles the bucket even inside hours of silence), the day's shared stored bars do not disagree with Massive, rows are not older than the symbol's newest ticker change (Massive ticker events), AND (volume 0/1, OR the day's trade tape, with prints on both sides, shows no price-setting print in the bucket, OR a price outside every print of the day). Thin tickers only (a 60m, else 5m, row under 100 shares in the span, BARS_JUNK_REMOVE_DAYS 240). A failed/unclear read changes nothing. 1: compare-and-delete in batches of 200 under the write lock, each row to junk_remove_undo in the same transaction, stamped and tracked for every process, served caches dropped; the next pack build carries the clean series. UNDO on the tier that removed them: python -m api.services.bars_junk_remove undo <night|ALL> [TICKER ...]. Bounds: BARS_JUNK_REMOVE_MAX_CALLS (6000) a night, BARS_JUNK_REMOVE_TICKER_CALLS (400) a ticker a night (it resumes at the day it reached), BARS_JUNK_REMOVE_MAX_ROWS (50000), bars-api slices of BARS_JUNK_REMOVE_SLICE_S (300) within BARS_JUNK_REMOVE_BUDGET_S (2400) a night. Arm: read one dry night of bars-api, then 1 on bars-api, then BARS_JUNK_REMOVE_WORKER dry, then 1. Rails: tests/test_bars_junk_remove.py."},
+    "BARS_JUNK_REMOVE_WORKER": {"repo": "uct-dashboard", "read_at": "api/services/bars_junk_remove.py::mode('worker'), read per worker seed build (ffseed._nightly) and per run", "kind": "gate", "status": "dark", "since": "2026-12-19", "where": [], "default": "unset = 0 (off): no vendor call, nothing read or written on the worker", "values": ["0", "dry", "1"], "owner": "owner", "note": "OFF BY DEFAULT until bars-api's dry nights of BARS_JUNK_REMOVE have been read (review of #5449). The same pass on the WORKER's store (the device packs are built from it), before its packs are built, one slice of BARS_JUNK_REMOVE_WORKER_BUDGET_S (600) a night, cutoff 2026-12-10T13:30Z (the worker's #4511 deploy 12:58Z). Rule, bounds and undo: BARS_JUNK_REMOVE. Rails: tests/test_bars_junk_remove.py."},
     "FRONT_HOLD_SECONDS": {
       "repo": "uct-dashboard",
       "read_at": "api/front_app.py::hold_seconds, read per request by the front door (web-front), together with FRONT_HOLD_MAX (api/front_app.py::hold_max, default 200).",
@@ -4543,6 +4648,377 @@
       "owner": "chart speed",
       "owner_decision": "2026-12-08: owner approved the 500-member readiness work; built on by default (a duration, not a gate).",
       "note": "Seconds the rows for one (text, limit, chip, entitled, economic switch) are kept in the serving process. Measured before: 50-190 ms of server time per type-ahead request as a member. Entitlement is decided per request and is part of the key. In-process callers never use it. tests/conftest.py pins 0 for the suite; tests/test_ticker_search_cache.py sets it."
+    },
+    "TICKER_SEARCH_HIDE_DEAD": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ticker_search_index.py::dead_mode, read per search, list build and index build",
+      "kind": "config",
+      "status": "pending",
+      "since": "2026-12-19",
+      "where": [
+        "web"
+      ],
+      "default": "unset = DRY (the dead set is decided at each index build and logged, nothing hidden); 1 = hidden from suggestions; 0 = not decided (no reference read)",
+      "owner": "chart search",
+      "note": "L9 audit 2026-12-19. A dead symbol: tonight's whole Massive reference (ticker_search_index.fresh_reference) lists it delisted, active in no market and as no index name, AND the grouped daily shows no print of it in the last TICKER_SEARCH_DEAD_SESSIONS (10) sessions. With 1 it leaves prefix/contains/name matches, /api/ticker-universe (its version changes), /common-stocks and /etfs; an exact-symbol search still answers it and contains()/the bars carried list keep it, so a saved or typed symbol opens. Offline replay over production's 13,358 search symbols on 12-19: 81 dead (EQR, KVUE, QRVO, WBD, AVB, PSKY...), 21 spot-checked delisted with no print. Arm after the web log line '[ticker_search_index] dead symbols: N of M' shows a sane N: railway variables --service web --set TICKER_SEARCH_HIDE_DEAD=1 and a redeploy. Rails: tests/test_ticker_search_dead_symbols.py."
+    },
+    "TICKER_SEARCH_DEAD_SESSIONS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ticker_search_index.py::dead_print_sessions, read at each index build",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 10 sessions (minimum 3)",
+      "owner": "chart search",
+      "note": "How many recent grouped-daily sessions must show no print of a delisted symbol before TICKER_SEARCH_HIDE_DEAD calls it dead. Fewer readable sessions than this decides nothing (nothing hidden). A built-in default, not a gate."
+    },
+    "BARS_OFF_SESSION_COUNT_ONCE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_sqlite.py::_off_session_count_once, read at each off-session pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = on (a COUNT pass that reached the end once is not run again; the marker intraday_off_session_count_done lives in bars.db); 0 = every boot counts again, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: with BARS_OFF_SESSION_PURGE unset (count) web re-read the whole intraday history on every boot from ~15 to ~25 min after it (bg_lane, ~4,400 per-ticker WARNING lines a boot) and the pass's cursor write then lost to another web process under the 2 s busy_timeout ('off-session purge failed (non-fatal): database is locked' on 12-18 and on four 12-20 boots), so every boot restarted at 'A' and never finished. The cursor write now retries (OFF_SESSION_CURSOR_TRIES) and a finished count pass is not repeated. Count mode deletes nothing, so skipping a repeat changes no stored row; an apply pass never reads this switch. A rollback switch, not a gate. Rails: tests/test_bars_live_session_clamp.py."
+    },
+    "BARS_OFF_SESSION_CHECKPOINT_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_sqlite.py::_off_session_checkpoint_s, read at each off-session pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = 60 (a running off-session pass records how far it got every 60 s); 0 = only at the end of the pass, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: the off-session pass starts ~16 min after a web boot and runs up to 10 min; web deployed every 15-20 min that day, so the next deploy's SIGTERM usually stopped the pass before its end-of-pass cursor write (production 435a271f: A..EP, then replaced) and the next boot began again at 'A'. The checkpoint writes the same cursor the end of the pass writes (mode, scope, errors so far), only for tickers already finished, so an apply pass can never skip an unpurged ticker. Rails: tests/test_bars_live_session_clamp.py."
+    },
+    "BOOT_HOLD_WARMERS": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members, read at each warmer start (web only; boot_pace is activated by the web lifespan)",
+      "kind": "config",
+      "status": "dark",
+      "where": [
+        "web"
+      ],
+      "default": "unset = off (no hold); 1 = non-member boot warmers (scanner, period presets, bars reconciliation, volume-scan references, ticker liquidity, breadth bars, and the breadth-series + positioning warm thread; the member-facing warmers (hot tier, research panels, RS rankings and history, market indicators, index bars) are never held) wait until the process has served BOOT_HOLD_MIN_SERVED_S and no request is waiting, capped at BOOT_HOLD_CAP_S after process start",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "MEASURED ON PRODUCTION 2026-12-20, turned on by #5645, back off by decision: the hold never found the pod idle (member polling keeps a request answered every couple of seconds), so every held warmer was released by the 180 s cap at the same instant, a synchronized start. Round 0 (uptime ~25 s) did not move: 12 of 55 endpoints over 2 s with the hold vs 10-12 without, because the CPU then is the requests themselves and none of the held warmers run yet. The one swap round captured improved (12 slow, p95 18.8 s vs 15-20 slow, p95 27-29 s), but the next pod showed an 11-slow round at +199 s, right after the synchronized release. Before turning it on again: stagger the releases and find an idle signal that can fire under normal polling. Lane Q 2026-12-20, tools/post_deploy_timing.py on three production boots (857f84ef, b164e67d, 435a271f): the first ~60 s after every web swap answered 10-20 of the iOS app's 55 tab endpoints in over 2 s (leadership 37-39 s, calendar 25 s, Breadth brief up to 40 s), mostly cache hits, while non-member boot warmers held the interpreter; after ~60 s every round was under 1.2 s. Turned on by default only after a before/after run with the harness shows the round-0 and swap-round p95 improve with nothing else regressing. A request is 'waiting' from arrival to its first response byte (api/services/request_timing.py::requests_waiting), so a stream never pins it. Rails: tests/test_boot_member_hold.py."
+    },
+    "BOOT_HOLD_MIN_SERVED_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 60 (seconds after process start before a held warmer may start); read only while BOOT_HOLD_WARMERS is on",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: 60 s is where the measured stall ended on every boot. Rails: tests/test_boot_member_hold.py."
+    },
+    "BOOT_HOLD_CAP_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 180 (no warmer is held past 3 minutes after process start, whatever the traffic); read only while BOOT_HOLD_WARMERS is on",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: the cap keeps every warmer starting within ~3 minutes, so a busy pod is never left cold. Rails: tests/test_boot_member_hold.py."
+    },
+    "BREADTH_STALE_SEED_ON_HIT": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/routers/breadth_monitor.py::_seed_stale_from_hit, read on each body-cache hit of /api/breadth-monitor",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a body-cache hit gives its window a last-good slot); 0 = the slot fills only from a build, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production 857f84ef): after a deploy the window body came back from the cache snapshot, every request hit it, no build ran, so the TERM-082 slot stayed empty and the first expiry (~+660 s) rebuilt the 260-day window inside a member's request (reader 9.3 s, +250 MB; Breadth endpoints 4-13 s meanwhile). The seed reads the generation first and vouches only the very entry it served; every writer wipes body and generation together, and the slot's age counts from the body's build. Rails: tests/test_breadth_monitor_serve_stale.py."
+    },
+    "BARS_DAILY_HOLES_BG_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_daily_holes.py::_lane, read per item of the daily-holes job",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = on (on web each ticker of the scan and each phantom/settle tick is one background-lane turn: after the 600 s settle, at the lane's duty share; elsewhere the lane is inactive and it is a pass-through); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: on web the job started 300 s after boot outside the lane and took 64-87% of the leader's CPU from ~+300 s to ~+1000 s (cpu-probe: hot bars-daily-holes 67%, loop lag 811 ms). The job runs once a day inside its quiet windows; at duty 0.2 it still finishes well inside them. Rails: tests/test_boot_member_hold.py."
+    },
+    "MARKET_INDICATORS_BOOT_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/market_indicators/series.py::boot_lane_turn, read per pass of api/main.py::_market_indicator_jobs",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (after a boot that restored the availability snapshot, each pass's Cboe refresh and availability recompute is one background-lane turn: after the 600 s settle, then the lane's duty pause; a boot with no snapshot keeps the immediate pass); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production 0676992c2d): the first pass landed at boot+305-330 s at 71-102% CPU of the leader and that round answered 13 of the iOS app's 55 tab endpoints in over 2 s. Rails: tests/test_market_indicators_library.py (boot_lane_turn)."
+    },
+    "CALENDAR_WEEKLY_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/routers/calendar.py::_weekly_carry_enabled, read per good current-week build and per current-week /api/calendar request",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each good current-week build is also written to the shared cache as calendar_weekly_carry with a 30 min TTL, carried by cache_snapshot; a pod whose stale slot is empty re-seeds it from that copy with its original build time, same Monday and good weeks only); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: _WEEKLY_STALE is a module dict, so every boot started empty and the first /api/calendar and /api/calendar/wire after a deploy paid the provider build plus the 30 s TBD-session resolver on the request path (5-40 s in round 0 of every post-deploy run measured on production). Rails: tests/test_calendar_weekly_carry.py. 2026-12-21: moved from the shared cache (a 1,000-entry LRU that evicted the carry before the deploy: /api/calendar 26.5 s in round 0) to DATA_DIR/calendar_weekly_carry.json."
+    },
+    "DEAL_STATUS_SETS_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/deal_status.py::_sets_carry_enabled, read at each persist and at a process's first sets read",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker"
+      ],
+      "default": "unset = on (each stored day's deal sets are written to DATA_DIR/deal_status_sets.json; a process with no sets adopts TODAY's (ET) copy once, plus today's hand lists, serves it at once with the life it had left (its saved build time and TTL; past it, served and refreshed behind the reader); another day's copy and any copy after reset_cache() are never used); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production, round 0 at +23 s after the #5653 deploy): the leader's first sets build ran on a member's thread and the other first readers waited on _SETS_BUILD_LOCK: /api/leadership 13.2 s, /api/rs-rankings 9.5 s, /api/nhnl/live 6.3 s (29.0 / 13.1 s on the deploy before). Rails: tests/test_deal_status_sets_never_wait.py (mutation-proved)."
+    },
+    "BOOT_ROUND0_WARM": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/main.py::_round0_warm_enabled, read once in the web lifespan",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) the 260-day breadth window and the rs-rankings JSON body, the shared breadth brief and the deep breadth analogues (2026-12-21), one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
+      "note": "Lane Q 2026-12-20 (production post-deploy harness): in round 0 (+23 s) and the next deploys' first rounds, etf-index-symbols 5.6-32.5 s, positioning overview 22.3-41.0 s, breadth brief 7.9-45.8 s. The dashboard chain starts at +20 s and reaches its breadth steps minutes later; it never built the 260-day window or the live payload. Rails: tests/test_round0_warm_carries.py."
+    },
+    "POSITIONING_OVERVIEW_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/services/positioning_service.py::_carry_enabled, read at each overview persist and at a process's first overview read",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each built overview is written to DATA_DIR/positioning_overview.json with its wall-clock build time; a process with no overview adopts it with the life it has left: younger than CACHE_TTL_S is fresh, older is served and refreshed behind the reader, older than 6 h is not adopted; never after clear_cache()); 0 = no carry. The first build of any key is single-flighted regardless.",
+      "note": "Lane Q 2026-12-20: /api/positioning/overview 22.3 s in round 0 of the control run, 38.8-41.0 s in the first rounds of the next two deploys. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
+    "SCAN_ETF_SET_AS_LIST": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/services/scan_volume.py::_etf_as_list, read at each ETF-set fetch",
+      "where": [
+        "web",
+        "worker"
+      ],
+      "default": "unset = on (the ETF exclusion set is cached under scan_etf_set as a sorted list, which cache_snapshot carries; readers get a set); 0 = cached as a Python set as before (not carried). The Polygon fetch is single-flighted regardless.",
+      "note": "Lane Q 2026-12-20: a set is not encodable by cache_snapshot, so every boot's first /api/nhnl/live (and IPO / Top-Gainers scan) paid a paginated Polygon reference listing on a member's thread: nhnl/live 4.5-25.3 s in first rounds on production. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
+    "POSITIONING_CARRY_REFRESH_DELAY_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/positioning_service.py::_carry_refresh_delay_s, read when a carried overview is adopted",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 120 (a carried overview already past its 10 min life is served for up to 120 s after it is adopted before its background refresh starts); 0 = refresh at once (the behaviour of #5672); clamped to 0..900",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (first market-hours deploy, production boot log): the adopted copy was stale, so its refresh thread ran at 40-78% of the leader from boot+11 s to +31 s, inside the first round of member requests. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
+    "BREADTH_HEAL_PER_DAY_TURNS": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/breadth_self_heal.py::_per_day_turns_enabled, read at each heal_lane_pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (the web breadth heal passes, boot / auto / loop, take one background-lane turn per session, with the lane's pause between sessions); 0 = one turn around the whole pass (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production /api/health bg_lane stats): the boot pass ran as ONE lane item of 115.2 s (+610 to +726 s), so the lane's one-item-then-pause bound could not bound it. Rails: tests/test_breadth_self_heal.py (mutation-proved), tests/test_bg_lane.py."
+    },
+    "BREADTH_BRIEF_SERVE_TTL_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/routers/breadth_monitor.py::_brief_serve_ttl_s, read at each default GET /api/breadth-monitor/brief",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 30 (the default brief, no date and no checkpoint, is made once and shared for 30 s; for 120 s more the held copy is served while one background thread makes the next); 0 = every request builds its own (before 2026-12-21); clamped to 0..600",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production market hours): every request rebuilt the snapshot and composed the brief: p50 0.9 s, p95 7.5 s, max 31.5 s at 10:55-11:10 ET; 19.4 s in a deploy's first round. Also made by the round0-warmer (BOOT_ROUND0_WARM). Rails: tests/test_breadth_brief_snapshot.py (mutation-proved), tests/test_round0_warm_carries.py."
+    },
+    "BREADTH_DIV_OK_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/breadth_self_heal.py::_div_carry_enabled, read at each divergence check and each recorded agreement",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a day whose stored row agreed with the bars recompute is recorded on the volume, DATA_DIR/breadth_div_ok.json, as {date: sha256 of that row}; a new process skips the recompute only when the row it reads now has the same hash; missing, unreadable or different = recompute as before); 0 = the agreement is remembered in-process only (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production /api/health bg_lane stats, after #5721): every new web process re-ran the bars recompute for the newest days; the auto heal took 6 lane items and 200 s busy from +622 to +952 s after boot, the post-deploy slow-round window. Rails: tests/test_breadth_self_heal.py (mutation-proved 4 ways)."
+    },
+    "WEB_HANDOFF_STALE_RETRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/web_follower_proxy.py::_stale_retry_enabled, read at each failed hand-off",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a GET/HEAD hand-off from a follower to the leader that meets a pooled connection the leader had already closed, ReadError / RemoteProtocolError / WriteError, is sent once more on a new connection; never another method, never a refused or timed-out connect); 0 = answer the 503 'leader-unreachable' at once (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: the 14:45 CT deploy check got 503 on /api/breadth-monitor/live (+729 s) and /api/movers (+864 s) while the leader was up; the pod log has '[web-follower] hand-off to 127.0.0.1:18998 failed: ReadError' at both instants (6 such lines in that deploy). Cause, fixed unconditionally in the same change: the hand-off client kept idle connections for httpx's default 5 s, equal to the leader loopback uvicorn's 5 s idle limit; it is now HANDOFF_KEEPALIVE_EXPIRY_S = 2 s (the margin front_app already keeps). This knob is the net under that. Rails: tests/test_web_handoff_keepalive.py (mutation-proved 4 ways)."
+    },
+    "PERIOD_SNAPSHOT_REUSE_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/scan_period.py::_snap_reuse_s, read at each snapshot read of a period build",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 45 (the period builds that run within 45 s share ONE whole-market snapshot, single flight, kept only when non-empty and only for the client object that read it); 0 = every build reads the provider, twice per build (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: massive.get_full_market_snapshot holds nothing (~13k tickers, 0.4-0.5 s of parse on an idle pod), and a period build read it twice (a 'prewarm' whose comment said it was cached, then _assemble), so one preset pass of seven ranges read the whole market 14 times every PERIOD_PRESET_WARM_S. Pod log: a pass 2-4 s per build calm, 13-45 s per build inside the post-deploy storm. Rails: tests/test_scan_period_snapshot_reuse.py."
+    },
+    "PERIOD_PRESETS_IN_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/scan_period.py::_preset_turn, read at each range build of the preset loop",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each range build of the one-click preset loop is one bg_lane item: after the lane's settle, one at a time, at most BG_LANE_DUTY of the wall clock; the range is registered in flight only once the turn is held, so a member's own request still builds at once); 0 = the loop builds unpaced (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: the preset passes are boot-relative (150 s, then every 240 s plus the pass), so a deploy's third pass landed at +711-852 s, inside the post-deploy slow-round window in both runs measured that day (one pass 103 s, beside both 503s). The boot-delayed terminal warms (IVH/FED/RSL/FTD/OIC/INS) were measured instead and left as they are: FTD's build 0.15 s, FED 0.6 s, RSL and INS no-ops ('warm', 'held'), OIC in the jobs process, IVH's 11 s index at +480-510 s, outside the window; in the lane they would move INTO it (settle 600 s). Restored copies (restore_presets) are served to about +1350 s. Rails: tests/test_scan_period_snapshot_reuse.py."
+    },
+    "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a vendor-marked listing, a lowercase-marked preferred series / structured product / right such as ABRpD, is no search index row); 0 = the old rows",
+      "owner": "chart search",
+      "note": "L9 audit 2026-12-19: 377 of the 389 searchable symbols with no current daily were live vendor-marked listings the app serves no bars for since 2026-11-18 (api/services/vendor_symbols.py), and the upper-cased BCpC / TpC overwrote Balchem's BCPC and Tutor Perini's TPC index rows. On by default (a rollback switch, not a gate). Rails: tests/test_ticker_search_dead_symbols.py."
+    },
+    "APPLE_TEAM_ID": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::ios_app_id, read per request to /.well-known/apple-app-site-association",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/apple-app-site-association answers 404 (no universal links, no password autofill association)",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: owner approved the iOS app (UCT iOS app plan v2). Set on web once the Apple Developer organization enrollment gives the 10-character team id.",
+      "note": "Apple team id. With it set the file lists TEAMID.IOS_BUNDLE_ID under applinks (every path except /api, purchase pages, marketing pages, assets, /live-trading-room and /.well-known) and webcredentials. A malformed id (not 10 letters/digits) keeps the 404. Cloudflare must not challenge /.well-known/* (Apple's fetcher is app-site-association.cdn-apple.com). Rollback = unset. Rails: tests/test_well_known.py."
+    },
+    "APNS_KEY_ID": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::config, read per send and per /api/app/push request", "kind": "config", "status": "pending", "where": [], "default": "unset = app push inert (one log line)", "owner": "iOS app program", "note": "The 10-character key id of the APNs auth key (Apple Developer > Keys, environment Production). Set on web once the owner creates the key. Rails: tests/test_app_push.py."},
+    "FCM_SERVICE_ACCOUNT_JSON": {"repo": "uct-dashboard", "since": "2026-12-20", "kind": "config", "status": "pending", "where": [], "owner": "iOS app program (Android)", "read_at": "api/services/fcm.py::config, read per send, per /api/app/push request and per Android register", "default": "unset (and FCM_SERVICE_ACCOUNT_JSON_B64 unset) = Android push inert: /api/app/push/register refuses platform 'android' (400 'Android push is not available yet'), /api/app/push/config answers 404 to the Android app, nothing is sent through Google", "owner_decision": "2026-12-20: built and tested now, armed when the owner creates the Firebase project (uct-ios docs/android.md, owner steps).", "note": "SECRET. The Firebase service account key file's JSON text (Firebase console > Project settings > Service accounts > Generate new private key). Set on web only. The repo is public: never commit it, never paste it in a PR or a log. Must be type service_account with an RSA private_key, or the channel stays inert. The token endpoint is pinned to oauth2.googleapis.com (a token_uri in the file is ignored). Rails: tests/test_app_push_fcm.py."},
+    "FCM_SERVICE_ACCOUNT_JSON_B64": {"repo": "uct-dashboard", "since": "2026-12-20", "kind": "config", "status": "pending", "where": [], "owner": "iOS app program (Android)", "read_at": "api/services/fcm.py::_service_account_text (used only when FCM_SERVICE_ACCOUNT_JSON is unset)", "default": "unset = see FCM_SERVICE_ACCOUNT_JSON", "note": "SECRET. The same key file, base64-encoded, for when a multi-line JSON variable is awkward. Set one of the two (the JSON one wins)."},
+    "FCM_PROJECT_ID": {"repo": "uct-dashboard", "since": "2026-12-20", "kind": "config", "status": "pending", "where": [], "owner": "iOS app program (Android)", "read_at": "api/services/fcm.py::config, read per call", "default": "unset = the key file's own project_id; neither = Android push inert", "note": "The Firebase project id (the one in google-services.json). Sends go to https://fcm.googleapis.com/v1/projects/<id>/messages:send."},
+    "APNS_TEAM_ID": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::config, read per send", "kind": "config", "status": "pending", "where": [], "default": "unset = APPLE_TEAM_ID (the same team)", "owner": "iOS app program", "note": "The Apple team id the APNs provider token is issued for. Normally left unset: APPLE_TEAM_ID (the universal-links knob) is the same team. A value that is not 10 letters or digits keeps app push inert."},
+    "APNS_PRIVATE_KEY": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::config, read per send", "kind": "config", "status": "pending", "where": [], "default": "unset = app push inert", "owner": "iOS app program", "note": "SECRET. The .p8 file's PEM text (the PEM itself, the PEM with literal \\\\n, or base64 of it), set as a Railway variable on web only. The repo is public: never commit it, never paste it in a PR or a log. Must be a P-256 key or the channel stays inert."},
+    "APNS_TOPIC": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::topic, read per send and per /register", "kind": "config", "status": "pending", "where": [], "default": "unset = IOS_BUNDLE_ID, else com.uctintelligence.app", "owner": "iOS app program", "note": "The APNs topic (the app's bundle id). /register refuses a device whose bundle id differs, so a second (beta) bundle never receives production sends. Leave unset for the permanent bundle id."},
+    "APNS_ENV": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/apns.py::allowed_environments, read per send and per /register", "kind": "config", "status": "pending", "where": [], "default": "unset = production", "owner": "iOS app program", "note": "Which APNs environments are used: production (default; TestFlight and App Store builds register there, and the owner's key is a Production key), sandbox, or both. A device from another environment is refused at /register and never sent to."},
+    "APP_DEVICE_LOGIN_DAYS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/device_login.py::lifetime_days, read per enrolment", "kind": "config", "status": "pending", "where": [], "default": "unset = 90", "owner": "iOS app program", "note": "Absolute lifetime of a phone app sign-in credential, counted from enrolment (1..365). After it the member signs in fully again."},
+    "APP_DEVICE_LOGIN_TOTP_REAUTH_DAYS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/device_login.py::totp_reauth_days, read per re-login", "kind": "config", "status": "pending", "where": [], "default": "unset = 0 (off)", "owner": "iOS app program", "note": "When N > 0, a 2FA member's phone credential older than N days stops working, so they enter password + code again. 0 = rely on APP_DEVICE_LOGIN_DAYS alone."},
+    "APP_PUSH_DEDUPE_DAYS": {"repo": "uct-dashboard", "since": "2026-12-19", "read_at": "api/services/app_push.py::dedupe_days, read per alert", "kind": "config", "status": "pending", "where": [], "default": "unset = 14", "owner": "iOS app program", "note": "How many days after an iPhone app last registered its push token the member's home-screen / Safari web push (*.push.apple.com) stays silenced, so one alert never rings twice on one iPhone (plan v2 6.2, app wins). 0 = never dedupe. Desktop browsers are never silenced."},
+    "IOS_BUNDLE_ID": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::ios_app_id, read per request to /.well-known/apple-app-site-association",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = com.uctintelligence.app (the permanent bundle id, plan v2 section 2)",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: bundle id com.uctintelligence.app chosen by the owner; the knob exists only for a second (beta) bundle.",
+      "note": "Bundle id paired with APPLE_TEAM_ID in the association file. Inert while APPLE_TEAM_ID is unset. Rails: tests/test_well_known.py."
+    },
+    "ANDROID_PACKAGE_NAME": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::android_asset_links, read per request to /.well-known/assetlinks.json",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/assetlinks.json answers 404",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: Android starts after iOS approval (plan v2 section 10). Set together with ANDROID_CERT_SHA256.",
+      "note": "Android application id for Digital Asset Links (handle_all_urls + get_login_creds). Needs ANDROID_CERT_SHA256 too, or the file stays 404. Since 2026-12-20 also read by api/services/fcm.py::package: an Android push registration must name this package (unset there = com.uctintelligence.app, so push does not need it; assetlinks does). Rails: tests/test_well_known.py."
+    },
+    "ANDROID_CERT_SHA256": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/well_known.py::android_asset_links, read per request to /.well-known/assetlinks.json",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "default": "unset = /.well-known/assetlinks.json answers 404",
+      "owner": "iOS app program",
+      "owner_decision": "2026-12-19: Android starts after iOS approval (plan v2 section 10).",
+      "note": "Comma list of signing-certificate SHA-256 fingerprints (AA:BB:... 32 pairs); include the Play App Signing key. Malformed entries are dropped; none valid = 404. Public values, not secrets. Rails: tests/test_well_known.py."
+    },
+    "STRIPE_TRIAL_DAYS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/stripe_service.py::trial_period_days, read per POST /api/auth/checkout",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 0 (no free trial: a new Stripe checkout is charged from day one)",
+      "owner": "owner",
+      "owner_decision": "2026-12-19: no free trial anywhere; the web must match the iOS app (UCT iOS app plan v2, PR-0). The 7-day card-required trial (2026-07-12) is retired from every checkout created from now on.",
+      "note": "Days of free trial (subscription_data.trial_period_days) a NEW checkout asks Stripe for, only for a member who has never held a Stripe subscription; clamped 0..30, unparseable = 0. Members already trialing in Stripe are untouched (status trialing still maps to plan pro). Way back without a deploy: railway variables --service web --set STRIPE_TRIAL_DAYS=7 (the site copy says Subscribe either way; the trial would be an unadvertised bonus until the copy is reverted). Rails: tests/test_stripe_checkout_trial.py, app/src/pages/noFreeTrial.test.js."
     }
   }
 }

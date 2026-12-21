@@ -31,6 +31,29 @@ export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4
 /** The decimals an output may declare: the settings panel's own choices (`presentation.PLOT_PRECISION_CHOICES`, held equal by a test). */
 const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
 
+/**
+ * ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number ('Stage 3') instead of its name") THE NAMES
+ * OF AN OUTPUT'S VALUES, as the legend may print them: `names: { 1: 'Accumulation', 2: 'Advance' }` on a `line`, a `step`
+ * or a `value` the legend reads. At most 12, whole-number keys, each name 1 to 24 characters. The answer is a plain object
+ * keyed by the whole number as text, or null: a declaration that is not ALL of that is ignored whole (the legend prints
+ * the number, as before), never refused. The sandbox applies the same rule (`prelude.js`, held equal by
+ * jsLaneValueNames.test.js); this reads what a STORED document carries, which no sandbox run vouches for.
+ */
+export const OUTPUT_NAMES_MAX = 12
+export const OUTPUT_NAME_CHARS_MAX = 24
+export function outputNames(names) {
+  if (names === null || typeof names !== 'object' || Array.isArray(names)) return null
+  const keys = Object.keys(names)
+  if (keys.length < 1 || keys.length > OUTPUT_NAMES_MAX) return null
+  const out = {}
+  for (const k of keys) {
+    const text = typeof names[k] === 'string' ? names[k].trim() : ''
+    if (!/^-?\d{1,9}$/.test(k) || text.length < 1 || text.length > OUTPUT_NAME_CHARS_MAX) return null
+    out[String(parseInt(k, 10))] = text
+  }
+  return out
+}
+
 export const SCRIPT_DRAWING_GUARDS = Object.freeze({
   object: 'script:object',
   future: 'script:object-future',
@@ -45,17 +68,40 @@ export const SCRIPT_FORMING_NOTE_KEY = 'script:forming-drawings'
 
 const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 'table', linefill: 'linefill', polyline: 'polyline' })
 
-/**
- * The plots (and paints) of a script whose sandbox run declared `meta.outputs`.
- * @returns {{plots: object[], paints: object[]}}
- */
+/** ⭐ (2026-12-20, set M M005 x2, relative_strength-D003: "the percent output has no percent format, so the axis and legend
+ *  show 6.81 instead of 6.81%") AN OUTPUT LABELLED AS A PERCENT READS AS ONE when the script names no format: its label
+ *  says "%", "percent" or "pct". Never a named indicator whose name holds a % sign (%B, %K, %D, %R: Bollinger %B is a
+ *  ratio, the others are their own scales), and never over a format the script chose. */
+const PERCENT_LABEL = /%|\bper ?cent(?:age)?\b|\bpct\b/i
+const NAMED_PERCENT = /%\s?[A-Z]\b/
+export function withPercentOf(o) {
+  if (!o || typeof o !== 'object' || o.format !== undefined) return o
+  const label = typeof o.label === 'string' ? o.label : ''
+  return PERCENT_LABEL.test(label) && !NAMED_PERCENT.test(label) ? { ...o, format: 'percent' } : o
+}
+
 /** A key that does not read as words: one letter ('x'), or letters run into digits ('Fu1', 'f2', 'l0'). Short words a
  *  trader reads ('rsi', 'ema', 'obv', 'up') are words. */
-const coded = (k) => /^[A-Za-z]$/.test(String(k)) || /^[A-Za-z]{1,4}\d+$/.test(String(k))
+// (2026-12-20, headline HL1220 picture-D003: settings rows 'Zt to line fill', 'Zb to line fill') two letters in mixed
+// case ('Zt', 'Zb', 'uB') are a code, as one letter or letters run into digits are; a short word ('rsi', 'up') stays a word
+const coded = (k) => /^[A-Za-z]$/.test(String(k)) || /^[A-Za-z]{1,4}\d+$/.test(String(k)) || /^(?:[A-Z][a-z]|[a-z][A-Z])$/.test(String(k))
 const KIND_NAMES = Object.freeze({ fill: 'Fill', background: 'Background', marker: 'Marker', histogram: 'Histogram',
   hline: 'Level', step: 'Step line', area: 'Area', barcolor: 'Bar colour', candles: 'Candles', arrow: 'Arrows', line: 'Line' })
 const BUILTIN_NAMES = Object.freeze({ open: 'Open', high: 'High', low: 'Low', close: 'Close', hl2: 'HL2', hlc3: 'HLC3', ohlc4: 'OHLC4' })
 
+/** ⭐ (2026-12-20, set N N213 x3: "a row of dots along the top of the chart" drawn on each bar's high) A MARKER AT THE PANE'S
+ *  EDGE (`position: 'top'` / `'bottom'`): one row along that edge whatever the bars do, as Pine's `location.top` draws
+ *  (`markerPrimitive.js::edgeRowY`, reached by `positionApprox`). Any other position: its own style, else below. */
+function edgeOr(marker, position) {
+  if (position === 'top') return { ...(marker.above || {}), positionApprox: true }
+  if (position === 'bottom') return { ...(marker.below || {}), positionApprox: true }
+  return marker[position] || marker.below || {}
+}
+
+/**
+ * The plots (and paints) of a script whose sandbox run declared `meta.outputs`.
+ * @returns {{plots: object[], paints: object[]}}
+ */
 export function plotsFromScriptMeta(meta, marker = {}) {
   const outputs = Object.entries((meta && meta.outputs) || {})
   const plots = []
@@ -71,7 +117,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   // (2026-12-16) how an output's number is shown (`prelude.js` meta `decimals` / `format`): the chip's decimals and the
   // axis's (`precision`), a volume (`legend.compact`, 1.2M) or a percent. A member's own choice in the settings still wins
   // (`presentation.plotPrecisionOverride`). Absent: the chart's own two decimals, as before.
-  const shownOf = (o) => {
+  const shownOf = (o0) => {
+    const o = withPercentOf(o0)
     const lg = { ...(PLOT_DECIMALS.includes(o.decimals) ? { decimals: o.decimals } : {}),
       ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}) }
     // (`valueFormat`: the axis and the crosshair read it, `pool.seriesOptionsForPlot`, as they read a member's own choice)
@@ -102,7 +149,17 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     // ⭐ (2026-12-15, failure map class 8: fill rows 'Fu1', 'Fl2', 'Zt' in settings) a fill is named by the two edges it
     // shades ("Upper band to Close fill"); a key coded past reading (one letter, or letters and digits) by its kind
     if (o.type === 'fill' && Array.isArray(o.between) && o.between.length === 2) {
-      return `${edgeName(o.between[0])} to ${edgeName(o.between[1]).replace(/^./, (c) => c.toLowerCase())} fill`
+      // ⭐ (2026-12-20, headline HL1220 picture-D002 / D003 x2: rows 'Ui to uo fill', 'Np to nn fill', 'Top to hi fill',
+      // 'Line to line fill') only edges that read as words name a fill; else it is a shaded zone, numbered among them
+      const [a, b] = o.between.map(readableEdge)
+      if (a && b && a !== b) return `${a} to ${b.replace(/^./, (c) => c.toLowerCase())} fill`
+      const zones = Object.keys(meta.outputs || {}).filter((k) => {
+        const f = meta.outputs[k]
+        if (!f || f.type !== 'fill' || (f.label && f.label !== k) || !Array.isArray(f.between) || f.between.length !== 2) return false
+        const [x, y] = f.between.map(readableEdge)
+        return !(x && y && x !== y)
+      })
+      return zones.length > 1 ? `Shaded zone ${zones.indexOf(key) + 1}` : 'Shaded zone'
     }
     if (coded(key)) return KIND_NAMES[o.type] || 'Line'
     return inWords(key)
@@ -111,6 +168,15 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     const words = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-]+/g, ' ').trim().toLowerCase()
     return words ? words.charAt(0).toUpperCase() + words.slice(1) : key
   }
+  /** An edge's name when a member reads it as words (its label, a price series, a key of a real word), else null. */
+  function readableEdge(k) {
+    const o = meta.outputs && meta.outputs[k]
+    if (o && o.label && o.label !== k) return o.label
+    if (BUILTIN_NAMES[k]) return BUILTIN_NAMES[k]
+    if (coded(k)) return null
+    const words = inWords(k)
+    return words.split(' ').some((w) => w.length >= 4) && !/^line$/i.test(words) ? words : null
+  }
   function edgeName(k) {
     const o = meta.outputs && meta.outputs[k]
     if (o) return o.label && o.label !== k ? o.label : (coded(k) ? KIND_NAMES[o.type] || 'Line' : inWords(k))
@@ -118,7 +184,16 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   }
   function addOutput(key, o) {
     const label = o.label && o.label !== key ? o.label : unnamed(key, o)   // (the run reports an unnamed output by its key)
-    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o) }
+    const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o),
+      // ⭐⭐ (2026-12-19, plan T3) its value tag on the price axis, where the script says (`axisLabel`, `pool` honours it)
+      ...(typeof o.axisLabel === 'boolean' ? { lastValueVisible: o.axisLabel } : {}),
+      // (2026-12-20, OUT-36) drawn only while its true/false setting is on: the chart's own setting test
+      ...(typeof o.showWhen === 'string' && o.showWhen ? { hiddenWhen: { type: 'op', name: '!', args: [{ type: 'series', name: o.showWhen }] } } : {}) }
+    // ⭐⭐ (2026-12-19, dev asks M035, M037) the names of its values ride the plot's legend block (`readout.chipsFrom` hands
+    // them to the chip, `chipValueText` prints the name): on a line, a step, and a value the legend reads. The column and
+    // the drawn line keep the number.
+    const valueNames = (o.type === 'line' || !o.type || o.type === 'step' || (o.type === 'value' && o.legend === true)) ? outputNames(o.names) : null
+    if (valueNames) base.legend = { ...(base.legend || {}), names: valueNames }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)
@@ -156,7 +231,7 @@ export function plotsFromScriptMeta(meta, marker = {}) {
         : Number.isFinite(marker.size) && !at.at && !char.text && !words.text && !from.textFrom ? { size: marker.size } : {}
       // (2026-12-15) a marker coloured bar by bar (`barColor: true`): its colour column, as a line's (`binder` colours each glyph)
       const byBar = o.barColor === true ? packed(`${key}__color`) : {}
-      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...words, ...from, ...at, ...size } })
+      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...edgeOr(marker, o.position), ...shape, ...char, ...words, ...from, ...at, ...size } })
       if (at.at) plots.push(hidden(at.at, `${label} price`))
       if (o.barColor === true) plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'value') {

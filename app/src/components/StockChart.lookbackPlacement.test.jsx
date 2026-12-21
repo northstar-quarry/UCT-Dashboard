@@ -362,11 +362,21 @@ describe('the price-scale width is published for the hub range bar cap', () => {
     expect(container.firstElementChild.style.getPropertyValue('--price-axis-w')).toBe('')
   })
 
-  it('every reader of --price-axis-w is one of the two elements that carry it (nothing else inherited it)', () => {
+  // Every element that reads --price-axis-w must be one StockChart writes it ON (applyPriceAxisW), never one that would
+  // inherit it from the wrapper. Each allowed reader names the call that writes it, and the test checks that call exists.
+  const PRICE_AXIS_W_READERS = {
+    rangeBar: ['applyPriceAxisW(rangeBarRef.current)', 'the hub range bar is capped left of the price scale'],
+    scaleToggle: ['applyPriceAxisW(scaleToggleRef.current)', 'the scale toggle sits on the price scale'],
+    chartMoreDoor: ['applyPriceAxisW(chartDoorRef.current)', 'the touch More door (Lane Y7, #5691) sits left of the price scale, never over its top label'],
+  }
+  it('every reader of --price-axis-w is an element that carries it (nothing else inherited it)', () => {
     const css = readFileSync(join(process.cwd(), 'src/components/StockChart.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[2].includes('var(--price-axis-w')).map((m) => m[1].trim())
     expect(rules.length).toBeGreaterThan(0)
-    for (const sel of rules) expect(sel, sel).toMatch(/\.(rangeBar|scaleToggle)$/)
+    const allowed = new RegExp(`\\.(${Object.keys(PRICE_AXIS_W_READERS).join('|')})$`)
+    for (const sel of rules) expect(sel, sel).toMatch(allowed)
+    const src = readFileSync(join(process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+    for (const [cls, [writer]] of Object.entries(PRICE_AXIS_W_READERS)) expect(src.includes(writer), `${cls} is written by ${writer}`).toBe(true)
   })
 
   it('a bar that mounts after the width is known takes it at mount (its ref), as it inherited it before', async () => {

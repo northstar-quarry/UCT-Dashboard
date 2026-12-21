@@ -35,8 +35,17 @@ export default function AckGate({ status, onAcked }) {
           and no sharing of other members&apos; information. UCT Intelligence may moderate,
           edit, or remove any content and may suspend accounts that break these rules.
         </p>
+        {/* iOS PR-5 (App Store Guideline 1.2). Changing this text means bumping
+            community_store.ACK_VERSION, so every member agrees to the new words. */}
+        <h4 className={styles.ackStandardsTitle}>Community standards: zero tolerance</h4>
+        <p className={styles.ackText}>
+          No harassment, hate, threats, sexual content, scams or pump schemes. Content that
+          breaks these standards is removed, and members who post it are muted or removed.
+          Use Report on any post: a moderator reviews every report within 24 hours. Full
+          standards are in the <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a>.
+        </p>
         <button className={styles.composerSubmit} disabled={busy} onClick={agree}>
-          I understand — this is not financial advice
+          I agree — and I understand this is not financial advice
         </button>
       </div>
     </div>

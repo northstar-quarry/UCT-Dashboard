@@ -660,6 +660,35 @@ describe('⭐ RESET VIEW is canonical', () => {
     if (locked && typeof locked.anchorFrac === 'number' && locked.width > 0) expect(after?.anchorFrac).toBe(locked.anchorFrac)
   })
 
+  it('⭐ (Lane Y5) a DOUBLE-TAP on the price axis on touch is the same reset: the vertical lock dropped', async () => {
+    const { rerender } = await mount()
+    await repaint(rerender)
+    await dragPriceAxis(3)
+    await repaint(rerender)
+    expect(storedLock()?.top, 'the drag authored no vertical lock: nothing to reset').toBeTypeOf('number')
+    const tapAt = () => {
+      for (const type of ['pointerdown', 'pointerup']) {
+        host.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', clientX: AXIS_X(), clientY: 200 }))
+      }
+    }
+    tapAt(); tapAt()
+    await repaint(rerender)
+    const after = storedLock()
+    expect(after === null || (after.top == null && after.bottom == null), JSON.stringify(after)).toBe(true)
+  })
+
+  it('CONTROL (Lane Y5): ONE tap on the axis on touch resets nothing', async () => {
+    const { rerender } = await mount()
+    await repaint(rerender)
+    await dragPriceAxis(3)
+    await repaint(rerender)
+    const before = storedLock()
+    host.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: AXIS_X(), clientY: 200 }))
+    host.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', clientX: AXIS_X(), clientY: 200 }))
+    await repaint(rerender)
+    expect(storedLock()?.top).toBe(before.top)
+  })
+
   it('CONTROL: a double-click on the PLOT (not the axis) leaves the stored vertical lock alone', async () => {
     const { rerender } = await mount()
     await repaint(rerender)

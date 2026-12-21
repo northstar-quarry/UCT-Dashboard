@@ -32,7 +32,7 @@
  * total outage.
  */
 import { afterFirstChartPaint } from './firstChartPaint'
-import { idbApplyDelta, idbCountPresent } from '../utils/barsIDB'
+import { idbApplyDelta, idbCountPresent, idbHeldOf } from '../utils/barsIDB'
 import { cachedUniverseSample } from './tickerUniverse'
 import { RECORD_LAYOUT_COLUMNAR } from '../utils/barsIDBChunks'
 import { decodeShardPayload } from './barsPackShard'
@@ -425,6 +425,12 @@ async function _ingestDelta(cfg, version) {
     if (!r.ok) return false
     entries = decodeShardPayload(await r.json())
   } catch { return false }
+  // ⚡ A LIGHT browser applies the delta to the series it holds, and only those (app defect P2, 2026-12-20; see
+  // barsIDB `idbHeldOf`): the same entries the full walk would have merged, without ~1,500 readwrite batches that only
+  // skip. The progress record below then counts this shorter list (another length next time starts at 0: a repeat).
+  if (cfg.light && entries.length) {
+    try { entries = await idbHeldOf(entries) } catch { /* unreadable keys: the whole delta, as before */ }
+  }
   if (!entries.length) return true  // nothing to apply, still "current"
   const len = entries.length
   const had = _readDeltaProgress()[cfg.versionKey]

@@ -302,3 +302,22 @@
 
 /* shown only in a capture (todayCapture.js reveals [data-capture-only]) */
 .priorCaption { display: none; font-size: 9.5px; letter-spacing: .02em; }
+
+/* iOS app program (2026-12-19, mobile UX audit problem 9): on a phone the card header carried three 26 px icons
+   (camera, ⋯, ✕): under the 44 px touch floor, and they squeezed the card title into "% abov…". Capture image and
+   Remove chart are both rows in the ⋯ menu (PanelSettings), so the phone keeps the ONE ⋯ door at 44 px and every
+   function stays reachable. Desktop and tablet are unchanged. */
+@media (max-width: 640px) {
+  .head > .actions [data-testid='card-capture'],
+  .head > .actions [data-testid='panel-remove'] { display: none; }
+  .head > .actions .iconAction { width: var(--tap-min); height: var(--tap-min); }
+  .head > .actions { height: var(--tap-min); margin-right: -10px; }
+}
+
+/* QA pass 1 (2026-12-20, app emulation): on touch the panel header's metric title and universe chip were 20 px tall
+   finger targets (iPhone /breadth: 119x20, 51x20). Each hit area grows to the 44 px floor vertically with a
+   pseudo-element; nothing drawn moves, and the hit areas do not widen into their neighbours. */
+@media (max-width: 1024px) {
+  .quietBtn, .uniChip { position: relative; }
+  .quietBtn::after, .uniChip::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap-min); transform: translateY(-50%); }
+}

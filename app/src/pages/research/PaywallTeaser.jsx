@@ -1,13 +1,16 @@
 import { useNavigate } from 'react-router-dom'
 import UIcon from '../../components/ui/UIcon'
+import { PurchaseSurface, useBillingMode, NOT_IN_PLAN } from '../../lib/billingMode'
 import styles from './ResearchPage.module.css'
 
 export default function PaywallTeaser({ sym }) {
   const navigate = useNavigate()
+  const sells = useBillingMode() === 'web'
   return (
     <div className={styles.paywall}>
       <div className={styles.paywallGlass}>
-        <h2 className={styles.paywallTitle}>Unlock {sym} Research</h2>
+        <h2 className={styles.paywallTitle}>{sells ? <>Unlock {sym} Research</> : <>{sym} Research</>}</h2>
+        {!sells && <p className={styles.paywallSub}>{NOT_IN_PLAN}.</p>}
         <p className={styles.paywallSub}>
           Full financial statements, forward estimates, proprietary UCT Ratings,
           ownership &amp; short interest, earnings-call transcripts, and more — the
@@ -23,9 +26,11 @@ export default function PaywallTeaser({ sym }) {
             routing there would immediately bounce them back to Morning Wire
             with no explanation. /subscribe is the free-accessible upgrade
             page (mirrors the locked NavBar/MoreSheet items' CTA target). */}
-        <button className={styles.paywallCta} onClick={() => navigate('/subscribe')}>
-          Upgrade to unlock →
-        </button>
+        <PurchaseSurface>
+          <button className={styles.paywallCta} onClick={() => navigate('/subscribe')}>
+            Upgrade to unlock →
+          </button>
+        </PurchaseSurface>
       </div>
     </div>
   )

@@ -180,7 +180,7 @@ describe('JournalLayout — surfaces via nested routes', () => {
     // Open segment default → Open Positions tab renders, Trade Journal does not.
     expect(screen.getByTestId('open-positions')).toBeInTheDocument()
     expect(screen.queryByTestId('trade-journal')).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Open Positions' })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: 'Open positions' })).toHaveAttribute(
       'aria-selected',
       'true',
     )

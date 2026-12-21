@@ -36,11 +36,16 @@ import { keyOf } from '../../data/barStore/types'
 import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
-import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
+import { chartKeyFor } from './useBarSnapshotBars'
+// (2026-12-21) the flip's "nothing more is coming" rule and the window a report read live in ./shadowWhole, which the
+// pane's typed device lane (pane/ChartPane `covers`) asks too: ONE rule for the lane that names and the flip that shows
+import { shadowWhole, reportWindow } from './shadowWhole'
+export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
-import { setFlipProbe, flipAwaited, noteFlipReport } from './flipReady'
-import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
+import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap } from './flipReady'
+import { swapLayerDom } from './boardLayer'
+import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
@@ -63,14 +68,6 @@ export function barsNowFor(report) {
   const key = chartKeyFor({ sym: report.sym, resolvedTf: report.tf, showExtended: !!report.ext, replayCutoff: report.cutoff || null, hasOverride: false, viewWindow: reportWindow(report) })
   if (!key) return null
   return _barsOf(key, report)
-}
-/** The window the reported chart read ({to}): an INTRADAY chart under a replay cutoff, or anchored at a date by the date
- *  box, reads the window ending at that date (chartKeyFor, the replay's own first); null on D/W/M, a custom timeframe, or
- *  at the present. */
-export function reportWindow(report) {
-  if (!report) return null
-  if (report.cutoff) return viewWindowOfDate(report.cutoff, report.tf)
-  return report.anchor ? viewWindowOfDate(String(report.anchor).split('|')[0], report.tf) : null
 }
 const _storeBars = (key, report) => {
   const store = getBarStore()
@@ -173,6 +170,21 @@ export function __setDoubleBufferStoreForTests(v) { _storeOn = v === null || v =
 /** Tests: what a key's bars are NOW (null restores the bar store). */
 export function __setDoubleBufferBarsSourceForTests(fn) { _barsOf = typeof fn === 'function' ? fn : _storeBars }
 
+/** (2026-12-19) The layers `b` as an imperative swap `a` shows them: `a.front` in front, holding `a.sym` at `a.tf`. `b` itself
+ *  when it already does. */
+export function pinApplied(b, a) {
+  if (b.front === a.front && b.syms[a.front] === a.sym && String(b.tfs[a.front]) === String(a.tf)) return b
+  const syms = b.syms.slice()
+  const tfs = b.tfs.slice()
+  syms[a.front] = a.sym
+  tfs[a.front] = a.tf
+  return { ...b, syms, tfs, front: a.front }
+}
+const _swapStats = { applied: 0 }
+/** (diagnostics, rails, the rig) imperative swaps made on this page (useDoubleBuffer `applySwap`). */
+export function flipSwapStats() { return _swapStats }
+export function __resetFlipSwapStatsForTests() { _swapStats.applied = 0 }
+
 // ⚡⚡ (2026-12-18, the slow-PC rig's production flips: the flip's proof was asked THREE times in a press's task, ~11 ms of a
 // 62 ms flip: the key handler's question (handoffGroups decideGroupShow -> flipReady probe -> `decide`, 6.1 ms for two charts),
 // the press's render (`decide` again, 2.4) and the commit's re-proof of the shown layer's bars (2.3)) ONE PROOF A PRESS.
@@ -208,30 +220,6 @@ const _proofStats = { probed: 0, carried: 0, commitCarried: 0 }
 /** (diagnostics, rails) flips the probe proved, how many a press's render took from it, and commits that took the render's. */
 export function flipProofStats() { return _proofStats }
 export function __resetFlipProofStatsForTests() { _proofStats.probed = 0; _proofStats.carried = 0; _proofStats.commitCarried = 0 }
-
-/** ⭐ (review of #2934, L3) Is NOTHING MORE COMING for the reported key: D/W/M with no deep history due, intraday with no
- *  lake depth due and the server's answer of this life held? The switch's exemption for a set shorter than the view
- *  (useSymbolHandoff paintsWholeNow / dailyHoldNeeded): such a set is the whole chart. Unknown reads as false. */
-export function shadowWhole(report) {
-  try {
-    if (!report || !report.sym) return false
-    const tf = String(report.tf)
-    const sess = { showExtended: !!report.ext }
-    // ⛔ (re-review of #3381) a deep history that failed, was shed or answered partial is not whole: a short shadow on it is
-    // refused ('shadow-short'), and the normal switch commits it at once with the chart's unavailable note
-    if (tf === 'D' || tf === 'W' || tf === 'M') {
-      if (deepPending(report.sym, tf, sess)) return false
-      let gone = false
-      try { gone = !!deepUnavailable(report.sym, tf, sess) } catch { gone = false }   // (a source without the read: unknown)
-      return !gone
-    }
-    // (owner, 2026-11-27: charts at any date) an intraday chart at a past date drew the WINDOW ending there: the lake
-    // never joins a window (historyFeed lakeSeriesOfKey), so it is whole once the server answered it in this life
-    const viewWindow = reportWindow(report)
-    if (viewWindow) return (heldRows(report.sym, tf, { ...sess, viewWindow, answered: true, upTo: 1 }) || 0) > 0
-    return !lakePending(report.sym, tf, sess) && (heldRows(report.sym, tf, { ...sess, answered: true, upTo: 1 }) || 0) > 0
-  } catch { return false }
-}
 
 /** Can this widget be double-buffered at all (the page's switch, the store, a deciding board, a layer or no parent)? */
 export function doubleBufferEligible({ scope, color, parentVis }) {
@@ -292,9 +280,11 @@ export const TF_INTENT_MS = 1500
  * @param {object|null} o.parentVis   the board's layer handle, or null
  * @param {() => object[]} o.panes    each layer's pane instance (ChartPane's imperative handle: getDateMeta, viewDo, focus)
  * @param {() => Element[]} o.layerEls each layer's wrapper element
+ * @param {(() => boolean)|null} o.swapOk (2026-12-19) may a press swap the layers imperatively now (`applySwap`)? false: the
+ *                                    widget shows something of its symbol outside the layers; null: yes
  * @returns {{on: boolean, syms: (string|null)[], tfs: (string|null)[], front: number, handles: object[], reporters: Function[], viewChanged: Function, focusFront: Function}}
  */
-export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null }) {
+export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null }) {
   const [owner] = useState(() => ({}))
   const [slotOk, setSlotOk] = useState(false)
   // each layer's handle: NESTED in the board's and CURRENT, made once, disposed at unmount
@@ -313,7 +303,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // ⛔ TWO STATES (see `withOverlay`): `press` is written only while rendering; every transition writes `ovl`
   const [press, setPress] = useState(() => ({ syms: IDX.map((i) => (i ? null : sym || null)), tfs: IDX.map((i) => (i ? null : tf)), front: 0, gen: 0 }))
   const [ovl, setOvl] = useState(OVL_NONE)
-  const buf = useMemo(() => withOverlay(press, ovl), [press, ovl])
+  const bufState = useMemo(() => withOverlay(press, ovl), [press, ovl])
+  // ⚡⚡ (2026-12-19) THE IMPERATIVE SWAP THE SCREEN ALREADY SHOWS (`applySwap`): until React's state holds it, every render reads
+  // the layers AS SHOWN (`pinApplied`: that front, its row), and the first render that runs makes it React's own (below)
+  const appliedRef = useRef(null)
+  const applied = appliedRef.current
+  const buf = applied ? pinApplied(bufState, applied) : bufState
   // the press state as COMMITTED (what an overlay is planned under): written in the commit, before every other layout
   // effect of this hook, never while rendering: a press render React discards never names a press that did not happen
   const pressRef = useRef(press)
@@ -540,6 +535,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   anchorRef.current = anchor
   const eligibleRef = useRef(eligible)
   eligibleRef.current = eligible
+  const swapOkRef = useRef(swapOk)
+  swapOkRef.current = swapOk
   const decideRef = useRef(decide)
   decideRef.current = decide   // the probe asks THIS render's decision (its `member` and refs; never a stale closure)
   // (2026-12-18, ONE PROOF A PRESS: see `_storeRev`) the probe's last FLIP and everything it was decided on
@@ -554,7 +551,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // the handoff's early question (flipReady.js): would a press to `s` flip now? (read off the refs of the last render)
   useLayoutEffect(() => {
     if (!member) return undefined
-    setFlipProbe(member, (s) => {
+    const probe = (s) => {
       const b = bufRef.current
       if (!eligibleRef.current || !s || s === b.syms[b.front]) return false
       // ⭐ (2026-12-06) the hidden layer is SET to this row at the front's timeframe and has not reported: if its pass is
@@ -574,7 +571,75 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         _proofStats.probed += 1
         return true
       } catch { return false }
-    }, (s) => {
+    }
+    // ⚡⚡ (2026-12-19) THE IMPERATIVE SWAP (chart/flipReady setFlipSwap; hooks/handoffGroups decideGroupShow `swap`). The probe's
+    // flip of `s`, proved IN THIS TASK on the layers as shown (`proved`: its memo), shown here: the layers' wrappers swapped in
+    // the DOM exactly as React renders them (boardLayer swapLayerDom), their handles flipped QUIETLY as the commit flips them
+    // (the shown one's muted feeds catch up, after the paint when its bars are proved the store's), the paint recorded, the focus
+    // carried. React's state follows when the board's deferred write of the symbol renders this widget (`appliedRef`).
+    // ⛔ Only what React would render the same way: no replay cutoff and no date anchor (the layers' props differ on those).
+    const proved = (s) => {
+      const m = probedRef.current
+      if (!m || m.tok !== _task || m.sym !== s || m.out?.d?.flip !== true || m.b !== bufRef.current) return null
+      if (m.ok !== slotOkRef.current || m.set !== settingsRef.current || m.cut !== cutoffRef.current || m.anch !== anchorRef.current) return null
+      const r = reportsRef.current
+      if (m.r0 !== r[0] || m.r1 !== r[1] || m.rev == null || m.rev !== _storeRev()) return null
+      return m
+    }
+    const swapTarget = (s) => {
+      if (!eligibleRef.current || cutoffRef.current || anchorRef.current || !s) return null
+      try { if (typeof swapOkRef.current === 'function' && swapOkRef.current() !== true) return null } catch { return null }
+      const m = proved(s) || (probe(s) ? proved(s) : null)
+      if (!m) return null
+      const b = bufRef.current
+      const f = b.front
+      const h = IDX.find((i) => i !== f)
+      if (h == null || b.syms[h] !== s) return null
+      let els = null
+      try { els = layerElsRef.current ? layerElsRef.current() : null } catch { els = null }
+      if (!els || !els[f] || !els[h] || !els[f].isConnected || !els[h].isConnected) return null
+      return { m, b, f, h, els }
+    }
+    setFlipSwap(member, {
+      can: (s) => !!swapTarget(s),
+      apply: (s) => {
+        const t = swapTarget(s)
+        if (!t) return false
+        const { m, b, f, h, els } = t
+        const report = m.out.report
+        let carry = false
+        try { const a = els[f].ownerDocument.activeElement; carry = !!(a && els[f].contains(a)) } catch { carry = false }
+        swapLayerDom(els[f], els[h])
+        handles[f].flip('hidden')
+        const shows = m.out.d.short ? false : (m.out.d.tail ? 'tail' : true)
+        if (shows) handles[h].showsCurrent = shows
+        try { handles[h].flip('visible') } finally { handles[h].showsCurrent = false }
+        // what React will render next: the layers as shown, every symbol React may still be handed for this widget until its
+        // handoff adopts `s` (`stale`: the front React committed, and any swap before this one) mapped onto `s`
+        const was = appliedRef.current
+        const committed = pressRef.current
+        const stale = [...new Set([...(was ? was.stale : []), ...(was ? [was.sym] : []), committed.syms[committed.front], b.syms[f]].filter((x) => x && x !== s))]
+        appliedRef.current = { sym: s, front: h, tf: b.tfs[h], stale }
+        // ...a swap back onto the very layers React committed (a press back to its front's row) leaves nothing to catch up
+        if (committed.front === h && committed.syms[h] === s) appliedRef.current = null
+        bufRef.current = pinApplied(b, { sym: s, front: h, tf: b.tfs[h] })
+        frontWasRef.current = null
+        const now = _now()
+        const tm = timesRef.current
+        noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true })
+        tm.press = now
+        recordPaint(s, report?.tf, report?.bars?.length || 1, 'flip', member)
+        _swapStats.applied += 1
+        if (carry) {
+          queueMicrotask(() => {
+            if (bufRef.current.front !== h) return
+            try { panesNowRef.current?.()?.[h]?.focus?.() } catch { /* focus is best effort */ }
+          })
+        }
+        return true
+      },
+    })
+    setFlipProbe(member, probe, (s) => {
       // ⚡ (2026-12-04, flipReady.js FLIP_WAIT_MS) the handoff's other question: is the hidden layer SET to `s` at the
       // front's timeframe, its chart yet to report, and is that the ONLY thing between a press to `s` and a flip? The
       // decision's own answer ('shadow-unreported': a slot, a front that reported, a layer on the row, no abandoned
@@ -588,9 +653,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (setAt == null || _now() - setAt > PRESS_TARGET_MS) return false
       try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.why === 'shadow-unreported' } catch { return false }
     })
-    return () => setFlipProbe(member, null)
+    return () => { setFlipProbe(member, null); setFlipSwap(member, null) }
   }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
-  const symPress = !!(eligible && sym && sym !== buf.syms[buf.front])
+  // ⚡⚡ (2026-12-19) THE IMPERATIVE SWAP BECOMES REACT'S STATE in the first render after it (any render: the board's deferred
+  // write of the symbol, a live frame): the layers as shown, under a new `gen` (an overlay planned before it is the old front's
+  // and is ignored). A symbol React still hands this widget from before the swap (`stale`: its handoff has not adopted the swapped
+  // one yet) is no press: the widget shows what was swapped to.
+  if (applied && (press.front !== applied.front || press.syms[applied.front] !== applied.sym)) setPress({ ...buf, gen: buf.gen + 1 })
+  const pressSym = applied && applied.stale.includes(sym) ? applied.sym : sym
+  const symPress = !!(eligible && pressSym && pressSym !== buf.syms[buf.front])
   // (lane C, PR 2.1) a TIMEFRAME press: the same symbol, another timeframe
   const tfMoved = tf != null && buf.tfs[buf.front] != null && String(tf) !== String(buf.tfs[buf.front])
   const tfPress = !!(eligible && sym && !symPress && tfMoved)
@@ -602,15 +673,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     const f = buf.front
     // a symbol AND a timeframe change in one render (a template, the agent): the normal switch of both
     // (2026-12-18) a symbol press the key handler's probe already proved a flip, in this task, on what this render reads
-    const carried = symPress && !tfMoved ? carriedFor(sym, buf, slotOk, settings, cutoff, anchor) : null
+    const carried = symPress && !tfMoved ? carriedFor(pressSym, buf, slotOk, settings, cutoff, anchor) : null
     if (carried) _proofStats.carried += 1
     const rev = _storeRev()
     const { d, report, s, view: viewSeen } = symPress && tfMoved ? { d: { flip: false, why: 'sym-and-tf' }, report: null, s: hiddenOf(buf)[0], view: null }
-      : carried || decide(sym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null, { why: true })
+      : carried || decide(pressSym, buf, slotOk, settings, cutoff, anchor, tfPress ? String(tf) : null, { why: true })
     const now = _now()
     const t = timesRef.current
     pendingRef.current = {
-      d, sym, from: f, tf: report?.tf ?? (tfPress ? String(tf) : undefined), bars: report?.bars?.length || 1, press: tfPress ? 'tf' : 'sym',
+      d, sym: pressSym, from: f, tf: report?.tf ?? (tfPress ? String(tf) : undefined), bars: report?.bars?.length || 1, press: tfPress ? 'tf' : 'sym',
       pend: s != null && hasPendingCurrent(handles[s]),
       view: d.flip ? null : viewSeen, ...clocks(t, s, now),
       // the bars proof the commit may take as it is (see the commit): a flip of the bars proof alone (not the history-whole
@@ -624,7 +695,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     } else {
       const syms = buf.syms.slice()
       const tfs = buf.tfs.slice()
-      syms[f] = sym
+      syms[f] = pressSym
       tfs[f] = tf
       // (frontWasRef) a symbol switch at the same code carries the front's timeframe and session: its last report's, or the
       // one an earlier switch still drawing carried
@@ -639,6 +710,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     }
   }
 
+
+  // (2026-12-19) the imperative swap is React's own once the widget is handed its symbol, or a newer one (a later press)
+  useLayoutEffect(() => {
+    const ap = appliedRef.current
+    if (ap && !ap.stale.includes(sym)) appliedRef.current = null
+  }, [sym])
 
   // ── the commit: the handles follow `front` QUIETLY; a flip records its paint and carries the focus (F5) ──
   useLayoutEffect(() => {

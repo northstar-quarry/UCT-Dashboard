@@ -40,6 +40,25 @@ export function boardLayerProps(hidden, shownClassName, { keepLayout = false } =
   return { className, inert: true, 'aria-hidden': true }
 }
 
+/**
+ * ⚡⚡ (2026-12-19, the imperative swap: useDoubleBuffer `applySwap`) A DOUBLE-BUFFERED CHART SLOT'S LAYERS SWAPPED IN THE DOM,
+ * before React renders the board: `hideEl` takes exactly what `boardLayerProps(true, shown, { keepLayout: true })` renders on a
+ * layer (the clip class, `aria-hidden`), `showEl` exactly what `boardLayerProps(false, shown, ...)` renders (neither), and
+ * `data-db-layer` (ChartWidget) follows. React's own render of the swapped state then writes the same values (rail:
+ * boardLayer.swapDom.test.jsx), so its catch-up changes nothing on screen. The rest's attribute needs the clip class to apply
+ * (boardLayer.module.css), so a shown layer is visible whatever it says.
+ */
+export function swapLayerDom(hideEl, showEl) {
+  hideEl.classList.add(styles.slotLayerHidden)
+  hideEl.setAttribute('aria-hidden', 'true')
+  hideEl.setAttribute('data-db-layer', 'shadow')
+  showEl.classList.remove(styles.slotLayerHidden)
+  showEl.removeAttribute('aria-hidden')
+  showEl.setAttribute('data-db-layer', 'front')
+  // (useLayerRest's commit takes the rest off the layer shown; the catch-up's commit rests the hidden one as after any flip)
+  showEl.removeAttribute(LAYER_REST_ATTR)
+}
+
 export const BOARD_LAYER_CLASS = styles.boardSlotLayer
 /** A double-buffered chart slot's hidden-layer class (a clip, nothing inherited: see boardLayerProps). */
 export const SLOT_HIDDEN_CLASS = styles.slotLayerHidden
@@ -91,7 +110,9 @@ export function useLayerFocusFixup(front, layerEls, focusFront) {
       bound.current[i] = null
       if (!el) continue
       const on = (e) => {
-        if (i === now.current.front || now.current.front < 0) return
+        // ⛔ (2026-12-19) hidden AS SHOWN, by its class: a layer the imperative swap showed (useDoubleBuffer `applySwap`) is
+        // still React's hidden one until the catch-up, and the focus the swap carries into it must stay there
+        if (now.current.front < 0 || !el.classList.contains(styles.slotLayerHidden)) return
         restNow(el)
         try { now.current.focusFront?.() } catch { /* a pane mid-unmount */ }
         if (el.contains(activeIn(el))) { try { e.target.blur() } catch { /* detached */ } }

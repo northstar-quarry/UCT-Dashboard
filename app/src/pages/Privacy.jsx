@@ -6,9 +6,17 @@ export default function Privacy() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Privacy Policy</h1>
-      <p className={styles.subheading}>Last updated: October 9, 2026</p>
+      <p className={styles.subheading}>Last updated: December 21, 2026</p>
 
       <div className={styles.prose}>
+        <h2>Who we are</h2>
+        <p>
+          UCT Intelligence ("the Service") is operated by Uncharted Territory LLC, Minnesota, USA ("we", "us",
+          "our"). This policy covers the website, the desktop app and the iPhone and iPad app. Questions about
+          it, or about your data, go to{' '}
+          <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>.
+        </p>
+
         <h2>1. Information We Collect</h2>
 
         <h3>Account Information</h3>
@@ -61,26 +69,32 @@ export default function Privacy() {
 
         <h3>Payment Information</h3>
         <p>
-          Payment processing is handled entirely by Stripe. We do not store your
-          credit card number, bank account, or other payment credentials on our
-          servers. We receive only a Stripe customer ID and subscription status.
+          Payments for website plans are processed by our payment provider on the website; the
+          iPhone, iPad and Android apps do not sell plans or take payments. We do not store your
+          card number, bank account or other payment credentials on our servers; we receive only
+          a customer reference and the status of your plan.
         </p>
 
         <h2>2. How We Use Your Information</h2>
         <ul>
           <li>To provide and maintain the Service</li>
-          <li>To manage your account and subscription</li>
+          <li>To manage your account and plan</li>
           <li>To run the AI features you choose to use, such as asking questions of your notes or getting coaching on your trades</li>
-          <li>To send transactional emails (account verification, password resets, billing receipts) and the alerts and digests you turn on</li>
+          <li>To send transactional emails (account verification, password resets, billing receipts, service notices) and the alerts and digests you turn on</li>
           <li>To improve the Service</li>
           <li>To detect and prevent fraud or abuse</li>
         </ul>
         <p>We do not sell, rent, or share your personal information with third parties for marketing purposes.</p>
+        <p>
+          We use the email address on your account only for your account, service notices, the alerts and
+          digests you turn on, and support. We do not send marketing email to it, and creating an account
+          (on the website or in the iPhone and iPad app) never signs you up for a mailing list.
+        </p>
 
         <h2>3. Service Providers</h2>
         <p>We use the following service providers to operate the Service:</p>
         <ul>
-          <li><strong>Stripe</strong> — payment processing and subscription management</li>
+          <li><strong>Stripe</strong> — payment processing for plans bought on the website</li>
           <li><strong>Resend</strong> — email delivery (verification, password resets, alerts and digests you turn on)</li>
           <li><strong>Railway</strong> — application hosting; our databases run on Railway</li>
           <li><strong>Cloudflare</strong> — network delivery and security for our website, storage for backups of our account database (Cloudflare R2), and, if you use your Notebook email address, receiving those emails and passing them to us (Cloudflare Email Routing and Workers)</li>
@@ -104,7 +118,9 @@ export default function Privacy() {
             journal are not.
           </li>
           <li><strong>SnapTrade</strong> — brokerage connections, only if you connect a broker</li>
-          <li><strong>Sentry</strong> — error monitoring, when enabled</li>
+          <li><strong>Apple</strong> — delivers push notifications to the iPhone and iPad app (Apple Push Notification service), only if you allow notifications</li>
+          <li><strong>Google</strong> — delivers push notifications to the Android app (Firebase Cloud Messaging), only if you allow notifications; it receives a device token and the notification itself</li>
+          <li><strong>Sentry</strong> — error monitoring and crash reports from the iPhone and iPad app, set not to store IP addresses</li>
         </ul>
         <p>
           Under their commercial API terms, Anthropic and OpenAI do not use the content we
@@ -114,6 +130,12 @@ export default function Privacy() {
           upload for a voice note is held on our servers only until it is transcribed, and is
           never stored in your notes. Each provider has its own privacy policy governing how it
           handles data, and we share only what each one needs to do its job.
+        </p>
+        <p>
+          Nothing you type, say, upload or store is sent to Anthropic, OpenAI or Perplexity until you say yes: the
+          first time you use an AI or voice feature, on the website or in the app, a one-time sheet names these
+          providers and what goes to each, and asks you to allow it. You can turn it off at any time in Settings &gt;
+          Privacy &amp; data &gt; AI features; the AI and voice features then stop sending your content.
         </p>
 
         <h2>4. Sharing You Control</h2>
@@ -144,11 +166,47 @@ export default function Privacy() {
           </li>
         </ul>
 
-        <h2>5. Cookies and Local Storage</h2>
+        <h2>5. The iPhone and iPad App</h2>
+        <p>The app shows the same Service as the website. In addition:</p>
+        <ul>
+          <li>
+            <strong>Push notifications</strong> — if you allow notifications, Apple gives the app a device
+            token. We store it with your account so we can send the alerts you choose, through Apple's push
+            service. Turn notifications off in the app or in iOS Settings, or sign out, and we stop using it.
+          </li>
+          <li>
+            <strong>Face ID and passcode</strong> — if you turn on the app lock, iOS checks your face, finger or
+            passcode on the device. We never receive your face data, fingerprints or passcode; the app only
+            learns whether the check passed.
+          </li>
+          <li>
+            <strong>Staying signed in</strong> — the app can keep a device sign-in credential in the iOS
+            Keychain on that device, so it can sign you back in. It never leaves that device except to sign you
+            in to us, and it is removed when you sign out of the app.
+          </li>
+          <li>
+            <strong>Crash reports</strong> — if the app crashes, a technical report (device model, iOS version,
+            app version and details of the error) is sent to Sentry. It does not include your name, email or
+            content, and Sentry is set not to store IP addresses.
+          </li>
+          <li>
+            <strong>App health</strong> — the app sends us short technical events, such as "app opened",
+            "page failed to load" or "update installed", with a random install ID created by the app (not an
+            Apple advertising or device identifier), so we can tell the app is working. They contain no
+            content.
+          </li>
+          <li>
+            <strong>Microphone</strong> — only if you use a voice feature and allow the microphone; the audio
+            is handled as described in Section 3 (OpenAI).
+          </li>
+        </ul>
+        <p>The app has no advertising and does not track you across other apps or websites.</p>
+
+        <h2>6. Cookies and Local Storage</h2>
         <p>
           We use a single httpOnly session cookie (<code>uct_session</code>) to
-          maintain your login state. This cookie is essential for authentication
-          and cannot be used for tracking across other websites.
+          maintain your login state (in the iPhone and iPad app, the app keeps the same cookie). This cookie
+          is essential for authentication and cannot be used for tracking across other websites.
         </p>
         <p>
           We also use your browser's local storage to remember preferences on your device
@@ -156,11 +214,11 @@ export default function Privacy() {
           cookies, analytics trackers, or any third-party tracking scripts.
         </p>
 
-        <h2>6. Data Retention</h2>
+        <h2>7. Data Retention</h2>
         <ul>
           <li><strong>Account data</strong> — retained as long as your account is active</li>
           <li><strong>Session tokens</strong> — expire after 30 days and are cleaned up automatically</li>
-          <li><strong>Your content</strong> (notes, trade journal, watchlists, alerts) — retained until you delete it or your account is deleted. A note you delete goes to Trash, where you can restore it for 30 days; after that it is removed permanently.</li>
+          <li><strong>Your content</strong> (notes and their unsaved drafts, trade journal, watchlists, alerts, saved AI Search answers and AI conversation history) — retained until you delete it or your account is deleted. An unsaved draft is kept so you can continue it on another device, and is removed once its words are saved, restored or discarded. A note you delete goes to Trash, where you can restore it for 30 days; after that it is removed permanently.</li>
           <li><strong>Activity data</strong> (a record of the actions you take and pages you open, including the IP address of the request) — kept for 1 year for security and support, then deleted automatically; you can ask us to delete it sooner</li>
           <li>
             <strong>Backups</strong> — we copy our account database about every six hours and
@@ -168,9 +226,10 @@ export default function Privacy() {
             copies for up to 7 days before it is overwritten.
           </li>
           <li><strong>Data sent to AI providers</strong> — kept by the provider only as their terms allow (see Section 3)</li>
+          <li><strong>Deleted accounts</strong> — when you ask us to delete your account, your account and its data are deleted within 30 days of the request; copies in our backups are overwritten within 7 days after that</li>
         </ul>
 
-        <h2>7. Data Security</h2>
+        <h2>8. Data Security</h2>
         <p>
           We take reasonable measures to protect your information, including encrypted
           passwords (bcrypt), httpOnly secure cookies, HTTPS-only connections, encrypted
@@ -178,7 +237,7 @@ export default function Privacy() {
           no method of electronic storage is 100% secure.
         </p>
 
-        <h2>8. Your Rights</h2>
+        <h2>9. Your Rights</h2>
         <p>You have the right to:</p>
         <ul>
           <li>Access your personal data stored by the Service</li>
@@ -186,32 +245,34 @@ export default function Privacy() {
           <li>Request deletion of your account and associated data</li>
           <li>Export your notes, trade journal, and watchlist data</li>
           <li>Disconnect a brokerage account at any time</li>
-          <li>Cancel your subscription at any time</li>
+          <li>Cancel a website plan at any time</li>
         </ul>
         <p>
-          You can request account deletion from Settings or by email. We process each
-          request by hand and confirm by email once it is done. To exercise any of these
+          You can delete your account in Settings &gt; Account &amp; security &gt; Delete account, on the
+          website or in the app, or by emailing us from the address on your account. Your account and its
+          data are deleted within 30 days of your request, and we confirm by email. To exercise any of these
           rights, contact us at{' '}
-          <a href="mailto:support@uctintelligence.com">support@uctintelligence.com</a>.
+          <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>. More help:{' '}
+          <Link to="/help">Help and support</Link>.
         </p>
 
-        <h2>9. Children's Privacy</h2>
+        <h2>10. Children's Privacy</h2>
         <p>
           The Service is not intended for use by anyone under the age of 18. We do not
           knowingly collect information from minors.
         </p>
 
-        <h2>10. Changes to This Policy</h2>
+        <h2>11. Changes to This Policy</h2>
         <p>
           We may update this Privacy Policy from time to time. We will notify you of
           material changes via email or through the Service. The "Last updated" date at
           the top reflects the most recent revision.
         </p>
 
-        <h2>11. Contact</h2>
+        <h2>12. Contact</h2>
         <p>
-          For privacy-related questions or requests, contact us at{' '}
-          <a href="mailto:support@uctintelligence.com">support@uctintelligence.com</a>.
+          For privacy-related questions or requests, contact Uncharted Territory LLC at{' '}
+          <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>.
         </p>
       </div>
     </div>

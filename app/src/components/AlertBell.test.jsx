@@ -66,6 +66,10 @@ function RouteSpy() {
   const location = useLocation()
   return <div data-testid="route-spy">{location.pathname}</div>
 }
+function SearchSpy() {
+  const location = useLocation()
+  return <div data-testid="search-spy">{location.pathname + location.search}</div>
+}
 
 let feed = []
 
@@ -189,6 +193,28 @@ describe('AlertBell -- notification click-through', () => {
   it('gives no onClick for an off-site research_url', async () => {
     const call = await newAlertNotifications({ data: { research_url: '//evil.example/x' } })
     expect(call[3].onClick).toBeUndefined()
+  })
+})
+
+describe('AlertBell -- Lane Y4: a catalyst / news / filing alert opens the hub over the page the member is on', () => {
+  it('a /today?hub=SYM row clicked on the charts page opens /charts?hub=SYM (the member stays on the chart)', async () => {
+    feed = [{ ...alert('a_1', 'NVDA catalyst'), data: { sym: 'NVDA', research_url: '/today?hub=NVDA' } }]
+    render(
+      <MemoryRouter initialEntries={['/charts']}>
+        <AuthContext.Provider value={{ user: { id: 'u_a' }, loading: false }}>
+          <AlertBell />
+          <SearchSpy />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText('1')).toBeInTheDocument())
+    await act(async () => { screen.getByLabelText('Notifications').click() })
+    const item = await screen.findByText('NVDA catalyst')
+    await act(async () => {
+      item.closest('[class*="item"]').click()
+      await new Promise(r => setTimeout(r, 10))
+    })
+    expect(screen.getByTestId('search-spy')).toHaveTextContent('/charts?hub=NVDA')
   })
 })
 

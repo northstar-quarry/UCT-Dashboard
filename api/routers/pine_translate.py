@@ -11,10 +11,18 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from api.routers.user_definitions import require_paid
 from api.services import pine_translate as svc
+from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
 
 router = APIRouter(prefix="/api/pine", tags=["pine-translate"])
+
+
+def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
+    """This door's OWN gate, as every router keeps one (`tests/test_user_definitions_auth.py`): its own 402 sentence says
+    which surface refused the member."""
+    if not is_paid_user(user):
+        raise HTTPException(status_code=402, detail="Translating a Pine script requires a paid plan")
+    return user
 
 
 class TranslateBody(BaseModel):

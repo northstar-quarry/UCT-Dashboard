@@ -5,12 +5,12 @@ import { render, screen, act } from '@testing-library/react'
 import { useContext } from 'react'
 import { vi, expect, test, beforeEach, afterEach, describe } from 'vitest'
 
-const H = vi.hoisted(() => ({ prefs: {}, loading: false, setPrefMerged: null, own: null, host: null, phone: null }))
+const H = vi.hoisted(() => ({ prefs: {}, loading: false, setPrefMerged: null, own: null, writeMain: null, host: null, phone: null }))
 vi.mock('../../../../hooks/usePreferences', () => ({
   default: () => ({ prefs: H.prefs, setPrefMerged: H.setPrefMerged, loading: H.loading }),
 }))
 vi.mock('../../../../components/chart/pane/useChartSurfaceSettings', () => ({
-  default: () => ({ ownChartSource: H.own, cs: {}, theme: 'default' }),
+  default: () => ({ ownChartSource: H.own, write: H.writeMain, cs: {}, theme: 'default' }),
 }))
 vi.mock('../../../charts/WidgetHost', async () => {
   const { WorkspaceContext } = await import('../../../charts/WorkspaceContext')
@@ -36,6 +36,7 @@ import { SCREENER_CHART_PREF, SCREENER_CHART_ID, SCREENER_NEWS_ID, parseScreener
 
 beforeEach(() => {
   H.prefs = {}; H.loading = false; H.own = null; H.host = null; H.hosts = {}; H.phone = null
+  H.writeMain = vi.fn()
   // setPrefMerged(key, updater): record what the updater would write.
   H.saved = []
   H.setPrefMerged = vi.fn((key, updater) => { H.saved.push([key, updater(undefined)]) })
@@ -95,17 +96,44 @@ describe('desktop: the /charts Chart widget', () => {
     expect(H.host.ws.groupSyms.A).toBe('ECO')
   })
 
-  test('a member who never opened it starts from their own /charts chart', () => {
+  test('it draws the member\'s own /charts chart settings', () => {
     H.own = { chartType: 'candles', marker: 'own' }
     render(<ScreenerChartWidget sym="MU" />)
     expect(H.host.props.widget.opts.settings).toEqual(H.own)
   })
 
-  test('the saved screener chart wins over the seed', () => {
+  // ⭐⭐ Owner 2026-12-19: the screener and the main chart must ALWAYS match. Before, the main chart was
+  // copied in once and a saved screener copy then won forever, so the two drifted apart.
+  test('⛔ the MAIN chart\'s settings win over an old saved screener copy; the screener keeps its own timeframe', () => {
     H.own = { marker: 'own' }
     H.prefs = { [SCREENER_CHART_PREF]: JSON.stringify({ opts: { tf: '60', settings: { marker: 'saved' } } }) }
     render(<ScreenerChartWidget sym="MU" />)
-    expect(H.host.props.widget.opts).toEqual({ tf: '60', settings: { marker: 'saved' } })
+    expect(H.host.props.widget.opts).toEqual({ tf: '60', settings: { marker: 'own' } })
+  })
+
+  test('the main chart changes ⇒ the screener chart follows, live', () => {
+    H.own = { marker: 'v1' }
+    const { rerender } = render(<ScreenerChartWidget sym="MU" />)
+    H.own = { marker: 'v2' }
+    rerender(<ScreenerChartWidget sym="MU" />)
+    expect(H.host.props.widget.opts.settings).toEqual({ marker: 'v2' })
+  })
+
+  test('⛔ a settings edit here is written to the MAIN chart, never into the screener\'s pref', () => {
+    H.own = { marker: 'own' }
+    render(<ScreenerChartWidget sym="MU" />)
+    const edited = { marker: 'edited-here' }
+    act(() => { H.host.props.onOptsChange({ ...H.host.props.widget.opts, settings: edited, tf: 'W' }) })
+    expect(H.writeMain).toHaveBeenCalledWith(edited)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(JSON.parse(H.saved.at(-1)[1]).opts).toEqual({ tf: 'W' })
+  })
+
+  test('CONTROL: a timeframe-only change never re-writes the main chart', () => {
+    H.own = { marker: 'own' }
+    render(<ScreenerChartWidget sym="MU" />)
+    act(() => { H.host.props.onOptsChange({ ...H.host.props.widget.opts, tf: 'W' }) })
+    expect(H.writeMain).not.toHaveBeenCalled()
   })
 
   test('the pivot line is offered for the stock on show only, and the scan pause is off', () => {
@@ -131,7 +159,7 @@ describe('desktop: the /charts Chart widget', () => {
     act(() => { H.host.props.onReplaceWidget(SCREENER_CHART_ID, { type: 'watchlist', opts: { x: 1 } }) })
     expect(H.host.props.widget.type).toBe('chart')
     act(() => { H.host.props.onReplaceWidget(SCREENER_CHART_ID, { type: 'chart', opts: { tf: 'M' } }) })
-    expect(H.host.props.widget.opts).toEqual({ tf: 'M' })
+    expect(H.host.props.widget.opts).toEqual({ tf: 'M', settings: null })
   })
 
   test('mounted before preferences answered: seeds again from them, without saving', () => {
@@ -140,7 +168,7 @@ describe('desktop: the /charts Chart widget', () => {
     H.loading = false
     H.prefs = { [SCREENER_CHART_PREF]: JSON.stringify({ opts: { tf: '5' } }) }
     rerender(<ScreenerChartWidget sym="MU" />)
-    expect(H.host.props.widget.opts).toEqual({ tf: '5' })
+    expect(H.host.props.widget.opts).toEqual({ tf: '5', settings: null })
     act(() => { vi.advanceTimersByTime(1000) })
     expect(H.setPrefMerged).not.toHaveBeenCalled()
   })
@@ -152,7 +180,7 @@ describe('desktop: the /charts Chart widget', () => {
     H.loading = false
     H.prefs = { [SCREENER_CHART_PREF]: JSON.stringify({ opts: { tf: '5' } }) }
     rerender(<ScreenerChartWidget sym="MU" />)
-    expect(H.host.props.widget.opts).toEqual({ tf: 'W' })
+    expect(H.host.props.widget.opts).toEqual({ tf: 'W', settings: null })
   })
 })
 

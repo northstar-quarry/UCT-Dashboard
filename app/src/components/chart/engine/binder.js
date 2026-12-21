@@ -93,7 +93,7 @@ import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTrade
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -143,6 +143,7 @@ import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
 import { aheadSig, drawnHidden, drawnSig, withAheadStyled, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
+import { LISTING_LATER_NOTES } from './ast/interpret'
 import { runtimeFormingIdsOf } from './runtimeKill'
 
 import { ThinVolumeSeries } from '../thinVolumeSeries'
@@ -710,10 +711,31 @@ export function bandColoursFor(plot, instanceId, columns, n, unknownNone = false
  * `.at(-1)?.value` means: a column that ends in whitespace has no fallback and
  * the chip is dropped, as it is for legacy.
  */
+/**
+ * ⭐ (2026-12-20, set M M026 x5, multi_part-D007) A SERIES WITH NO VALUE ON THE NEWEST BAR WRITES NO VALUE TAG. The library
+ * tags a series' last VALUED point, so an up-volume histogram on a down day kept yesterday's "38.08M" on the axis beside
+ * the live tag, and an output blank on the last bar showed a stale number. True when the column, aligned to the bars,
+ * has no finite value on the newest bar. False for a candle payload, a plot drawn displaced (its newest point is
+ * elsewhere by design) and a column not one row per bar (nothing to tell).
+ */
+export function newestBarEmpty(b, rawColumn, nBars) {
+  if (!rawColumn || isOhlcPayload(rawColumn) || typeof rawColumn.length !== 'number' || rawColumn.length === 0) return false
+  if (rawColumn.length !== nBars) return false
+  const plot = b && b.plot
+  if (plot && ((Number.isInteger(plot.displace) && plot.displace !== 0) || plot.displaceInput)) return false
+  const v = rawColumn[rawColumn.length - 1]
+  return !(typeof v === 'number' && Number.isFinite(v))
+}
 function lastPointValue(points) {
   if (!Array.isArray(points) || points.length === 0) return undefined
   const last = points[points.length - 1]
   return last ? last.value : undefined
+}
+/** (2026-12-20) the colour the newest point is drawn in, when the plot is coloured bar by bar: the legend's chip wears it */
+function lastPointColor(points) {
+  if (!Array.isArray(points) || points.length === 0) return undefined
+  const last = points[points.length - 1]
+  return last && typeof last.color === 'string' && last.color ? last.color : undefined
 }
 
 // ─── ⭐⭐ A HEAVY PASS'S INDICATOR DATA, HANDED TO THE RENDERER OVER SEVERAL TASKS (switch smoothness) ───
@@ -864,6 +886,46 @@ export function eventGlyphHosts(bind, settled, { isCondition = isConditionOutput
     }
     return null
   })
+}
+
+/**
+ * ⭐⭐ (2026-12-20, set n capability-N041: "a marker set to 'above' in its own pane only draws on bars where another series
+ * has a value") WHERE AN EVENT GLYPH STANDS ON A BAR ITS HOST HAS NO VALUE. A glyph riding a sibling (`eventGlyphHosts`)
+ * takes its y from the host's point on its bar, and a bar the host leaves blank (a histogram of only the big days) drew no
+ * glyph. Per bar: the highest (above) or lowest (below) value the instance's other visible lines on that pane and scale
+ * hold there; with none, a histogram host's own base (0 unless the plot names one). `null` where nothing stands: no glyph,
+ * as before. Only for a sibling host; the price host is every bar's candle.
+ */
+export function glyphStandColumn(bind, settled, i, columns, n, position) {
+  const b = bind[i]
+  const pl = settled[i]
+  const host = b && pl ? eventGlyphHosts(bind, settled)[i] : null
+  if (!Number.isInteger(host)) return null
+  const cols = []
+  for (let j = 0; j < bind.length; j++) {
+    const o = bind[j]
+    const op = settled[j]
+    if (j === i || !o || !op || o.instanceId !== b.instanceId) continue
+    if (!o.plot || plotHiddenAt(o.plot, o.def, o.inst && o.inst.inputs) || o.plot.style === 'markers') continue
+    if (!GLYPH_HOST_POOLS.has(o.poolKey)) continue
+    if (op.paneIndex !== pl.paneIndex || op.scaleId !== pl.scaleId) continue
+    const c = columns.get(o.key)
+    if (c) cols.push(c)
+  }
+  const h = bind[host]
+  const base = h && (h.poolKey === 'histogram' || h.poolKey === 'columns')
+    ? (Number.isFinite(h.plot && h.plot.base) ? h.plot.base : 0) : null
+  const below = position === 'belowBar'
+  const out = new Array(n).fill(null)
+  for (let k = 0; k < n; k++) {
+    let v = null
+    for (const c of cols) {
+      const x = k < c.length ? c[k] : NaN
+      if (Number.isFinite(x) && (v === null || (below ? x < v : x > v))) v = x
+    }
+    out[k] = v !== null ? v : base
+  }
+  return out
 }
 
 /** `time -> 'Aug 2026'` for an economic column, one per (column, adjustTime). */
@@ -1333,11 +1395,38 @@ export function __resetPaneHeightAlerts() {
  *  reader (a test double) contributes nothing. ONE reader: the binder publishes it, and
  *  the vendor harness asks it which paints are withheld BY NAME (G5). */
 export function plotStripNoticesOf(registry, def, cols) {
+  const clock = registry && typeof registry.chartClockReport === 'function'
+    ? ((registry.chartClockReport(cols) || {}).withheld || []) : []
   return [
-    ...(registry && typeof registry.chartClockReport === 'function'
-      ? ((registry.chartClockReport(cols) || {}).withheld || []) : []),
+    ...(importedDocument(def) ? clock : plainEarlyBars(clock)),
     ...(registry && typeof registry.externalReadNotices === 'function' ? registry.externalReadNotices(def, cols) : []),
   ]
+}
+
+/** ⭐ (2026-12-20) WHAT A MEMBER'S OWN INDICATOR SAYS ABOUT ITS FIRST BARS. The left-edge notes (`LISTING_LATER_NOTES`)
+ *  explain a Pine transfer's withheld bars against TradingView, captures and listing dates included; an indicator built
+ *  here from plain words was never a copy of anything, so it says it in one plain sentence, once.
+ *  ⚰️ "TradingView's `ta.highest`, `ta.lowest` ... captures `vw-cs2-holed-highest-*`" stood under a member's ATR alert. */
+export const EARLY_BARS_PLAIN = 'The first bars of this indicator are left blank on this chart: its lookback reaches back '
+  + 'before the oldest bar loaded here.'
+const EARLY_BAR_CODES = new Set(LISTING_LATER_NOTES)
+/** A document translated from elsewhere (Pine, another platform), whose notes keep their full wording. */
+function importedDocument(def) {
+  const m = def && def.meta
+  return !!(m && (m.recurrenceOrigin || m.importedFrom || m.import))
+}
+function plainEarlyBars(rows) {
+  let one = null
+  const out = []
+  for (const r of rows) {
+    if (!r || !EARLY_BAR_CODES.has(r.code)) { out.push(r); continue }
+    // the plots each note withholds stay named, on the one row
+    const plots = Array.isArray(r.plots) ? r.plots : []
+    if (one) { for (const k of plots) if (!one.plots.includes(k)) one.plots.push(k); continue }
+    one = { ...r, reason: EARLY_BARS_PLAIN, plots: [...plots] }
+    out.push(one)
+  }
+  return out
 }
 
 // (`onSeriesSet(series)`: told after every setData the binder makes itself, outside the chart's own `applyData`, so the
@@ -3272,7 +3361,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         ? ctx.paneLayout.priceIndex : 0
       const _onCandleAxis = scaleId === 'right' && paneIndex === _priceIdx
 
-      const options = seriesOptionsForPlot(b.plot, {
+      let options = seriesOptionsForPlot(b.plot, {
         scaleId,
         // B3 carry #1: a SERIES option that only PLACEMENT knows the answer to.
         // Placement returns a string; `pool` owns the two function singletons.
@@ -3315,6 +3404,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           : null,
       })
       if (!options) { orphan(b); continue }
+      if (options.lastValueVisible === true && newestBarEmpty(b, columns.get(b.key), bars.length)) {
+        options = { ...options, lastValueVisible: false }
+      }
 
       let series = b.series
       let guideHandles = (b.from && b.from.guideHandles) || []
@@ -3686,7 +3778,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         const own = displacedColumn(columns.get(b.key), markShift)
         if (own) {
           if (!markerLayer) {
-            markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim))
+            // (2026-12-21) a sibling host can be blank on a marked bar: its natives there are drawn by the glyph primitive
+            markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim),
+              { strandable: markerHost === siblingHost && siblingHost !== null })
             // the host it rides, and whether it outlives the plot's own series
             // (`removeRunSeries` clears a price-hosted layer when the binding goes)
             markerLayer.host = markerHost
@@ -3720,6 +3814,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // ⭐ (2026-12-13, M3) a marker AT A VALUE: the price each mark sits at (`plots[].marker.at`), shifted as its marks are
             atColumn: markerSpec.at
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.at)), markShift) : null,
+            // (2026-12-20, N041) where a sibling host has no value on a marked bar, what the glyph stands on there
+            standColumn: siblingHost ? displacedColumn(glyphStandColumn(bind, settled, p.bi, columns, bars.length,
+              markerSpec.position || 'aboveBar'), markShift) : null,
           })))
         }
       }
@@ -3858,6 +3955,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // the series are both in hand; `readout.js` is pure and gets no other
         // route to the value legacy reads off `indicatorData`.
         lastValue: isOhlcPayload(columns.get(b.key)) ? lastOhlcClose(columns.get(b.key)) : lastPointValue(points),
+        // ⭐ (2026-12-20, drive DV5502 lane_specific-D006: "the legend swatch stays purple while the line itself draws teal or
+        // red") a line coloured bar by bar: the newest point's colour, for the chip when no hovered point says one
+        ...(isOhlcPayload(columns.get(b.key)) || !lastPointColor(points) ? {} : { lastColor: lastPointColor(points) }),
         // ⭐ …AND THE ONE BEFORE IT, for the one live writer that steps a
         // recurrence: an average's EMA on the developing bar is
         // `c·k + prev·(1-k)`, and on a same-bucket tick `prev` is THIS value, not
@@ -4121,17 +4221,32 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     if (a) attempt(() => chart.removeSeries(a.series))
     priceFits.delete(id)
   }
+  /** The binding keys of the lines a SCRIPT draws for this instance, JavaScript or Pine (`fitsLinesNearPrice`; never a
+   *  built-in's: its place on the scale is its own, `placement`). Off with `window.__uctPriceFitLines === false`. */
+  const scriptLineKeys = (def, inst) => {
+    const id = inst.instanceId
+    if (!fitsLinesNearPrice(def)) return []
+    if (typeof window !== 'undefined' && window.__uctPriceFitLines === false) return []
+    const drawn = new Set((def.plots || []).filter((pl) => pl && !plotHiddenAt(pl, def, inst.inputs || {}) && pl.readingOnly !== true
+      && (pl.style === 'line' || pl.style === 'stepline' || pl.style === 'step' || pl.style === 'area')).map((pl) => pl.key))
+    return held.filter((b) => b.instanceId === id && drawn.has(b.plotKey)).map((b) => b.key)
+  }
   function syncPriceFits(ctx, instances, bars, adjustTime) {
     const keep = new Set()
     const price = ctx.paneLayout && ctx.paneLayout.priceIndex > 0 ? ctx.paneLayout.priceIndex : 0
     for (const inst of instances) {
       const id = inst && inst.instanceId
       const layer0 = objectLayers.get(id)
-      if (!id || inst.hidden === true || !layer0 || typeof layer0.state !== 'function') continue
+      if (!id || inst.hidden === true) continue
+      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      // ⭐⭐ (2026-12-19) ...AND THE LINES A SCRIPT PLOTS NEAR PRICE (`drawingAnchor.linesRangeNearPrice`): its drawn line
+      // outputs, by the keys of their bindings (a value read only in the legend, a marker and a hidden column are no line)
+      const lineKeys = scriptLineKeys(def, inst)
+      const hasLayer = !!layer0 && typeof layer0.state === 'function'
+      if (!hasLayer && !lineKeys.length) continue
       const had = priceFits.get(id)
       // a run in the worker, or a symbol switch: the picture is on its way, and the scale stays as it is meanwhile
-      if (!needsScale(layer0.state()) && !had) continue
-      const def = attempt(() => ctx.registry.getDefinition(inst.defId)).value
+      if (!lineKeys.length && !needsScale(layer0.state()) && !had) continue
       const placed = def ? attempt(() => ctx.resolvePlacement(inst, def, ctx)).value : null
       if (!placed || placed.paneIndex !== price) continue
       let a = had
@@ -4141,8 +4256,12 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         a.rangeOf = () => {
           const L = objectLayers.get(id)
           const view = attempt(() => ts.getVisibleLogicalRange()).value
-          if (!L || typeof L.state !== 'function' || !view) return null
-          return drawingsRangeNearPrice(L.state(), view.from, view.to, candlesInView(a.bars, view.from, view.to))
+          if (!view) return null
+          const candles = candlesInView(a.bars, view.from, view.to)
+          const drawn = L && typeof L.state === 'function' ? drawingsRangeNearPrice(L.state(), view.from, view.to, candles) : null
+          const cols = (a.lineKeys || []).map((k) => (pointMemo.get(k) || {}).column).filter(Boolean)
+          return rangesTogether(drawn, cols.length
+            ? linesRangeNearPrice(cols, view.from, view.to, candles, NEAR_PRICE_REACH, { whole: a.whole === true }) : null)
         }
         const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
         if (!made.ok || !made.value) continue
@@ -4151,6 +4270,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       }
       keep.add(id)
       a.bars = bars
+      a.lineKeys = lineKeys
+      a.whole = fitsWholeLines(def)            // a Deepvue port fits every line, as Deepvue does
       const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
       if (times !== a.times) {
         a.times = times

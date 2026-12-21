@@ -3573,6 +3573,10 @@ export default function ChartSettingsIndicators({
         ? lookRow('valueFormat', 'Format', plotValueFormatOverride(inst, plot),
           PLOT_VALUE_FORMAT_CHOICES.map((f) => [f, VALUE_FORMAT_LABEL[f]]))
         : null
+      // ⭐⭐ (2026-12-19, ten grader notes: K010, K012, L014, L019, M002, M006, M034, M040, J017) A VALUE THAT ONLY READS IN THE
+      // LEGEND HAS NO LINE TO STYLE: its "Line" plot style, line style, width and opacity rows changed nothing on the chart
+      // (`readingOnly`, a script's `type: 'value', legend: true`). It keeps Shown, Decimals and Format, which do.
+      if (plot.readingOnly === true) return [visibleRow, precisionRow, formatRow].filter(Boolean)
       return [visibleRow, styleRow, strokeRow, widthRow, opacityRow, precisionRow, formatRow].filter(Boolean)
     })
     // ⭐ visual step 16 — "Avoid label overlap" (opt-in, off = TradingView's stacking): offered
@@ -3642,10 +3646,10 @@ export default function ChartSettingsIndicators({
       const panel = tablePanelOn(def, inst)
       rows.push(
         <div className={styles.insField} data-field="__tablePanel__" data-measure="compact" key="table-panel">
-          <span className={styles.insFieldLabel}>Table background</span>
+          <span className={styles.insFieldLabel}>Shade behind table</span>
           <span className={styles.insFieldCtl}>
             <Switch
-              checked={panel} aria-label={`${row.label} table background`}
+              checked={panel} aria-label={`${row.label} shade behind table`}
               className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
               onClick={() => {
                 const next = setInstanceTablePanel(settings, row.instanceId, !panel)

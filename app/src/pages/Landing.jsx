@@ -535,16 +535,16 @@ const FAQS = [
     a: 'Built for active US stock and options traders — swing, momentum, day. If you buy index funds once a month, this is more desk than you need. If you trade setups, manage risk by regime, and take your process seriously, this was built for you.',
   },
   {
-    q: 'What exactly is in the 7-day trial?',
-    a: 'Everything. The trial is the full platform — LiveFlow, the charts workspace, breadth, the Morning Wire, Compass, Catalysts, the Journal, The Floor, all of it, unmetered. A card is required to start, but nothing is charged until the trial ends — cancel before day 7 and you pay nothing.',
+    q: 'What exactly do I get?',
+    a: 'Everything, from the moment you subscribe. One plan is the full platform — LiveFlow, the charts workspace, breadth, the Morning Wire, Compass, Catalysts, the Journal, The Floor, all of it, unmetered. There are no tiers and no add-ons.',
   },
   {
     q: 'Is the AI coach actually useful, or a chatbot with a finance skin?',
-    a: 'Judge it in the trial. Compass reads your own journal — your setups, your stops, your rules — and cites that data back to you when it says GO, HOLD, or SKIP. It refuses trades that break your rules and tells you why. It gives information, not advice; every decision stays yours.',
+    a: 'Judge it on your own trades. Compass reads your own journal — your setups, your stops, your rules — and cites that data back to you when it says GO, HOLD, or SKIP. It refuses trades that break your rules and tells you why. It gives information, not advice; every decision stays yours.',
   },
   {
-    q: 'What happens after 7 days?',
-    a: 'Your subscription starts on the card you provided — $200/month or $2,000/year, whichever you picked. Not for you? Cancel in one click any time before the trial ends and you pay nothing; your data exports completely and leaves with you.',
+    q: 'How does billing work?',
+    a: '$200/month or $2,000/year, whichever you pick, charged when you subscribe and at each renewal. Not for you? Cancel in one click any time before your renewal date and you are not charged again; your data exports completely and leaves with you.',
   },
   {
     q: 'Do I need to connect a broker?',
@@ -560,11 +560,11 @@ const FAQS = [
   },
   {
     q: 'Can I see it before signing up?',
-    a: 'You already are — every screenshot on this page is captured from the live product, not a mockup. Beyond that, we publish SUNDAY SCANS free every week, the daily live sessions are recorded on The Desk, and the 7-day trial is the full tour with nothing held back.',
+    a: 'You already are — every screenshot on this page is captured from the live product, not a mockup. Beyond that, we publish SUNDAY SCANS free every week, and the daily live sessions are recorded on The Desk.',
   },
   {
     q: 'Can I cancel? What about refunds?',
-    a: 'Cancel in one click from Settings — no contracts, no retention calls. Charges aren’t refundable, which is exactly what the trial is for: seven days with the whole desk to make the call before any charge happens.',
+    a: 'Cancel in one click from Settings — no contracts, no retention calls. Your access runs to the end of the period you paid for. Charges aren’t refundable, so look around first: every screenshot here is the live product, and SUNDAY SCANS are free every week.',
   },
 ]
 
@@ -664,7 +664,7 @@ export default function Landing() {
             className={styles.navSignup}
             onClick={() => track('nav_cta_click')}
           >
-            Start free trial
+            Subscribe
           </Link>
         </div>
       </nav>
@@ -694,14 +694,14 @@ export default function Landing() {
                   className={styles.ctaGold}
                   onClick={() => track('hero_cta_pro_click')}
                 >
-                  Start your 7-day free trial
+                  Subscribe
                 </Link>
                 <a href="#platform" className={styles.ctaGhost} onClick={scrollTo('platform')}>
                   See the platform
                 </a>
               </div>
               <div className={`${styles.ctaSubnote} ${styles.enter} ${styles.enter5}`}>
-                $0 today · Full access from minute one · $200/mo after the trial
+                $200/mo or $2,000/yr · Full access from minute one · Cancel in one click
               </div>
               <a
                 href="#reviews"
@@ -1152,11 +1152,11 @@ export default function Landing() {
           </section>
         )}
 
-        {/* ── Your first 7 days ── */}
+        {/* ── Your first week ── */}
         <section className={styles.trial}>
           <div className={styles.sectionHead}>
-            <div className={styles.sectionEyebrow}>Your first 7 days</div>
-            <h2 className={styles.sectionH2}>What the trial actually looks like.</h2>
+            <div className={styles.sectionEyebrow}>Your first week</div>
+            <h2 className={styles.sectionH2}>What your first week actually looks like.</h2>
             <p className={styles.sectionP}>
               Full access from minute one — and the desk starts working before you do.
             </p>
@@ -1180,7 +1180,7 @@ export default function Landing() {
             </li>
             <li className={styles.trialStep}>
               <span className={styles.trialWhen}>Day 7</span>
-              <span className={styles.trialWhat}>You decide. Cancel in one click before the trial ends and you pay nothing.</span>
+              <span className={styles.trialWhat}>Your first week of trades, graded. Your process, measured.</span>
             </li>
           </ol>
         </section>
@@ -1235,10 +1235,10 @@ export default function Landing() {
               className={styles.priceCta}
               onClick={() => track('pricing_cta_pro_click', { billing })}
             >
-              Start the 7-day free trial
+              Subscribe
             </Link>
             <div className={styles.priceCtaSub}>
-              Card required · $0 today — nothing is charged until the trial ends. Cancel in one click.
+              Secure checkout with Stripe · Full access the moment you subscribe · Cancel in one click.
             </div>
             <div className={styles.priceCompare}>
               Run the math on a typical stack — journal, flow tool, charting
@@ -1249,9 +1249,9 @@ export default function Landing() {
           </div>
 
           <ul className={styles.promises}>
-            <li><span aria-hidden="true"><UIcon name="clock" size={15} /></span>7-day full-access trial — $0 today</li>
+            <li><span aria-hidden="true"><UIcon name="clock" size={15} /></span>Full access the moment you subscribe</li>
             <li><span aria-hidden="true"><UIcon name="check" size={15} /></span>Cancel in one click</li>
-            <li><span aria-hidden="true"><UIcon name="shield" size={15} /></span>No charge until the trial ends</li>
+            <li><span aria-hidden="true"><UIcon name="shield" size={15} /></span>Access runs to the end of the period you paid for</li>
             <li><span aria-hidden="true"><UIcon name="download" size={15} /></span>Your data exports completely, always</li>
           </ul>
         </section>
@@ -1299,7 +1299,7 @@ export default function Landing() {
         {/* ── Final close ── */}
         <section className={styles.close}>
           <div className={styles.closeInner}>
-            <div className={styles.closeTime}>7 days · full access · $0 today</div>
+            <div className={styles.closeTime}>One plan · full access · cancel in one click</div>
             <h2 className={styles.closeH2}>Take your seat <em>at the desk.</em></h2>
             <p className={styles.closeP}>
               Everything above unlocks in the next two minutes. Your first brief
@@ -1311,11 +1311,11 @@ export default function Landing() {
                 className={styles.ctaGold}
                 onClick={() => track('close_cta_pro_click')}
               >
-                Take your seat — start the trial
+                Take your seat — subscribe
               </Link>
             </div>
             <div className={styles.ctaSubnote}>
-              $200/month or $2,000/year after the trial · Cancel in one click
+              $200/month or $2,000/year · Cancel in one click
             </div>
             <div className={styles.closeCountdown}>
               <span className={styles.briefCountdownDot} aria-hidden="true" />
@@ -1343,7 +1343,7 @@ export default function Landing() {
               className={styles.footCta}
               onClick={() => track('footer_cta_click')}
             >
-              Start your free trial →
+              Subscribe →
             </Link>
           </div>
           <div className={styles.footLinks}>
@@ -1351,7 +1351,7 @@ export default function Landing() {
             <Link to="/terms">Terms</Link>
             <Link to="/privacy">Privacy</Link>
             <Link to="/settings?section=privacy&card=disclaimers">Disclaimers</Link>
-            <a href="mailto:contact@uctintelligence.com">Contact</a>
+            <a href="mailto:patrick@uctintelligence.com">Contact</a>
           </div>
         </div>
         <div className={styles.footAttr}>
@@ -1375,8 +1375,8 @@ export default function Landing() {
         aria-hidden={footerInView}
         onClick={() => track('sticky_cta_click')}
       >
-        <span className={styles.stickyCtaText}>Start free trial</span>
-        <span className={styles.stickyCtaSub}>7 days free · $0 today</span>
+        <span className={styles.stickyCtaText}>Subscribe</span>
+        <span className={styles.stickyCtaSub}>$200/mo · cancel in one click</span>
         <span className={styles.stickyCtaArrow} aria-hidden="true">→</span>
       </Link>
     </div>

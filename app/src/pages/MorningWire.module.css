@@ -84,6 +84,15 @@
     border-right: 1px solid var(--border);
   }
 }
+/* 720–1119 px (iPad, narrow desktop windows): three segments in one row left the quote a ~90 px column, one or
+   two words a line (app defect D2). Clock + dateline/quote share the top row; the index grid spans the band below
+   it, six tiles across. ≥1120 keeps the single three-segment band. */
+@container mw (min-width: 720px) and (max-width: 1119px) {
+  .masthead { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr); }
+  .mastCenter { border-right: none; }
+  .mastIndexes { grid-column: 1 / -1; border-top: 1px solid var(--border); }
+  .mastIndexes > :last-child { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 
 /* The rundown card + disclaimer — the main reading column. */
 .mainStack {
@@ -170,6 +179,7 @@
   font-size: var(--text-sm);
   color: var(--text-muted);
   letter-spacing: 1px;
+  white-space: nowrap; /* "2026-12-18" never breaks at its hyphens */
 }
 
 /* ── Quote of the Day banner (between title and rundown) ─────── */
@@ -278,9 +288,12 @@
   right: 0;
   z-index: 2;
 }
-@media (max-width: 640px) {
-  /* On a phone the timestamp + button can't share a line — drop the button
-     to its own right-aligned row above the brief instead of overlapping. */
+/* The iOS app's Share button beside Read aloud (NativeShareButton: never drawn in a browser). */
+.wireShare { margin-left: 8px; vertical-align: middle; }
+@media (max-width: 1024px) {
+  /* On touch (phone AND tablet) the timestamp + button can't share a line — drop the button
+     to its own right-aligned row above the brief instead of overlapping. ⚰️ Was phone-only: at 820 px the
+     absolute pill sat on THE TAPE segment's top-right (mobile-webkit-audit tablet/morning-wire). */
   .rundownReadAloud {
     position: static;
     display: flex;
@@ -726,8 +739,10 @@
 .rundownWrap :global(.rd-disc-green) { background: color-mix(in srgb, var(--gain) 10%, transparent); border: 1px solid color-mix(in srgb, var(--gain) 30%, transparent); }
 .rundownWrap :global(.rd-disc-red) { background: color-mix(in srgb, var(--loss) 10%, transparent); border: 1px solid color-mix(in srgb, var(--loss) 30%, transparent); }
 .rundownWrap :global(.rd-disc-tag) {
+  /* An OUTLINED tag: the `.rundownWrap *` reset above strips every background, so the old gold fill never drew
+     and its var(--bg) text sat dark-on-dark (app defect D6). Gold text + gold hairline reads >= 4.5:1 on both themes. */
   font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 800; letter-spacing: 1px;
-  color: var(--bg); background: var(--ut-gold); border-radius: var(--radius-sm); padding: 2px 6px;
+  color: var(--ut-gold); border: 1px solid currentColor; border-radius: var(--radius-sm); padding: 2px 6px;
 }
 .rundownWrap :global(.rd-disc-tier) { font-family: var(--font-mono); font-weight: 700; font-size: var(--text-md); color: var(--text-heading); }
 .rundownWrap :global(.rd-disc-line) { color: var(--text-bright); }
@@ -1601,4 +1616,28 @@
   line-height: 1.5;
   color: var(--text-muted);
   text-align: center;
+}
+
+/* iOS app program (2026-12-19), Morning Wire P0 (mobile plan): on a phone the first screen was a 26 px ticking clock,
+   a city label and the quote before a word of the Wire. The clock becomes one line ("4:27:04 PM · Market closed ·
+   Opens Mon 9:30 AM ET") and the quote reads at body size, so the dateline, indexes and the rundown move up.
+   MarketClock is another module's markup, so it is reached by structure inside .mastClock: its children are, in
+   order, the city label, the time, the session, and (closed only) the next-open hint. */
+@media (max-width: 640px) {
+  .mastClock { padding: 10px 16px; align-items: flex-start; }
+  .mastClock > div {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px 10px;
+    height: auto;
+    padding: 0;
+    text-align: left;
+  }
+  .mastClock > div > div:first-child { display: none; }
+  .mastClock > div > div:nth-child(2) { font-size: 16px; letter-spacing: 0; }
+  .mastClock > div > div:nth-child(n + 3) { font-size: 12px; letter-spacing: 0.5px; }
+  .mastCenter { padding: 12px 16px; gap: 6px; }
+  .quoteText { font-size: 15px; line-height: 1.45; }
 }

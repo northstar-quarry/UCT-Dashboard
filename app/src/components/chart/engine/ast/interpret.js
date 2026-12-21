@@ -6309,7 +6309,9 @@ function interpretDailyReads(ast, bars, inputs, budget, scalars, opts) {
     }), childBars.length)
     let placed = null
     if (supply) {
-      const p = supply.place(child, bars, String(base))
+      // ⭐⭐ (2026-12-20, SEC-15) a read marked `inside` (only a Deepvue program's, `jsLane/scriptReads.js::readTree`)
+      // shows the day the bar is inside, as Deepvue draws it; every other daily read the last finished day
+      const p = supply.place(child, bars, String(base), node.inside === true ? { inside: true } : undefined)
       placed = p && p.length === n ? Float64Array.from(p, (v) => (typeof v === 'number' ? v : NaN)) : null
     }
     columns[name] = placed || nan(n)
@@ -8541,6 +8543,29 @@ function sinceWaitSentence(day) {
  *  recurrence's own value never gets here: the interpreter refuses a window over `self` by name.
  *  Each code is named in the chart-clock channel (`CHART_CLOCK_WITHHELD`).
  *  Python twin: `ast_interpret.builtin_witness_mask`. */
+/** ⭐⭐ (2026-12-19, dev ask M009: "trail a stop 3 ATR under the highest close since my entry date",
+ *  `cummaxSince(close, entered) - 3 * atrPine(high, low, close, 14)`, drew nothing for the 14 bars after the entry and
+ *  nothing at all on a chart with fewer bars since it) HOW FAR A FLAGGED BAR OF `site` REACHES AT THE ROOT. A plain
+ *  operator (arithmetic, a comparison, a choice) reads each argument on its own bar and no other, so an argument that
+ *  does not hold the site adds nothing: the ATR beside the anchored high never reads it. Through an operator the reach is
+ *  that of the arguments holding the site; any other node on the way counts whole (`maxLookback`, the bound as before).
+ *  Python twin: `ast_interpret._reach_over`. */
+function reachOver(tree, site) {
+  const holds = new Map()
+  const has = (node) => {
+    if (node === site) return true
+    if (!node || typeof node !== 'object' || !Array.isArray(node.args)) return false
+    if (!holds.has(node)) holds.set(node, node.args.some(has))
+    return holds.get(node)
+  }
+  const over = (node) => {
+    if (node === site || node.type !== 'op') return maxLookback(node)
+    const through = node.args.filter(has)
+    return through.length ? Math.max(...through.map(over)) : maxLookback(node)
+  }
+  return has(tree) ? over(tree) : maxLookback(tree)
+}
+
 export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
   const n = Array.isArray(bars) ? bars.length : 0
   const offListing = !(opts && opts.historyFromListing === true)
@@ -8630,7 +8655,7 @@ export function builtinWitnessMask(tree, bars, inputs, budget, scalars, opts) {
         codeAt = (i) => (flags[i] === 1 ? STOCH_FLAT_WINDOW : edge[i] === 1 ? STOCH_LEFT_EDGE : null)
       }
     }
-    const reach = Math.max(0, rootReach - maxLookback(outermost))
+    const reach = Math.max(0, Math.min(rootReach, reachOver(tree, outermost)) - maxLookback(outermost))
     // ⛔ ONLY A FLAT-WINDOW FLAG IS CARRIED FOREVER BY A SMOOTHER THAT CARRIES STATE (review F4).
     // A LEFT-EDGE flag under a DECAYING smoother (`WITNESS_CARRIED_CALLS`: `ta.ema`, `ta.rma`, …)
     // reaches what the tree's own lookback reaches and no further (review N1): past it, the smoother

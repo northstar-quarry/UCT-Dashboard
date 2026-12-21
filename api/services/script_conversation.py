@@ -440,6 +440,12 @@ def whole_item(text: str, limit: int = ITEM_MAX) -> str:
     if end <= 40:
         space = head.rfind(" ")
         end = space if space > 40 else limit
+    # ⭐⭐ (2026-12-19, dev ask M012: "a stray fragment ('They stand.')") an item of two sentences, cut two words into its
+    # second, ends at the stop of its first (`reply_says_once.sentence_end`; DOOR_REPLY_SAYS_ONCE=off: as before)
+    from api.services import reply_says_once
+    stop = reply_says_once.sentence_end(head[:end])
+    if stop > 0:
+        return head[:stop]
     return _DANGLING.sub("", head[:end].rstrip(" ,;:(")).rstrip(" ,;:(")
 
 
@@ -817,9 +823,14 @@ def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping
     ⭐⭐ (2026-12-09, communication audit D4) "Nothing in the script changed" is said only when there IS a script
     (``prior`` with a source): an answer with no script behind it is the assistant's words alone."""
     said = str(reply or "").strip()
+    from api.services import reply_says_once as _once
     has_script = isinstance(prior, Mapping) and bool(str(prior.get("source") or "").strip())
     if has_script and said and _SAYS_UNCHANGED.search(said):
         pass                                      # (2026-12-16, K010: "I left the script unchanged. Nothing in the script changed.")
+    # ⭐⭐ (2026-12-19, dev asks K003 and K030: "the no-change follow-up reply says nothing changed twice in a row") the
+    # same in the words the pattern above does not read: "so nothing needed changing", "Nothing else changed."
+    elif has_script and said and _once.unchanged_once(said, UNCHANGED_LINE) is not None:
+        said = _once.unchanged_once(said, UNCHANGED_LINE) or said
     elif has_script:
         said = said_with_line(said, UNCHANGED_LINE, cap) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
     elif not said:
@@ -1113,6 +1124,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 # (2026-12-12) an edit never recolours the member's own script: how it already reads is not this turn's
                 verdicts[pine].advice = [f for f in verdicts[pine].advice
                                          if f.code != door_self_verify.TEXT_UNREADABLE]
+                door_self_verify.edit_keeps_colours(verdicts[pine], (prior or {}).get("source"))
             trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
             door_self_verify.trace_skip(trace["script"], verdicts[pine])
         # (2026-12-11) the newest checked script's findings, by code, for the door's lane choice (`withheld_to_js`)

@@ -5,13 +5,13 @@
  * premium reposition):
  *   • ONE plan — UCT Intelligence — $200/mo or $2,000/yr (two months free).
  *     Everything unmetered. No free tier on the marketing pages.
- *   • 7-day free trial, card required at checkout, not charged until it ends.
- *     One-click cancel. No refunds — the trial IS the evaluation window.
- *     Your data leaves with you — always.
+ *   • No free trial (owner decision 2026-12-19: web and the iOS app match).
+ *     Full access from the moment you subscribe; one-click cancel, access runs
+ *     to the end of the paid period; no refunds. Your data leaves with you — always.
  *
  * PUBLIC + brand-styled (dark/gold, no emoji — every mark is a <UIcon/>). It is
  * safe to serve logged-out; the CTA adapts to auth state:
- *   signed-out → signup · free/trial → existing Stripe checkout · paid → "You're in".
+ *   signed-out → signup · free → existing Stripe checkout · paid → "You're in".
  *
  * Annual checkout uses STRIPE_PRICE_ID_ANNUAL when configured, else it gracefully
  * falls back to the monthly price (backend `create_checkout_session`) and the
@@ -36,14 +36,14 @@ const PAID_FEATURES = [
 ]
 
 const PROMISES = [
-  { icon: 'clock', text: '7-day full-access trial — $0 today.' },
-  { icon: 'check', text: 'Cancel in one click.' },
-  { icon: 'shield', text: 'Not charged until the trial ends — cancel before day 7, pay nothing.' },
+  { icon: 'clock', text: 'Full access the moment you subscribe.' },
+  { icon: 'check', text: 'Cancel in one click — no contracts, no retention calls.' },
+  { icon: 'shield', text: 'Cancel any time; access runs to the end of the period you paid for.' },
   { icon: 'equity', text: 'Your data exports completely, always — it leaves with you.' },
 ]
 
 export default function Pricing() {
-  const { user, plan, trial, subscription, annualAvailable, startCheckout } = useAuth()
+  const { user, plan, trial, annualAvailable, startCheckout } = useAuth()
   const [billing, setBilling] = useState('annual') // 'annual' (headline) | 'monthly'
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -52,11 +52,8 @@ export default function Pricing() {
     () => !!user && (user.role === 'admin' || ['pro', 'premium', 'lifetime'].includes(plan)),
     [user, plan],
   )
+  // Legacy account-age trial window only (api/services/trial.py); new accounts never get one.
   const onTrial = !!(trial && trial.active)
-  // Never completed a checkout → the backend grants the 7-day card-required
-  // trial (trial_period_days), so the CTA leads with it. An ex-subscriber
-  // (subscription row exists) pays from day one — plain Subscribe.
-  const trialEligible = !subscription
   const annualFallback = billing === 'annual' && !annualAvailable
 
   async function handleCheckout() {
@@ -101,8 +98,8 @@ export default function Pricing() {
             <h1 className={styles.heroH1}>One price. Everything unlocked.</h1>
             <p className={styles.heroSub}>
               One plan, nothing metered — the AI research desk, the coach, the journal,
-              the community, the entire market platform. Start with a
-              <em> 7-day full-access trial — $0 today</em>.
+              the community, the entire market platform. <em>Full access the moment you
+              subscribe</em>.
             </p>
             <p className={styles.tagline}>Navigate the market, effectively.</p>
           </div>
@@ -172,7 +169,7 @@ export default function Pricing() {
 
             <div className={styles.cardCta}>
               {!user && (
-                <Link to="/signup" className={styles.ctaGold}>Start your 7-day free trial</Link>
+                <Link to="/signup" className={styles.ctaGold}>Subscribe</Link>
               )}
               {user && trulyPaid && (
                 <div className={styles.paidState}>
@@ -187,7 +184,7 @@ export default function Pricing() {
                 <>
                   {onTrial && (
                     <p className={styles.trialLine}>
-                      You&apos;re on your 7-day trial — {trial.days_left}{' '}
+                      You&apos;re on a trial — {trial.days_left}{' '}
                       {trial.days_left === 1 ? 'day' : 'days'} left. Subscribe to keep everything.
                     </p>
                   )}
@@ -200,16 +197,15 @@ export default function Pricing() {
                     {/* Honest CTA: when the annual price isn't configured yet the
                         checkout charges monthly — the button must say what is
                         actually charged at click time (P0 whole-branch fix).
-                        First-ever subscribers lead with the trial ($0 today);
-                        returning ex-subscribers see the plain charge. */}
+                        No free trial (2026-12-19): everyone sees the plain charge. */}
                     {busy
                       ? 'Redirecting to Stripe…'
-                      : `${trialEligible ? 'Start free trial — then' : 'Subscribe —'} ${billing === 'annual' && !annualFallback ? '$2,000/yr billed annually' : '$200/mo'}`}
+                      : `Subscribe — ${billing === 'annual' && !annualFallback ? '$2,000/yr billed annually' : '$200/mo'}`}
                   </button>
                 </>
               )}
-              {(!user || (!trulyPaid && trialEligible)) && (
-                <p className={styles.ctaSub}>Card required — $0 today, nothing charged until the trial ends.</p>
+              {(!user || !trulyPaid) && (
+                <p className={styles.ctaSub}>Secure checkout with Stripe. Cancel in one click from Settings.</p>
               )}
               {annualFallback && (
                 <p className={styles.ctaSub}>
@@ -241,16 +237,16 @@ export default function Pricing() {
         {/* ── Close ── */}
         <section className={styles.close}>
           <div className={styles.closeInner}>
-            <h2 className={styles.closeH2}>Try everything for 7 days.</h2>
+            <h2 className={styles.closeH2}>Take your seat at the desk.</h2>
             <p className={styles.closeP}>
-              Cancel in one click before the trial ends and you pay nothing. If it&apos;s
-              not for you, your data exports completely and leaves with you.
+              Everything unlocks the moment you subscribe. Cancel in one click whenever you
+              like; your data exports completely and leaves with you.
             </p>
             <div className={styles.ctas}>
               {user ? (
                 <Link to="/dashboard" className={styles.ctaGold}>Go to your dashboard</Link>
               ) : (
-                <Link to="/signup" className={styles.ctaGold}>Start free</Link>
+                <Link to="/signup" className={styles.ctaGold}>Subscribe</Link>
               )}
               <Link to="/compare" className={styles.ctaGhost}>Compare journals</Link>
             </div>

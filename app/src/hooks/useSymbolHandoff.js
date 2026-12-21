@@ -48,7 +48,7 @@ import { serverNow } from '../lib/serverClock'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
-import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
+import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS, flipSwapCan, flipSwapApply } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS, HOLD_LOOK_MS } from './handoffBudget'
 import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
@@ -79,6 +79,8 @@ const deviceWhy = (sym, tf) => { const src = deviceSource(); return src ? src.wh
 // ⭐ DIAGNOSTICS FOR A TESTER ONLY (review of #2537, L2: diag.deviceDiagOn): a record costs a worker lookup per switch
 // the device did not paint, which no member on the default should pay. Read once per page load, like DEVICE.
 const DIAG = DEVICE && deviceDiagOn()
+/** (2026-12-19) The record's `rt`: this chart's device reads sent in the last this-many ms (diag.js). */
+const RT_WINDOW_MS = 5000
 if (DIAG) exposeDeviceDiag({ liveTiming: () => deviceSource()?.liveTiming?.() ?? null })
 // ⭐ THE FIELD INSTRUMENT FOR SWITCH SPEED (lib/switchSpeed.js, 2026-11-23), wired once per page load: it is told
 // of each key press by the group (handoffGroups.beginGroupSwitch), of each member chart's paint record
@@ -222,8 +224,16 @@ function dailyHoldWhy(sym, tf, need = COVER_ROWS) {
  *  key paints at once only when the lake's whole depth is not still due for it (or the device's copy, or rows
  *  that cover the view, paint it); otherwise the intraday prepare waits for that join. */
 function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
-  if (!peekDisplayable(sym, tf, sess)) return false
-  if (!(BARSTORE && INTRADAY.has(String(tf)))) return true
+  return paintsWholeWhy(sym, tf, sess, need) === null
+}
+/** (2026-12-19, the 12-18 sweep: 47 `prepare` switches of a painting device copy, `pre=paints`, whose record could not say
+ *  which rule sent them to the prepare) paintsWholeNow's ONE RULE, naming the refusal: null when the key paints whole now,
+ *  else 'behind' (peekDisplayable refused it), 'empty' (no row counted, the lake's depth due and the device's copy not
+ *  painting), or 'short' (rows held short of `need`, and no proof of the whole series). paintsWholeNow is this being null;
+ *  the switch record's `prep` (prepWhy) details it. */
+function paintsWholeWhy(sym, tf, sess, need = COVER_ROWS) {
+  if (!peekDisplayable(sym, tf, sess)) return 'behind'
+  if (!(BARSTORE && INTRADAY.has(String(tf)))) return null
   const ftf = fetchTf(tf)
   // ⭐⭐ (2026-11-27, owner: "a small portion of the candles right away and then the rest") NEVER A SHORT FIRST PAINT.
   // A held key paints at once only when it holds the rows the member's view will draw (`need`, viewNeed). The device's
@@ -243,13 +253,27 @@ function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
   // COUNTED IS NO SUCH SOURCE: the key holds rows and the view draws none of them (prefetch.viewDrawsNone, the chart's own
   // regular-hours rule: barTime.rthRowCount), and the chart drew nothing. It is a copy short of the view like any other:
   // shown at once only on proof that nothing more is coming (the chart then says it has no bars yet), else prepared.
-  if (!rows && !viewDrawsNone(sym, ftf, sess)) return !(lakeDue(sym, ftf, sess) && !devicePaints(sym, ftf, sess))
-  if (rows >= need) return true
+  if (!rows && !viewDrawsNone(sym, ftf, sess)) return lakeDue(sym, ftf, sess) && !devicePaints(sym, ftf, sess) ? 'empty' : null
+  if (rows >= need) return null
   // ⭐⭐ (2026-12-14, the live-market sweep of 12-14: 72 slow switches on thin and young names, p50 268 ms, all of them held
   // for the lake's load to settle) ...AND THE PROOF NEEDS NO LAKE: the rows held reach the oldest row the series has, so a
   // load still due can bring nothing older (prefetch _joined, the prepare's side of the same rule). Without the proof,
   // nothing here changed: a short copy still waits for the rows, or the proof.
-  return holdsWholeSeries(sym, ftf, sess)
+  return holdsWholeSeries(sym, ftf, sess) ? null : 'short'
+}
+/** (diagnostics, the switch record's `prep`) WHY THE SWITCH WENT TO THE INTRADAY PREPARE, read when its route was decided
+ *  (paintsWholeWhy, on the routed key and need): 'behind:<rule>' (prefetch.newestBarWhy), 'empty', or
+ *  'short:<rows>/<need>:whole=<proof>' (the rows the view draws, and what the store's whole-series proof said: prefetch
+ *  wholeSeriesWhy, e.g. 'no(from=-,src=device,rth=0)'); null when it would paint now. Read by no decision. */
+function prepWhy(sym, tf, sess, need) {
+  try {
+    const why = paintsWholeWhy(sym, tf, sess, need)
+    const ftf = fetchTf(tf)
+    if (why === 'behind') return `behind:${storePrefetch.newestBarWhy?.(sym, ftf, sess) ?? 'unknown'}`
+    if (why !== 'short') return why
+    const rows = storePrefetch.heldRows?.(sym, ftf, { ...sess, upTo: need }) ?? 0
+    return `short:${rows}/${need}:whole=${storePrefetch.wholeSeriesWhy?.(sym, ftf, sess) ?? 'unknown'}`
+  } catch { return 'error' }
 }
 /** (paintsWholeNow) the store counted the rows the view draws and it is none (prefetch.viewDrawsNone); false for a source
  *  without the read */
@@ -440,6 +464,13 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
         ops = { ...o, mine: m ? m.pos : null }
       }
     } catch { ops = null }
+    // `rt` (2026-12-19, perf/device-read-timing): where this chart's own device reads of the last RT_WINDOW_MS spent their
+    // time (client.opTimes: the worker's queue, its read, the page's delivery, the client's continuation), oldest first
+    let rt = null
+    try {
+      const r = deviceSource()?.opTimes?.({ sym, tf: vtf, since: performance.now() - RT_WINDOW_MS, max: 4 }) ?? null
+      rt = Array.isArray(r) && r.length ? r : null
+    } catch { rt = null }
     // `join` (prefetch.deviceTrailOf): what became of the device copies just offered to this chart's key
     let join = null
     try { join = storePrefetch.deviceTrailOf?.(sym, vtf, INTRADAY.has(String(tf)) ? sess : {}) ?? null } catch { join = null }
@@ -448,7 +479,7 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     const left = outcome === 'left'
     let bars = null
     try { bars = storePrefetch.barsNow?.() ?? null } catch { bars = null }
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, join })
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
@@ -569,7 +600,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
   // same batch as the symbol and each chart ADOPTS it here, in the render the symbol arrives in: React re-runs this
   // component at once (a render-phase update of its own state, nothing is committed between), so the group's
   // charts take the symbol in ONE synchronous render and ONE commit. No passive effect, no poll, no round, no
-  // second render. A member whose own switch path painted it ('applied': the imperative switch) does not adopt.
+  // second render. ⚡ (2026-12-19) A member that SWAPPED imperatively ('applied': handoffGroups decideGroupShow `swap`) adopts it
+  // too, in the render the board's deferred write of the symbol arrives in: its double buffer already shows it (useDoubleBuffer
+  // `appliedRef`), and the adoption is what lets its React state catch up to the screen.
   // ⛔ Only a decision made for THIS request (its symbol, a fresh one: handoffGroups.DECISION_TTL_MS) and one this
   // chart was asked for. ⛔⛔ ALL OR NOTHING: no condition here may differ between the group's charts, or one of
   // them takes the symbol and its sibling does not, which is the mixed frame this exists to prevent. A timeframe
@@ -590,7 +623,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
   if (!boardHiddenNow(layerBoard)) heldDecisionRef.current = decision
   const memberId = memberIdRef.current
   if (decision && scoped && requestedSym && tf && requestedSym !== displayedSym && decision.sym === requestedSym
-      && memberId in decision.tfs && !decision.applied[memberId]) {
+      && memberId in decision.tfs) {
     setDisplayedSym(requestedSym)
   }
   // the member's view, for canShowNow: written each commit, read by the key handler (never during a render)
@@ -617,6 +650,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         gateRef.current = { sym, gate }
         return gate === null
       },
+      // ⚡⚡ (2026-12-19) the imperative swap (chart/flipReady setFlipSwap: this chart's double buffer, by its paint identity)
+      canSwap: (sym) => flipSwapCan(member, sym),
+      swap: (sym) => flipSwapApply(member, sym),
       showDecided: (sym) => {
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
         const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
@@ -772,7 +808,15 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noted || shown || genRef.current === gen) return
         noted = true
         const g = gateRef.current
-        noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow)
+        notePrep(noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow))
+      }
+      // ⭐ (diagnostics, 2026-12-19) EVERY PREPARE NAMES WHY IT WAS ONE (`prep`, prepWhy: read when the route was decided), and a
+      // record whose `hold` is otherwise empty carries it there as 'prep:<why>' (the field a sweep's probe already reads); a
+      // hang's or a release's `hold` is left as it was
+      const notePrep = (r) => {
+        if (!r || prepNow == null) return
+        r.prep = prepNow
+        if (r.hold == null) r.hold = `prep:${prepNow}`
       }
       // ⛔⛔ (2026-12-10: 1h charts shown as one candle) THE COPY THIS SWITCH DECIDED ON STAYS HELD UNTIL IT IS SHOWN. A chart ready at
       // once waits for its panes' columns and for the rest of its linked group, its rows pinned by nothing: a page over its
@@ -787,6 +831,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       let noted = false
       let rec = null        // (this switch's diagnostics record, once noted: its `shown` is stamped at show())
       let routeNow = null   // (the record's `route`, once decided below)
+      let prepNow = null    // (the record's `prep`: why the route was the intraday prepare, prepWhy; DIAG only)
       let holdNow = null    // (the record's `hold`, of a commit the clock forced: the intraday prepare's, below)
       let released = false  // (2026-12-14) committed by the reported hold's bound (REPORTED_HOLD_MAX_MS): the record's `hold` says so
       // `pre`: the device rule's last answer while this switch waited with no server answer on the key
@@ -800,6 +845,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow) || null
         if (rec && holdNow && (lastOutcomeRef.current === 'hang' || lastOutcomeRef.current === 'chain')) rec.hold = holdNow()
         else if (rec && holdNow && released) rec.hold = `released:${holdNow() ?? 'covered'}`
+        notePrep(rec)
       }
       const commit = () => {
         if (genRef.current !== gen) return
@@ -817,6 +863,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const route = sameTaskRoute(requestedSym, tf, sess, need, member)
       const rv = routeView(tf, need)   // the key and rows the intraday prepare below waits on (a custom code: its base)
       routeNow = route
+      if (DIAG && route === 'prepare') prepNow = prepWhy(requestedSym, rv.tf, sess, rv.need)
       // (2026-12-09) a daily hold's rule rides with its route (SWITCH_HOLD_WHY): the members' report counts each
       if (scoped) noteSwitchRoute(group, requestedSym, route === 'prepare' ? ROUTE_PREPARE : route === 'daily-hold' ? ROUTE_DAILY_HOLD : ROUTE_NOW,
         route === 'daily-hold' ? SWITCH_HOLD_WHY.indexOf(dailyHoldWhy(requestedSym, rv.tf, rv.need)) : -1)

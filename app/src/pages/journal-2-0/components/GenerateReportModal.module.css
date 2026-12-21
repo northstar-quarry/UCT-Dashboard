@@ -69,8 +69,6 @@
 
 .label {
   font-size: 11px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -117,8 +115,8 @@
 }
 
 .pillActive {
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  color: var(--text);
 }
 
 .sectionsGrid {
@@ -192,9 +190,9 @@
 
 .primary {
   padding: 8px 16px;
-  background: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
   border: none;
-  color: var(--bg);
+  color: var(--text);
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;

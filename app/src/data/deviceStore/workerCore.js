@@ -43,7 +43,7 @@
 //                                         that file is in the browser's HTTP cache now. Nothing here reads it; the
 //                                         bar store's page-side minute feed does (data/barStore/minuteFeed.js).
 
-import { createDeviceEngine } from './engine'
+import { createDeviceEngine, v2Overlay } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
@@ -120,8 +120,20 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * While it downloads, an ask naming a smaller first seed that is due ABORTS it (`dSeed`): what arrived stays on disk
  * (engine .prog), the small one goes, and D resumes from those bytes. So an intraday first seed never waits on D. A HELD
  * D (any build, expired or not) waits the jitter as ruled, unless a delta from it is offered (the exception above).
+ * ⭐ THE FOURTH, AN EXPIRED D ON SCREEN WITH NO DELTA FROM IT (2026-12-19, DT1; coordinator ruling for the owner, narrowed
+ * after review). A device back after days away (measured on the desktop app: held build 12-07, manifest 12-19, no delta
+ * from it) holds a D that serves NOTHING (engine `expired`), so every daily chart read the network while the re-download
+ * waited out the jitter, and a session shorter than the jitter never refreshed it. When the page names D ON SCREEN (so
+ * FIRST_SEED_NOW_KEY / FIRST_SEED_D_KEY switch it off with the rest) such a D is taken after a SHORT jitter of its own
+ * (EXPIRED_D_JITTER_MS), LAST (after every smaller first seed), and ABORTED by any smaller download that becomes due,
+ * resuming from its bytes on disk, exactly as D's first seed (`dSeed`). NOT for D off screen: an expired held D is the
+ * normal morning state, and a night whose D delta failed would otherwise send every member's full D at the bell, the herd
+ * the 11-28 ruling prevents (the off-screen D waits DOWNLOAD_JITTER_MS as ruled). Not xD; not W / M (their packs never
+ * have a delta, so they would skip the jitter every morning). The page's EXPIRED_D_NOW_KEY = '0' turns it off.
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
+/** The fourth exception's own short jitter (see above): its start is spread over this, not DOWNLOAD_JITTER_MS. */
+export const EXPIRED_D_JITTER_MS = 60_000
 
 /**
  * ⭐ (2026-12-08, owner: "users have all of it ideally, but make sure they have the space and can handle it on their PCs")
@@ -135,6 +147,13 @@ export const DOWNLOAD_JITTER_MS = 10 * 60_000
  * worker entry passes it, a core made without it (the tests' fakes) never pauses.
  */
 export const DOWNLOAD_QUIET_MS = 1500
+
+/** ⭐ (2026-12-19, DIAGNOSTICS: perf/device-read-timing) THE CLOCK EVERY OP'S TIMES ARE STAMPED IN, on both sides: wall ms as
+ *  `performance.timeOrigin + performance.now()` (the page's and this worker's origins differ; the sum is one clock), so a
+ *  page can split one op's time into the worker's queue, its own work and the page's delivery (client.js opTimes). */
+export function opClock() {
+  try { return performance.timeOrigin + performance.now() } catch { return Date.now() }
+}
 
 /** The transferable buffers of a read answer (each distinct ArrayBuffer once). */
 export function transferablesOf(res) {
@@ -195,7 +214,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
   quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null) } = {}) {
+  downloadQuietMs = 0, connection = () => (typeof navigator !== 'undefined' ? navigator.connection ?? null : null), stamp = opClock } = {}) {
   let engine = null
   let disk = null            // the engine's files (io.js), the leader's
   let ready = null
@@ -209,6 +228,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let lastJitterMs = null    // the last wait drawn (diagnostics: `info`)
   let firstWant = new Set()  // the ingest in flight: the timeframes its asks named as on screen (the first seed)
   let wake = null            // ...and what ends its jitter wait early, for one named meanwhile
+  let smallWake = null      // the expired D's short jitter, woken by a smaller first seed named (_yieldD)
+  let expiredDOn = true      // this ingest's EXPIRED_D_NOW switch (the asking page's)
   let dSeed = null           // ...and D's first seed downloading now (tfs.FIRST_SEED_D): {ctl, smallDue}
   let lastIngest = null     // the last ingest's per-timeframe outcome (diagnostics: `info`)
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
@@ -229,6 +250,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   const gate = { openedAt: null, sentAt: null, askedAt: null, askAtOpen: null, startedAt: null, startedBy: null }
   let urgentBusy = 0         // URGENT reads in flight now (diagnostics only: never waited for, see the header)
   let urgentAtYield = 0      // replay slices that yielded with one in flight (diagnostics)
+  /** (2026-12-19, diagnostics) a page message's request -> its times ({r, s, o, e}: see onMessage), so `serve` can stamp the
+   *  op it is serving. Only this worker's own page's ops (a follower tab's request reaches serve as a clone: not here). */
+  const timeOf = new WeakMap()
 
   /** The replay's yield (consumer.js `yieldTo`): a new task, nothing more (the header: never a wait on a read's I/O). */
   async function _yieldBehindUrgent() {
@@ -448,9 +472,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return cols
   }
 
+  /** The fourth exception: is the expired held D to be taken now? D named on screen, the page's switch on, D due (the
+   *  manifest names a build not held, and smallFirst took no delta from it), its held copy expired, not tried yet. */
+  function _expiredDDue(manifest, useExt, tried) {
+    const D = FIRST_SEED_D
+    if (!engine || !expiredDOn || !firstWant.has(D) || tried.has(D)) return false
+    return engine.due(manifest, { ext: useExt }).includes(D) && engine.expired(D)
+  }
+
   /** D's first seed downloading gives way to a smaller first seed now due (DOWNLOAD_JITTER_MS, D's rule): aborted, its
-   *  bytes kept for the resume. Never for a timeframe held or already tried (nothing smaller due: D runs on). */
+   *  bytes kept for the resume. Never for a timeframe held or already tried (nothing smaller due: D runs on). Also wakes
+   *  the expired D's short jitter (`smallWake`), so a smaller seed named meanwhile goes first. */
   function _yieldD() {
+    try { smallWake?.() } catch { /* none */ }
     try { if (dSeed && !dSeed.ctl.signal.aborted && dSeed.smallDue()) dSeed.ctl.abort() } catch { /* D runs on */ }
   }
 
@@ -465,7 +499,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     return !!d && !!w && d === manifest.build && w !== d
   }
 
-  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false) {
+  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false, expiredD = true) {
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? IN_VIEW_TFS.filter((tf) => inView.includes(tf)) : []
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait,
@@ -487,6 +521,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     if (blocked) { lastIngest = [blocked]; return { status: 'no-room', until: blocked.until } }
     lastManifestAt = now()
     firstWant = new Set(named)
+    expiredDOn = expiredD !== false
     // this ingest may ask for EXT packs: the asking page's switch, and ⭐ DATA SAVER (SAVE_DATA above)
     let saveData = false
     try { saveData = connection()?.saveData === true } catch { saveData = false }
@@ -504,6 +539,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       // each tried once per ingest; the feed starts on the first one that serves, as after any ingest
       const first = []
       const tried = new Set()
+      let expiredDAt = null       // the expired D's start (EXPIRED_D_JITTER_MS), drawn once per ingest
       /** The slots to first-seed now, D's own rule aside (`held`: engine.info()). */
       const smallFirst = (held) => {
         const only = []
@@ -520,7 +556,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
           if (tried.has(slot) || only.includes(slot) || !(engine.expired(slot) || _wmBesideOtherD(slot, manifest, held))) continue
           const x = isExtSlot(slot)
           const tf = tfOfSlot(slot)
-          const delta = (x ? manifest.ext?.[tf] : manifest.tfs[tf])?.delta
+          const delta = (x ? v2Overlay(manifest).ext?.[tf] : v2Overlay(manifest).tfs[tf])?.delta   // (the entry ingest takes)
           const byDelta = !!delta && typeof delta === 'object' && delta.base === engine.buildOf(tf, x)
           if (byDelta || (firstWant.has(tf) && FIRST_SEED_TFS.includes(tf))) only.push(slot)
         }
@@ -538,16 +574,37 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
             continue
           }
           // ⭐ D, LAST (tfs.FIRST_SEED_D): named on screen, NO generation of it held, nothing smaller due. Main pack only.
+          // ⭐ ...else an EXPIRED held D / xD / W / M with no delta from it (the fourth exception), the same way
           const D = FIRST_SEED_D
-          if (!firstWant.has(D) || tried.has(D) || held.tfs[D] || !manifest.tfs[D]) return
-          tried.add(D)
+          const firstD = firstWant.has(D) && !tried.has(D) && !held.tfs[D] && !!manifest.tfs[D]
+          if (!firstD && !_expiredDDue(manifest, useExt, tried)) return
+          if (!firstD) {
+            // ...the expired one after its own short jitter, once per ingest; a smaller seed named meanwhile goes first
+            if (expiredDAt == null) {
+              let r = 0
+              try { r = Number(random()) } catch { r = 0 }
+              expiredDAt = now() + Math.floor(Math.min(1, Math.max(0, Number.isFinite(r) ? r : 0)) * EXPIRED_D_JITTER_MS)
+            }
+            const left = expiredDAt - now()
+            if (left > 0) {
+              let over = false
+              const woken = new Promise((resolve) => { smallWake = resolve })
+              await Promise.race([Promise.resolve(wait(left)).then(() => { over = true }), woken])
+              smallWake = null
+              if (!over) continue
+              expiredDAt = now()
+            }
+          }
+          const slot = D
+          tried.add(slot)
           const ctl = typeof AbortController === 'function' ? new AbortController() : null
           // (an ask naming a smaller first seed that is due aborts it: _yieldD)
           dSeed = ctl ? { ctl, smallDue: () => { const h = engine ? engine.info() : null; return !!h && smallFirst(h).length > 0 } } : null
           let out
-          try { out = await engine.ingestAll(manifest, { base: manifestUrl, only: [D], ext: useExt, ...(ctl ? { signal: ctl.signal } : {}) }) } finally { dSeed = null }
-          // yielded: its bytes stay on disk (engine .prog); the smaller ones go, then D again, resuming from them
-          if (ctl?.signal.aborted && !out.some((r) => r?.tf === D && r.status === 'ingested')) { tried.delete(D); continue }
+          try { out = await engine.ingestAll(manifest, { base: manifestUrl, only: [slot], ext: useExt, ...(ctl ? { signal: ctl.signal } : {}) }) } finally { dSeed = null }
+          // yielded: its bytes stay on disk (engine .prog); the smaller ones go, then this one again, resuming from them
+          const isIt = (r) => r?.tf === tfOfSlot(slot) && (r.ext === true) === isExtSlot(slot) && r.status === 'ingested'
+          if (ctl?.signal.aborted && !out.some(isIt)) { tried.delete(slot); continue }
           first.push(...out)
           _startFeedWhenQuiet()
         }
@@ -614,9 +671,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
       // (review of #4332) a background warm (a list's neighbours) never pauses a download: only the member's own read
       if (req.op === 'read' && req.urgent === true) lastUrgentAt = lastReadAt
-      if (req.urgent !== true) return _serveRead(req)
+      const tm = timeOf.get(req)
+      if (tm) tm.s = stamp()                              // (diagnostics: the serve began)
+      if (req.urgent !== true) return _serveRead(req, tm)
       urgentBusy++                                        // (diagnostics: urgentAtYield)
-      try { return await _serveRead(req) } finally { urgentBusy-- }
+      try { return await _serveRead(req, tm) } finally { urgentBusy-- }
     }
     await ready
     // (`ds`: no engine after the open is a browser with no OPFS sync access, the leader's `supported: false`)
@@ -625,7 +684,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     switch (req.op) {
       case 'info': return { ...engine.info(), ...(pieces && pieces.stats().asked ? { pieces: pieces.stats() } : {}), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs }, space: _space() }
       // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
-      case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true)
+      case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false)
       case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })
       case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
@@ -652,7 +711,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   }
 
   /** One read / readMany, as the leader answers it (serve). */
-  async function _serveRead(req) {
+  async function _serveRead(req, tm = null) {
     await made
     if (!engine) return null
     try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
@@ -669,6 +728,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (!engine) return null
     }
     const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
+    if (tm) tm.o = stamp()   // (diagnostics) every open this read waited for is done: the engine's own read starts
     // ⭐ NO HELD FILE CAN ANSWER: THE EDGE'S PIECE (2026-12-12, piece.js; OFF unless the page asked `piece: true`). Only once
     // the held files answered null (a held symbol's read is the one read it always was: no second decode). The member's own
     // read (urgent: a key press, the typed text's top name at each keystroke) waits for it, and the engine then serves it
@@ -677,15 +737,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // of the key finds it held. A readMany, a held file's symbol and a symbol a held ext pack lacks never fetch.
     if (req.op === 'read' && req.piece === true && pieces) {
       const first = rd(req.sym)
+      if (tm) tm.e = stamp()   // (diagnostics) the held files' read is done (the piece path below stamps again)
       if (first != null) return first
       if (req.urgent !== true) {
         try { pieces.want(req.sym, req.tf, { ext, background: true }).catch(() => false) } catch { /* a warm only */ }
         return null
       }
+      if (tm) tm.pc = 1   // (diagnostics) it waited for the edge's piece
       try { if (!(await pieces.want(req.sym, req.tf, { ext }))) return null } catch { return null }   // a miss: the network answers
       if (!engine) return null
     }
-    return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
+    const out = req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
+    if (tm) tm.e = stamp()   // (diagnostics) the engine's read is done
+    return out
   }
 
   const xt = createCrossTab({
@@ -722,11 +786,19 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     async onMessage(msg) {
       const { id, op } = msg || {}
       if (id == null) return
+      // ⭐ (2026-12-19, DIAGNOSTICS) THE OP'S TIMES, on opClock, sent back with its answer as `tm`: r = this worker took the
+      // message (its queue ends), s = the leader's serve began, o = the read's opens were done (its own read starts), e = the
+      // read was done, p = the answer is posted (pc: it waited for the edge's piece). Read by the page's opTimes, by nothing
+      // that decides. A read only (s/o/e); every other op carries r and p.
+      const tm = { r: stamp() }
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
-            ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
-          post({ id, ok: true, res: res ?? null }, transferablesOf(res))
+          const req = { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+            ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
+          timeOf.set(req, tm)
+          const res = await xt.request(req)
+          tm.p = stamp()
+          post({ id, ok: true, res: res ?? null, tm }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })
         }

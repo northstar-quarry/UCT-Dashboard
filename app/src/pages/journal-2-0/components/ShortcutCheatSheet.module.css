@@ -8,8 +8,6 @@
   margin: 0 0 4px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -61,8 +59,6 @@
 .then {
   font-size: 10px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 /* Review N9: the separator of a CHORD (keys pressed together). */

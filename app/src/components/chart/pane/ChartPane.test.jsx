@@ -87,10 +87,12 @@ test('renders identity, timeframe bar and chart from props alone', () => {
   expect(screen.getByText('Market Cap')).toBeTruthy()
 })
 
-test('density="compact" drops the meta row and the session toggle, keeps identity + timeframes', () => {
+// (owner 2026-12-19: every chart location has the main chart's header) compact no longer sheds by itself: it draws the
+// main chart's one row (the row's fit ladder sheds what the width cannot hold; jsdom lays out nothing, so all of it)
+test('density="compact" draws the main chart\'s full header: stats, session switch, identity + timeframes', () => {
   render(<ChartPane sym="NVDA" tf="D" density="compact" onTfChange={() => {}} />)
-  expect(screen.queryByText('Market Cap')).toBeNull()
-  expect(screen.queryByRole('group', { name: 'Chart session view' })).toBeNull()
+  expect(screen.getByText('Market Cap')).toBeTruthy()
+  expect(screen.getByRole('group', { name: 'Chart session view' })).toBeTruthy()
   expect(screen.getByTestId('sym-label')).toBeTruthy()
   expect(screen.getByRole('button', { name: '1D' })).toBeTruthy()
 })
@@ -106,10 +108,13 @@ test('omitting onSymbolChange renders a static, non-interactive label', () => {
 // request — and its 5-min poll loop — for a meta row that `compact` drops entirely.
 // useFundamentalSnapshot(sym, enabled) is the real hook signature; ChartPane must
 // pass `enabled=false` whenever the meta row can't render.)
-test('density="compact" fetches fundamentals with enabled=false (no fetch storm for a row it never renders)', () => {
+test('density="mini" fetches fundamentals with enabled=false (no fetch storm for a row it never renders); compact shows the row, so fetches', () => {
+  useFundamentalSnapshot.mockClear()
+  render(<ChartPane sym="NVDA" tf="D" density="mini" onTfChange={() => {}} />)
+  expect(useFundamentalSnapshot).toHaveBeenCalledWith('NVDA', false, expect.any(Function))   // (+ the pane's rest gate)
   useFundamentalSnapshot.mockClear()
   render(<ChartPane sym="NVDA" tf="D" density="compact" onTfChange={() => {}} />)
-  expect(useFundamentalSnapshot).toHaveBeenCalledWith('NVDA', false, expect.any(Function))   // (+ the pane's rest gate)
+  expect(useFundamentalSnapshot).toHaveBeenCalledWith('NVDA', true, expect.any(Function))
 })
 
 test('density="full" (the /charts default) still fetches fundamentals with enabled=true', () => {
@@ -122,7 +127,7 @@ test('density="full" (the /charts default) still fetches fundamentals with enabl
 // resource while its info row can show (lib/symbolResourceWarm.js asks for the rows ahead). The
 // hook's own suite proves the warm; this proves THIS pane is the one holding it, and that a pane
 // which cannot show the row (compact, mini) holds nothing, so no row is asked for on its behalf.
-test('a pane showing the info row holds the snapshot for the rows ahead; compact and mini panes hold nothing', async () => {
+test('a pane showing the info row holds the snapshot for the rows ahead (compact too, since 12-19); a mini pane holds nothing', async () => {
   const { symbolResourceWarmStats, __resetSymbolResourceWarm } = await import('../../../lib/symbolResourceWarm')
   __resetSymbolResourceWarm({ painted: true })
   const full = render(<ChartPane sym="NVDA" tf="D" onSymbolChange={() => {}} onTfChange={() => {}} />)
@@ -131,7 +136,7 @@ test('a pane showing the info row holds the snapshot for the rows ahead; compact
   full.unmount()
   expect(symbolResourceWarmStats().resources, 'released with the pane').toBe(0)
   const compact = render(<ChartPane sym="NVDA" tf="D" density="compact" onTfChange={() => {}} />)
-  expect(symbolResourceWarmStats().resources).toBe(0)
+  expect(symbolResourceWarmStats().resources, 'a compact pane shows the info row (12-19)').toBe(2)
   compact.unmount()
   render(<ChartPane sym="NVDA" tf="D" density="mini" onTfChange={() => {}} />)
   expect(symbolResourceWarmStats().resources).toBe(0)
@@ -219,15 +224,14 @@ test('density="mini" fetches fundamentals with enabled=false (it never renders t
   expect(useFundamentalSnapshot).toHaveBeenCalledWith('NVDA', false, expect.any(Function))   // (+ the pane's rest gate)
 })
 
-// --- Owner-feedback Defect 1: the settings gear must not lie about being live ---
-// A surface that IS the user's one chart (stored=null, no onStore) now reads
-// its settings from the /charts workspace layout, so an edit made through this
-// popup's gear would write the lower-priority global chart_settings pref and
-// visibly do nothing. Hide the gear there; keep it wherever a real write sink
-// exists (onStore, i.e. a /charts widget/tab).
-test('stored={null} with no onStore renders no settings gear (a write here would silently no-op)', () => {
+// --- Owner 2026-12-19: every chart carries the main chart's settings, editable there too ---
+// A surface that IS the user's one chart (stored=null, no onStore) reads the main /charts chart's
+// settings and now WRITES them too (mainChartWriter.js, pinned in useChartSurfaceSettings.test.js),
+// so its gear is a live door, not a no-op: it renders, like on /charts. (Before 12-19 it was hidden
+// because the write went to the outranked chart_settings seed.)
+test('stored={null} with no onStore renders the settings gear (its edits write the main chart)', () => {
   render(<ChartPane sym="NVDA" tf="D" onSymbolChange={() => {}} onTfChange={() => {}} stored={null} />)
-  expect(screen.queryByRole('button', { name: 'Chart settings' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Chart settings' })).toBeTruthy()
 })
 
 test('onStore supplied (a /charts widget/tab) still renders the settings gear', () => {
@@ -412,7 +416,7 @@ test('each optional info-row field holds exactly the read behind it; a header wi
     }
     // a pane that cannot show the row holds none of them, whatever its settings say
     __resetSymbolResourceWarm({ painted: true })
-    render(<ChartPane sym="NVDA" tf="D" density="compact" onTfChange={() => {}} stored={{ header: { fields: ['perf5d', 'theme', 'rvol'] } }} onStore={vi.fn()} />)
+    render(<ChartPane sym="NVDA" tf="D" density="mini" onTfChange={() => {}} stored={{ header: { fields: ['perf5d', 'theme', 'rvol'] } }} onStore={vi.fn()} />)
     expect(symbolResourceWarmStats().resources).toBe(0)
   } finally {
     vi.unstubAllGlobals()

@@ -103,8 +103,10 @@ const ChartPane = (await import('./ChartPane')).default
 
 beforeEach(() => { toggleSpy.mockClear() })
 
+// The chart's own tab stop (the named region that arms Shift+F), not merely the first focusable thing:
+// since 2026-12-19 an own-chart surface's header stats are editable buttons and come first in the DOM.
 function focusablePane(container) {
-  return container.querySelector('[tabindex="0"]')
+  return container.querySelector('[role="region"][tabindex="0"]')
 }
 
 test('Shift+F on the pane flags the ticker and shows the toast (real DOM, real handler)', () => {

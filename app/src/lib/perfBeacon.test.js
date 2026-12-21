@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FIRST_CANDLES_MARK, INTERACTION_GLOBAL, MAX_API, MAX_BODY_BYTES, MAX_SWITCH_SENDS, REPORT_AFTER_MS, SWITCH_SEND_GAP_MS, SWITCH_SPEED_GLOBAL, apiTemplate, buildReport, interactionsBody, interactionsField, pageTemplate, startPerfBeacon, switchesField } from './perfBeacon'
+import { FIRST_CANDLES_MARK, INTERACTION_GLOBAL, MAX_API, MAX_BODY_BYTES, MAX_SWITCH_SENDS, REPORT_AFTER_MS, SWITCH_SEND_GAP_MS, SWITCH_SPEED_GLOBAL, apiTemplate, buildReport, formFactor, perfClient, interactionsBody, interactionsField, pageTemplate, startPerfBeacon, switchesField } from './perfBeacon'
 import { INTERACTION_GLOBAL as RUM_GLOBAL, RUM_BUFFER, RUM_RIG_KEY, RUM_TYPES } from './interactionSpeed'
 import { FIRST_CHART_PAINT_EVENT } from './barsPackClient'
 import { SWITCH_SPEED_GLOBAL as INSTRUMENT_GLOBAL } from './switchSpeed'
@@ -100,6 +100,39 @@ describe('startPerfBeacon', () => {
     vi.useRealTimers()
     expect(JSON.parse(await withChart.beacons[0].blob.text())).toMatchObject({ client: 'desktop', candles: 612 })
     expect(JSON.parse(await noChart.beacons[0].blob.text()).candles).toBeUndefined()
+  })
+
+  it('names the client from the shell (ios/android are clients too) and keeps desktop: true working', async () => {
+    expect(perfClient()).toBe('browser')
+    window.uctNative = { platform: 'ios', bridgeVersion: 1, capabilities: [] }
+    try {
+      expect(perfClient()).toBe('ios')
+      vi.useFakeTimers()
+      const env = fakeEnv()
+      startPerfBeacon({ ...env })
+      vi.advanceTimersByTime(REPORT_AFTER_MS)
+      vi.useRealTimers()
+      expect(JSON.parse(await env.beacons[0].blob.text())).toMatchObject({ client: 'ios' })
+    } finally {
+      delete window.uctNative
+    }
+    expect(buildReport({ pathname: '/', origin: O, client: 'android', resources: [] }).client).toBe('android')
+  })
+
+  it('tells a phone, a tablet and a desktop apart by touch and screen, not by viewport', () => {
+    const w = (touch, sw, sh, fine = false, ua = '') => ({
+      navigator: { maxTouchPoints: touch, userAgent: ua },
+      screen: { width: sw, height: sh },
+      matchMedia: () => ({ matches: fine }),
+    })
+    expect(formFactor(w(5, 390, 844))).toBe('phone')
+    expect(formFactor(w(5, 844, 390))).toBe('phone')
+    expect(formFactor(w(5, 820, 1180))).toBe('tablet')
+    expect(formFactor(w(5, 1024, 1366, true, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'))).toBe('tablet')
+    expect(formFactor(w(0, 1440, 900, true, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'))).toBe('desktop')
+    expect(formFactor(w(0, 390, 844))).toBe('desktop')              // a narrow desktop window is still a desktop
+    expect(formFactor(w(10, 1920, 1080, true))).toBe('desktop')      // a touchscreen laptop with a mouse
+    expect(formFactor({ get navigator() { throw new Error('x') } })).toBeUndefined()
   })
 
   it('sends exactly once, after the report delay', async () => {

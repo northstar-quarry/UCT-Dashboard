@@ -88,6 +88,52 @@ describe('useRowLadder on a hidden layer', () => {
     expect(result.current).toBe(3)
     expect(owedFitStats().batches).toBe(0)
   })
+  it('H2b (2026-12-19, red first) the show of an AIMED pane (a decided typed name\'s layer) reads nothing in its own task: its frame does', async () => {
+    const { result, rerender } = mount(2)
+    hidden = true
+    need = 5
+    rerender({ width: 800, content: 'GOOGL', aimedNow: () => true })
+    frames = []   // (the aimed batch's own after-frame read is another path: H2b is about the show)
+    reads = 0
+    await act(async () => { show(); for (let i = 0; i < 5; i++) await Promise.resolve() })
+    expect(reads, 'a forced layout in the typed flip\'s own task').toBe(0)
+    expect(result.current).toBe(2)
+    expect(frames.length, 'the show asked for its frame').toBe(1)
+    act(() => { runFrame() })
+    expect(reads).toBeGreaterThan(0)
+    expect(result.current, 'the pane was not fitted in the show\'s frame').toBe(5)
+    expect(owedFitStats().onShow).toBe(1)
+  })
+  it('H2c CONTROL the same show NOT aimed (a click, an arrow) still reads in a microtask of the show\'s task', async () => {
+    const { result, rerender } = mount(2)
+    hidden = true
+    need = 5
+    rerender({ width: 800, content: 'GOOGL', aimedNow: () => false })
+    frames = []
+    reads = 0
+    await act(async () => { show(); await Promise.resolve() })
+    expect(reads).toBeGreaterThan(0)
+    expect(result.current).toBe(5)
+    expect(frames.length, 'a frame was asked for a show that is not aimed').toBe(0)
+  })
+  it('H2d an aimed pane hidden again before its show\'s frame reads nothing in it; an unmount cancels the frame request', async () => {
+    const { result, rerender, unmount } = mount(2)
+    hidden = true
+    need = 5
+    rerender({ width: 800, content: 'GOOGL', aimedNow: () => true })
+    frames = []
+    reads = 0
+    await act(async () => { show(); await Promise.resolve() })
+    hidden = true
+    act(() => { runFrame() })
+    expect(reads).toBe(0)
+    expect(result.current).toBe(2)
+    frames = []
+    await act(async () => { show(); await Promise.resolve() })
+    expect(frames.length, 'the show asked for its frame').toBe(1)
+    unmount()
+    expect(frames.length, 'the unmounted pane left its frame request').toBe(0)
+  })
   it('H4 mounted hidden: the first measure waits for idle time', () => {
     hidden = true
     need = 3

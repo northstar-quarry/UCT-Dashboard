@@ -133,7 +133,7 @@ class TestSweepValidArrival:
         assert fires[0]["freshness_class"] is None  # honest -- SEC is not a D1-typed feed
         assert fires[0]["detail"]["form"] == "10-Q"
         assert len(_no_real_delivery) == 1
-        assert _no_real_delivery[0]["extra_data"]["research_url"] == "/research/AAPL"
+        assert _no_real_delivery[0]["extra_data"]["research_url"] == "/today?hub=AAPL"
 
         # watermark advanced
         row = predicates.get_predicate(pid)

@@ -71,7 +71,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 
-from api.services import build_manifest, request_ip
+from api.services import build_manifest, public_page_head, request_ip
 from api.services.static_assets import ImmutableStaticFiles
 
 logger = logging.getLogger("uct.front")
@@ -173,6 +173,7 @@ ROOT_FILES = (
     ("/favicon.svg", "favicon.svg", "image/svg+xml", None),
     ("/vite.svg", "vite.svg", "image/svg+xml", None),
     ("/og-image.png", "og-image.png", "image/png", "public, max-age=86400"),
+    ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png", "public, max-age=86400"),
     ("/og-coming-soon.png", "og-coming-soon.png", "image/png", "public, max-age=86400"),
     ("/q1-probe.html", "q1-probe.html", "text/html; charset=utf-8", "no-store"),
     ("/robots.txt", "robots.txt", "text/plain; charset=utf-8", None),
@@ -200,6 +201,10 @@ PROXY_PATHS = (
     # nothing. ⛔ The in-app rail (registered ahead of `spa_fallback`) does NOT cover this:
     # that one is about ordering INSIDE `api.main`, and the front door sits above it.
     "/flow/alert",
+    # iOS universal links / Android app links (api/routers/well_known.py): JSON built from
+    # Railway knobs on `web`, 404 while unset. Never the app shell.
+    "/.well-known/apple-app-site-association",
+    "/.well-known/assetlinks.json",
 )
 
 PUBLIC_NOTE_PATH_PREFIXES = ("/share/n", "/p")
@@ -548,7 +553,7 @@ def create_app(dist: str | None = None, upstream: str | None = None,
             headers["Link"] = hints
         if is_public_note_path(full_path):
             headers.update(PUBLIC_NOTE_HEADERS)
-        return FileResponse(os.path.join(dist, "index.html"), headers=headers)
+        return public_page_head.shell_response(os.path.join(dist, "index.html"), full_path, headers)
 
     app.add_api_route("/{full_path:path}", shell, methods=["GET", "HEAD"], include_in_schema=False)
     app.add_api_route("/{full_path:path}", proxy, methods=NON_READ_METHODS, include_in_schema=False)

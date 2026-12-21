@@ -25,7 +25,8 @@ export const MAX_JS_ROUNDS = 2
 export const MARKER_SIZE = 1.5
 const MARKER = Object.freeze({ above: { position: 'aboveBar', shape: 'arrowDown' }, below: { position: 'belowBar', shape: 'arrowUp' }, size: MARKER_SIZE })
 const INPUT_KINDS = Object.freeze({ int: 'int', float: 'float', number: 'float', bool: 'bool', boolean: 'bool',
-  color: 'color', colour: 'color', symbol: 'string', choice: 'enum', source: 'enum', session: 'string', date: 'string' })
+  color: 'color', colour: 'color', symbol: 'string', choice: 'enum', source: 'enum', session: 'string', date: 'string',
+  text: 'string' })
 const SESSION = /^\d{4}-\d{4}(?::[1-7]{1,7})?$/
 //: (2026-12-13) a source setting's list: the series a JavaScript run reads by name (`prelude.js::__BUILTIN`)
 export const SOURCE_OPTIONS = Object.freeze([['close', 'Close'], ['open', 'Open'], ['high', 'High'], ['low', 'Low'],
@@ -46,6 +47,15 @@ export function isCalendarDay(v) {
  * `bar.symbol(bar.input.<key>)`: a text box, upper-cased, held to the store's spelling, and a read the chart fetches,
  * `scriptRead: 'symbol'`, `engine/jsLane/scriptReads.js::scriptDocumentAt`).
  */
+const AW_VALUE = (v) => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))
+function activeWhenOf(aw) {
+  if (!aw || typeof aw !== 'object' || typeof aw.key !== 'string' || !aw.key) return null
+  if ('equals' in aw && AW_VALUE(aw.equals)) return { key: aw.key, equals: aw.equals }
+  if ('notEquals' in aw && AW_VALUE(aw.notEquals)) return { key: aw.key, notEquals: aw.notEquals }
+  if (Array.isArray(aw.in) && aw.in.length && aw.in.length <= 12 && aw.in.every(AW_VALUE)) return { key: aw.key, in: [...aw.in] }
+  return null
+}
+
 export function storedInputOf(key, s) {
   const type = s && INPUT_KINDS[s.type]
   if (!type) return null
@@ -55,10 +65,16 @@ export function storedInputOf(key, s) {
   const words = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '')
   const group = words(s.group, 40)
   const tooltip = words(s.tooltip, 200)
-  const base = { key, label: s.label || key, type, default: s.default, ...(group ? { group } : {}), ...(tooltip ? { tooltip } : {}) }
+  // (2026-12-20, PAR-17) greyed unless another setting has a value (`prelude.js::__checkActiveWhen` checked its shape)
+  const aw = activeWhenOf(s.activeWhen)
+  const base = { key, label: s.label || key, type, default: s.default, ...(group ? { group } : {}), ...(tooltip ? { tooltip } : {}),
+    ...(aw ? { activeWhen: aw } : {}) }
   if (s.type === 'symbol') {
     const v = typeof s.default === 'string' ? s.default.trim().toUpperCase() : ''
-    if (!new RegExp(CROSS.tickerPattern).test(v)) return null
+    // ⭐ (2026-12-20) an EMPTY default is "not set yet" (a trade planner's eight ticker boxes): the box stays, for the member
+    // to type into, and nothing is read until they do (`scriptDocumentAt` skips an empty value; the schema allows it).
+    // ⚰️ Dropped here, the boxes never reached the panel and the build could never draw (P5564n capability-N044).
+    if (v !== '' && !new RegExp(CROSS.tickerPattern).test(v)) return null
     return { ...base, default: v, pattern: CROSS.tickerPattern, case: 'upper', maxLength: 7, placeholder: 'SPY',
       hint: 'A US ticker such as SPY or BRK.B', scriptRead: 'symbol' }
   }
@@ -79,6 +95,10 @@ export function storedInputOf(key, s) {
     const v = typeof s.default === 'string' ? s.default.trim() : ''
     return isCalendarDay(v) ? { ...base, default: v, pattern: DATE_INPUT_PATTERN, maxLength: 10, placeholder: 'YYYY-MM-DD' } : null
   }
+  if (s.type === 'text') {
+    // ⭐⭐ (2026-12-19) words the member types (a caption, a title): a text box of at most 64 characters (`prelude.js::__TEXT_INPUT_MAX`, the schema's string cap)
+    return typeof s.default === 'string' && s.default.length <= 64 ? { ...base, maxLength: 64 } : null
+  }
   if (s.type === 'source') {
     return SOURCE_OPTIONS.some(([v]) => v === s.default) ? { ...base, options: SOURCE_OPTIONS.map((o) => [...o]) } : null
   }
@@ -98,12 +118,21 @@ function newId() {
   return `u_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
 }
 
+/** A program's own pane range (`indicator({ scale: { min, max } })`, checked by the prelude), else null. */
+function fixedScale(meta) {
+  const s = meta && meta.scale
+  return s && Number.isFinite(s.min) && Number.isFinite(s.max) && s.max > s.min ? { min: s.min, max: s.max } : null
+}
+
 /** The stored definition for a program whose sandbox run declared `meta`. */
 export function definitionFromScript({ source, data = [], name = '', reply = '' }, meta, { id = newId() } = {}) {
   // ⭐⭐ (2026-11-30, gap #2) every output as the row the chart already draws: colour by bar, fills, backgrounds, levels and
   // candles included (`engine/jsLane/scriptDrawings.js::plotsFromScriptMeta`, the one mapping)
   const { plots, paints } = plotsFromScriptMeta(meta, MARKER)
-  const inputs = Object.entries((meta && meta.inputs) || {}).map(([key, s]) => storedInputOf(key, s)).filter(Boolean)
+  const stored = Object.entries((meta && meta.inputs) || {}).map(([key, s]) => storedInputOf(key, s)).filter(Boolean)
+  // a condition on a setting the panel could not hold is dropped, never stored to fail the definition's check
+  const kept = new Set(stored.map((i) => i.key))
+  const inputs = stored.map((i) => (i.activeWhen && !kept.has(i.activeWhen.key) ? (({ activeWhen, ...rest }) => rest)(i) : i))
   const title = String(name || (meta && meta.name) || 'Indicator').slice(0, 60)
   // ⭐⭐ (2026-11-30, gap #1) the other symbols and higher timeframes the program declares, as the SANDBOX read its
   // declaration (never a regex of the source): stored so the chart knows what to fetch before any run
@@ -117,7 +146,9 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
       ...(symbols.length ? { symbols } : {}), ...(timeframes.length ? { timeframes } : {}) },
     meta: { name: title, shortName: chipName(title), category: 'Custom', description: String(reply || '').slice(0, 400),
       tags: ['custom', 'javascript'] },
-    placement: meta && meta.pane === 'price' ? { target: 'price' } : { target: 'pane', pane: { height: 0.2 } },
+    // (2026-12-20) a program's own 'scale: { min, max }' frames its pane as the chart's RSI is (`pool.fixedRangeProvider`)
+    placement: meta && meta.pane === 'price' ? { target: 'price' }
+      : { target: 'pane', pane: { height: 0.2 }, ...(fixedScale(meta) ? { scale: fixedScale(meta) } : {}) },
     inputs, plots,
     ...(paints.length ? { paints } : {}),
   }

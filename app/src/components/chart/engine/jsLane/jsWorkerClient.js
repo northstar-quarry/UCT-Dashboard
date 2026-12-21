@@ -9,6 +9,28 @@
 // WORK is the same on every computer and is not tried again.
 // ⛔ A WORKER THAT CANNOT START OR KEEPS CRASHING answers `unavailable`: the caller runs the script on the page.
 import { limitsFor, clockSentence } from './scriptLimits.js'
+import { SCRIPT_READ_BACK_MAX } from './scriptReads.js'
+import CROSS from '../../builder/authoring/crossContext.json'
+
+/** ⭐⭐ (2026-12-20, set n capability-N118: a 30-session table over a 50-session low, on a 5 minute chart, took 82 worker
+ *  rounds, 7.8 s on 4,800 bars, and the member's chart said "running" past the picture) A READ k PERIODS BACK IS ONE OF A
+ *  RUN: a loop over days stops at its first missing value, so each round named ONE more day. With a read k back the
+ *  same field's next `scriptReadAhead` days are computed in the same round (the server lane's twin, `read_ahead`). */
+export const SCRIPT_READ_AHEAD = CROSS.scriptReadAhead
+const PLAIN_READ = /^([^|]*)\|([^|]+)\|(open|high|low|close|volume)(?:\|([1-9][0-9]*))?$/
+export function withReadsAhead(keys) {
+  const out = []
+  const seen = new Set()
+  const add = (k) => { if (!seen.has(k)) { seen.add(k); out.push(k) } }
+  for (const key of keys) {
+    add(key)
+    const m = PLAIN_READ.exec(String(key))
+    if (!m) continue
+    const back = m[4] ? Number(m[4]) : 0
+    for (let k = back + 1; k <= Math.min(SCRIPT_READ_BACK_MAX, back + SCRIPT_READ_AHEAD); k++) add(`${m[1]}|${m[2]}|${m[3]}|${k}`)
+  }
+  return out
+}
 
 const GRACE_MS = 5000
 const MAX_LOST = 3
@@ -52,7 +74,8 @@ export function createJsWorkerClient({ factory = defaultFactory, setTimer = setT
       // starts over). A read asked again after it was sent (a host that answered nothing) settles the run, never a loop.
       const keys = Array.isArray(m.need) ? m.need : [m.need]
       if (keys.every((key) => job.have[key])) return settle(job, { error: { code: 'script:runtime', message: `the read ${keys[0]} could not be computed` } })
-      for (const key of keys) {
+      // the days after a read k back, in the same round (`withReadsAhead`); one the run never asks for is never sent to it
+      for (const key of withReadsAhead(keys)) {
         if (job.have[key]) continue
         let ans
         try { ans = job.read(key) } catch (e) { ans = { guard: (e && e.guard) || 'script:runtime', message: String((e && e.message) || e) } }

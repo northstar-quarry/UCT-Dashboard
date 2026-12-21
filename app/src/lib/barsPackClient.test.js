@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // Mock the IDB import so the hot-pack ingest can be asserted without a real
 // IndexedDB. vi.hoisted lets the mock factory (hoisted to top) reference the spies.
-const { idbImportPack, idbApplyDelta, idbCountPresent, sample } = vi.hoisted(() => ({
+const { idbImportPack, idbApplyDelta, idbCountPresent, idbHeldOf, sample } = vi.hoisted(() => ({
   idbImportPack: vi.fn(), idbApplyDelta: vi.fn(), idbCountPresent: vi.fn(async (keys) => keys.length),
+  idbHeldOf: vi.fn(async (entries) => entries),
   sample: { syms: Array.from({ length: 64 }, (_, i) => `T${String(i).padStart(2, '0')}`) },
 }))
-vi.mock('../utils/barsIDB', () => ({ idbImportPack, idbApplyDelta, idbCountPresent }))
+vi.mock('../utils/barsIDB', () => ({ idbImportPack, idbApplyDelta, idbCountPresent, idbHeldOf }))
 // the universe's busiest tickers: the presence probe's sample (64 of them unless a test says otherwise)
 vi.mock('./tickerUniverse', () => ({ cachedUniverseSample: (n) => sample.syms.slice(0, n) }))
 let light = false
@@ -765,5 +766,55 @@ describe('the full pack ingests wait for the first chart (2026-11-10)', () => {
     const chart = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
     // setChartReady(true), then (after any comment lines) markFirstChartPaint().
     expect(chart).toMatch(/setChartReady\(true\)\s*(\/\/[^\n]*\s*)*markFirstChartPaint\(\)/)
+  })
+})
+
+// App defect P2 (2026-12-20): a LIGHT browser applies the nightly delta to the series it holds, and only those. It held a
+// few hundred of ~39,000, and walked all of them in readwrite batches of 25 (~12 minutes in the app's WebKit), so the
+// stamp was never written and every launch downloaded the ~14 MB delta again.
+describe('the light delta: only the series this browser holds', () => {
+  const L_CFG = { base: '/api/barspack', versionKey: 'barspack.lt.version', seedKey: 'barspack.lt.seed', light: true }
+  const D = (t) => columnar([{ t, o: 1, h: 2, l: 1, c: 1.5, v: 10 }])
+  const delta = { format: 1, tickers: { AAA: { D: D('2026-12-18') }, BBB: { D: D('2026-12-18') }, CCC: { D: D('2026-12-18') } } }
+  beforeEach(() => {
+    for (const k of [L_CFG.versionKey, L_CFG.seedKey, LAYOUT_STAMP_KEY, DELTA_PROGRESS_KEY]) localStorage.removeItem(k)
+    idbApplyDelta.mockReset(); idbHeldOf.mockReset()
+    idbApplyDelta.mockImplementation(async (entries) => ({ updated: entries.length, skipped: 0, aborted: false }))
+    idbHeldOf.mockImplementation(async (entries) => entries.filter((e) => e.sym === 'BBB'))
+    globalThis.fetch = vi.fn(async (url) => (String(url).endsWith('/manifest')
+      ? { ok: true, json: async () => ({ version: '2026-12-18', shards: [{ idx: 0 }], delta: true }) }
+      : String(url).endsWith('/delta') ? { ok: true, json: async () => delta } : { ok: false, json: async () => ({}) }))
+  })
+  afterEach(() => { for (const k of [L_CFG.versionKey, LAYOUT_STAMP_KEY]) localStorage.removeItem(k) })
+
+  it('applies the held entries only, stamps the version, and the next launch downloads no delta', async () => {
+    await _run(L_CFG)
+    expect(idbApplyDelta).toHaveBeenCalledTimes(1)
+    expect(idbApplyDelta.mock.calls[0][0].map((e) => e.sym)).toEqual(['BBB'])
+    expect(localStorage.getItem(L_CFG.versionKey)).toBe('2026-12-18')
+    globalThis.fetch.mockClear()
+    await _run(L_CFG)
+    expect(globalThis.fetch.mock.calls.map((c) => String(c[0])).some((u) => u.endsWith('/delta'))).toBe(false)
+  })
+
+  it('holding none of them: nothing applied, still current', async () => {
+    idbHeldOf.mockImplementation(async () => [])
+    await _run(L_CFG)
+    expect(idbApplyDelta).not.toHaveBeenCalled()
+    expect(localStorage.getItem(L_CFG.versionKey)).toBe('2026-12-18')
+  })
+
+  it('keys that cannot be read: the whole delta, as before', async () => {
+    idbHeldOf.mockImplementation(async () => { throw new Error('blocked') })
+    await _run(L_CFG)
+    expect(idbApplyDelta.mock.calls[0][0].map((e) => e.sym).sort()).toEqual(['AAA', 'BBB', 'CCC'])
+  })
+
+  it('CONTROL: a full browser never filters (its delta keeps the whole universe it holds)', async () => {
+    const F_CFG = { ...L_CFG, light: false, versionKey: 'barspack.ft.version', seedKey: 'barspack.ft.seed' }
+    localStorage.setItem(F_CFG.versionKey, '2026-12-17')
+    await _run(F_CFG)
+    expect(idbHeldOf).not.toHaveBeenCalled()
+    localStorage.removeItem(F_CFG.versionKey)
   })
 })

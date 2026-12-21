@@ -298,6 +298,11 @@ class IngestRuntime:
 
     def attach(self, server) -> None:
         self.server = server
+        # (2026-12-21) a minute-frame repair reads the symbols members' live charts hold FIRST, so its patches reach the
+        # names they look at first (minute_frame_publisher "...AND PUBLISHES IT AS IT PROVES IT"). Read off the loop:
+        # a copy, and a set that changed while copied is no order (the publisher catches it), never a lost repair.
+        from api.services import minute_frame_publisher as _mfp
+        _mfp.set_interest(lambda: tuple(self._interest))
 
     # ── control plane: the union changed ─────────────────────────────────────
 

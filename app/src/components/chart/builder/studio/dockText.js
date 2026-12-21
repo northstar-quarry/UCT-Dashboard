@@ -54,7 +54,9 @@ export function doorNotes(t, reply = '') {
  *  The door names the rows ("the table gives Trades, Win rate and Profit factor, counted over all the history the chart has
  *  loaded"): it cannot know their values on the member's chart. Where the chart has drawn the table and every named row
  *  is in it, the line says them. ⛔ Every row or none: a list with one number missing reads as a table with a blank. */
-const TABLE_GIVES = /On the chart: the table gives (.+?), counted over all the history the chart has loaded\./
+// ⛔ (2026-12-20) the door's old wording ("all the history the chart has loaded") was untrue past 5,000 bars; saved
+// conversations still carry it, so both are read and the true one is said
+const TABLE_GIVES = /On the chart: the table gives (.+?), counted over (?:all the history the chart has loaded|every bar the indicator is calculated on)\./
 export function withTableRead(text, rows) {
   if (typeof text !== 'string' || !Array.isArray(rows) || rows.length < 2) return text
   return text.replace(TABLE_GIVES, (whole, listed) => {
@@ -71,7 +73,7 @@ export function withTableRead(text, rows) {
     if (!names || !names.every((n) => value.has(n.toLowerCase()) && value.get(n.toLowerCase()))) return whole
     const reads = names.map((n) => `${n} ${value.get(n.toLowerCase())}`)
     const said = reads.length > 1 ? `${reads.slice(0, -1).join(', ')} and ${reads[reads.length - 1]}` : reads[0]
-    return `On the chart: the table reads ${said}, counted over all the history the chart has loaded.`
+    return `On the chart: the table reads ${said}, counted over every bar the indicator is calculated on.`
   })
 }
 
@@ -82,6 +84,10 @@ export function withTableRead(text, rows) {
  *  ⛔ KEPT where it tells the member something the chart does not show at first sight: that a signal has NOT fired, or
  *  that they must scroll back to see it; and its other sentences (the table line, a blank cell) are not touched. */
 const COUNT_LINE = /On the last \d[\d,]* [a-z0-9-]+(?: [a-z0-9-]+)? bars,/g
+/** ⭐⭐ (2026-12-19, dev ask M008: "The newest New 6-month low is on 8 Apr 2025" reads awkwardly) a label that opens with
+ *  New / Last / First is said as "the latest <label> signal" (`door_self_verify.LABEL_OPENS_NEWEST` says the same). */
+const LABEL_OPENS_NEWEST = /^\s*(?:new|newest|latest|last|first)\b/i
+const newestOf = (label, first) => (label && LABEL_OPENS_NEWEST.test(label) ? `${first ? 'The' : 'the'} latest ${label} signal` : `${first ? 'The' : 'the'} newest ${label || 'signal'}`)
 export function withoutCountLine(text) {
   if (typeof text !== 'string' || !text.includes('On the last ')) return text
   let out = text
@@ -93,7 +99,7 @@ export function withoutCountLine(text) {
     // where every one of them is further back than the chart first shows, the member is told WHERE the newest is, in a
     // trader's words: no window, no count, no code-style name
     const back = /scroll back/.test(sentence) ? [...sentence.matchAll(/(?:`([^`]+)`|\bit) fired (?:once, on|\d[\d,]* times, most recently) ([^;.]+)/g)] : []
-    const said = back.length ? `${back.map((x, i) => `${i ? 'the' : 'The'} newest ${x[1] || 'signal'} is on ${x[2].trim()}`).join('; ')}: scroll back on the chart to see ${back.length > 1 ? 'them' : 'it'}.` : ''
+    const said = back.length ? `${back.map((x, i) => `${newestOf(x[1], !i)} is on ${x[2].trim()}`).join('; ')}: scroll back on the chart to see ${back.length > 1 ? 'them' : 'it'}.` : ''
     out = out.replace(sentence, said)
   }
   return out === text ? text : out.replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').trim()

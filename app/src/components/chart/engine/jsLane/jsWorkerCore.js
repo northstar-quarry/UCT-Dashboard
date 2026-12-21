@@ -34,7 +34,8 @@ export function answerJob(Q, job) {
     return { id: job.id, meta: r.meta, columns: r.columns, drawings: r.drawings }
   } catch (e) {
     if (need.length) return { id: job.id, need }
-    return { id: job.id, error: e instanceof ScriptLaneError ? { code: e.code, message: e.message }
+    return { id: job.id, error: e instanceof ScriptLaneError ? { code: e.code, message: e.message,
+      ...(Number.isInteger(e.reached) ? { reached: e.reached, bars: e.bars } : {}) }
       : { code: 'script:runtime', message: String((e && e.message) || e) } }
   }
 }

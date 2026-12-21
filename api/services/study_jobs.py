@@ -114,8 +114,12 @@ def run_reminders(now: Optional[datetime] = None, *, dispatch: Optional[Callable
     """One pass. Returns {checked, sent, not_due, finished, already}."""
     now = now or _now()
     if dispatch is None:
-        from api.services import web_push
-        dispatch = web_push.dispatch
+        # The ONE push door (the phone app and web push, iOS PR-8), as the member's
+        # "Study reminders" switch in the app.
+        from api.services import push_fanout
+
+        def dispatch(*a):
+            return push_fanout.dispatch(*a, category="study_reminders")
     if add_alert is None:
         from api.services import alerts
         add_alert = alerts.add_alert

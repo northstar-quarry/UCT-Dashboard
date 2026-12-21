@@ -1,3 +1,4 @@
+import { saveFileOrSay } from './saveFile'
 // dataExport.js — the member's server-side export door (FT-041/042/043).
 //
 // ⛔ THE SERVER DECIDES WHETHER THIS DOOR EXISTS. `/api/exports/quota` answers
@@ -26,12 +27,7 @@ function filenameFrom(r, fallback) {
 }
 
 function saveBlob(blob, name) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  URL.revokeObjectURL(url)
+  return saveFileOrSay(blob, name)   // the iOS app's share sheet, or the anchor download (lib/saveFile.js)
 }
 
 export async function downloadExport(path, { format = 'csv', method = 'GET', body,

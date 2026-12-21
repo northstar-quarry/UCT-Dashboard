@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import TickerPopup from '../../components/TickerPopup'
 import UIcon from '../../components/ui/UIcon'
 import Composer from './Composer'
+import ReportSheet from '../../components/community/LazyReportSheet'
 import FloorAvatar from './components/FloorAvatar'
 import ProfileCard from './components/ProfileCard'
 import { useThread, useCommunityStatus, apiCall } from './hooks/useCommunity'
@@ -107,6 +108,7 @@ export default function ThreadView({ threadId }) {
   const meId = user?.id
   const [replyTo, setReplyTo] = useState(null)
   const [profile, setProfile] = useState(null)
+  const [reporting, setReporting] = useState(null)   // {kind, id} being reported
   // Clickable $TICKER chips (sanitized static HTML → delegated handler + controlled popup)
   const [chipSym, setChipSym] = useState(null)
   const onChipClick = (e) => {
@@ -164,12 +166,9 @@ export default function ThreadView({ threadId }) {
     await apiCall(`/api/community/threads/${thread.id}/mod`, patch, 'PATCH')
     mutate()
   }
-  const reportItem = async (target) => {
-    const reason = window.prompt('Why are you reporting this?') || ''
-    if (!reason.trim()) return
-    await apiCall('/api/community/reports', { ...target, reason })
-    window.alert('Reported — a moderator will review it.')
-  }
+  // iOS PR-5: the Report sheet (reason + note + the 24-hour promise), never window.prompt.
+  const reportItem = (target) => setReporting(
+    target.thread_id ? { kind: 'thread', id: target.thread_id } : { kind: 'post', id: target.post_id })
   const onHighlight = async (postId, value) => {
     await apiCall(`/api/community/posts/${postId}/highlight`, { value }, 'PATCH')
     mutate()
@@ -250,6 +249,8 @@ export default function ThreadView({ threadId }) {
         </div>
       )}
       {!!thread.locked && <div className={styles.lockedNote}>This thread is locked.</div>}
+      <ReportSheet open={!!reporting} target={reporting} onClose={() => setReporting(null)}
+        onDone={() => mutate()} />
     </div>
   )
 }

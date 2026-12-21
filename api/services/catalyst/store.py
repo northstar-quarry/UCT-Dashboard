@@ -559,6 +559,19 @@ def get_user_feedback(user_id: str, market_date: str) -> dict:
         return {}
 
 
+def _consented_notes(rows) -> list[dict]:
+    """Only notes whose author said yes to AI features (App Store 5.1.2(i)): these notes go into the curator
+    and rule-learner prompts sent to Anthropic. `user_id` is read to decide and never returned."""
+    from api.services import ai_consent as _ai_consent
+    out = []
+    for r in rows:
+        d = dict(r)
+        uid = d.pop("user_id", None)
+        if _ai_consent.has_consent(uid):
+            out.append(d)
+    return out
+
+
 def get_recent_notes(days: int = 14, limit: int = 20) -> list[dict]:
     """Owner free-text notes on catalyst rows, newest first, within a rolling
     window. Feeds the curator's rubric as explicit directives AND the admin
@@ -569,7 +582,7 @@ def get_recent_notes(days: int = 14, limit: int = 20) -> list[dict]:
         with contextlib.closing(_connect()) as c:
             c.row_factory = sqlite3.Row
             rows = c.execute(
-                """SELECT ticker, note, verdict, market_date, tag, grade,
+                """SELECT user_id, ticker, note, verdict, market_date, tag, grade,
                           catalyst_type, gap_pct, created_at
                    FROM catalyst_feedback
                    WHERE note IS NOT NULL AND TRIM(note) != ''
@@ -577,7 +590,7 @@ def get_recent_notes(days: int = 14, limit: int = 20) -> list[dict]:
                    ORDER BY created_at DESC LIMIT ?""",
                 (cutoff, max(1, int(limit))),
             ).fetchall()
-            return [dict(r) for r in rows]
+            return _consented_notes(rows)
     except Exception:
         return []
 
@@ -589,15 +602,16 @@ def get_notes_since(ts: int, limit: int = 100) -> list[dict]:
     raises."""
     try:
         with contextlib.closing(_connect()) as c:
+            c.row_factory = sqlite3.Row
             rows = c.execute(
-                """SELECT ticker, note, verdict, market_date, tag, grade,
+                """SELECT user_id, ticker, note, verdict, market_date, tag, grade,
                           catalyst_type, gap_pct, created_at
                    FROM catalyst_feedback
                    WHERE note IS NOT NULL AND TRIM(note) != '' AND created_at > ?
                    ORDER BY created_at ASC LIMIT ?""",
                 (int(ts), max(1, int(limit))),
             ).fetchall()
-            return [dict(r) for r in rows]
+            return _consented_notes(rows)
     except Exception:
         return []
 

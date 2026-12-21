@@ -71,7 +71,7 @@ export const LABEL_ANCHOR = Object.freeze({
   *  adapter reads the SAME vocabulary — a `size = size.small` label on the
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
-import { spreadLabels } from './objectLabelSpread.js'
+import { spreadLabels, leftEdgeShift } from './objectLabelSpread.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
 import { parseHex, contrastRatio } from './oklab.js'
@@ -531,6 +531,12 @@ export function paintObjects(ctx, state, m) {
     if (b.extend !== 'right' && b.extend !== 'both') reachesAhead(c.x, b.bright)
     if (b.extend === 'right' || b.extend === 'both') x2 = RIGHT
     if (b.extend === 'left' || b.extend === 'both') x1 = LEFT
+    // ⭐ (2026-12-20, N154) a JavaScript box on ONE bar is that bar's width, centred on it (a Pine box keeps zero width)
+    if (b.bar_wide === true && x1 === x2) {
+      const sp = fr ? spacing(fr.prev, fr.last) || spacing(fr.first, fr.second) : null
+      const half = sp ? sp.dx / 2 : 3
+      x1 -= half; x2 += half
+    }
     place(x1, x2, a.y, c.y)
     ctx.save()
     if (b.bgcolor) {
@@ -583,7 +589,9 @@ export function paintObjects(ctx, state, m) {
     // one, which is a different claim about the market.
     // ⚰️ (2026-12-12, impossible_refuse-026) A VERTICAL LINE EXTENDS UP AND DOWN. Both its ends have one x, so snapping them to
     // the plot's left and right edges drew a near-flat diagonal across the chart instead of a line from top to bottom.
-    const upright = x1 === x2
+    // (2026-12-20, set N N076) a POINT (both ends one place: yesterday's high drawn from today's bar) extended runs flat to the
+    // side, never up or down: as upright it drew a stray vertical stroke from its price to the pane's edge.
+    const upright = x1 === x2 && y1 !== y2
     if (upright && l.extend && l.extend !== 'none') {
       const down = y2 >= y1
       const [far, near] = down ? [height, 0] : [0, height]
@@ -707,9 +715,22 @@ export function paintObjects(ctx, state, m) {
     const used = taken.get(key)
     taken.set(key, lb.yloc === 'abovebar' ? Math.min(y0, used === undefined ? Infinity : used) : Math.max(y1, used === undefined ? -Infinity : used))
   }
+  // ⭐⭐ (2026-12-19, dev ask M035: "one is cut off at the left edge") a JavaScript indicator's label whose bar is in view
+  // starts inside the plot (`objectLabelSpread.js::leftEdgeShift`). ⛔ A text with no body is measured only at a bar near
+  // the left edge, so every other label makes the canvas calls it made (the painter's calls are pinned by golden).
+  const NEAR_LEFT_PX = 240
+  const inFromLeft = (x0, anchorX) => (state.labelSpacing ? leftEdgeShift({ x0, anchorX, left: 0, right: plotRight }) : 0)
+  const textInFromLeft = (lines, x, align) => {
+    if (!state.labelSpacing || align === 'left' || !lines.length || !(x >= 0 && x <= NEAR_LEFT_PX) || typeof ctx.measureText !== 'function') return 0
+    const tw = Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0)))
+    return inFromLeft(align === 'right' ? x - tw : x - tw / 2, x)
+  }
   for (const lb of state.labels || []) {
-    const p = xy(lb.x, lb.y, lb.bx)
-    if (!p) { skipped.label += 1; continue }
+    const p0 = xy(lb.x, lb.y, lb.bx)
+    if (!p0) { skipped.label += 1; continue }
+    // ⭐ (2026-12-19, DRW-07) the program's pixel nudge moves the point the label is drawn at (absent: the same object)
+    const p = (lb.offset_x || lb.offset_y)
+      ? { ...p0, x: p0.x + (lb.offset_x || 0), y: p0.y === null ? null : p0.y + (lb.offset_y || 0) } : p0
     // ⭐ A BAR-ANCHORED LABEL WITH NO PRICE sits at the pane edge it names.
     const moved = (lifts && lifts.get(lb)) || null
     const standsAtBar = p.y === null && atBar(lb) !== null
@@ -752,7 +773,8 @@ export function paintObjects(ctx, state, m) {
       }
       if (text) {
         ctx.fillStyle = lb.textcolor || lb.color || '#2962FF'
-        lines.forEach((t, i) => { if (t) ctx.fillText(t, p.x, y + g.glyphTop - (n - 1 - i) * g.pitch) })
+        const tx = p.x + textInFromLeft(lines, p.x, ctx.textAlign)
+        lines.forEach((t, i) => { if (t) ctx.fillText(t, tx, y + g.glyphTop - (n - 1 - i) * g.pitch) })
       }
       ctx.restore()
       seen(gx0, gy0); seen(gx1, gy1)
@@ -768,13 +790,14 @@ export function paintObjects(ctx, state, m) {
         const lineTop = lb.style === 'none'
           ? (i) => y + g.noneTop - (n - 1 - i) * g.pitch
           : (i) => y + g.centredTop + (i - (n - 1) / 2) * g.pitch
+        const tx = p.x + textInFromLeft(lines, p.x, ctx.textAlign)
         if (lb.style === 'text_outline' && lb.color && typeof ctx.strokeText === 'function') {
           ctx.strokeStyle = lb.color
           ctx.lineWidth = 3
-          lines.forEach((t, i) => { if (t) ctx.strokeText(t, p.x, lineTop(i)) })
+          lines.forEach((t, i) => { if (t) ctx.strokeText(t, tx, lineTop(i)) })
         }
         ctx.fillStyle = lb.textcolor || '#FFFFFF'
-        lines.forEach((t, i) => { if (t) ctx.fillText(t, p.x, lineTop(i)) })
+        lines.forEach((t, i) => { if (t) ctx.fillText(t, tx, lineTop(i)) })
       }
       ctx.restore()
       seen(p.x, y)
@@ -786,7 +809,8 @@ export function paintObjects(ctx, state, m) {
     // a BODY: `padW` wider than its widest line and never narrower than `minW`, `bodyH` tall plus a
     // pitch per further line, the text block centred in it as `text_outline`'s is on its anchor; a
     // pointer of `pointerV` (up / down) or `pointerH` (left / right) to the anchor
-    const { w, h, pointed, pv, ph, bx, by: byAt } = labelBody(ctx, lb, p.x, y, lines, g, anchor)
+    const { w, h, pointed, pv, ph, bx: bxAt, by: byAt } = labelBody(ctx, lb, p.x, y, lines, g, anchor)
+    const bx = bxAt + inFromLeft(bxAt, p.x)      // (2026-12-19, M035) whole, inside the plot's left edge; its pointer stays on its bar
     // ⭐ (2026-12-12) ABOVE THE BAR IS THE WHOLE LABEL ABOVE IT, whichever way it points (TradingView, AMEX:SPY 1D: a
     // `label_up` at `yloc.abovebar` stands clear of the bar, its pointer still up). ⚰️ Its body hung from the anchor over the candle.
     const clear = !standsAtBar ? 0 : lb.yloc === 'abovebar' ? -Math.max(0, byAt + h - y) : Math.max(0, y - byAt)

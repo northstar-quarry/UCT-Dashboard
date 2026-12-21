@@ -5485,7 +5485,7 @@ def _et_date_of(t: Any) -> Optional[str]:
 
 
 def daily_read_placement(frame_bars: List[dict], chart_bars: List[dict], chart_tf: Any,
-                         newest_final: bool) -> Tuple[List[int], bool]:
+                         newest_final: bool, inside: bool = False) -> Tuple[List[int], bool]:
     """``(at, stale)``: the daily bar each chart bar shows (-1: none), the port of ``mtfProjection.projectFrameColumns``
     at frame ``'D'`` (its ``dwmIndices`` and its newest-bar rule). A chart bar shows the last day that had closed before
     the chart bar's own day began; never a day the bars handed skip past (the chart's previous day is the witness), and
@@ -5498,6 +5498,20 @@ def daily_read_placement(frame_bars: List[dict], chart_bars: List[dict], chart_t
         return at, False
     fk = [_et_date_of(b.get("t") if isinstance(b, Mapping) else None) for b in frame_bars]
     stale = False
+    if inside:
+        # ⭐⭐ (2026-12-20, SEC-15) the day the chart bar is INSIDE, the forming one included; a day the daily bars do not
+        # hold shows nothing, never an older one (``mtfProjection.js::insideIndices``)
+        by_key = {k: jj for jj, k in enumerate(fk) if k}
+        for i in range(n):
+            b = chart_bars[i]
+            ck = _et_date_of(b.get("t") if isinstance(b, Mapping) else None)
+            if not ck:
+                continue
+            if ck in by_key:
+                at[i] = by_key[ck]
+            else:
+                stale = True
+        return at, stale
     j = -1
     cur_key = None
     prev_key = None
@@ -5582,7 +5596,8 @@ def _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts) -> List[May
                                                                      child_opts)]
         col = [NAN] * n
         if supply:
-            at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True)
+            at, _stale = daily_read_placement(supply["bars"], bars, base, supply.get("newestFinal") is True,
+                                              inside=node.get("inside") is True)
             col = [child[j] if j >= 0 else NAN for j in at]
         columns[name] = col
         if any(not math.isfinite(v) for v in col):           # (2026-12-12) a reason for a bar this chart does not have is none
@@ -7172,6 +7187,31 @@ _WITNESS_CARRIED_CALLS = frozenset(("ema", "rma", "rsi", "atr", "atrPine", "adx"
 _SO_FAR_CALLS = frozenset(("cummax", "cummin"))
 
 
+def _reach_over(tree: Any, site: Any) -> int:
+    """⭐⭐ (2026-12-19, dev ask M009: ``cummaxSince(close, entered) - 3 * atrPine(high, low, close, 14)`` drew nothing for
+    the 14 bars after the entry) HOW FAR A FLAGGED BAR OF ``site`` REACHES AT THE ROOT. A plain operator reads each
+    argument on its own bar and no other, so an argument that does not hold the site adds nothing; through an operator
+    the reach is that of the arguments holding the site, and any other node on the way counts whole (``max_lookback``).
+    The twin of ``interpret.js::reachOver``."""
+    holds: Dict[int, bool] = {}
+
+    def has(node: Any) -> bool:
+        if node is site:
+            return True
+        if not isinstance(node, dict) or not isinstance(node.get("args"), list):
+            return False
+        if id(node) not in holds:
+            holds[id(node)] = any(has(a) for a in node["args"])
+        return holds[id(node)]
+
+    def over(node: Any) -> int:
+        if node is site or not isinstance(node, dict) or node.get("type") != "op":
+            return max_lookback(node)
+        through = [a for a in node.get("args") or [] if has(a)]
+        return max(over(a) for a in through) if through else max_lookback(node)
+    return over(tree) if has(tree) else max_lookback(tree)
+
+
 def builtin_witness_mask(tree: Any, bars: List[dict],
                          inputs: Optional[Mapping[str, Any]] = None,
                          budget: Optional[Mapping[str, Any]] = None,
@@ -7273,7 +7313,7 @@ def builtin_witness_mask(tree: Any, bars: List[dict],
                 _, flags, edge = _stoch_pine_scan(col_of(args[0]), col_of(args[1]), col_of(args[2]), w, off_listing)
                 code_at = [STOCH_FLAT_WINDOW if flags[i] == 1 else STOCH_LEFT_EDGE if edge[i] == 1 else None
                            for i in range(n)]
-        reach = max(0, root_reach - max_lookback(outermost))
+        reach = max(0, min(root_reach, _reach_over(tree, outermost)) - max_lookback(outermost))
         # only a flat-window flag is carried forever under a smoother; a left-edge flag reaches the
         # tree's own lookback and no further (review N1, ``builtinWitnessMask``)
         last_flat = -math.inf

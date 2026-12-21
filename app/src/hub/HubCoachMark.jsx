@@ -12,7 +12,7 @@
 // gesture unaided has already learned the thing the hint teaches, and showing it again after
 // that is noise.
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import styles from './hub.module.css'
 
 /**
@@ -22,6 +22,9 @@ import styles from './hub.module.css'
  * @param {boolean} props.used      The member has opened the fan at least once this session.
  * @param {() => void} props.onDismiss  Persist the dismissal.
  */
+/** How long the hint stays when the member neither scrolls nor dismisses it. */
+export const HINT_MS = 8000
+
 export default function HubCoachMark({ show, mirrored = false, used = false, onDismiss }) {
   const dismissedRef = useRef(false)
 
@@ -33,7 +36,26 @@ export default function HubCoachMark({ show, mirrored = false, used = false, onD
     }
   }, [show, used, onDismiss])
 
-  if (!show || used) return null
+  // ⭐ ONE SHORT LOOK, NEVER A LID ON THE PAGE (iOS app polish, 2026-12-20). The hint floats over whatever card
+  // sits above the pad, so it clears itself: on the member's first scroll (they are reading, not looking for
+  // shortcuts) or after HINT_MS, whichever comes first, and either counts as seen so it never returns.
+  // The app scrolls <main>, not window: a CAPTURE listener on document hears every scroller.
+  const [gone, setGone] = useState(false)
+  useEffect(() => {
+    if (!show || used || gone) return undefined
+    const clear = () => {
+      setGone(true)
+      if (!dismissedRef.current) { dismissedRef.current = true; onDismiss?.() }
+    }
+    const t = setTimeout(clear, HINT_MS)
+    document.addEventListener('scroll', clear, { capture: true, passive: true, once: true })
+    return () => {
+      clearTimeout(t)
+      document.removeEventListener('scroll', clear, { capture: true })
+    }
+  }, [show, used, gone, onDismiss])
+
+  if (!show || used || gone) return null
 
   return (
     <div

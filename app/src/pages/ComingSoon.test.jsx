@@ -64,6 +64,24 @@ describe('ComingSoon', () => {
     })
   })
 
+  // 2026-12-20 (owner): Apple's organization enrollment reads this page as the company website and
+  // rejects one with "minimal content", so the footer names the legal entity, links Help, Terms and
+  // Privacy, and says in plain facts what the product is. Mutation proof: drop "LLC" from the copyright
+  // line, or the Help link, or the about paragraph -> RED.
+  it('names the legal entity, says what the product is, and links help and the legal pages', () => {
+    const { container } = renderPage()
+    const foot = container.querySelector('footer')
+    expect(foot.textContent).toMatch(/© \d{4} Uncharted Territory LLC/)
+    expect(foot.querySelector('a[href="/help"]')).toHaveTextContent('Help')
+    expect(foot.querySelector('a[href="/terms"]')).toHaveTextContent('Terms')
+    expect(foot.querySelector('a[href="/privacy"]')).toHaveTextContent('Privacy')
+    const about = foot.querySelector('[data-cs-about]')
+    expect(about.textContent).toMatch(/market research and education platform/)
+    expect(about.textContent).toMatch(/not investment advice/)
+    // House style: zero em dashes; and no prices on the holding page.
+    expect(about.textContent).not.toMatch(/\u2014|\$/)
+  })
+
   it('keeps a route to log in for existing members', () => {
     renderPage()
     expect(screen.getByRole('link', { name: /log in/i })).toHaveAttribute('href', '/login')
@@ -229,7 +247,7 @@ describe('ComingSoon', () => {
       expect(hrefs).toEqual(expect.arrayContaining([
         'https://x.com/TSDR_Trading',
         'https://x.com/Braczyy',
-        'mailto:unchartedterritory5995@gmail.com',
+        'mailto:patrick@uctintelligence.com',
         'tel:+16127300632',
       ]))
     })

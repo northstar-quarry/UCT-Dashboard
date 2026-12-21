@@ -57,3 +57,17 @@ export function spreadLabels(boxes, { top = 0, height, blocks = () => [] }) {
 /** Are this indicator's labels kept apart: a JavaScript indicator's, unless the member turned it off ("Label spacing"). */
 export const labelSpacingOn = (def, inst) => !!(def && def.compute && def.compute.kind === 'script')
   && !(inst && inst.presentation && inst.presentation.labelSpacing === false)
+
+// ⭐⭐ (2026-12-19, dev ask M035: "unrequested stage-change labels ... one is cut off at the left edge") ... AND A LABEL IS NOT
+// CUT AT THE PLOT'S LEFT EDGE. The one move sideways there is: a label whose bar is in view and whose box would start left
+// of the plot starts at the plot's edge instead, whole. ⛔ Not one whose bar is off the plot (the member scrolled it away:
+// it leaves with its bar), and, as above, never a Pine script's.
+/** px between the plot's left edge and a label moved in from it. */
+export const EDGE_PAD = 2
+
+/** How far right a label moves to start inside the plot: 0 where it already does, or where its bar is not in view.
+ *  @param x0      where its box starts   @param anchorX  its bar   @param left, right  the plot */
+export function leftEdgeShift({ x0, anchorX, left = 0, right = Infinity, pad = EDGE_PAD }) {
+  if (!Number.isFinite(x0) || !Number.isFinite(anchorX) || anchorX < left || anchorX > right) return 0
+  return x0 < left ? left + pad - x0 : 0
+}

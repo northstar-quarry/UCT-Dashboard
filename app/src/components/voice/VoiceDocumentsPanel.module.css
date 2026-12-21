@@ -205,3 +205,8 @@
   background: rgba(239, 68, 68, 0.18);
   border-color: rgba(239, 68, 68, 0.5);
 }
+
+/* QA pass 3 follow-up: "Or paste text directly" (a 20 px summary) is a 44 px finger target on a touch screen. */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .pasteSummary { display: flex; align-items: center; min-height: var(--tap-min, 44px); }
+}

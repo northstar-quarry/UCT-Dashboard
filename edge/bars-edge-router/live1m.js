@@ -7,6 +7,9 @@
  *   /api/hist/live1m/v1/<YYYY-MM-DD>/<HHMM>.early.bin   (2026-12-15) the bars of that minute that arrived by the
  *                                                  publisher's `early_ms`, before its frame: written once, served and
  *                                                  kept exactly like a minute file (minute_frame_publisher.py header)
+ *   /api/hist/live1m/v1/<YYYY-MM-DD>/patch-<id>-<k>.json   (2026-12-21) a hole repair's k-th proven batch: the symbols
+ *                                                  proven and their vendor rows for the never-published minutes (gzip
+ *                                                  JSON, written ONCE: served and kept like a minute file, as JSON)
  *
  * stream-ingest publishes them (api/services/minute_frame_publisher.py, format in
  * api/services/minute_frames.py) to the R2 bucket bound here as `LIVE1M`, under
@@ -53,6 +56,8 @@ export const TODAY_EDGE_TTL = 60;
 
 const DATE_RE = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const HHMM_RE = /^([01]\d|2[0-3])([0-5]\d)(\.early)?\.bin$/;
+/** A repair's patch (minute_frame_publisher.patch_key): the job id is its start in ms, k its batch. */
+const PATCH_RE = /^patch-(\d{10,16})-(\d{1,4})\.json$/;
 
 /** What a live1m path names, or null. Nothing from the URL reaches the bucket except through
  *  these patterns. Minute files exist only for 04:00-19:59 ET. */
@@ -63,6 +68,7 @@ export function parseLive1mPath(pathname) {
   const [, date, file] = parts;
   if (file === "head.json") return { kind: "head", rel: `${date}/head.json` };
   if (file === "today.bin") return { kind: "today", rel: `${date}/today.bin` };
+  if (PATCH_RE.test(file)) return { kind: "patch", rel: `${date}/${file}` };
   const m = HHMM_RE.exec(file);
   if (!m) return null;
   const mod = Number(m[1]) * 60 + Number(m[2]);
@@ -123,7 +129,7 @@ export async function handleLive1m(request, env, entitled, ctx, { cache = defaul
 
   let ck = null;
   let ttl = FRAME_EDGE_TTL;
-  if (what.kind === "frame") ck = edgeKey(key);
+  if (what.kind === "frame" || what.kind === "patch") ck = edgeKey(key);
   else if (what.kind === "head") { ck = edgeKey(key); ttl = HEAD_EDGE_TTL; }
   else if (what.kind === "today" && cache) {
     // today.bin is filed under the seq the CURRENT head names (itself at most HEAD_EDGE_TTL late)
@@ -162,7 +168,7 @@ export async function handleLive1m(request, env, entitled, ctx, { cache = defaul
   }
   if (!isGzip(bytes)) return plain(502, "live1m_bad_object");
   if (ck && !fromEdge) keep(ck, bytes, ttl);
-  const cacheControl = what.kind === "frame" ? "private, max-age=86400, immutable" : "no-store";
+  const cacheControl = what.kind === "frame" || what.kind === "patch" ? "private, max-age=86400, immutable" : "no-store";
   const base = { "cache-control": cacheControl, "x-bars-edge": fromEdge ? "live1m-edge" : "live1m" };
   if (url.searchParams.get("raw") === "1") {
     return new Response(head ? null : bytes, { status: 200, headers: { ...base, "content-type": "application/gzip" } });
@@ -171,6 +177,7 @@ export async function handleLive1m(request, env, entitled, ctx, { cache = defaul
     status: 200,
     // The body is ALREADY gzip: Cloudflare must pass it through untouched, the browser inflates it.
     encodeBody: "manual",
-    headers: { ...base, "content-type": what.kind === "frame" ? FRAME_TYPE : TODAY_TYPE, "content-encoding": "gzip" },
+    headers: { ...base, "content-type": what.kind === "frame" ? FRAME_TYPE : what.kind === "patch" ? "application/json" : TODAY_TYPE,
+               "content-encoding": "gzip" },
   });
 }

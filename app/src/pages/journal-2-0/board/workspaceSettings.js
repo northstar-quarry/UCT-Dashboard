@@ -2,16 +2,18 @@
 // member has not chosen. They live in the boards' own `settings` bag (boardModel.setSetting), beside the
 // filter bar's, so they are saved, undone and carried between devices the same way. Only settings that
 // change something are here: a switch that does nothing is worse than no switch.
-export const SPACING = Object.freeze([['roomy', 'Roomy'], ['compact', 'Compact']])
-export const STYLES = Object.freeze([['cards', 'Cards'], ['outlined', 'Outlined']])
+// The board's look (gaps, headers, rows, corners, borders, shadows, themes) is the Charts board's own look system
+// (journalLook.js). Here only WHERE it comes from: the Charts board's look, or a Journal look of its own.
+// ⚰️ "Spacing" (roomy / compact) and "Widget style" (cards / outlined) were the Journal's own two look settings until
+// 2026-12-19; the Charts look's Space between widgets, Borders and Shadows replace them. A stored value is ignored.
+export const LOOK_FROM_OPTIONS = Object.freeze([['charts', 'Same as my Charts board'], ['own', 'This Journal\'s own']])
 export const PALETTES = Object.freeze([['classic', 'Green and red'], ['blue', 'Blue and orange']])
 export const OPEN_ON = Object.freeze([['last', 'The board I was on'], ['first', 'My first board'], ['session', 'The board for the time of day']])
 // What a board can be for (boardModel.SESSIONS), as the member reads it.
 export const SESSION_NAMES = Object.freeze([['premarket', 'Before the open'], ['market', 'During the session'], ['postclose', 'After the close']])
 // key in the bag -> [allowed values, default]
 const CHOICES = Object.freeze({
-  spacing: [SPACING.map(o => o[0]), 'roomy'],
-  style: [STYLES.map(o => o[0]), 'cards'],
+  lookFrom: [LOOK_FROM_OPTIONS.map(o => o[0]), 'charts'],
   palette: [PALETTES.map(o => o[0]), 'classic'],
   openOn: [OPEN_ON.map(o => o[0]), 'last'],
 })
@@ -32,5 +34,4 @@ export function stored(key, value) {
   return c && c[0].includes(value) && value !== c[1] ? [key, value] : [key, undefined]
 }
 export const isCustom = settings => LOOK_KEYS.some(k => settings?.[k] !== undefined)
-// The grid's gap for each spacing. Row height never changes: widgets are measured against it.
-export const GAPS = Object.freeze({ roomy: 10, compact: 4 })
+

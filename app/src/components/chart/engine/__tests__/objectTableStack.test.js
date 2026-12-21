@@ -5,7 +5,7 @@
 // pane put `bottom_left` over two other panes. Driven through real object layers
 // (`createObjectLayer`) on one container, as the chart does.
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { createObjectLayer } from '../objectLayer'
 import { TABLE_MARGIN } from '../objectCanvas'
 import { TABLE_STACK_GAP, restackTables } from '../objectTableStack'
@@ -158,5 +158,82 @@ describe('a table stays in its indicator\'s pane', () => {
     })
     calc.flush()
     expect(root.style.top).toBe('400px')
+  })
+})
+
+// ⭐⭐ (2026-12-19, dev asks M031, J028, M017: "a bottom-left table is drawn over the chart's own range buttons (3M/6M/YTD)")
+describe('a named table and the chart\'s own controls', () => {
+  const rangeBar = { left: 8, top: 566, right: 260, bottom: 592 }
+  const legend = { left: 8, top: 34, right: 300, bottom: 74 }
+  const sized = (root, w, h) => root.querySelectorAll('[data-uct-object-table]').forEach((el) => {
+    Object.defineProperty(el, 'offsetWidth', { value: w, configurable: true })
+    Object.defineProperty(el, 'offsetHeight', { value: h, configurable: true })
+    el.getBoundingClientRect = () => ({ height: h, width: w, top: 0, left: 0 })
+  })
+  function mountWith(container, tableRoom) {
+    const frames = []
+    const layer = createObjectLayer({
+      instanceId: 'n', container, doc: document, insets: { top: 30 },
+      raf: (cb) => { frames.push(cb); return frames.length }, cancel: () => {},
+      mapping: () => ({ width: 800, height: 600, rightInset: 60, timeToX: () => 0, priceToY: () => 0, pane: null, mainPane: null, tableRoom }),
+    })
+    return { layer, flush: () => frames.splice(0).forEach((f) => f()) }
+  }
+  const styles = (container) => [...container.querySelectorAll('[data-uct-object-table]')]
+    .map((el) => [el.getAttribute('data-uct-table-position'), el.style.top, el.style.bottom, el.style.marginTop, el.style.marginBottom, el.getAttribute('data-uct-table-nudged')])
+
+  it('keeps its corner and sits above the lookback buttons, below the legend; a free corner is untouched', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const asked = vi.fn(() => ({ beside: null, marks: [], avoid: [rangeBar, legend] }))
+    const one = mountWith(container, asked)
+    one.layer.set(state({ id: 1, position: 'bottom_left', cells: cells('a') }, { id: 2, position: 'top_left', cells: cells('b') },
+      { id: 3, position: 'top_right', cells: cells('c') }), 's1')
+    sized(container, 200, 100)
+    one.flush()
+    expect(styles(container)).toEqual([
+      ['bottom_left', '', `${TABLE_MARGIN}px`, '0px', '30px', '-30'],     // 492..592 → its foot 4 px above the buttons' top (566)
+      ['top_left', `${TABLE_MARGIN}px`, '', '40px', '0px', '40'],         // 38..138 → its head 4 px below the legend's foot (74)
+      ['top_right', `${TABLE_MARGIN}px`, '', '0px', '0px', null],
+    ])
+    // asked once: not again on a paint where nothing changed size
+    one.layer.repaint(); one.flush()
+    expect(asked).toHaveBeenCalledTimes(1)
+  })
+
+  it('a rebuilt table keeps its step before the next paint; two at one corner move together', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const one = mountWith(container, () => ({ beside: null, marks: [], avoid: [rangeBar] }))
+    const two = state({ id: 1, position: 'bottom_left', cells: cells('a') }, { id: 2, position: 'bottom_left', cells: cells('b') })
+    one.layer.set(two, 's1')
+    sized(container, 200, 100)
+    one.flush()
+    expect(styles(container).map((r) => r[4])).toEqual(['30px', '30px'])
+    expect(styles(container).map((r) => r[2])).toEqual([`${TABLE_MARGIN}px`, `${TABLE_MARGIN + 100 + TABLE_STACK_GAP}px`])
+    one.layer.set({ ...two }, 's1')       // rebuilt (unmeasured in jsdom), no paint yet
+    expect(styles(container).map((r) => r[4])).toEqual(['30px', '30px'])
+  })
+
+  it('a table nobody placed is not nudged: it chooses its corner as before', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const one = mountWith(container, () => ({ beside: null, marks: [], avoid: [rangeBar, legend] }))
+    one.layer.set(state({ id: 1, position: 'auto', cells: cells('a') }), 's1')
+    sized(container, 200, 100)
+    one.flush()
+    const el = container.querySelector('[data-uct-object-table]')
+    expect([el.getAttribute('data-uct-table-position'), el.style.marginTop, el.style.marginBottom, el.getAttribute('data-uct-table-nudged')])
+      .toEqual(['top_right', '0px', '0px', null])
+  })
+
+  it('a host that names no controls leaves every table where it was', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const one = mount(container, 'i1')
+    one.layer.set(state({ id: 1, position: 'bottom_left', cells: cells('a') }), 's1')
+    sized(container, 200, 100)
+    one.flush()
+    expect(styles(container)).toEqual([['bottom_left', '', `${TABLE_MARGIN}px`, '0px', '0px', null]])
   })
 })

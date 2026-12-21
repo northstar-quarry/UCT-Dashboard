@@ -25,15 +25,16 @@ import { WHATS_NEW_COPY } from './journal-2-0/components/notebook/onboarding/tou
 import FeatureStatusStrip from '../components/featureStatus/FeatureStatusStrip'
 import { SkipLinkPortal } from '../components/skipLinks'
 import { tourProgress, TOUR_PROGRESS } from './journal-2-0/components/notebook/onboarding/tourProgress'
-import { armedCapabilities, PREVIEW_COPY } from './journal-2-0/components/notebook/onboarding/capabilityList'
+import { armedCapabilities, capabilityLine, PREVIEW_COPY } from './journal-2-0/components/notebook/onboarding/capabilityList'
 import {
   ANSWER_PREFIX, HELP_SEARCH_ID, NEW_TICKET_HREF, QUICK_ANSWERS_ID, WALKTHROUGHS_ID,
 } from '../components/helpAnchors'
 import { mutate as swrMutate } from 'swr'
 import { SUPPORT_UNREAD_KEY } from '../hooks/useSupportUnread'
 import styles from './Support.module.css'
+import { canSellOnWeb } from '../lib/billingMode'
 
-const CONTACT_EMAIL = 'contact@uctintelligence.com'
+const CONTACT_EMAIL = 'patrick@uctintelligence.com'   // one address everywhere: /help, Terms, Privacy (pages/Help.jsx CONTACT)
 const RESPONSE_TIME = 'We reply within one business day'
 
 /** What a member is told to expect, from the measured median first reply (last 30 days). With fewer than five answered
@@ -431,7 +432,7 @@ export function NotebookCapabilitiesSection() {
       <ul className={styles.capabilityList}>
         {lines.map((c) => (
           <li key={c.id} className={styles.capabilityRow}>
-            <strong>{c.label}.</strong> {c.line}
+            <strong>{c.label}.</strong> {capabilityLine(c)}
           </li>
         ))}
       </ul>
@@ -475,7 +476,7 @@ export const FAQS = [
     group: 'trouble',
     q: 'A chart is blank, stuck, or showing wrong prices — what should I do?',
     keywords: 'chart blank stuck frozen wrong price bar candle stale broken empty',
-    a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R). Ninety-plus
+    a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R; in the phone app, close it and open it again). Ninety-plus
       percent of chart oddities are resolved the moment a fresh bundle loads.
       Still broken? Open a ticket with the ticker and a screenshot; we
       attach your browser info so we can reproduce it.</>,
@@ -486,8 +487,8 @@ export const FAQS = [
     group: 'trouble',
     q: 'A whole page (Journal / Charts / Options Flow) won\'t load',
     keywords: 'page load loading blank white screen broken crash error 404 500',
-    a: <>First try a hard refresh (Ctrl+Shift+R). If a single tab is broken but
-      others work, the SPA state is stuck — refresh from the URL bar. If
+    a: <>First try a hard refresh (Ctrl+Shift+R; in the phone app, close it and open it again). If a single
+      page is broken but others work, its state is stuck: reload it. If
       everything is down, check the service status at the top of this page: if
       we're investigating, you'll see it there.</>,
   },
@@ -515,6 +516,8 @@ export const FAQS = [
     id: 'billing-manage',
     topic: 'billing',
     group: 'account',
+    // a billing-portal answer is a purchase surface: never inside the phone app (lib/billingMode.js)
+    when: canSellOnWeb,
     q: 'How do I manage my plan, billing, or cancel?',
     keywords: 'upgrade pro subscription plan cancel invoice payment card stripe billing renew',
     a: <>Everything lives in <Link to="/settings?section=billing">Settings → Plan &amp; billing</Link>.
@@ -593,7 +596,7 @@ export const FAQS = [
     group: 'tools',
     q: 'How do price alerts and notification sounds work?',
     keywords: 'alert notification sound tone browser email discord price target ticker',
-    a: <>Right-click any ticker anywhere in the app to set a price alert. Delivery
+    a: <>Right-click any ticker anywhere in the app (on a phone or tablet, press and hold it) to set a price alert. Delivery
       and alert tones are in <Link to="/settings?section=notifications">Settings → Notifications</Link>.</>,
   },
   // ── The Notebook (wave 8, lane 8C, C1) ────────────────────────────────────
@@ -1209,6 +1212,11 @@ function ContactCard({ onNew, promise = RESPONSE_TIME }) {
       <div className={styles.contactRow}>
         <UIcon name="chat" size={14} gold={false} />
         <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+      </div>
+      {/* iOS PR-5 (App Store Guideline 1.2): the published contact for community content. */}
+      <div className={styles.contactRow}>
+        <UIcon name="flag" size={14} gold={false} />
+        <span>Something wrong on The Floor? Use Report on the post, or email us. A moderator reviews every report within 24 hours.</span>
       </div>
       <button type="button" className={`${styles.btnPrimary} ${styles.btnWide}`} onClick={onNew}>Write to support</button>
     </section>

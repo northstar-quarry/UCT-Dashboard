@@ -4,23 +4,25 @@
  */
 
 import { monthLabel, monthOffset, fmtSignedDollar, fmtSignedR } from '../../lib/calendar'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import styles from './CalendarHeader.module.css'
 
+// UCT Signature: each choice is a dropdown (ChoiceMenu, the Charts menus' own), never a row of pills.
 const VIEWS = [
-  { key: 'year', label: 'Year' },
-  { key: 'month', label: 'Month' },
-  { key: 'week', label: 'Week' },
+  { value: 'year', label: 'Year' },
+  { value: 'month', label: 'Month' },
+  { value: 'week', label: 'Week' },
 ]
 
 const MODES = [
-  { key: 'pct', label: '%' },
-  { key: 'dollar', label: '$' },
-  { key: 'r', label: 'R' },
+  { value: 'pct', label: 'Percent' },
+  { value: 'dollar', label: 'Dollars' },
+  { value: 'r', label: 'R multiple' },
 ]
 
 const BASES = [
-  { key: 'account', label: 'Account Balance' },
-  { key: 'closed', label: 'Closed Trades' },
+  { value: 'account', label: 'Account balance' },
+  { value: 'closed', label: 'Closed trades' },
 ]
 
 export default function CalendarHeader({
@@ -75,19 +77,7 @@ export default function CalendarHeader({
   return (
     <div className={styles.wrap}>
       <div className={styles.controlsRow}>
-        <div className={styles.viewPills} role="radiogroup" aria-label="Calendar view">
-          {VIEWS.map((v) => (
-            <button
-              key={v.key}
-              type="button"
-              className={`${styles.pill} ${view === v.key ? styles.pillActive : ''}`}
-              onClick={() => onViewChange(v.key)}
-              aria-pressed={view === v.key}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
+        <ChoiceMenu ariaLabel="Calendar view" value={view} options={VIEWS} onChange={onViewChange} />
 
         <div className={styles.periodNav}>
           <button type="button" className={styles.navBtn} onClick={onPrev} aria-label="Previous period">‹</button>
@@ -98,37 +88,13 @@ export default function CalendarHeader({
         {showBasisToggle && (
           <div className={styles.modeGroup}>
             <span className={styles.modeLabel}>P&amp;L basis</span>
-            <div className={styles.viewPills} role="radiogroup" aria-label="P&L basis">
-              {BASES.map((b) => (
-                <button
-                  key={b.key}
-                  type="button"
-                  className={`${styles.pill} ${basis === b.key ? styles.pillActive : ''}`}
-                  onClick={() => onBasisChange?.(b.key)}
-                  aria-pressed={basis === b.key}
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
+            <ChoiceMenu ariaLabel="P&L basis" value={basis} options={BASES} onChange={v => onBasisChange?.(v)} />
           </div>
         )}
 
         <div className={styles.modeGroup}>
           <span className={styles.modeLabel}>Color by</span>
-          <div className={styles.viewPills} role="radiogroup" aria-label="Cell intensity mode">
-            {MODES.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                className={`${styles.pill} ${mode === m.key ? styles.pillActive : ''}`}
-                onClick={() => onModeChange(m.key)}
-                aria-pressed={mode === m.key}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+          <ChoiceMenu ariaLabel="Color by" value={mode} options={MODES} onChange={onModeChange} />
         </div>
       </div>
 

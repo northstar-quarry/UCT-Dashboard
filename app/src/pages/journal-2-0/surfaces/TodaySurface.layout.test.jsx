@@ -53,7 +53,7 @@ vi.mock('../hooks/useJ2AccountComparison', () => ({
 vi.mock('../hooks/useCompassOverview', () => ({
   default: () => ({ overview: { today: {}, regime: 'Uptrend', week_to_date: {} }, isLoading: false, error: null, refresh: vi.fn() }),
 }))
-vi.mock('../hooks/useScope', () => ({ default: () => ({ isActive: scopeRef.active, scope: {}, activeCount: 0 }) }))
+vi.mock('../hooks/useScope', () => ({ default: () => ({ isActive: scopeRef.active, scope: scopeRef.active ? { symbol: 'NVDA', sides: [], setups: [], tags: [] } : {}, activeCount: 0 }) }))
 vi.mock('../hooks/useJ2EODRecaps', () => ({
   default: () => ({ recaps: [], isLoading: false, error: null, generate: vi.fn(), refresh: vi.fn() }),
 }))

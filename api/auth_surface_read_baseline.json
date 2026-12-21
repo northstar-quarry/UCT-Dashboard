@@ -14,6 +14,37 @@
  "routes": [
   {
    "method": "GET",
+   "path": "/.well-known/apple-app-site-association",
+   "kind": "public",
+   "reason": "Apple Universal Links / Password AutoFill file. Apple's CDN fetches it anonymously, so it must answer without a session; it holds only the public app id (team id + bundle id) and path rules, and answers 404 until APPLE_TEAM_ID is set (api/routers/well_known.py, iOS app program PR-4)."
+  },
+  {
+   "method": "HEAD",
+   "path": "/.well-known/apple-app-site-association",
+   "kind": "public",
+   "reason": "Apple Universal Links / Password AutoFill file. Apple's CDN fetches it anonymously, so it must answer without a session; it holds only the public app id (team id + bundle id) and path rules, and answers 404 until APPLE_TEAM_ID is set (api/routers/well_known.py, iOS app program PR-4)."
+  },
+  {
+   "method": "GET",
+   "path": "/.well-known/assetlinks.json",
+   "kind": "public",
+   "reason": "Android App Links file. Google's verifier fetches it anonymously; it holds only the public package name and the signing certificate's public SHA-256, and answers 404 until ANDROID_PACKAGE_NAME and ANDROID_CERT_SHA256 are set (api/routers/well_known.py)."
+  },
+  {
+   "method": "HEAD",
+   "path": "/.well-known/assetlinks.json",
+   "kind": "public",
+   "reason": "Android App Links file. Google's verifier fetches it anonymously; it holds only the public package name and the signing certificate's public SHA-256, and answers 404 until ANDROID_PACKAGE_NAME and ANDROID_CERT_SHA256 are set (api/routers/well_known.py)."
+  },
+  {
+   "method": "GET",
+   "path": "/apple-touch-icon.png",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "iOS home-screen icon (180x180 PNG from app/public); Safari fetches it without a session."
+  },
+  {
+   "method": "GET",
    "path": "/api/admin/audit-bars/{ticker}",
    "kind": "inline",
    "marker": "_check_admin_auth",
@@ -32,6 +63,18 @@
    "kind": "inline",
    "marker": "_require_push_secret",
    "reason": "Gated INLINE in the handler body by _require_push_secret (not a Depends), module api.debug_dump_router."
+  },
+  {
+   "method": "GET",
+   "path": "/api/app/config",
+   "kind": "public",
+   "reason": "Recorded 2026-12-19 (iOS app lane E): the phone app's launch read, called by the native shell BEFORE any sign-in so a build too old to sign in is still told to update. Carries only the minimum app version per platform and the store links (api/services/app_config.py::public_config); no member data. 60 s public cache."
+  },
+  {
+   "method": "GET",
+   "path": "/api/app/session/claim",
+   "kind": "public",
+   "reason": "Recorded 2026-12-20 (iOS app device login, #5507; App Store lane I4): the phone app's signed-out re-login door. The native shell opens it in the web view with a ONE-TIME code it just minted with its device-bound credential (POST /api/app/device-login); the code IS the access decision: 256-bit, stored hashed, burned atomically on first use, short-lived, refused if the device credential is revoked or expired (api/services/device_login.py::claim). On success it sets the session cookie and 303s to a same-origin page (safe_next); on any failure it 303s to /login. UCTApp user agent required (defence in depth), 10/minute rate limit, dark behind APP_DEVICE_LOGIN_ENABLED. It must answer without a session: getting one is its purpose."
   },
   {
    "method": "GET",

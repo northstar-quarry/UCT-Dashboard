@@ -450,12 +450,30 @@ function precisionFor(plot) {
  * engine, so `minMove * 10^p` is exactly 1 for p = 0..10 everywhere (pinned in
  * `pool.test.js`), and LWC's step is one unit of the last decimal.
  */
+// ⛔⛔ (2026-12-20, N423 "NaN% on every scale tick") LWC's OWN `type: 'percent'` IS BROKEN: it builds
+// `new PercentageFormatter(precision)`, whose argument is the price SCALE (10^precision), so precision 0 divides by zero
+// (NaN%) and precision 2 rounds every value to the nearest half. A percent is formatted here instead, one frozen format
+// per precision (a re-bind must not read as an option change).
+const PERCENT_FORMATS = new Map()
+export function percentText(v, precision) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return ''
+  const s = v.toFixed(precision)
+  return `${/^-0(\.0+)?$/.test(s) ? s.slice(1) : s}%`
+}
+function percentFormat(precision) {
+  if (!PERCENT_FORMATS.has(precision)) {
+    PERCENT_FORMATS.set(precision, Object.freeze({ type: 'custom', minMove: Number(`1e-${precision}`),
+      formatter: (v) => percentText(v, precision) }))
+  }
+  return PERCENT_FORMATS.get(precision)
+}
 function priceFormatFor(plot) {
   const precision = precisionFor(plot)
-  // ⭐ visual step 12 — a member's per-output value format: LWC's own volume (K / M / B) and
-  // percent (`%`) formatters, at the same precision and step
+  // ⭐ visual step 12 — a member's per-output value format: LWC's own volume (K / M / B) formatter, and a percent (`%`)
+  // of our own (above), at the same precision and step
   const vf = plot && plot.valueFormat
-  const type = vf === 'volume' || vf === 'percent' ? vf : 'price'
+  if (vf === 'percent') return percentFormat(precision)
+  const type = vf === 'volume' ? vf : 'price'
   return { type, precision, minMove: Number(`1e-${precision}`) }
 }
 

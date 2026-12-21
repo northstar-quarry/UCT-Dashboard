@@ -109,8 +109,6 @@ function chartNamesOf(ast, file = null) {
 // that file never mentions `settingsOverride` (asserted below), so the day one does
 // this rail goes red instead of trusting the note.
 const SPREAD_MOUNTS_VERIFIED = {
-  'app/src/pages/modelbook/shared/ChartExampleKit.jsx': 'chartProps is built in-file; no override',
-  'app/src/pages/traderArchive/PlaybookCharts.jsx': 'props built in-file; no override',
 }
 
 /** Rule 1 scan over ONE source text. Exported shape for the control below. */

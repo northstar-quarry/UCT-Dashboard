@@ -1842,6 +1842,7 @@ export default function FolderSidebar({
                 key) for a folder's actions. "+ New folder" below is outside it on purpose. */}
             <div role="tree" aria-label="Folders" ref={folderTree.ref}
               onKeyDown={folderTree.onKeyDown} onFocus={folderTree.onFocus}
+              // touch-menu: this only holds the browser's menu back after the menu key; each folder row's actions are its own visible icon buttons on touch
               onContextMenu={folderTree.onContextMenu}>
             <div className={styles.rowWrap} role="treeitem" aria-level={1}
               aria-label={`All notes, ${notesTotal ?? notes.length}`}

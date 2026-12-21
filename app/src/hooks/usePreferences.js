@@ -195,6 +195,32 @@ function flushPendingMerges() {
   const replay = _pendingMerges.splice(0)
   for (const m of replay) if (!m.op.stale() && m.op.user === prefsUser()) m.run()
 }
+// ─── NO WRITE BEFORE THE FIRST READ (Lane O2, 2026-12-20) ──────────────────────
+//
+// ⛔⛔ Every overwrite-the-account bug Lane M closed (#5557: the drill board, the volume-scan lists, the tracings, the
+// linked ticker) had one root: `setPref` POSTed before the member's preferences had been READ. A value a component
+// built from its DEFAULTS (nothing read yet, or a refused read served as `{}`) then replaced what the account held.
+// Lane M fixed each call site; this makes the class impossible at the door every one of them went through:
+//   * A `setPref` while no read has answered for this member (`_lastReadOk !== true`) waits for the read in flight;
+//     still none (refused, offline, not yet asked) ⇒ the write is HELD: shown in this tab, NOT sent, `false` returned,
+//     and a bounded re-read is scheduled (fail closed, with a retry).
+//   * When a good read lands, a held write is sent ONLY onto an EMPTY server value. A non-empty server value stands:
+//     a write made before anything was read cannot be told apart from one built on defaults, and the account wins.
+//   * Newest held write per key; dropped on a change of member (`resetPreferencesState`), never replayed for another.
+// setPrefMerged already waits for the read and merges onto it (it never posts onto an unread base).
+const _heldWrites = new Map()   // key -> { op, run }
+const _emptyServerValue = (v) => v === undefined || v === null || v === ''
+function flushHeldWrites() {
+  if (!_heldWrites.size || _lastReadOk !== true) return
+  const server = _lastGoodAnswer && typeof _lastGoodAnswer === 'object' ? _lastGoodAnswer : {}
+  const held = [..._heldWrites]
+  _heldWrites.clear()
+  for (const [key, w] of held) {
+    if (w.op.stale() || w.op.user !== prefsUser()) continue
+    if (_emptyServerValue(server[key])) w.run()
+  }
+}
+
 /** A confirmed write of `key` is newer than any merge still waiting for it: the replay must not undo it. */
 function dropPendingFor(key) {
   for (let i = _pendingMerges.length - 1; i >= 0; i -= 1) if (_pendingMerges[i].key === key) _pendingMerges.splice(i, 1)
@@ -216,7 +242,7 @@ function scheduleReread(revalidate) {
     Promise.resolve(p).then(
       (d) => {
         if (op.stale()) return
-        if (isServerBased(d)) { noteServerBase(); flushPendingMerges() } else scheduleReread(revalidate)
+        if (isServerBased(d)) { noteServerBase(); flushPendingMerges(); flushHeldWrites() } else scheduleReread(revalidate)
       },
       () => {
         if (op.stale()) return
@@ -467,7 +493,7 @@ export function resetPreferencesState() {
   _failedWrites.clear(); _inflightRead = null; _lastGoodAnswer = null
   if (_rereadTimer) clearTimeout(_rereadTimer)
   _rereadTimer = null; _rereadAttempts = 0; _rereadTotal = 0; _pendingMerges.length = 0
-  _localWrites.clear()
+  _localWrites.clear(); _heldWrites.clear()
 }
 
 /** "Whose preferences these are" changed (AuthContext publishes it: lib/prefsSession.js). */
@@ -604,8 +630,11 @@ async function postPref(key, serialized, op = beginPrefsOp()) {
 // So would a write that failed and waits for its retry (`_failedWrites`). Counted here, where every write is queued.
 let _writesOpen = 0
 /** What a reload now would cut: a setting being saved, or one that failed and waits for its retry (null: nothing). */
+// (Lane O2) a write waiting for the first read is being saved; one HELD (no read answered) is not yet saved.
+let _blindWaiting = 0
 export function preferenceWritesOpen() {
-  return _writesOpen > 0 ? 'a setting being saved' : (_failedWrites.size ? 'a setting not yet saved' : null)
+  if (_writesOpen > 0 || _blindWaiting > 0) return 'a setting being saved'
+  return (_failedWrites.size || _heldWrites.size) ? 'a setting not yet saved' : null
 }
 
 function queueWrite(key, task) {
@@ -849,6 +878,27 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
     // (derive: the result is server-based only when what it was built on was — an optimistic
     // write onto an EMPTY cache is not a base anyone may merge onto)
     const op = givenOp || beginPrefsOp()
+    // ⛔⛔ (Lane O2) NO WRITE BEFORE THE FIRST READ (see `_heldWrites`): wait for the read in flight; none answered ⇒ held.
+    // A write ISSUED before any read answered was built without the account's value: once the read answers it is sent
+    // only onto an empty server value (the same rule a held write is replayed by).
+    const blind = _lastReadOk !== true
+    if (blind && _inflightRead) {
+      _blindWaiting++
+      try { await _inflightRead } catch { /* judged below */ } finally { _blindWaiting-- }
+      if (op.stale()) return false
+    }
+    if (blind && _lastReadOk === true) {
+      const server = _lastGoodAnswer && typeof _lastGoodAnswer === 'object' ? _lastGoodAnswer[key] : undefined
+      if (!_emptyServerValue(server)) return server === serialized
+    }
+    if (_lastReadOk !== true) {
+      mutate(prev => (op.stale() ? prev : derive(prev, { ...DEFAULTS, ...prev, [key]: serialized })), false)
+      _heldWrites.delete(key)
+      _heldWrites.set(key, { op, run: () => { setPrefRef.current?.(key, value) } })
+      dropPendingFor(key)   // the newest intent for the key: an older held merge never replays over it
+      scheduleReread(() => mutateGlobal(PREFS_URL))
+      return false
+    }
     let noted = null   // this write's note (landRead): open until its POST answers
     mutate(prev => {
       if (op.stale()) return prev
@@ -920,6 +970,8 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
     // claim must never rest on a request nobody checked (MOB-09).
     return true
   }, [mutate])
+  const setPrefRef = useRef(setPref)
+  setPrefRef.current = setPref
 
   /**
    * Write a preference by TRANSFORMING the freshest value, instead of
@@ -1040,6 +1092,7 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
     if (!cacheIsServer) { scheduleReread(() => mutate()); return }
     noteServerBase()
     flushPendingMerges()
+    flushHeldWrites()
   }, [keyed, enabled, data, cacheIsServer, mutate])
   // keyed: the same on every change of the whole cache (its render follows its keys only)
   const keyedCache = keyedData.cache
@@ -1051,6 +1104,7 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
       if (!isServerBased(d)) { scheduleReread(() => mutate()); return }
       noteServerBase()
       flushPendingMerges()
+      flushHeldWrites()
     }
     run()
     const [, , subscribeCache] = createCacheHelper(keyedCache, PREFS_URL)

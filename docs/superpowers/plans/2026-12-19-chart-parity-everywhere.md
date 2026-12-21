@@ -1,0 +1,48 @@
+# Chart parity everywhere (2026-12-19)
+
+Owner: "every chart location should have the same visual in the header and all the settings and
+indicators as the user has in the main chart widget ... even the screener page and the multicharts
+page have different visuals and headers and font sizes ... they need to always be synchronized."
+
+## What was out of sync (audit, origin/master 2957800059)
+
+| # | Cause | Where |
+|---|-------|-------|
+| A | Own-chart surfaces READ the main chart but WROTE the `chart_settings` seed (outranked) → in-chart edits snapped back; the gear and header-stat editing were hidden | every `ChartPane stored={null}`: TickerPopup, OptionsFlow ×3, DarkPool, Watchlists, ThemeTracker, Journal position/trade, Research overview, Discord, mobile hub, video dock |
+| B | Screener chart COPIED the main chart's settings once into `screener_chart_widget`, then drifted forever | `pages/screener/focus/ScreenerChartWidget.jsx` |
+| C | Bare `<StockChart>` mounts passed no settings → drew the seed: none of the main chart's indicators/colours/edits, none of the pane look | Terminal chart panel, Research Technical, Theme Tracker index chart, notebook board cards, screener gallery (+ IntradayDayPopover, deferred) |
+| D | Multi chart cells hand-build the header: a fixed 8-button timeframe row, forced-abbreviated stats, own CSS | `pages/charts/grid/GridChartCell.jsx` |
+| E | `density="compact"/"mini"` panes drop header rows | TickerHubSheet, ScanResults, StudyChart, VideoDockSlot, TradeBeforeAfter, OptionsFlow contract popup |
+| F | ScanResults + MobileChartsApp keep their own isolated settings | `components/screener/ScanResults.jsx`, `pages/charts/mobile/MobileChartsApp.jsx` |
+
+## Part 1 — one settings authority (this branch)
+
+1. `components/chart/pane/mainChartWriter.js` — the one write door for "my chart": the mounted/kept
+   `ChartsWorkspace` writer when registered (it holds the board in memory and autosaves); else a patch
+   of the stored layout's main-chart slot that keeps the blob's own `version` (never `serializeLayout`,
+   which would stamp a legacy board and skip its migration); else the seed (no chart widget).
+   ⚠️ The opt-in `<Activity>` route keep ('1') disconnects the hidden workspace's effects → route 2.
+2. `useChartSurfaceSettings` own-chart write → (1), with an optimistic pending blob (no snap-back while
+   the workspace's 500 ms autosave lands); `write` identity-stable. ChartPane shows the gear + editable
+   header stats on own-chart surfaces. (Fixes A.)
+3. `useFollowMainChart` — a hosted ChartWidget draws the main chart's settings live and sends settings
+   edits there; host keeps tf/tabs/dock. Screener adopts it. (Fixes B.)
+4. `useOwnChartLook` — paneLookProps + own-chart settings + the write sink for bare StockCharts.
+   Terminal, Technical, Theme Tracker, board card, screener gallery adopt it. (Fixes C, minus the popover.)
+5. Multi chart cell timeframe row → ChartPane's `ChartTfBar` + `ChartTypeMenu`, the member's favourite
+   timeframes, `tfLabel`; the cell's settings write falls back to the own-chart write in the screener's
+   grid (was dropped). (First slice of D.)
+
+## Part 2 — one header (next)
+
+- D: the cell's identity row + meta row via the same fit ladder as ChartPane (width-driven abbreviation,
+  timeframe shedding), not `abbrev tight` + container queries. Extract the fit from ChartPane into a hook
+  the cell can share; never adopt the full ChartPane in a cell (16×7 fetch herd, 8/5 memory).
+- E: compact panes keep the member's header stats row (fitted), mini keeps identity where height allows.
+- F: decide per surface (ScanResults' own settings blob; MobileChartsApp's phone widgets).
+
+## Open owner calls
+
+- Breadth drill chart: deliberately on the "scan" template (clean price pane; the member's full stack
+  left the price pane a fifth of the height). Left as is; follow the main chart instead?
+- IntradayDayPopover: its own VWAP/overlays on a 5m day view; main-chart indicators would double them.

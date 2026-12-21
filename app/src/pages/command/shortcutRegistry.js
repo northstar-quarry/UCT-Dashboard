@@ -155,6 +155,12 @@ export function validateDeclaration(d) {
 }
 
 const decl = (d) => Object.freeze({ type: 'keydown', ...d, chord: Object.freeze({ ...d.chord }) })
+// An OBSERVER (`observe: true`, chord exactly { any: true }): window capture, in text fields too, repeats included,
+// unless `o` says otherwise. One helper instead of the same six fields per observer: the registry ships in the entry
+// chunk, and first-open bytes are a budget.
+const observer = (id, why, o) => decl({
+  id, chord: { any: true }, observe: true, target: 'window', capture: true, inEditable: true, repeat: true, why, ...o,
+})
 
 /**
  * The keys a member may give a chart command in Settings > Charts: Alt + one of `alt`, or Alt+Shift + one of
@@ -479,13 +485,7 @@ export const SHORTCUTS = Object.freeze([
   // An OBSERVER, not a binding: built widget views (builtViews/svg.js) note that the last input was a key, for
   // every key, to decide whether a focused mark shows its readout. It is called WITHOUT the event, so it cannot
   // preventDefault or stop anything: it can never answer a key, and the conflict rail skips it for that reason.
-  decl({
-    id: 'notebook.inputKind',
-    chord: { any: true },
-    observe: true,
-    target: 'document', capture: true, inEditable: true, repeat: true,
-    why: 'Built widget views: note a key was the last input.',
-  }),
+  observer('notebook.inputKind', 'Built widget views: note a key was the last input.', { target: 'document' }),
   decl({
     id: 'notebook.bulkBar',
     chord: { code: 'KeyB', alt: true, shift: false, mod: 'either' },
@@ -607,38 +607,19 @@ export const SHORTCUTS = Object.freeze([
   // The popup's window-bubble Escape reads that record: a layer closed from a document listener is already
   // unmounted by then (React commits in the microtask between the two phases).
   // The Agent guide's Escape asks the same question: which layers were open before any of them reacted.
-  decl({
-    id: 'agent.guideEscapeGate',
-    chord: { any: true },
-    observe: true,
-    target: 'window', capture: true, inEditable: true, repeat: true,
-    why: 'Agent guide: note which layers and menus are open before any closes.',
-  }),
-  decl({
-    id: 'tickerPopup.escapeGate',
-    chord: { any: true },
-    observe: true,
-    target: 'window', capture: true, inEditable: true, repeat: true,
-    why: 'Ticker popup: note which layers are open before any closes.',
-  }),  // ── the board keep-alive (components/chart/boardVisibility.js, review of #3052) ──
+  observer('agent.guideEscapeGate', 'Agent guide: note which layers and menus are open before any closes.'),
+  observer('tickerPopup.escapeGate', 'Ticker popup: note which layers are open before any closes.'),
+  // ── the board keep-alive (components/chart/boardVisibility.js, review of #3052) ──
   // An OBSERVER: every key on the page restarts the kept boards' quiet clock, so no hidden board's catch-up runs
   // within KEPT_QUIET_MS of a press. Window capture, before any handler can stop the key.
-  decl({
-    id: 'board.keptQuietClock',
-    chord: { any: true },
-    observe: true,
-    target: 'window', capture: true, inEditable: true, repeat: true,
-    why: 'Board keep-alive: a press holds the hidden board catch-up off for half a second.',
-  }),
+  observer('board.keptQuietClock', 'Board keep-alive: a press holds the hidden board catch-up off for half a second.'),
   // the board pre-mount (pages/charts/boardPremount.js): every key restarts its quiet spell, so no board is
   // pre-mounted within PREMOUNT_QUIET_MS of a press
-  decl({
-    id: 'board.premountQuietClock',
-    chord: { any: true },
-    observe: true,
-    target: 'window', capture: true, inEditable: true, repeat: true,
-    why: 'Board pre-mount: a press restarts the quiet spell before the next hidden board mounts.',
-  }),
+  observer('board.premountQuietClock', 'Board pre-mount: a press restarts the quiet spell before the next hidden board mounts.'),
+  // An OBSERVER, outside text fields only (inEditable: false): the first key pressed with nothing editable focused
+  // means a hardware keyboard (an on-screen one only exists over a text field), so an iPad gets its key hints back
+  // (lib/hardwareKeyboard.js). It unbinds itself after that first key.
+  observer('device.hardwareKeyboard', 'Touch tier: a key outside a text field means a hardware keyboard.', { inEditable: false }),
 ])
 
 const BY_ID = new Map(SHORTCUTS.map((d) => [d.id, d]))

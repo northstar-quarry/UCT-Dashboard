@@ -7,14 +7,16 @@
 import CompanyLogo from '../../components/CompanyLogo'
 import UIcon from '../../components/ui/UIcon'
 import { MoveUnavailableMark } from './cardBits'
+import MoreDoor from '../../components/mobile/MoreDoor'
 import styles from './Calendar.module.css'
 
-export default function EarningsTile({ e, onSelect, size = 54, longPressProps }) {
+export default function EarningsTile({ e, onSelect, size = 54, longPressProps, openMenu }) {
   const reported = e.eps_act != null
   const surp = (reported && e.eps_est != null && e.eps_est !== 0)
     ? ((e.eps_act - e.eps_est) / Math.abs(e.eps_est)) * 100 : null
   const em = e.expected_move?.pct
-  return (
+  // The tile is a <button>, so its touch door is a SIBLING in a wrapper (a button cannot hold a button).
+  const tile = (
     <button className={styles.etile} onClick={() => onSelect?.(e, e._timing)}
             title={e.name ? `${e.sym} · ${e.name}` : e.sym}
             /* Seam 19: whole-tile long-press/right-click -- the compact
@@ -40,5 +42,13 @@ export default function EarningsTile({ e, onSelect, size = 54, longPressProps })
           : <MoveUnavailableMark outcome={e.expected_move_outcome} className={styles.etileNa} />}
       {e.name && <span className={styles.etileName}>{e.name}</span>}
     </button>
+  )
+  if (!openMenu) return tile
+  return (
+    <div className={styles.etileItem}>
+      {tile}
+      {/* touch door: the same ticker menu the tile's hold opens (Lane Y7) */}
+      <MoreDoor className={styles.etileDoor} label={e.sym} onOpen={(ev) => openMenu(ev, e.sym)} />
+    </div>
   )
 }

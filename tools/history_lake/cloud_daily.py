@@ -96,6 +96,18 @@ def vendor_sizes(listing: Iterable[Tuple[str, int]]) -> Dict[str, int]:
     return out
 
 
+def vendor_keys(listing: Iterable[Tuple[str, int]]) -> Dict[str, str]:
+    """{day: the key the vendor LISTED for it}. The vendor files days under a month folder
+    (`.../2026/12/2026-12-16.csv.gz`, seen 2026-12-19); a path built by hand without it is refused with a 403,
+    not a 404, so every download uses the listed key, whatever folder layout the vendor uses."""
+    out = {}
+    for key, _size in listing:
+        name = key.rsplit("/", 1)[-1]
+        if name.endswith(".csv.gz") and len(name) == 17:
+            out[name[:10]] = key
+    return out
+
+
 def years_for(today: _dt.date) -> List[int]:
     return sorted({today.year, today.year - 1} if today.month == 1 else {today.year})
 
@@ -267,6 +279,7 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
     for y in years:
         listing += list_keys(vend, VENDOR_BUCKET, f"{VENDOR_PREFIX}{y}/")
     sizes = vendor_sizes(listing)
+    keys = vendor_keys(listing)
     log(f"vendor: {len(sizes)} day files in {years}, newest {max(sizes) if sizes else None}")
     if check_only:
         code, msg = check_lag(r2, bucket, prefix, sizes.keys(), today)
@@ -311,7 +324,7 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
         log(f"[lake-cloud] another writer holds the lake ({e}); not folding this run. {msg}")
         return code
     try:
-        return _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today,
+        return _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, keys=keys,
                                  jobs=jobs, builder=builder, splits_fn=splits_fn)
     except lake_state.LeaseBusy as e:
         log(f"[lake-cloud] REFUSED to publish: {e}")
@@ -323,7 +336,7 @@ def run(work: Path, bucket: str, prefix: str, *, dry_run: bool = False, check_on
             log(f"[lake-cloud] lease not released ({type(e).__name__}); it expires in {LEASE_TTL_S // 3600} h")
 
 
-def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, *,
+def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, sizes, days, today, *, keys,
                       jobs, builder, splits_fn) -> int:
     tree = work / "tree"
     raw = work / "raw"
@@ -332,7 +345,7 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     for d in days:
         dst = raw / d[:4] / f"{d}.csv.gz"
         dst.parent.mkdir(parents=True, exist_ok=True)
-        vend.download_file(VENDOR_BUCKET, f"{VENDOR_PREFIX}{d[:4]}/{d}.csv.gz", str(dst))
+        vend.download_file(VENDOR_BUCKET, keys[d], str(dst))
         if dst.stat().st_size != sizes[d]:
             log(f"[lake-cloud] {d}: downloaded {dst.stat().st_size} bytes, the vendor lists {sizes[d]}")
             return EXIT_FAILED

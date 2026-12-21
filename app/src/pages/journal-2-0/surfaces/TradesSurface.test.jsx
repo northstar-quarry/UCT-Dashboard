@@ -38,8 +38,8 @@ function renderSurface(route = '/journal') {
 describe('TradesSurface — segment toggle', () => {
   it('renders all three segment tabs', () => {
     renderSurface()
-    expect(screen.getByRole('tab', { name: 'Open Positions' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Closed Trades' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Open positions' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Closed trades' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
   })
 
@@ -47,13 +47,13 @@ describe('TradesSurface — segment toggle', () => {
     renderSurface('/journal')
     expect(screen.getByTestId('open-tab')).toBeInTheDocument()
     expect(screen.queryByTestId('closed-tab')).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Open Positions' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Open positions' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('?seg=closed renders the closed-trades table', () => {
     renderSurface('/journal?seg=closed')
     expect(screen.getByTestId('closed-tab')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Closed Trades' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Closed trades' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('?seg=all renders the closed-trades table (All == closed list for v1)', () => {
@@ -76,7 +76,7 @@ describe('TradesSurface — segment toggle', () => {
   it('selecting Open clears ?seg back to the default', async () => {
     const user = userEvent.setup()
     renderSurface('/journal?seg=all')
-    await user.click(screen.getByRole('tab', { name: 'Open Positions' }))
+    await user.click(screen.getByRole('tab', { name: 'Open positions' }))
     expect(screen.getByTestId('open-tab')).toBeInTheDocument()
     expect(screen.getByTestId('seg-probe')).toHaveTextContent('none')
   })

@@ -7,6 +7,9 @@ import AuthShell, { prefersReducedMotion } from '../components/auth/AuthShell'
 import { holdSignIn, releaseSignIn } from '../components/auth/signInHold'
 import PasswordField from './PasswordField'
 import styles from './AuthForm.module.css'
+import { memberHome } from '../lib/memberHome'
+import { isMobileApp } from '../lib/nativeBridge'
+import { takeSignedOutReason } from '../lib/signedOutReason'
 
 /** How long the mark's success flare plays before the app opens (owner's pick, 2026-12-05). None for reduced motion. */
 export const CELEBRATE_MS = 350
@@ -39,6 +42,8 @@ export default function Login() {
   const [challengeToken, setChallengeToken] = useState(null)
   const [code, setCode] = useState('')
   const [celebrating, setCelebrating] = useState(false)
+  // (Lane X12) why this device was signed out, when the server said: read once
+  const [signedOutWhy] = useState(() => takeSignedOutReason())
 
   // A correct log in: the mark flares for a moment, then the app opens.
   // ⛔ login()/verifyTotp() set the user before they return, and /login sits in PublicOnly: the submit HOLDS the sign-in
@@ -67,7 +72,8 @@ export default function Login() {
     // the same chokepoint isPaid mirrors) straight off THIS response — never
     // re-derived, and never read from context, which would still be the
     // PRE-login value at this point in the render.
-    go(data?.paid_equiv ? '/charts' : UPGRADE_PATH)
+    // iOS app program (2026-12-19): the member's home is Today on a phone, tablet or in the app, Charts on desktop.
+    go(data?.paid_equiv ? memberHome() : UPGRADE_PATH)
   }
 
   const handleSubmit = async (e) => {
@@ -165,6 +171,7 @@ export default function Login() {
       <h1 className={styles.title}>Welcome back</h1>
       <p className={styles.subtitle}>Log in to UCT Intelligence.</p>
 
+      {signedOutWhy && !error && <div className={styles.error} role="status" data-testid="signed-out-why">{signedOutWhy}</div>}
       {error && <div className={styles.error} role="alert">{error}</div>}
 
       <form onSubmit={handleSubmit} className={styles.form}>
@@ -197,8 +204,13 @@ export default function Login() {
 
       {/* Pre-launch there is nothing to sign up for — point people at the
           waitlist on the holding page instead of a route that redirects. */}
+      {/* ⛔ In the iPhone/iPad app the app is for members only: no launch list, no sign-up (both looped to
+          /login there, behind NoSaleInApp: a dead control on the first screen App Review sees, audit rank 10).
+          /help is public and sells nothing. Browsers and the desktop app keep the lines below. */}
       <p className={styles.switchText}>
-        {COMING_SOON ? (
+        {isMobileApp() ? (
+          <>UCT Intelligence is for members. Questions? <Link to="/help" className={styles.switchLink}>Help and support</Link></>
+        ) : COMING_SOON ? (
           <>Not a member yet? <Link to="/" className={styles.switchLink}>Join the launch list</Link></>
         ) : (
           <>New to UCT? <Link to="/signup" className={styles.switchLink}>Create an account</Link></>

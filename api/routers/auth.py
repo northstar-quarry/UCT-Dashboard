@@ -22,6 +22,8 @@ from api import chart_edge_token
 from api.limiter import limiter
 from api.routers.waitlist import coming_soon_mode
 from api.services import totp_service
+from api.services import app_config
+from api.services import client_platform
 # Wave 8 seam S8-1: the ONE parse for every Notebook capability flag. The truthy /
 # falsy sets live there now; `_breadth_dc_flags` below reads the same two sets.
 from api.services.notebook_flags import FALSY as _FALSY, TRUTHY as _TRUTHY, flag_on
@@ -852,6 +854,25 @@ def _feature_status(payload: dict) -> dict:
         return {"measured": False, "features": []}
 
 
+def _billing_app_modes() -> dict:
+    """The phone apps' billing modes (api/services/billing_mode.py). Never raises: this payload is the
+    universal auth path, so a failure here reads as `none` everywhere (sell nothing in an app)."""
+    try:
+        from api.services import billing_mode
+        return billing_mode.app_modes()
+    except Exception:
+        return {"ios": "none", "android": "none"}
+
+
+def _refuse_in_app_purchase(request: Request) -> None:
+    """403 when a phone app (UCTApp/<platform>/<semver> UA) asks for a checkout or the billing portal
+    while its billing mode does not sell there. Defence in depth behind the client gate
+    (app/src/lib/billingMode.js); the UA is spoofable, so this only ever REFUSES, never grants."""
+    from api.services import billing_mode
+    if not billing_mode.checkout_allowed(request):
+        raise HTTPException(status_code=403, detail=billing_mode.REFUSAL)
+
+
 def _access_payload(user: dict, plan: str) -> dict:
     """Shared access fields for every auth response (signup/login/me).
 
@@ -875,7 +896,7 @@ def _access_payload(user: dict, plan: str) -> dict:
             "days_left": ts["days_left"] if trial_active else 0,
         },
         "paid_equiv": bool(is_paid_plan or trial_active),
-        "billing": {"annual_available": annual_available()},
+        "billing": {"annual_available": annual_available(), "app_modes": _billing_app_modes()},
         # ── S12 rollout cohorts (TERM-068 / RM-N11 rung zero) ───────────────
         # ⭐ THE ONE THING THE CLIENT COULD NOT KNOW. The cohort store has
         # shipped since 2026-09-12 and every gate over it was server-side, so a
@@ -1317,6 +1338,9 @@ def login_totp_verify(request: Request, req: TotpLoginRequest, response: Respons
 @router.post("/logout")
 def logout(response: Response, token: str = Depends(get_session_token)):
     if token:
+        # Signing out of the phone app also ends its "stay signed in" credential (iOS PR-10).
+        from api.services import device_login
+        device_login.revoke_for_session(token, "signed_out")
         delete_session(token)
     response.delete_cookie("uct_session", path="/")
     # The chart edge entitlement dies with the session: a logged-out browser (a shared
@@ -1343,6 +1367,9 @@ def me(response: Response, user: dict = Depends(get_current_user)):
             "current_period_end": sub["current_period_end"] if sub else None,
         } if sub else None,
         **_access_payload(user, plan),
+        # the phone app's minimum supported version + store links (api/services/app_config.py;
+        # lib/appUpdate.js compares it with the shell's version, `app-update` capability)
+        "app": app_config.public_config(),
     }
 
 
@@ -1432,6 +1459,12 @@ def export_user_data(user: dict = Depends(get_current_user)):
         "trades": trades,
         "watchlists": watchlists,
     }
+    # Lane Y4 (D5): the places recorded for "Pick up where you left off" (api/services/member_places.py).
+    try:
+        from api.services import member_places as _places
+        export["places"] = _places.export_rows(user["id"])
+    except Exception:
+        export["places"] = []
 
     from fastapi.responses import Response
     return Response(
@@ -1496,6 +1529,9 @@ def totp_verify_setup(request: Request, req: TotpCodeRequest, user: dict = Depen
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     log_activity(user["id"], "totp_enabled", ip_address=client_ip(request))
+    # A device credential minted before 2FA was on never passed it: all go (iOS PR-10).
+    from api.services import device_login
+    device_login.revoke_all_for_user(user["id"], "totp_changed")
     return {"ok": True, "backup_codes": codes}
 
 
@@ -1510,6 +1546,8 @@ def totp_disable(request: Request, req: TotpDisableRequest, user: dict = Depends
         raise HTTPException(status_code=401, detail="That code didn't work")
     totp_service.disable(user["id"])
     log_activity(user["id"], "totp_disabled", ip_address=client_ip(request))
+    from api.services import device_login
+    device_login.revoke_all_for_user(user["id"], "totp_changed")
     return {"ok": True}
 
 
@@ -2011,6 +2049,9 @@ class DeskUsageReport(BaseModel):
     popout_opened: StrictBool
     standalone: StrictBool
     os: Literal["windows", "mac", "linux", "chromeos", "android", "ios", "other"]
+    # iOS app program PR-11: the client the report came from (nativeBridge.nativePlatform()).
+    # Optional, so a page still open on the previous bundle keeps reporting.
+    client: Literal["browser", "desktop", "ios", "android"] = "browser"
 
 
 DESK_USAGE_ACTION = "desk_usage"
@@ -2134,9 +2175,16 @@ def _record_deletion_tombstone_or_refuse(conn, user_id: str) -> dict:
 #: `DELETE FROM users`. ⛔ Never in `account_purge`, which runs BEFORE this: a cascade that
 #: then failed would leave a LIVE account, password-only, with its second factor gone.
 #: `tools/account_deletion_manifest.py` reads this tuple by AST.
+#:
+#: The cross-device change counter (member_sync.py, Lane X2) is here too, for a different reason: its
+#: rows are WRITTEN BY TRIGGERS on `user_preferences`, `watchlists` and `watchlist_items`, and this
+#: cascade's own walk deletes the member's watchlists (FK to users) AFTER `account_purge` has run. A
+#: delete of the counter any earlier is undone by those triggers; here it runs after the last of them.
 DELETED_WITH_THE_ACCOUNT_ROW = (
     "user_totp",           # totp_service.py -- the member's 2FA secret
     "user_backup_codes",   # totp_service.py -- their 2FA backup codes
+    "member_sync_head",    # member_sync.py -- their change counter
+    "member_sync_scope",   # member_sync.py -- which of their keys/lists changed when, and on which device class
 )
 
 
@@ -2222,35 +2270,14 @@ def admin_delete_user_by_id(user_id: str, user: dict = Depends(get_current_user)
         row = conn.execute("SELECT id, email FROM users WHERE id = ?", (user_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="User not found")
-        # R-9: the tombstone BEFORE the first delete, or no delete at all.
-        tomb = _record_deletion_tombstone_or_refuse(conn, user_id)
-        # Broker-sync cascade (GDPR/CCPA): purge encrypted credentials + data,
-        # best-effort revoke at SnapTrade — run first so the external revoke
-        # sees the rows before the full wipe removes them.
-        try:
-            from api.services.journal_two.broker import service as _broker_service
-            _broker_service.purge_on_account_deletion(user_id, conn)
+        # iOS PR-7b: the one deletion door (tombstone first, purges, Stripe, cascade).
+        from api.services import account_deletion
+        report = account_deletion.delete_account_now(conn, user_id, actor=f"admin {user.get('email')}")
+        j2_purge_report = report["journal_two_purge"]
+        try:   # the account is gone: a failed audit line must not turn that into a 500
+            log_activity(user["id"], "user_deleted", details=f"{row['email']} by admin {user.get('email')}")
         except Exception as _e:
-            print(f"[admin-delete] broker purge failed (non-fatal): {_e}")
-        # Journal 2.0 / Notebook cascade (GDPR/CCPA): none of the j2_* tables
-        # carry a foreign key to users(id), so _cascade_delete_user's generic
-        # PRAGMA walk below can never reach them on its own — see its docstring.
-        # Non-fatal (best-effort, like the broker purge above) so a purge
-        # error can't leave the account itself undeletable — but the result
-        # is surfaced in the response, never silently swallowed.
-        j2_purge_report: dict | None = None
-        try:
-            from api.services.journal_two import account_purge as _j2_purge
-            j2_purge_report = _j2_purge.purge_user_data(user_id, conn, tombstone=tomb)
-            if not j2_purge_report["ok"]:
-                print(f"[admin-delete] journal_two purge had errors: {j2_purge_report['errors']}")
-        except Exception as _e:
-            # The tombstone is already recorded, so the cascade below may proceed: a
-            # restore's replay finishes whatever this purge could not.
-            print(f"[admin-delete] journal_two purge failed (non-fatal): {_e}")
-            j2_purge_report = {"ok": False, "errors": [str(_e)]}
-        _cascade_delete_user(conn, user_id)
-        log_activity(user["id"], "user_deleted", details=f"{row['email']} by admin {user['email']}")
+            print(f"[admin-delete] audit log failed (non-fatal): {_e}")
         return {
             "ok": True,
             "user_id": user_id,
@@ -2301,30 +2328,15 @@ def admin_delete_user(req: DeleteUserRequest, user: dict = Depends(get_current_u
         # Prevent self-deletion
         if target_id == user["id"]:
             raise HTTPException(status_code=400, detail="Cannot delete your own account")
-        # R-9: the tombstone BEFORE the first delete, or no delete at all.
-        tomb = _record_deletion_tombstone_or_refuse(conn, target_id)
-        # Broker-sync cascade (GDPR/CCPA) first (external SnapTrade revoke needs
-        # the rows present), then wipe every users(id)-referencing table.
+        # iOS PR-7b: the one deletion door (tombstone first, purges, Stripe, cascade).
+        from api.services import account_deletion
+        report = account_deletion.delete_account_now(conn, target_id, actor=f"admin {user.get('email')}")
+        j2_purge_report = report["journal_two_purge"]
         try:
-            from api.services.journal_two.broker import service as _broker_service
-            _broker_service.purge_on_account_deletion(target_id, conn)
+            log_activity(user["id"], "user_deleted",
+                         details=f"{req.email.lower().strip()} by admin {user.get('email')}")
         except Exception as _e:
-            print(f"[delete-user] broker purge failed (non-fatal): {_e}")
-        # Journal 2.0 / Notebook cascade (GDPR/CCPA): none of the j2_* tables
-        # carry a foreign key to users(id) — see _cascade_delete_user's
-        # docstring. Non-fatal, but surfaced in the response, never swallowed.
-        j2_purge_report: dict | None = None
-        try:
-            from api.services.journal_two import account_purge as _j2_purge
-            j2_purge_report = _j2_purge.purge_user_data(target_id, conn, tombstone=tomb)
-            if not j2_purge_report["ok"]:
-                print(f"[delete-user] journal_two purge had errors: {j2_purge_report['errors']}")
-        except Exception as _e:
-            # The tombstone is already recorded: the cascade may proceed (see above).
-            print(f"[delete-user] journal_two purge failed (non-fatal): {_e}")
-            j2_purge_report = {"ok": False, "errors": [str(_e)]}
-        _cascade_delete_user(conn, target_id)
-        log_activity(user["id"], "user_deleted", details=f"{req.email.lower().strip()} by admin {user['email']}")
+            print(f"[delete-user] audit log failed (non-fatal): {_e}")
         return {
             "ok": True,
             "email": req.email,
@@ -2843,8 +2855,15 @@ class DeletionRequest(BaseModel):
 
 
 @router.post("/request-deletion")
-def request_account_deletion(req: DeletionRequest, user: dict = Depends(get_current_user)):
-    """Open a formal deletion request. See docstring above."""
+def request_account_deletion(req: DeletionRequest, user: dict = Depends(get_current_user),
+                             response: Response = None):
+    """Open a formal deletion request. See docstring above. While ACCOUNT_SELF_DELETE_ENABLED is
+    on (iOS PR-7b) this is the self-serve deletion: it forwards to /delete-account."""
+    from api.services import account_deletion
+    if account_deletion.enabled():
+        return delete_account(SelfDeleteRequest(password=req.password, reason=req.reason,
+                                                confirmation=req.confirmation),
+                              response if response is not None else Response(), user)
     if req.confirmation.strip().lower() != "delete my account":
         raise HTTPException(400, 'Type "delete my account" exactly to confirm')
 
@@ -2852,6 +2871,9 @@ def request_account_deletion(req: DeletionRequest, user: dict = Depends(get_curr
     from api.services.auth_service import verify_password
     if not verify_password(user["email"], req.password):
         raise HTTPException(401, "Password is incorrect")
+    # No phone may silently sign back in to an account its owner asked to delete (iOS PR-10).
+    from api.services import device_login
+    device_login.revoke_all_for_user(user["id"], "deletion_requested")
 
     from api.services.auth_db import get_connection
     import uuid as _uuid
@@ -2899,6 +2921,92 @@ def request_account_deletion(req: DeletionRequest, user: dict = Depends(get_curr
     return {"ok": True, "request_id": request_id, "ticket_id": ticket["id"]}
 
 
+# ── Self-serve deletion (iOS app program PR-7b, App Store Guideline 5.1.1(v)) ──────────────
+# Dark behind ACCOUNT_SELF_DELETE_ENABLED. The whole mechanism and its guarantees are in
+# api/services/account_deletion.py's docstring.
+
+class SelfDeleteRequest(BaseModel):
+    password: str
+    confirmation: str
+    reason: str = ""
+    totp_code: str | None = None
+
+
+def _clear_session_cookies(response: Response) -> None:
+    response.delete_cookie("uct_session", path="/")
+    for path in chart_edge_token.COOKIE_PATHS:
+        response.delete_cookie(chart_edge_token.COOKIE_NAME, path=path)
+
+
+@router.post("/delete-account")
+def delete_account(req: SelfDeleteRequest, response: Response,
+                   user: dict = Depends(get_current_user)):
+    """Schedule this account's deletion (or delete it now with grace 0), sign it out everywhere."""
+    from api.services import account_deletion, totp_service
+    from api.services.auth_db import get_connection
+    from api.services.auth_service import verify_password
+    if not account_deletion.enabled():
+        raise HTTPException(404, "Not found")
+    if req.confirmation.strip().lower() != account_deletion.CONFIRMATION:
+        raise HTTPException(400, 'Type "delete my account" exactly to confirm')
+    if not verify_password(user["email"], req.password):
+        raise HTTPException(401, "Password is incorrect")
+    if totp_service.is_enabled(user["id"]):
+        if not req.totp_code or not totp_service.verify_login_code(user["id"], req.totp_code):
+            raise HTTPException(401, "Enter the code from your authenticator app")
+    conn = get_connection()
+    try:
+        account_deletion.ensure_columns(conn)
+        open_req = account_deletion.pending(conn, user["id"])
+        if open_req:
+            raise HTTPException(409, {"message": "Your account is already scheduled for deletion",
+                                      "scheduled_for": open_req["scheduled_for"]})
+        out = account_deletion.schedule(conn, user, req.reason)
+    finally:
+        conn.close()
+    _clear_session_cookies(response)
+    return {"ok": True, **out}
+
+
+@router.post("/delete-account/cancel")
+def cancel_account_deletion(user: dict = Depends(get_current_user)):
+    from api.services import account_deletion
+    from api.services.auth_db import get_connection
+    if not account_deletion.enabled():
+        raise HTTPException(404, "Not found")
+    conn = get_connection()
+    try:
+        account_deletion.ensure_columns(conn)
+        canceled = account_deletion.cancel(conn, user["id"])
+    finally:
+        conn.close()
+    if not canceled:
+        raise HTTPException(404, "There is no deletion to cancel")
+    return {"ok": True, "canceled": True}
+
+
+@router.get("/delete-account/status")
+def delete_account_status(user: dict = Depends(get_current_user)):
+    """What /account/delete, Settings, the no-access screen and the banner need."""
+    from api.services import account_deletion, totp_service
+    from api.services.auth_db import get_connection
+    on = account_deletion.enabled()
+    req = None
+    if on:
+        conn = get_connection()
+        try:
+            account_deletion.ensure_columns(conn)
+            req = account_deletion.pending(conn, user["id"])
+        finally:
+            conn.close()
+    try:
+        totp_on = bool(totp_service.is_enabled(user["id"]))
+    except Exception:
+        totp_on = False
+    return {"enabled": on, "grace_days": account_deletion.grace_days(), "totp_enabled": totp_on,
+            "request": req}
+
+
 @router.get("/deletion-request")
 def get_my_deletion_request(user: dict = Depends(get_current_user)):
     """Return the caller's pending deletion request, if any. Frontend uses
@@ -2908,8 +3016,9 @@ def get_my_deletion_request(user: dict = Depends(get_current_user)):
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT id, created_at, processed_at, ticket_id FROM deletion_requests "
-            "WHERE user_id = ? AND processed_at IS NULL ORDER BY created_at DESC LIMIT 1",
+            "SELECT id, created_at, processed_at, ticket_id, scheduled_for, status, mode "
+            "FROM deletion_requests WHERE user_id = ? AND processed_at IS NULL "
+            "AND COALESCE(status, 'ticket') != 'canceled' ORDER BY created_at DESC LIMIT 1",
             (user["id"],),
         ).fetchone()
     finally:
@@ -2947,6 +3056,10 @@ def list_my_sessions(request: Request, user: dict = Depends(get_current_user)):
         tok = d.pop("token")
         d["short_id"] = tok[-6:] if tok else ""
         d["is_current"] = bool(current_token and tok == current_token)
+        # 'UCT Android app 1.0.0' / 'UCT iPhone app 1.0.0' / 'UCT iPad app 1.0.0' for a phone-app session (the
+        # UCTApp/<platform>/<semver> user agent), None for a browser: one label authority
+        # (client_platform), so the page never re-parses the app's user agent itself.
+        d["app_label"] = client_platform.label_for_session(d.get("user_agent"))
         out.append(d)
     return {"sessions": out}
 
@@ -2970,6 +3083,9 @@ def revoke_session(short_id: str, request: Request, user: dict = Depends(get_cur
             raise HTTPException(404, "Session not found")
         if row["token"] == current_token:
             raise HTTPException(400, "Use the Log Out button for the current device")
+        # Removing a phone app session removes its "stay signed in" credential too (iOS PR-10).
+        from api.services import device_login
+        device_login.revoke_linked(conn, [row["token"]], "session_removed")
         conn.execute("DELETE FROM sessions WHERE token = ?", (row["token"],))
         conn.commit()
     finally:
@@ -3190,18 +3306,22 @@ class CheckoutRequest(BaseModel):
 
 
 @router.post("/checkout")
-def checkout(user: dict = Depends(get_current_user), body: Optional[CheckoutRequest] = None):
+def checkout(request: Request, user: dict = Depends(get_current_user), body: Optional[CheckoutRequest] = None):
     """Redirect user to Stripe Checkout to subscribe. Optional body {plan}.
 
-    First-ever subscribers get the 7-day card-required free trial
-    (subscription_data.trial_period_days — the landing/Terms promise); anyone
-    who has held a subscription before pays from day one."""
+    No free trial (owner decision 2026-12-19: web and the iOS app match): a new
+    checkout is charged from day one. `stripe_service.trial_period_days()`
+    (knob STRIPE_TRIAL_DAYS, default 0) can bring a first-subscriber trial back
+    without a deploy; anyone who has held a subscription before never gets one.
+    Members already trialing in Stripe are not touched here."""
+    _refuse_in_app_purchase(request)
     # Pre-launch: nobody is billed while the public site says COMING SOON.
     if coming_soon_mode():
         raise HTTPException(status_code=403, detail="Subscriptions open at launch.")
-    from api.services.stripe_service import TRIAL_PERIOD_DAYS, is_trial_eligible
+    from api.services.stripe_service import is_trial_eligible, trial_period_days
     billing = body.plan if (body and body.plan in ("monthly", "annual")) else "monthly"
-    trial_days = TRIAL_PERIOD_DAYS if is_trial_eligible(user["id"]) else None
+    offered = trial_period_days()
+    trial_days = offered if (offered and is_trial_eligible(user["id"])) else None
     try:
         url = create_checkout_session(
             user_id=user["id"],
@@ -3218,8 +3338,9 @@ def checkout(user: dict = Depends(get_current_user), body: Optional[CheckoutRequ
 
 
 @router.post("/portal")
-def portal(user: dict = Depends(get_current_user)):
+def portal(request: Request, user: dict = Depends(get_current_user)):
     """Redirect user to Stripe Customer Portal to manage subscription."""
+    _refuse_in_app_purchase(request)
     try:
         url = create_portal_session(
             user_id=user["id"],
@@ -3323,6 +3444,13 @@ _PREFERENCE_KEYS = {
     # SHAPE and the sizes are checked (`_validate_journal_boards`), never the widget types.
     "journal_boards": "journal_boards",
     "journal_boards_tablet": "journal_boards",
+    # Journal parity (2026-12-19): the Journal board's OWN look, when the member picks "This Journal's own" instead
+    # of following the Charts board's `charts_density`. Same shape as `charts_density` (charts/density/boardDensity.js:
+    # the look's settings that differ from standard, the saved looks, the UCT theme), written by the same updaters.
+    "journal_density": _PREF_OPAQUE,
+    # Lane L3 / D25 (2026-12-20): '1' once the member closed the Journal Today getting-started card on a phone,
+    # tablet or the app (journal-2-0/surfaces/today/TodayZeroData.jsx ONBOARDING_DISMISSED_PREF); it never shows again.
+    "journal_onboarding_dismissed": _PREF_OPAQUE,
     "joystick_hub": "joystick_hub",
     "multichart_state": _PREF_OPAQUE,
     "news_widget_settings": _PREF_OPAQUE,
@@ -3446,6 +3574,7 @@ _PREFERENCE_KEYS = {
     # by derivation, which was not run before that push. Run it.
     "watchlist_perf_cols": _PREF_OPAQUE,
     "theme_tracker_settings": _PREF_OPAQUE,
+    "today_layout": _PREF_OPAQUE,  # iOS app program 2026-12-19: Today's widget order + hidden set (pages/today/todayLayout.js)
     "tracings_doc": _PREF_OPAQUE,
     "volume_scan_lists": _PREF_OPAQUE,
     # TERM-021 read-new: the Charts board's Watchlist column layout, folded into the versioned
@@ -3897,6 +4026,25 @@ def get_preferences(response: Response, user: dict = Depends(get_current_user), 
     return prefs
 
 
+@router.get("/preferences/version")
+def preferences_version(user: dict = Depends(get_current_user), since: Optional[int] = None,
+                        at: Optional[int] = None):
+    """Lane X2 freshness probe: `{v, changed, src}`, what changed in this member's account (preference keys, and
+    `@watchlists` / `@flagged`) after counter `since`, or at/after unix-ms `at` (a page's first probe). One indexed
+    read, no preference values. 404 while MEMBER_SYNC_PROBE_ENABLED=0 (the page stops asking). See member_sync.py."""
+    from api.services import member_sync
+    if not member_sync.probe_enabled():
+        raise HTTPException(status_code=404, detail="Not found")
+    from api.services.auth_db import get_connection
+    conn = get_connection()
+    try:
+        return member_sync.changes(conn, user["id"], since=since, at=at)
+    except Exception:  # noqa: BLE001 - a store without the tables yet: nothing to report, never a 500 loop
+        return {"v": 0, "changed": []}
+    finally:
+        conn.close()
+
+
 #: The response header each board's read-new stamp rides (`X-Workspace-Doc` is the Charts
 #: board's, unchanged, and is what `app/src/lib/workspaceDoc.js` reads).
 _WORKSPACE_DOC_HEADERS = {
@@ -3906,12 +4054,16 @@ _WORKSPACE_DOC_HEADERS = {
 
 
 @router.post("/preferences")
-def upsert_preference(req: SetPreferenceRequest, user: dict = Depends(get_current_user)):
+def upsert_preference(req: SetPreferenceRequest, request: Request, user: dict = Depends(get_current_user)):
     # Speed follow-up 2026-11-16: a save slower than save_timing.SLOW_S logs its steps (wall and
     # this thread's CPU per step; the key and the value's size, nothing about the member).
     ph = save_timing.Phases()
     try:
-        return _upsert_preference(req, user, ph)
+        out = _upsert_preference(req, user, ph)
+        # Lane X2: which kind of device made this change ("On your iPhone: AAPL" on the member's other devices)
+        from api.services import member_sync
+        member_sync.stamp_source(user["id"], req.key, member_sync.client_class(request.headers.get("user-agent")))
+        return out
     finally:
         ph.report(req.key, len(req.value or ""))
 

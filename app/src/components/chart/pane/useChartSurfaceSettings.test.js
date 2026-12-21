@@ -2,18 +2,20 @@ import { renderHook, act } from '@testing-library/react'
 import { vi } from 'vitest'
 
 const setPref = vi.fn()
+const setPrefMerged = vi.fn()
 // Mutable so each test can shape `prefs` (in particular `charts_workspace_layout`)
 // without re-mocking the module. The factory closes over this binding — it is
 // read fresh on every hook call, which is all `usePreferences()` needs to do.
 let mockPrefs = { chart_settings: { background: '#111' } }
 vi.mock('../../../hooks/usePreferences', () => ({
-  default: () => ({ prefs: mockPrefs, setPref, loading: false }),
+  default: () => ({ prefs: mockPrefs, setPref, setPrefMerged, loading: false }),
 }))
 
 import useChartSurfaceSettings, { resolveOwnChartMergedSettings } from './useChartSurfaceSettings'
 
 beforeEach(() => {
   setPref.mockClear()
+  setPrefMerged.mockClear()
   mockPrefs = { chart_settings: { background: '#111' } }
 })
 
@@ -22,7 +24,7 @@ test('with stored=null it reads the global blob', () => {
   expect(result.current.cs.background).toBe('#111')
 })
 
-test('with stored=null a write persists to the global chart_settings pref', () => {
+test('with stored=null and NO chart widget on the board, a write persists to the chart_settings seed (it IS their chart)', () => {
   const { result } = renderHook(() => useChartSurfaceSettings({ stored: null }))
   act(() => { result.current.write({ ...result.current.cs, background: '#222' }) })
   expect(setPref).toHaveBeenCalledWith('chart_settings', expect.objectContaining({ background: '#222' }))
@@ -568,5 +570,80 @@ describe('canvasCs — what StockChart itself draws with (the raw blob over the 
     mockPrefs = {}
     const empty = renderHook(() => useChartSurfaceSettings({ stored: null }))
     expect(empty.result.current.canvasCs.extendedHoursShading).toBe(true)   // nothing set anywhere: the default
+  })
+})
+
+
+// ⭐ Owner 2026-12-19: an edit on ANY surface that draws "my chart" is the MAIN chart's edit.
+describe('own-chart writes land on the main /charts chart', () => {
+  const layoutWith = (settings) => JSON.stringify({
+    version: 1,
+    widgets: [
+      { id: 'wl', type: 'watchlist', opts: {} },
+      { id: 'c1', type: 'chart', opts: { tf: 'D', settings } },
+    ],
+  })
+
+  test('no workspace mounted: the stored layout is patched in the main chart slot only, its version untouched', () => {
+    mockPrefs = { chart_settings: { background: '#111' }, charts_workspace_layout: layoutWith({ background: '#333' }) }
+    const { result } = renderHook(() => useChartSurfaceSettings({ stored: null }))
+    expect(result.current.cs.background).toBe('#333')
+    act(() => { result.current.write({ ...result.current.cs, background: '#444' }) })
+    expect(setPref).not.toHaveBeenCalled()
+    expect(setPrefMerged).toHaveBeenCalledWith('charts_workspace_layout', expect.any(Function))
+    const updater = setPrefMerged.mock.calls[0][1]
+    const out = JSON.parse(updater(JSON.parse(mockPrefs.charts_workspace_layout)))
+    expect(out.version).toBe(1)
+    expect(out.widgets[0]).toEqual({ id: 'wl', type: 'watchlist', opts: {} })
+    expect(out.widgets[1].opts.tf).toBe('D')
+    expect(out.widgets[1].opts.settings.background).toBe('#444')
+  })
+
+  test('an UNVERSIONED legacy board stays unversioned (no stamp ⇒ its shape migration still runs on load)', () => {
+    const legacy = { widgets: [{ id: 'c1', type: 'chart', opts: { settings: { background: '#333' } } }] }
+    mockPrefs = { chart_settings: {}, charts_workspace_layout: JSON.stringify(legacy) }
+    const { result } = renderHook(() => useChartSurfaceSettings({ stored: null }))
+    act(() => { result.current.write({ ...result.current.cs, background: '#444' }) })
+    const out = JSON.parse(setPrefMerged.mock.calls[0][1](legacy))
+    expect('version' in out).toBe(false)
+  })
+
+  test('the edit shows at once (no snap-back while the save is on its way), then the stored value rules', () => {
+    mockPrefs = { chart_settings: {}, charts_workspace_layout: layoutWith({ background: '#333' }) }
+    const { result, rerender } = renderHook(() => useChartSurfaceSettings({ stored: null }))
+    act(() => { result.current.write({ ...result.current.cs, background: '#444' }) })
+    expect(result.current.cs.background).toBe('#444')
+    expect(result.current.ownChartSource.background).toBe('#444')
+    // another surface writes the main chart: the stored value moves, the pending edit is dropped
+    mockPrefs = { ...mockPrefs, charts_workspace_layout: layoutWith({ background: '#555' }) }
+    rerender()
+    expect(result.current.cs.background).toBe('#555')
+  })
+
+  test('with /charts mounted, the write goes through ITS writer and never the pref (its autosave would overwrite it)', async () => {
+    const { registerMainChartWriter } = await import('./mainChartWriter')
+    const ws = vi.fn()
+    const off = registerMainChartWriter(ws)
+    try {
+      mockPrefs = { chart_settings: {}, charts_workspace_layout: layoutWith({ background: '#333' }) }
+      const { result } = renderHook(() => useChartSurfaceSettings({ stored: null }))
+      act(() => { result.current.write({ ...result.current.cs, background: '#444' }) })
+      expect(ws).toHaveBeenCalledWith(expect.objectContaining({ background: '#444' }))
+      expect(setPrefMerged).not.toHaveBeenCalled()
+      expect(setPref).not.toHaveBeenCalled()
+    } finally { off() }
+    // CONTROL: unregistered ⇒ the pref route again (the registry, not luck, chose the route above)
+    const { result } = renderHook(() => useChartSurfaceSettings({ stored: null }))
+    act(() => { result.current.write({ ...result.current.cs, background: '#666' }) })
+    expect(setPrefMerged).toHaveBeenCalledTimes(1)
+  })
+
+  test('write keeps ONE identity across renders (StockChart keys its listeners on it)', () => {
+    mockPrefs = { chart_settings: {}, charts_workspace_layout: layoutWith({ background: '#333' }) }
+    const { result, rerender } = renderHook(() => useChartSurfaceSettings({ stored: null }))
+    const first = result.current.write
+    mockPrefs = { ...mockPrefs, charts_workspace_layout: layoutWith({ background: '#777' }) }
+    rerender()
+    expect(result.current.write).toBe(first)
   })
 })

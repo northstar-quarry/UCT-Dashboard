@@ -33,7 +33,12 @@ describe("UCT's line about the table says the numbers the chart reads", () => {
   const rows = tableRowsOf([TABLE])
   it('⭐⭐ THE CASE: every named row gets its value', () => {
     expect(withTableRead(`Blue arrows mark buys. ${LINE} Want a stop?`, rows)).toBe(
-      'Blue arrows mark buys. On the chart: the table reads Trades 316, Win rate 69.30% and Average trade +0.93%, counted over all the history the chart has loaded. Want a stop?')
+      'Blue arrows mark buys. On the chart: the table reads Trades 316, Win rate 69.30% and Average trade +0.93%, counted over every bar the indicator is calculated on. Want a stop?')
+  })
+  it('⭐ (2026-12-20) the door\'s new wording is read the same way, and the old one is said truthfully', () => {
+    const now = LINE.replace('counted over all the history the chart has loaded', 'counted over every bar the indicator is calculated on')
+    expect(withTableRead(now, rows)).toBe(withTableRead(LINE, rows))
+    expect(withTableRead(LINE, rows)).not.toContain('all the history')
   })
   it('a row name with an "and" of its own is still one row', () => {
     const line = 'On the chart: the table gives Trades and Wins and losses, counted over all the history the chart has loaded.'

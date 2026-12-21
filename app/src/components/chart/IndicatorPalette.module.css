@@ -35,6 +35,9 @@
 @media (max-width: 1024px) {
   .rowMain, .tab, .tool { min-height: var(--tap-min, 44px); }
   .keys, .kbd { display: none; }
+  /* An iPad with a hardware keyboard keeps its key hints (lib/hardwareKeyboard.js, Lane Y5 / X9). */
+  :global(html[data-hw-keyboard]) .keys { display: flex; }
+  :global(html[data-hw-keyboard]) .kbd { display: inline-flex; }
   .search { font-size: 16px; }
   .root { max-height: none; }
 }

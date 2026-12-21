@@ -1,10 +1,11 @@
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback, useRef, useEffect, lazy, Suspense } from 'react'
 import './styles.css'
 import { useAuth } from '../context/AuthContext'
 import useDoorParam from '../hooks/useDoorParam'
 import { CATEGORIES } from './data'
+import ReportSheet from '../components/community/LazyReportSheet'
 import {
-  useFeed, useSearch, useFloorThread, useNotifications, useActivity,
+  useFeed, useSearch, useFloorThread, useNotifications, useActivity, useFloorStatus,
   vote, react, bookmark, createThread, createComment, setAnswer, deleteThread,
   markNotificationsRead, textToDoc,
 } from './hooks/useFloor'
@@ -13,9 +14,16 @@ import Sidebar from './Sidebar'
 import Feed from './Feed'
 import PostDetail from './PostDetail'
 import RightRail from './RightRail'
-import Composer from './Composer'
 import Notifications from './Notifications'
 import TickerHover from './TickerHover'
+
+// The post composer arrives when a member opens it, not with every visit to /community (phone bytes budget,
+// docs/test-data/phone-perf-budgets.json; App Store lane I4).
+const Composer = lazy(() => import('./Composer'))
+// Lane K: the agreement gate loads only for a member who has not agreed, and the block refresh only when a block
+// happens: /community 20,548 -> 19,294 B gz (max 21,023, tools/phone_perf_budgets.py, 2026-12-20).
+const AckGate = lazy(() => import('../pages/community/AckGate'))
+const refreshBlocks = () => import('../lib/chatStreamManager').then(m => m.refreshBlocks()).catch(() => {})
 
 // ---- raw-cache mutators (SWR caches hold the raw API JSON) -------------------
 function rawVote(node, dir) {
@@ -79,6 +87,11 @@ export default function Floor2({ embedded = false }) {
   const [sort, setSort] = useState('hot')
   const [query, setQuery] = useState('')
   const [composerOpen, setComposerOpen] = useState(false)
+  // iOS PR-5 (App Store Guideline 1.2): the Report sheet, opened by any card's Report action.
+  const [report, setReport] = useState(null)   // { target: {kind, id}, authorId } | null
+  // The community standards gate: nothing is written before a member agrees to the CURRENT
+  // version (community_store.ACK_VERSION; the server refuses writes with 403 until then).
+  const statusHook = useFloorStatus()
 
   const searching = query.trim().length > 0
   const isNotifView = category === 'notifications'
@@ -154,6 +167,9 @@ export default function Floor2({ embedded = false }) {
         removeFeedItem(listMutate, a.postId)
         deleteThread(a.postId).catch(() => listMutate())
         break
+      case 'REPORT':
+        setReport({ target: a.target, authorId: a.authorId })
+        break
       default: break
     }
   }, [listMutate, listPosts, specialFilter])
@@ -193,6 +209,9 @@ export default function Floor2({ embedded = false }) {
           .catch((e) => alert(e.message || 'Failed to reply'))
         break
       }
+      case 'REPORT':
+        setReport({ target: a.target, authorId: a.authorId })
+        break
       case 'MARK_ANSWER':
         setAnswer(a.postId, a.commentId)
           .then(() => { tm(); feedHook.mutate(); railQuestions.mutate() })
@@ -262,7 +281,25 @@ export default function Floor2({ embedded = false }) {
       </div>
       <TickerHover rootRef={rootRef} />
       {composerOpen && (
-        <Composer onClose={() => setComposerOpen(false)} onSubmit={submitPost} />
+        <Suspense fallback={null}>
+          <Composer onClose={() => setComposerOpen(false)} onSubmit={submitPost} />
+        </Suspense>
+      )}
+      <ReportSheet
+        open={!!report} target={report?.target} authorId={report?.authorId}
+        canBlock={!!statusHook.data?.block_enabled}
+        onClose={() => setReport(null)}
+        onDone={({ blocked } = {}) => {
+          // Blocking the author of the open post: it is gone for this member, so go back.
+          if (blocked && report?.target?.kind === 'thread' && activePost?.id === report.target.id) goFeed()
+          if (blocked) refreshBlocks()
+          listMutate(); threadHook.mutate()
+        }}
+      />
+      {statusHook.data && !statusHook.data.acked && (
+        <Suspense fallback={null}>
+          <AckGate status={statusHook.data} onAcked={() => statusHook.mutate()} />
+        </Suspense>
       )}
     </div>
   )
