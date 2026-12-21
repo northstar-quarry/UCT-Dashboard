@@ -810,7 +810,24 @@ export function memberInputTranslation(translate, source, opts = {}) {
     // ⛔ ANNOTATED LIKE EVERY OTHER RETURN — `pineMemberInputs` reads
     // `memberInputs` off the row, and an unannotated row reads as `undefined`.
     const plain = translate(source, opts)
-    return { ...plain, outputs: annotate(plain, new Set()), declared: [] }
+    const folded = { ...plain, outputs: annotate(plain, new Set()), declared: [] }
+    // ⭐⭐ (2026-12-21, set d pine_edit-D004) …EXCEPT AN INPUT ONLY THE DRAWINGS READ, WHICH IS STILL THE MEMBER'S. A
+    // labels-only script (`keep = input.int(20, "Labels to keep")`, read by `if array.size(lbls) > keep`) has no plot
+    // to carry a knob, so it was folded here and the settings panel had no Inputs section, while the same script with
+    // one plot added listed it (`withDrawingInputs`, 2026-12-20). The builds learned to add an invisible plot to get
+    // it, which showed as a '(not drawn)' row. The same pass, with its same proofs, runs here: the object program
+    // must read each added name where its literal was, nothing else may move, or nothing is added.
+    if (wantDrawing) {
+      const none = new Set()
+      const declareOnly = (names, extra = null) => {
+        const t = names.length ? translate(source, { ...opts, ...(extra || {}), declareInputs: names }) : translate(source, opts)
+        return { ...t, outputs: annotate(t, none, none, none), declaredNames: names }
+      }
+      const base = { ...folded, declaredNames: [] }
+      const drawn = withDrawingInputs(first, base, base, declareOnly, { windowBound: none, displacementBound: none })
+      if (drawn) return drawn
+    }
+    return folded
   }
 
   // ⛔ THE WINDOW VERDICT IS COLLECTED ACROSS *EVERY* OUTPUT, not just the
