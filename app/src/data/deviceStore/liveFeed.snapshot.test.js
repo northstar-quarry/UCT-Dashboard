@@ -19,13 +19,19 @@
 //      and after SNAP_LOSSES_MAX its consumers read the day file
 //   P6 a patch for a hole waits for the last shard, then proves its symbols as it does after the day file
 //   P7 a day read from a snapshot is never kept across a reload, and the minute files are asked for together
+//   P9 (review of #5765) F5 a whole-object stream that stalls without failing is given up after SNAP_STALL_MS and the
+//      requests for shards bring the rest (the drain starts, the patches are taken); F6 a tick that fires while a
+//      `syncNow` is in flight waits for it (one catch-up, no day file); F7 a device that holds part of the day and fell
+//      far behind reads the day AGAIN from the snapshot, and lets go of what it holds only once the snapshot's answer
+//      has proven itself; a snapshot read whole clears the feed's count of lost ones; a repair declared while shards
+//      are still coming in starts the feed over on the repaired day
 //   P8 the rollup's SINK hears what a frame-by-frame device's hears: every bar, its final flag, every PARTIAL mark (a
 //      bucket that spans a gap the chain shows: before a frame's rows for a hole, after them for an incomplete minute)
 //      and every stale mark (the overlay's reads cannot tell: it refuses a gap by its own rule)
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import { crc32, decodeFrame, hhmmOfSeq, FLAG_INCOMPLETE, NO_SEQ, KIND_LATE, KIND_REPLACE } from '../../lib/minuteFrames/codec'
-import { createMinuteFrameConsumer, DEFAULT_BASE, SNAP_RETRY_MS, SNAP_FIRST_SHARDS } from '../../lib/minuteFrames/consumer'
+import { createMinuteFrameConsumer, snapBatch, DEFAULT_BASE, SNAP_RETRY_MS, SNAP_FIRST_SHARDS, SNAP_BATCH_SHARDS, SNAP_PARTS_BYTES } from '../../lib/minuteFrames/consumer'
 import { shardOf, snapMeta } from '../../lib/minuteFrames/snapshot'
 import { writeSnapshot, snapResponse } from '../../lib/minuteFrames/testing/snapWriter'
 import { writeFrame } from '../../lib/minuteFrames/testing/frameWriter'
@@ -109,19 +115,21 @@ function edgeOf(D, { on = null, log = [], stream = 0 } = {}) {
   return { fetchImpl, log }
 }
 
-/** The feed as the worker runs it, opened at D's present. `timers`: the consumer's waits (not its own tick). */
-async function deviceOf(D, { fetchImpl = edgeOf(D).fetchImpl, snapshot = true, lazy = true, priority = [], keep = null, timers = [], sync = true, feedOpts = {} } = {}) {
+/** The feed as the worker runs it, opened at D's present. `timers`: the consumer's waits before it asks for shards
+ *  again; `stalls`: its deadlines (a request that has not answered); `ticks`: its own tick. None fires by itself. */
+async function deviceOf(D, { fetchImpl = edgeOf(D).fetchImpl, snapshot = true, lazy = true, priority = [], keep = null, timers = [], stalls = [], ticks = [], sync = true, feedOpts = {} } = {}) {
   const overlay = createLiveOverlay({ nameOf: (s) => s })
+  const setTimer = (fn) => { (fn.name === 'again' ? timers : fn.name === 'stalled' ? stalls : fn.name === 'tick' ? ticks : []).push(fn); return 0 }
   const feed = createLiveFeed({
     overlay, now: () => D.nowMs, keep, ...feedOpts,
-    consumerOpts: { fetchImpl, now: () => D.nowMs, setTimer: (fn) => { if (fn.name !== 'tick') timers.push(fn); return 0 }, clearTimer: () => {}, random: () => 0,
+    consumerOpts: { fetchImpl, now: () => D.nowMs, setTimer, clearTimer: () => {}, random: () => 0,
       // (the feed's own switch decides `snapshot` unless the test turns it off)
       lazyReplay: lazy, ...(snapshot ? {} : { snapshot: false }), priority: () => priority, sliceMs: 1e12, drainSliceMs: 1e12, yieldTo: () => Promise.resolve() },
   })
   feed.visible(true)
   const c = await feed.start()
   if (sync) await c.syncNow()
-  return { overlay, feed, c, timers }
+  return { overlay, feed, c, timers, stalls, ticks }
 }
 
 /** The reference: a device that replayed every frame through frames[upTo] one at a time (the day file, no snapshot). */
@@ -407,9 +415,9 @@ describe('when the snapshot cannot be used the day file is read, as before', () 
     await fallsBack(base(), { device: { lazy: false } })
   })
 
-  it('P3 frames kept from before the reload are replayed; no snapshot is asked for', async () => {
+  it('P3 frames kept from before the reload, within reach of the head, are replayed; no snapshot is asked for', async () => {
     const D = base()
-    const kept = RICH.slice(0, 50)
+    const kept = RICH.slice(0, RICH.length - 6)
     const body = new Uint8Array(kept.reduce((n, f) => n + 4 + f.length, 0))
     let pos = 0
     for (const f of kept) { putU32(body, pos, f.length); body.set(f, pos + 4); pos += 4 + f.length }
@@ -419,8 +427,9 @@ describe('when the snapshot cannot be used the day file is read, as before', () 
     const d = await deviceOf(D, { fetchImpl: edgeOf(D, { log }).fetchImpl, keep, priority: ['AAA'] })
     const ref = await referenceOf(D)
     expect(log.filter(isSnap)).toEqual([])
+    expect(log.filter((f) => f === 'today.bin')).toEqual([])
     expect(reads(d.overlay, D)).toEqual(reads(ref.overlay, D))
-    expect(added.length, 'NON-VACUITY: the frames since are kept').toBeGreaterThan(0)
+    expect(added, 'the minute files since are kept').toEqual(D.dec.slice(RICH.length - 6).map((f) => f.seq))
   })
 })
 
@@ -609,3 +618,251 @@ describe('the rollup\'s sink', () => {
     })
   }
 })
+
+// ── review of #5765 ─────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('nothing of the snapshot waits for ever, and one catch-up runs at a time', () => {
+  const base = () => dayOf(RICH, { cut: RICH.length - 9, head: RICH.length - 1 })
+
+  for (const how of ['the answer never comes', 'its body stops after the first bytes']) {
+    it(`P9 F5 a stream that stalls (${how}) is given up; the requests for shards bring the rest`, async () => {
+      const D = base()
+      const ref = await referenceOf(D)
+      const log = []
+      let cancelled = 0
+      const never = new Promise(() => {})
+      const edge = edgeOf(D, { log, on: (f, init) => {
+        if (!isWhole(f)) return null
+        if (how === 'the answer never comes') { init?.signal?.addEventListener('abort', () => { cancelled++ }); return never }
+        let sent = false
+        return new Response(new ReadableStream({ pull(c) { if (sent) return never; sent = true; c.enqueue(D.snapBytes.slice(0, D.sm.offs[3])) }, cancel() { cancelled++ } }))
+      } })
+      const d = await deviceOf(D, { fetchImpl: edge.fetchImpl, priority: ['AAA'] })
+      await settle(40)
+      const left = d.c.status().snap.left
+      expect(left).toBeGreaterThan(200)                                  // the stream brought (at most) its first shards
+      expect(log.filter(isParts)).toHaveLength(1)
+      expect(d.c.rollup.queued(), 'nothing drains while shards are out').toBeGreaterThan(0)
+      // no byte for SNAP_STALL_MS: the deadline in force fires
+      expect(d.stalls.length).toBeGreaterThan(0)
+      d.stalls.at(-1)()
+      await until(() => d.c.status().snap.left === 0, 'every shard in, by the requests for parts')
+      expect(d.c.status().snap).toMatchObject({ stalls: 1, lost: null, retries: 0 })
+      expect(cancelled, 'the stalled request is let go').toBe(1)
+      expect(log.filter(isParts).length).toBeGreaterThan(1)
+      for (const f of log.filter(isParts).slice(1)) expect(f.split('parts=')[1].split(',').length).toBeLessThanOrEqual(SNAP_BATCH_SHARDS)
+      await until(() => d.c.rollup.queued() === 0, 'the drain ran')
+      expect(reads(d.overlay, D)).toEqual(reads(ref.overlay, D))
+      expect(stateOf(d.overlay)).toEqual(stateOf(ref.overlay))
+      // a deadline nobody cleared says nothing once its request has answered
+      for (const fn of d.stalls) fn()
+      await settle(10)
+      expect(d.c.status().snap).toMatchObject({ stalls: 1, lost: null })
+      expect(reads(d.overlay, D)).toEqual(reads(ref.overlay, D))
+    })
+  }
+
+  it('P9 F5 a request for parts carries at most SNAP_BATCH_SHARDS shards and SNAP_PARTS_BYTES bytes (always one)', () => {
+    const lens = [100, 200, 300, 400, 5_000_000, 10]
+    expect(snapBatch(lens, [0, 1, 2, 3, 5], 3)).toEqual([0, 1, 2])
+    expect(snapBatch(lens, [0, 1, 2, 3], 9, 650)).toEqual([0, 1, 2])
+    expect(snapBatch(lens, [3, 4, 5])).toEqual([3])                       // (the next would pass the bytes)
+    expect(snapBatch(lens, [4, 5])).toEqual([4])                          // (one shard, whatever its size)
+    expect(snapBatch(lens, [])).toEqual([])
+    expect(SNAP_PARTS_BYTES).toBeLessThan(4 * 1024 * 1024)                // (the edge refuses an ask over 4 MB)
+  })
+
+  it('P9 F6 a tick that fires while syncNow is in flight waits for it: one catch-up, no day file', async () => {
+    const D = base()
+    const gate = latch()
+    const log = []
+    const edge = edgeOf(D, { log, on: (f) => (f === 'head.json' ? gate.wait() : null) })
+    const d = await deviceOf(D, { fetchImpl: edge.fetchImpl, priority: ['AAA'], sync: false })
+    expect(d.ticks).toHaveLength(1)                                      // (start scheduled the consumer's first tick)
+    const first = d.c.syncNow()                                          // a page became visible: catch up now
+    await settle(5)
+    const tick = d.ticks[0]()                                            // ...and the tick fires while it is in flight
+    await settle(5)
+    expect(log.filter((f) => f === 'head.json'), 'the tick asked for nothing yet').toHaveLength(1)
+    gate.open()
+    await first
+    await tick
+    await until(() => d.c.status().snap.left === 0, 'every shard in')
+    expect(log.filter((f) => f === 'today.bin')).toEqual([])
+    expect(log.filter((f) => f === 'head.json')).toHaveLength(1)        // (the tick found the device current)
+    expect(d.c.status().snap.used).toBe(1)
+    expect(d.c.status().lastSeq).toBe(D.dec[D.head].seq)
+    // the other order (a tick's catch-up in flight, then syncNow) was already one after the other: still so
+    const E = base()
+    const g2 = latch()
+    const log2 = []
+    const e = await deviceOf(E, { fetchImpl: edgeOf(E, { log: log2, on: (f) => (f === 'head.json' ? g2.wait() : null) }).fetchImpl, sync: false })
+    const t2 = e.ticks[0]()
+    await settle(5)
+    const s2 = e.c.syncNow()
+    await settle(5)
+    g2.open()
+    await Promise.all([t2, s2])
+    expect(log2.filter((f) => f === 'today.bin')).toEqual([])
+    expect(e.c.status().snap.used).toBe(1)
+  })
+})
+
+describe('a device that holds part of the day and fell far behind', () => {
+  // the rich day without its incomplete minute (the restart's hole is its only regular-session gap), and a patch for it
+  const FR = RICH.map((f) => (decodeFrame(f).complete ? f : rewrite(f, { complete: true })))
+  const HOLE = RICH_HOLE
+  const patchOf = (D) => {
+    const m1 = D.dec[HOLE - 1].minute + 1, m2 = D.dec[HOLE].minute - 1
+    const id = 1796830000000
+    return { head: [{ id, n: 1, minutes: [[m1, m2]] }], file: `patch-${id}-0.json`,
+      body: { v: 1, day: D.dayNum, id, k: 0, minutes: [[m1, m2]], symbols: ['AAA'], rows: { [m1]: { AAA: [5, 5.5, 4.5, 5.25, 300] } } } }
+  }
+  /** An edge whose day the test swaps (`at.D`). */
+  function movingEdge(at, { on = null, log = [] } = {}) {
+    return { log, fetchImpl: async (url, init) => {
+      const file = String(url).slice(DEFAULT_BASE.length + 1).split('/')[1]
+      if (file.startsWith('patch-') && at.patch && file === at.patch.file) { log.push(file); return new Response(JSON.stringify(at.patch.body)) }
+      return edgeOf(at.D, { on, log }).fetchImpl(url, init)
+    } }
+  }
+
+  for (const firstBy of ['a snapshot', 'the day file']) {
+    it(`P9 F7 after ${firstBy}: the day AGAIN from the newer snapshot, never the day file`, async () => {
+      const D1 = dayOf(FR, { cut: 28, head: 30, snap: firstBy === 'a snapshot' })
+      const D2 = dayOf(FR, { cut: FR.length - 3, head: FR.length - 1 })
+      D2.meta.name = D2.meta.name.replace('1795000000000', '1795000000777')          // (another object than D1's)
+      D2.headJson.snap = D2.meta
+      const at = { D: D1, patch: null }
+      const edge = movingEdge(at)
+      // (the device's clock is the day's in force)
+      const clock = { get nowMs() { return at.D.nowMs } }
+      const overlay = createLiveOverlay({ nameOf: (s) => s })
+      const feed = createLiveFeed({ overlay, now: () => clock.nowMs, consumerOpts: { fetchImpl: edge.fetchImpl, now: () => clock.nowMs, setTimer: () => 0, clearTimer: () => {}, random: () => 0, priority: () => ['AAA', 'PENNY'], sliceMs: 1e12, drainSliceMs: 1e12, yieldTo: () => Promise.resolve() } })
+      feed.visible(true)
+      const c = await feed.start()
+      await c.syncNow()
+      await until(() => c.status().snap.seq == null || c.status().snap.left === 0, 'the first load')
+      expect(c.status().lastSeq).toBe(D1.dec[30].seq)
+      expect(c.status().snap.used).toBe(firstBy === 'a snapshot' ? 1 : 0)
+      const resets = overlay.state().resets
+      // ── asleep: the head is now more than twenty frames on, and names a snapshot; a hole came in between, patched
+      at.patch = patchOf(D2)
+      D2.headJson.patches = at.patch.head
+      at.D = D2
+      edge.log.length = 0
+      await c.syncNow()
+      expect(edge.log.filter((f) => f === 'today.bin'), 'not the day file').toEqual([])
+      expect(edge.log.filter(isParts)).toHaveLength(1)
+      expect(edge.log.find(isParts)).toContain(D2.meta.name)
+      expect(c.status().snap).toMatchObject({ again: 1, seq: D2.dec[D2.cut].seq })
+      expect(overlay.state().resets, 'what it held was let go').toBe(resets + 1)
+      expect(c.status().lastSeq).toBe(D2.dec[D2.head].seq)
+      await until(() => c.status().snap.left === 0 && c.status().patches.applied === 1, 'every shard in, then the patch its head named')
+      const refEdge = movingEdge({ D: { ...D2, headJson: { ...D2.headJson, snap: undefined, today_seq: D2.dec[D2.head].seq }, todayBytes: todayOf(FR.slice(0, D2.head + 1)) }, patch: at.patch })
+      const ref = await deviceOf(D2, { fetchImpl: refEdge.fetchImpl, snapshot: false, lazy: false })
+      expect(reads(overlay, D2)).toEqual(reads(ref.overlay, D2))
+      expect(stateOf(overlay)).toEqual(stateOf(ref.overlay))
+      expect(overlay.why('AAA', '5', prevSessionISO(D2.day)), 'NON-VACUITY: the patch lifted the hole for AAA').toBe('ok')
+    })
+  }
+
+  it('P9 F7 what it holds is let go only once the snapshot has proven itself: a snapshot that is not there costs nothing', async () => {
+    const D1 = dayOf(FR, { cut: 28, head: 30 })
+    const D2 = dayOf(FR, { cut: FR.length - 3, head: FR.length - 1 })
+    D2.meta.name = D2.meta.name.replace('1795000000000', '1795000000777')
+    D2.headJson.snap = D2.meta
+    const at = { D: D1 }
+    const log = []
+    const edge = { fetchImpl: (url, init) => edgeOf(at.D, { log, on: (f) => (at.D === D2 && isSnap(f) ? new Response('{}', { status: 404 }) : null) }).fetchImpl(url, init) }
+    const clock = { get nowMs() { return at.D.nowMs } }
+    const overlay = createLiveOverlay({ nameOf: (s) => s })
+    const feed = createLiveFeed({ overlay, now: () => clock.nowMs, consumerOpts: { fetchImpl: edge.fetchImpl, now: () => clock.nowMs, setTimer: () => 0, clearTimer: () => {}, random: () => 0, priority: () => ['AAA'], sliceMs: 1e12, drainSliceMs: 1e12, yieldTo: () => Promise.resolve() } })
+    feed.visible(true)
+    const c = await feed.start()
+    await c.syncNow()
+    await until(() => c.status().snap.left === 0, 'the first load')
+    const resets = overlay.state().resets
+    at.D = D2
+    log.length = 0
+    await c.syncNow()
+    expect(log.filter(isSnap)).toHaveLength(1)                           // asked, not there
+    expect(log.filter((f) => f === 'today.bin')).toHaveLength(1)         // the rest of the day from the day file, as before
+    expect(overlay.state().resets, 'nothing was let go').toBe(resets)
+    expect(c.status().snap.again).toBe(0)
+    const ref = await referenceOf(D2)
+    expect(reads(overlay, D2)).toEqual(reads(ref.overlay, D2))
+    expect(stateOf(overlay)).toEqual(stateOf(ref.overlay))
+  })
+
+  it('P9 a snapshot read whole clears the count of lost ones: two losses apart never turn snapshots off', async () => {
+    const D = dayOf(RICH, { cut: RICH.length - 9, head: RICH.length - 1 })
+    const state = { gone: true }
+    let first = true
+    const edge = edgeOf(D, { on: (f) => {
+      if (!isSnap(f) || !state.gone) return null
+      if (isParts(f) && first) { first = false; return null }
+      return new Response('{}', { status: 404 })
+    } })
+    const d = await deviceOf(D, { fetchImpl: edge.fetchImpl, priority: ['AAA'] })
+    await until(() => d.feed.status().snapLosses === 1, 'a first loss')
+    state.gone = false
+    const c2 = await d.feed.start()
+    await c2.syncNow()
+    expect(c2.status().snap.used).toBe(1)
+    await until(() => c2.status().snap.left === 0, 'read whole')
+    expect(d.feed.status().snapLosses).toBe(0)
+  })
+
+  it('P9 a repair declared while shards are still coming in: the feed starts over on the repaired day', async () => {
+    // the day from 04:00 (no late first frame), one hole of two minutes at 09:40 that the publisher then repairs
+    const M4 = Math.floor(Date.UTC(2026, 10, 18, 9, 0) / 60000)             // 04:00 ET
+    const N = 350, H0 = 340
+    const mk = (i, prevSeq, v) => writeFrame({ minute: M4 + i, prevSeq, epoch: 7, blocks: [{ rows: RSYMS.filter((_s, j) => (i + j) % 3 !== 0).map((sym, j) => ({ sym, o: 10 + j, h: 10.5 + j + v, l: 9.5 + j, c: 10.25 + j, v: 100 + i })) }] })
+    const holed = [], whole = []
+    for (let i = 0; i < N; i++) {
+      const inHole = i === H0 || i === H0 + 1
+      if (!inHole) holed.push(mk(i, i === 0 ? NO_SEQ : i === H0 + 2 ? H0 - 1 : i - 1, 0))
+      whole.push(mk(i, i === 0 ? NO_SEQ : i - 1, 0))
+    }
+    const D1 = dayOf(holed, { cut: holed.length - 4, head: holed.length - 1, n: 8 })
+    const D2 = dayOf(whole, { cut: whole.length - 2, head: whole.length - 1, n: 8 })
+    D2.meta.name = D2.meta.name.replace('1795000000000', '1795000000999')
+    D2.headJson = { ...D2.headJson, snap: D2.meta, repaired_at_ms: 1795000000500, unproven: [] }
+    const at = { D: D1 }
+    const gate = latch()
+    const log = []
+    const edge = { fetchImpl: (url, init) => edgeOf(at.D, { log, on: (f) => (at.D === D1 && (isWhole(f) || (isParts(f) && log.filter(isParts).length > 1)) ? gate.wait() : null) }).fetchImpl(url, init) }
+    const clock = { ms: D1.nowMs }
+    const overlay = createLiveOverlay({ nameOf: (s) => s })
+    const feed = createLiveFeed({ overlay, now: () => clock.ms, consumerOpts: { fetchImpl: edge.fetchImpl, now: () => clock.ms, setTimer: () => 0, clearTimer: () => {}, random: () => 0, priority: () => ['S00'], sliceMs: 1e12, drainSliceMs: 1e12, yieldTo: () => Promise.resolve() } })
+    feed.visible(true)
+    const c1 = await feed.start()
+    await c1.syncNow()
+    const asof = prevSessionISO(D1.day)
+    expect(c1.status().gaps.map((g) => g.reason)).toEqual(['not-published'])
+    expect(c1.status().snap.left, 'shards are still out').toBeGreaterThan(0)
+    expect(overlay.why('S00', '5', asof)).toBe('gap')                        // its shard is in: the hole refuses it
+    // ── the publisher declares the repair: the head says so, and names the snapshot of the repaired day
+    at.D = D2
+    clock.ms = D2.nowMs + 20_000
+    await c1._step()
+    await settle(5)
+    expect(feed.status().resyncs.reasons).toEqual(['repair'])
+    const c2 = await feed.start()
+    expect(c2).not.toBe(c1)
+    await c2.syncNow()
+    await until(() => c2.status().snap.left === 0, 'the repaired day, every shard')
+    const ref = await referenceOf(D2)
+    expect(c2.status().gaps).toEqual([])
+    expect(reads(overlay, D2)).toEqual(reads(ref.overlay, D2))
+    expect(stateOf(overlay)).toEqual(stateOf(ref.overlay))
+    expect(overlay.why('S00', '5', asof)).toBe('ok')
+    // the replaced consumer's shards, when they finally come, reach nobody
+    gate.open()
+    await settle(40)
+    expect(reads(overlay, D2)).toEqual(reads(ref.overlay, D2))
+    expect(stateOf(overlay)).toEqual(stateOf(ref.overlay))
+  })
+})
+

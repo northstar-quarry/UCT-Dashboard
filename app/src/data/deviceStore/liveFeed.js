@@ -32,7 +32,8 @@
 // head's snapshot in part (the frames' chain and the shards of the symbols last read here, `priority`) instead of the
 // whole day file. The overlay asks the CONSUMER (`ensure`): it refuses a symbol whose shard is not in yet and asks for
 // that shard. A snapshot that stops answering after its chain was applied (`snapLost`) starts the feed over, at most
-// SNAP_LOSSES_MAX times; after that this feed's consumers read the day file, as before.
+// SNAP_LOSSES_MAX times IN A ROW (a snapshot read whole, `snapLoaded`, clears the count: two losses hours apart never
+// turn snapshots off until the page is reloaded); after that this feed's consumers read the day file, as before.
 
 import { createMinuteFrameConsumer } from '../../lib/minuteFrames/consumer'
 import { etDateLabel } from '../../components/chart/barTime'
@@ -118,6 +119,8 @@ export function createLiveFeed({ overlay, load = _bundled, now = () => Date.now(
       daily: (info) => { if (live()) overlay.sink.daily?.(info) },
       // a patch proved this symbol's part of a publisher hole (consumer.js, rollup.applyProven): it reads again (live.js)
       proven: (...a) => { if (live()) overlay.sink.proven?.(...a) },
+      // every shard of the snapshot this consumer read the day from is in: the losses before it are forgotten
+      snapLoaded: () => { if (live()) snapLosses = 0 },
       // the snapshot this consumer read the day from is gone before all of it was in (consumer.js): start over
       snapLost: () => { if (live()) Promise.resolve().then(() => { if (live()) onSnapLost() }).catch(() => {}) },
       // the publisher repaired the hole this device holds (consumer.js): start over from the day file that has it
