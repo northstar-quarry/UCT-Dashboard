@@ -3187,6 +3187,23 @@ def unread(v: "Verdict", empty: set) -> None:
         v.facts = {**{k: x for k, x in v.facts.items() if k != "quiet"}, "events": [], "unread": sorted(empty)}
 
 
+def unsupplied_data(meta: Any, given: Any) -> List[str]:
+    """⭐⭐ (2026-12-21, rig set N capability-N116: `data: [...EQ, ...SQ, 'EV-FED-T0']`, a list SPREAD from arrays built in
+    code) The data reads the RUN declared (the sandbox's own reading of `data`, `meta.data`) that this check never
+    supplied (``given``'s `data_columns`). `js_supply` reads the list off the source text, so an id it cannot see there
+    (a spread, a concatenation, a list built in a loop) reached the run as no column at all, every `bar.data()` of it
+    read null, and the check said "`Latest EPS YoY` has no value on any bar" under a chart that plotted 14.13%. Such a read
+    is one this check did not hold (`unread`), never a silence of the build. Never raises."""
+    try:
+        held = (given or {}).get("data_columns") or {}
+        listed = (meta or {}).get("data") or []
+        if not isinstance(listed, (list, tuple)):            # a malformed `data` (a bare string) is no list of reads
+            return []
+        return [str(d) for d in listed if isinstance(d, str) and d and d not in held]
+    except Exception:                                  # noqa: BLE001 -- unreadable: nothing is added
+        return []
+
+
 def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
                earlier: Sequence[Any] = ()) -> Verdict:
     """Run a JavaScript build on the chart's own bars and check it. ``Verdict(ran=False)`` when it cannot run here.
@@ -3335,6 +3352,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                                    member_numbers(message, *(earlier or ())),
                                                    lambda on: ssl.run(source, rows, inputs=on, **given))
         v.advice = held_level + v.advice
+        empty.update(unsupplied_data(full.get("meta"), given))   # (2026-12-21, N116) a declared read never supplied here
         unread(v, empty)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
