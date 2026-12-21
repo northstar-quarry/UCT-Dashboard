@@ -1,4 +1,4 @@
-"""⭐⭐ (2026-12-21, capability N535, 4 of 12 gradings: "by default only the newest 50 result labels are kept, 50 labels for
+"""⭐⭐ (2026-12-21, capability N535, 3 of 12 gradings: "by default only the newest 50 result labels are kept, 50 labels for
 128 trades") EVERY TRADE KEEPS ITS RESULT. Asked for each trade's result, builds wrote a `bar.label` per exit on a ring of
 50 ids (the house cap on labels), so older trades lost theirs. A marker is drawn for every bar it is true on: the result
 rides the exit marker's text. The writer is told so when the ask names each trade's result, and only then."""
