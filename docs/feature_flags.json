@@ -4890,6 +4890,19 @@
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-21 (production market hours): every request rebuilt the snapshot and composed the brief: p50 0.9 s, p95 7.5 s, max 31.5 s at 10:55-11:10 ET; 19.4 s in a deploy's first round. Also made by the round0-warmer (BOOT_ROUND0_WARM). Rails: tests/test_breadth_brief_snapshot.py (mutation-proved), tests/test_round0_warm_carries.py."
     },
+    "BREADTH_DIV_OK_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/breadth_self_heal.py::_div_carry_enabled, read at each divergence check and each recorded agreement",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a day whose stored row agreed with the bars recompute is recorded on the volume, DATA_DIR/breadth_div_ok.json, as {date: sha256 of that row}; a new process skips the recompute only when the row it reads now has the same hash; missing, unreadable or different = recompute as before); 0 = the agreement is remembered in-process only (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production /api/health bg_lane stats, after #5721): every new web process re-ran the bars recompute for the newest days; the auto heal took 6 lane items and 200 s busy from +622 to +952 s after boot, the post-deploy slow-round window. Rails: tests/test_breadth_self_heal.py (mutation-proved 4 ways)."
+    },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",

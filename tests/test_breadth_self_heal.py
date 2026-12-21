@@ -426,3 +426,71 @@ def test_a_plain_heal_recent_takes_no_turn(_iso):
     heal.heal_recent(10)
     assert seen == []
 
+
+# ── the "recompute agrees" set carries across a deploy (2026-12-21) ───────────────
+
+def _div_setup(_iso, tmp_path, monkeypatch, row=None):
+    bm, recon, mp = _iso["bm"], _iso["recon"], _iso["monkeypatch"]
+    from api.services import breadth_self_heal as heal
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("BREADTH_DIV_OK_CARRY", raising=False)
+    _put(bm, "2026-08-31", dict(row or TRUTH_0901))
+    calls = []
+    mp.setattr(recon, "recompute_close", lambda ts, tickers=None: calls.append(ts) or dict(TRUTH_0901))
+    _new_heal_process(heal)
+    return bm, heal, calls
+
+
+def _new_heal_process(heal):
+    heal._DIV_OK.clear()
+    heal._div_carry["loaded"], heal._div_carry["map"] = False, {}
+
+
+def test_an_agreement_is_carried_so_a_new_process_skips_the_recompute(_iso, tmp_path, monkeypatch):
+    bm, heal, calls = _div_setup(_iso, tmp_path, monkeypatch)
+    heal.heal_recent(10)
+    assert len(calls) == 1, "the first process recomputes and agrees"
+    assert (tmp_path / heal.DIV_OK_FILE).exists()
+    _new_heal_process(heal)                                  # the deploy
+    heal.heal_recent(10)
+    assert len(calls) == 1, "the new process trusted the carried agreement for the same row"
+    assert "2026-08-31" in heal._DIV_OK
+
+
+def test_a_changed_row_is_recomputed_again(_iso, tmp_path, monkeypatch):
+    bm, heal, calls = _div_setup(_iso, tmp_path, monkeypatch)
+    heal.heal_recent(10)
+    _new_heal_process(heal)
+    _put(bm, "2026-08-31", dict(TRUTH_0901, new_52w_highs=31))    # a re-push changed the row
+    heal.heal_recent(10)
+    assert len(calls) == 2
+
+
+def test_a_missing_or_unreadable_carry_recomputes_as_before(_iso, tmp_path, monkeypatch):
+    bm, heal, calls = _div_setup(_iso, tmp_path, monkeypatch)
+    heal.heal_recent(10)
+    (tmp_path / heal.DIV_OK_FILE).write_text("{not json")
+    _new_heal_process(heal)
+    heal.heal_recent(10)
+    assert len(calls) == 2
+    (tmp_path / heal.DIV_OK_FILE).unlink()
+    _new_heal_process(heal)
+    heal.heal_recent(10)
+    assert len(calls) == 3
+
+
+def test_the_knob_off_keeps_the_agreement_in_process_only(_iso, tmp_path, monkeypatch):
+    bm, heal, calls = _div_setup(_iso, tmp_path, monkeypatch)
+    monkeypatch.setenv("BREADTH_DIV_OK_CARRY", "0")
+    heal.heal_recent(10)
+    assert not (tmp_path / heal.DIV_OK_FILE).exists()
+    _new_heal_process(heal)
+    heal.heal_recent(10)
+    assert len(calls) == 2
+
+
+def test_a_disagreeing_day_is_never_recorded(_iso, tmp_path, monkeypatch):
+    bm, heal, calls = _div_setup(_iso, tmp_path, monkeypatch, row=CORRUPT_0901)
+    heal.heal_recent(10)                                     # healed, not "agrees"
+    assert not (tmp_path / heal.DIV_OK_FILE).exists()
+
