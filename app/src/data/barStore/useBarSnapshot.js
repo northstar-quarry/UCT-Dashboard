@@ -68,8 +68,9 @@ function _sameClosedRows(a, b) {
   return eq
 }
 /**
- * ⚡ (2026-12-21, the market-hours profiles of the low-end rig, rig-coverage v2s-l0b-P*, CPU throttled 3x: 1.6 chart renders
- * a switch, ~20 ms each, 0.5-1.2 s after the press, that wrote NO series; 31.6 ms a switch on a two-chart board)
+ * ⚡ (2026-12-21, a rig build that tallied why each change of a shown chart's base rendered synchronously, after hours, 105
+ * switches on a two-chart board: 24 of 462 changes redrew nothing, 37 more were olderRowsOnly but for a bar that had
+ * ticked; each a synchronous render of the whole chart, ~20 ms on the low-end rig, 0.5-1.2 s after the press)
  * DOES `next` REDRAW NOTHING OF THE CHART THAT RENDERED `shown`? Every CLOSED row
  * equal by value (t/o/h/l/c/v, the whole of a drawn bar), every other field the chart renders from equal, and the
  * developing bar, when there is one, of the SAME bucket: its values are the developing channel's to paint (it takes a
