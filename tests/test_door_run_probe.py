@@ -73,7 +73,7 @@ def test_an_alert_whose_cross_is_already_past_its_trigger_is_said(source):
     v = checked(source, "alert me when the close reaches 100", ABOVE)
     assert v.ran and v.facts.get("alert_met") == {"up": True, "value": 110.0, "level": 100.0}
     line = dsv.line_for(v) or ""
-    assert ("UCT's check: the alert's condition is already past its trigger at the newest reading (110.00 against 100.00), "
+    assert ("UCT's check: the alert's condition is already past its trigger at the newest reading (110 against 100), "
             "so the alert stays silent until it drops back below and crosses up again.") in line
     # the reply's own checks know the sentence as UCT's, by its lead
     from api.services import reply_claims
@@ -248,3 +248,8 @@ def test_a_cross_read_once_a_session_is_judged_by_the_newest_sessions_reading():
     under = dsv.verify_js(SESSION, "alert me when the count reaches 100", {"sym": "SPY", "tf": "5"},
                           bars=intraday([90, 110, 110, 90, 90]))
     assert under.ran and "alert_met" not in under.facts
+
+
+def test_a_count_is_said_as_a_count_and_a_price_with_its_cents():
+    assert "(11 against 5)" in probe.alert_met_said({"up": True, "value": 11.0, "level": 5.0})
+    assert "(75.31 against 70)" in probe.alert_met_said({"up": True, "value": 75.3112, "level": 70.0})

@@ -372,7 +372,8 @@ def alert_met_said(met: Any) -> Optional[str]:
     """The member's sentence for `alert_met` (its lead is one `reply_claims.DOOR_LINE` knows as UCT's own)."""
     try:
         from api.services import door_self_verify as dsv
-        value, level = dsv._fact_number(float(met["value"])), dsv._fact_number(float(met["level"]))
+        value, level = (f"{int(x):,}" if float(x).is_integer() and abs(x) < 1e15 else dsv._fact_number(float(x))
+                        for x in (met["value"], met["level"]))      # a count is said as a count: 11, never 11.00
         back = "drops back below and crosses up again" if met.get("up") else "rises back above and crosses down again"
         return (f"UCT's check: the alert's condition is already past its trigger at the newest reading ({value} against "
                 f"{level}), so the alert stays silent until it {back}.")
