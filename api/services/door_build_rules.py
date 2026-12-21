@@ -550,7 +550,9 @@ COUNT_RULE = (
 ONSET_RULE = (
     "A MARK, LABEL OR ALERT FOR A CONDITION FIRES ON THE FIRST BAR IT BECOMES TRUE (cond and not cond[1] on the chart's "
     "own bars) and once per occurrence: a run of qualifying bars is ONE event. Mark every bar only when the member "
-    "asks for it (\"while\", \"every bar\", \"each bar\", a shading or colour for the span).")
+    "asks for it (\"while\", \"every bar\", \"each bar\", a shading or colour for the span). This is for a state that "
+    "lasts: a day defined by what that day alone does (closes up 4%, trades over 9 million shares, makes a new 60-day "
+    "high) is its own event on every bar that does it, back-to-back days included.")
 STATE_NAME_RULE = (
     "NAMED STATES ARE SHOWN BY NAME. A build with named states draws a label (or a text marker) naming the new state "
     "on the bar it changes, besides any colour for the state's span, and the legend or reply says which colour is which "
