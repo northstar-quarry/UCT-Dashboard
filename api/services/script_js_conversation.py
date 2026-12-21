@@ -23,6 +23,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import asked_colours
 from api.services import picture_parts
 from api.services import code_paste, cookbook
 from api.services import js_examples
@@ -2754,6 +2755,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if held != source:
                     trace["js"]["colours_kept"] = True
                     source = answer["source"] = held
+            # ⭐⭐ (2026-12-21, rig set m M032 / M024: "a small green triangle" kept the house teal) a green the member GAVE
+            # to something, standing as the house teal, is written as the authority's green here, with no call
+            greened = asked_colours.mended(source, message)
+            if greened != source:
+                trace["js"]["asked_green"] = True
+                source = answer["source"] = greened
             listed = with_listed_reads(source)
             if listed != source:
                 trace["js"]["listed_reads"] = True
@@ -2886,6 +2893,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 fallback = (answer, reply, source)
                 trace["js"]["empty_reply"] = True
                 messages = _with_repair(messages, tool_use_id, answer, EMPTY_REPLY_REPAIR)
+                continue
+            # ⭐⭐ (2026-12-21) any other colour the member GAVE to something that no colour in the program is: sent back
+            # once while a call is left and the turn has room; this program is the fallback
+            unmet = (asked_colours.missing(source, message)
+                     if problem is None and fallback is None and extra_state["attempts"] < MAX_CALLS and hint_fits else [])
+            if unmet:
+                fallback = (answer, reply, source)
+                trace["js"]["asked_colour"] = [word for _family, word, _part in unmet]
+                messages = _with_repair(messages, tool_use_id, answer, asked_colours.repair_note(unmet, "js"))
                 continue
             # ⭐⭐ (frontier F118) a price-pane output on another scale from price: a hint, once, while a call is left
             if (problem is None and scale and fallback is None and extra_state["attempts"] < MAX_CALLS
