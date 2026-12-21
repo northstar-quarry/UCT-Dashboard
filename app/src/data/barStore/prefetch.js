@@ -75,12 +75,12 @@ import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
-import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
+import { deviceTfOf, deviceSlotFor, noteChartSession } from '../deviceStore/extHours'
 import { deviceSource } from '../deviceStore/source'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
-import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
+import { bucketStartUnix, etDateOf, etMinuteOfDay, isRthBar, rthRowCount, rthWalk } from '../../components/chart/barTime'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -415,6 +415,18 @@ export const ACTIVE_BARS = 10
  *  ⛔ COST: only a switch still held after its prepare reported asks; RECHECK_MAX (hooks/handoffBudget) small `newest` reads
  *  of it at most, none past its own hang guard, spread over the second by each member's own click. */
 export const RECHECK_MS = 1000
+/** ⭐ (2026-12-21) THE DEVICE'S CLOSED MINUTE UNDER A HELD ANSWER THAT LACKS IT (createPrefetch `_deviceTailJoin`). While a
+ *  switch is held on its newest closed bar the device's copy of the key is looked at this often (a read of the device's own
+ *  worker, never a request), for DEVICE_TAIL_WATCH_MS after the switch's last look (recheckBehind), at most
+ *  DEVICE_TAIL_LOOKS_MAX times a watch. */
+export const DEVICE_TAIL_LOOK_MS = 200
+export const DEVICE_TAIL_WATCH_MS = 1500
+export const DEVICE_TAIL_LOOKS_MAX = 24
+/** ...and the most closed rows it may add: the minute that just closed, and the one before it (an answer further behind
+ *  than that is a server that lags more than a roll: its own answer decides). */
+export const DEVICE_TAIL_ROWS_MAX = 2
+/** The one timeframe it joins: a 1m device bar is the vendor's own minute bar, the row the server writes (deviceStore/live.js). */
+export const DEVICE_TAIL_TF = '1'
 /** ⭐ (2026-12-13) How long after a session's close the server's answer is that session's last word on it (newestBarWhy):
  *  its proof of "no trade" trails its clock by LIVE_LATE_S (30 s, api/services/bars_live_store) and its store lands a minute
  *  7-42 s late at worst; past both, nothing more of the closed session is coming before the next one opens. */
@@ -2925,6 +2937,7 @@ export function createPrefetch(o = {}) {
   // roll (the push stream's "no trade" rule a, _bucketsBehind) and TAIL_LAG_WINDOW_MS after it ('printing', the server's
   // proof through the roll: _ownGrace), when either is sooner than RECHECK_MS.
   function recheckBehind(sym, tf, { showExtended, viewWindow = null } = {}) {
+    _deviceTailWatch(sym, tf, { showExtended, viewWindow })   // (2026-12-21) the device may bring that bar first: see there
     const why = newestBarWhy(sym, tf, { showExtended, viewWindow })
     if (why !== null && !RECHECK_WHY.has(why)) return null
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
@@ -2948,6 +2961,161 @@ export function createPrefetch(o = {}) {
       return null
     })
   }
+  /**
+   * ⭐⭐ (2026-12-21, the regular-hours sweeps of 12-21: in a minute's first 4 s 83% of 1m symbol switches took over 250 ms, ten
+   * held `behind:proof-short` to the 4 s hang guard) THE MINUTE THAT JUST CLOSED, FROM THE DEVICE, UNDER A HELD ANSWER THAT
+   * LACKS IT. In those seconds the device's 1m copy is refused (deviceRefusalOf 'stale': it lacks the minute too), the switch
+   * asks, and the server's answer lands WITHOUT that minute: bars-api stores a closed minute 3.3-6.4 s after it ends in the
+   * regular session (its push of the minute takes 12-16 s: `[bars-live] slow push`, 12-21), so the switch's re-asks
+   * (recheckTail, one a second) keep coming back short. The device's own feed has that minute ~3.5 s in (the early file:
+   * lib/minuteFrames/consumer.js; sooner with the publisher's burst rule), but the answer holds the key (`restSeen`: persist
+   * `_joinRefused` 'answered'), so the copy the device rule would have painted, had it come first, could no longer be shown:
+   * the switch held to its guard with the bar on the device.
+   * While a switch is held on its newest closed bar (recheckBehind: every look of the hold), the device's copy of the key is
+   * looked at (`_deviceTailWatch`: the client's recently-read cache, then its worker, every DEVICE_TAIL_LOOK_MS), and its
+   * closed rows PAST the answer's newest one are added to the entry as push finals (reducer PUSH_FINAL: the action a
+   * stream's final bar is, and the minute feed's, data/barStore/minuteFeed.js; its rank is below a server row and outside
+   * every sealed span, so the server keeps the last word). The store tells its watchers, and the switch's own rule shows
+   * the chart (`settled`: nothing here decides a paint). ONE paint, the whole chart, the closed minute in it.
+   * ⛔ WHY THE ROW IS THE RIGHT ONE: a device 1m bar is the vendor's own minute bar as stream-ingest received it, the very
+   * event bars-api writes its row from (minute_frame_publisher.on_am and bars_live_ingest.on_am are fed the same call).
+   * Measured 12-21 over the whole day: 1.75 M early-file rows equal their frame rows field for field, and the frames carried
+   * not one REPLACE record. A correction after it is the server's row, which outranks a final (reducer rank).
+   * ⛔ ONLY WHEN ALL OF THESE HOLD (each one a refusal: the hold then stands exactly as before):
+   *   1m        the key is a 1-minute key, shown in regular hours, the regular session running, no kill seen
+   *   answered  this page's server answer holds the key, with rows, no full re-read due, no error, no dated window: the
+   *             hold's own reason is not one of newestBarWhy's 'unserved' / 'unanswered' / 'reread' (that one rule,
+   *             asked, never restated here); and no chart is on the key (a chart's own stream and requests keep its
+   *             key: minuteFeed's rule)
+   *   behind    the switch's own rule reads it behind the clock (`_behindClock`): there is a bar to bring
+   *   through   the device's copy is complete through the roll (`through` at or past the current minute's start: this
+   *             symbol's minute is in, by its frame or its early file; a copy that fresh is fresh by the device rule too,
+   *             deviceStore/fresh.js), so what it holds past the answer is every bar there is, and a minute it lacks
+   *             did not trade
+   *   anchored  the answer's newest closed regular-session row is a row of TODAY's session that the device holds too
+   *   same      every row the two hold of today's session through that anchor is the same row (t, o, h, l, c, v: the store's
+   *             `_restates` rule; the device's prices are at the server's grain, deviceStore/price.js)
+   *   tail      the device's rows past the anchor are closed regular-session minutes, 1 to DEVICE_TAIL_ROWS_MAX of them
+   *   forming   a forming bar the answer left for a minute that has closed is one of them (it is closed by the device's
+   *             bar of that minute, never stepped over: minuteFeed's rule)
+   * and each row must then BE the entry's closed row, with no forming bar at or before it, or the join stops there.
+   * Returns whether it added a row.
+   */
+  function _deviceTailJoin(sym, tf, opts = {}) {
+    try {
+      const may = _deviceTailMay(sym, tf, opts)
+      if (!may) return false
+      const { key, p, s } = may
+      const dtf = deviceSlotFor(p.cacheTf, false)
+      const src = dtf == null ? null : (o.deviceSource ?? deviceSource)()
+      const got = src?.peek?.(p.sym, dtf)
+      const rollS = Math.floor(_rollMs(p.tf) / 1000)
+      if (!got || !(got.through >= rollS)) return false                               // through
+      const held = s.bars
+      const opened = _sessionOpenUnix(now(), false)
+      let j = held.length - 1
+      while (j >= 0 && !isRthBar(held[j].t)) j--
+      if (j < 0 || opened == null || !(held[j].t >= opened)) return false          // anchored: a row of today's session
+      const anchor = held[j].t
+      if (!(got.lastT > anchor)) return false                                       // (nothing past it: no row is built)
+      const rows = got.rows || []                                                   // (a 1m copy never ends on a forming row: live.js)
+      let i = rows.length - 1
+      const tail = []
+      while (i >= 0 && rows[i].t > anchor) tail.unshift(rows[i--])
+      if (!tail.length || tail.length > DEVICE_TAIL_ROWS_MAX || tail.some((r) => !(r.t < rollS) || !isRthBar(r.t))) return false
+      const dev0 = s.developing
+      if (dev0 && dev0.t < rollS && !tail.some((r) => r.t === dev0.t)) return false  // forming: closed by its own minute's bar
+      for (; ; i--, j--) {                                                            // same: today's rows through the anchor
+        while (j >= 0 && !isRthBar(held[j].t)) j--
+        const a = i >= 0 && rows[i].t >= opened ? rows[i] : null
+        const b = j >= 0 && held[j].t >= opened ? held[j] : null
+        if (!a && !b) break
+        if (!a || !b || a.t !== b.t || a.o !== b.o || a.h !== b.h || a.l !== b.l || a.c !== b.c || a.v !== b.v) return false
+      }
+      const reg = S().registry
+      if (typeof reg?.feed !== 'function') return false
+      let cur = s
+      let added = 0
+      for (const r of tail) {
+        // its revision: the earliest instant the bar can have been observed, its minute's end (minuteFeed's). (A forming bar
+        // of that minute stamped at or after it holds the frontier, `_devHoldsFrontier`: such a copy is not behind, and
+        // never reaches this.)
+        const rev = (r.t + 60) * 1000
+        const next = reg.feed(key, { type: ACTION.PUSH_FINAL, event: { sym: p.sym, tf: DEVICE_TAIL_TF, t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, rev } })
+        const last = next?.bars?.length ? next.bars[next.bars.length - 1] : null
+        if (!last || last.t !== r.t || (next.developing && next.developing.t <= r.t)) break
+        if (next !== cur) added++
+        cur = next
+      }
+      if (added) { tailStats.joins++; tailStats.rows += added }
+      return added > 0
+    } catch { return false }
+  }
+  /** The refusals of newestBarWhy under which no device bar is looked for ('answered': see `_deviceTailJoin`). */
+  const DEVICE_TAIL_NEVER = Object.freeze(new Set(['unserved', 'unanswered', 'reread']))
+  /** May the device's closed minute be looked for under the key of `sym` / `tf` (the rules of `_deviceTailJoin` that need
+   *  no device copy: '1m', 'answered', 'behind')? { key, p, s } when it may, else null. */
+  function _deviceTailMay(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const p = key ? parseKey(key) : null
+    if (!p || String(p.tf) !== DEVICE_TAIL_TF || _viewExt(key, showExtended)) return null
+    if (!inRegularSession(now()) || deviceStoreKillSeen()) return null
+    if (DEVICE_TAIL_NEVER.has(newestBarWhy(sym, tf, { showExtended, viewWindow }))) return null
+    if (S().isActive?.(key)) return null
+    const s = S().peek(key)
+    return _behindClock(key, s, showExtended) ? { key, p, s } : null
+  }
+  /** The watches of `_deviceTailWatch`, by key: { until (steady ms), looks, timer }. */
+  const tailWaits = new Map()
+  const tailStats = { watches: 0, looks: 0, reads: 0, joins: 0, rows: 0 }
+  /**
+   * Look at the device's copy of a held switch's key until it brings the closed bar the answer lacks (`_deviceTailJoin`), the
+   * switch stops looking (DEVICE_TAIL_WATCH_MS after its last recheckBehind), or DEVICE_TAIL_LOOKS_MAX looks. Each look reads
+   * the device client's recently-read cache, and asks its worker for a copy newer than that one when it has nothing to add
+   * (the answer is looked at the moment it lands). ⛔ Never in the caller's own task (a timer): a join wakes the switch's
+   * watcher, and the switch is in the middle of its own look. ⛔ No server request, ever; nothing with the device store off.
+   */
+  function _deviceTailWatch(sym, tf, { showExtended, viewWindow = null } = {}) {
+    try {
+      const opts = { showExtended, viewWindow }
+      const may = _deviceTailMay(sym, tf, opts)
+      if (!may) return
+      const { key, p } = may
+      const dtf = deviceSlotFor(p.cacheTf, false)
+      const src = dtf == null ? null : (o.deviceSource ?? deviceSource)()
+      if (!src?.peek) return
+      let w = tailWaits.get(key)
+      if (!w) {
+        w = { key, sym, tf, opts, dsym: p.sym, dtf, until: 0, looks: 0, timer: null }
+        tailWaits.set(key, w)
+        tailStats.watches++
+      }
+      w.until = steady() + DEVICE_TAIL_WATCH_MS
+      if (w.timer == null && w.looks < DEVICE_TAIL_LOOKS_MAX) w.timer = setTimer(() => _deviceTailLook(w), 0)
+    } catch { /* a speed-up only: the hold stands as it did */ }
+  }
+  function _deviceTailLook(w) {
+    w.timer = null
+    const over = () => { if (tailWaits.get(w.key) === w) tailWaits.delete(w.key) }
+    try {
+      if (tailWaits.get(w.key) !== w) return
+      if (steady() > w.until || w.looks >= DEVICE_TAIL_LOOKS_MAX || !_deviceTailMay(w.sym, w.tf, w.opts)) { over(); return }
+      w.looks++
+      tailStats.looks++
+      if (_deviceTailJoin(w.sym, w.tf, w.opts)) { over(); return }
+      const src = (o.deviceSource ?? deviceSource)()
+      if (!src?.read) { over(); return }
+      // a copy newer than the one the client holds (background lane: an urgent read pauses the device's own downloads)
+      const heldThrough = src.peek?.(w.dsym, w.dtf)?.through
+      tailStats.reads++
+      Promise.resolve(src.read(w.dsym, w.dtf, Number.isFinite(heldThrough) ? { newerThan: heldThrough } : {}))
+        .then(() => { if (tailWaits.get(w.key) === w && _deviceTailJoin(w.sym, w.tf, w.opts)) { if (w.timer != null) clearTimer(w.timer); w.timer = null; over() } })
+        .catch(() => {})
+      w.timer = setTimer(() => _deviceTailLook(w), DEVICE_TAIL_LOOK_MS)
+    } catch { over() }
+  }
+  /** (tests, diagnostics) what the device-tail watches did on this page. Read by no decision. */
+  function deviceTailStats() { return { ...tailStats, watching: tailWaits.size } }
   /**
    * Does the name trade in EVERY bar: are all the ACTIVE_BARS buckets before `missing` (a bucket's start, unix s) held? Only
    * buckets of the session `missing` is in count, so the overnight gap never makes a busy name look sparse; on an extended
@@ -4382,7 +4550,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, wholeSeriesWhy, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, deviceTailStats, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, wholeSeriesWhy, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -4431,6 +4599,7 @@ export function nothingOlder(sym, tf, opts = {}) { return _f().nothingOlder(sym,
 export function onlyNewestUnproven(sym, tf, opts = {}) { return _f().onlyNewestUnproven(sym, tf, opts) }
 export function recheckBehind(sym, tf, opts = {}) { return _f().recheckBehind(sym, tf, opts) }
 export function recheckTail(sym, tf, opts = {}) { return _f().recheckTail(sym, tf, opts) }
+export function deviceTailStats() { return _f().deviceTailStats() }
 export function newestBarWhy(sym, tf, opts = {}) { return _f().newestBarWhy(sym, tf, opts) }
 export function deepPending(sym, tf, opts = {}) { return _f().deepPending(sym, tf, opts) }
 export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailable(sym, tf, opts) }
