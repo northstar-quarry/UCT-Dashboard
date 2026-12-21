@@ -9,7 +9,10 @@ account must let them delete it, in the app, without a support ticket or an emai
   3. the journal purge, which also erases the member's community data (PR-7a), non-fatal: the
      tombstone makes a restore's replay finish whatever it could not;
   4. Stripe: the subscription is cancelled now, no proration (owner ruling: no refund), non-fatal;
-  5. `auth._cascade_delete_user`: every auth.db row and the account row, in one transaction.
+  5. the member's loose files (`remove_member_files`): their profile picture and the images on their
+     support tickets, which live in their own folders and which no table delete reaches, non-fatal.
+     Before the cascade, because the `ticket_attachments` rows it deletes are what name the files;
+  6. `auth._cascade_delete_user`: every auth.db row and the account row, in one transaction.
 Both admin doors and the self-serve executor call it, and `tests/test_account_deletion_one_door.py`
 fails if anything else calls `_cascade_delete_user`.
 
@@ -34,10 +37,12 @@ range 0-30; owner decision 2026-12-19 "wait 30 days, then erase"):
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 FLAG_ENV = "ACCOUNT_SELF_DELETE_ENABLED"
 GRACE_ENV = "ACCOUNT_DELETION_GRACE_DAYS"
@@ -103,9 +108,70 @@ def delete_account_now(conn, user_id: str, *, actor: str) -> dict:
         print(f"[account-delete] journal_two purge failed (non-fatal): {e}")
         report["journal_two_purge"] = {"ok": False, "errors": [str(e)]}
     report["stripe"] = cancel_subscription_now(conn, user_id)
+    try:
+        report["files"] = remove_member_files(conn, user_id)
+    except Exception as e:  # noqa: BLE001 -- non-fatal by design; a re-run removes what is left
+        print(f"[account-delete] member files removal failed (non-fatal): {e}")
+        report["files"] = {"ok": False, "errors": [str(e)]}
     _cascade_delete_user(conn, user_id)
     report["deleted"] = True
     return report
+
+
+# ── the member's loose files ────────────────────────────────────────────────────────────
+
+#: A member id that is safe to use as a file-name prefix (ours are UUIDs). Anything else is refused,
+#: so an id can never widen the match to another member's files.
+_SAFE_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+
+
+def remove_member_files(conn, user_id: str) -> dict:
+    """Remove the member's files that are neither auth.db rows nor under the journal attachment tree
+    (found 2026-12-21, the store data-disclosure audit: both survived every deletion):
+      * their profile picture, `<AVATAR_DIR>/<user_id>.webp`, which `/api/auth/avatar/{user_id}`
+        serves to anyone without a session, so a deleted member's picture stayed public;
+      * the images on their support tickets, `<ATTACH_DIR>/<filename>`: every file a
+        `ticket_attachments` row of theirs names (their own uploads, and what staff attached on
+        their tickets), plus any file still carrying their id as its prefix (rows already gone).
+    The cascade deletes the rows; this deletes the bytes, and must run before it. Idempotent.
+    Returns {ok, avatar, support_attachments, errors}; never raises for a missing file or folder."""
+    out: dict = {"ok": True, "avatar": 0, "support_attachments": 0, "errors": []}
+    uid = str(user_id or "")
+    if not _SAFE_ID.fullmatch(uid):
+        out["ok"] = False
+        out["errors"].append("member id is not a safe file-name prefix; no file was touched")
+        return out
+
+    def _unlink(path: Path, key: str) -> None:
+        try:
+            if path.is_file():
+                path.unlink()
+                out[key] += 1
+        except OSError as e:
+            out["ok"] = False
+            out["errors"].append(f"{path.name}: {e}")
+
+    from api.routers import avatar
+    _unlink(Path(avatar.AVATAR_DIR) / f"{uid}.webp", "avatar")
+
+    from api.services import support_attachments
+    names: set[str] = set()
+    try:
+        names.update(r[0] for r in conn.execute(
+            "SELECT filename FROM ticket_attachments WHERE user_id = ? "
+            "OR ticket_id IN (SELECT id FROM support_tickets WHERE user_id = ?)", (uid, uid)).fetchall())
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e).lower():
+            raise
+    # Read at call time, and never through `_dir()`: that creates the folder and writes a marker.
+    for folder in (Path(support_attachments.ATTACH_DIR), support_attachments._fallback_dir()):
+        if not folder.is_dir():
+            continue
+        found = {n for n in names if n and Path(n).name == n}
+        found.update(p.name for p in folder.glob(f"{uid}_*"))
+        for name in sorted(found):
+            _unlink(folder / name, "support_attachments")
+    return out
 
 
 # ── Stripe ──────────────────────────────────────────────────────────────────────────────

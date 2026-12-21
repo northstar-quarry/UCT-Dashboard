@@ -407,7 +407,11 @@ def test_property_complete_through_is_bounded_monotonic_and_final(store, monkeyp
                     assert by_t.get(r[0]) is not None and by_t[r[0]][1] == r[5], (r[0], vt)
     final_rows = {r[0]: (r[4], r[5]) for r in _store_rows("AAA", tf)}
     assert claimed, "the simulation never reached a sealed bucket — vacuous"
-    assert bs.series_meta("AAA", tf)["history_rev"] == h0
+    # h0 is the SERVED rev: the store's plus the serve-code epoch on an intraday tf (bar_contract, serve_epoch.EPOCH).
+    # Equal to the store's only while EPOCH was 0; the property is that the store's rev never moved.
+    from api.services import bar_contract as _bc, serve_epoch as _se
+    served_epoch = 0 if str(tf).upper() in _bc.PAIR_UNSAFE_TFS else _se.EPOCH
+    assert bs.series_meta("AAA", tf)["history_rev"] + served_epoch == h0
     for t, val in claimed.items():
         assert final_rows[t][0] == pytest.approx(val[0]) and final_rows[t][1] == val[1], t
         assert val[1] == truth[t][1], ("a row called final was a partial", t)
