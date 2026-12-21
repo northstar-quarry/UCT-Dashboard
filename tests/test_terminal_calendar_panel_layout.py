@@ -21,6 +21,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 CAL_CSS = ROOT / "app/src/pages/calendar/Calendar.module.css"
 SHELL_CSS = ROOT / "app/src/pages/terminal/TerminalShell.module.css"
+TOKENS_CSS = ROOT / "app/src/styles/tokens.css"
+DOOR_CSS = ROOT / "app/src/components/mobile/MoreDoor.module.css"
 
 try:
     from playwright.sync_api import sync_playwright
@@ -47,6 +49,7 @@ def _html(width, panel_h, header_h, in_panel=True):
     page_cls = "page pageInPanel" if in_panel else "page"
     return f"""<!doctype html><html><head><style>
 html,body{{margin:0}}
+{TOKENS_CSS.read_text(encoding="utf-8")}
 {CAL_CSS.read_text(encoding="utf-8")}
 {_shell_panel_rules()}
 </style></head><body>
@@ -129,6 +132,25 @@ def test_a_phone_panel_shows_a_screen_of_rows_and_scrolls_once(browser, width, p
     assert m["bodyH"] >= m["bodyContentH"] - 1, f"the body's box holds all its rows (none spill past a height cap): {m}"
 
 
+LAST_ROW_JS = r"""() => {
+  const panel = document.querySelector('[data-testid=panel]'), rows = document.querySelectorAll('.dtRow')
+  panel.scrollTop = panel.scrollHeight
+  return { lastBottom: rows[rows.length - 1].getBoundingClientRect().bottom, panelBottom: panel.getBoundingClientRect().bottom }
+}"""
+
+
+@pytest.mark.parametrize("width,panel_h,header_h", PHONES)
+def test_a_phone_panel_scrolls_its_last_row_clear_of_a_fixed_edge_control(browser, width, panel_h, header_h):
+    # live 2026-12-21: a one-row Wire left EBF's "..." under the joystick hub's fixed 44 px edge tab, and the panel could
+    # not scroll it out. Scrolled to the end, the last row must clear the panel's bottom by two tap targets (88 px):
+    # then it can sit above OR below any 44 px fixed control.
+    pg = browser.new_page(viewport={"width": width, "height": 900})
+    pg.set_content(_html(width, panel_h, header_h))
+    m = pg.evaluate(LAST_ROW_JS)
+    pg.close()
+    assert m["panelBottom"] - m["lastBottom"] >= 88, m
+
+
 def test_a_wide_panel_keeps_the_pinned_header_and_the_body_scroller(browser):
     # desktop 1440x900, measured live: panel 690 x 374, header 219, body 155 and its own scroller
     m = _layout(browser, 690, 374, 219, 0)
@@ -155,8 +177,6 @@ def test_the_rail_fails_the_old_layout(browser):
 # the "⋯" door and the "date moved" chip ran over the Cap and EPS cells (the door drawn on top of the EPS number). The
 # rows below are the CalendarDayTable markup, laid out with the real tokens, Calendar and MoreDoor stylesheets in a
 # touch context (coarse pointer, no hover: where MoreDoor draws the door).
-TOKENS_CSS = ROOT / "app/src/styles/tokens.css"
-DOOR_CSS = ROOT / "app/src/components/mobile/MoreDoor.module.css"
 
 ROW_CASES = [  # (sym, release time, date-moved chip?, cap, eps): long values, so the cell is as full as it gets live
     ("GOOGL", "~4:15 PM", True, "$38.98B", "$1.29"),

@@ -33,6 +33,8 @@ describe('Calendar page in a Terminal panel', () => {
     expect(m, 'the @media (max-width: 640px) { .pageInPanel > .body { ... } } rule').not.toBeNull()
     expect(m[1]).toMatch(/overflow:\s*visible;/)
     expect(m[1]).toMatch(/max-height:\s*none;/)
+    // room to scroll the last row clear of a fixed 44 px edge control (the joystick hub's tab)
+    expect(m[1]).toMatch(/padding-bottom:\s*calc\(var\(--tap-min\) \* 3\);/)
   })
 
   it('keeps the chip lead word in its own span (a phone hides it; the browser rail lays out that markup)', () => {
