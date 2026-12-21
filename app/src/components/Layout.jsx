@@ -36,10 +36,9 @@ import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
 import { syncStatusBar } from '../lib/statusBar'
 import { hasNativeCapability } from '../lib/nativeBridge'
-// X7: `?hub=SYM` on any page; lazy so first paint does not carry it
-const TickerHubUrlDoor = lazy(() => import('./mobile/TickerHubUrlDoor'))
-// Lane Y4: records where the member is, for "Pick up where you left off" on their other devices (lib/places.js)
-const PlaceRecorder = lazy(() => import('./PlaceRecorder').catch(() => ({ default: () => null })))
+// X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
+// carries neither (ContinuityHost.jsx)
+const ContinuityHost = lazy(() => import('./ContinuityHost'))
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
@@ -341,9 +340,8 @@ export default function Layout({ children }) {
           <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} />
           <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubSheet />
-          {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped). */}
-          <Suspense fallback={null}><TickerHubUrlDoor /></Suspense>
-          <Suspense fallback={null}><PlaceRecorder /></Suspense>
+          {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
+          <Suspense fallback={null}><ContinuityHost /></Suspense>
           <CommandPaletteGate ref={paletteRef} />
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
