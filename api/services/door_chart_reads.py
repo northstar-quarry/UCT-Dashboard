@@ -26,6 +26,20 @@ class NotSupplied(Exception):
     """A declared read this server cannot answer right now: the check is skipped, nothing is said."""
 
 
+#: the states of a held field the chart answers with "UCT's store holds no ..." (`otherSymbols.js::financialDecision`:
+#: `FINANCIAL_NONE`, `FINANCIAL_WITHHELD`): a final answer, never "not yet"
+HELD_NONE_STATES = ("missing", "none", "withheld")
+
+
+class HeldNone(list):
+    """⭐⭐ (2026-12-21, rig set d impossible_refuse-D002: GEX levels on META, "the chart shows a 'not drawn' note" under a
+    reply that said three bars are drawn) A column of None the DOCUMENT ITSELF answers: it is ready, for this symbol, and
+    holds no such figure, so the member's chart draws nothing from this read either (`otherSymbols.js::financialDecision`).
+    Before, this was `NotSupplied`, the check was skipped (`supply-missing`) and nothing was said, so an empty build shipped
+    as drawing. A run over it is a real run: its silence is the build's (`door_self_verify.watched` does not count it as
+    a read this check failed to hold)."""
+
+
 def read_of(ticker: Any) -> Optional[Dict[str, Any]]:
     """``{field, gaps, derive}`` of a document read on the chart's OWN symbol that the alert lane does not answer, else
     None (another symbol's, a report back, and every other family stay that lane's to answer or refuse)."""
@@ -76,12 +90,18 @@ def _number(v: Any) -> bool:
 def column(read: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], doc: Any, symbol: str) -> List[Optional[float]]:
     """One value or None per bar of a DAILY chart."""
     from api.services import ast_data_supply as ads
-    if not isinstance(doc, Mapping) or doc.get("state") != "ready" or doc.get("familyState") in ("refused", "none"):
+    if not isinstance(doc, Mapping) or doc.get("state") != "ready" or doc.get("familyState") == "refused":
         raise NotSupplied("the figures are not in hand")
     if str(doc.get("symbol") or symbol).strip().upper() != str(symbol).strip().upper():
         raise NotSupplied("another symbol's figures")
     field = (doc.get("fields") or {}).get(f"{read['field']}:D")
-    if not isinstance(field, Mapping) or field.get("state") != "ok" or not isinstance(field.get("points"), list):
+    held = isinstance(field, Mapping) and field.get("state") == "ok" and isinstance(field.get("points"), list)
+    # the chart's own order (`financialDecision`): a fund with no filings still reads a figure it holds (options, yields);
+    # a ready document that holds none, or a field the store says it has none of, is the chart's final "nothing drawn"
+    if not held and (doc.get("familyState") == "none"
+                     or (isinstance(field, Mapping) and field.get("state") in HELD_NONE_STATES)):
+        return HeldNone([None] * len(bars))
+    if not held:
         raise NotSupplied("the field is not held")
     days = ads.bar_days(bars)
     if not days:

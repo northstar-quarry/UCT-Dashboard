@@ -2953,8 +2953,10 @@ def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
                     empty.add(str(key).split("|")[0] or str(key).split("|")[1] or str(key))
                 return ans
             out["reads"] = {**reads, "read": read}
+        from api.services import door_chart_reads as der
         for did, col in (out.get("data_columns") or {}).items():
-            if _all_empty(col):
+            # (2026-12-21) a column the chart's own document answers with nothing is the build's silence, not a gap here
+            if _all_empty(col) and not isinstance(col, der.HeldNone):
                 empty.add(str(did))
         return out
     except Exception:                                  # noqa: BLE001
