@@ -1293,9 +1293,12 @@ function __extremeScan(a, len, j, up) {
 // queue kept per series and length (a later bar that beats an earlier one retires it; a value equal to the front stays
 // behind it, so the front is the FIRST extreme, as the walk returns). This bar's value is read when asked (a program may
 // bar.set it after), and the window has no value where any bar in it has none. Asked out of order, it walks.
+// (2026-12-21) A window that begins at bar 0 ('bar.ta.highest(x, bar.index + 1)', an all-time high: its length grows with
+// every bar) is one queue whose front never retires, kept apart from any fixed length: keyed by its length, it was a new
+// queue on every bar, walked from the first bar (Deepvue #754 on 18,747 5m bars: 23 s).
 var __extMemo = Object.create(null);
 function __extremeSliding(a, src, len, j, up) {
-  var key = (up ? "H|" : "L|") + src + "|" + len, m = __extMemo[key];
+  var key = (up ? "H|" : "L|") + src + "|" + (j - len + 1 === 0 ? "all" : len), m = __extMemo[key];
   if (!m || m.a !== a) m = __extMemo[key] = { a: a, i: -1, dq: [], head: 0, bad: -1 };
   if (m.i > j - 1) return __extremeScan(a, len, j, up);
   while (m.i < j - 1) {
