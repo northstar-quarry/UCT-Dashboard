@@ -511,11 +511,13 @@ def test_watch_paths_cover_the_services_own_code():
     assert not any("*" in w for w in watched), "keep the ingest watch list narrow: no globs"
     # Lazily imported, with everything THEY import (review of PR 3.4, C2): vendor_socket_guard, bars_live_ingest, the
     # minute-frame publisher and codec bars_live_ingest reaches for, and what the publisher's DAILY child process
-    # imports when it runs (massive, massive_adapter, bars_live_store, nyse_calendar): a change to any of them changes
-    # this service, so it must redeploy it.
+    # imports when it runs (massive, massive_adapter, snapshot_daily, nyse_calendar): a change to any of them changes
+    # this service, so it must redeploy it. (2026-12-21) snapshot_daily, NOT bars_live_store: the one parser the DAILY
+    # child runs lives there now, and bars_live_store (128 commits a month, each a redeploy and a hole in every device's
+    # minute frames) is no longer this service's code: the rail below proves the publisher no longer reaches it.
     lazy = ["api.services.vendor_socket_guard", "api.services.bars_live_ingest",
             "api.services.minute_frame_publisher", "api.services.minute_frames", "api.services.massive",
-            "api.services.massive_adapter", "api.services.bars_live_store", "api.services.nyse_calendar"]
+            "api.services.massive_adapter", "api.services.snapshot_daily", "api.services.nyse_calendar"]
     code = ("import sys, importlib, api.stream_ingest_main\n"
             f"for m in {lazy!r}: importlib.import_module(m)\n"
             "print(' '.join(sorted(m for m in sys.modules if m.startswith('api.') and m != 'api.services')))\n")
@@ -526,3 +528,27 @@ def test_watch_paths_cover_the_services_own_code():
     assert not missing, f"add to railway.ingest.json watchPatterns: {missing}"
     for f in ("railway.ingest.json", "requirements.txt"):
         assert f in watched
+
+
+def test_the_daily_section_runs_without_bars_live_store_or_bars_fetch():
+    """(2026-12-21) The publisher's DAILY rows (minute_frame_publisher.snapshot_daily_rows, run by its child) are the
+    one parser bars-api uses, read from snapshot_daily: running them loads neither bars_live_store nor bars_fetch, which
+    is why railway.ingest.json can leave bars_live_store out (every merge touching it redeployed stream-ingest: 12-21,
+    a hole at 10:21 ET and ~20 minutes of every device's charts on the server). The same rows as bars_live_store's."""
+    code = ("import sys, api.stream_ingest_main\n"
+            "from api.services import minute_frame_publisher as mfp\n"
+            "snap = {'tickers': [{'ticker': 'AAA', 'day': {'o': 1.234567, 'h': 2, 'l': 1, 'c': 1.5, 'v': 10.9},"
+            " 'prevDay': {'c': 1.4}}, {'ticker': 'BCpC', 'day': {'o': 1, 'h': 1, 'l': 1, 'c': 1, 'v': 1}}]}\n"
+            "rows = mfp.snapshot_daily_rows(snap, 20261221)\n"
+            "bad = [m for m in ('api.services.bars_live_store', 'api.services.bars_fetch') if m in sys.modules]\n"
+            "print(repr(rows) + '|' + ','.join(bad))\n")
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-2000:]
+    rows, bad = out.stdout.strip().rsplit("|", 1)
+    assert bad == "", f"the DAILY section loads {bad}: watch it in railway.ingest.json, or move what it runs out"
+    assert rows == "{'AAA': (1.2346, 2.0, 1.0, 1.5, 10, 1.4)}"
+    from api.services import bars_live_store as bls, bars_fetch, price_grain, snapshot_daily
+    assert bls.daily_rows_from_snapshot is snapshot_daily.daily_rows_from_snapshot       # one parser
+    assert bars_fetch.PRICE_DP is price_grain.PRICE_DP and bars_fetch._px(1.234567) == price_grain.px(1.234567)
+    watched = set(json.loads((ROOT / "railway.ingest.json").read_text(encoding="utf-8"))["build"]["watchPatterns"])
+    assert "api/services/bars_live_store.py" not in watched

@@ -377,10 +377,25 @@ function __dvPalette(cs) {
   Object.keys(cs).forEach(function (k) { var e = cs[k]; var v = e && typeof e === "object" ? e.value : e; if (typeof v === "string") out[k] = v; });
   return out;
 }
-function __dvSymSeries(sym, src) {
-  var name = "__dv:" + sym + ":" + src;
+// ⭐⭐ (2026-12-21) ANOTHER SYMBOL AT THE CHART'S TIMEFRAME, AS DEEPVUE ALIGNS IT. A requirement's gaps mode (deepvue-SKILL.md,
+// "Secondary symbols and timeframes"): 'fill_forward' (the default) and 'raw' give a chart bar the latest observation at or
+// before it, so a bar the other symbol has no bar for (a quiet pre-market minute) carries its last value; 'none' is exact
+// timestamps only. This lane read every one as 'none': MarketSurge-style RS (a 252-bar high of stock / SPY) went blank for
+// 252 bars after ONE missing SPY bar. Its helpers ('.ta') run on the same carried series. ('raw' computes them on the
+// symbol's own bars in Deepvue: the carried series differs only on bars the symbol has none, where a gap read blank.)
+function __dvFilled(col) {
+  var out = new Array(col.length), last = null;
+  for (var j = 0; j < col.length; j++) { var v = __num(col[j]); if (v !== null) last = v; out[j] = last; }
+  return out;
+}
+function __dvSymSeries(sym, src, fill) {
+  var name = "__dv:" + sym + ":" + src + (fill ? ":ff" : "");
   if (__S[name]) return name;
-  var col = function (f) { return __readCol(sym, "", f, 0); };
+  var col = function (f) {
+    if (!fill) return __readCol(sym, "", f, 0);
+    var fk = "__dv:" + sym + ":" + f + ":ffcol";
+    return __S[fk] || (__S[fk] = __dvFilled(__readCol(sym, "", f, 0)));
+  };
   var a;
   if (__READ_FIELDS.indexOf(src) >= 0) a = col(src);
   else {
@@ -407,11 +422,16 @@ function __dvAccessor(bar, q) {
   // 496.19; the morning's own close would have given 495.98). So a daily read here is the day the bar is inside
   // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
   var inside = code === "D" && !sym && __dvResolution().isintraday === true;
-  var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src); };
+  // another symbol at the chart's own timeframe, read as its gaps mode says (__dvSymSeries)
+  var fill = !!sym && !code && q.gaps !== "none" && __readsSupplied !== null;
+  var at = function (src) {
+    if (fill) return __num(__S[__dvSymSeries(sym, src === undefined ? "close" : src, true)][__i]);
+    return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src);
+  };
   // (2026-12-21) its helpers depend on the symbol and timeframe alone (and the run's one bar object): made once a run for each
   // accessor, where a program calling bar.tf('daily') on every bar made some twenty functions each time
-  var taKey = (sym || "") + "|" + (code || ""), taHit = __dvTaOnce[taKey];
-  if (taHit && taHit.bar === bar && taHit.inside === inside) return __dvAccessorOn(bar, q, code, sym, inside, at, taHit.ta);
+  var taKey = (sym || "") + "|" + (code || "") + "|" + (fill ? "ff" : ""), taHit = __dvTaOnce[taKey];
+  if (taHit && taHit.bar === bar && taHit.inside === inside) return __dvAccessorOn(bar, q, code, sym, inside, at, taHit.ta, fill);
   var ta = {};
   __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : __tfTa(code, n, src === undefined ? "close" : src, len, inside); }; });
   ta.smma = ta.rma;
@@ -421,9 +441,9 @@ function __dvAccessor(bar, q) {
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   if (sym && (!code || ownTf) && __readsSupplied !== null) {
     __DV_TA_SRC.concat(["smma"]).forEach(function (n) {
-      ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](__dvSymSeries(sym, src === undefined ? "close" : src), len); };
+      ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](__dvSymSeries(sym, src === undefined ? "close" : src, fill), len); };
     });
-    ta.atr = function (len) { return bar.ta.rma(__dvSymSeries(sym, "__tr"), len); };
+    ta.atr = function (len) { return bar.ta.rma(__dvSymSeries(sym, "__tr", fill), len); };
   } else if (sym && code) {
     // ⭐ (2026-12-20, SEC-08 at a timeframe) another symbol at a COARSER timeframe: the helper computed on that symbol's
     // closed periods (bar.tfTa's own read, for that symbol: 'SPY|W|ema(close,10)')
@@ -442,10 +462,10 @@ function __dvAccessor(bar, q) {
     __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return symTa(n, len); }; });
   }
   __dvTaOnce[taKey] = { bar: bar, inside: inside, ta: ta };
-  return __dvAccessorOn(bar, q, code, sym, inside, at, ta);
+  return __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill);
 }
 var __dvTaOnce = {};
-function __dvAccessorOn(bar, q, code, sym, inside, at, ta) {
+function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   var close = at("close");
   var acc = { index: close === null ? -1 : 0, open: at("open"), high: at("high"), low: at("low"), close: close,
@@ -519,7 +539,7 @@ function __dvResolutionOf() {
   var r = { isintraday: gap < day * 0.9, isdaily: gap >= day * 0.9 && gap < day * 3, isweekly: gap >= day * 3 && gap < day * 20, ismonthly: gap >= day * 20 && gap !== Infinity };
   r.isdwm = r.isdaily || r.isweekly || r.ismonthly;
   // bar.interval and bar.timeframe as Deepvue spells them: 5 and '5m', 1 and '1D', 1 and '1W', 1 and '1M'
-  if (r.isintraday) { var mins = Math.max(1, Math.round(gap / 60000)); r.interval = mins % 60 === 0 && mins >= 60 ? mins / 60 : mins; r.timeframe = r.interval + (mins % 60 === 0 && mins >= 60 ? "H" : "m"); }
+  if (r.isintraday) { var mins = Math.max(1, Math.round(gap / 60000)); r.minutes = mins; r.interval = mins % 60 === 0 && mins >= 60 ? mins / 60 : mins; r.timeframe = r.interval + (mins % 60 === 0 && mins >= 60 ? "H" : "m"); }
   else { r.interval = 1; r.timeframe = r.isweekly ? "1W" : r.ismonthly ? "1M" : "1D"; }
   return r;
 }
@@ -530,6 +550,17 @@ function __dvSessionOf(j) {
   if (!s) return undefined;
   if (s.minute === null || s.minute === undefined) return "regular";
   return s.minute < 570 ? "pre" : s.minute < 960 ? "regular" : "post";
+}
+// (2026-12-21, rig P5712) bar j is its regular session's LAST bar: a regular bar of an intraday chart whose span [minute,
+// minute + the bar's length) reaches the 16:00 close (the 15:55 bar of a 5-minute chart, 15:45 of a 15-minute one, 15:00 of an
+// hourly one stamped on the clock hour, 15:30 of one stamped from the open). Read off the clock, never off the bar after it,
+// which a live chart does not have yet. A half day's 13:00 close is not known here (there is no exchange calendar): such a
+// session's last bar is found on the bar after it (bar.trade's flat: 'session')
+function __sessionEnds(j) {
+  var s = __sessionAt ? __sessionAt(j) : null;
+  if (!s || !s.regular || s.minute === null || s.minute === undefined) return false;
+  var res = __dvResolution();
+  return !!res.isintraday && s.minute + res.minutes >= 960;
 }
 // a time as its exchange's (New York) wall clock, in a Date read with getUTC*: a bar a day or longer is stamped at UTC
 // midnight of its trading date, so its date IS that date
@@ -653,6 +684,96 @@ function deepvue(dvOf, h) {
       if (d) return !!(d.get || d.set) || d.writable === false;
     }
     return false;
+  };
+  // ⭐ (2026-12-21) THE BAR A DEEPVUE PROGRAM IS HANDED, in three layers: the lane's one bar object (its readers are
+  // getters on the bar being computed); a view made once a run holding what every bar shares (helpers, the chart's
+  // resolution, the series, the bar count) and, as readers, what each bar computes only when the program asks (its UTC
+  // calendar, its session, hlcc4 and a price source); and this bar's own object (its settings, its barstate). A program
+  // paid ~45 property writes and a calendar and session per bar whether it read them or not: a third of a minimal
+  // program's time (18,747 5m bars: 634 ms, of which the bar's own fields 200, its session 181, its calendar 115).
+  // A reader answers for the bar being computed, as the lane's own readers (bar.close, bar.index) always have; a program
+  // may still assign any of these names (its own property, on that bar).
+  var mid = null, midBar = null, midKey = null, now = { i: -1, cal: undefined, ses: undefined, hl: undefined, src: undefined };
+  var nowOf = function () {
+    if (now.i !== __i) { now.i = __i; now.cal = undefined; now.ses = undefined; now.hl = undefined; now.src = undefined; }
+    return now;
+  };
+  var calNow = function () {
+    var n = nowOf();
+    if (n.cal !== undefined) return n.cal;
+    var tt = __S.time ? __S.time[__i] : null;
+    if (typeof tt !== "number" || !isFinite(tt)) return (n.cal = null);
+    // a UTC day's calendar is read once (an intraday day's bars share it), the clock by arithmetic
+    var pt = __i > 0 ? __S.time[__i - 1] : null;
+    var cd = calOf(tt), pc = typeof pt === "number" && isFinite(pt) ? calOf(pt) : null, ms = ((tt % 86400000) + 86400000) % 86400000;
+    return (n.cal = { year: cd.year, month: cd.month, dayofmonth: cd.dayofmonth, weekofyear: cd.weekofyear,
+      hour: Math.floor(ms / 3600000), minute: Math.floor(ms / 60000) % 60, second: Math.floor(ms / 1000) % 60, dayOfWeek: cd.dayOfWeek,
+      isNewDay: !pc || pc.day !== cd.day,
+      isNewMonth: !pc || pc.year !== cd.year || pc.month !== cd.month,
+      isNewWeek: !pc || (pc.wyear * 60 + pc.weekofyear) !== (cd.wyear * 60 + cd.weekofyear) });
+  };
+  var CAL_NAMES = ["year", "month", "dayofmonth", "weekofyear", "hour", "minute", "second", "dayOfWeek", "isNewDay", "isNewMonth", "isNewWeek"];
+  var sessionNow = function () {
+    var n = nowOf();
+    if (n.ses !== undefined) return n.ses;
+    var ses = midBar.session, sv = {};
+    if (ses && typeof ses === "object") for (var sk in ses) sv[sk] = ses[sk];
+    var at = __dvSessionOf(__i);
+    sv.ismarket = at === "regular"; sv.ispremarket = at === "pre"; sv.ispostmarket = at === "post";
+    return (n.ses = sv);
+  };
+  // hlcc4 is (high + low + 2 close) / 4; bar.source is the src setting's value on this bar (close without one)
+  var hlNow = function () { var n = nowOf(); return n.hl !== undefined ? n.hl : (n.hl = __num((midBar.high + midBar.low + 2 * midBar.close) / 4)); };
+  var srcNow = function () {
+    var n = nowOf();
+    if (n.src !== undefined) return n.src;
+    var sn = paramsOf && typeof paramsOf.src === "string" ? paramsOf.src : "close";
+    return (n.src = sn === "hlcc4" ? hlNow() : __num(__at(sn, __i)));
+  };
+  var midOf = function (bar, res) {
+    if (mid && midBar === bar && midKey === __S.close) return mid;
+    midBar = bar; midKey = __S.close; mid = Object.create(bar); now.i = -1;
+    var put = function (k, v) { Object.defineProperty(mid, k, { value: v, writable: true, enumerable: true, configurable: true }); };
+    // a reader's first read on a bar settles its value there as a plain field: a program that reads bar.year inside a loop
+    // over its history (Deepvue #410, every bar) paid a getter call per step, and a bar a program keeps reads its own values
+    var reader = function (k, read) {
+      Object.defineProperty(mid, k, { enumerable: true, configurable: true,
+        get: function () {
+          var v = read();
+          if (this !== mid) Object.defineProperty(this, k, { value: v, writable: true, enumerable: true, configurable: true });
+          return v;
+        },
+        set: function (v) { Object.defineProperty(this, k, { value: v, writable: true, enumerable: true, configurable: true }); } });
+    };
+    put("prev", prevOf); put("ta", taOf(bar));
+    put("sessionAt", once.sessionAt); put("timepart", __dvTimepart);
+    var count = __S.close ? __S.close.length : 0;
+    put("barCount", count); put("lastBarIndex", count - 1);
+    put("symbolInfo", once.symbolInfo);
+    // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
+    // daily or longer chart starts one)
+    put("createNewSessionCheck", once.createNewSessionCheck);
+    put("timeFor", __dvTimeFor);
+    put("isintraday", res.isintraday); put("isdaily", res.isdaily); put("isweekly", res.isweekly); put("ismonthly", res.ismonthly); put("isdwm", res.isdwm);
+    var dw = drawingsOf(bar);
+    put("label", dw.label); put("line", dw.line); put("box", dw.box);
+    put("tf", once.tf);
+    // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
+    put("symbol", once.symbol);
+    put("series", __dvSeries());
+    put("interval", res.interval); put("timeframe", res.timeframe);
+    // bar.error(message): the program says why it draws nothing here; the member reads it on the chart
+    put("error", once.error);
+    // Deepvue's table builder: bar.table(id, position, columns, rows, opts).cell(column, row, text, style), drawn after
+    // compute returns; reusing an id replaces its cells
+    put("table", once.table);
+    // Deepvue's calendar getters on bar are UTC (timepart is the exchange's clock), and isNewDay / Week / Month are UTC
+    // boundaries from the bar before; with no time on the bar, the lane's own reader answers
+    CAL_NAMES.forEach(function (k) { reader(k, function () { var c = calNow(); return c ? c[k] : midBar[k]; }); });
+    reader("session", sessionNow);
+    reader("hlcc4", hlNow);
+    reader("source", srcNow);
+    return mid;
   };
   var calOf = function (t) {
     var day = Math.floor(t / 86400000);
@@ -798,64 +919,24 @@ function deepvue(dvOf, h) {
       }
       var p = Object.assign({}, paramsOf);
       var tf0 = bar.tf;
-      var vb = Object.create(bar), own = {};
-      own.params = p;
-      own.prev = prevOf;
-      own.ta = taOf(bar);
       var res = __dvResolution();
-      own.sessionAt = once.sessionAt;
-      own.timepart = __dvTimepart;
-      // Deepvue's calendar getters on bar are UTC (timepart is the exchange's clock), and isNewDay / Week / Month are
-      // UTC boundaries from the bar before
-      var tt = __S.time ? __S.time[__i] : null;
-      if (typeof tt === "number" && isFinite(tt)) {
-        // (2026-12-21) a UTC day's calendar is read once (an intraday day's bars share it), the clock by arithmetic
-        var pt = __i > 0 ? __S.time[__i - 1] : null;
-        var cd = calOf(tt), pc = typeof pt === "number" && isFinite(pt) ? calOf(pt) : null, ms = ((tt % 86400000) + 86400000) % 86400000;
-        own.year = cd.year; own.month = cd.month; own.dayofmonth = cd.dayofmonth;
-        own.weekofyear = cd.weekofyear; own.hour = Math.floor(ms / 3600000); own.minute = Math.floor(ms / 60000) % 60;
-        own.second = Math.floor(ms / 1000) % 60; own.dayOfWeek = cd.dayOfWeek;
-        own.isNewDay = !pc || pc.day !== cd.day;
-        own.isNewMonth = !pc || pc.year !== cd.year || pc.month !== cd.month;
-        own.isNewWeek = !pc || (pc.wyear * 60 + pc.weekofyear) !== (cd.wyear * 60 + cd.weekofyear);
-      }
-      // bar.source is the src setting's value on this bar (close without one); hlcc4 is (high + low + 2 close) / 4
+      // (2026-12-21) what is the same on every bar of a run sits once on a view between the bar and this bar's (midOf); this
+      // bar's own fields are only its settings, its barstate and a source read from one of its own series
+      var mid = midOf(bar, res), vb = Object.create(mid), own = {};
+      own.params = p;
       var srcName = typeof p.src === "string" ? p.src : "close";
-      own.source = srcName === "hlcc4" ? __num((bar.high + bar.low + 2 * bar.close) / 4) : __num(__at(srcName, __i));
-      own.hlcc4 = __num((bar.high + bar.low + 2 * bar.close) / 4);
-      own.barCount = __S.close ? __S.close.length : 0; own.lastBarIndex = own.barCount - 1;
-      own.symbolInfo = once.symbolInfo;
-      // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
-      // daily or longer chart starts one)
-      own.createNewSessionCheck = once.createNewSessionCheck;
-      own.timeFor = __dvTimeFor;
-      var ses = bar.session, sv = {};
-      if (ses && typeof ses === "object") for (var sk in ses) sv[sk] = ses[sk];
-      var now = __dvSessionOf(__i);
-      sv.ismarket = now === "regular"; sv.ispremarket = now === "pre"; sv.ispostmarket = now === "post";
-      own.session = sv;
-      own.isintraday = res.isintraday; own.isdaily = res.isdaily; own.isweekly = res.isweekly; own.ismonthly = res.ismonthly; own.isdwm = res.isdwm;
-      var dw = drawingsOf(bar);
-      own.label = dw.label; own.line = dw.line; own.box = dw.box;
+      if (srcName !== "hlcc4" && __BUILTIN.indexOf(srcName) < 0) own.source = __num(__at(srcName, __i));
+      drawingsOf(bar);
       cur.live = liveReqs(paramsOf); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
-      own.tf = once.tf;
-      // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
-      own.symbol = once.symbol;
-      own.series = __dvSeries();
       var last = !!bar.isLast;
       own.barstate = { isfirst: __i === 0, islast: last, isconfirmed: !last, isnew: true, isrealtime: last, ishistory: !last, islastconfirmedhistory: false };
-      own.interval = res.interval; own.timeframe = res.timeframe;
-      // bar.error(message): the program says why it draws nothing here; the member reads it on the chart
-      own.error = once.error;
-      // Deepvue's table builder: bar.table(id, position, columns, rows, opts).cell(column, row, text, style), drawn after
-      // compute returns; reusing an id replaces its cells
       var pendingTables = cur.tables = [];
       own.table = once.table;
       // own properties, never assignments: bar's own readers (session, time, ...) are getters with no setter
       // (2026-12-21) ...which only a name the bar reads with a getter needs; any other is a plain assignment (a defineProperty
       // per name per bar was most of a Deepvue run's own time). Which names those are is asked once a run.
       for (var ok in own) {
-        if (needsDefine[ok] === undefined) needsDefine[ok] = accessorOn(bar, ok);
+        if (needsDefine[ok] === undefined) needsDefine[ok] = accessorOn(mid, ok);
         if (needsDefine[ok]) Object.defineProperty(vb, ok, { value: own[ok], writable: true, enumerable: true, configurable: true });
         else vb[ok] = own[ok];
       }
@@ -1169,6 +1250,8 @@ function __dvReqsOf(got) {
     var sym = typeof r.symbol === "string" && r.symbol.trim() ? r.symbol.trim().toUpperCase() : null;
     if (r.timeframe !== undefined && !code) { unread.push(alias); notes.push("its read '" + alias + "' at " + JSON.stringify(r.timeframe) + " is not a timeframe this chart reads yet"); return; }
     out[alias] = { tf: code || "", sym: sym };
+    // (2026-12-21) its gaps mode, when it names one other than Deepvue's default ('fill_forward'): 'raw' or 'none'
+    if (r.gaps === "raw" || r.gaps === "none") out[alias].gaps = r.gaps;
   });
   return { reqs: out, notes: notes, unread: unread };
 }
@@ -1267,13 +1350,43 @@ function __extremeScan(a, len, j, up) {
   for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; if (m === null || (up ? v > m : v < m)) m = v; }
   return m;
 }
+// ⭐ (2026-12-21) percentrank over a long window, without walking it on every bar: the finished bars' values in the window,
+// kept sorted (each bar adds the newest and drops the oldest, by binary search and the engine's own splice), and the count
+// at or below this bar's value read by one more search. The window is the 'len' bars BEFORE this one, all finished, so a
+// value set later on this bar is not in it. A window that begins at bar 0 is kept apart from any fixed length (it only
+// grows). Asked out of order, or should a dropped value not be found, it walks.
+var __rankMemo = Object.create(null);
+function __lowerBound(s, x) { var lo = 0, hi = s.length; while (lo < hi) { var mid = (lo + hi) >> 1; if (s[mid] < x) lo = mid + 1; else hi = mid; } return lo; }
+function __upperBound(s, x) { var lo = 0, hi = s.length; while (lo < hi) { var mid = (lo + hi) >> 1; if (s[mid] <= x) lo = mid + 1; else hi = mid; } return lo; }
+function __rankScan(a, len, j, cur) {
+  var n = 0;
+  for (var k = j - len; k < j; k++) { var v = a[k]; if (typeof v === "number" && isFinite(v) && v <= cur) n++; }
+  return 100 * n / len;
+}
+function __rankSliding(a, src, len, j, cur) {
+  var lo = j - len, hi = j - 1, key = src + "|" + (lo === 0 ? "all" : len), m = __rankMemo[key];
+  if (!m || m.a !== a || m.hi > hi || m.lo > lo || hi - m.hi > len) m = __rankMemo[key] = { a: a, lo: lo, hi: lo - 1, s: [] };
+  var s = m.s, v;
+  while (m.hi < hi) { v = a[++m.hi]; if (typeof v === "number" && isFinite(v)) s.splice(__lowerBound(s, v), 0, v); }
+  while (m.lo < lo) {
+    v = a[m.lo++];
+    if (typeof v !== "number" || !isFinite(v)) continue;
+    var at = __lowerBound(s, v);
+    if (s[at] !== v) { delete __rankMemo[key]; return null; }
+    s.splice(at, 1);
+  }
+  return 100 * __upperBound(s, cur) / len;
+}
 // ⭐ (2026-12-21) highest / lowest over a long window, without walking it on every bar: the finished bars' extremes in a
 // queue kept per series and length (a later bar that beats an earlier one retires it; a value equal to the front stays
 // behind it, so the front is the FIRST extreme, as the walk returns). This bar's value is read when asked (a program may
 // bar.set it after), and the window has no value where any bar in it has none. Asked out of order, it walks.
+// (2026-12-21) A window that begins at bar 0 ('bar.ta.highest(x, bar.index + 1)', an all-time high: its length grows with
+// every bar) is one queue whose front never retires, kept apart from any fixed length: keyed by its length, it was a new
+// queue on every bar, walked from the first bar (Deepvue #754 on 18,747 5m bars: 23 s).
 var __extMemo = Object.create(null);
 function __extremeSliding(a, src, len, j, up) {
-  var key = (up ? "H|" : "L|") + src + "|" + len, m = __extMemo[key];
+  var key = (up ? "H|" : "L|") + src + "|" + (j - len + 1 === 0 ? "all" : len), m = __extMemo[key];
   if (!m || m.a !== a) m = __extMemo[key] = { a: a, i: -1, dq: [], head: 0, bad: -1 };
   if (m.i > j - 1) return __extremeScan(a, len, j, up);
   while (m.i < j - 1) {
@@ -2116,8 +2229,12 @@ var __lib = (function () {
   function percentrank(src, len) {
     len = whole(len, "percentrank", 1);
     var cur = __at(src, __i); if (cur === null || __i - len < 0) return null;
-    var n = 0; for (var k = 1; k <= len; k++) { var v = __at(src, __i - k); if (v !== null && v <= cur) n++; }
-    return 100 * n / len;
+    // (2026-12-21) the bars read straight from the series (a read through __at per bar of the window was most of a program's
+    // time: Deepvue #179, two 100-bar ranks, 5 s on 18,747 5m bars); a number is the same on every bar, so every bar counts
+    if (typeof src === "number") return 100;
+    var a = __src(src);
+    if (len > 16) { var r = __rankSliding(a, src, len, __i, cur); if (r !== null) return r; }
+    return __rankScan(a, len, __i, cur);
   }
   function sorted(src, len) { var w = __window(src, len, __i); return w ? w.sort(function (a, b) { return a - b; }) : null; }
   // ── TradingView's ta.percentile_linear_interpolation (p from 0 to 100) and ta.median
@@ -3348,6 +3465,19 @@ var __trades = (function () {
         if (hit0) { close(hit0 === "stop" ? f.stop : f.target, hit0); st.last.exitBar = st.last.bar; st.last.bars = 0; return; }
       }
     }
+    // ⭐ (2026-12-20, set N N535 x3: "intraday trades are held overnight and stops fill on after-hours bars") flat: 'session'
+    // closes the trade at the close of its regular session's last bar on an intraday chart, never at a gap or an after-hours
+    // print. That bar is known by the clock and the trade is closed ON it (below, after the stop and the target). (2026-12-21,
+    // rig P5712) THIS IS THE FALLBACK, for a last bar the clock could not name (a half day's 12:55, a session whose last bars
+    // are missing): told on the first bar after it, recorded on that last bar (exitBar), so it is bar.trade.last HERE while
+    // its exitBar is the bar before
+    if (t.flat && __sessionAt && __i > 0 && __dvResolution().isintraday) {
+      var sp = __sessionAt(__i - 1), sn = __sessionAt(__i);
+      if (sp && sp.regular && (!sn || !sn.regular || sn.day !== sp.day) && t.bar <= __i - 1) {
+        var cp = __at("close", __i - 1);
+        if (cp !== null) { close(cp, "session"); st.last.exitBar = __i - 1; st.last.bars = __i - 1 - st.last.bar; return; }
+      }
+    }
     var o = __at("open", __i), h = __at("high", __i), l = __at("low", __i); if (o === null || h === null || l === null) return;
     var stopGap = t.stop !== null && (long ? o <= t.stop : o >= t.stop), tgtGap = t.target !== null && (long ? o >= t.target : o <= t.target);
     if (stopGap) return close(o, "stop");
@@ -3358,6 +3488,15 @@ var __trades = (function () {
     var was = { left: t.left, eq: st.eq };
     if (t.stop !== null && (long ? l <= t.stop : h >= t.stop)) { was.px = t.stop; was.reason = "stop"; close(t.stop, "stop"); st.last.inside = was; return; }
     if (t.target !== null && (long ? h >= t.target : l <= t.target)) { was.px = t.target; was.reason = "target"; close(t.target, "target"); st.last.inside = was; return; }
+    // ⭐⭐ (2026-12-21, rig P5712: a backtest looked for its exit with exitBar === bar.index, never saw a session close, and
+    // kept a stale stop and took no entry for the rest of the month) flat: 'session' closes ON the regular session's last bar,
+    // at its close: told on that bar (bar.trade.last, exitBar === bar.index, reason 'session'). After the stop and the target,
+    // which the bar reached first; an exit the script makes at this bar's open is taken ahead of it (exit, below). Never on the
+    // newest bar, which may still be forming: a live chart closes nothing early (the next run, with the bar complete, does)
+    if (t.flat && __i < __n - 1 && __sessionEnds(__i)) {
+      var cs = __at("close", __i);
+      if (cs !== null) { was.px = cs; was.reason = "session"; close(cs, "session"); st.last.inside = was; return; }
+    }
     if (t.maxBars !== null && __i - t.bar >= t.maxBars) { var c = __at("close", __i); if (c !== null) return close(c, "time"); }
     if (t.trail !== null || t.trailPct !== null) { t.best = long ? Math.max(t.best, h) : Math.min(t.best, l); trailTo(t, t.best); }
   }
@@ -3399,12 +3538,17 @@ var __trades = (function () {
       // (2026-12-16, K006 again: 73 of 177 gap days opened at their low and were left out of "buy every gap, stop at the day's low")
       // a stop AT the fill is a stop with nothing to lose, not a wrong one: the trade is taken and the stop is tested from the next bar
       if ((stop !== null && (side === "long" ? stop > px : stop < px)) || (target !== null && (side === "long" ? target <= px : target >= px))) { st.skipped += 1; return false; }
+      // (2026-12-20, N535) flat: 'session' trades the regular session only: no entry on a pre-market or after-hours bar
+      if (o.flat !== undefined && o.flat !== null && o.flat !== "session") __refuse("script:object", who + "'s flat is 'session' (close at the regular session's last bar), got " + JSON.stringify(o.flat));
+      var flat = o.flat === "session" && __dvResolution().isintraday;
+      // (2026-12-21, rig P5712) nor one filled at the close of the session's last bar, where it would be closed at once
+      if (flat) { var sc = __sessionAt ? __sessionAt(__i) : null; if (!sc || !sc.regular || (px === c && __sessionEnds(__i))) { st.skipped += 1; return false; } }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
       // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
       var size = share(o.size, who + "'s size");
       st.open = { side: side, entry: px, bar: __i, stop: stop, target: target, trail: trail, trailPct: trail === null ? trailPct : null,
-                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0 };
+                  maxBars: maxBars, best: px, left: size, banked: 0, size: size, adds: 0, flat: flat };
       if (trail !== null || trailPct !== null) trailTo(st.open, px);
       if (atOpen && (st.open.stop !== null || target !== null)) st.open.first = { stop: st.open.stop, target: target };
       return true;

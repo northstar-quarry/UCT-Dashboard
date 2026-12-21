@@ -4795,7 +4795,7 @@
       ],
       "default": "unset = on (each good current-week build is also written to the shared cache as calendar_weekly_carry with a 30 min TTL, carried by cache_snapshot; a pod whose stale slot is empty re-seeds it from that copy with its original build time, same Monday and good weeks only); 0 = the behaviour before 2026-12-20",
       "owner": "iOS app program (lane Q, post-deploy speed)",
-      "note": "Lane Q 2026-12-20: _WEEKLY_STALE is a module dict, so every boot started empty and the first /api/calendar and /api/calendar/wire after a deploy paid the provider build plus the 30 s TBD-session resolver on the request path (5-40 s in round 0 of every post-deploy run measured on production). Rails: tests/test_calendar_weekly_carry.py."
+      "note": "Lane Q 2026-12-20: _WEEKLY_STALE is a module dict, so every boot started empty and the first /api/calendar and /api/calendar/wire after a deploy paid the provider build plus the 30 s TBD-session resolver on the request path (5-40 s in round 0 of every post-deploy run measured on production). Rails: tests/test_calendar_weekly_carry.py. 2026-12-21: moved from the shared cache (a 1,000-entry LRU that evicted the carry before the deploy: /api/calendar 26.5 s in round 0) to DATA_DIR/calendar_weekly_carry.json."
     },
     "DEAL_STATUS_SETS_CARRY": {
       "repo": "uct-dashboard",
@@ -4821,7 +4821,7 @@
       "where": [
         "web"
       ],
-      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) and the 260-day breadth window, one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
+      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) the 260-day breadth window and the rs-rankings JSON body, the shared breadth brief and the deep breadth analogues (2026-12-21), one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
       "note": "Lane Q 2026-12-20 (production post-deploy harness): in round 0 (+23 s) and the next deploys' first rounds, etf-index-symbols 5.6-32.5 s, positioning overview 22.3-41.0 s, breadth brief 7.9-45.8 s. The dashboard chain starts at +20 s and reaches its breadth steps minutes later; it never built the 260-day window or the live payload. Rails: tests/test_round0_warm_carries.py."
     },
     "POSITIONING_OVERVIEW_CARRY": {
@@ -4863,6 +4863,84 @@
       "default": "unset = 120 (a carried overview already past its 10 min life is served for up to 120 s after it is adopted before its background refresh starts); 0 = refresh at once (the behaviour of #5672); clamped to 0..900",
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-21 (first market-hours deploy, production boot log): the adopted copy was stale, so its refresh thread ran at 40-78% of the leader from boot+11 s to +31 s, inside the first round of member requests. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
+    "BREADTH_HEAL_PER_DAY_TURNS": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/breadth_self_heal.py::_per_day_turns_enabled, read at each heal_lane_pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (the web breadth heal passes, boot / auto / loop, take one background-lane turn per session, with the lane's pause between sessions); 0 = one turn around the whole pass (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production /api/health bg_lane stats): the boot pass ran as ONE lane item of 115.2 s (+610 to +726 s), so the lane's one-item-then-pause bound could not bound it. Rails: tests/test_breadth_self_heal.py (mutation-proved), tests/test_bg_lane.py."
+    },
+    "BREADTH_BRIEF_SERVE_TTL_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/routers/breadth_monitor.py::_brief_serve_ttl_s, read at each default GET /api/breadth-monitor/brief",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 30 (the default brief, no date and no checkpoint, is made once and shared for 30 s; for 120 s more the held copy is served while one background thread makes the next); 0 = every request builds its own (before 2026-12-21); clamped to 0..600",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production market hours): every request rebuilt the snapshot and composed the brief: p50 0.9 s, p95 7.5 s, max 31.5 s at 10:55-11:10 ET; 19.4 s in a deploy's first round. Also made by the round0-warmer (BOOT_ROUND0_WARM). Rails: tests/test_breadth_brief_snapshot.py (mutation-proved), tests/test_round0_warm_carries.py."
+    },
+    "BREADTH_DIV_OK_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/breadth_self_heal.py::_div_carry_enabled, read at each divergence check and each recorded agreement",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a day whose stored row agreed with the bars recompute is recorded on the volume, DATA_DIR/breadth_div_ok.json, as {date: sha256 of that row}; a new process skips the recompute only when the row it reads now has the same hash; missing, unreadable or different = recompute as before); 0 = the agreement is remembered in-process only (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production /api/health bg_lane stats, after #5721): every new web process re-ran the bars recompute for the newest days; the auto heal took 6 lane items and 200 s busy from +622 to +952 s after boot, the post-deploy slow-round window. Rails: tests/test_breadth_self_heal.py (mutation-proved 4 ways)."
+    },
+    "WEB_HANDOFF_STALE_RETRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/web_follower_proxy.py::_stale_retry_enabled, read at each failed hand-off",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a GET/HEAD hand-off from a follower to the leader that meets a pooled connection the leader had already closed, ReadError / RemoteProtocolError / WriteError, is sent once more on a new connection; never another method, never a refused or timed-out connect); 0 = answer the 503 'leader-unreachable' at once (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: the 14:45 CT deploy check got 503 on /api/breadth-monitor/live (+729 s) and /api/movers (+864 s) while the leader was up; the pod log has '[web-follower] hand-off to 127.0.0.1:18998 failed: ReadError' at both instants (6 such lines in that deploy). Cause, fixed unconditionally in the same change: the hand-off client kept idle connections for httpx's default 5 s, equal to the leader loopback uvicorn's 5 s idle limit; it is now HANDOFF_KEEPALIVE_EXPIRY_S = 2 s (the margin front_app already keeps). This knob is the net under that. Rails: tests/test_web_handoff_keepalive.py (mutation-proved 4 ways)."
+    },
+    "PERIOD_SNAPSHOT_REUSE_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/scan_period.py::_snap_reuse_s, read at each snapshot read of a period build",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 45 (the period builds that run within 45 s share ONE whole-market snapshot, single flight, kept only when non-empty and only for the client object that read it); 0 = every build reads the provider, twice per build (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: massive.get_full_market_snapshot holds nothing (~13k tickers, 0.4-0.5 s of parse on an idle pod), and a period build read it twice (a 'prewarm' whose comment said it was cached, then _assemble), so one preset pass of seven ranges read the whole market 14 times every PERIOD_PRESET_WARM_S. Pod log: a pass 2-4 s per build calm, 13-45 s per build inside the post-deploy storm. Rails: tests/test_scan_period_snapshot_reuse.py."
+    },
+    "PERIOD_PRESETS_IN_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/scan_period.py::_preset_turn, read at each range build of the preset loop",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each range build of the one-click preset loop is one bg_lane item: after the lane's settle, one at a time, at most BG_LANE_DUTY of the wall clock; the range is registered in flight only once the turn is held, so a member's own request still builds at once); 0 = the loop builds unpaced (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21: the preset passes are boot-relative (150 s, then every 240 s plus the pass), so a deploy's third pass landed at +711-852 s, inside the post-deploy slow-round window in both runs measured that day (one pass 103 s, beside both 503s). The boot-delayed terminal warms (IVH/FED/RSL/FTD/OIC/INS) were measured instead and left as they are: FTD's build 0.15 s, FED 0.6 s, RSL and INS no-ops ('warm', 'held'), OIC in the jobs process, IVH's 11 s index at +480-510 s, outside the window; in the lane they would move INTO it (settle 600 s). Restored copies (restore_presets) are served to about +1350 s. Rails: tests/test_scan_period_snapshot_reuse.py."
     },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
