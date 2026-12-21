@@ -613,6 +613,8 @@ def test_a_program_walking_another_reads_own_bars_keeps_its_timeframe_setting_fi
     walks = TFSET.replace("DEFAULT", "1D").replace("return { v: s.close };", "return { v: s.series ? s.series.close[s.index] : null };")
     port = ssl.port_deepvue(walks)
     assert any("Resolution" in n and "walks that timeframe's own bars" in n for n in port["notes"])
+    # (2026-12-20, #5668) the reason it gives is the true one: daily bars ARE walkable below a day, weekly/monthly are not
+    assert any("for the daily bars, never for weekly or monthly ones" in n for n in port["notes"])
     assert "res" not in ssl.run(port["source"], DAILY, reads=_reads(DAILY))["meta"]["inputs"]
     # CONTROL: the chart's own bars (bar.series) are not another read's, so the choice stays
     own = TFSET.replace("DEFAULT", "1D").replace("return { v: s.close };", "return { v: bar.series.close[bar.index] };")

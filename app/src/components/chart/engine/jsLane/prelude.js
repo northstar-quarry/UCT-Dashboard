@@ -909,7 +909,7 @@ function __dvHeaderOf(dv) {
       h.inputs[k] = { type: "symbol", "default": typeof d === "string" ? d : "SPY", label: label };
     } else if (t === "timeframe" && __dvTfCode(d) && walksRaw) {
       h.consts[k] = d;
-      notes.push("the setting '" + label + "' stays at " + JSON.stringify(d) + ": the indicator walks that timeframe's own bars one by one, which this chart gives only at the chart's own timeframe");
+      notes.push("the setting '" + label + "' stays at " + JSON.stringify(d) + ": the indicator walks that timeframe's own bars one by one, which this chart gives at its own timeframe and, below a day, for the daily bars, never for weekly or monthly ones");
     } else if (t === "timeframe" && __dvTfCode(d)) {
       // ⭐ (2026-12-20, PAR-09) a timeframe setting is a choice of the timeframes a read here can be at, keeping Deepvue's
       // own strings as the values the program reads; each is tried by resolve() below, so all of them are declared
