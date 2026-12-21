@@ -1258,9 +1258,40 @@ function __extreme(src, len, j, up) {
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
   if (j - len + 1 < 0) return null;
   if (typeof src === "number") return __num(src);
-  var a = __src(src), m = null;
+  var a = __src(src);
+  if (len > 8) return __extremeSliding(a, src, len, j, up);
+  return __extremeScan(a, len, j, up);
+}
+function __extremeScan(a, len, j, up) {
+  var m = null;
   for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; if (m === null || (up ? v > m : v < m)) m = v; }
   return m;
+}
+// ⭐ (2026-12-21) highest / lowest over a long window, without walking it on every bar: the finished bars' extremes in a
+// queue kept per series and length (a later bar that beats an earlier one retires it; a value equal to the front stays
+// behind it, so the front is the FIRST extreme, as the walk returns). This bar's value is read when asked (a program may
+// bar.set it after), and the window has no value where any bar in it has none. Asked out of order, it walks.
+var __extMemo = Object.create(null);
+function __extremeSliding(a, src, len, j, up) {
+  var key = (up ? "H|" : "L|") + src + "|" + len, m = __extMemo[key];
+  if (!m || m.a !== a) m = __extMemo[key] = { a: a, i: -1, dq: [], head: 0, bad: -1 };
+  if (m.i > j - 1) return __extremeScan(a, len, j, up);
+  while (m.i < j - 1) {
+    var t = ++m.i, v = a[t];
+    if (typeof v !== "number" || !isFinite(v)) { m.bad = t; m.dq = []; m.head = 0; continue; }
+    var dq = m.dq;
+    while (dq.length > m.head && (up ? a[dq[dq.length - 1]] < v : a[dq[dq.length - 1]] > v)) dq.pop();
+    dq.push(t);
+  }
+  var cur = a[j];
+  if (typeof cur !== "number" || !isFinite(cur)) return null;
+  var lo = j - len + 1;
+  if (m.bad >= lo) return null;
+  while (m.head < m.dq.length && m.dq[m.head] < lo) m.head++;
+  if (m.head > 4096) { m.dq = m.dq.slice(m.head); m.head = 0; }
+  if (m.head >= m.dq.length) return cur;
+  var best = a[m.dq[m.head]];
+  return up ? (cur > best ? cur : best) : (cur < best ? cur : best);
 }
 function __sma(src, len, j) { var s = __total(src, len, j); return s === null ? null : s / Math.floor(len); }
 // a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * prev, seeded by the first full sma
