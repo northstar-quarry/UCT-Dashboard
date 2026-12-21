@@ -537,6 +537,10 @@ export default function MobileChartsApp({
     verticalLegend: false,
     alwaysShowLegend: false,
     showRangeSelector: false,
+    // Lane Y5 (plan P0): the watermark is the symbol and timeframe only, small and at most 6% opacity, in the
+    // top-left corner of the price scale's top margin, never over the candles (COMPACT_WATERMARK). Phone and iPad
+    // shell alike: the touch tier's acceptance is opacity ≤ 0.08.
+    watermarkCompact: true,
     // Wave 10: tap a study's legend chip → its mobile editor (TradingView's
     // tap-the-legend-name). Stable callback, so the memo key stays the widget.
     onLegendStudyTap: legendStudyTap,

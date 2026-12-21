@@ -43,6 +43,7 @@ import ContextPopover from '../../../../components/mobile/ContextPopover'
 import { SkipLinkPortal } from '../../../../components/skipLinks'
 import usePreferences from '../../../../hooks/usePreferences'
 import { useAuth } from '../../../../context/AuthContext'
+import { ownerIs } from '../../../../lib/persistence/memberOwner'
 import {
   useDurableNote, settleLandedSave, beginInFlightSave, endInFlightSave,
   recordLandedRevision, settleOwnerFork, SESSION_ID, newEditLineage, nextEditSeq, connectNotebookDb,
@@ -408,6 +409,15 @@ function friendlySaveError(e, status, { retrying = false } = {}) {
 // network save actually lands — the local copy is a safety net, never a
 // second source of truth for content the server already has.
 const DRAFT_KEY = (noteId) => `uct.j2.notedraft.${noteId}`
+
+// ⭐ Lane X13 (2026-12-20): THE CRASH DRAFT ALSO GOES TO THE SERVER, per device (lib/serverDrafts.js,
+// api/services/member_drafts.py), so a draft started on the desktop is offered on the phone and back. Mirrored only
+// when the draft OUTLIVES this window: the ordinary save lands 800 ms after the keystroke and clears the draft, which
+// cancels the mirror, so a healthy session sends nothing extra. The window is longer than the autosave on purpose.
+// ⛔ The server copy is OFFERED through the same recovery decision as the local draft, never applied; it never writes
+// the note (the single-writer and fork rules are untouched). The module is loaded only when needed (first-open bytes).
+const DRAFT_MIRROR_MS = 2500
+const loadServerDrafts = () => import('../../../../lib/serverDrafts')
 
 // ⛔⛔ `setContent(body, false)` STOPPED SUPPRESSING `onUpdate` AT TIPTAP v3, AND
 // SAID NOTHING. In v2 the second argument WAS `emitUpdate`; in v3 it is an
@@ -1687,6 +1697,22 @@ export default function NoteEditorPage({
         raw = localStorage.getItem(DRAFT_KEY(note.id))
         lsDraft = raw ? JSON.parse(raw) : null
       } catch { lsDraft = null }
+      // ⭐ Lane X13: a draft another of the member's devices kept on the server (its save never landed) joins the
+      // SAME decision, as the draft, when it is newer than this device's own: offered, never applied. Asked only
+      // while this browser's member data is this member's (the vault rule), and bounded (readDraft's timeout).
+      offeredRemoteRef.current = null
+      const draftUid = draftUidRef.current
+      if (draftUid != null && ownerIs(draftUid)) {
+        // readDraft never rejects; only a chunk that cannot load lands here, and then there is simply nothing to offer
+        let remote = null
+        try { remote = await (await loadServerDrafts()).readDraft(draftUid, 'note', note.id) } catch { remote = null }
+        if (cancelled) return
+        const p = remote && !remote.mine ? remote.payload : null
+        if (p && typeof p === 'object' && (!lsDraft || (Number(p.savedAt) || 0) > (Number(lsDraft.savedAt) || 0))) {
+          lsDraft = p
+          offeredRemoteRef.current = { noteId: note.id, device: remote.device }
+        }
+      }
       let decision
       try {
         decision = await durableRef.current.recover({ server: note, lsDraft })
@@ -1721,6 +1747,8 @@ export default function NoteEditorPage({
       // Nothing local differs from the server: it saved fine (or was never
       // touched) and surfacing it is pure noise.
       if (raw) { try { localStorage.removeItem(DRAFT_KEY(note.id)) } catch { /* private mode */ } }
+      // Lane X13: the other device's row offered nothing new either (its words are in the note): it settles.
+      if (offeredRemoteRef.current?.noteId === note.id) settleMirroredDraft(note.id, { offered: true })
       // ⭐ Follow-up D (F2): a dirty record equal to this copy is a save that landed unseen;
       // settle it (proof taken inside the store's transaction) before the decision is shown.
       if (decision?.settle && fromNetworkRef.current?.yes) await durableRef.current.settleProvenEqual(note)
@@ -1796,6 +1824,49 @@ export default function NoteEditorPage({
       editLineage: editLineageNow(),
     }
   }
+  // Lane X13: the server copy of the crash draft (see DRAFT_MIRROR_MS). `mirroredRef`: this page sent a row for the
+  // note that has not settled. `offeredRemoteRef`: the OTHER device's row this load offered ({noteId, device}); it is
+  // settled only when the member restores or discards that offer, never by an ordinary save of their own words.
+  const draftUidRef = useRef(null)
+  draftUidRef.current = user?.id ?? null
+  const mirrorTimerRef = useRef(null)
+  const mirroredRef = useRef(new Set())
+  const offeredRemoteRef = useRef(null)
+  const mirrorDraftSoon = (forNote, payloadStr, savedAt) => {
+    const uid = draftUidRef.current
+    if (uid == null || !forNote) return
+    clearTimeout(mirrorTimerRef.current)
+    mirrorTimerRef.current = setTimeout(() => {
+      mirroredRef.current.add(forNote)
+      loadServerDrafts().then((m) => m.pushDraft(uid, 'note', forNote, payloadStr, savedAt)).catch(() => {})
+    }, DRAFT_MIRROR_MS)
+  }
+  const settleMirroredDraft = (forNote, { offered = false } = {}) => {
+    clearTimeout(mirrorTimerRef.current)
+    const uid = draftUidRef.current
+    const remote = offered && offeredRemoteRef.current?.noteId === forNote ? offeredRemoteRef.current : null
+    if (offered) offeredRemoteRef.current = null
+    const own = mirroredRef.current.has(forNote)
+    mirroredRef.current.delete(forNote)
+    if (uid == null || (!own && !remote)) return
+    loadServerDrafts().then((m) => {
+      if (own) m.settleDraft(uid, 'note', forNote)
+      if (remote && remote.device) m.settleDraft(uid, 'note', forNote, remote.device)
+    }).catch(() => {})
+  }
+  useEffect(() => () => clearTimeout(mirrorTimerRef.current), [])
+  // Lane X13: ONCE per account per device, this browser's existing crash drafts go up (lib/serverDrafts.js
+  // migrateLocalNoteDrafts: owner only, the server refuses a note that is not theirs, no local key is removed).
+  // After the page has settled, never on the first-open path.
+  const migrateUid = user?.id ?? null
+  useEffect(() => {
+    if (migrateUid == null || !ownerIs(migrateUid)) return undefined
+    const t = setTimeout(() => {
+      loadServerDrafts().then((m) => m.migrateLocalNoteDrafts(migrateUid)).catch(() => {})
+    }, 8000)
+    return () => clearTimeout(t)
+  }, [migrateUid])
+
   const saveDraftLocally = (state) => {
     const snap = state || captureLocalState()
     if (!snap) return
@@ -1813,9 +1884,10 @@ export default function NoteEditorPage({
       // object's JSON form by hand (see memoStringifyBody.js for why that is
       // safe) with the memoized body spliced in, never re-walked.
       const bodyJsonStr = draftStringifyRef.current(snap.bodyJson)
-      localStorage.setItem(DRAFT_KEY(noteId), stringifyDraftPayload({
+      const savedAt = Date.now()
+      const payloadStr = stringifyDraftPayload({
         title: snap.title, subtitle: snap.subtitle,
-        bodyJsonStr, savedAt: Date.now(),
+        bodyJsonStr, savedAt,
         // Wave Q1: which tab-session wrote it. On reopen that separates "the
         // durable copy from THIS session" (where the draft is written first and
         // can only be equal-or-newer — an exact structural answer) from one
@@ -1835,11 +1907,15 @@ export default function NoteEditorPage({
         baseUpdatedAt: usableBaseline(snap.baseUpdatedAt),
         // B1: a Restore of this draft on a later load sends it at this level.
         writtenSchema: snap.writtenSchema,
-      }))
+      })
+      localStorage.setItem(DRAFT_KEY(noteId), payloadStr)
+      mirrorDraftSoon(noteId, payloadStr, savedAt)
     } catch { /* private mode / storage full — the network autosave is still the primary path */ }
   }
-  const clearDraftLocally = () => {
+  // `offered`: the member restored or discarded the offered draft, so another device's row it came from settles too.
+  const clearDraftLocally = (opts) => {
     try { localStorage.removeItem(DRAFT_KEY(noteId)) } catch { /* private mode */ }
+    settleMirroredDraft(noteId, opts)
   }
 
   // ⭐⭐ I-A (2026-10-16) — A CRASH-DRAFT RESTORE, AND ANY UNDO OR REDO ACROSS IT,
@@ -2090,7 +2166,7 @@ export default function NoteEditorPage({
       setSaveStatus('saved')
       setSavedHere(true)
       setSaveErrorMsg('')
-      clearDraftLocally()
+      clearDraftLocally({ offered: true })   // Lane X13: the restored words are saved: their device's row settles
     } catch (e) {
       // ⛔⛔ B1: refused because the copy's writer could not read this note.
       // Same resolution as a refused save — preserve both, show the server's.
@@ -2158,7 +2234,7 @@ export default function NoteEditorPage({
   const copyOfferGone = useCallback(() => { copyFocusAfterRef.current = true }, [])
 
   const discardDraft = () => {
-    clearDraftLocally()
+    clearDraftLocally({ offered: true })
     // ⛔ And the durable copy has to hear about it too. Clearing only the
     // localStorage draft would leave a dirty working copy and a queued sync
     // intent behind, and the next reconnect would push work the member just

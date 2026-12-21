@@ -52,6 +52,25 @@ export function composeWatermarkLines(sym, meta, lines, intervalLabel = null) {
   return out
 }
 
+// ── The phone mark (Lane Y5, plan P0 "fade the watermark on phone") ─────────────────────────────────────────────
+// On the phone chart shell the stacked mark (ticker + company + sector + industry, centred) covered the middle third
+// of a 390 px chart. There the mark is only the symbol and timeframe, small, at most 6% opacity, pinned top-left
+// inside the price scale's top margin (above the candles' autoscaled range), and never draggable. A member's own
+// lower opacity still wins. Desktop and tablet keep the member's watermark settings untouched.
+export const COMPACT_WATERMARK = Object.freeze({
+  fields: Object.freeze({ ticker: true, interval: true }),
+  opacityMax: 0.06,
+  sizeScale: 0.34,
+  weight: 600,
+  boxW: 600,
+  padX: 10,
+  padTop: 6,
+})
+export function compactWatermarkOpacity(memberOpacity) {
+  const o = Number(memberOpacity)
+  return Number.isFinite(o) && o >= 0 ? Math.min(COMPACT_WATERMARK.opacityMax, o) : COMPACT_WATERMARK.opacityMax
+}
+
 export function watermarkFontPx(line, sizeScale) {
   const base = typeof line === 'object' ? (line?.size ?? 13) : ROLE_SIZE.company
   return Math.round(base * (sizeScale || 1))

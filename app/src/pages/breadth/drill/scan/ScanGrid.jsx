@@ -8,10 +8,15 @@ import { PANE_LOOK } from '../../../../components/chart/pane/paneLook'
 import { mergeChartSettings, mergeSettingsOverride } from '../../../../components/chart/chartDefaults'
 import usePreferences from '../../../../hooks/usePreferences'
 import { prefetchListDeep } from '../../../../utils/barsWarm'
-import { fmtPct } from './scanDeckModel'
 import { GRID_SORTS, sortGridRows } from './gridSort'
 import { DRILL_POPOVER_ATTR } from './scanFacets'
 import { claimMount, releaseMount, noteScroll } from './gridMountQueue'
+import ChartIdentityRow from '../../../../components/chart/pane/ChartIdentityRow'
+import { headerColors } from '../../../../components/chart/pane/headerDefaultColors'
+import { chartTypeCanvasEntry, chartHeaderStyleVars } from '../../../../components/chart/pane/headerChrome'
+import { headerScaleFor } from '../../../charts/uctHeaderSlot'
+import UIcon from '../../../../components/ui/UIcon'
+import wsStyles from '../../../charts/ChartsWorkspace.module.css'
 import styles from './ScanDeck.module.css'
 
 // GRID — the whole list as a sheet of real UCT charts (StockChart with the
@@ -118,7 +123,67 @@ const metaText = (row) => {
   }
   return parts.join(' · ')
 }
-const fmtPx = (v) => (Number.isFinite(v) ? v.toFixed(2) : '—')
+
+// ⭐ (owner 2026-12-20) A CARD'S HEADER IS THE OTHER CHART SPOTS' HEADER: the /charts ChartIdentityRow in the chart header's
+// own scope (`.widgetIntegrated`: ticker badge + logo, title, day change inks and sizes), drawn at the member's chart Text
+// size and painted with the canvas the cards draw, as the multi chart cells are. What stays the scan's: the move is the
+// DRILL DAY's (the row's % change, shown as the header shows a day change), sector · industry, and the Enlarge button.
+function useScanHead(settings) {
+  const { prefs } = usePreferences()
+  const ws = useContext(WorkspaceContext)
+  const theme = ws?.canvasTheme === 'sunrise' ? 'sunrise' : 'default'
+  return useMemo(() => {
+    // the settings the cards DRAW (the grid's look over the member's chart settings), so the header wears the chart's canvas
+    const cs = mergeSettingsOverride(mergeChartSettings(prefs.chart_settings), settings || null)
+    const hdr = cs.header || {}
+    return {
+      style: { ...(chartHeaderStyleVars(chartTypeCanvasEntry(cs, theme)) || {}), '--uhd-s': String(headerScaleFor(cs.textSize ?? 11, 11)) },
+      ink: headerColors(cs, ws?.canvasTheme || null),
+      colors: hdr.colors || {},
+      titleMode: hdr.titleMode,
+      showChange: hdr.showChange !== false,
+    }
+  }, [settings, prefs.chart_settings, theme, ws?.canvasTheme])
+}
+// The title by the member's Title setting (ticker / name / both), as the multi chart cell reads it.
+function headLabel(row, titleMode) {
+  const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim() : null
+  if (titleMode === 'ticker' || !name || name === row.sym) return row.sym
+  return titleMode === 'both' ? `${row.sym} (${name})` : name
+}
+// The drill day's move in the header's day-change form, "+1.27 (+50.60%)", from the row's price and % change.
+function drillDayGain(row) {
+  const pct = row.pct, px = row.price
+  if (!Number.isFinite(pct) || !Number.isFinite(px) || pct <= -100) return null
+  return { up: pct >= 0, pct, abs: px - px / (1 + pct / 100) }
+}
+function ScanHead({ row, head, onActivate = null, active = false, right }) {
+  const meta = metaText(row)
+  const dayGain = drillDayGain(row)
+  // A press on the header (not on one of its buttons) selects the card, as the old one-line header did.
+  const onClick = onActivate ? (e) => { if (!e.target.closest('button')) onActivate() } : undefined
+  return (
+    <div className={`${wsStyles.widgetIntegrated} ${styles.scanHead}`} style={head.style} onClick={onClick}
+      data-scan-head="" data-selected-head={active || undefined}>
+      <ChartIdentityRow
+        sym={row.sym}
+        displayLabel={headLabel(row, head.titleMode)}
+        labelColor={head.colors.title || null}
+        defaultLabelColor={head.ink.title}
+        logoSym={row.sym}
+        showChange={head.showChange && !!dayGain}
+        dayGain={dayGain}
+        dayGainColors={{ up: head.ink.dayChangeUp, down: head.ink.dayChangeDown }}
+        session={null}
+        showClock={false}
+        middleSlot={meta ? <span className={styles.scanHeadMeta} title={meta}>{meta}</span> : null}
+        rightSlot={right}
+        integratedHeaderLook
+        styles={wsStyles}
+      />
+    </div>
+  )
+}
 
 // Events a chart must NOT see until its card is active. The wheel passes on to
 // the sheet (it scrolls); a press activates the card instead of panning.
@@ -208,7 +273,7 @@ function useMountTicket(cardRef, scrollRef) {
   return granted
 }
 
-const GridCard = memo(function GridCard({ row, tf, active, onActivate, onRelease, onExpand, settings, scrollRef }) {
+const GridCard = memo(function GridCard({ row, tf, active, onActivate, onRelease, onExpand, settings, head, scrollRef }) {
   const cardRef = useRef(null)
   const activate = useCallback(() => onActivate(row.sym), [onActivate, row.sym])
   // Leaving the card lets the chart go. Mid-drag (a button held), wait for the
@@ -222,33 +287,15 @@ const GridCard = memo(function GridCard({ row, tf, active, onActivate, onRelease
   }, [active, onRelease, row.sym])
   const chartRef = useChartGate(active, activate)
   const granted = useMountTicket(cardRef, scrollRef)
-  const up = Number.isFinite(row.pct) && row.pct >= 0
-  const pctCls = `${styles.cardPct} ${up ? styles.up : styles.dn}`
-  const meta = metaText(row)
-  // Owner pick 2026-11-09 (style B), thinned the same evening: ONE line —
-  // logo, symbol, price, % change — sector · industry — and an Enlarge button.
   return (
     <div ref={cardRef} className={`${styles.card} ${styles.cardFloat}`} data-selected={active || undefined}
       onPointerLeave={onPointerLeave}>
-      <div className={styles.floatHead}>
-        <button type="button" className={styles.floatIdBtn} onClick={activate}
-          aria-pressed={active} title={active ? `${row.sym} selected` : `Select ${row.sym}`}>
-          <CompanyLogo sym={row.sym} name={row.name} size={20} round />
-          <span className={styles.floatLine}>
-            <span className={styles.cardSym}>{row.sym}</span>
-            <span className={styles.floatPx}>{fmtPx(row.price)}</span>
-            <span className={pctCls}>{fmtPct(row.pct, 2)}</span>
-            {meta && <span className={styles.cardMeta}><span className={styles.metaDash} aria-hidden="true">—</span>{meta}</span>}
-          </span>
-        </button>
-        <button type="button" className={styles.expandBtn} onClick={() => onExpand(row.sym)}
+      <ScanHead row={row} head={head} onActivate={activate} active={active} right={(
+        <button type="button" className={styles.cellIconBtn} onClick={() => onExpand(row.sym)}
           title={`Enlarge ${row.sym}`} aria-label={`Enlarge ${row.sym} chart`}>
-          <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor"
-              strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <UIcon name="expand" size={14} />
         </button>
-      </div>
+      )} />
       <div ref={chartRef} className={styles.cardChart} data-active={active || undefined}>
         {granted ? <MiniChart sym={row.sym} tf={tf} settings={settings} /> : <div className={styles.cardEmpty} />}
       </div>
@@ -256,7 +303,7 @@ const GridCard = memo(function GridCard({ row, tf, active, onActivate, onRelease
   )
 })
 
-function ExpandedChart({ row, tf, settings, onSettingsChange, onClose }) {
+function ExpandedChart({ row, tf, settings, head, onSettingsChange, onClose }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const gearRef = useRef(null)
   useEffect(() => {
@@ -291,38 +338,21 @@ function ExpandedChart({ row, tf, settings, onSettingsChange, onClose }) {
     const h = String(hex).toLowerCase()
     setPref('chart_saved_colors', JSON.stringify(savedColors.filter(c => String(c).toLowerCase() !== h)))
   }, [savedColors, setPref])
-  const up = Number.isFinite(row.pct) && row.pct >= 0
-  const meta = metaText(row)
   return (
     // The drill window ignores Escape while this attribute is on screen, so
     // Escape closes the enlarged chart, not the whole window.
     <div className={styles.expanded} role="dialog" aria-label={`${row.sym} chart`} {...{ [DRILL_POPOVER_ATTR]: '' }}>
-      <div className={styles.expandedHead}>
-        <CompanyLogo sym={row.sym} name={row.name} size={28} round />
-        <span className={styles.floatId}>
-          <span className={styles.floatLine}>
-            <span className={styles.expandedSym}>{row.sym}</span>
-            <span className={styles.floatPx}>{fmtPx(row.price)}</span>
-            <span className={`${styles.cardPct} ${up ? styles.up : styles.dn}`}>{fmtPct(row.pct, 2)}</span>
-            {row.name && <span className={styles.cardMeta}>{row.name}</span>}
-          </span>
-          {meta && <span className={styles.cardMeta}>{meta}</span>}
-        </span>
-        <button ref={gearRef} type="button" className={styles.expandClose} onClick={() => setSettingsOpen(true)}
-          title="Chart settings" aria-label="Chart settings" aria-haspopup="dialog">
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
-            <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-          </svg>
-        </button>
-        <button type="button" className={styles.expandClose} onClick={onClose} title="Back to the grid (Esc)" aria-label="Close enlarged chart">
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M3.5 12.5 7 9M3.5 9H7v3.5M12.5 3.5 9 7M9 3.5V7h3.5" fill="none" stroke="currentColor"
-              strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      </div>
+      <ScanHead row={row} head={head} right={(
+        <>
+          <button ref={gearRef} type="button" className={wsStyles.chartSettingsBtn} onClick={() => setSettingsOpen(true)}
+            title="Chart settings: your main chart, which these charts follow" aria-label="Chart settings" aria-haspopup="dialog">
+            <UIcon name="gear" size={15} gold={false} />
+          </button>
+          <button type="button" className={styles.cellIconBtn} onClick={onClose} title="Back to the grid (Esc)" aria-label="Close enlarged chart">
+            <UIcon name="collapse" size={14} />
+          </button>
+        </>
+      )} />
       <div className={styles.expandedChart}>
         <MiniChart sym={row.sym} tf={tf} settings={settings} big onPersist={onSettingsChange} />
       </div>
@@ -406,6 +436,7 @@ export default function ScanGrid({ rows, dir = 1, onSelect, toolbarStart = null,
   // keep an edit (the harness), the edit stays here.
   const [localCs, setLocalCs] = useState(null)
   const gridCs = (!onChartSettingsChange && localCs) || chartSettings
+  const head = useScanHead(gridCs)
   const onChartSettingsChangeRef = useRef(onChartSettingsChange)
   useLayoutEffect(() => { onChartSettingsChangeRef.current = onChartSettingsChange }, [onChartSettingsChange])
   const changeGridCs = useCallback((next) => {
@@ -500,14 +531,14 @@ export default function ScanGrid({ rows, dir = 1, onSelect, toolbarStart = null,
                 {shown.map(r => (
                   <div key={r.sym} data-grid-card="" className={styles.cardSlot}>
                     <GridCard row={r} tf={tf} active={r.sym === activeSym}
-                      onActivate={onActivate} onRelease={onRelease} onExpand={onExpand} settings={gridCs} scrollRef={scrollRef} />
+                      onActivate={onActivate} onRelease={onRelease} onExpand={onExpand} settings={gridCs} head={head} scrollRef={scrollRef} />
                   </div>
                 ))}
               </div>
             )
             : <div className={styles.gridEmpty}>No stocks matched this filter.</div>}
         </div>
-        {expandedRow && <ExpandedChart row={expandedRow} tf={tf} settings={gridCs} onSettingsChange={changeGridCs} onClose={closeExpanded} />}
+        {expandedRow && <ExpandedChart row={expandedRow} tf={tf} settings={gridCs} head={head} onSettingsChange={changeGridCs} onClose={closeExpanded} />}
       </div>
     </div>
   )

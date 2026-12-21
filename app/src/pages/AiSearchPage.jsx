@@ -4,6 +4,7 @@ import AiSearchWidget, { AIS_HANDOFF_KEY, AnswerBody } from './charts/widgets/Ai
 import { WorkspaceContext, WORKSPACE_FALLBACK } from './charts/WorkspaceContext'
 import styles from './AiSearchPage.module.css'
 import Textarea from '../components/ui/Textarea'
+import UIcon from '../components/ui/UIcon'
 import useDoorParam from '../hooks/useDoorParam'
 import { failureDetail, readSuccessBody } from '../lib/responseBody'
 
@@ -312,6 +313,19 @@ export default function AiSearchPage() {
     } catch { /* noop */ }
   }, [session.key])
 
+  // Lane X13: a past conversation can be deleted (it is the member's, kept on the server per account; the same
+  // DELETE /api/ai-search/threads/{id} every device lists from). Removed from the list once the server says so.
+  const [deleting, setDeleting] = useState(null)
+  const deleteThread = useCallback((t) => {
+    setDeleting(t.thread_id)
+    Promise.resolve(fetch(`/api/ai-search/threads/${encodeURIComponent(t.thread_id)}`, {
+      method: 'DELETE', credentials: 'include',
+    }))
+      .then((r) => { if (r?.ok) setThreads((list) => list.filter((x) => x.thread_id !== t.thread_id)) })
+      .catch(() => {})
+      .finally(() => setDeleting(null))
+  }, [])
+
   const openThread = useCallback((t) => {
     try {
       Promise.resolve(fetch(`/api/ai-search/threads/${encodeURIComponent(t.thread_id)}`, { credentials: 'include' }))
@@ -381,10 +395,22 @@ export default function AiSearchPage() {
           {threadsOpen && (
             <div className={styles.historyList}>
               {threads.slice(0, 15).map((t) => (
-                <button key={t.thread_id} type="button" className={styles.historyRow} onClick={() => openThread(t)}>
-                  <span className={styles.historyTitle}>{t.title || 'Conversation'}</span>
-                  <span className={styles.historyMeta}>{t.turns} turn{t.turns === 1 ? '' : 's'} · {fmtWhen(t.updated_at)}</span>
-                </button>
+                <div key={t.thread_id} className={styles.historyItem}>
+                  <button type="button" className={styles.historyRow} onClick={() => openThread(t)}>
+                    <span className={styles.historyTitle}>{t.title || 'Conversation'}</span>
+                    <span className={styles.historyMeta}>{t.turns} turn{t.turns === 1 ? '' : 's'} · {fmtWhen(t.updated_at)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.historyDelete}
+                    onClick={() => deleteThread(t)}
+                    disabled={deleting === t.thread_id}
+                    aria-label={`Delete conversation: ${t.title || 'Conversation'}`}
+                    title="Delete conversation"
+                  >
+                    <UIcon name="trash" size={14} gold={false} />
+                  </button>
+                </div>
               ))}
             </div>
           )}

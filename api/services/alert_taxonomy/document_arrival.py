@@ -33,6 +33,7 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from api.services import sec_filings
+from api.services import view_urls as _view_urls
 from api.services.alert_taxonomy import delivery as _delivery
 from api.services.alert_taxonomy import predicates as _predicates
 from api.services.alert_taxonomy import receipts as _receipts
@@ -195,7 +196,7 @@ def _evaluate_one(predicate: dict[str, Any], fetch_cache: dict[tuple, dict]) -> 
         fire_id, predicate["user_id"], ticker, title, message,
         source="document_arrival",
         extra_data={
-            "sym": ticker, "research_url": f"/research/{ticker}",
+            "sym": ticker, "research_url": _view_urls.hub_url(ticker) or f"/research/{ticker}",
             "filing_url": newest.get("url"), "accession": newest["accession"],
             "form": newest.get("form"),
         },
@@ -229,7 +230,7 @@ def alert_shape_for_fire(fire: dict[str, Any]) -> dict[str, Any]:
         "user_id": fire.get("user_id"),
         "data": {
             "symbol": ticker, "source": "document_arrival", "sym": ticker,
-            "research_url": f"/research/{ticker}",
+            "research_url": _view_urls.hub_url(ticker) or f"/research/{ticker}",
             "filing_url": detail.get("url"), "accession": detail.get("accession"),
             "form": form,
         },
