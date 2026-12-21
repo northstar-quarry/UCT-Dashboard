@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { useLongPressBinder } from '../../components/mobile/useLongPress'
+import MoreDoor from '../../components/mobile/MoreDoor'
 import { createPortal } from 'react-dom'
 import UIcon from '../../components/ui/UIcon'
 import { WIDGET_TAB_PICKER_TYPES, WIDGET_TAB_MENU_LABEL } from './widgetTabs'
@@ -233,6 +234,7 @@ export default function WidgetHeader({
   // header and merged mode's tabs-only bar, so switching/renaming/closing tabs
   // works in both — merged mode just drops the surrounding header chrome.
   const menuTab = tabMenu ? tabs?.find(t => t.id === tabMenu.id) : null
+  const activeTabEntry = tabs?.find((t, i) => (Number.isInteger(t.index) ? t.index : i) === activeIndex) || null
   const menuPos = menuTab ? tabs.indexOf(menuTab) : -1
   const tabMenuEl = menuTab ? createPortal(
     <div ref={tabMenuRef} className={styles.wtabCtxMenu} style={{ left: tabMenu.x, top: tabMenu.y }} role="menu" aria-label={`${menuTab.label} tab`}
@@ -337,6 +339,10 @@ export default function WidgetHeader({
               aria-label="Scroll tabs right"
               title="Scroll tabs right"
             >›</button>
+          )}
+          {/* Touch: the visible door to the open tab's menu (the hold above is invisible). The same openTabMenu. */}
+          {activeTabEntry && (
+            <MoreDoor label={`${activeTabEntry.label} tab`} onOpen={(e) => openTabMenu(e, activeTabEntry)} />
           )}
           {tabMenuEl}
         </div>

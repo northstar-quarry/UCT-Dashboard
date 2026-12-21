@@ -658,3 +658,32 @@ def test_a_requirement_at_a_timeframe_not_read_here_is_still_the_programs_name()
     assert sjs.declared_timeframes(port["source"]) == []
     # its read is refused at run time, by name: the program's own catch takes over
     assert ssl.run(port["source"], DAILY)["columns"]["v"][-1] == -DAILY[-1]["c"]
+
+
+def test_a_switchable_output_draws_and_has_a_switch_on_as_in_deepvue():
+    """(2026-12-20, OUT-37) Deepvue's ``switchable: true`` lets the member switch a shown line off (community 278, 579). The
+    port dropped it silently; now it gets the same 'Show' switch a hidden output gets, ON, and nothing is said (no
+    difference). CONTROL: an output that is neither hidden nor switchable has no switch."""
+    src = TWO.replace("f: { type: 'line', color: '#2962FF' }", "f: { type: 'line', color: '#2962FF', label: 'Fast', switchable: true }")
+    assert src != TWO
+    ported = ssl.port_deepvue(src)
+    out = ssl.run(ported["source"], DAILY)
+    meta, inputs = out["meta"]["outputs"], out["meta"]["inputs"]
+    assert meta["f"]["showWhen"] == "showF"
+    assert inputs["showF"]["default"] is True and inputs["showF"]["label"] == "Show Fast"
+    assert not any("Fast" in n for n in ported["notes"])
+    assert "showWhen" not in meta["s"]
+    assert inputs["showHid"]["default"] is False                         # the hidden one still starts off
+    assert any(v is not None for v in out["columns"]["f"])
+
+
+def test_the_prelude_template_holds_no_backtick():
+    """(2026-12-20) ``prelude.js`` is one ``String.raw`` template: a backtick inside it (a comment quoting code in Markdown
+    style) ends the template and the chart's engine does not load, while the server lanes, which read the text, still
+    pass. One backtick opens it and one closes it, nothing between."""
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "app/src/components/chart/engine/jsLane/prelude.js").read_text(encoding="utf-8")
+    start = text.index("export const PRELUDE = String.raw`") + len("export const PRELUDE = String.raw`")
+    end = text.rindex("`")
+    inside = text[start:end]
+    assert "`" not in inside, f"a backtick at prelude.js line {text[:start + inside.index('`')].count(chr(10)) + 1}"

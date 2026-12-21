@@ -84,6 +84,7 @@ import {
 // right-click menu rather than silently not being offered at all.
 const LEGEND_MODE_MENU_LABELS = { always: 'Always', hold: 'Hold to peek', off: 'Off' }
 import { LONG_PRESS_MS } from './mobile/useLongPress'
+import MoreDoor from './mobile/MoreDoor'
 import { readAngleSnap, saveAngleSnap } from './chart/angleSnap'
 import { haptic } from '../lib/nativeBridge'
 import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
@@ -6151,6 +6152,9 @@ function StockChartBody({
     if (el && want && priceAxisRealRef.current && !el.hasAttribute('data-axis-w')) el.setAttribute('data-axis-w', '')
   }, [])
   const scaleToggleRefCb = useCallback((el) => { scaleToggleRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
+  // the ⋯ chart-menu door (touch) sits at the plot's top-right, left of the price scale: a third reader of the width
+  const chartDoorRef = useRef(null)
+  const chartDoorRefCb = useCallback((el) => { chartDoorRef.current = el; applyPriceAxisW(el) }, [applyPriceAxisW])
 
   // Reserve the right price-axis width for the HORIZONTAL legend so a long MA row
   // wraps to the next line before reaching the price scale (instead of the last
@@ -6185,6 +6189,7 @@ function StockChartBody({
       priceAxisRealRef.current = aw > 0 || axisOff
       applyPriceAxisW(rangeBarRef.current)
       applyPriceAxisW(scaleToggleRef.current)
+      applyPriceAxisW(chartDoorRef.current)
     }
     try { ts.subscribeSizeChange(onSize) } catch { return undefined }
     onSize()
@@ -20272,6 +20277,8 @@ function StockChartBody({
     }
   }, [showRangeSelector, showVolLegend, verticalLegend, paneLegendKeys, pinPaneLegend, pinPriceChrome, pinPriceTable, pinEndLabel, chartReady])
 
+  // The ⋯ door's opener (set by the effect below while the chart has a menu to open; null otherwise).
+  const chartMenuDoorRef = useRef(null)
   useEffect(() => {
     const el = containerRef.current
     const chart = chartRef.current
@@ -20533,6 +20540,18 @@ function StockChartBody({
       if (Math.abs(e.clientX - lpStart.x) > 10 || Math.abs(e.clientY - lpStart.y) > 10) clearLp()
     }
 
+    // The chart's visible ⋯ door (touch only, MoreDoor below the plot element): the SAME openMenuAt, at a point just
+    // inside the price pane's top-right corner beside the door, so it reads the main pane (never the price axis).
+    chartMenuDoorRef.current = (btn) => {
+      const rect = el.getBoundingClientRect()
+      let aw = 0
+      try { aw = (mainPriceScale()?.width?.()) ?? chart.priceScale('right').width() } catch { aw = 0 }
+      const b = btn?.getBoundingClientRect?.()
+      const x = Math.min(b ? b.left - 8 : rect.right, rect.right - (aw || 0) - 8)
+      const y = Math.min(b ? b.bottom + 4 : rect.top + 48, rect.bottom - 8)
+      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null)
+    }
+
     // touch-menu: the long-press above (onPointerDown) opens the same menu on touch
     el.addEventListener('contextmenu', onContextMenu)
     el.addEventListener('pointerdown', onPointerDown)
@@ -20546,6 +20565,7 @@ function StockChartBody({
       el.removeEventListener('pointerup', clearLp)
       el.removeEventListener('pointercancel', clearLp)
       clearLp()
+      chartMenuDoorRef.current = null
     }
   }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections])
 
@@ -22986,6 +23006,11 @@ function StockChartBody({
                 : themeColors.background),
         }}
       />
+      {/* Touch: the visible door to the chart's menu (a hold on the plot is invisible). Hidden on a mouse desktop. */}
+      {!(showFatalError || showNoData || showWarmingTimedOut || selectedRangeEmpty) && (
+        <MoreDoor className={styles.chartMoreDoor} label={`${sym} chart`} buttonRef={chartDoorRefCb}
+          onOpen={(e) => chartMenuDoorRef.current?.(e.currentTarget)} />
+      )}
       {/* The "Pre"/"Post" word above the orange ext price label, on the price scale.
           Positioned by the rAF effect (sessionExtChipRef); hidden until measured. */}
       {sessionExtChipOn && !showFatalError && (

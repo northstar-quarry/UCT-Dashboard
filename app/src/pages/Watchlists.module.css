@@ -346,6 +346,8 @@
 
 /* Ticker symbols anchor LEFT (they read better left-aligned); all other columns center. */
 .symCell { display: flex; align-items: center; justify-content: flex-start; min-width: 0; overflow: hidden; }
+/* The row menu's touch-only ⋯ door (components/mobile/MoreDoor), at the end of the symbol cell. */
+.symCell > .rowDoor { margin-left: auto; margin-block: 0; }
 
 .priceCell, .volCell, .changeCell {
   display: flex;
