@@ -36,12 +36,16 @@ import { keyOf } from '../../data/barStore/types'
 import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
 import { BARSTORE } from './barStoreSwitch'
-import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
+import { chartKeyFor } from './useBarSnapshotBars'
+// (2026-12-21) the flip's "nothing more is coming" rule and the window a report read live in ./shadowWhole, which the
+// pane's typed device lane (pane/ChartPane `covers`) asks too: ONE rule for the lane that names and the flip that shows
+import { shadowWhole, reportWindow } from './shadowWhole'
+export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap } from './flipReady'
 import { swapLayerDom } from './boardLayer'
-import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
+import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
@@ -64,14 +68,6 @@ export function barsNowFor(report) {
   const key = chartKeyFor({ sym: report.sym, resolvedTf: report.tf, showExtended: !!report.ext, replayCutoff: report.cutoff || null, hasOverride: false, viewWindow: reportWindow(report) })
   if (!key) return null
   return _barsOf(key, report)
-}
-/** The window the reported chart read ({to}): an INTRADAY chart under a replay cutoff, or anchored at a date by the date
- *  box, reads the window ending at that date (chartKeyFor, the replay's own first); null on D/W/M, a custom timeframe, or
- *  at the present. */
-export function reportWindow(report) {
-  if (!report) return null
-  if (report.cutoff) return viewWindowOfDate(report.cutoff, report.tf)
-  return report.anchor ? viewWindowOfDate(String(report.anchor).split('|')[0], report.tf) : null
 }
 const _storeBars = (key, report) => {
   const store = getBarStore()
@@ -224,30 +220,6 @@ const _proofStats = { probed: 0, carried: 0, commitCarried: 0 }
 /** (diagnostics, rails) flips the probe proved, how many a press's render took from it, and commits that took the render's. */
 export function flipProofStats() { return _proofStats }
 export function __resetFlipProofStatsForTests() { _proofStats.probed = 0; _proofStats.carried = 0; _proofStats.commitCarried = 0 }
-
-/** ⭐ (review of #2934, L3) Is NOTHING MORE COMING for the reported key: D/W/M with no deep history due, intraday with no
- *  lake depth due and the server's answer of this life held? The switch's exemption for a set shorter than the view
- *  (useSymbolHandoff paintsWholeNow / dailyHoldNeeded): such a set is the whole chart. Unknown reads as false. */
-export function shadowWhole(report) {
-  try {
-    if (!report || !report.sym) return false
-    const tf = String(report.tf)
-    const sess = { showExtended: !!report.ext }
-    // ⛔ (re-review of #3381) a deep history that failed, was shed or answered partial is not whole: a short shadow on it is
-    // refused ('shadow-short'), and the normal switch commits it at once with the chart's unavailable note
-    if (tf === 'D' || tf === 'W' || tf === 'M') {
-      if (deepPending(report.sym, tf, sess)) return false
-      let gone = false
-      try { gone = !!deepUnavailable(report.sym, tf, sess) } catch { gone = false }   // (a source without the read: unknown)
-      return !gone
-    }
-    // (owner, 2026-11-27: charts at any date) an intraday chart at a past date drew the WINDOW ending there: the lake
-    // never joins a window (historyFeed lakeSeriesOfKey), so it is whole once the server answered it in this life
-    const viewWindow = reportWindow(report)
-    if (viewWindow) return (heldRows(report.sym, tf, { ...sess, viewWindow, answered: true, upTo: 1 }) || 0) > 0
-    return !lakePending(report.sym, tf, sess) && (heldRows(report.sym, tf, { ...sess, answered: true, upTo: 1 }) || 0) > 0
-  } catch { return false }
-}
 
 /** Can this widget be double-buffered at all (the page's switch, the store, a deciding board, a layer or no parent)? */
 export function doubleBufferEligible({ scope, color, parentVis }) {
