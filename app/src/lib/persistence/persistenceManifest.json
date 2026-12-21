@@ -4239,7 +4239,7 @@
       "scope": "device-local",
       "surface": "App",
       "kind": "state",
-      "label": "Pick up where you left off dismissed",
+      "label": "Pick up card dismissed",
       "files": [
         "app/src/pages/today/PickUpCard.jsx"
       ]
@@ -4250,7 +4250,7 @@
       "scope": "device-local",
       "surface": "App",
       "kind": "internal",
-      "label": "This device's id for Pick up where you left off",
+      "label": "Pick up device id",
       "files": [
         "app/src/lib/places.js"
       ]
