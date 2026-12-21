@@ -675,3 +675,15 @@ def test_a_switchable_output_draws_and_has_a_switch_on_as_in_deepvue():
     assert "showWhen" not in meta["s"]
     assert inputs["showHid"]["default"] is False                         # the hidden one still starts off
     assert any(v is not None for v in out["columns"]["f"])
+
+
+def test_the_prelude_template_holds_no_backtick():
+    """(2026-12-20) ``prelude.js`` is one ``String.raw`` template: a backtick inside it (a comment quoting code in Markdown
+    style) ends the template and the chart's engine does not load, while the server lanes, which read the text, still
+    pass. One backtick opens it and one closes it, nothing between."""
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "app/src/components/chart/engine/jsLane/prelude.js").read_text(encoding="utf-8")
+    start = text.index("export const PRELUDE = String.raw`") + len("export const PRELUDE = String.raw`")
+    end = text.rindex("`")
+    inside = text[start:end]
+    assert "`" not in inside, f"a backtick at prelude.js line {text[:start + inside.index('`')].count(chr(10)) + 1}"
