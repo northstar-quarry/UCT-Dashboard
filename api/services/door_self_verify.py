@@ -1976,6 +1976,19 @@ def _checked_on(facts: Mapping[str, Any]) -> str:
     return head + f"ending {_day(to)}, "
 
 
+def read_whole_history(tf: Any, bars: int) -> bool:
+    """Did a run on ``bars`` bars read every bar the member's chart calculates the build on? Only then are a results
+    table's numbers this run's to say ("the table reads Trades 29").
+    A daily, weekly or monthly run under its `CONFIRM_CAP` read the whole listing, which is what the chart has.
+    ⭐⭐ (2026-12-21, capability N535: 10 of 12 gradings) AN INTRADAY RUN NEVER DID. The store this check reads keeps fewer
+    intraday bars than the chart loads (4,019 five-minute bars here; the chart loads up to `CHART_INTRADAY_BARS` and
+    calculates the newest 5,000, with or without extended hours as the member has it set), so "fewer bars than the cap"
+    is the store's depth, not the listing's: the reply said "the table reads Trades 104" over a table reading 128. The
+    numbers are then the chart's to say (`RESULTS_ON_CHART`; the dock fills them in from the member's own table)."""
+    cap = CONFIRM_CAP.get(str(tf).upper())
+    return cap is not None and bars < cap - 1
+
+
 def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
     """What a clean run found that is worth knowing: when a signal last fired or that it has not, and a table value that is blank.
     None when there is nothing to say. Counts and dates from the run only.
@@ -1996,12 +2009,12 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             parts.append(f"{name} fired {'once' if e['count'] == 1 else str(e['count']) + ' times'}, "
                          f"{'on' if e['count'] == 1 else 'most recently'} {e['last']}" if e["count"] else f"{name} has not fired")
         # ⭐⭐ (2026-12-16) the results table: what a backtest or a study was asked for. Its NUMBERS are said only where this
-        # run read the whole history (a listing shorter than `CONFIRM_CAP`): the chart runs a script over every bar it has
+        # run read the whole history (`read_whole_history`: a daily listing shorter than `CONFIRM_CAP`, never an intraday run): the chart runs a script over every bar it has
         # loaded, so on a longer history its table counts more than this run did (J004: the reply said 14 signals and
         # 28.57% under a table reading 163 and 52.15%). There the reply says where the numbers are and what they count.
         results = facts.get("results") or []
         if results and bars and facts.get("tf"):
-            longer = bars >= (CONFIRM_CAP.get(str(facts["tf"]).upper()) or CONFIRM_INTRADAY_CAP) - 1
+            longer = not read_whole_history(facts["tf"], bars)
             names = [a for a, _ in results]
             reads = names if longer else [f"{a} {b}" for a, b in results]
             listed = ", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0]
