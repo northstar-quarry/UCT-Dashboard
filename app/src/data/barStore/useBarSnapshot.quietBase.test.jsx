@@ -1,8 +1,8 @@
-// ⚡ (2026-12-21, the market-hours profiles of the low-end rig, CPU throttled 3x: 1.6 chart renders a switch, ~20 ms each,
-// 0.5-1.2 s after the press, that wrote no series) A BASE CHANGE THAT REDRAWS NOTHING RENDERS AS A TRANSITION. On every
-// switch the stream re-sends the last ~15 minutes of closed bars; a final that restates a row a local copy holds (the
-// device copy the switch painted) re-sources that row: a new bars array, the same candles. Each was a synchronous render
-// of the whole chart in the frame's own task.
+// ⚡ (2026-12-21, a rig build that tallied why each change of a shown chart's base rendered synchronously: 24 of 462 redrew
+// nothing, 37 more were older rows joined under a bar that had ticked) A BASE CHANGE THAT REDRAWS NOTHING RENDERS AS A
+// TRANSITION. On every switch the stream re-sends the last ~15 minutes of closed bars; a final that restates a row a
+// local copy holds (the device copy the switch painted) re-sources that row: a new bars array, the same candles. Each
+// was a synchronous render of the whole chart in the frame's own task.
 // Synthetic symbols and prices only.
 //   Q1 the predicate: re-sourced rows and a developing bar that only ticked -> yes; any drawn value of a closed row, a
 //      row added or dropped, a developing bar opened / closed / of another bucket, any compared field -> no
