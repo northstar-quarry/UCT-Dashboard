@@ -110,7 +110,12 @@ test('CSS: gold is flat var(--ut-gold), hover-only on the desktop menu, never on
   expect(CSS).toMatch(/\.signature \.item\[aria-checked="true"\] \.label[^{]*\{ font-weight: 600; \}/)
   // the desktop panel is the chart right-click menu's (`.chartCtxMenu`): #111214, 1px #383b41, radius 10, padding 5
   // (2026-12-02) `.sigFlat` = signature without a readout header, a class the component sets (`readoutHead`), never a :has()
-  expect(CSS).toMatch(/\.menu\.signature\.sigFlat \{[^}]*background: #111214; border: 1px solid #383b41; border-radius: 10px; padding: 5px/)
+  // (2026-12-21) through the Signature tokens, which tokens.css holds at exactly those values (dark-only: no theme
+  // re-points them), so the panel paints the same graphite and outline it always did
+  expect(CSS).toMatch(/\.menu\.signature\.sigFlat \{[^}]*background: var\(--signature-panel\); border: 1px solid var\(--signature-outline\); border-radius: 10px; padding: 5px/)
+  const TOKENS = readFileSync(path.join(HERE, '../../styles/tokens.css'), 'utf-8')
+  expect(TOKENS).toMatch(/--signature-panel: #111214;/)
+  expect(TOKENS).toMatch(/--signature-outline: #383b41;/)
   const label = CSS.match(/\.groupLabel \{[^}]*\}/)[0]
   expect(label).toMatch(/text-transform: none/)
   expect(label).not.toMatch(/uppercase/)

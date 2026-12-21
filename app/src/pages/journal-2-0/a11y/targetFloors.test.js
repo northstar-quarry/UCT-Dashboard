@@ -723,3 +723,13 @@ describe("the first run's text buttons (Skip) are finger targets both ways on th
   })
 })
 
+// The Journal tab rail (JournalLayout.module.css): #5576 set its type to 13 px and each tab measured 84-107 x 42 at
+// 820 in the mobile webkit audit (/journal and /journal/notebook tablet: tapLt44 1 -> 7).
+describe('the Journal tab rail is a finger target on the touch tier', () => {
+  const rules = rulesWithMedia(read(join(J2, 'JournalLayout.module.css')))
+
+  it('.navItem floors its height to --tap-min inside the touch query, and not on the desktop', () => {
+    expect(lastDecl(rules, '.navItem', 'min-height', TOUCH)).toBe('var(--tap-min)')
+    expect(lastDecl(rules, '.navItem', 'min-height')).toBeUndefined()
+  })
+})

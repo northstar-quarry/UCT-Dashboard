@@ -4,16 +4,40 @@
 //   C3 anything that is not a plain ticker falls back to the plain Charts title
 //   C4 (2026-12-19, the imperative swap) a group swapped in the press is titled at once, before its write
 import { describe, it, expect, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { useEffect } from 'react'
 import { render, cleanup, act } from '@testing-library/react'
 import ChartsTitleSync from './ChartsTitleSync'
 import { chartsTitle } from './chartsTitle'
 import { createGroupSymsStore } from './groupSymsStore'
+import { getPlaceDetail, setPlaceDetail } from '../../lib/places'
 
 const frame = () => act(() => new Promise((r) => requestAnimationFrame(() => r())))
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); document.title = '' })
 
 describe('ChartsTitleSync', () => {
+  // Lane Y4 (D5): the chart on screen is the member's place for their other devices (lib/places.js).
+  it('C5 publishes the place: group A\'s symbol and the main chart\'s timeframe; off /charts, nothing', async () => {
+    setPlaceDetail(null)
+    window.history.replaceState(null, '', '/charts')
+    const store = createGroupSymsStore({ A: 'QQQ', B: 'SPY' })
+    const { rerender } = render(<ChartsTitleSync store={store} active tf="D" />)
+    await frame()
+    expect(getPlaceDetail()).toEqual({ path: '/charts', sym: 'QQQ', tf: 'D' })
+    act(() => store.set({ A: 'NVDA', B: 'SPY' }))
+    expect(getPlaceDetail()).toEqual({ path: '/charts', sym: 'NVDA', tf: 'D' })
+    rerender(<ChartsTitleSync store={store} active tf="60" />)
+    await frame()
+    expect(getPlaceDetail()).toEqual({ path: '/charts', sym: 'NVDA', tf: '60' })
+    cleanup()
+    setPlaceDetail(null)
+    window.history.replaceState(null, '', '/breadth')
+    render(<ChartsTitleSync store={store} active tf="D" />)
+    await frame()
+    expect(getPlaceDetail()).toBe(null)
+  })
   it('C4 a swapped group names its symbol at once, before the write; a shell rewrite does not take it back', async () => {
     window.history.replaceState(null, '', '/charts')
     const store = createGroupSymsStore({ A: 'QQQ', B: 'SPY' })
@@ -92,5 +116,18 @@ describe('ChartsTitleSync', () => {
     expect(chartsTitle('<img src=x>')).toBe('Charts — UCT Intelligence')
     expect(chartsTitle(null)).toBe('Charts — UCT Intelligence')
     expect(chartsTitle('A'.repeat(30))).toBe('Charts — UCT Intelligence')
+  })
+})
+
+// QA pass 3 follow-up (O3): the phone and tablet shell (MobileChartsApp) returns from ChartsWorkspace BEFORE the desktop
+// board's ChartsTitleSync, so a phone or iPad visit was recorded as "Charts", never "NVDA 1D chart". Rendering the
+// whole workspace is out of reach here; the rail reads the source: the mobile branch mounts its own sync.
+describe('ChartsTitleSync on the phone and tablet shell', () => {
+  it('the isMobile branch mounts ChartsTitleSync before MobileChartsApp', () => {
+    const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'ChartsWorkspace.jsx'), 'utf8')
+    const start = src.indexOf('  if (isMobile) {')
+    expect(start).toBeGreaterThan(0)
+    const branch = src.slice(start, src.indexOf('<MobileChartsApp', start))
+    expect(branch).toMatch(/<ChartsTitleSync store=\{groupSymsStore\} active=\{!boardHidden\} tf=\{placeTf\} \/>/)
   })
 })

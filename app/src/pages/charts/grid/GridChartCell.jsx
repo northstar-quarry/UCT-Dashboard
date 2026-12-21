@@ -26,13 +26,15 @@ import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import { alertRefusal, REFUSAL_MS } from '../../../lib/priceAlert'
 import useHeaderStatItems from '../../../components/chart/pane/useHeaderStatItems'
 import ChartMetaRow from '../../../components/chart/pane/ChartMetaRow'
+import ChartDateNav from '../widgets/ChartDateNav'
+import { menuVarsForCanvas } from '../../../utils/dividerColor'
 import ChartTfBar from '../../../components/chart/pane/ChartTfBar'
 import ChartTypeMenu from '../../../components/chart/pane/ChartTypeMenu'
 import ChartIdentityRow from '../../../components/chart/pane/ChartIdentityRow'
 import useRowLadder from '../../../components/chart/pane/useRowLadder'
 import { trimTimeframes } from '../../../components/chart/pane/headerFit'
 import { headerColors } from '../../../components/chart/pane/headerDefaultColors'
-import { chartTypeCanvasEntry, chromeStyleVars } from '../../../components/chart/pane/headerChrome'
+import { chartTypeCanvasEntry, chartHeaderStyleVars } from '../../../components/chart/pane/headerChrome'
 import { headerScaleFor, uctHeaderZoom } from '../uctHeaderSlot'
 import { tfLabel, tfSortKey } from '../../../components/chart/timeframes'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
@@ -288,10 +290,17 @@ function GridChartCell({
     : titleMode === 'both' ? (companyName && companyName !== sym ? `${sym} (${companyName})` : sym)
     : (companyName || sym)
   const headScale = headerScaleFor(effectiveCs?.textSize ?? 11, 11)
+  // painted with the canvas the chart DRAWS (effectiveCs: the main blob over the seed), so the header never wears a
+  // default background the blob does not carry (12-20: #17181a over a #0f0f0f chart)
+  const headChrome = useMemo(
+    () => chartTypeCanvasEntry(effectiveCs, canvasTheme === 'sunrise' ? 'sunrise' : 'default'),
+    [effectiveCs, canvasTheme])
   const headStyle = useMemo(() => ({
-    ...(chromeStyleVars(chartTypeCanvasEntry(settingsOverride || prefs.chart_settings, canvasTheme === 'sunrise' ? 'sunrise' : 'default')) || {}),
+    ...(chartHeaderStyleVars(headChrome) || {}),
     '--uhd-s': String(headScale),
-  }), [settingsOverride, prefs.chart_settings, canvasTheme, headScale])
+  }), [headChrome, headScale])
+  // The date navigator's calendar popover, painted for this canvas (ChartPane's menuVars)
+  const headMenuVars = useMemo(() => menuVarsForCanvas(headChrome?.canvas), [headChrome])
   const headRef = useRef(null)
   const identityRef = useRef(null)
   const tfBarRef = useRef(null)
@@ -317,8 +326,10 @@ function GridChartCell({
   const rowCap = rowLevel >= L_TF ? Math.max(1, cellTfs.length - (rowLevel - L_TF + 1)) : 99
   const rowHideMeta = rowLevel >= L_META
   const rowHideChartType = rowLevel >= L_META + 1
-  const rowHideChange = rowLevel >= L_META + 2
-  const rowHideSession = rowLevel >= L_META + 3
+  // ChartPane's order after the stats: chart type, the date navigator, the day change, the session pill
+  const rowHideDateNav = rowLevel >= L_META + 2
+  const rowHideChange = rowLevel >= L_META + 3
+  const rowHideSession = rowLevel >= L_META + 4
   const shownTfs = trimTimeframes(cellTfs, cell.tf, rowCap)
   const rowLabel = rowTicker ? (sym || '') : titleLabel
   const infoSig = metaItems.map((i) => `${i.label.length}:${String(i.value ?? '').length}${i.style ? `:${i.style.size || ''}${i.style.box ? 'b' : ''}` : ''}`).join(',')
@@ -329,7 +340,7 @@ function GridChartCell({
     content: `${sym}|${titleMode}|${titleLabel}|${infoSig}|${badgeSig}|${cellTfs.length}`,
     level: rowLevel,
     setLevel: setRowLevel,
-    max: L_META + 3,
+    max: L_META + 4,
     deferMeasure: true,
     deferKey: `${sym}|${titleMode}`,
     measureKey: `${sym}|${titleMode}|${cell.tf}`,
@@ -496,7 +507,9 @@ function GridChartCell({
                 <ChartTypeMenu value={effectiveCs.chartType || 'candles'}
                   onPick={(t) => persistMainChart({ ...headerCsRef.current, chartType: t, preset: 'custom' })} />
               )}
-              {sym && !rowHideMeta && <ChartMetaRow items={metaItems} abbrev={rowAbbrev} styles={wsStyles} />}
+              {/* the main chart's Time Navigator seat (ChartWidget tfBarAfterTf): this cell's own chart moves */}
+              {sym && !isEcon && !rowHideDateNav && <ChartDateNav paneRef={dateNavRef} themeVars={headMenuVars} />}
+              {sym && !rowHideMeta && <ChartMetaRow items={metaItems} abbrev={rowAbbrev} tight={!rowHideDateNav && !isEcon} styles={wsStyles} />}
               {sym && badge && (
                 <span
                   className={styles.cellBadge}
@@ -640,6 +653,7 @@ function GridChartCell({
           <div
             className={wsStyles.chartCtxBackdrop}
             onClick={closeCtx}
+            // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
           <div className={wsStyles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu" data-guide="chart.contextMenu">

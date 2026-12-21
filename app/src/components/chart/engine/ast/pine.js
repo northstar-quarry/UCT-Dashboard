@@ -33716,6 +33716,13 @@ function translatePineResult(source, opts = {}) {
    */
   const runObjectPass = () => {
   let objectPass = { program: null, diagnostics: null }
+  // ⭐⭐ (2026-12-20) THE INPUTS THE OBJECT PROGRAM READ, for the member door (`objectInputReads: true`,
+  // `builderInputs.withDrawingInputs`). Every Resolver the pass builds records the `input.*` calls it
+  // resolved (`usedInputs`, the entry shape `inputsFolded` carries); the last pass's are surfaced,
+  // non-enumerable, on its program (`_inputsRead`), so the program's JSON and every digest are unchanged.
+  // ⚰️ An input only a drawing reads (`if array.size(lbls) > keep`) was recorded by no output and so was
+  // never declared: the drawing kept the author's 20 and the member had no setting to move it.
+  const objectPassResolvers = []
   try {
     // ⛔ THE OBJECT PASS IS A SECOND ENTRY POINT AND NEEDS THE SAME BOUND. It
     // builds its own Resolver, so without this it buys a fresh step budget after
@@ -33725,7 +33732,7 @@ function translatePineResult(source, opts = {}) {
     // and by nothing else. Unset, this pass behaves byte-identically to before.
     // ⭐ C18 — `runtimeCheck` is the member door's compile check for values read
     // from the runtime lane (`buildObjectProgram`, `rtCheck`); see below.
-    const runPass = (runtimeCheck, runtimeExclude, runtimeKinds) => buildObjectProgram(stmts, source, env, (scope) => {
+    const runPass = (runtimeCheck, runtimeExclude, runtimeKinds) => (objectPassResolvers.length = 0, buildObjectProgram(stmts, source, env, (scope) => {
       // ⭐⭐ R2 — THE FACTORY HONOURS THE SCOPE IT IS HANDED, AND IT NEVER DID.
       //
       // ⚰️ MEASURED 2026-09-13. The signature was `() => …`: every caller has
@@ -33783,6 +33790,7 @@ function translatePineResult(source, opts = {}) {
       if (opts.declareInputs) {
         r.declareInputs = opts.declareInputs === 'all' ? 'all' : new Set(opts.declareInputs)
       }
+      if (opts.objectInputReads === true) objectPassResolvers.push(r)
       return r
     }, bindingByStatement, {
       rawTrees: opts.objectRawTrees === true,
@@ -33802,7 +33810,7 @@ function translatePineResult(source, opts = {}) {
       hostLane: isHostLane(opts),
       runtimeExclude,
       runtimeKinds,
-    })
+    }))
     const check = typeof opts.objectRuntimeCheck === 'function' ? opts.objectRuntimeCheck : null
     // ⭐⭐ C20 — THE PASS WITHOUT THE RUNTIME LANE COMES FIRST, because it is the
     // answer whenever the runtime lane cannot help — and the runtime lane is only
@@ -33874,6 +33882,20 @@ function translatePineResult(source, opts = {}) {
       }
     }
     if (objectPass) { delete objectPass.runtimeSpecs; delete objectPass.runtimeKeys }
+    if (opts.objectInputReads === true && objectPass && objectPass.program) {
+      const read = new Map()
+      for (const r of objectPassResolvers) {
+        for (const e of r.usedInputs.values()) if (e && e.name && !read.has(e.name)) read.set(e.name, { ...e })
+      }
+      // ⛔ AN INPUT ANY OBJECT TREE READ IN A WINDOW (or a displacement) is stamped, as `_colourInputs` is: it was
+      // folded to its literal there, so declaring it would move one coordinate and leave the window behind.
+      for (const r of objectPassResolvers) {
+        for (const [n, e] of read) {
+          if ((r.windowBoundInputs && r.windowBoundInputs.has(n)) || (r.displacementBoundInputs && r.displacementBoundInputs.has(n))) e.windowBound = true
+        }
+      }
+      Object.defineProperty(objectPass.program, '_inputsRead', { value: [...read.values()], enumerable: false })
+    }
   } catch (err) {
     // ⛔ THE MESSAGE SURVIVES. A bare `{failed:true}` says a script defeated the
     // object reader and nothing about how, which is a diagnostic that cannot be

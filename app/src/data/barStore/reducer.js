@@ -1728,7 +1728,13 @@ function _applyLocal(state, action, ctx, source) {
   // (`basisVerdict`, never a stamp alone): what lets its whole-series mark (`whole_from`) stand on the joined entry below
   let joinProven = false
   if (_bulk(source) && !state.restSeen) {
-    const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
+    // ⛔ (2026-12-21, the pre-market "stub", persist `_liveStub`) A DEVICE COPY SEEDS BENEATH A LIVE FORMING BAR ALONE. From
+    // 04:00 ET the stream opens a bucket (push / tick) on a key subscribed before any history: no closed row to share, so
+    // `basisVerdict` could never prove the copy on it and every device copy was refused; the chart waited for the server.
+    // The live bar is the server's current price, not a copy's (the lake replace below keeps it on the same ground); it stays.
+    const liveOnly = source === 'device' && !state.bars.length && !!state.developing
+      && (state.developing.src === DEV_SRC.PUSH || state.developing.src === DEV_SRC.TICK)
+    const held = state.bars.length ? state.bars : (state.developing && !liveOnly ? [state.developing] : [])
     if (held.length && !heldBasisProof(held)) return state
     joinProven = source === 'device' && (!held.length || superseded || basisVerdict(rows, held) === 'same')
   }

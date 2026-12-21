@@ -378,7 +378,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
                 + ` · exited ${dateShort(trade.exitDate)} at ${money(trade.exitPrice)}`
                 + ` · ${moneySigned(net)} (${percent(trade.pnlPercent, { signed: true, dp: 1 })})`
                 + (trade.setup ? ` · setup: ${trade.setup}` : '')}
-              label="🎙️ Talk about this trade"
+              label={<><UIcon name="mic" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Talk about this trade</>}
             />
           </div>
           </>)}

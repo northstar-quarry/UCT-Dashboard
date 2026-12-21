@@ -12,9 +12,9 @@
 .header {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  min-height: 60px;
+  min-height: 56px;
   box-sizing: border-box;
   padding: 12px 20px;
   margin: calc(-1 * var(--page-pad-top, 20px)) calc(-1 * var(--page-pad-x, 24px)) 16px;
@@ -32,9 +32,10 @@
 
 .heading {
   margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: 0;
+  white-space: nowrap;
   color: var(--text-heading);
 }
 
@@ -206,13 +207,13 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 10px 16px;
+  padding: 10px var(--space-md, 12px);
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--text-md, 13px);
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
@@ -438,6 +439,11 @@
 }
 @media (max-width: 1024px) {
   .settingsPill { min-width: var(--tap-min); min-height: var(--tap-min); }
+}
+/* The tab rail (Today .. Compass) on the touch tier: #5576 took its type to 13 px, which left each tab 42 px
+   tall at 820 (mobile webkit audit, /journal tablet tapLt44 1 -> 7). The floor keeps the calmer type. */
+@media (max-width: 1024px) {
+  .navItem { min-height: var(--tap-min); }
 }
 
 /* ── D2 (design finding D-1): the phone Notebook's folded header ─────────────

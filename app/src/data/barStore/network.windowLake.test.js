@@ -633,6 +633,31 @@ describe('W8 — a slow (cold) lake races the origin after a head start; a warm 
     expect((await res).ok).toBe(true)
     expect(o.urls).toEqual([])
   })
+  // ⚡ (2026-12-19, the date box's read-ahead: chart/dateWarm `race`) a cold lake answered slower than the origin; the
+  // read-ahead of the window Go reads next races them AT ONCE (no head start), and the first whole answer lands
+  it('a RACED warm (`race`, the date read-ahead) asks the origin at once beside a slow lake; the origin lands, the lake changes nothing', async () => {
+    const { WINDOW_LAKE_HEAD_START_MS } = await import('./network')
+    const { source, open } = gatedLake(M, { through: LAKE_THROUGH })
+    const o = gatedOrigin(M)
+    const h = net({ request: o.request, history: createHistoryFeed({ source }) })
+    const K = winKey('ABC', '5', '2006-02-15')
+    const seen = []
+    h.registry.subscribe(K, () => { const b = h.registry.peek(K).bars; if (b.length && seen.at(-1) !== b) seen.push(b) })
+    const res = h.network.fetchOnce(K, { priority: 'background', warm: true, race: true })
+    await h.flush()
+    expect(h.timers.some((t) => t.ms === WINDOW_LAKE_HEAD_START_MS), 'no head start for the lake').toBe(false)
+    expect(await fire(h, 0), 'the race starts at once').toBe(true)
+    expect(o.urls.length, 'the origin is asked while the lake is still cold').toBe(1)
+    expect(o.urls[0]).toMatch(/[?&]to=2006-02-15/)
+    expect(o.urls[0], 'still a shed-able warm').toMatch(/[?&]warm=1(?:&|$)/)
+    o.pend[0].go()
+    expect((await res).ok).toBe(true)
+    expect(h.network.windowSource(K)).toBe('origin')
+    expect(seen.length).toBe(1)
+    open()
+    await h.flush()
+    expect(seen.length, 'the lake landing later draws nothing').toBe(1)
+  })
 })
 
 describe('W9 — a warm window\'s origin fallback is a shed-able warm (review of #2986, F1)', () => {

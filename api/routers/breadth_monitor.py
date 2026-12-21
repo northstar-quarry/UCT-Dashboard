@@ -749,6 +749,43 @@ def _build_history_body(days: int, end: str, anchor: str, *, timed: bool,
     return {"body": body, "nrows": len(rows), "gen": gen, "gen_end": gen_end}
 
 
+def _stale_seed_enabled() -> bool:
+    """`BREADTH_STALE_SEED_ON_HIT` (default on; 0 = the slot fills only from a build, the behaviour before)."""
+    return os.environ.get("BREADTH_STALE_SEED_ON_HIT", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _seed_stale_from_hit(bk: str, body) -> None:
+    """Give a body-cache HIT a last-good slot, so the entry's expiry is answered stale while one refresh runs.
+
+    ⚰️ WHY (lane Q, 2026-12-20, production 857f84ef): the slot above filled only from a BUILD. After a deploy the
+    body comes back from the cache snapshot, every request is a hit, no build runs, and the slot stays empty; at the
+    first expiry (~11 minutes after boot) a member's request rebuilt the 260-day window itself (reader 9.3 s,
+    +250 MB) and the Breadth endpoints read 4-13 s meanwhile.
+
+    ⛔ SAFE BY THE SAME GENERATION RULE AS A BUILD: the generation is read FIRST, then the entry, and the entry must
+    be the very object just served. Every writer deletes `breadth_history_` (the body AND the generation), so a body
+    still present after the generation read was written by no later writer; a writer that runs after it wipes the
+    generation, and the route forgets the slot at its next peek. The slot's age counts from the body's BUILD
+    (expiry - _BODY_CACHE_TTL), so seeding never extends how long a body can be served. Never raises."""
+    if not _stale_seed_enabled():
+        return
+    try:
+        stale = _history_stale()
+        if stale.peek(bk)[0] is not None:
+            return
+        gen = _history_generation(create=True)
+        ent = cache.entry(bk)
+        if ent is None or ent[0][0] is not body:
+            return
+        (b, nrows), expires_at = ent
+        if not nrows:
+            return
+        stale.remember(bk, {"body": b, "nrows": nrows, "gen": gen, "gen_end": gen},
+                       at=float(expires_at) - _BODY_CACHE_TTL)
+    except Exception:  # noqa: BLE001 - a seed is an optimisation, never a failed request
+        return
+
+
 def _fresh_body(bk: str):
     """The body cache, in the slot-record shape. Module-level on purpose: every
     `return` inside the route must stay a `Response` (test_breadth_preserialised)."""
@@ -851,6 +888,7 @@ def get_breadth_history(days: int = Query(default=90, ge=1, le=8000),
             # single request. Nothing about that work depended on the request.
             body, nrows = cached
             breadth_timing.note(cache="hit", cache_tier="body", rows=nrows, body_cache="hit")
+            _seed_stale_from_hit(bk, body)
             breadth_timing.mark("route_return")
             return Response(content=body, media_type="application/json")
 
@@ -1418,6 +1456,8 @@ def get_breadth_brief(date: str = Query(default=""), cp: str = Query(default="")
     if not writer.served_to(_user):
         raise HTTPException(status_code=404, detail="Not Found")
     try:
+        if not date and not cp:
+            return latest_brief()
         snap = _brief_snapshot(date or None)
         if cp:
             got = writer.version(snap.get("date") or "", cp)
@@ -1430,6 +1470,72 @@ def get_breadth_brief(date: str = Query(default=""), cp: str = Query(default="")
         raise
     except Exception as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+
+# ⚡ The latest brief, shared (2026-12-21, production market hours). Every `GET /api/breadth-monitor/brief` rebuilt the
+# whole snapshot (260 daily rows, the live read, every universe's intraday path and prior close, 400 SPY and QQQ
+# bars) and composed it: p50 0.9 s, p95 7.5 s, max 31.5 s at 10:55-11:10 ET and 19.4 s in a deploy's first round.
+# The answer for the default request (no `date`, no `cp`) is the same for every member, so it is made once and shared:
+# served as is for BREADTH_BRIEF_SERVE_TTL_S (default 30 s); after that, for up to BRIEF_STALE_S more, the held copy
+# is served while ONE background thread makes the next. Older than that (or none yet), the request makes it, one at a
+# time. 0 = every request builds its own (before 2026-12-21). The answer is read-only (`may_write=False`).
+BRIEF_STALE_S = 120.0
+_brief_slot: dict = {"at": 0.0, "val": None}
+_brief_build_lock = threading.Lock()
+_brief_bg = {"running": False}
+
+
+def _brief_serve_ttl_s() -> float:
+    try:
+        return max(0.0, min(600.0, float(os.environ.get("BREADTH_BRIEF_SERVE_TTL_S", "30"))))
+    except (TypeError, ValueError):
+        return 30.0
+
+
+def _build_latest_brief() -> dict:
+    from api.services import breadth_brief_writer as writer
+    val = writer.current(_brief_snapshot(None), may_write=False)
+    # a brief made before the history loaded (a booting store) is served but never held for others
+    if (val or {}).get("note") != "history not loaded":
+        _brief_slot["val"], _brief_slot["at"] = val, time.monotonic()
+    return val
+
+
+def _refresh_latest_brief_bg() -> None:
+    try:
+        with _brief_build_lock:
+            _build_latest_brief()
+    except Exception:
+        pass
+    finally:
+        _brief_bg["running"] = False
+
+
+def latest_brief() -> dict:
+    """The default brief (no date, no checkpoint), shared by every member; see the note above."""
+    ttl = _brief_serve_ttl_s()
+    if ttl <= 0:
+        from api.services import breadth_brief_writer as writer
+        return writer.current(_brief_snapshot(None), may_write=False)
+    val, age = _brief_slot["val"], time.monotonic() - _brief_slot["at"]
+    if val is not None and age < ttl:
+        return val
+    if val is not None and age < ttl + BRIEF_STALE_S:
+        if not _brief_bg["running"]:
+            _brief_bg["running"] = True
+            threading.Thread(target=_refresh_latest_brief_bg, daemon=True, name="breadth-brief-refresh").start()
+        return val
+    with _brief_build_lock:
+        val, age = _brief_slot["val"], time.monotonic() - _brief_slot["at"]
+        if val is not None and age < ttl:                   # made by the request this one waited for
+            return val
+        return _build_latest_brief()
+
+
+def reset_latest_brief() -> None:
+    """Tests: forget the shared brief."""
+    _brief_slot["val"], _brief_slot["at"] = None, 0.0
+    _brief_bg["running"] = False
 
 
 def brief_scheduler_tick() -> dict:

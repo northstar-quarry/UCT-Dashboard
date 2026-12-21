@@ -15,6 +15,7 @@ import styles from './AuthForm.module.css'
 import {
   SENTENCE, scheduledCopy, fetchDeletionStatus, requestDeletion, cancelDeletion,
 } from '../lib/accountDeletion'
+import { PurchaseSurface } from '../lib/billingMode'
 
 export default function AccountDelete() {
   const { user, loading, logout } = useAuth()
@@ -112,7 +113,11 @@ export default function AccountDelete() {
         {selfServe && (days > 0
           ? ` Your account and data are permanently deleted within ${days} days. Nothing is erased before then: sign in and press Cancel deletion to keep your account.`
           : ' It happens at once and can\u2019t be undone.')}
-        {' '}If you pay through Whop, cancel that billing on Whop.
+        {/* QA pass 1 (2026-12-20): inside the phone app no payment service is named (App Store 3.1.1 / Play payments);
+            the member still learns that outside billing is theirs to stop. */}
+        <PurchaseSurface fallback={' If you pay for a plan outside this app, cancel that billing where you started it.'}>
+          {' '}If you pay through Whop, cancel that billing on Whop.
+        </PurchaseSurface>
       </p>
       <form className={styles.form} onSubmit={submit} data-testid="account-delete-form">
         <label className={styles.label} htmlFor="ad-reason">Why are you leaving? (optional)</label>

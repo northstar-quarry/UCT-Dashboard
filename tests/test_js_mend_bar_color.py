@@ -95,7 +95,7 @@ LATE = SRC.replace("return { floor: { value: bar.close, color: '#ff9800' }, gap:
 def test_THE_TURN_a_refusal_met_only_on_the_charts_bars_is_mended_too(model, monkeypatch):
     from api.services import door_self_verify as dsv
 
-    def verify(source, message, chart, bars=None):
+    def verify(source, message, chart, bars=None, **_kw):
         v = dsv.Verdict()
         v.ran = True
         if "barColor" not in source:

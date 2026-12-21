@@ -2140,6 +2140,84 @@ _WEEKLY_STALE_MAX_AGE = 30 * 60          # 30 min = 3x _CACHE_TTL
 _WEEKLY_STALE = ServeStale("calendar_weekly", max_age_seconds=_WEEKLY_STALE_MAX_AGE)
 
 
+# ⭐ THE LAST GOOD WEEK SURVIVES A DEPLOY (lane Q, 2026-12-20). `_WEEKLY_STALE` is a module dict, so every boot
+# started it empty and the first `/api/calendar` (and `/api/calendar/wire`, which reads it through the wire
+# detector) after a deploy paid the whole provider build plus the 30 s TBD-session resolver budget on the request
+# path: 5-40 s in round 0 of every post-deploy run measured on production. Each good build is written to the volume
+# (DATA_DIR/calendar_weekly_carry.json, temp file then os.replace) with its build time; a boot re-seeds the slot
+# from it with that ORIGINAL build time (the same rule as TERM-070's narrative carry): a deploy never extends a
+# week's servable life, a week from another Monday or past the slot's bound is never seeded, and then the old
+# synchronous build still runs. CALENDAR_WEEKLY_CARRY=0 = before.
+#
+# ⚰️ 2026-12-21: the first version kept the carry in the SHARED cache for `cache_snapshot` to carry. That cache is an
+# LRU of 1,000 entries (`api/services/cache.py::_MAX_SIZE`) and production sits at 925-983, so a key written once per
+# build and read only at boot was the first evicted: a probe of the saved snapshot found it absent, and round 0 of
+# the 12:04 CT deploy rebuilt the week (`/api/calendar` 26.5 s, `/api/calendar/wire` 25.2 s).
+_WEEKLY_CARRY_FILE = "calendar_weekly_carry.json"
+
+
+def _weekly_carry_enabled() -> bool:
+    return os.environ.get("CALENDAR_WEEKLY_CARRY", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _weekly_carry_path() -> str:
+    # ⛔ under pytest never the default volume: this PC has a real C:/data (a test names its own DATA_DIR)
+    if not os.environ.get("DATA_DIR") and os.environ.get("PYTEST_CURRENT_TEST"):
+        return ""
+    return os.path.join(os.environ.get("DATA_DIR") or "/data", _WEEKLY_CARRY_FILE)
+
+
+def _carry_weekly(payload: dict) -> None:
+    if not _weekly_carry_enabled():
+        return
+    path = _weekly_carry_path()
+    if not path:
+        return
+    try:
+        import json as _json
+        if not os.path.isdir(os.path.dirname(path)):
+            return
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            _json.dump({"payload": payload, "built_at": time.time()}, fh, separators=(",", ":"))
+        os.replace(tmp, path)
+    except Exception:  # noqa: BLE001 - the week is already served from memory
+        _logger.debug("Calendar: could not carry the week", exc_info=True)
+
+
+def _read_weekly_carry() -> dict | None:
+    path = _weekly_carry_path()
+    if not path:
+        return None
+    try:
+        import json as _json
+        with open(path, encoding="utf-8") as fh:
+            doc = _json.load(fh)
+    except Exception:  # noqa: BLE001 - missing or torn: no carry, the old path runs
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _seed_weekly_from_carry() -> None:
+    """An empty `"current"` slot is re-seeded from the carried week, aged from its real build."""
+    if not _weekly_carry_enabled():
+        return
+    value, _age = _WEEKLY_STALE.peek("current")
+    if value is not None:
+        return
+    carried = _read_weekly_carry()
+    if not carried:
+        return
+    payload, built_at = carried.get("payload"), carried.get("built_at")
+    if not isinstance(payload, dict) or not isinstance(built_at, (int, float)):
+        return
+    if time.time() - float(built_at) > _WEEKLY_STALE_MAX_AGE:
+        return
+    if payload.get("week_start") != _week_dates()[0].isoformat() or not _weekly_payload_is_good(payload):
+        return
+    _WEEKLY_STALE.remember("current", payload, at=float(built_at))
+
+
 def _weekly_payload_is_good(payload: dict | None) -> bool:
     """Is this week worth remembering as the fallback?
 
@@ -2297,6 +2375,7 @@ def _get_calendar_payload(week: str | None = None):
     # behind the user: `_CACHE_TTL` is a HARD clock, so without this the first
     # click after each 10-minute lapse eats the whole 4.5-8s provider rebuild
     # (measured on prod — see tests/test_calendar_load_latency.py).
+    _seed_weekly_from_carry()
     return _WEEKLY_STALE.serve(
         "current",
         fresh=lambda: cache.get("calendar_weekly"),
@@ -2578,6 +2657,7 @@ def _build_current_week() -> dict:
         cache.set("calendar_weekly", result, _CACHE_DEGRADED_TTL)
     if good:
         _persist_week(week_dates[0], result)
+        _carry_weekly(result)
     return result
 
 

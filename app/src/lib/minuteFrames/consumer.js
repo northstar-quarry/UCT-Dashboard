@@ -91,6 +91,23 @@
 // (deviceStore/liveFeed.js), which now holds the repaired minutes, so its overlay is whole again. A head that does not
 // name a repair (an older publisher) changes nothing. tailOnly never reads the head, so never takes one.
 //
+// ⭐ ...AND ITS PATCHES, SYMBOL BY SYMBOL (2026-12-21). The whole repair reads ~12k symbols strictly (~20 minutes at its
+// pace), and until it lands every intraday copy of every symbol was refused (12-21: one minute, 10:21 ET, after a
+// stream-ingest deploy). The publisher now publishes each batch it proves as a PATCH (members' symbols first): head.json
+// lists them (`patches`: [{id, n, minutes}], `patching` while the repair runs), each `patch-<id>-<k>.json` names the
+// symbols proven and their vendor rows for the hole's NEVER-PUBLISHED minutes. While this device holds such a gap
+// (`not-published`, `before-first-frame`) it reads the head every PATCH_CHECK_MS while `patching`, and for PATCH_EAGER_MS
+// after it found such a gap (the repair starts its settle, ~2 minutes, after the hole; else every `repairCheckMs`), and at
+// every catch-up, fetches the patches it has not read, and hands each symbol's rows to the rollup
+// (`applyProven`), which tells the sink (`proven`): the device store serves THAT symbol again (deviceStore/live.js).
+// Never an `incomplete` gap (its frame's partial rows are applied here; only the whole repaired frame replaces them).
+// The EARLY file of the hole's minute, applied here before the hole (see below), is handed along (`olds`): a patch row
+// replaces its row exactly, and a symbol it gave a bar the patch does not is not taken. A patch that is not there (an
+// edge without the route: a 404) PATCH_MISSES_OFF times IN A ROW (a patch read resets the count) and none is asked again
+// today. A parsed patch is applied and let go (only a refused one is remembered). tailOnly never reads one. The publisher
+// patches a hole of at most PATCH_MINUTES_MAX (3) never-published minutes; a longer one waits for the whole repair, which,
+// when declared, still re-syncs through today.bin as before.
+//
 // ⭐ THE EARLY FILE (2026-12-15, perf/closed-minute-at-boundary). The frame waits the publisher's whole grace (5 s) for the
 // LAST symbol's bar, so every symbol's closed minute reached the device ~6-7 s after the boundary (the rig, 12-14/12-15:
 // `lastAppliedAt` 5.9-6.8 s after each close), and every switch onto a 1m copy (a 5m-60m one at its bucket's end) in those
@@ -117,6 +134,20 @@
 //   minutes     { n (minute files asked), ms }
 //   ms          the whole catch-up; lagS: `now - through` (s) at its end (through = the end of the newest minute applied)
 // Read by no decision: the `stamp` clock and these numbers change nothing of what is fetched, applied or when.
+//
+// ⭐ THE REPLAY IS LAZY (`lazyReplay`, 2026-12-21; the device store's feed turns it on: deviceStore/liveFeed.js). Opened at
+// 14:30 ET, a page read the day file (56 MB, 2.5 s) and then replayed its ~650 frames through the rollup, one row at a time
+// into every timeframe of the overlay: 19.4 s of the worker (~30 ms a frame, measured on production 12-21), and until it
+// neared the present the overlay's `through` lagged, so EVERY device copy was refused stale (W / M too: today's D row comes
+// from the 09:30 frame on) and every switch of the page's first ~22 s asked the server. Now the replay QUEUES each
+// symbol's rows in the rollup (rollup.js "THE REPLAY IS LAZY"); a frame is still checked, its gaps, its DAILY rows and
+// `frameDone` told exactly as before, so `through` is the newest frame's the moment the frames are read (~1.2 s for that
+// day file, against 15-18 s). A symbol's rows are applied when it is first read (the overlay asks: live.js `ensure`,
+// ~1 ms) or by the background drain here, `drainSliceMs` at a time behind the same yield as the replay (~1.6 s of work
+// for the whole universe). A minute file or an early file read before then queues behind a symbol's rows (a patch applies
+// them first), so every symbol's rows go in the order they came: the sink ends exactly where one
+// frame at a time takes it (rollup.lazy.test.js, liveFeed.lazyReplay.test.js; on production's 12-21 day file, all 96,552
+// symbol-timeframe reads byte-identical).
 
 import {
   KIND_ONTIME, decodeFrame, todayInfo, todayFrames, inflateIfGzip, hhmmOfSeq, dailyRows, FrameError, NO_SEQ, SESSION_MINUTES,
@@ -154,11 +185,51 @@ export const FEED_FETCH_PRIORITY = 'low'
 export const PUBLISHER_GAPS = new Set(['not-published', 'incomplete', 'before-first-frame'])
 /** While such a gap is held: how often head.json is read for a repair (ms). */
 export const REPAIR_CHECK_MS = 60_000
+/** ...and while the head says the repair is publishing PATCHES (see the header), or for PATCH_EAGER_MS after such a gap
+ *  was found here. */
+export const PATCH_CHECK_MS = 15_000
+export const PATCH_EAGER_MS = 10 * 60_000
+/** The gaps a patch proves (minutes NO frame was published for; see the header). */
+export const PATCH_GAPS = new Set(['not-published', 'before-first-frame'])
+/** Patches not there (404) after which none is asked for again today (an edge without the route). */
+export const PATCH_MISSES_OFF = 3
+/** At most this many patches of one repair are read (the publisher writes ~15 for a whole market). */
+export const PATCHES_PER_JOB_MAX = 64
 /** The timed catch-ups `status()` keeps (see the header). */
 export const CATCHUP_LOG = 8
 
 class HttpError extends Error {
   constructor(status, url) { super(`${status} ${url}`); this.status = status }
+}
+class PatchError extends Error {}
+
+/** A patch's bytes (see the header) -> { ranges, symbols, bySym: sym -> [[minute, o, h, l, c, v]] }, or PatchError when
+ *  it is not the patch `id` / `k` names, or a row is not one of its symbols' in its minutes. */
+export function parsePatch(bytes, id, k) {
+  let o
+  try { o = JSON.parse(new TextDecoder().decode(bytes)) } catch { throw new PatchError('unreadable') }
+  if (!o || o.v !== 1 || o.id !== id || o.k !== k || !Array.isArray(o.symbols) || !Array.isArray(o.minutes) || !o.rows || typeof o.rows !== 'object') {
+    throw new PatchError('not the patch named')
+  }
+  const ranges = []
+  for (const r of o.minutes) {
+    if (!Array.isArray(r) || r.length !== 2 || !Number.isInteger(r[0]) || !Number.isInteger(r[1]) || r[0] > r[1]) throw new PatchError('minutes')
+    ranges.push([r[0], r[1]])
+  }
+  const symbols = o.symbols.filter((x) => typeof x === 'string' && x)
+  const names = new Set(symbols)
+  const bySym = new Map()
+  for (const [mk, by] of Object.entries(o.rows)) {
+    const m = Number(mk)
+    if (!Number.isInteger(m) || !ranges.some(([a, b]) => m >= a && m <= b) || !by || typeof by !== 'object') throw new PatchError('row minute')
+    for (const [sym, r] of Object.entries(by)) {
+      if (!names.has(sym) || !Array.isArray(r) || r.length !== 5 || !r.every(Number.isFinite)) throw new PatchError('row')
+      let list = bySym.get(sym)
+      if (!list) { list = []; bySym.set(sym, list) }
+      list.push([m, r[0], r[1], r[2], r[3], r[4]])
+    }
+  }
+  return { ranges, symbols, bySym }
 }
 
 /**
@@ -182,6 +253,9 @@ class HttpError extends Error {
  * @param {number} [o.repairCheckMs]       while a publisher gap is held: how often head.json is read for its repair
  * @param {object|null} [o.keep]           today's frames kept across a page reload (dayKeep.js): read before today.bin is,
  *                                         and given every frame read since. Never with `tailOnly`
+ * @param {boolean} [o.lazyReplay]        a catch-up's replay QUEUES each symbol's rows (rollup `lazy`) and drains them in
+ *                                         the background; a reader asks the rollup for a symbol first (`rollup.ensure`)
+ *                                         (see the header: THE REPLAY IS LAZY)
  * @param {number|Function} [o.recheckMs]  while `isVisible` says no: when to look again (default a minute; a function
  *                                         is asked each time, so a caller can look sooner for a reason it knows).
  *                                         A value that names no time (null): tailOnly looks again when the next
@@ -194,7 +268,8 @@ export function createMinuteFrameConsumer({
   clearTimer = (t) => clearTimeout(t), random = Math.random,
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
-  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS, keep = null,
+  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS, keep = null, lazyReplay = false,
+  drainSliceMs = sliceMs,
   stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
@@ -227,6 +302,18 @@ export function createMinuteFrameConsumer({
   /** The publisher gaps this device holds today ({fromSeq, toSeq}) and when the head was last read for their repair. */
   const pubGaps = []
   let repairCheckedAt = -Infinity
+  /** THE PATCHES (see the header): read ones by `${id}-${k}` (parsed, or 'bad'), those applied since the gaps last
+   *  changed, and the head's `patching`. */
+  const pat = { cache: new Map(), done: new Set(), gapsN: 0, misses: 0, off: false, patching: false, gapAt: -Infinity, applied: 0, symbols: 0, fetched: 0 }
+  /** The EARLY file applied for the minute after the newest frame ({seq, minute, f}), and those a gap then covered
+   *  (minute -> f): a patch replaces their rows (see the header). */
+  let earlyHeld = null
+  const earlyInGap = new Map()
+  /** The head the newest catch-up read (its patches are taken once its frames are applied). */
+  let lastHead = null
+  /** THE REPLAY IS LAZY (see the header): the background drain of the rollup's queues in flight, and whether it may run. */
+  let draining = null
+  let halted = false
 
   const visible = () => {
     // A gate that THROWS: the device store's consumer goes on as it always did (its gate is only "is a tab visible").
@@ -253,7 +340,9 @@ export function createMinuteFrameConsumer({
   function gap(fromSeq, toSeq, reason, minuteOf) {
     if (toSeq < fromSeq) return
     const info = { day, fromSeq, toSeq, reason }
-    if (PUBLISHER_GAPS.has(reason)) pubGaps.push({ fromSeq, toSeq })
+    if (PUBLISHER_GAPS.has(reason)) pubGaps.push({ fromSeq, toSeq, reason, fromMinute: minuteOf(fromSeq), toMinute: minuteOf(toSeq) })
+    if (PATCH_GAPS.has(reason)) pat.gapAt = now()
+    if (earlyHeld && earlyHeld.seq >= fromSeq && earlyHeld.seq <= toSeq) earlyInGap.set(earlyHeld.minute, earlyHeld.f)
     st.gaps.push(info)
     if (st.gaps.length > 50) st.gaps.shift()
     rollup.markGap(minuteOf(fromSeq), minuteOf(toSeq), info)
@@ -302,6 +391,7 @@ export function createMinuteFrameConsumer({
       }
     }
     lastSeq = f.seq
+    if (earlyHeld && f.seq >= earlyHeld.seq) earlyHeld = null      // its frame came, or a gap took it (gap above)
     if (Number.isFinite(f.minute) && (lastMinute == null || f.minute > lastMinute)) lastMinute = f.minute
     st.frames++
     st.lastAppliedAt = now()
@@ -325,6 +415,10 @@ export function createMinuteFrameConsumer({
     st.gaps = []
     pubGaps.length = 0
     repairCheckedAt = -Infinity
+    Object.assign(pat, { cache: new Map(), done: new Set(), gapsN: 0, misses: 0, off: false, patching: false, gapAt: -Infinity })
+    earlyHeld = null
+    earlyInGap.clear()
+    lastHead = null
     early.off = false
     early.misses = 0
     sink.reset?.({ day: d })
@@ -349,8 +443,80 @@ export function createMinuteFrameConsumer({
     repairCheckedAt = now()
     if (tailOnly || !repairCovers(head)) return false
     st.repairs = (st.repairs || 0) + 1
-    sink.repaired?.({ day, repairedAt: head.repaired_at_ms, todaySeq: head.today_seq, gaps: pubGaps.map((g) => ({ ...g })) })
+    sink.repaired?.({ day, repairedAt: head.repaired_at_ms, todaySeq: head.today_seq, gaps: pubGaps.map((g) => ({ fromSeq: g.fromSeq, toSeq: g.toSeq })) })
     return true
+  }
+
+  /** THE PATCHES (see the header): read the ones `head` lists that touch a gap held here, and hand each symbol's rows to
+   *  the rollup. Resolves how many symbols' minutes were newly proven. Never throws. */
+  async function takePatches(head) {
+    pat.patching = head?.patching === true
+    if (tailOnly || pat.off || !head || !Array.isArray(head.patches) || !day) return 0
+    if (head.day != null && String(head.day) !== day.replaceAll('-', '')) return 0
+    const held = pubGaps.filter((g) => PATCH_GAPS.has(g.reason))
+    if (!held.length) return 0
+    if (pat.gapsN !== pubGaps.length) { pat.done.clear(); pat.gapsN = pubGaps.length }
+    let n = 0
+    for (const job of head.patches.slice(-8)) {
+      if (!job || !Number.isSafeInteger(job.id) || !Number.isInteger(job.n) || job.n < 0 || !Array.isArray(job.minutes)) continue
+      if (!job.minutes.some((r) => Array.isArray(r) && held.some((g) => !(r[1] < g.fromMinute || r[0] > g.toMinute)))) continue
+      for (let k = 0; k < Math.min(job.n, PATCHES_PER_JOB_MAX); k++) {
+        const key = `${job.id}-${k}`
+        if (pat.done.has(key)) continue
+        // (review of #5720) only a REFUSED patch is remembered; a parsed one is applied and let go (a later gap that needs
+        // it again reads it again: the file is immutable, the browser's cache answers)
+        let p = pat.cache.get(key)
+        if (p === undefined) {
+          try {
+            p = parsePatch(await getBytes(`${base}/${day}/patch-${key}.json`), job.id, k)
+            pat.fetched++
+            pat.misses = 0                                          // the route answers: PATCH_MISSES_OFF counts in a row
+          } catch (e) {
+            if (e?.status === 404 && ++pat.misses >= PATCH_MISSES_OFF) pat.off = true
+            if (e?.status === 404 || !(e instanceof PatchError)) break        // not there yet, or the network: next time
+            p = 'bad'
+            pat.cache.set(key, p)
+          }
+          if (day == null || pat.off) return n
+        }
+        if (p !== 'bad') n += applyPatch(p, held)
+        pat.done.add(key)
+      }
+    }
+    return n
+  }
+
+  /** One patch's symbols into the rollup, for the minutes of it inside the gaps `held` (see the header). */
+  function applyPatch(p, held) {
+    const ranges = []
+    for (const [a, b] of p.ranges) {
+      for (const g of held) { const lo = Math.max(a, g.fromMinute), hi = Math.min(b, g.toMinute); if (lo <= hi) ranges.push([lo, hi]) }
+    }
+    if (!ranges.length) return 0
+    // the early file's rows of those minutes, by symbol (built once per minute, only when a gap took one)
+    const earlyBy = []
+    for (const [m, f] of earlyInGap) if (ranges.some(([a, b]) => m >= a && m <= b)) earlyBy.push([m, earlyRows(f)])
+    let n = 0
+    for (const sym of p.symbols) {
+      let olds = null
+      for (const [m, by] of earlyBy) { const r = by.get(sym); if (r) (olds ??= new Map()).set(m, r) }
+      if (rollup.applyProven(sym, p.bySym.get(sym) || [], ranges, olds) > 0) n++
+    }
+    pat.applied++
+    pat.symbols += n
+    return n
+  }
+
+  /** An early file's own-minute rows: sym -> [o, h, l, c, v] (cached on it). */
+  function earlyRows(f) {
+    if (f._rows) return f._rows
+    const out = new Map()
+    for (const blk of f.blocks) {
+      if (blk.kind !== KIND_ONTIME || blk.minute !== f.minute) continue
+      for (let r = blk.start; r < blk.end; r++) out.set(f.symbols[f.sym[r]], [f.o[r], f.h[r], f.l[r], f.c[r], f.v[r]])
+    }
+    f._rows = out
+    return out
   }
 
   /** A head naming the publisher's grace times the reads from it (see the header); a caller's own delay wins. */
@@ -397,8 +563,9 @@ export function createMinuteFrameConsumer({
     const ap = { ms: 0, workMs: 0, waitMs: 0, yields: 0, frames: 0, symbols: null }
     if (rec) rec.apply = ap
     const a0 = stamp()
+    if (lazyReplay) rollup.lazy()
     let t0 = elapsed()
-    for (const f of todayFrames(raw, { refused: true, raw: !!keep })) {
+    for (const f of todayFrames(raw, { refused: true, raw: !!keep, info })) {
       if (f.seq > upTo) break
       if (applyChecked(f)) ap.frames++
       if (elapsed() - t0 >= sliceMs) {
@@ -413,7 +580,30 @@ export function createMinuteFrameConsumer({
     ap.waitMs = Math.round(ap.waitMs)
     ap.workMs = Math.max(0, ap.ms - ap.waitMs)
     try { ap.symbols = rollup.stats().symbols } catch { ap.symbols = null }
+    _drainSoon(ap)
     return info.seq
+  }
+
+  /** THE REPLAY IS LAZY (see the header): apply the rollup's queued symbols in the background, `sliceMs` of work at a
+   *  time (`drainSliceMs`, default `sliceMs`), yielding as the replay does. One drain at a time; a new day (the rollup's reset) or `stop` ends it. Timed on
+   *  `ap.drain` (diagnostics): { ms (wall), workMs, symbols (queued at its start) }. */
+  function _drainSoon(ap = null) {
+    if (draining || halted || !rollup.queued()) return
+    const dr = { ms: null, workMs: 0, symbols: rollup.queued() }
+    if (ap) ap.drain = dr
+    const d0 = stamp()
+    draining = (async () => {
+      while (!halted && rollup.queued()) {
+        const w0 = elapsed()
+        rollup.drain(() => elapsed() - w0 < drainSliceMs)
+        dr.workMs += elapsed() - w0
+        await yieldTo()
+      }
+    })().catch(() => {}).finally(() => {
+      dr.ms = Math.round(stamp() - d0)
+      dr.workMs = Math.round(dr.workMs)
+      draining = null
+    })
   }
 
   /** ⭐ (2026-12-10, dayKeep.js) The frames this device kept of today, replayed through the same checks as the day file's: a page
@@ -429,6 +619,7 @@ export function createMinuteFrameConsumer({
     const body = await keep.open(d, repairedAt)
     if (!body) return
     let bytes = 0, seq = null, n = 0
+    if (lazyReplay && day === d) rollup.lazy()
     let t0 = elapsed()
     for (const { f, end } of keptFrames(body, d)) {
       if (day !== d) return                       // the day turned while it was read
@@ -439,6 +630,7 @@ export function createMinuteFrameConsumer({
     }
     keep.cut(d, bytes, seq)
     if (rec) { rec.kept = { ms: Math.round(stamp() - r0), bytes, frames: n }; rec.worked = true }
+    _drainSoon(rec?.kept)
   }
 
   /** Open a timed record for the catch-up beginning now (see the header). */
@@ -459,7 +651,12 @@ export function createMinuteFrameConsumer({
   async function catchUp() {
     _cuBegin()
     const mine = cu
-    try { return await _catchUp() } finally { _cuEnd(mine) }
+    try {
+      const r = await _catchUp()
+      // its head's patches, now that its frames (and the gaps they show) are applied (see the header)
+      if (lastHead) { const h = lastHead; lastHead = null; try { await takePatches(h) } catch { /* next time */ } }
+      return r
+    } finally { _cuEnd(mine) }
   }
 
   async function _catchUp() {
@@ -475,6 +672,7 @@ export function createMinuteFrameConsumer({
       throw e
     } finally { if (rec) rec.headMs = Math.round(stamp() - h0) }
     learnTiming(head)
+    lastHead = head
     if (keep) {
       const rep = Number.isFinite(head.repaired_at_ms) ? head.repaired_at_ms : 0
       await loadKept(rep, rec)              // (before noteHead: a hole it holds is answered by this head)
@@ -571,6 +769,7 @@ export function createMinuteFrameConsumer({
     early.applied++
     early.rows += n
     early.lastAt = now()
+    earlyHeld = { seq, minute: f.minute, f }        // a gap that takes this minute keeps its rows (see the header)
     sink.early?.({ day, seq, minute: f.minute, rows: n })
     return true
   }
@@ -603,13 +802,16 @@ export function createMinuteFrameConsumer({
     if (tailOnly) return stepTail()
     const d = etDateLabel(Math.floor(now() / 1000))
     if (d !== day || lastSeq == null) return catchUp()
-    if (pubGaps.length && now() - repairCheckedAt >= repairCheckMs) {
-      // a publisher gap is held: has the publisher repaired it? (see the header) A failed read is asked next time.
+    const eager = pat.patching || now() - pat.gapAt < PATCH_EAGER_MS
+    if (pubGaps.length && now() - repairCheckedAt >= (eager ? Math.min(repairCheckMs, PATCH_CHECK_MS) : repairCheckMs)) {
+      // a publisher gap is held: has the publisher repaired it, or patched more of it? (see the header) A failed read
+      // is asked next time.
       repairCheckedAt = now()
       try {
         const head = await getJson(`${base}/${day}/head.json`)
         learnTiming(head)
         if (noteHead(head)) return { current: true, repaired: true }
+        await takePatches(head)
       } catch { /* the step goes on */ }
     }
     const due = dueSeq(now())
@@ -693,8 +895,8 @@ export function createMinuteFrameConsumer({
   return {
     rollup,
     /** Start following (idempotent). Catches up at once. */
-    start() { if (running) return; running = true; schedule(0) },
-    stop() { running = false; if (timer) clearTimer(timer); timer = null },
+    start() { if (running) return; running = true; halted = false; schedule(0); _drainSoon() },
+    stop() { running = false; halted = true; if (timer) clearTimer(timer); timer = null },
     /** Catch up now (e.g. the app became visible). Resolves when done. (tailOnly: the due minute, never a catch-up.) */
     async syncNow() { if (busy) await busy.catch(() => {}); return tailOnly ? stepTail() : catchUp() },
     /** Take the next step now instead of at its timer (the page is visible again). Nothing while a step is in flight
@@ -722,6 +924,7 @@ export function createMinuteFrameConsumer({
     /** Apply one already-decoded frame (tests, or a frame the device got another way). */
     applyFrame: (f) => applyChecked(f),
     status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, early: { ms: earlyMs, ...early }, ...st, gaps: st.gaps.map((g) => ({ ...g })),
+      patches: { fetched: pat.fetched, applied: pat.applied, symbols: pat.symbols, misses: pat.misses, off: pat.off, patching: pat.patching },
       rollup: rollup.stats(), catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
     _step: step,
   }

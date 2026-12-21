@@ -42,3 +42,46 @@ describe('PhoneAppUpdate', () => {
     expect(container.innerHTML).toBe('')
   })
 })
+
+describe('PhoneAppUpdate in the desktop app (APP_MIN_VERSION_DESKTOP)', () => {
+  const desk = { min_version: { ios: null, android: null, desktop: '0.1.22' }, store_url: { desktop: 'https://github.com/x/releases/latest' } }
+  function desktop({ version = '0.1.21', update = null, cfg = desk } = {}) {
+    const listeners = new Set()
+    window.uctDesktop = {
+      bridgeVersion: 1, capabilities: ['app-update'],
+      getInfo: async () => ({ appVersion: version, platform: 'win32' }),
+      getAppUpdate: vi.fn(async () => update),
+      onAppUpdate: vi.fn((cb) => { listeners.add(cb); return () => listeners.delete(cb) }),
+      restartToUpdate: vi.fn(),
+    }
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => cfg }))
+    return { push: (u) => listeners.forEach((cb) => cb(u)) }
+  }
+  afterEach(() => { delete window.uctDesktop })
+
+  it('below the floor: download link first, then "Restart to update" once the shell has the update', async () => {
+    const s = desktop()
+    render(<PhoneAppUpdate />)
+    expect(await screen.findByRole('link', { name: 'Download the latest version' })).toHaveAttribute('href', 'https://github.com/x/releases/latest')
+    act(() => s.push({ version: '0.1.22' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Restart to update' }))
+    expect(window.uctDesktop.restartToUpdate).toHaveBeenCalled()
+  })
+
+  it('an update already downloaded offers the restart at once', async () => {
+    desktop({ update: { version: '0.1.22' } })
+    render(<PhoneAppUpdate />)
+    expect(await screen.findByRole('button', { name: 'Restart to update' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['at the floor', { version: '0.1.22' }],
+    ['no desktop floor (a phone floor never applies)', { cfg: { min_version: { ios: '9.0.0', android: '9.0.0' }, store_url: {} } }],
+  ])('%s: nothing shows', async (_n, opts) => {
+    desktop(opts)
+    const { container } = render(<PhoneAppUpdate />)
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    expect(container.innerHTML).toBe('')
+  })
+})

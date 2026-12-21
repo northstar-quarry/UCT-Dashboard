@@ -171,3 +171,20 @@ test.each([
     vi.unstubAllGlobals()
   }
 })
+
+// QA pass 2 (2026-12-21), owner decision 3: the iPad app shows this rail in landscape. Where the client may not sell,
+// a locked row is not a link to /subscribe and reads "Not included in your current plan".
+test('in the phone apps a locked rail row is neutral and links nowhere', () => {
+  window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+  try {
+    const { container } = renderWithProviders(<NavBar />)
+    const wire = screen.getByRole('link', { name: 'Morning Wire — Not included in your current plan' })
+    expect(wire).toHaveAttribute('aria-disabled', 'true')
+    expect(wire).not.toHaveAttribute('href')
+    expect(screen.getByRole('link', { name: 'Settings — Not included in your current plan' })).not.toHaveAttribute('href')
+    expect(container.querySelector('a[href="/subscribe"]')).toBeNull()
+    expect(container.textContent).not.toMatch(/unlock with pro/i)
+  } finally {
+    delete window.uctNative
+  }
+})

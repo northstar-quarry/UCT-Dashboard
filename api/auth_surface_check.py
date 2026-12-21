@@ -104,6 +104,10 @@ GUARD_NAMES = {
     # Gold-set ops routes (api/routers/patterns.py): admin cookie OR Bearer
     # PUSH_SECRET, 401/403 otherwise; rail in tests/test_pattern_gold_set.py.
     "require_admin_or_push_secret",
+    # Phone app extensions (api/routers/app_extensions.py, lane X11): the scoped Bearer token, bound to and
+    # re-validated against the member's session on every call, 401/403 otherwise; rail in
+    # tests/test_app_extensions.py (mutation-proved: session binding, same member, scope, expiry).
+    "require_app_extension_token",
 }
 
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}

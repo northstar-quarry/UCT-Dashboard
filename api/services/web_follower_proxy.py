@@ -51,6 +51,8 @@ FOLLOWER_ROUTES: dict[str, str] = {
     # ── the shell: who am I, my settings ──
     "/api/auth/me": "validate_session + get_user_plan read auth.db on every call; flags are per-call env reads",
     "/api/auth/preferences": "user_preferences rows; the workspace-doc heal writes with BEGIN IMMEDIATE CAS, not an in-process lock",
+    "/api/auth/preferences/version": "member_sync_head / member_sync_scope rows in auth.db (one indexed read, no writes); "
+                                     "the knob is a per-call env read",
     "/api/auth/avatar/{user_id}": "a file under AVATAR_DIR on the volume, no auth, no memory",
     # ── the board's lists, tags and layouts (the 3 s /api/watchlists is the biggest single wait in the burst) ──
     "/api/watchlists": "watchlist_service SQLite + the prebuilt list files (watchlist_prebuilt file memo); origin annotate is SQLite",

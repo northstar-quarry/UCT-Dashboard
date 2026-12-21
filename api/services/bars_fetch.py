@@ -133,7 +133,7 @@ def get_serve_marks() -> list:
 # depend on WHICH provider answered. `tests/test_bar_price_precision.py` derives
 # the site list from this module's AST and fails on a literal `round(x, 2)`
 # reappearing anywhere in it.
-PRICE_DP = 4
+from api.services.price_grain import PRICE_DP  # noqa: E402 - the ONE value (price_grain.py: stream-ingest reads it there)
 
 
 def _px(value) -> float:

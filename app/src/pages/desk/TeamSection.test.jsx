@@ -71,3 +71,17 @@ test('admin sees edit controls and the add form has the strategy fields', () => 
   expect(sheet.textContent).toContain('Teaching focus')
   expect(sheet.textContent).toContain('Time trading')
 })
+
+// QA pass 1 (2026-12-20): in the phone apps an empty team page is a plain empty state, never "coming soon".
+test('empty team: the web says coming soon, the phone app does not', () => {
+  mockData = { team: [] }
+  const { unmount } = render(<TeamSection />)
+  expect(screen.getByText(/coming soon/i)).toBeTruthy()
+  unmount()
+  window.uctNative = { platform: 'android', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+  try {
+    render(<TeamSection />)
+    expect(screen.queryByText(/coming soon|coming together/i)).toBeNull()
+    expect(screen.getByText('No team profiles are posted yet.')).toBeTruthy()
+  } finally { delete window.uctNative }
+})

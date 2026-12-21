@@ -38,7 +38,10 @@ import { useVersionHistoryAvailable } from '../VersionHistory'
 // inside the row so the sheet stays the only thing that mounts the manager.
 import useTracings from '../../../components/chart/useTracings'
 import { tracingLabel } from '../../../components/chart/drawingsStore'
-import { pushRecent } from './mobileRecents'
+import { listRecents, pushRecent } from './mobileRecents'
+import { setQuickActionSymbols, haptic } from '../../../lib/nativeBridge'
+import { watchlistOrder, stepThrough } from '../../../lib/watchlistOrder'
+import { useFlagged } from '../../../hooks/useFlagged'
 import { isInstanceTombstone } from '../../../components/chart/instanceShape'
 import { CARVED_OUT_ROWS } from '../../../components/chart/indicatorCatalog'
 import { liveOverlayList } from '../../../components/chart/chartDefaults'
@@ -91,7 +94,7 @@ const DEFAULT_WIDGET_KEYS = ['charts_default_chart_widget']
 export const PHONE_DEFAULT_CHART = Object.freeze({ id: 'phone-default-chart', type: 'chart', color: 'A', opts: Object.freeze({ tf: 'D' }) })
 
 export default function MobileChartsApp({
-  widgets, onRemove, onColorChange, onOptsChange: onOptsChangeProp, onAddWidget, tablet = false,
+  widgets, onRemove, onColorChange, onOptsChange: onOptsChangeProp, onAddWidget, tablet = false, openOnLand = null,
   layoutReady = false, // ChartsWorkspace: the member's saved board (and the layout templates) have loaded
   /* MOB-01 — passed straight through to MobileLayoutsSheet. These are ChartsWorkspace's
      OWN handlers; this component never touches /api/charts/layouts itself. */
@@ -156,6 +159,10 @@ export default function MobileChartsApp({
   // added, and this flag opens it the moment it lands in `widgets` (the add is
   // async through the layout save path, so the id isn't knowable at tap time).
   const [pendingWatchlistOpen, setPendingWatchlistOpen] = useState(false)
+  // QA pass 3 follow-up (O7): a door that names a widget (/watchlists -> /charts?ensure=watchlist) opens it as the
+  // page, once, the moment it is in `widgets` (ChartsWorkspace seeds a missing one). The phone showed the chart alone,
+  // so "Watchlists" from the More sheet landed on a chart with no list. Read once at mount: the shell remounts per visit.
+  const [landType, setLandType] = useState(() => (typeof openOnLand === 'string' && openOnLand && openOnLand !== 'chart' ? openOnLand : null))
 
   // ⭐ Decision B3 — the floating buttons (voice orb, feedback "?", the joystick
   // hub and its pill) tuck away while a finger is on the CHART and come back a
@@ -204,9 +211,16 @@ export default function MobileChartsApp({
   useChartTouchTuck(chartTouchRef, { enabled: !!chartWidget })
   const otherWidgets = useMemo(() => (widgets || []).filter((w) => w.type !== 'chart'), [widgets])
   const screenWidget = screen ? (widgets || []).find((w) => w.id === screen.id) : null
+  // only once the member's own layout is in (a default board's widget id would not survive its arrival)
+  const landWidget = landType && layoutReady ? (widgets || []).find((w) => w.type === landType) : null
 
   const color = chartWidget?.color || 'A'
   const sym = groupSyms[color] || 'SPY'
+
+  if (landWidget) {
+    setLandType(null)
+    setScreen({ id: landWidget.id, symAtOpen: sym })
+  }
 
   // Every page-open records the chart's symbol at that moment.
   const openWidgetScreen = useCallback((id) => {
@@ -342,9 +356,26 @@ export default function MobileChartsApp({
     // uppercase only real symbols. (pushRecent refuses synthetics itself.)
     const t = raw.startsWith('$') ? raw : raw.toUpperCase()
     setGroupSym(color, t)
-    pushRecent(t)
+    // The phone app's long-press icon menu shows the last 2 viewed symbols (owner decision D4; the shell keeps real
+    // tickers only, at most 2). A no-op in a browser.
+    setQuickActionSymbols(pushRecent(t))
     setSheet(null)
   }, [color, setGroupSym])
+  // Swipe the symbol strip (Lane Y5 / X9): a review walks its own set; otherwise the watchlist the member last had
+  // on screen (lib/watchlistOrder.js), else Flagged. Same door as a search pick, so recents and the app menu follow.
+  const { flagged: flaggedSyms } = useFlagged()
+  const onStripSwipe = useCallback((step) => {
+    if (review.position.total > 0) {
+      const t = step > 0 ? review.next() : review.prev()
+      if (t) { setGroupSym(color, t); haptic('selection') }
+      return
+    }
+    const order = watchlistOrder().length ? watchlistOrder() : Array.from(flaggedSyms || [])
+    const t = stepThrough(order, groupSyms?.[color], step)
+    if (t) { handleSymbolPick(t); haptic('selection') }
+  }, [review, setGroupSym, color, flaggedSyms, groupSyms, handleSymbolPick])
+  // ...and on arrival, so an app whose menu was emptied (a sign-out) gets this member's recents back.
+  useEffect(() => { setQuickActionSymbols(listRecents()) }, [])
 
   // ChartPane's openSettings reads its opener off an event's `currentTarget`
   // (the gear hands it the click); give it the sheet's toolbar door the same way.
@@ -517,6 +548,10 @@ export default function MobileChartsApp({
     verticalLegend: false,
     alwaysShowLegend: false,
     showRangeSelector: false,
+    // Lane Y5 (plan P0): the watermark is the symbol and timeframe only, small and at most 6% opacity, in the
+    // top-left corner of the price scale's top margin, never over the candles (COMPACT_WATERMARK). Phone and iPad
+    // shell alike: the touch tier's acceptance is opacity ≤ 0.08.
+    watermarkCompact: true,
     // Wave 10: tap a study's legend chip → its mobile editor (TradingView's
     // tap-the-legend-name). Stable callback, so the memo key stays the widget.
     onLegendStudyTap: legendStudyTap,
@@ -561,7 +596,7 @@ export default function MobileChartsApp({
       {chartWidget ? (
         <>
           <div className={styles.chartCol}>
-          <MobileSymbolStrip sym={sym} onOpenSearch={() => setSheet('symbol')} tf={tf} onOpenTf={() => setSheet('tf')} />
+          <MobileSymbolStrip sym={sym} onOpenSearch={() => setSheet('symbol')} tf={tf} onOpenTf={() => setSheet('tf')} onSwipe={onStripSwipe} />
           <div className={styles.chartArea}>
             {(review.position.total > 0 || navProbe) && (
               <ReviewNavControl

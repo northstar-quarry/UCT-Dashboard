@@ -13,7 +13,7 @@ from typing import Any
 
 PLATFORMS = ("ios", "android", "desktop")
 _UA_RE = re.compile(r"\bUCTApp/(ios|android|desktop)/(\d{1,4}\.\d{1,4}\.\d{1,4})\b")
-_LABELS = {"ios": "UCT iPhone/iPad app", "android": "UCT Android app", "desktop": "UCT desktop app"}
+_LABELS = {"android": "UCT Android app", "desktop": "UCT desktop app"}
 
 
 def _parse(user_agent: Any) -> tuple[str, str] | None:
@@ -52,6 +52,15 @@ def app_version_of(request: Any) -> str | None:
 
 
 def label_for_session(user_agent: Any) -> str | None:
-    """A human label for Settings -> Active sessions ('UCT iPhone/iPad app 1.0.0'), or None for a browser."""
+    """A human label for Settings -> Active sessions ('UCT iPhone app 1.0.0' / 'UCT iPad app 1.0.0' /
+    'UCT desktop app 0.1.22', or 'UCT desktop app' for an older desktop shell), or None for a browser. iPhone and iPad stay one session class (session_guard); only the label differs."""
     hit = _parse(user_agent)
-    return f"{_LABELS[hit[0]]} {hit[1]}" if hit else None
+    if not hit:
+        # A desktop app shell older than 0.1.22 does not add `UCTApp/desktop/<semver>`; Electron's own default user
+        # agent still names it (session_guard.session_class and member_sync.client_class read the same marker).
+        if isinstance(user_agent, str) and len(user_agent) <= 2048 and "Electron/" in user_agent:
+            return _LABELS["desktop"]
+        return None
+    if hit[0] == "ios":  # the app's WebView runs in mobile content mode, so an iPad's UA says "iPad"
+        return f"UCT {'iPad' if 'iPad' in user_agent else 'iPhone'} app {hit[1]}"
+    return f"{_LABELS[hit[0]]} {hit[1]}"

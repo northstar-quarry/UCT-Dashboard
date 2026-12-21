@@ -35,8 +35,9 @@ def test_a_read_loop_that_names_one_read_a_round_runs_to_the_end():
 @quickjs
 def test_running_out_of_rounds_is_the_supplys_limit_not_the_programs_error(monkeypatch):
     monkeypatch.setattr(ssl, "MAX_READ_ROUNDS", 2)
+    # (2026-12-20) a read k back brings the next `read_ahead()` periods in the same round, so two rounds reach ~64 back
     with pytest.raises(ssl.ScriptRefused) as refused:
-        ssl.run(LOOP.replace("DEPTH", "6"), _rows(), reads=_reads())
+        ssl.run(LOOP.replace("DEPTH", "150"), _rows(), reads=_reads())
     assert refused.value.guard == ssl.GUARD_READ_ROUNDS != ssl.GUARD_RUN
 
 

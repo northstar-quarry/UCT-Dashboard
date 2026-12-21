@@ -50,7 +50,7 @@ import {
   _intradayGapStart, _newestInteriorHoleEnd,
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
-import { ACTION, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
+import { ACTION, DEV_SRC, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
 import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
@@ -401,6 +401,16 @@ export function createPersist({
    *  barsIDB drops the envelope when another writer touches a record). Nothing here can tell those apart, so the
    *  join below is held to rules that are safe for all three (`_joinRefused`), not to a guess at which it is. */
   const _claimless = (s) => !s.restSeen && !s.developing && !_stamped(s)
+  /** ⛔ (2026-12-21, the A/B rig's pre-market "stub": 16 charts on 12-21 07:00-10:00Z, `{why:'forming', tail:None, dev:09:00Z,
+   *  last:Fri 20:30Z}`, painted from the server 1.8-3.8 s late) AN ENTRY HOLDING ONLY A LIVE FORMING BAR IS NOT A COPY. From
+   *  04:00 ET the stream opens a pre-market bucket (a push, or a tick: reducer applyPush / applyTick) on a key subscribed
+   *  before any history landed; with no closed row and no stamp, the entry holds nothing the device copy could contradict.
+   *  Read as a saved copy's forming bar ('forming', below) it shut every device copy out, and the regular-hours chart, all
+   *  of it on the device, waited for the server. The device copy seeds beneath it like an empty entry's, and the live bar
+   *  stays the live feed's (reducer _applyLocal: a device copy never drops a live bar). A LOCAL forming bar (a save's) is
+   *  still refused as before. */
+  const _liveStub = (s) => !!s && !s.restSeen && !s.bars.length && !!s.developing && !_stamped(s)
+    && (s.developing.src === DEV_SRC.PUSH || s.developing.src === DEV_SRC.TICK)
   /** One device read of `p`'s key. `urgent` (the member's own ask: a key press, the chart on screen) goes ahead of
    *  every background read (deviceStore/client.js, TWO LANES); a warm passes nothing and waits its turn. */
   // `newerThan` (review of #2558, P4-L2): the `through` of the copy the entry holds, when the read is to bring it FORWARD:
@@ -441,7 +451,7 @@ export function createPersist({
   /** Is a device READ worth making for this entry? Nothing held, only a device copy (it moves its own copy
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
    *  claim, which a FRESH device copy may join (`_joinRefused` decides when the copy is in hand). */
-  const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s) || _savedWm(s)))
+  const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s) || _liveStub(s) || _savedWm(s)))
   /**
    * ⭐ (2026-12-10) A SAVED W / M COPY NEVER KEEPS THE DEVICE'S OUT. A weekly or monthly copy saved in this browser has no
    * currentness rule of its own (the daily's is prefetch.dailyCopyRefused): it painted at once however old, and the server's
@@ -529,6 +539,7 @@ export function createPersist({
     if (!before) return null
     if (before.restSeen) return 'answered'
     if (_empty(before) || before.source === 'device') return null
+    if (_liveStub(before)) return null                   // only a live forming bar: seeded beneath it (`_liveStub`)
     // ⭐ (2026-12-05) ...UNLESS THE SAVED ANSWER IS BEHIND THE DEVICE COPY. A returning member's browser holds a saved
     // answer for every ticker they opened on an earlier day, and it took the key: the device's fresh copy was refused
     // ('stamped'), the saved one did not paint (behind the session), and the switch waited for the server (measured on a

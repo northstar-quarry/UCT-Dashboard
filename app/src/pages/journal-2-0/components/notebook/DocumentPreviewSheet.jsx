@@ -1,8 +1,9 @@
-import { saveUrl } from '../../../../lib/saveFile'
-import { useRef } from 'react'
+import { saveUrl, TOO_BIG } from '../../../../lib/saveFile'
+import { useRef, useState } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
 import UIcon from '../../../../components/ui/UIcon'
 import AskPanel from './AskPanel'
+import Toast from '../Toast'
 import { SOURCE_NOWHERE } from '../../lib/openCitation'
 // ⛔ THE VIEWER IS BEHIND A BOUNDARY, NOT IMPORTED DIRECTLY. A static import here is what
 // let a pdfjs incompatibility take the whole /journal/notebook route down on iOS 17
@@ -48,6 +49,10 @@ export default function DocumentPreviewSheet({
   // its sticky Scanned text control lands on a visible edge. The measured
   // reason is in `.body` in this module's CSS.
   const viewerRef = useRef(null)
+  // A download that failed says so in the page (the shared Toast), never a native alert(): the iOS/Android shells
+  // forbid alert(), and a caught exception's text is never shown to a member — only the too-large sentence
+  // lib/saveFile.js wrote for members, else one plain sentence.
+  const [downloadError, setDownloadError] = useState(null)
   if (!href) return null
   const kind = documentKindFromHref(href)
   return (
@@ -77,7 +82,12 @@ export default function DocumentPreviewSheet({
             type="button"
             className={styles.actionLink}
             data-testid="document-download"
-            onClick={() => { saveUrl(href, name || 'document').catch((e) => { try { window.alert(e?.message || 'Could not download the file.') } catch { /* no window */ } }) }}
+            onClick={() => {
+              setDownloadError(null)
+              saveUrl(href, name || 'document').catch((e) => {
+                setDownloadError(e?.message === TOO_BIG ? TOO_BIG : 'Could not download the file.')
+              })
+            }}
           >
             <UIcon name="download" size={13} gold={false} /> Download
           </button>
@@ -121,6 +131,7 @@ export default function DocumentPreviewSheet({
           emphasizeExcerptId={emphasizeExcerptId}
         />
       )}
+      <Toast message={downloadError} tone="error" onDismiss={() => setDownloadError(null)} />
     </Sheet>
   )
 }

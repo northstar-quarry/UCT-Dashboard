@@ -1,6 +1,6 @@
 {
   "bridgeVersion": 1,
   "properties": ["bridgeVersion", "capabilities"],
-  "methods": ["getInfo", "onWindowState", "onDeskVisibility", "onBeforeQuit", "ackBeforeQuit", "reportEvent", "getAppUpdate", "onAppUpdate", "restartToUpdate", "getDiskSpace"],
-  "capabilities": ["window-state", "before-quit", "desk-visibility", "site-events", "app-update", "disk-space"]
+  "methods": ["getInfo", "onWindowState", "onDeskVisibility", "onBeforeQuit", "ackBeforeQuit", "reportEvent", "getAppUpdate", "onAppUpdate", "restartToUpdate", "getDiskSpace", "getLakePiece", "getLakeIndex", "setBadge", "showNotification", "onOpenPath"],
+  "capabilities": ["window-state", "before-quit", "desk-visibility", "site-events", "app-update", "disk-space", "lake-mirror", "lake-index", "badge", "alert-notify", "quick-actions"]
 }

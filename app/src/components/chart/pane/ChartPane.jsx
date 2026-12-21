@@ -38,7 +38,7 @@ import { trimTimeframes } from './headerFit'
 import useChartSurfaceSettings from './useChartSurfaceSettings'
 import { paneLookProps } from './paneLook'
 import { headerColors } from './headerDefaultColors'
-import { chartTypeCanvasEntry, chromeStyleVars } from './headerChrome'
+import { chartTypeCanvasEntry, chartHeaderStyleVars } from './headerChrome'
 import ChartSettingsModal from '../ChartSettingsModal'
 import AttachedPineDisclosures from './AttachedPineDisclosures'
 // W9-T13b: the strategy report panel, DARK behind VITE_PINE_STRATEGY_BROKER_ENABLED (read inside)
@@ -76,6 +76,7 @@ import { warmTypedSymbol as legacyWarmTypedSymbol } from '../../../utils/prefetc
 import { warmOvernight } from '../useOvernightBars'
 import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending, prepareTypedDaily as storePrepareTypedDaily } from '../../../data/barStore/prefetch'
 import { PaintMemberContext, viewNeed } from '../paintLog'
+import { shadowWhole } from '../shadowWhole'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
 import { BARSTORE } from '../barStoreSwitch'
@@ -762,9 +763,10 @@ function ChartPane({
   // The header scope's paint off /charts: the chart canvas's chrome (WidgetHost sets these on a board widget's frame) and
   // the header scale, so the row is drawn exactly as the board's chart header is.
   const ownHeadStyle = useMemo(() => (ownHeadScope ? {
-    ...(chromeStyleVars(chartTypeCanvasEntry(chartCs, resolvedTheme)) || {}),
+    // (the canvas the chart DRAWS: canvasCs, the blob over the seed)
+    ...(chartHeaderStyleVars(chartTypeCanvasEntry(canvasCs, resolvedTheme)) || {}),
     '--uhd-s': String(headScale),
-  } : null), [ownHeadScope, chartCs, resolvedTheme, headScale])
+  } : null), [ownHeadScope, canvasCs, resolvedTheme, headScale])
   const visibleTfs = (() => {
     if (Array.isArray(effTfCodes)) return effTfCodes.map(c => [c, tfLabel(c)])
     const fav = Array.isArray(hdr.timeframes) ? hdr.timeframes : []
@@ -1399,7 +1401,12 @@ function ChartPane({
       center, tf, showExtended: ext, decided, ahead, alsoTfs: typedTfsRef.current, linkedRead,
       covers: (s) => {
         const need = viewNeed(paintMemberRef.current, tf)
-        return (storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0) >= need
+        const rows = storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0
+        // ⭐ (2026-12-21, the mixed-load diag pass: 8 of 47 typed names refused 'covers' with a device copy that painted, every
+        // one a W / M pane, MRVL JPM ARM VZ: a monthly series of a 1990s listing is shorter than any view) ...OR NOTHING MORE IS
+        // COMING for it: the flip's own exemption (../shadowWhole, useDoubleBuffer 'shadow-short'), never a looser one. A
+        // short set whose deep history is still due, failed or was shed is not named.
+        return rows >= need || (rows > 0 && shadowWhole({ sym: s, tf, ext }))
       },
       // the same chart symbol, and this is still the newest typed text's top name on either lane
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),

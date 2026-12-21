@@ -2038,3 +2038,6 @@
 .ttMenu { background: #111214; }
 .ttMenuItem { color: #ededed; }
 .ttMenuItem:hover:not(:disabled), .ttMenuItem:focus-visible { background: #1a1b1f; color: #f8f7f3; }
+
+/* Lane Y7: the touch "⋯" door to the ticker menu (MoreDoor.jsx; hidden on a mouse desktop), at the label's end. */
+.stockLabel > .rowDoor { margin-left: auto; }
