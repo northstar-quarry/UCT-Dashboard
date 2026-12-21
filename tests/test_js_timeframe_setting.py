@@ -25,7 +25,8 @@ def test_the_timeframe_setting_chooses_the_read(inputs, read):
         asked.append(key)
         return {"v": [100.0 + i % 5 for i in range(200)]}
     out = ssl.run(SRC, rows, inputs=inputs, reads={"symbols": [], "timeframes": ["W", "M"], "read": reader})
-    assert sorted(set(asked)) == [read]
+    # the read, and with it the read-ahead (`script_server_lane.with_reads_ahead`, #5685): the setting chose this timeframe
+    assert sorted(set(asked)) == sorted(set(ssl.with_reads_ahead([read])))
     assert any(v is not None for v in out["columns"]["h"])
 
 
