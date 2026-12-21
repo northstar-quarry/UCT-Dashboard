@@ -94,7 +94,7 @@ import UIcon from '../ui/UIcon'
 import Switch from '../ui/Switch'
 import DrawnThings from './DrawnThings'
 import { colourRows } from './drawnRows'
-import { coloursOfPlot, coloursSaid, computedColours, computedRevision, subscribeComputed, drawnColour, drawnDash, drawnHidden, drawnWidth, paintsOf } from './engine/drawnColours'
+import { coloursOfPlot, coloursSaid, computedColours, computedRevision, subscribeComputed, drawnColour, drawnDash, drawnHidden, drawnWidth, fillColoursOf, fillThing, paintsOf } from './engine/drawnColours'
 import { drawnSummary, guideName, sampleKind } from './engine/drawnEntries'
 // ⛔ NOT A SECOND SEARCH. `useSymbolDiscovery` is the SAME hook `SourceField`'s
 // picker uses — same two endpoints, same debounce, same abort discipline, same
@@ -4058,6 +4058,9 @@ export default function ChartSettingsIndicators({
     const seen = new Map()
     const own = (thing, colours, name) => (inst && typeof colorSwatch === 'function' && colours.length
       ? colourRows({ thing, colours, inst, swatch: drawnSwatch(row), label: name, styles }) : [])
+    // a member script's fill between two of the lines it draws: listed on its own, so it can be hidden and recoloured
+    // apart from the line it is declared on (a house indicator's band has the switches its own settings give it)
+    const lineFill = (p) => /^u_/.test(String(def.id || '')) && p.style !== 'hlines' && !!p.fill && typeof p.fill.with === 'string' && p.fill.with !== p.key
     const lines = plots.map((p) => {
       const guide = p.style === 'hlines'
       const base = guide ? guideName(p) : titles.get(p.key) || p.label || 'Plot'
@@ -4069,7 +4072,9 @@ export default function ChartSettingsIndicators({
       const hidden = !!inst && (guide ? drawnHidden(inst, p.key) || (inst.presentation || {}).guideLines === false : plotHiddenByMember(inst, p))
       const pres = (inst && inst.presentation) || {}
       // the colours its author wrote into it, which no setting declares (a signed histogram's pair has its own rows)
-      const written = sign ? [] : coloursOfPlot(p, computed[p.key]).filter(unsaid)
+      // (a fill between this line and another has a row of its own below, and its colours are there)
+      const band = lineFill(p) ? fillColoursOf(p, computed[p.key]) : []
+      const written = sign ? [] : coloursOfPlot(p, computed[p.key]).filter(unsaid).filter((c) => !band.some((f) => f.from === c.from))
       const look = inst ? plotColorOverride(inst, p) : null
       const at = (i) => (written[i] ? drawnColour(inst, p.key, written[i].from) : undefined)
       // a line its author wrote in no colour at all (a value kept for an alert or the legend) is said to be one, last
@@ -4109,7 +4114,20 @@ export default function ChartSettingsIndicators({
         onShown: inst ? (show) => commitWrite(setInstanceDrawn(settings, row.instanceId, p.key, 'hidden', show ? null : true)) : null,
       }
     })
-    return [...lines.filter((e) => !e.unseen), ...fills, ...paints, ...lines.filter((e) => e.unseen)]
+    const edge = (key) => { const q = plots.find((x) => x.key === key); return q ? titles.get(q.key) || q.label : null }
+    const lineFills = plots.filter(lineFill).map((p, i, list) => {
+      const colours = fillColoursOf(p, computed[p.key]).filter(unsaid)
+      const [a, b] = [edge(p.key), edge(p.fill.with)]
+      const name = a && b ? `Fill between ${a} and ${b}` : `Fill${list.length > 1 || fills.length ? ` ${fills.length + i + 1}` : ''}`
+      const thing = fillThing(p.key)
+      return {
+        // (its colours are kept with the line's own, where the chart reads them; only the switch is the fill's)
+        id: thing, fill: true, name, hidden: drawnHidden(inst, thing), extra: own(p.key, colours, name),
+        sample: { kind: 'area', color: colours[0] ? drawnColour(inst, p.key, colours[0].from) : undefined },
+        onShown: inst ? (show) => commitWrite(setInstanceDrawn(settings, row.instanceId, thing, 'hidden', show ? null : true)) : null,
+      }
+    })
+    return [...lines.filter((e) => !e.unseen), ...fills, ...lineFills, ...paints, ...lines.filter((e) => e.unseen)]
   }
 
   const signColorControl = useCallback((row) => {
