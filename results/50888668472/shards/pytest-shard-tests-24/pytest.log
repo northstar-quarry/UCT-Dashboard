@@ -1,0 +1,322 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+............F.FF........................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 35%]
+....................................s................................... [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+....................[theme-perf] Computation returned all-null returns for 1 symbols — NOT persisted to disk, retrying in 120s
+.................................................... [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 71%]
+.........................................................FF.....FFF..... [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+....................................................................     [100%]
+=================================== FAILURES ===================================
+____ test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead _____
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f4149f0f710>
+
+    def test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead(monkeypatch):
+        """Machine-independent: the fixture store, not whichever store built the seed, decides. A registry name
+        the fixture gives trades to (NLST) is SERVED; one it cannot vouch for is dropped at load, never red here."""
+        for sym in TRADING_AGAIN:
+            assert delisted_registry.resolve(sym) is not None, f"{sym}: the fixture premise moved"
+            _trades_again(sym)
+        real = wp._load_committed_uncached
+        # A seed built against production: NLST in the Russell 2000, as the build would keep it.
+        monkeypatch.setattr(wp, "_load_committed_uncached", lambda: [
+            {**l, "tickers": l["tickers"] + (["NLST"] if l["name"] == "Russell 2000" else [])} for l in real()])
+        lists = _served(monkeypatch, {})
+        assert sum(len(v) for v in lists.values()) > 3000          # the real seed was read
+>       assert "NLST" in lists["Russell 2000"], "a reused ticker that trades again was dropped"
+E       AssertionError: a reused ticker that trades again was dropped
+E       assert 'NLST' in ['AXTI', 'ONDS', 'ACHR', 'HIMS', 'CIFR', 'RIOT', ...]
+
+tests/test_prebuilt_registry_delisted.py:90: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-21 21:19:18,468 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/1 impossible bars for AGII tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+2026-12-21 21:19:18,468 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/1 impossible bars for MAPS tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+2026-12-21 21:19:18,468 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/1 impossible bars for NLST tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+2026-12-21 21:19:18,468 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/1 impossible bars for SBDS tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+2026-12-21 21:19:18,482 INFO api.services.watchlist_prebuilt: [prebuilt] dropped registry-delisted members: Russell 2000: NLST
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4256 [sqlite] put_bars refused 1/1 impossible bars for AGII tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4256 [sqlite] put_bars refused 1/1 impossible bars for MAPS tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4256 [sqlite] put_bars refused 1/1 impossible bars for NLST tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4256 [sqlite] put_bars refused 1/1 impossible bars for SBDS tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+INFO     api.services.watchlist_prebuilt:watchlist_prebuilt.py:640 [prebuilt] dropped registry-delisted members: Russell 2000: NLST
+___________ test_a_reused_ticker_that_trades_again_stays_in_its_list ___________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f414a334950>
+
+    def test_a_reused_ticker_that_trades_again_stays_in_its_list(monkeypatch):
+        # The server answers LC from the live path once the store shows a trade after its registry date
+        # and inside the recent window; the list must agree with the chart.
+        _trades_again("LC")
+>       assert bars_fetch.delisted_serve_record("LC") is None and not wp.served_delisted("LC")
+E       AssertionError: assert ({'bare_live': False, 'delisted_date': '2026-06-22', 'first_date': '1990-01-01', 'industry': 'Personal Credit Institutions', ...} is None)
+E        +  where {'bare_live': False, 'delisted_date': '2026-06-22', 'first_date': '1990-01-01', 'industry': 'Personal Credit Institutions', ...} = <function delisted_serve_record at 0x7f415a6b9440>('LC')
+E        +    where <function delisted_serve_record at 0x7f415a6b9440> = bars_fetch.delisted_serve_record
+
+tests/test_prebuilt_registry_delisted.py:113: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stderr call -----------------------------
+2026-12-21 21:19:18,723 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/1 impossible bars for LC tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4256 [sqlite] put_bars refused 1/1 impossible bars for LC tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+_ test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker __
+
+    def test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker():
+        _trades_again("LC")
+        lists = [{"name": "Russell 2000", "tickers": ["LC", "AXTI", "ROKU", "EA"]}]
+        _generator().drop_delisted(lists)
+>       assert lists[0]["tickers"] == ["LC", "AXTI"]
+E       AssertionError: assert ['AXTI'] == ['LC', 'AXTI']
+E         
+E         At index 0 diff: 'AXTI' != 'LC'
+E         Right contains one more item: 'AXTI'
+E         
+E         Full diff:
+E           [
+E         -     'LC',
+E               'AXTI',
+E           ]
+
+tests/test_prebuilt_registry_delisted.py:122: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[sqlite-migration] Applied purge_tf60_2f42e55: deleted 0 rows
+[sqlite-migration] Applied purge_tf60_3cbe1cf_src_cap: deleted 0 rows
+[sqlite-migration] Applied purge_intraday_pagination_v1: deleted 0 rows
+----------------------------- Captured stdout call -----------------------------
+  Russell 2000: dropped registry-delisted: ['LC', 'ROKU', 'EA']
+----------------------------- Captured stderr call -----------------------------
+2026-12-21 21:19:18,741 WARNING api.services.bars_sqlite: [sqlite] put_bars refused 1/1 impossible bars for LC tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.bars_sqlite:bars_sqlite.py:4256 [sqlite] put_bars refused 1/1 impossible bars for LC tf=D; first: t='2026-12-20' ['D key on a non-trading day (Sunday)']
+__________ test_vi_every_route_of_the_REAL_app_is_declared_or_exempt ___________
+
+app = <fastapi.applications.FastAPI object at 0x7f414e18bad0>
+
+    def test_vi_every_route_of_the_REAL_app_is_declared_or_exempt(app):
+        res = rlp.census(app)
+        assert res["routes"] > 500, f"the census examined almost nothing: {res['routes']}"
+>       assert not res["unclassified"], (
+            "these routes are in NO declared rate-limit family and are not exempt. "
+            "Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to "
+            "EXEMPT with a reason:\n  " + "\n  ".join(res["unclassified"]))
+E       AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+E           /api/me/drafts
+E           /api/me/drafts/{kind}/{key}
+E       assert not ['/api/me/drafts', '/api/me/drafts/{kind}/{key}']
+
+tests/test_rate_limit_policy.py:364: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-21 21:23:31,354 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-21 21:23:31,373 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+___________ test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME ____________
+
+app = <fastapi.applications.FastAPI object at 0x7f414e18bad0>
+
+    def test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME(app):
+        a = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+        a.router.routes.extend(app.routes)
+        a.get("/api/zz-brand-new-family/{x}")(lambda x: x)
+        res = rlp.census(a)
+>       assert res["unclassified"] == ["/api/zz-brand-new-family/{x}"], _fmt(res)
+E       AssertionError: unclassified=['/api/me/drafts', '/api/me/drafts/{kind}/{key}', '/api/zz-brand-new-family/{x}'] stale=[] dist_only_undeclared=[]
+E       assert ['/api/me/dra...w-family/{x}'] == ['/api/zz-bra...w-family/{x}']
+E         
+E         At index 0 diff: '/api/me/drafts' != '/api/zz-brand-new-family/{x}'
+E         Left contains 2 more items, first extra item: '/api/me/drafts/{kind}/{key}'
+E         
+E         Full diff:
+E           [
+E         +     '/api/me/drafts',
+E         +     '/api/me/drafts/{kind}/{key}',
+E               '/api/zz-brand-new-family/{x}',
+E           ]
+
+tests/test_rate_limit_policy.py:381: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-21 21:23:31,388 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-21 21:23:31,407 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+_ test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy _
+
+app = <fastapi.applications.FastAPI object at 0x7f414e18bad0>
+
+    def test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy(app):
+        res = rlp.census(_production_shape(app))
+>       assert res["ok"], _fmt(res)
+E       AssertionError: unclassified=['/api/me/drafts', '/api/me/drafts/{kind}/{key}'] stale=[] dist_only_undeclared=[]
+E       assert False
+
+tests/test_rate_limit_policy.py:562: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-21 21:23:31,786 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-21 21:23:32,092 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+________ test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt _________
+
+app = <fastapi.applications.FastAPI object at 0x7f414e18bad0>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_vi_with_a_BUILT_bundle_ev0')
+
+    def test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt(app, tmp_path):
+        whole, built = _app_with_a_built_dist(app, tmp_path / "dist")
+        paths = {getattr(r, "path", None) for r in built.routes}
+        # non-vacuity: the executed block really registered the bundle's routes
+        assert rlp.SPA_CATCH_ALL in paths and "/live-trading-room" in paths, sorted(p for p in paths if p)
+        res = rlp.census(whole)
+        assert res["dist_served"] is True, res
+>       assert not res["unclassified"], _fmt(res)
+E       AssertionError: unclassified=['/api/me/drafts', '/api/me/drafts/{kind}/{key}'] stale=[] dist_only_undeclared=[]
+E       assert not ['/api/me/drafts', '/api/me/drafts/{kind}/{key}']
+
+tests/test_rate_limit_policy.py:604: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-21 21:23:32,147 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-21 21:23:32,318 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+_ test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one _
+
+app = <fastapi.applications.FastAPI object at 0x7f414e18bad0>
+
+    def test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one(app):
+        # bare checkout: the dist-only declarations are excused
+>       assert rlp.census(app)["ok"] is True
+E       assert False is True
+
+tests/test_rate_limit_policy.py:610: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-21 21:23:32,342 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-21 21:23:32,361 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+<unknown>:964
+tests/test_placeholder_stop_is_one_definition.py::test_only_ONE_module_defines_a_placeholder_stop_test
+tests/test_rate_limit_policy.py::test_v_the_flag_is_declared_as_a_MODE_with_OFF_as_its_default
+tests/test_regime_at_write.py::test_only_notes_and_the_composer_pass_a_captured_mode
+tests/test_regime_authority.py::test_no_regime_label_is_restated_outside_the_authority
+tests/test_regime_vocabulary.py::test_no_api_module_restates_a_display_word
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_reconcile_detect_only_daily.py::test_detect_drift_records_and_alerts_but_never_deletes
+tests/test_reconcile_detect_only_daily.py::test_closed_bar_drift_still_fires_when_today_also_drifts
+tests/test_reconcile_detect_only_daily.py::test_the_warn_count_is_on_the_audit_scale_not_the_alert_scale
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:124: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "at": datetime.utcnow().isoformat() + "Z",
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_public_note_headers.py:206: app/dist not built here, so the real app registers no SPA catch-all; legs (1) and (2) above carry the proof (the gate builds dist and runs this leg)
+FAILED tests/test_prebuilt_registry_delisted.py::test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead - AssertionError: a reused ticker that trades again was dropped
+assert 'NLST' in ['AXTI', 'ONDS', 'ACHR', 'HIMS', 'CIFR', 'RIOT', ...]
+FAILED tests/test_prebuilt_registry_delisted.py::test_a_reused_ticker_that_trades_again_stays_in_its_list - AssertionError: assert ({'bare_live': False, 'delisted_date': '2026-06-22', 'first_date': '1990-01-01', 'industry': 'Personal Credit Institutions', ...} is None)
+ +  where {'bare_live': False, 'delisted_date': '2026-06-22', 'first_date': '1990-01-01', 'industry': 'Personal Credit Institutions', ...} = <function delisted_serve_record at 0x7f415a6b9440>('LC')
+ +    where <function delisted_serve_record at 0x7f415a6b9440> = bars_fetch.delisted_serve_record
+FAILED tests/test_prebuilt_registry_delisted.py::test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker - AssertionError: assert ['AXTI'] == ['LC', 'AXTI']
+  
+  At index 0 diff: 'AXTI' != 'LC'
+  Right contains one more item: 'AXTI'
+  
+  Full diff:
+    [
+  -     'LC',
+        'AXTI',
+    ]
+FAILED tests/test_rate_limit_policy.py::test_vi_every_route_of_the_REAL_app_is_declared_or_exempt - AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+    /api/me/drafts
+    /api/me/drafts/{kind}/{key}
+assert not ['/api/me/drafts', '/api/me/drafts/{kind}/{key}']
+FAILED tests/test_rate_limit_policy.py::test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME - AssertionError: unclassified=['/api/me/drafts', '/api/me/drafts/{kind}/{key}', '/api/zz-brand-new-family/{x}'] stale=[] dist_only_undeclared=[]
+assert ['/api/me/dra...w-family/{x}'] == ['/api/zz-bra...w-family/{x}']
+  
+  At index 0 diff: '/api/me/drafts' != '/api/zz-brand-new-family/{x}'
+  Left contains 2 more items, first extra item: '/api/me/drafts/{kind}/{key}'
+  
+  Full diff:
+    [
+  +     '/api/me/drafts',
+  +     '/api/me/drafts/{kind}/{key}',
+        '/api/zz-brand-new-family/{x}',
+    ]
+FAILED tests/test_rate_limit_policy.py::test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy - AssertionError: unclassified=['/api/me/drafts', '/api/me/drafts/{kind}/{key}'] stale=[] dist_only_undeclared=[]
+assert False
+FAILED tests/test_rate_limit_policy.py::test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt - AssertionError: unclassified=['/api/me/drafts', '/api/me/drafts/{kind}/{key}'] stale=[] dist_only_undeclared=[]
+assert not ['/api/me/drafts', '/api/me/drafts/{kind}/{key}']
+FAILED tests/test_rate_limit_policy.py::test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one - assert False is True
+8 failed, 3227 passed, 1 skipped, 11 warnings in 567.08s (0:09:27)

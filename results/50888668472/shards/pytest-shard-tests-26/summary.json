@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1457,
+  "passed": 1454,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 2,
+  "wall_s": 540.21,
+  "failed_files": [
+    "tests/test_sample_never_feeds_real_numbers.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1454 passed, 2 skipped, 12 warnings in 540.21s (0:09:00)",
+  "ok": true
+}

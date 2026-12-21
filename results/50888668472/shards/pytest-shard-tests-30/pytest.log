@@ -1,0 +1,178 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+.............................F.......................................... [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+.........................................FFF............................ [ 36%]
+........................................................................ [ 38%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+............................s........................................... [ 55%]
+.................................................................s...... [ 58%]
+..............s......................................................... [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+.........................................................s.............. [ 86%]
+.............................................F.......................... [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+........................................................................ [100%]
+=================================== FAILURES ===================================
+_________ test_the_rules_and_pins_are_read_from_the_engines_own_files __________
+
+    def test_the_rules_and_pins_are_read_from_the_engines_own_files():
+        rules, pins = sa.broker_rules(), sa.pinned_rules()
+        src = open(sa.BROKER_RULES_JS, encoding="utf-8").read().split("export const BROKER_RULES", 1)[1]
+        assert set(rules) == set(re.findall(r"'(B-[A-Z0-9-]+)'\s*:\s*Object\.freeze", src))     # every rule, none dropped
+        assert pins == set(json.load(open(sa.PINS_RESOLVED, encoding="utf-8"))["rules"])        # the broker's own ledger
+>       assert pins <= set(rules)                                                               # the ledger names no stranger
+E       AssertionError: assert frozenset({'B...MM-PCT', ...}) <= {'B-CANCEL', ...M-ORDER', ...}
+E         
+E         Extra items in the left set:
+E         'MK-LOOK'
+
+tests/test_strategy_authoring.py:23: AssertionError
+_________________ test_a_new_checkout_has_no_trial_by_default __________________
+
+checkout_route = <function checkout_route.<locals>.<lambda> at 0x7fe2ce42eb60>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fe2ffb24e30>
+
+    def test_a_new_checkout_has_no_trial_by_default(checkout_route, monkeypatch):
+        monkeypatch.delenv("STRIPE_TRIAL_DAYS", raising=False)
+>       out, call = checkout_route()
+
+tests/test_stripe_checkout_trial.py:141: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+>   return lambda: (auth.checkout(user=user, body=None), calls[-1])
+E   TypeError: checkout() missing 1 required positional argument: 'request'
+
+tests/test_stripe_checkout_trial.py:136: TypeError
+_____________ test_the_knob_brings_the_first_subscriber_trial_back _____________
+
+checkout_route = <function checkout_route.<locals>.<lambda> at 0x7fe2ce42f060>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fe2ffb25e20>
+
+    def test_the_knob_brings_the_first_subscriber_trial_back(checkout_route, monkeypatch):
+        monkeypatch.setenv("STRIPE_TRIAL_DAYS", "7")
+>       out, call = checkout_route()
+
+tests/test_stripe_checkout_trial.py:148: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+>   return lambda: (auth.checkout(user=user, body=None), calls[-1])
+E   TypeError: checkout() missing 1 required positional argument: 'request'
+
+tests/test_stripe_checkout_trial.py:136: TypeError
+______________ test_the_knob_never_gives_an_ex_subscriber_a_trial ______________
+
+checkout_route = <function checkout_route.<locals>.<lambda> at 0x7fe2ce42f420>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fe2ff41dc40>
+
+    def test_the_knob_never_gives_an_ex_subscriber_a_trial(checkout_route, monkeypatch):
+        monkeypatch.setenv("STRIPE_TRIAL_DAYS", "7")
+        monkeypatch.setattr(stripe_service, "get_subscription",
+                            lambda uid: {"stripe_customer_id": "cus_1", "stripe_subscription_id": "sub_1"})
+>       out, call = checkout_route()
+
+tests/test_stripe_checkout_trial.py:156: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+>   return lambda: (auth.checkout(user=user, body=None), calls[-1])
+E   TypeError: checkout() missing 1 required positional argument: 'request'
+
+tests/test_stripe_checkout_trial.py:136: TypeError
+_ test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally _
+
+    def test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally():
+        triggered, bad = _scan()
+>       assert not bad, "a tool can leave a live synthetic session behind:\n  " + "\n  ".join(bad)
+E       AssertionError: a tool can leave a live synthetic session behind:
+E           tools/ffseed_known_wrong_refresh.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           tools/ffseed_known_wrong_refresh.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           tools/overnight_check.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           tools/overnight_check.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           tools/ui_space_audit.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           tools/ui_space_audit.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           tools/vendor_harness/record_event_supply.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           tools/vendor_harness/record_event_supply.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           scripts/proofs/speed-rig/interactions.mjs: POSTs /api/auth/login without a POST /api/auth/logout in a `finally`
+E           scripts/proofs/speed-rig/lane.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           scripts/proofs/speed-rig/launch.mjs: POSTs /api/auth/login without a POST /api/auth/logout in a `finally`
+E           scripts/proofs/speed-rig/ledger.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           scripts/proofs/speed-rig/ledger.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E           scripts/proofs/speed-rig/rig.mjs: reads a synthetic credential; sign in with a guaranteed sign-out or name it in ENV_HYDRATION_ONLY with the reason
+E           scripts/proofs/speed-rig/whoami.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+E           scripts/proofs/speed-rig/whoami.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+E       assert not ['tools/ffseed_known_wrong_refresh.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py', 't..., 'tools/ui_space_audit.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py', ...]
+
+tests/test_synthetic_session_signout.py:297: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_study_flags.py::test_no_default_off_study_gate_is_undeclared
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_study_generators.py:163: needs the PRIVATE uct-intelligence checkout (prompts/01_methodology_bible.txt), which is not on this box: looked under ['/home/runner/work/UCT-Dashboard/UCT-Dashboard/external/uct-intelligence', 'C:\\Users\\Patrick\\uct-intelligence', 'C:\\Users\\pgosz\\projects\\uct-intelligence']. Point UCT_INTEL_PATH at a checkout to run it; it runs on the owner's dev box (C:\Users\Patrick\uct-intelligence). Every other bible assertion in this file still ran, on the committed bank's own quotes.
+SKIPPED [1] tests/test_study_index_charts.py:222: the guard is the Windows box's
+SKIPPED [1] tests/test_study_intraday_charts.py:124: the refusal is the Windows box's guard
+SKIPPED [1] tests/test_survivorship_is_declared.py:91: no local screener.db to measure against
+FAILED tests/test_strategy_authoring.py::test_the_rules_and_pins_are_read_from_the_engines_own_files - AssertionError: assert frozenset({'B...MM-PCT', ...}) <= {'B-CANCEL', ...M-ORDER', ...}
+  
+  Extra items in the left set:
+  'MK-LOOK'
+FAILED tests/test_stripe_checkout_trial.py::test_a_new_checkout_has_no_trial_by_default - TypeError: checkout() missing 1 required positional argument: 'request'
+FAILED tests/test_stripe_checkout_trial.py::test_the_knob_brings_the_first_subscriber_trial_back - TypeError: checkout() missing 1 required positional argument: 'request'
+FAILED tests/test_stripe_checkout_trial.py::test_the_knob_never_gives_an_ex_subscriber_a_trial - TypeError: checkout() missing 1 required positional argument: 'request'
+FAILED tests/test_synthetic_session_signout.py::test_every_synthetic_sign_in_goes_through_the_helper_or_signs_out_in_finally - AssertionError: a tool can leave a live synthetic session behind:
+    tools/ffseed_known_wrong_refresh.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    tools/ffseed_known_wrong_refresh.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    tools/overnight_check.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    tools/overnight_check.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    tools/ui_space_audit.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    tools/ui_space_audit.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    tools/vendor_harness/record_event_supply.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    tools/vendor_harness/record_event_supply.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    scripts/proofs/speed-rig/interactions.mjs: POSTs /api/auth/login without a POST /api/auth/logout in a `finally`
+    scripts/proofs/speed-rig/lane.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    scripts/proofs/speed-rig/launch.mjs: POSTs /api/auth/login without a POST /api/auth/logout in a `finally`
+    scripts/proofs/speed-rig/ledger.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    scripts/proofs/speed-rig/ledger.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+    scripts/proofs/speed-rig/rig.mjs: reads a synthetic credential; sign in with a guaranteed sign-out or name it in ENV_HYDRATION_ONLY with the reason
+    scripts/proofs/speed-rig/whoami.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py
+    scripts/proofs/speed-rig/whoami.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py
+assert not ['tools/ffseed_known_wrong_refresh.py: POSTs /api/auth/login itself -- sign in through tools/synthetic_session.py', 't..., 'tools/ui_space_audit.py: reads a synthetic credential but does not import AND call tools/synthetic_session.py', ...]
+5 failed, 2583 passed, 4 skipped, 4 warnings in 595.03s (0:09:55)

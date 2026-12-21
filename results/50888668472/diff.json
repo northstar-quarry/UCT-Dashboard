@@ -1,0 +1,596 @@
+{
+  "verdict": "NEW_FAILURES",
+  "counts": {
+    "new": 25,
+    "fixed": 15,
+    "unchanged": 79,
+    "missing": 0,
+    "baseline": 94,
+    "current": 104,
+    "current_ran": 290686,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 0,
+    "new_ours": 0,
+    "new_others": 10,
+    "new_unattributed": 15
+  },
+  "arithmetic": "baseline 94 = unchanged 79 + fixed 15 + missing 0  |  current 104 = unchanged 79 + new 25 + new-but-flaky 0",
+  "invalid_because": [],
+  "baseline_run_id": "50547994802",
+  "current_run_id": "50888668472",
+  "baseline_sha": "485c001f76fbff92785818cc7dd15037d626e961",
+  "current_sha": "cf600b1f50c5cad15d7a8986940dff720637f76d",
+  "commit_range": "485c001f76fbff92785818cc7dd15037d626e961..cf600b1f50c5cad15d7a8986940dff720637f76d",
+  "first_run": false,
+  "new": [
+    "pytest|api.services.bars_fetch_test.TestDeltaDailyYfFallback|test_falls_back_to_yfinance_when_massive_daily_is_stale",
+    "pytest|api.services.journal_two.test_note_convert_d3|test_inline_raw_tags_scale_linearly[<lambda>1]",
+    "pytest|api.services.journal_two.test_note_convert_mddoc|test_the_invisible_character_class_is_defined_once_under_api",
+    "pytest|tests.econ.test_isolation|test_econ_serving_imports_nothing_from_bars[api/services/econ/serving.py]",
+    "pytest|tests.econ.test_isolation|test_no_stock_bars_module_imports_the_econ_package",
+    "pytest|tests.test_alert_erasure|test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason",
+    "pytest|tests.test_backup_restore_encrypted|test_store_restore_cli_file_and_real_restore_with_private_key_flag",
+    "pytest|tests.test_breadth_adv_dec_backfill|test_patch_fields_lands_both_keys_in_one_transaction",
+    "pytest|tests.test_prebuilt_registry_delisted|test_a_reused_ticker_that_trades_again_stays_in_its_list",
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker",
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead",
+    "pytest|tests.test_sample_never_feeds_real_numbers|test_every_reader_of_a_note_table_is_guarded_or_exempt_with_a_reason",
+    "pytest|tests.test_scan_gainers|test_maps_class_share_symbology",
+    "pytest|tests.test_scan_gainers|test_ranks_by_change_and_keeps_top_5pct",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_excludes_etfs",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_returns_recent_ipos_newest_first",
+    "pytest|tests.test_scan_ipo|test_ipo_scan_skips_names_not_in_snapshot",
+    "pytest|tests.test_screener_live_read_path|test_a_STALE_overlay_row_serves_nightly__the_dead_sweeper_contract",
+    "pytest|tests.test_self_check_market_reads|test_which_reads_are_a_market_s",
+    "pytest|tests.test_stripe_checkout_trial|test_a_new_checkout_has_no_trial_by_default",
+    "pytest|tests.test_stripe_checkout_trial|test_the_knob_brings_the_first_subscriber_trial_back",
+    "pytest|tests.test_stripe_checkout_trial|test_the_knob_never_gives_an_ex_subscriber_a_trial",
+    "vitest|src/hooks/pollingSites.rail.test.js|polling sites \u2014 the opt-in helper gets a rail > no NEW bare polling site, and no allow-listed one that has since moved",
+    "vitest|src/pages/NoAccessInApp.test.jsx|NoAccessInApp > says what is true and offers only Sign out and Delete account",
+    "vitest|src/pages/journal-2-0/rawErrorSurface.test.js|raw-error class \u2014 member-facing surfaces never render a raw exception > no native alert(), and no caught exception rendered into member-facing text"
+  ],
+  "missing": [],
+  "fixed": [
+    "pytest|tests.test_account_deletion_manifest|test_the_generated_block_in_the_doc_is_current",
+    "pytest|tests.test_account_deletion_manifest|test_the_manifest_names_exactly_the_tables_the_purge_deletes",
+    "pytest|tests.test_account_deletion_tombstone_first|test_a_purge_that_fails_after_the_tombstone_still_deletes_the_account",
+    "pytest|tests.test_account_deletion_tombstone_first|test_the_endpoint_records_the_tombstone_before_its_first_delete[by-email]",
+    "pytest|tests.test_account_deletion_tombstone_first|test_the_endpoint_records_the_tombstone_before_its_first_delete[by-id]",
+    "pytest|tests.test_address_space|test_every_owned_named_table_is_an_address_kind_or_exempt_with_a_reason",
+    "pytest|tests.test_breadth_preserialised|test_the_render_arguments_are_the_ones_starlette_actually_uses",
+    "pytest|tests.test_breadth_preserialised|test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs",
+    "pytest|tests.test_catalogue_response_cache|test_the_breadth_bytes_are_exactly_what_returning_the_dict_sent",
+    "pytest|tests.test_perf_beacon|test_a_report_arriving_during_the_rebuild_is_dropped_at_once_never_parked_behind_it",
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once",
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process",
+    "pytest|tests.test_user_definitions_auth|test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one",
+    "vitest|src/pages/formulas/memberReason.test.js|the member\u2019s sentence > today every entry shown is a KNOWN kind: nothing falls through to the fallback",
+    "vitest|src/pages/terminal/themeColours.rail.test.js|terminal theme rail \u2014 hardcoded colours > \u26d4 no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [],
+  "missing_buckets": {},
+  "attribution": {
+    "pytest|api.services.bars_fetch_test.TestDeltaDailyYfFallback|test_falls_back_to_yfinance_when_massive_daily_is_stale": {
+      "class": "imported-file-change",
+      "commits": [
+        "69e446472",
+        "a45e0157b",
+        "913216158",
+        "31b9baafb",
+        "25f98b18d"
+      ],
+      "workstreams": [
+        {
+          "commit": "69e446472",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "a45e0157b",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "913216158",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "31b9baafb",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "25f98b18d",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|api.services.journal_two.test_note_convert_d3|test_inline_raw_tags_scale_linearly[<lambda>1]": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched api/services/journal_two/test_note_convert_d3.py or anything it imports"
+    },
+    "pytest|api.services.journal_two.test_note_convert_mddoc|test_the_invisible_character_class_is_defined_once_under_api": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched api/services/journal_two/test_note_convert_mddoc.py or anything it imports"
+    },
+    "pytest|tests.econ.test_isolation|test_econ_serving_imports_nothing_from_bars[api/services/econ/serving.py]": {
+      "class": "imported-file-change",
+      "commits": [
+        "aa8e44a88",
+        "4ce247940",
+        "c087df60a",
+        "9b9758c8b"
+      ],
+      "workstreams": [
+        {
+          "commit": "aa8e44a88",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "4ce247940",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c087df60a",
+          "workstream": "door",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "9b9758c8b",
+          "workstream": "search",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.econ.test_isolation|test_no_stock_bars_module_imports_the_econ_package": {
+      "class": "imported-file-change",
+      "commits": [
+        "aa8e44a88",
+        "4ce247940",
+        "c087df60a",
+        "9b9758c8b"
+      ],
+      "workstreams": [
+        {
+          "commit": "aa8e44a88",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "4ce247940",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "c087df60a",
+          "workstream": "door",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "9b9758c8b",
+          "workstream": "search",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_alert_erasure|test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_its_reason": {
+      "class": "test-file-change",
+      "commits": [
+        "7d86dc9c2",
+        "98d1670a0",
+        "e30fc4c91",
+        "feb2bf5f9",
+        "351581042"
+      ],
+      "workstreams": [
+        {
+          "commit": "7d86dc9c2",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "98d1670a0",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "e30fc4c91",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "feb2bf5f9",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "351581042",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_backup_restore_encrypted|test_store_restore_cli_file_and_real_restore_with_private_key_flag": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_backup_restore_encrypted.py or anything it imports"
+    },
+    "pytest|tests.test_breadth_adv_dec_backfill|test_patch_fields_lands_both_keys_in_one_transaction": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_breadth_adv_dec_backfill.py or anything it imports"
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_a_reused_ticker_that_trades_again_stays_in_its_list": {
+      "class": "imported-file-change",
+      "commits": [
+        "e30fc4c91"
+      ],
+      "workstreams": [
+        {
+          "commit": "e30fc4c91",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker": {
+      "class": "imported-file-change",
+      "commits": [
+        "e30fc4c91"
+      ],
+      "workstreams": [
+        {
+          "commit": "e30fc4c91",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_prebuilt_registry_delisted|test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead": {
+      "class": "imported-file-change",
+      "commits": [
+        "e30fc4c91"
+      ],
+      "workstreams": [
+        {
+          "commit": "e30fc4c91",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_sample_never_feeds_real_numbers|test_every_reader_of_a_note_table_is_guarded_or_exempt_with_a_reason": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_sample_never_feeds_real_numbers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_gainers|test_maps_class_share_symbology": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_scan_gainers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_gainers|test_ranks_by_change_and_keeps_top_5pct": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_scan_gainers.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_excludes_etfs": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_returns_recent_ipos_newest_first": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_scan_ipo|test_ipo_scan_skips_names_not_in_snapshot": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_scan_ipo.py or anything it imports"
+    },
+    "pytest|tests.test_screener_live_read_path|test_a_STALE_overlay_row_serves_nightly__the_dead_sweeper_contract": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_screener_live_read_path.py or anything it imports"
+    },
+    "pytest|tests.test_self_check_market_reads|test_which_reads_are_a_market_s": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_self_check_market_reads.py or anything it imports"
+    },
+    "pytest|tests.test_stripe_checkout_trial|test_a_new_checkout_has_no_trial_by_default": {
+      "class": "test-file-change",
+      "commits": [
+        "66951d4ec"
+      ],
+      "workstreams": [
+        {
+          "commit": "66951d4ec",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_stripe_checkout_trial|test_the_knob_brings_the_first_subscriber_trial_back": {
+      "class": "test-file-change",
+      "commits": [
+        "66951d4ec"
+      ],
+      "workstreams": [
+        {
+          "commit": "66951d4ec",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_stripe_checkout_trial|test_the_knob_never_gives_an_ex_subscriber_a_trial": {
+      "class": "test-file-change",
+      "commits": [
+        "66951d4ec"
+      ],
+      "workstreams": [
+        {
+          "commit": "66951d4ec",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "vitest|src/hooks/pollingSites.rail.test.js|polling sites \u2014 the opt-in helper gets a rail > no NEW bare polling site, and no allow-listed one that has since moved": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched src/hooks/pollingSites.rail.test.js or anything it imports"
+    },
+    "vitest|src/pages/NoAccessInApp.test.jsx|NoAccessInApp > says what is true and offers only Sign out and Delete account": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched src/pages/NoAccessInApp.test.jsx or anything it imports"
+    },
+    "vitest|src/pages/journal-2-0/rawErrorSurface.test.js|raw-error class \u2014 member-facing surfaces never render a raw exception > no native alert(), and no caught exception rendered into member-facing text": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched src/pages/journal-2-0/rawErrorSurface.test.js or anything it imports"
+    },
+    "pytest|tests.test_account_deletion_manifest|test_the_generated_block_in_the_doc_is_current": {
+      "class": "test-file-change",
+      "commits": [
+        "7d86dc9c2"
+      ],
+      "workstreams": [
+        {
+          "commit": "7d86dc9c2",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_account_deletion_manifest|test_the_manifest_names_exactly_the_tables_the_purge_deletes": {
+      "class": "test-file-change",
+      "commits": [
+        "7d86dc9c2"
+      ],
+      "workstreams": [
+        {
+          "commit": "7d86dc9c2",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_account_deletion_tombstone_first|test_a_purge_that_fails_after_the_tombstone_still_deletes_the_account": {
+      "class": "test-file-change",
+      "commits": [
+        "25cb83ab7"
+      ],
+      "workstreams": [
+        {
+          "commit": "25cb83ab7",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_account_deletion_tombstone_first|test_the_endpoint_records_the_tombstone_before_its_first_delete[by-email]": {
+      "class": "test-file-change",
+      "commits": [
+        "25cb83ab7"
+      ],
+      "workstreams": [
+        {
+          "commit": "25cb83ab7",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_account_deletion_tombstone_first|test_the_endpoint_records_the_tombstone_before_its_first_delete[by-id]": {
+      "class": "test-file-change",
+      "commits": [
+        "25cb83ab7"
+      ],
+      "workstreams": [
+        {
+          "commit": "25cb83ab7",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_address_space|test_every_owned_named_table_is_an_address_kind_or_exempt_with_a_reason": {
+      "class": "imported-file-change",
+      "commits": [
+        "aa8e44a88",
+        "4ce247940"
+      ],
+      "workstreams": [
+        {
+          "commit": "aa8e44a88",
+          "workstream": "feat",
+          "confidence": "message-tag",
+          "ours": false
+        },
+        {
+          "commit": "4ce247940",
+          "workstream": "fix",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_breadth_preserialised|test_the_render_arguments_are_the_ones_starlette_actually_uses": {
+      "class": "test-file-change",
+      "commits": [
+        "67dcdf707"
+      ],
+      "workstreams": [
+        {
+          "commit": "67dcdf707",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_breadth_preserialised|test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs": {
+      "class": "test-file-change",
+      "commits": [
+        "67dcdf707"
+      ],
+      "workstreams": [
+        {
+          "commit": "67dcdf707",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_catalogue_response_cache|test_the_breadth_bytes_are_exactly_what_returning_the_dict_sent": {
+      "class": "test-file-change",
+      "commits": [
+        "67dcdf707"
+      ],
+      "workstreams": [
+        {
+          "commit": "67dcdf707",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_perf_beacon|test_a_report_arriving_during_the_rebuild_is_dropped_at_once_never_parked_behind_it": {
+      "class": "test-file-change",
+      "commits": [
+        "212f69d57"
+      ],
+      "workstreams": [
+        {
+          "commit": "212f69d57",
+          "workstream": "test",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "pytest|tests.test_shared_rate_store|test_a_full_table_says_so_once": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_shared_rate_store.py or anything it imports"
+    },
+    "pytest|tests.test_shared_rate_store|test_no_dev_shm_fails_closed_to_one_process": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched tests/test_shared_rate_store.py or anything it imports"
+    },
+    "pytest|tests.test_user_definitions_auth|test_require_paid_is_defined_PER_ROUTER_and_this_task_invented_no_shared_one": {
+      "class": "test-file-change",
+      "commits": [
+        "f5ae94bda"
+      ],
+      "workstreams": [
+        {
+          "commit": "f5ae94bda",
+          "workstream": "tests",
+          "confidence": "message-tag",
+          "ours": false
+        }
+      ]
+    },
+    "vitest|src/pages/formulas/memberReason.test.js|the member\u2019s sentence > today every entry shown is a KNOWN kind: nothing falls through to the fallback": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched src/pages/formulas/memberReason.test.js or anything it imports"
+    },
+    "vitest|src/pages/terminal/themeColours.rail.test.js|terminal theme rail \u2014 hardcoded colours > \u26d4 no terminal-mounted file gains a hardcoded colour (fix it with a token, not the ledger)": {
+      "class": "UNATTRIBUTED",
+      "commits": [],
+      "workstreams": [],
+      "reason": "no commit in 485c001f7..cf600b1f5 touched src/pages/terminal/themeColours.rail.test.js or anything it imports"
+    }
+  },
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

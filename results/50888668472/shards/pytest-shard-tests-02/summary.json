@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2135,
+  "passed": 2133,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 861.5,
+  "failed_files": [
+    "tests/test_alert_erasure.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2133 passed, 1 skipped, 50 warnings in 861.50s (0:14:21)",
+  "ok": true
+}
