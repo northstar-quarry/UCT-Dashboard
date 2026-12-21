@@ -207,6 +207,28 @@
       },
       "web_fallback": "No icon menu: a browser has none. The same screens are one tap away in the page (tab bar, search, the alert bell).",
       "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0)"
+    },
+    "widgets": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "A Windows desktop has no Home Screen widget surface; the desktop app's own window and tray are the glanceable view."
+      },
+      "web_fallback": "No widget: a browser has no Home Screen. The same data is the Today page (exposure, indexes) and the watchlist on Charts; the PWA icon opens it in one tap.",
+      "added": "2026-12-21 (ios + android bridge v5: widgets.reload; lane X11 Home Screen widgets Watchlist + Market pulse, data from GET /api/app/widget/summary behind APP_EXTENSIONS_ENABLED)"
+    },
+    "share-target": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "not_applicable": {
+        "desktop": "Desktop apps take a link by paste or the browser extension; there is no OS share sheet into a desktop app on Windows that UCT would register with."
+      },
+      "web_fallback": "The installed PWA's share_target (manifest.json -> /journal/share) is the web twin; Android's app opens that same page, iOS saves through POST /api/app/share (the same Notebook doors).",
+      "added": "2026-12-21 (ios + android bridge v5, no methods; lane X11 share extension / share target into the Notebook import flow)"
     }
   }
 }
