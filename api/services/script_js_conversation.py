@@ -2910,6 +2910,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
                          + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                # (2026-12-21, triage next tier) one of the page's own averages, drawn again for a condition
+                from api.services import door_lints_page   # noqa: PLC0415
+                found += door_lints_page.findings(source, message, asked_before, prior, picture)
                 if (found and not verify_repaired and fallback is None
                         and extra_state["attempts"] < MAX_CALLS and hint_fits):
                     verify_repaired = True
