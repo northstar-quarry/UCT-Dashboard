@@ -134,7 +134,9 @@ export default function Privacy() {
           do not have a separate zero-data-retention agreement with either company. Audio you
           upload for a voice note is held on our servers only until it is transcribed, and is
           never stored in your notes. Each provider has its own privacy policy governing how it
-          handles data, and we share only what each one needs to do its job.
+          handles data, and we share only what each one needs to do its job. If you give an AI
+          feature an image or a document (for example a chart screenshot, or a file for the voice
+          assistant to read), it is sent to the provider that powers that feature.
         </p>
         <p>
           Nothing you type, say, upload or store is sent to Anthropic, OpenAI or Perplexity until you say yes: the
@@ -220,12 +222,14 @@ export default function Privacy() {
           and to keep the Notebook working copy described above. We do not use advertising
           cookies, analytics trackers, or any third-party tracking scripts. The measurements we
           take ourselves are the activity data described in Section 1, page-load speed timings
-          that carry no account or IP address, and reports of errors in the page.
+          that carry no account or IP address (only the country the request came from), and
+          reports of errors in the page.
         </p>
         <p>
-          Some pages show a video player from YouTube, or a chart you chose to embed from
-          TradingView. When you open one, your browser connects to that company, which receives
-          your IP address and may set its own cookies under its own privacy policy.
+          Some pages show a video player from YouTube, a chart you chose to embed from
+          TradingView, or the public profile picture of a trader's social account. When you open
+          one, your browser connects to the company that serves it, which receives your IP address
+          and may set its own cookies under its own privacy policy.
         </p>
 
         <h2>7. Data Retention</h2>
