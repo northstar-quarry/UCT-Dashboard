@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (853)
+## Member session reads (855)
 
 ### Limits
 
@@ -638,6 +638,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/market-indicators` | paid | market-analytics |  |
 | GET | `/api/market-indicators/search` | paid | market-analytics | q, limit=40 |
 | GET | `/api/market-indicators/{series_id:path}` | paid | market-analytics | {series_id} |
+| GET | `/api/me/places` | member | member-workspace | device_id |
+| GET | `/api/me/places/settings` | member | member-workspace |  |
 | GET | `/api/member-series` | member | member-workspace |  |
 | GET | `/api/member/interest` | paid | member-workspace |  |
 | GET | `/api/model-examples` | paid | screener | setup_type, grade, example_type, limit=20 |

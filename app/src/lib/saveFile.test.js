@@ -67,8 +67,14 @@ describe('saveFile', () => {
     expect(await saveUrl('/api/doc/1', 'doc.pdf')).toBe('download')
     expect(clicks[0].download).toBe('doc.pdf')
     window.uctNative = ios()
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Blob(['%PDF'], { type: 'application/pdf' })))
+    // Not `new Response(new Blob(...))`: under jsdom `Blob` is jsdom's and `Response` is Node's, and Node 20's undici
+    // calls `.stream()` on the body, which a jsdom Blob lacks ("object.stream is not a function" on the Node 20
+    // remote shards; Node 24 reads it another way and passed). saveUrl reads only `ok`, `status` and `blob()`.
+    const pdf = new Blob(['%PDF'], { type: 'application/pdf' })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, blob: async () => pdf })
     expect(await saveUrl('/api/doc/1', 'doc.pdf')).toBe('native')
     expect(window.uctNative.saveFile.mock.calls[0][0].name).toBe('doc.pdf')
+    expect(window.uctNative.saveFile.mock.calls[0][0].mime).toBe('application/pdf')
+    expect(atob(window.uctNative.saveFile.mock.calls[0][0].base64)).toBe('%PDF')
   })
 })

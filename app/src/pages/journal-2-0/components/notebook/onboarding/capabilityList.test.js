@@ -5,7 +5,7 @@
 // and every test of "the line is hidden while dark" would pass for the wrong reason. The
 // first rail below therefore holds every key to the ONE flag authority (FLAG_FALLBACKS).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { CAPABILITY_PREVIEW, armedCapabilities, PREVIEW_COPY } from './capabilityList'
+import { CAPABILITY_PREVIEW, armedCapabilities, capabilityLine, PREVIEW_COPY } from './capabilityList'
 import { FLAG_FALLBACKS, __resetNotebookFlags, latchNotebookFlags } from '../../../lib/offline/notebookFlags'
 import { SAMPLE_COPY } from './sampleNotebook'
 import { VOICE_NOTE_FLAG } from '../../../lib/voiceNote'
@@ -69,6 +69,13 @@ describe('capabilityList -- the list', () => {
     expect(t.flag).toBe('notebook_terminal_links_enabled')
     expect(t.label).toBe('Terminal commands in notes')
     expect(t.line).toBe('Paste a Terminal command such as NVDA GRADE into a note. It becomes a link, and Ctrl or Cmd+click opens the Terminal.')
+  })
+
+  it('QA pass 3 follow-up (O8): a touch screen reads the touch door (a second tap), never Ctrl or Cmd', () => {
+    const t = CAPABILITY_PREVIEW.find((c) => c.id === 'terminal-links')
+    expect(capabilityLine(t, true)).toBe('Paste a Terminal command such as NVDA GRADE into a note. It becomes a link, and tapping it twice opens the Terminal.')
+    expect(capabilityLine(t, false)).toBe(t.line)
+    for (const c of CAPABILITY_PREVIEW) expect(capabilityLine(c, true), c.id).not.toMatch(/Ctrl|Cmd|\+click|right-click|hover/i)
   })
 
   it('compass notes: the label, the gate and the line', () => {

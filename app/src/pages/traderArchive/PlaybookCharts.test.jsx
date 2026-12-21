@@ -11,13 +11,22 @@ vi.mock('../../components/StockChart', () => ({
   },
 }))
 
+// The member's main chart (owner 2026-12-20: every chart location wears it). `H.bg` is that chart's canvas.
+const H = vi.hoisted(() => ({ bg: '#0f0f0f', own: { marker: 'main-chart' }, persist: () => {} }))
+vi.mock('../../components/chart/pane/useOwnChartLook', () => ({
+  default: () => ({ look: { userCanvas: true, boldCandles: true }, settingsOverride: H.own, onSettingsPersist: H.persist }),
+}))
+vi.mock('../../components/chart/pane/useChartSurfaceSettings', () => ({
+  default: () => ({ canvasCs: { background: H.bg, bgMode: 'solid' }, theme: 'default' }),
+}))
+
 import PlaybookCharts, { CHARTS_PER_SIDE, chartFrame } from './PlaybookCharts'
 
 const call = (id, ticker, posted, r20, trader = 'TSDR') => ({
   call_id: id, record_id: id.split('#')[0], ticker, posted, r20, trader, direction: 'long',
 })
 
-beforeEach(() => { seen.length = 0 })
+beforeEach(() => { seen.length = 0; H.bg = '#0f0f0f' })
 
 describe('PlaybookCharts', () => {
   it('renders nothing when the playbook has no chartable calls', () => {
@@ -95,5 +104,25 @@ describe('PlaybookCharts', () => {
     expect(chartFrame('2026-10-10', '2026-10-16')).toEqual({ day: '2026-10-10', start: '2026-06-12', end: '2026-10-16' })
     expect(chartFrame('2025-01-02', '2026-10-16').end).toBe('2025-02-16')
     expect(chartFrame('not a date', '2026-10-16')).toBeNull()
+  })
+
+  it('draws the member\'s main chart, and marks the call day in the ink that contrasts with its canvas', async () => {
+    render(<PlaybookCharts winners={[call('t1#0', 'ZZAA', '2025-01-02', 0.2)]} failures={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show the charts (1)' }))
+    await screen.findAllByTestId('stock-chart')
+    const p = seen.at(-1)
+    expect(p.settingsOverride).toBe(H.own)
+    expect(p.onSettingsPersist).toBe(H.persist)
+    expect(p.viewLockKey).toBeNull()
+    expect(p.userCanvas).toBe(true)
+    expect(p.highlightColor).toBe('#ffffff')
+  })
+
+  it('on a LIGHT main chart the call day is marked black, not an invisible white', async () => {
+    H.bg = '#fcf3cf'
+    render(<PlaybookCharts winners={[call('t1#0', 'ZZAA', '2025-01-02', 0.2)]} failures={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show the charts (1)' }))
+    await screen.findAllByTestId('stock-chart')
+    expect(seen.at(-1).highlightColor).toBe('#000000')
   })
 })

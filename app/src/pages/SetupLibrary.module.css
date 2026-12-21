@@ -127,6 +127,7 @@
 /* Touch (wave 14): family tabs audited 21px, the search input 38px (and
    sub-16px inputs make iOS Safari zoom on focus). */
 @media (max-width: 1024px) {
-  .familyTab { min-height: var(--tap-min); }
+  /* QA pass 3 follow-up: "All", "Gap", "Base" were 32-43 px wide; a short tab is a 44 px square at least */
+  .familyTab { min-height: var(--tap-min); min-width: var(--tap-min); }
   .searchInput { min-height: var(--tap-min); font-size: 16px; }
 }

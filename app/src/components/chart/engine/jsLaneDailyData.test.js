@@ -77,8 +77,11 @@ describe('bar.tf(D): the last FINISHED day, the formula lane\'s daily read', () 
     expect(scriptReadTrees(d)).toContainEqual({ type: 'tf', value: 'D', args: [close] })
     expect(readTree('SPY', 'D', 'close')).toEqual({ type: 'tf', value: 'D', args: [{ type: 'sym', value: 'SPY', args: [close] }] })
     expect(dailyReadNeeds(d, 'AAPL', {})).toEqual(['AAPL', 'SPY'])
-    // CONTROL: a script declaring only W needs no daily bars
-    expect(dailyReadNeeds(script(DAILY, { timeframes: ['W'] }), 'AAPL', {})).toEqual([])
+    // (2026-12-20) a script declaring only W needs its own symbol's daily bars too: a weekly read below a day is computed
+    // on them (`jsLaneWeeksOnDays.test.js`), never on weeks resampled from the chart's bars. CONTROL: one with no
+    // timeframe read needs none
+    expect(dailyReadNeeds(script(DAILY, { timeframes: ['W'] }), 'AAPL', {})).toEqual(['AAPL'])
+    expect(dailyReadNeeds(script(DAILY, { symbols: ['SPY'] }), 'AAPL', {})).toEqual([])
   })
 
   it('⭐⭐ each bar of a session shows the day BEFORE it, equal to the formula lane\'s tf(close, D), bar by bar', () => {

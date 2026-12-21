@@ -143,3 +143,54 @@ describe('the inside read, rule by rule', () => {
     expect(inside.stale).toBe(false)
   })
 })
+
+// ⭐⭐ (2026-12-20, SEC-06) seven of the 63 community scripts walk another read's OWN bars: five of them `daily.series` on an
+// intraday chart (an ADR max entry, a big daily-change display, a position sizer, floor pivots, an intraday trend tool).
+// It was given only at the chart's own timeframe, so `daily.series.close[daily.index - 1]` threw on a 5 minute chart.
+const WALKS = `var __dvH = { name: "Walks the days", pane: "price", timeframes: ["D"], symbols: [], reqs: { daily: { tf: "D", sym: null } } };
+globalThis.__dvDef = {
+  name: 'Walks the days',
+  panel: 'overlay',
+  outputs: { pdc: { type: 'line', color: '#FFFFFF', label: 'Prior day close' }, idx: { type: 'line', color: '#FF0000', label: 'Day index' },
+    span: { type: 'line', color: '#00FF00', label: 'Days held' }, tday: { type: 'line', color: '#0000FF', label: 'Day time' } },
+  resolve: () => ({ daily: { timeframe: '1D', gaps: 'raw' } }),
+  compute: (bar) => {
+    const d = bar.tf('daily');
+    if (d.index < 1) return { pdc: null, idx: null, span: null, tday: null };
+    return { pdc: d.series.close[d.index - 1], idx: d.index, span: d.series.time.length, tday: d.time };
+  },
+};
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));`
+
+describe('a Deepvue program walks the daily bars on an intraday chart (SEC-06)', () => {
+  it('⭐⭐ THE CASE: daily.index is the day the bar is inside, and daily.series holds every daily bar', async () => {
+    const d = await stored(WALKS, 'u_dvwalk')
+    const cols = computeFor(d, FIVE, {}, ctx5(d, framesOf(DAILY)))
+    expect(columnErrors(cols)).toEqual({})
+    const idx = vals(cols.idx)
+    const pdc = vals(cols.pdc)
+    FIVE.forEach((_, i) => {
+      const j = DAYS.indexOf(dayOfBar(i))
+      expect(idx[i], `idx[${i}]`).toBe(j)
+      expect(pdc[i], `pdc[${i}]`).toBeCloseTo(DAILY[j - 1].c, 9)
+      expect(vals(cols.tday)[i]).toBe(Date.parse(`${DAYS[j]}T00:00:00Z`))
+    })
+    expect(vals(cols.span)[0]).toBe(DAILY.length)
+    expect(pdc[4]).not.toBeCloseTo(pdc[3], 3)               // a new day reads a new prior close (not vacuous)
+  })
+
+  it('a day the daily bars do not hold has no index (the program sees -1 and draws nothing there)', async () => {
+    const d = await stored(WALKS, 'u_dvwalk')
+    const cols = computeFor(d, FIVE, {}, ctx5(d, framesOf(DAILY.slice(0, -1))))
+    expect(columnErrors(cols)).toEqual({})
+    expect(vals(cols.idx).slice(8)).toEqual([null, null, null, null])
+    expect(vals(cols.idx)[7]).toBe(DAILY.length - 2)
+  })
+
+  it('its keys are the chart symbol\'s daily read only', () => {
+    expect(parseReadKey('|D|close|raw')).toMatchObject({ base: '|D|close', tf: 'D', field: 'close', raw: true })
+    expect(parseReadKey('|D|index|raw')).toMatchObject({ field: 'index', raw: true })
+    expect(parseReadKey('|D|time|raw')).toMatchObject({ field: 'time', raw: true })
+    for (const bad of ['|W|close|raw', 'SPY|D|close|raw', '|D|sma(close,5)|raw', '|D|bogus|raw']) expect(parseReadKey(bad)).toBe(null)
+  })
+})

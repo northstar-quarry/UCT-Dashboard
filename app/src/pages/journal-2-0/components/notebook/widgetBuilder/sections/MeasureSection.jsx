@@ -212,6 +212,7 @@ export function MeasurePicker({ cat, plan, byNeed, onToggle, onToolNames, onBack
                     data-reveal={revealed === m.key ? '' : undefined} data-measure-key={m.key}
                     onPointerDown={() => startPress(m.key)} onPointerUp={endPress} onPointerLeave={endPress}
                     onPointerCancel={endPress}
+                    // touch-menu: the button's own press timer (startPress) is the touch door; this only stops the browser menu after it fired
                     onContextMenu={(e) => { if (press.current.fired) e.preventDefault() }}
                     onClick={() => {
                       if (press.current.fired) { press.current.fired = false; return }

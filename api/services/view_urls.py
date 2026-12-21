@@ -65,6 +65,25 @@ def chart_url(sym, tf=None, alert_id=None) -> str | None:
     return f"{CHARTS_PATH}?{urlencode(q)}"
 
 
+#: The ticker hub over a page (`?hub=SYM`, `app/src/components/mobile/TickerHubUrlDoor.jsx` HUB_PARAM). A notification
+#: has no "current page", so its link names Today (the phone app's home); the bell, Today and the browser
+#: notification re-aim it at the page the member is on (`hubLinkHere`, same file), so a tap never leaves it.
+HUB_PARAM = "hub"
+HUB_HOME = "/today"
+
+#: Lane Y4 (2026-12-20, from Lane Y1): the alerts about a STOCK'S NEWS open the ticker hub (price, chart, news,
+#: filings in one sheet) over the member's page instead of sending them to /research/SYM. Price and indicator
+#: alerts keep the chart (D3); every other source keeps /research/SYM.
+HUB_SOURCES = frozenset({"catalyst_alert", "catalyst_mustknow", "catalyst_digest", "news_match", "document_arrival"})
+
+
+def hub_url(sym) -> str | None:
+    """``/today?hub=NVDA`` (the ticker hub, over Today or the page the member is on), or None when there is no
+    real symbol."""
+    s = _clean_sym(sym)
+    return f"{HUB_HOME}?{urlencode({HUB_PARAM: s})}" if s else None
+
+
 def research_url(sym) -> str | None:
     """``/research/NVDA`` (the research page), or None when there is no real symbol."""
     s = _clean_sym(sym)

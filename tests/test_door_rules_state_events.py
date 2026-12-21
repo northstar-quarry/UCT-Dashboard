@@ -52,3 +52,11 @@ def test_THE_RULE_a_trade_machine_never_falls_back_a_stage():
     """(2026-12-11, class-slice blind grade state_machine-004) the first wording said "a later stage can fall back to the
     one before it", and a trade machine's Extended fell back to Triggered where forward-only was asked"""
     assert "can fall back" not in rules.STATE_EXIT_RULE
+
+
+def test_the_onset_rule_leaves_a_one_day_event_to_every_bar_that_does_it():
+    """(2026-12-20, P5635n capability-N041: 'days that trade over 9 million shares' marked on the first day of each run in
+    both arms, the bar-event rule reached and outranked) the onset rule says itself that it is for a state that lasts"""
+    from api.services import door_build_rules as rules
+    assert "a state that lasts" in rules.ONSET_RULE and "trades over 9 million shares" in rules.ONSET_RULE
+    assert "back-to-back days included" in rules.ONSET_RULE

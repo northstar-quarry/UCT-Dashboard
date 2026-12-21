@@ -36,3 +36,9 @@ test('a full same-origin URL (what the shell hands over for an https link) opens
   act(() => { bridge.cb({ path: `${window.location.origin}/charts?sym=AMD&alert=z9` }) })
   expect(getByTestId('where').textContent).toBe('/charts?sym=AMD&alert=z9')
 })
+
+test('Lane Y4: a hub link opens the hub over the page the member is on', () => {
+  const { getByTestId } = render(<MemoryRouter initialEntries={['/breadth']}><NativePushTapRouter /><Where /></MemoryRouter>)
+  act(() => { bridge.cb({ path: '/today?hub=NVDA' }) })
+  expect(getByTestId('where').textContent).toBe('/breadth?hub=NVDA')
+})

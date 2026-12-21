@@ -209,6 +209,23 @@ test('the price alert entry opens the alert popover for that symbol', async () =
   expect(createAlert).toHaveBeenCalledWith('AAPL', 250, 'above')
 })
 
+// QA pass 3 follow-up (O4): Escape closes the row menu, and the alert form it opens.
+test('Escape closes the row menu and the price alert form', async () => {
+  const user = userEvent.setup()
+  renderOwned()
+  await openRowMenu(user, 'AAPL')
+  expect(screen.getByRole('button', { name: /set price alert/i })).toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('button', { name: /set price alert/i })).toBeNull()
+  await openRowMenu(user, 'AAPL')
+  await user.click(screen.getByRole('button', { name: /set price alert/i }))
+  expect(await screen.findByText(/alert for aapl/i)).toBeInTheDocument()
+  // no live price in this fixture: the box stays empty rather than claiming $0.00
+  expect(screen.getByPlaceholderText('$0.00')).toHaveValue(null)
+  await user.keyboard('{Escape}')
+  expect(screen.queryByText(/alert for aapl/i)).toBeNull()
+})
+
 test("a community row opens no menu, so a shared list's notes stay read-only", async () => {
   const user = userEvent.setup()
   render(<Watchlists embedded pickList="community:cw1" pickName="Ravi's Board" />)

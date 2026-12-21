@@ -5,6 +5,7 @@
 
 import { mergeChartSettings } from '../chartDefaults'
 import { dividerFor, chromeFor, panelFor, toolbarFor, parseColor, luminance } from '../../../utils/dividerColor'
+import { HEADER_TITLE_WHITE } from './headerDefaultColors'
 
 // The chrome-variable bundle derived from a single canvas color.
 export function canvasEntry(canvas) {
@@ -71,6 +72,8 @@ export function chromeStyleVars(chrome, { panel = true } = {}) {
 export const SITE_HEADER_INK = Object.freeze({
   '--widget-text': 'var(--text-muted, #cfcac0)',
   '--widget-text-strong': 'var(--text-bright, #f8f7f3)',
+  // the chart title's built-in white (headerDefaultColors, owner 11-16) on a dark header
+  '--chart-title-ink': HEADER_TITLE_WHITE,
 })
 
 /** True when the header sits on a dark canvas (no known canvas = the dark default). */
@@ -80,7 +83,11 @@ export function isDarkCanvas(canvas) {
 }
 
 /** A chart header's style vars: the canvas's chrome, with the site's header ink on a dark canvas. */
+// ⛔ (12-20, a LIGHT main chart) the title's built-in ink is the header's own strong text on a light canvas: the fixed white
+// title was near-invisible on a cream header (multi chart cells, breadth grid cards). Set on EVERY header scope, light or
+// dark, so a header never inherits another scope's title ink.
 export function chartHeaderStyleVars(chrome, opts) {
   const base = chromeStyleVars(chrome, opts)
-  return isDarkCanvas(chrome?.canvas) ? { ...(base || {}), ...SITE_HEADER_INK } : base
+  if (isDarkCanvas(chrome?.canvas)) return { ...(base || {}), ...SITE_HEADER_INK }
+  return base ? { ...base, '--chart-title-ink': base['--widget-text-strong'] || 'var(--widget-text-strong)' } : base
 }

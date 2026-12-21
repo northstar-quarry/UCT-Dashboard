@@ -191,7 +191,12 @@ import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
-import useLongPress from '../components/mobile/useLongPress'
+import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
+import MoreDoor from '../components/mobile/MoreDoor'
+import useSwipeAction, { mergeHandlers } from '../components/mobile/useSwipeAction'
+import { CHG_MODES, chgDisplay } from './watchlist/chgDisplay'
+import { haptic } from '../lib/nativeBridge'
+import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
 import { useFlagged } from '../hooks/useFlagged'
 import { useAuth } from '../context/AuthContext'
@@ -527,7 +532,7 @@ export function fmtVol(v) {
 // `flashEnabled` (the "Background tint" setting) is the master switch for ALL the
 // pulse effects — the bold flash AND the tint. Off = the value simply changes with
 // no visual effect at all.
-const FlashCell = React.memo(function FlashCell({ value, display, className, tint = false, tintSign = null, flashEnabled = true }) {
+const FlashCell = React.memo(function FlashCell({ value, display, className, tint = false, tintSign = null, flashEnabled = true, onCellPointerDown = null, onCellClick = null, cellLabel = null }) {
   const [dir, setDir] = useState(null)
   const prevRef = useRef(value)
   useEffect(() => {
@@ -550,7 +555,8 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
   // The tint/bold ride an INNER content-sized box so the flash hugs the value
   // (like Theme Tracker), not the full-width grid cell. Outer keeps cell layout.
   return (
-    <span className={className}>
+    <span className={className} onPointerDown={onCellPointerDown || undefined} onClick={onCellClick || undefined}
+      aria-label={cellLabel || undefined} data-chg-cycle={onCellClick ? '' : undefined}>
       <span className={`${styles.tickInner}${flash ? ' ' + flash : ''}`}>{display}</span>
     </span>
   )
@@ -564,6 +570,14 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
 // and makes fast scanning lag. React.memo + all-primitive props + stable callbacks means a
 // selection change only re-renders the TWO rows whose `selected` flipped (see WatchlistWidget
 // setSym stability + the stable onRow* callbacks + memoized orderedKeys in the parent).
+/** QA pass 3 follow-up (O4): a new price alert starts at the row's last price, never an empty "$0.00" box. Cents for
+ *  a price of $1 or more, four significant digits under $1 (a penny stock, a coin). '' when there is no live price. */
+function alertPriceDefault(q) {
+  const p = Number(q?.price)
+  if (!Number.isFinite(p) || p <= 0) return ''
+  return p >= 1 ? p.toFixed(2) : String(Number(p.toPrecision(4)))
+}
+
 const WatchRow = React.memo(function WatchRow({
   sym, name, price, changePct, volume, flagged, selected, orderedKeys, brandMark = false,
   displayName = null,
@@ -592,6 +606,9 @@ const WatchRow = React.memo(function WatchRow({
   // UCT frame (owner 11-13): no star column — the star sits right after the ticker instead
   // (shown on row hover; a flagged ticker keeps a small solid one). Same toggle as the column.
   inlineFlag = false,
+  // Lane Y5 (X9) touch row actions. Swipe LEFT = flag (a long swipe = set a price alert); swipe RIGHT = remove (with
+  // an undo toast, the list's own job). Tap the % Chg cell = cycle % / $ / price (`chgMode`, one setting per board).
+  onSwipeRemove = null, onSwipeAlert = null, chgMode = 'pct', onCycleChg = null,
 }) {
   // ⭐ (2026-12-18, lever 2 S2) THE ROW READS THE LIST'S SELECTION ITSELF (watchlist/listSelection.js useRowSelected): it
   // renders again when the selection moves onto it or off it, in the lane of the pick that moved it, whether the list
@@ -606,6 +623,22 @@ const WatchRow = React.memo(function WatchRow({
   // chart shell) bounce back to the chart under the just-opened sheet.
   const onRowMenu = useCallback((e) => onCtx(e, sym, wlId, isOwner), [onCtx, sym, wlId, isOwner])
   const rowMenuBind = useLongPress(onRowMenu)
+  // The swipe rides the SYMBOL cell (touch-action: pan-y there on touch): the rest of a wide row still scrolls the
+  // table sideways, and a sideways drag from the ticker is the row's own gesture.
+  const swipe = useSwipeAction({
+    enabled: !isGroup,
+    onSwipeLeft: isGroup ? null : (long) => { if (long && onSwipeAlert) onSwipeAlert(sym); else onToggleFlag(sym) },
+    onSwipeRight: isGroup || !onSwipeRemove ? null : () => onSwipeRemove(sym, wlId),
+  })
+  const symBind = wlId ? mergeHandlers(rowMenuBind, swipe.props) : swipe.props
+  const chgPointerRef = useRef('mouse')
+  const onChgDown = useCallback((e) => { chgPointerRef.current = e.pointerType || 'mouse' }, [])
+  const onChgClick = useCallback((e) => {
+    // A mouse click still selects the row (desktop unchanged); a finger's tap cycles the column.
+    if (chgPointerRef.current === 'mouse' || !onCycleChg) return
+    e.stopPropagation()
+    onCycleChg()
+  }, [onCycleChg])
 
   // Signed % cell (green/red text + day-direction tint flash) — shared by the
   // %-from-open/high/low columns so they read like the % Change column.
@@ -649,7 +682,7 @@ const WatchRow = React.memo(function WatchRow({
         </span>
       )
       return (
-        <span key="sym" className={styles.symCell} style={isMember ? { paddingLeft: 20 } : undefined} {...(wlId ? rowMenuBind : {})}>
+        <span key="sym" className={`${styles.symCell} ${styles.swipeCell}`} style={isMember ? { paddingLeft: 20 } : undefined} {...symBind}>
           {flagBadge}
           {showLogos && <span className={styles.rowLogo} data-logo-slot=""><CompanyLogo sym={sym} name={name} size={logoSize} round brandMark={brandMark} deferSrc={deferLogo} /></span>}
           <span className={styles.rowSym} title={displayName ? sym : undefined}>{displayName || sym}</span>
@@ -671,6 +704,8 @@ const WatchRow = React.memo(function WatchRow({
               local bars store — never the network — and renders/fetches nothing
               on desktop. See components/mobile/RowSpark.jsx. */}
           <RowSpark sym={sym} />
+          {/* Touch: the row menu's visible door (the hold on this cell is invisible); the same onRowMenu. */}
+          {wlId && isOwner && <MoreDoor className={styles.rowDoor} label={sym} onOpen={onRowMenu} />}
         </span>
       )
     }
@@ -699,7 +734,8 @@ const WatchRow = React.memo(function WatchRow({
     if (key === 'chg') return (
       <FlashCell key="chg" value={changePct} tint={tintEnabled} flashEnabled={tintEnabled}
         className={`${styles.changeCell} ${changePct != null ? (changePct >= 0 ? styles.gain : styles.loss) : ''}`}
-        display={changePct != null ? `${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%` : '—'} />
+        display={chgDisplay(chgMode, { sym, price, changePct, dchg })}
+        onCellPointerDown={onCycleChg ? onChgDown : null} onCellClick={onCycleChg ? onChgClick : null} />
     )
     if (key === 'mcap') return <span key="mcap" className={styles.metaCell}>{mcap || '—'}</span>
     if (key === 'earn') return <span key="earn" className={styles.metaCell}>{fmtEarn(earn)}</span>
@@ -811,12 +847,16 @@ const WatchRow = React.memo(function WatchRow({
     return null
   }
   const activateRow = () => (isGroup ? onToggleGroup?.(sym) : onSelect(sym))
+  const swipeHint = swipe.pending === 'right' ? 'Remove' : swipe.pending === 'leftLong' ? 'Set alert' : swipe.pending === 'left' ? (flagged ? 'Unflag' : 'Flag') : null
   return (
     <div
       data-watch-sym={sym}
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
+      style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
+      data-swipe={swipe.pending || undefined}
       data-chrome-row=""
       onClick={activateRow}
+      // touch-menu: rowMenuBind (useLongPress) on the sym cell opens the row menu on touch
       onContextMenu={wlId ? onRowMenu : undefined}
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
       // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
@@ -839,6 +879,10 @@ const WatchRow = React.memo(function WatchRow({
       }}
     >
       {orderedKeys.map(cellFor)}
+      {swipe.offset !== 0 && (
+        <span className={styles.swipeHint} data-kind={swipe.pending || 'none'} aria-hidden="true"
+          style={{ left: `${8 - swipe.offset}px` }}>{swipeHint || (swipe.offset > 0 ? 'Remove' : (flagged ? 'Unflag' : 'Flag'))}</span>
+      )}
     </div>
   )
 })
@@ -1704,10 +1748,12 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         lpStart.current = { x: e.clientX, y: e.clientY }
         clear()
         lpTimer.current = setTimeout(() => {
+          lpTimer.current = null
           try { navigator.vibrate?.(10) } catch { /* noop */ }
-          lpFiredAt.current = e.timeStamp || performance.now()
+          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          lpFiredAt.current = performance.now()
           setCtxMenu(build({ clientX: e.clientX, clientY: e.clientY }))
-        }, 450)
+        }, LONG_PRESS_MS)
       },
       onPointerMove: (e) => {
         if (!lpTimer.current) return
@@ -1811,6 +1857,17 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { tags, setTag, removeTag, getTag, isColorShared, toggleShareColor, communityTags } = useTickerTags()
   const { createAlert, deleteAlert, getAlertsForSym } = useWatchlistAlerts()
   const [alertPopover, setAlertPopover] = useState(null) // { sym, x, y }
+  // Lane Y5 (X9): the last swipe-removed row, for its undo toast ({ sym, listId, at }), and the % Chg column's face on touch.
+  const [swipeUndo, setSwipeUndo] = useState(null)
+  const [chgMode, setChgMode] = useState(() => {
+    try { const v = localStorage.getItem('uct.watchlist.chgMode.v1'); return CHG_MODES.includes(v) ? v : 'pct' } catch { return 'pct' }
+  })
+  useEffect(() => { try { localStorage.setItem('uct.watchlist.chgMode.v1', chgMode) } catch { /* storage off */ } }, [chgMode])
+  useEffect(() => {
+    if (!swipeUndo) return undefined
+    const t = setTimeout(() => setSwipeUndo(null), 5000)
+    return () => clearTimeout(t)
+  }, [swipeUndo])
   const [alertRefused, setAlertRefused] = useState(null) // { sym, text }: the server's reason
   const [attnPopover, setAttnPopover] = useState(null) // { sym, x, y, facts }
   const [comparePopover, setComparePopover] = useState(null) // { sym, x, y }
@@ -2878,7 +2935,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const openTitleMenuFrom = (el) => { const r = el?.getBoundingClientRect?.(); openTitleMenu(r ? r.left : 0, r ? r.bottom + 4 : 0) }
   const closeTitleMenu = () => { setCtxMenu(null); titleMenuBtnRef.current?.focus?.() }
   useEffect(() => {
-    if (!ctxMenu?.fromTitle) return
+    if (!ctxMenu) return
+    // QA pass 3 follow-up (O4): a ROW menu takes focus too (the menu itself, no ring on an item), so its own
+    // onKeyDown hears Escape. Element-scoped on purpose: no new document key listener (keyListenerCensus).
+    if (!ctxMenu.fromTitle) { ctxMenuRef.current?.focus?.({ preventScroll: true }); return }
     ctxMenuRef.current?.querySelector?.('button')?.focus?.()
   }, [ctxMenu])
 
@@ -3399,7 +3459,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // for why this cannot simply be a dependency of that callback.
   useEffect(() => {
     navOrderRef.current = { syms: orderedSymsFlat, virtualized: anyListVirtualized }
-  }, [orderedSymsFlat, anyListVirtualized])
+    // …and to the phone chart's symbol strip, which swipes through this same order (lib/watchlistOrder.js).
+    if (embedded) publishWatchlistOrder(orderedSymsFlat)
+  }, [orderedSymsFlat, anyListVirtualized, embedded])
 
   // ⭐ THE SAME WIDGET, OFFERED TO THE AGENT (watchlistViews.js): what a member sees here, read from what is drawn, and the
   // two writers a member's own controls use (saveColCfg; the arrow keys' setSelectedSym + setHubSym). Written every render
@@ -3560,6 +3622,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     )
   }
   const columnHeader = (
+    // touch-menu: the visible Columns button just below opens this same column menu on touch
     <div className={styles.gridHead} data-sticky-head="" data-chrome="colhead" onContextMenu={e => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }) }}>
       {orderedKeys.map(renderHeaderCell)}
       {/* Column library (owner 11-14): the + opens it under itself; right-click opens it at the cursor. */}
@@ -3585,7 +3648,26 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Handlers that read mutable render state reach it through a ref, so the callback identity
   // never changes even as the underlying value does. ──
   const rowStateRef = useRef({})
-  rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat }
+  rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat, handleRemoveSym, setSwipeUndo, setAlertPopover, setAlertPrice, setAlertDir, pricesRef }
+  // ── Lane Y5 (X9): touch row actions ──
+  // Swipe right removes; the undo toast puts it back through the same add door a typed add uses.
+  const onRowSwipeRemove = useCallback((sym, wlId) => {
+    const r = rowStateRef.current
+    if (!wlId) return
+    Promise.resolve(r.handleRemoveSym(wlId, sym)).catch(() => {})
+    r.setSwipeUndo({ sym, listId: wlId, at: Date.now() })
+  }, [])
+  // A long swipe left opens the same price-alert form the row menu's "Set price alert" does.
+  const onRowSwipeAlert = useCallback((sym) => {
+    const r = rowStateRef.current
+    const w = typeof window !== 'undefined' ? window.innerWidth : 390
+    r.setAlertPopover({ sym, x: Math.max(8, Math.round(w / 2) - 120), y: 120 })
+    r.setAlertPrice(alertPriceDefault(r.pricesRef?.current?.[sym]))
+    r.setAlertDir('above')
+  }, [])
+  const onCycleChg = useCallback(() => {
+    setChgMode((m) => CHG_MODES[(CHG_MODES.indexOf(m) + 1) % CHG_MODES.length])
+  }, [])
   // (onRowPress) the cancel of a press's pre-render still waiting for the press's paint; (onRowHoverRest) the rest's timer and
   // the row the mouse is on ({ sym, at, movedAt, slow, x, y })
   const pressNameRef = useRef(null)
@@ -3850,6 +3932,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
           onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
+          onSwipeRemove={isTouch && isOwner && wlId ? onRowSwipeRemove : null} onSwipeAlert={isTouch ? onRowSwipeAlert : null}
+          chgMode={isTouch ? chgMode : 'pct'} onCycleChg={isTouch ? onCycleChg : null}
         />
       )
     }
@@ -3937,6 +4021,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onHoverMove={onRowHoverMove}
         onCtx={onRowCtx}
         onAttention={onRowAttention}
+        onSwipeRemove={isTouch && isOwner && wlId ? onRowSwipeRemove : null}
+        onSwipeAlert={isTouch ? onRowSwipeAlert : null}
+        chgMode={isTouch ? chgMode : 'pct'}
+        onCycleChg={isTouch ? onCycleChg : null}
       />
     )
   }
@@ -4850,9 +4938,23 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         />
       )}
 
+      {/* ── Lane Y5 (X9): the swipe-remove undo toast ── */}
+      {swipeUndo && (
+        <div className={styles.swipeUndo} role="status" data-testid="wl-swipe-undo">
+          <span>Removed {swipeUndo.sym}</span>
+          <button type="button" className={styles.swipeUndoBtn} onClick={() => {
+            const u = swipeUndo
+            setSwipeUndo(null)
+            Promise.resolve(handleAddItem(u.listId, u.sym)).catch(() => {})
+          }}>Undo</button>
+        </div>
+      )}
+
       {/* ── Alert popover ── */}
       {alertPopover && (
-        <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}>
+        // QA pass 3 follow-up (O4): Escape closes the form (its price box holds focus: autoFocus); element-scoped
+        <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAlertPopover(null) } }}>
           <div className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
             <div className={styles.alertPopTitle}>Alert for {alertPopover.sym}</div>
             <div className={styles.alertForm}>
@@ -4987,7 +5089,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-menu-id="alert"
               onClick={() => {
                 setAlertPopover({ sym: ctxMenu.sym, x: ctxMenu.x, y: ctxMenu.y })
-                setAlertPrice('')
+                setAlertPrice(alertPriceDefault(pricesRef.current?.[ctxMenu.sym]))
                 setAlertDir('above')
                 setCtxMenu(null)
               }}
@@ -5087,6 +5189,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           )
         }
         return (
+          // touch-menu: the backdrop only CLOSES the open menu
           <div className={styles.ctxBackdrop} onClick={() => (ctxMenu.fromTitle ? closeTitleMenu() : setCtxMenu(null))} onContextMenu={e => { e.preventDefault(); if (ctxMenu.fromTitle) closeTitleMenu(); else setCtxMenu(null) }}>
             <div
               ref={ctxMenuRef}
@@ -5094,6 +5197,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-guide="watchlist.rowMenu"
               style={ctxMenu.bottom != null ? { bottom: ctxMenu.bottom, left: ctxMenu.x } : { top: ctxMenu.y, left: ctxMenu.x }}
               onClick={e => e.stopPropagation()}
+              tabIndex={-1}
               onKeyDown={ctxMenu.fromTitle ? (e => {
                 if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTitleMenu(); return }
                 if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -5101,7 +5205,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 const at = items.indexOf(document.activeElement)
                 const next = items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]
                 if (next) { e.preventDefault(); next.focus() }
-              }) : undefined}
+              }) : (e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setCtxMenu(null) } })}
             >
               {ctxBody}
             </div>

@@ -1413,3 +1413,14 @@ link's `sheet` param in `lib/chartDeepLink.js`. CI read 2,352,622 B on the PR ag
 X1 (#5640) already moved its own additions off first paint (the alert edit writers and the push-tap router).
 Raised by the owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done",
 then "always"): max 2,352,129 -> 2,356,225 B (+4,096 B as ONE raise, about 3.5 KB of headroom), listed in `owner_raises`.
+
+## 2026-12-20: +4,096 B for Pick up where you left off (#5669, Lane Y4), owner standing approval
+
+The member's places (continuity spec X5, owner decision D5) add a recorder that runs on every page. It was moved off
+first open twice before this raise: the recorder and the `?hub=` door load as ONE lazy host (`ContinuityHost.jsx`,
+replacing the door's own lazy import in `Layout.jsx`), and the recorder loads lazily inside that host, so the chunks it
+needs (`lib/places`, shared with Charts, Today and Settings) are listed there and not in the main chunk. What is left is
+the main chunk's preload map naming the new lazy chunks: CI read 2,356,229 B on the PR against the 2,356,225 B line
+(+4 B; master read 2,356,137 B, so about +92 B). Raised by the owner's standing approval of budget raises, given
+2026-11-27 ("just raise the budget and get it done", then "always"): max 2,356,225 -> 2,360,321 B (+4,096 B as ONE
+raise, about 4 KB of headroom), listed in `owner_raises`.

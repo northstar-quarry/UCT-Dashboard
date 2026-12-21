@@ -3037,6 +3037,12 @@
       ],
       "note": "Armed 2026-09-02 on web. Decided rather than left pending: the surface was complete and its safety property was verified against real data before the flip, not assumed. Measured read-only over C:/data/bars.db: 30 symbols x 2024-01-01..2026-06-30 returned a closed coverage receipt (18750 bars in window, 18750 answered, 0 not computable) and reported NO EDGE for close > sma(close,50) - 53.7% strategy against a 53.9% baseline - which is the behaviour of a backtester that is not flattering itself. The lookahead refusal fires by name on every screen reading a scalar we hold no history of (rs_rank, market_cap, pe_ttm), including a bar formula ANDed with one. Bounded and gated: require_paid, INLINE_MAX_SYMBOLS=50 above which it queues off the request thread, and a 1.2M-cell ceiling. The auth rail (tests/test_screener_auth_surface.py) SKIPS while the flag is off, so it was run with the flag on before arming: 213 backtest tests pass in both states, 0 skipped when on. Rollback is this variable alone."
     },
+    "MEMBER_DRAFTS_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-20",
+      "where": [],
+      "note": "Lane X13 server drafts (api/services/member_drafts.py, /api/me/drafts): ON by default, set on no service. A notebook note's unsaved words (the crash draft) and the widget being built are mirrored to the server per device, so a draft started on one device is offered on another. 0 / false / no / off = every route answers 404 and pages stop mirroring until their next load; every stored row is KEPT (a stop is never a delete). Rollback = set 0."
+    },
     "MEMBER_SYNC_PROBE_ENABLED": {
       "status": "armed",
       "since": "2026-12-20",
@@ -4351,7 +4357,7 @@
       "kind": "config",
       "status": "armed",
       "default": "class",
-      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_PER_CLASS_LIMIT each, instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
+      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_CLASS_LIMITS each (app:2,desktop:1,web:1), instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
     },
     "SESSION_PER_CLASS_LIMIT": {
       "repo": "uct-dashboard",
@@ -4359,7 +4365,15 @@
       "kind": "config",
       "status": "armed",
       "default": "1",
-      "note": "Lane X12: how many sessions of ONE device class (desktop app / web browser / phone or tablet app) an account keeps in SESSION_LIMIT_MODE=class. 1 (default, set on no service) is owner decision D2: an iPhone and an iPad are the same class, so signing in on one signs the other out; 2 would keep both."
+      "note": "Lane X12: the FALLBACK count for a device class SESSION_CLASS_LIMITS does not name (today only the App Review probe), and for a malformed entry there. 1 (default, set on no service). The named classes (app, desktop, web) take their counts from SESSION_CLASS_LIMITS, so this knob no longer decides whether an iPhone and an iPad coexist."
+    },
+    "SESSION_CLASS_LIMITS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::class_limit (read per call at sign-in; comma list of class:count, classes app / desktop / web; a count below 1 is 1; an unnamed class or an unparseable count falls back to SESSION_PER_CLASS_LIMIT)",
+      "kind": "config",
+      "status": "armed",
+      "default": "app:2,desktop:1,web:1",
+      "note": "Lane X12b, owner decision 2026-12-20: in SESSION_LIMIT_MODE=class each device class keeps its own count. app (the iPhone/iPad/Android app) = 2, because an iPhone + an iPad together is a normal member setup and must not sign each other out; a third app sign-in replaces the oldest app session and revokes its phone credential. desktop (the desktop app) = 1 and web (a browser) = 1 stay as strict as D2. The default IS the decision, set on no service. Settings -> Active sessions labels the two apart ('UCT iPhone app' / 'UCT iPad app', from the WebView's User-Agent) but they stay one class. Recovery: 'app:1,desktop:1,web:1' puts back one app session."
     },
     "SESSION_DEVICE_LIMIT": {
       "repo": "uct-dashboard",
@@ -4779,6 +4793,60 @@
       "default": "unset = on (each good current-week build is also written to the shared cache as calendar_weekly_carry with a 30 min TTL, carried by cache_snapshot; a pod whose stale slot is empty re-seeds it from that copy with its original build time, same Monday and good weeks only); 0 = the behaviour before 2026-12-20",
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-20: _WEEKLY_STALE is a module dict, so every boot started empty and the first /api/calendar and /api/calendar/wire after a deploy paid the provider build plus the 30 s TBD-session resolver on the request path (5-40 s in round 0 of every post-deploy run measured on production). Rails: tests/test_calendar_weekly_carry.py."
+    },
+    "DEAL_STATUS_SETS_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/deal_status.py::_sets_carry_enabled, read at each persist and at a process's first sets read",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker"
+      ],
+      "default": "unset = on (each stored day's deal sets are written to DATA_DIR/deal_status_sets.json; a process with no sets adopts TODAY's (ET) copy once, plus today's hand lists, serves it at once with the life it had left (its saved build time and TTL; past it, served and refreshed behind the reader); another day's copy and any copy after reset_cache() are never used); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production, round 0 at +23 s after the #5653 deploy): the leader's first sets build ran on a member's thread and the other first readers waited on _SETS_BUILD_LOCK: /api/leadership 13.2 s, /api/rs-rankings 9.5 s, /api/nhnl/live 6.3 s (29.0 / 13.1 s on the deploy before). Rails: tests/test_deal_status_sets_never_wait.py (mutation-proved)."
+    },
+    "BOOT_ROUND0_WARM": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/main.py::_round0_warm_enabled, read once in the web lifespan",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) and the 260-day breadth window, one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
+      "note": "Lane Q 2026-12-20 (production post-deploy harness): in round 0 (+23 s) and the next deploys' first rounds, etf-index-symbols 5.6-32.5 s, positioning overview 22.3-41.0 s, breadth brief 7.9-45.8 s. The dashboard chain starts at +20 s and reaches its breadth steps minutes later; it never built the 260-day window or the live payload. Rails: tests/test_round0_warm_carries.py."
+    },
+    "POSITIONING_OVERVIEW_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/services/positioning_service.py::_carry_enabled, read at each overview persist and at a process's first overview read",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each built overview is written to DATA_DIR/positioning_overview.json with its wall-clock build time; a process with no overview adopts it with the life it has left: younger than CACHE_TTL_S is fresh, older is served and refreshed behind the reader, older than 6 h is not adopted; never after clear_cache()); 0 = no carry. The first build of any key is single-flighted regardless.",
+      "note": "Lane Q 2026-12-20: /api/positioning/overview 22.3 s in round 0 of the control run, 38.8-41.0 s in the first rounds of the next two deploys. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
+    "SCAN_ETF_SET_AS_LIST": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/services/scan_volume.py::_etf_as_list, read at each ETF-set fetch",
+      "where": [
+        "web",
+        "worker"
+      ],
+      "default": "unset = on (the ETF exclusion set is cached under scan_etf_set as a sorted list, which cache_snapshot carries; readers get a set); 0 = cached as a Python set as before (not carried). The Polygon fetch is single-flighted regardless.",
+      "note": "Lane Q 2026-12-20: a set is not encodable by cache_snapshot, so every boot's first /api/nhnl/live (and IPO / Top-Gainers scan) paid a paginated Polygon reference listing on a member's thread: nhnl/live 4.5-25.3 s in first rounds on production. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
     },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",

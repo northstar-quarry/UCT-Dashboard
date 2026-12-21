@@ -2,7 +2,8 @@
 import { render, cleanup, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, test, expect } from 'vitest'
-import TickerHubUrlDoor, { readHubParam, stripHubParam } from './TickerHubUrlDoor'
+import TickerHubUrlDoor from './TickerHubUrlDoor'
+import { readHubParam, stripHubParam, hubLinkHere, HUB_HOME } from '../../lib/hubLink'
 import { TickerHubProvider, useTickerHub } from './TickerHubContext'
 
 afterEach(cleanup)
@@ -47,4 +48,28 @@ test('the pure readers', () => {
   expect(readHubParam('?hub=a b')).toBeNull()
   expect(stripHubParam('?a=1&hub=X')).toBe('?a=1')
   expect(stripHubParam('?hub=X')).toBe('')
+})
+
+// Lane Y4: an alert's `/today?hub=SYM` opens the hub over the page the member is on (the bell, Today, a notification).
+test('a hub link is re-aimed at the page the member is on, keeping that page\'s own query and hash', () => {
+  expect(HUB_HOME).toBe('/today')
+  expect(hubLinkHere('/today?hub=NVDA', { pathname: '/charts', search: '', hash: '' })).toBe('/charts?hub=NVDA')
+  expect(hubLinkHere('/today?hub=nvda', { pathname: '/morning-wire', search: '?date=2026-12-18', hash: '#top-picks' }))
+    .toBe('/morning-wire?date=2026-12-18&hub=NVDA#top-picks')
+  // an older hub instruction on the page is replaced, never doubled
+  expect(hubLinkHere('/today?hub=AMD', { pathname: '/screener', search: '?hub=NVDA', hash: '' })).toBe('/screener?hub=AMD')
+})
+
+test('every other link is returned unchanged', () => {
+  const here = { pathname: '/charts', search: '', hash: '' }
+  for (const p of ['/research/NVDA', '/charts?sym=NVDA&alert=a1', '/today', '/today?hub=NVDA&x=1', '/today?hub=..%2Fx',
+    '/alerts', 'https://evil.example/today?hub=NVDA', '//evil.example/today?hub=NVDA', null, undefined]) {
+    expect(hubLinkHere(p, here)).toBe(p)
+  }
+  expect(hubLinkHere('/today?hub=NVDA', null)).toBe('/today?hub=NVDA')
+})
+
+test('the re-aimed link opens the hub over that page through the door', () => {
+  at(hubLinkHere('/today?hub=NVDA', { pathname: '/charts', search: '', hash: '' }))
+  expect(seen).toEqual({ path: '/charts', search: '', hash: '', sym: 'NVDA' })
 })

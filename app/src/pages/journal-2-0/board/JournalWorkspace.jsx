@@ -3,6 +3,7 @@
 // widget's own settings. boardModel.js holds the rules, useJournalBoards.js the saved state, and
 // useBoardData.js loads a whole board in one request.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useLongPressBinder } from '../../../components/mobile/useLongPress'
 import { useNavigate } from 'react-router-dom'
 import { AuthContext } from '../../../context/AuthContext'
 import useSWR from 'swr'
@@ -710,6 +711,7 @@ export default function JournalWorkspace() {
   // past the edge of the strip. Only the strip scrolls, never the page.
   const tabStrip = useRef(null)
   const [tabMenu, setTabMenu] = useState(null)     // { id, x, y }: a board tab's right-click menu
+  const boardTabPressFor = useLongPressBinder()    // the same menu from a 500 ms hold on touch
   const [renaming, setRenaming] = useState(null)   // the board whose tab is a name field
   const [draftName, setDraftName] = useState('')
   const startRename = (id) => { setDraftName(boards.boards.find(b => b.id === id)?.name || ''); setRenaming(id) }
@@ -735,7 +737,7 @@ export default function JournalWorkspace() {
             <button key={b.id} type="button" role="tab" className={s.tab} aria-selected={b.id === board.id} tabIndex={b.id === board.id ? 0 : -1}
               aria-haspopup="menu" title="Right-click for more, double-click to rename"
               onClick={() => api.pickBoard(b.id)} onDoubleClick={() => startRename(b.id)}
-              onContextMenu={(e) => { e.preventDefault(); setTabMenu({ id: b.id, x: e.clientX, y: e.clientY }) }}
+              {...boardTabPressFor((e) => { e.preventDefault(); setTabMenu({ id: b.id, x: e.clientX, y: e.clientY }) })}
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
                 const i = boards.boards.findIndex(x => x.id === b.id) + (e.key === 'ArrowRight' ? 1 : -1)

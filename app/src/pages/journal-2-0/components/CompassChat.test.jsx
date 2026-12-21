@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import CompassChat from './CompassChat'
 
@@ -160,6 +160,26 @@ describe('CompassChat', () => {
       expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass…')
     } finally {
       window.matchMedia = real
+    }
+  })
+
+  // Lane Y5 (X9): an iPad WITH a hardware keyboard gets the hint back once it has typed a key a soft keyboard cannot send.
+  it('a touch screen with a hardware keyboard shows the Cmd+Enter hint again', async () => {
+    const { installHardwareKeyboardDetect, __resetHardwareKeyboardForTest } = await import('../../../lib/hardwareKeyboard')
+    useJ2CoachChat.mockReturnValue(_hookReturn())
+    const real = window.matchMedia
+    window.matchMedia = (q) => ({ matches: /hover:\s*none/.test(q), media: q, onchange: null,
+      addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false } })
+    try {
+      installHardwareKeyboardDetect()
+      render(<CompassChat accountId="acc1" />)
+      expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass…')
+      await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true })) })
+      // The hook reads <html data-hw-keyboard> through a MutationObserver (its records arrive as a microtask).
+      await waitFor(() => expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Cmd+Enter to send)'))
+    } finally {
+      window.matchMedia = real
+      __resetHardwareKeyboardForTest()
     }
   })
 })

@@ -322,7 +322,12 @@ export const OWN_SCALE_MARGINS = Object.freeze({ top: 0.62, bottom: 0.04 })
  */
 export function joinsPriceScaleOf(def) {
   const p = def && typeof def === 'object' ? def.placement : null
-  return !!(p && typeof p === 'object' && p.target === 'price' && p.joinPriceScale === true && p.ownScale !== true)
+  if (!(p && typeof p === 'object' && p.target === 'price' && p.ownScale !== true)) return false
+  if (p.joinPriceScale === true) return true
+  // ⭐ (2026-12-20, set d multi_timeframe-D005 / set m M029: R1, S1 and the previous day's high drawn off the top of the
+  // pane) A JAVASCRIPT SCRIPT ON PRICE IS A SCRIPT'S OVERLAY, as a Pine 'overlay = true' one is: its lines join the price
+  // scale (saved ones included, so this is read here and never stamped). An explicit 'joinPriceScale: false' keeps it out.
+  return p.joinPriceScale !== false && !!(def.compute && def.compute.kind === 'script')
 }
 
 export function ownScaleOf(def) {

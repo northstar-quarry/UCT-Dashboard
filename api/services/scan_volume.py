@@ -320,6 +320,21 @@ def full_market_snapshot() -> dict:
 _ETF_TYPES = ("ETF", "ETN", "ETV", "ETS", "FUND")
 _ETF_CACHE_KEY = "scan_etf_set"
 _ETF_TTL = 24 * 3600
+# ⚰️ (lane Q, 2026-12-20) The set was cached as a Python `set`, which `cache_snapshot` cannot encode, so it was
+# never carried across a deploy and every boot's first IPO / Top-Gainers / `/api/nhnl/live` read paid a paginated
+# Polygon reference listing (5 types x up to 30 pages) on a member's thread, several readers at once. It is now
+# cached as a SORTED LIST (carried with the life it has left) and the fetch is single-flighted.
+# SCAN_ETF_SET_AS_LIST=0 = the set as before (still single-flighted).
+_ETF_FETCH_LOCK = threading.Lock()
+
+
+def _etf_as_list() -> bool:
+    return os.environ.get("SCAN_ETF_SET_AS_LIST", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _etf_cached():
+    hit = cache.get(_ETF_CACHE_KEY)
+    return None if hit is None else set(hit)
 
 
 _LISTING_STARTS_KEY = "scan_listing_starts"
@@ -351,9 +366,17 @@ def _etf_symbols() -> set:
     on any error returns the last cached set (possibly empty) so a reference hiccup
     never drops real stocks — it only means ETFs slip through until it recovers.
     """
-    cached = cache.get(_ETF_CACHE_KEY)
+    cached = _etf_cached()
     if cached is not None:
         return cached
+    with _ETF_FETCH_LOCK:
+        cached = _etf_cached()          # a racer fetched while this reader queued
+        if cached is not None:
+            return cached
+        return _etf_fetch()
+
+
+def _etf_fetch() -> set:
     out: set = set()
     try:
         cli = massive._get_client()
@@ -371,9 +394,9 @@ def _etf_symbols() -> set:
                     break
                 url = f"{nxt}&apiKey={cli._api_key}"
     except Exception:
-        return cache.get(_ETF_CACHE_KEY) or set()
+        return _etf_cached() or set()
     # Cache a real result for the day; a transiently-empty result only briefly.
-    cache.set(_ETF_CACHE_KEY, out, ttl=_ETF_TTL if out else 300)
+    cache.set(_ETF_CACHE_KEY, sorted(out) if _etf_as_list() else out, ttl=_ETF_TTL if out else 300)
     return out
 
 

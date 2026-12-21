@@ -34,7 +34,8 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setattr(auth_db, "_DB_PATH", str(tmp_path / "auth.db"))
     auth_db.init_db()
     monkeypatch.setattr(session_guard, "_post_owner_alert", lambda _t: None)
-    for k in ("SESSION_DEVICE_LIMIT", "SESSION_LIMIT_MODE", "SESSION_PER_CLASS_LIMIT", "APP_REVIEW_EMAIL",
+    for k in ("SESSION_DEVICE_LIMIT", "SESSION_LIMIT_MODE", "SESSION_PER_CLASS_LIMIT", "SESSION_CLASS_LIMITS",
+              "APP_REVIEW_EMAIL",
               "SESSION_SHARING_GUARD_ENABLED", "SESSION_SHARING_MIN_LOGINS", "SESSION_SHARING_MIN_NETWORKS"):
         monkeypatch.delenv(k, raising=False)
 
@@ -78,6 +79,28 @@ def test_session_class(ua, cls):
 
 def test_the_default_mode_is_per_class():
     assert session_guard.limit_mode() == "class" and session_guard.per_class_limit() == 1
+    limits = {c: session_guard.class_limit(c) for c in ("phone_app", "desktop_app", "web", "probe")}
+    assert limits == {"phone_app": 2, "desktop_app": 1, "web": 1, "probe": 1}, "app:2,desktop:1,web:1 by default"
+
+
+@pytest.mark.parametrize("knob,expect", [
+    ("app:1", {"phone_app": 1, "desktop_app": 1, "web": 1}),
+    ("app:3, Desktop:2 ,web:1", {"phone_app": 3, "desktop_app": 2, "web": 1}),
+    ("web:2", {"phone_app": 1, "desktop_app": 1, "web": 2}),   # unnamed classes: SESSION_PER_CLASS_LIMIT (1)
+    ("app:x,desktop:0", {"phone_app": 1, "desktop_app": 1, "web": 1}),  # malformed / below 1: never 0 kept
+    ("garbage", {"phone_app": 1, "desktop_app": 1, "web": 1}),
+])
+def test_the_class_limits_knob(monkeypatch, knob, expect):
+    monkeypatch.setenv("SESSION_CLASS_LIMITS", knob)
+    monkeypatch.delenv("SESSION_PER_CLASS_LIMIT", raising=False)
+    assert {c: session_guard.class_limit(c) for c in expect} == expect
+
+
+def test_an_unnamed_class_falls_back_to_the_per_class_limit(monkeypatch):
+    monkeypatch.delenv("SESSION_CLASS_LIMITS", raising=False)
+    monkeypatch.setenv("SESSION_PER_CLASS_LIMIT", "3")
+    assert session_guard.class_limit("probe") == 3
+    assert session_guard.class_limit("web") == 1, "a named class ignores the fallback"
 
 
 def test_desktop_app_browser_and_phone_all_stay_signed_in(db):
@@ -105,20 +128,39 @@ def test_a_second_desktop_app_replaces_the_first(db):
     assert _tokens(uid) == {w, d2}
 
 
-def test_a_tablet_app_replaces_the_phone_app_and_revokes_its_credential(db, monkeypatch):
+def test_an_iphone_and_an_ipad_stay_signed_in_together(db):
+    uid = _user()
+    w = _sign_in(uid, CHROME)
+    d = _sign_in(uid, DESKTOP)
+    p = _sign_in(uid, IPHONE)
+    t = _sign_in(uid, IPAD)
+    assert _tokens(uid) == {w, d, p, t}, "iPhone + iPad is a normal member setup: neither signs the other out"
+
+
+def test_a_third_app_replaces_the_oldest_app_and_revokes_its_credential(db, monkeypatch):
     uid = _user()
     w = _sign_in(uid, CHROME)
     p = _sign_in(uid, IPHONE)
+    t = _sign_in(uid, IPAD)
     revoked = []
     from api.services import device_login
     monkeypatch.setattr(device_login, "revoke_linked", lambda conn, toks, why: revoked.extend((t, why) for t in toks))
-    t = _sign_in(uid, IPAD)
-    assert _tokens(uid) == {w, t}
+    a = _sign_in(uid, ANDROID)
+    assert _tokens(uid) == {w, t, a}
     assert revoked == [(p, "device_limit")], "the replaced phone app must not sign itself straight back in"
 
 
-def test_per_class_limit_two(db, monkeypatch):
-    monkeypatch.setenv("SESSION_PER_CLASS_LIMIT", "2")
+def test_app_one_puts_back_a_single_app_session(db, monkeypatch):
+    monkeypatch.setenv("SESSION_CLASS_LIMITS", "app:1,desktop:1,web:1")
+    uid = _user()
+    w = _sign_in(uid, CHROME)
+    _sign_in(uid, IPHONE)
+    t = _sign_in(uid, IPAD)
+    assert _tokens(uid) == {w, t}
+
+
+def test_web_two_keeps_two_browsers(db, monkeypatch):
+    monkeypatch.setenv("SESSION_CLASS_LIMITS", "app:2,desktop:1,web:2")
     uid = _user()
     w1, w2 = _sign_in(uid, CHROME), _sign_in(uid, SAFARI)
     w3 = _sign_in(uid, CHROME)
