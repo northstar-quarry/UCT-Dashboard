@@ -1,20 +1,22 @@
-"""The calendar's last good week survives a deploy (lane Q, 2026-12-20).
+"""The calendar's last good week survives a deploy (lane Q, 2026-12-20; on the volume since 2026-12-21).
 
 `_WEEKLY_STALE` is a module dict, so a fresh pod started with an empty slot and the first `/api/calendar` (and
 `/api/calendar/wire`, through the wire detector) paid the whole provider build plus the 30 s TBD-session resolver on
-the request path: 5-40 s in round 0 of every post-deploy run on production. A good build is now also written to the
-SHARED cache (which `cache_snapshot` carries with the life it has left) and a boot re-seeds the slot from it with its
-ORIGINAL build time. These rails pin: the carry round-trips a deploy, the seeded week is served without a build, a
-deploy never extends its life, a week from another Monday is never seeded, and the knob restores the old path.
+the request path: 5-40 s in round 0 of every post-deploy run on production. A good build is written to the volume
+(DATA_DIR/calendar_weekly_carry.json) and a boot re-seeds the slot from it with its ORIGINAL build time. The first
+version used the shared cache, an LRU of 1,000 entries that evicted the carry before the deploy (26.5 s in round 0 on
+2026-12-21). These rails pin: the carry round-trips a deploy, it survives a full shared cache, the seeded week is
+served without a build, a deploy never extends its life, a week from another Monday or a bad week is never seeded, a
+torn file falls back to the build, and the knob restores the old path.
 """
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
 
 from api.routers import calendar as cal
-from api.services import cache_snapshot as cs
 from api.services.cache import TTLCache
 from api.services.serve_stale import ServeStale
 
@@ -25,11 +27,13 @@ def _week(monday: str, sym: str = "AAPL") -> dict:
 
 
 @pytest.fixture
-def fresh(monkeypatch):
-    """A new pod: empty slot, empty shared cache, and a build that must not be called unless a test allows it."""
+def fresh(monkeypatch, tmp_path):
+    """A new pod: empty slot, empty shared cache, the volume at tmp_path, and a build that must not be called unless a
+    test allows it."""
     monkeypatch.setattr(cal, "_WEEKLY_STALE", ServeStale("calendar_weekly", cal._WEEKLY_STALE_MAX_AGE))
     shared = TTLCache()
     monkeypatch.setattr(cal, "cache", shared)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.delenv("CALENDAR_WEEKLY_CARRY", raising=False)
     calls = []
 
@@ -37,18 +41,23 @@ def fresh(monkeypatch):
         calls.append(1)
         return _week(cal._week_dates()[0].isoformat(), "BUILT")
     monkeypatch.setattr(cal, "_build_current_week", _build)
-    return shared, calls
+    return tmp_path, calls
 
 
-def _carry(shared, payload, built_at):
-    shared.set(cal._WEEKLY_CARRY_KEY, {"payload": payload, "built_at": built_at},
-               ttl=max(1.0, cal._WEEKLY_STALE_MAX_AGE - (time.time() - built_at)))
+def _carry(vol, payload, built_at):
+    (vol / cal._WEEKLY_CARRY_FILE).write_text(json.dumps({"payload": payload, "built_at": built_at}),
+                                              encoding="utf-8")
+
+
+def _new_pod(monkeypatch):
+    monkeypatch.setattr(cal, "_WEEKLY_STALE", ServeStale("calendar_weekly", cal._WEEKLY_STALE_MAX_AGE))
+    monkeypatch.setattr(cal, "cache", TTLCache())
 
 
 def test_a_carried_week_is_served_without_a_build(fresh):
-    shared, calls = fresh
+    vol, calls = fresh
     monday = cal._week_dates()[0].isoformat()
-    _carry(shared, _week(monday, "CARRIED"), time.time() - 600)
+    _carry(vol, _week(monday, "CARRIED"), time.time() - 600)
     cal._seed_weekly_from_carry()
     _value, age = cal._WEEKLY_STALE.peek("current")
     assert age is not None and age >= 599, "the slot must count from the week's build, not the boot"
@@ -56,18 +65,30 @@ def test_a_carried_week_is_served_without_a_build(fresh):
     assert out["days"][monday]["bmo"][0]["sym"] == "CARRIED"
 
 
+def test_a_good_build_round_trips_a_deploy_even_past_a_full_shared_cache(fresh, monkeypatch):
+    """2026-12-21: the carry lived in the 1,000-entry LRU and was evicted before the deploy. On the volume it is not."""
+    vol, calls = fresh
+    monday = cal._week_dates()[0].isoformat()
+    cal._carry_weekly(_week(monday, "SAVED"))
+    for i in range(1200):                           # the pod's ordinary churn
+        cal.cache.set(f"research_{i}", {"i": i}, ttl=600)
+    _new_pod(monkeypatch)
+    out = cal._get_calendar_payload(None)
+    assert out["days"][monday]["bmo"][0]["sym"] == "SAVED", "the request must be served the carried week"
+
+
 def test_a_deploy_never_extends_the_week_s_life(fresh):
     """Past the slot's bound the carried week is not served: the old synchronous build runs."""
-    shared, calls = fresh
+    vol, calls = fresh
     monday = cal._week_dates()[0].isoformat()
-    _carry(shared, _week(monday, "OLD"), time.time() - cal._WEEKLY_STALE_MAX_AGE - 60)
+    _carry(vol, _week(monday, "OLD"), time.time() - cal._WEEKLY_STALE_MAX_AGE - 60)
     out = cal._get_calendar_payload(None)
     assert calls == [1] and out["days"][monday]["bmo"][0]["sym"] == "BUILT"
 
 
 def test_a_week_from_another_monday_is_never_seeded(fresh):
-    shared, calls = fresh
-    _carry(shared, _week("2020-01-06", "STALEWEEK"), time.time() - 60)
+    vol, calls = fresh
+    _carry(vol, _week("2020-01-06", "STALEWEEK"), time.time() - 60)
     cal._seed_weekly_from_carry()
     assert cal._WEEKLY_STALE.peek("current") == (None, None)
     out = cal._get_calendar_payload(None)
@@ -75,39 +96,33 @@ def test_a_week_from_another_monday_is_never_seeded(fresh):
 
 
 def test_a_bad_week_is_never_seeded(fresh):
-    shared, calls = fresh
+    vol, calls = fresh
     monday = cal._week_dates()[0].isoformat()
-    _carry(shared, {"week_start": monday, "source": "error", "days": {}}, time.time() - 60)
+    _carry(vol, {"week_start": monday, "source": "error", "days": {}}, time.time() - 60)
     cal._seed_weekly_from_carry()
     assert cal._WEEKLY_STALE.peek("current") == (None, None)
 
 
+def test_a_torn_or_missing_carry_falls_back_to_the_build(fresh):
+    vol, calls = fresh
+    (vol / cal._WEEKLY_CARRY_FILE).write_text("{torn", encoding="utf-8")
+    cal._seed_weekly_from_carry()
+    assert cal._WEEKLY_STALE.peek("current") == (None, None)
+    (vol / cal._WEEKLY_CARRY_FILE).unlink()
+    out = cal._get_calendar_payload(None)
+    assert calls == [1] and out["source"] == "live"
+
+
 def test_the_knob_off_is_the_old_path(fresh, monkeypatch):
-    shared, calls = fresh
+    vol, calls = fresh
     monkeypatch.setenv("CALENDAR_WEEKLY_CARRY", "0")
     monday = cal._week_dates()[0].isoformat()
-    _carry(shared, _week(monday, "CARRIED"), time.time() - 60)
+    _carry(vol, _week(monday, "CARRIED"), time.time() - 60)
     out = cal._get_calendar_payload(None)
     assert calls == [1] and out["days"][monday]["bmo"][0]["sym"] == "BUILT"
-    shared.invalidate(cal._WEEKLY_CARRY_KEY)
+    (vol / cal._WEEKLY_CARRY_FILE).unlink()
     cal._carry_weekly(_week(monday))
-    assert shared.get(cal._WEEKLY_CARRY_KEY) is None, "knob off must not write the carry"
-
-
-def test_a_good_build_writes_the_carry_and_it_survives_the_snapshot(fresh, tmp_path):
-    shared, _calls = fresh
-    monday = cal._week_dates()[0].isoformat()
-    cal._carry_weekly(_week(monday, "SAVED"))
-    carried = shared.get(cal._WEEKLY_CARRY_KEY)
-    assert carried["payload"]["days"][monday]["bmo"][0]["sym"] == "SAVED"
-    (_k, _v, expires_at), = [r for r in shared.items_with_expiry() if r[0] == cal._WEEKLY_CARRY_KEY]
-    assert expires_at - time.time() <= cal._WEEKLY_STALE_MAX_AGE + 1
-    path = str(tmp_path / "snap.json")
-    cs.save(shared, path)
-    pod = TTLCache()
-    cs.restore(pod, path, priority=True)
-    got = pod.get(cal._WEEKLY_CARRY_KEY)
-    assert got is not None and got["payload"]["week_start"] == monday, "the carry did not survive the snapshot"
+    assert not (vol / cal._WEEKLY_CARRY_FILE).exists(), "knob off must not write the carry"
 
 
 def test_every_good_build_is_carried():

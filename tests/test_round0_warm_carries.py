@@ -109,6 +109,7 @@ def _new_process():
         ps._cache.clear()
         ps._refreshing.clear()
         ps._carry_tried["v"] = False
+        ps._carry_hold["until"] = 0.0
 
 
 def _wait_refresh(n, builds):
@@ -126,8 +127,9 @@ def test_a_restarted_process_answers_the_carried_overview_without_building(pos):
     assert ps.overview()["generated_at"] == "b1" and len(builds) == 1
 
 
-def test_the_carried_overview_keeps_only_the_life_it_had_left(pos):
+def test_the_carried_overview_keeps_only_the_life_it_had_left(pos, monkeypatch):
     tmp, builds = pos
+    monkeypatch.setenv("POSITIONING_CARRY_REFRESH_DELAY_S", "0")
     ps.overview()
     doc = json.loads((tmp / ps.CARRY_FILE).read_text())
     doc["built_at"] -= ps.CACHE_TTL_S + 60                     # built 11 min before the restart
@@ -216,7 +218,8 @@ def test_every_round0_step_resolves_and_runs_in_order_each_on_its_own(monkeypatc
     m._start_round0_warm_background()
     assert started == ["round0-warmer"]
     assert ran == list(m.ROUND0_WARM_STEPS)
-    assert {"etf-index-symbols", "positioning-overview", "breadth-live", "breadth-260"} == set(ran)
+    assert {"etf-index-symbols", "positioning-overview", "breadth-live", "breadth-260", "rs-rankings-body",
+            "breadth-brief", "breadth-analogues"} == set(ran)
 
 
 def test_knob_off_does_not_start_the_thread(monkeypatch):
@@ -239,3 +242,61 @@ def test_the_lifespan_starts_it():
 def test_the_cheap_steps_run_before_the_positioning_build():
     import api.main as m
     assert m.ROUND0_WARM_STEPS[-1] == "positioning-overview"
+
+
+def test_a_stale_adopted_copy_waits_out_the_boot_window_before_refreshing(pos, monkeypatch):
+    """2026-12-21 production: the adopted copy was past its TTL and its refresh ran at boot at 40-78% of the leader."""
+    tmp, builds = pos
+    monkeypatch.delenv("POSITIONING_CARRY_REFRESH_DELAY_S", raising=False)
+    ps.overview()
+    doc = json.loads((tmp / ps.CARRY_FILE).read_text())
+    doc["built_at"] -= ps.CACHE_TTL_S + 60
+    (tmp / ps.CARRY_FILE).write_text(json.dumps(doc))
+    _new_process()
+    for _ in range(3):
+        assert ps.overview()["generated_at"] == "b1"
+    time.sleep(0.1)
+    assert len(builds) == 1 and not ps._refreshing, "the refresh ran inside the boot window"
+    ps._carry_hold["until"] = 0.0                              # the window has passed
+    assert ps.overview()["generated_at"] == "b1"
+    _wait_refresh(2, builds)
+    assert len(builds) == 2
+
+
+def test_the_rs_rankings_body_is_made_at_boot(monkeypatch):
+    """2026-12-21 first market-hours deploy: the bytes were first made at +660 s, so round 0 made them (12.5 s)."""
+    import api.main as m
+    from api.routers import rs_ranking
+    called = []
+    monkeypatch.setattr(rs_ranking, "warm_body", lambda: called.append(1) or "made")
+    m._round0_warm_step("rs-rankings-body")()
+    assert called == [1]
+    assert m.ROUND0_WARM_STEPS.index("rs-rankings-body") < m.ROUND0_WARM_STEPS.index("positioning-overview")
+
+
+def test_the_breadth_brief_is_made_at_boot_unless_the_summary_is_off(monkeypatch):
+    """2026-12-21 first market-hours deploy: the brief took 19.4 s in round 0."""
+    import api.main as m
+    from api.routers import breadth_monitor
+    from api.services import breadth_brief_writer as writer
+    called = []
+    monkeypatch.setattr(breadth_monitor, "latest_brief", lambda: called.append(1) or {})
+    monkeypatch.setattr(writer, "enabled_for", lambda *a, **k: "on")
+    m._round0_warm_step("breadth-brief")()
+    assert called == [1]
+    monkeypatch.setattr(writer, "enabled_for", lambda *a, **k: "off")
+    m._round0_warm_step("breadth-brief")()
+    assert called == [1]
+    assert m.ROUND0_WARM_STEPS.index("breadth-260") < m.ROUND0_WARM_STEPS.index("breadth-brief")
+
+
+def test_the_breadth_analogues_are_matched_at_boot(monkeypatch):
+    """2026-12-21 first market-hours deploy: the deep analogue match took 12.2 s in round 0."""
+    import api.main as m
+    from api.services import breadth_analogues
+    called = []
+    monkeypatch.setattr(breadth_analogues, "find_deep_analogues", lambda top_n=5, live_row=None: called.append(top_n) or {})
+    m._round0_warm_step("breadth-analogues")()
+    assert called == [5]
+    assert m.ROUND0_WARM_STEPS.index("breadth-analogues") < m.ROUND0_WARM_STEPS.index("positioning-overview")
+

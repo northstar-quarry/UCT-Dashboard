@@ -2489,11 +2489,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         verify_repaired = False
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
 
+        # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
+        asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
+                        and isinstance(t.get("text"), str)]
+
         def verified(source: str) -> Any:
             """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
             if source not in verdicts:
                 verdicts[source] = door_self_verify.edit_keeps_colours(
-                    door_self_verify.verify_js(source, message, chart), (prior or {}).get("source") if prior else None)
+                    door_self_verify.verify_js(source, message, chart, earlier=asked_before),
+                    (prior or {}).get("source") if prior else None)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]

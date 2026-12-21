@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import DocumentPreviewSheet from './DocumentPreviewSheet'
+import { TOO_BIG } from '../../../../lib/saveFile'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 
 // Wave I shipped a native <iframe>; Wave J replaces the preview area with
@@ -133,5 +134,39 @@ describe('DocumentPreviewSheet — G-064 insert into the note behind the sheet',
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }))
     expect(await within(dialog).findByRole('button', { name: 'Insert into a note…' })).toBeInTheDocument()
     __resetNotebookFlags()
+  })
+})
+
+// ⛔ (2026-12-21) A FAILED DOWNLOAD SAYS SO IN THE PAGE, NEVER IN A NATIVE alert(). The native shells forbid alert()
+// (rawErrorSurface.test.js names it), and the caught exception's own text is never shown: only the too-large sentence
+// lib/saveFile.js wrote for members, else one plain sentence. The app's share-sheet path is the one that can fail.
+describe('DocumentPreviewSheet: a download that fails', () => {
+  afterEach(() => { delete window.uctNative; vi.restoreAllMocks() })
+  const inTheApp = () => {
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: ['saveFile'], saveFile: vi.fn(async () => {}) }
+  }
+
+  it('a server refusal shows one plain sentence in a toast, not the error text and not an alert', async () => {
+    inTheApp()
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 503, blob: async () => new Blob([]) })
+    render(<DocumentPreviewSheet open href={HREF} name="report.pdf" onClose={vi.fn()} />)
+    fireEvent.click(screen.getByTestId('document-download'))
+    const toast = (await screen.findByText('Could not download the file.')).closest('[role="status"]')
+    expect(toast).not.toHaveTextContent('503')
+    expect(alertSpy).not.toHaveBeenCalled()
+    fireEvent.click(within(toast).getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(screen.queryByText('Could not download the file.')).not.toBeInTheDocument())
+  })
+
+  it('a file too large for the app shows the too-large sentence', async () => {
+    inTheApp()
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, blob: async () => ({ size: 21 * 1024 * 1024, type: 'application/pdf' }) })
+    render(<DocumentPreviewSheet open href={HREF} name="report.pdf" onClose={vi.fn()} />)
+    fireEvent.click(screen.getByTestId('document-download'))
+    expect(await screen.findByText(TOO_BIG)).toBeInTheDocument()
+    expect(window.uctNative.saveFile).not.toHaveBeenCalled()
+    expect(alertSpy).not.toHaveBeenCalled()
   })
 })
