@@ -639,6 +639,16 @@ export const SHORTCUTS = Object.freeze([
     target: 'window', capture: true, inEditable: true, repeat: true,
     why: 'Board pre-mount: a press restarts the quiet spell before the next hidden board mounts.',
   }),
+  // An OBSERVER, outside text fields only (inEditable: false): the first key pressed with nothing editable focused
+  // means a hardware keyboard (an on-screen one only exists over a text field), so an iPad gets its key hints back
+  // (lib/hardwareKeyboard.js). It unbinds itself after that first key.
+  decl({
+    id: 'device.hardwareKeyboard',
+    chord: { any: true },
+    observe: true,
+    target: 'window', capture: true, inEditable: false, repeat: true,
+    why: 'Touch tier: a key outside a text field means a hardware keyboard, so key hints show.',
+  }),
 ])
 
 const BY_ID = new Map(SHORTCUTS.map((d) => [d.id, d]))
