@@ -117,7 +117,7 @@ function glyphText(ctx, mk, x, cy, s, under) {
 export function paintGlyphMarkers(ctx, markers, m) {
   for (const mk of markers) {
     if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
-    const glyph = GLYPH_OF[mk.shape] || (mk.edge ? NATIVE_GLYPH[mk.shape] : null)
+    const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded ? NATIVE_GLYPH[mk.shape] : null)
     if (!glyph) continue
     const x = m.timeToX(mk.time)
     if (mk.edge) {
@@ -134,7 +134,10 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const held = m.barAt(mk.time)
     // a host point with no value (whitespace) is no point: the glyph stands on `mk.stand` there, if it has one
     const valued = held && (Number.isFinite(held.high) || Number.isFinite(held.low) || Number.isFinite(held.value))
-    const bar = valued ? held : (Number.isFinite(mk.stand) ? { high: mk.stand, low: mk.stand, value: mk.stand } : null)
+    // (2026-12-21) a mark at its own price (`atPriceMiddle`) stands on that price, host point or not
+    const own = mk.position === 'atPriceMiddle' && Number.isFinite(mk.price) ? mk.price : null
+    const bar = valued ? held : own !== null ? { high: own, low: own, value: own }
+      : (Number.isFinite(mk.stand) ? { high: mk.stand, low: mk.stand, value: mk.stand } : null)
     if (x == null || !bar) continue
     const s = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
     const hi = Number.isFinite(bar.high) ? bar.high : bar.value
@@ -356,7 +359,21 @@ export function markersFor({ column, times, marker, color,
  */
 // ⭐ 3c: `attachGlyphs(primitive)` is binder's capability (only binder attaches a primitive: primitiveGate.test.js);
 // without it the extended shapes are not drawn, never attached from here.
-export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null) {
+/** ⭐ (2026-12-21, rig P5688g N902: every drop arrow in ONE column) the times at which `series` holds a value. LWC's
+ *  markers plugin places a marker with `dataByIndex(i, NearestLeft)`, and a series' plot list holds only valued points,
+ *  so a native marker on a bar where its host is blank snaps onto the host's previous valued point. null: unknown. */
+export function valuedTimes(series) {
+  let rows = null
+  try { rows = series && typeof series.data === 'function' ? series.data() : null } catch { rows = null }
+  if (!Array.isArray(rows)) return null
+  const out = new Set()
+  for (const d of rows) {
+    if (d && (Number.isFinite(d.value) || Number.isFinite(d.close))) out.add(typeof d.time === 'object' ? JSON.stringify(d.time) : d.time)
+  }
+  return out
+}
+
+export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false } = {}) {
   let controller = null
   let last = null
   let glyphs = null
@@ -371,8 +388,13 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       // ⭐ 3c: LWC's four shapes stay LWC markers; every other shape goes to the glyph primitive on the same series
       // (a host that cannot hold the primitive keeps an edge mark on its bar, as before, rather than losing it)
       const native = typeof attachGlyphs === 'function' ? isNative : (m) => LWC_MARKER_SHAPES.includes(m.shape)
-      const markers = all.filter(native)
-      const extended = all.filter((m) => !native(m))
+      // ⭐ (2026-12-21) on a sibling host (`strandable`), a native marker on a bar the host leaves blank is stranded: the
+      // library would move it to the host's previous point, so the glyph primitive draws it on its own bar instead
+      const held = strandable && typeof attachGlyphs === 'function' ? valuedTimes(series) : null
+      const key = (t) => (typeof t === 'object' ? JSON.stringify(t) : t)
+      const stranded = (m) => held !== null && native(m) && !held.has(key(m.time))
+      const markers = all.filter((m) => native(m) && !stranded(m))
+      const extended = all.filter((m) => !native(m)).concat(all.filter(stranded).map((m) => ({ ...m, stranded: true })))
       if (extended.length && !glyphs && typeof attachGlyphs === 'function') {
         glyphs = createGlyphPrimitive()
         try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }

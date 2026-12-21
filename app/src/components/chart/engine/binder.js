@@ -3778,7 +3778,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         const own = displacedColumn(columns.get(b.key), markShift)
         if (own) {
           if (!markerLayer) {
-            markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim))
+            // (2026-12-21) a sibling host can be blank on a marked bar: its natives there are drawn by the glyph primitive
+            markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim),
+              { strandable: markerHost === siblingHost && siblingHost !== null })
             // the host it rides, and whether it outlives the plot's own series
             // (`removeRunSeries` clears a price-hosted layer when the binding goes)
             markerLayer.host = markerHost
