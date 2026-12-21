@@ -38,7 +38,12 @@ const ROOT = path.resolve(__dirname)
 // exact walk after each sweep landed) plus one non-UI site in the offline
 // data layer (`lib/offline/notebookDb.js`, fixed directly, not swept).
 // ROOT now covers everything — do not narrow this back down.
-const IN_SCOPE = [ROOT]
+// ⛔ WIDENED 2026-12-21 (Lane R): `app/src/lib/` too. lib/saveFile.js's `saveFileOrSay` showed a native alert() with
+// the caught error's text, from code every page calls (a download refused in the iOS app), and this rail never looked
+// there. lib/ code has no screen of its own: it says a sentence through lib/appToast.js. Do not narrow this back down.
+const LIB = path.resolve(__dirname, '../../lib')
+const SRC = path.resolve(__dirname, '../..')
+const IN_SCOPE = [ROOT, LIB]
 const inScope = (p) => IN_SCOPE.some((s) => p === s || p.startsWith(s + path.sep))
 
 function sourceFiles(dir = ROOT, out = []) {
@@ -139,7 +144,18 @@ function violations(file) {
   return found
 }
 
-const FILES = sourceFiles().filter(inScope)
+const FILES = [...sourceFiles(ROOT), ...sourceFiles(LIB)].filter(inScope)
+
+// ⭐ lib/ HOLDS DIAGNOSTIC STATE, NOT ONLY SURFACES. These files keep a clipped error string in a `status()` object
+// that devtools and the health beacons read, never a screen; rule (B) is about text a MEMBER reads. Named here, file by
+// file, with the sink: an alert() in any of them still fails, and a row whose file no longer holds the pattern fails
+// too (the list may only shrink). Never add a file whose string reaches the page.
+const DIAGNOSTIC_STATE = {
+  'lib/minuteFrames/consumer.js': 'st.lastError: the minute-frame consumer status() (devtools / health), never rendered',
+  'lib/storagePersist.js': 'out.error: askPersistOnce result, kept in the device store status().storage (health), never rendered',
+}
+const rel = (f) => path.relative(SRC, f).split(path.sep).join('/')
+const exempt = (v) => DIAGNOSTIC_STATE[rel(v.file)] && /rendered into a string/.test(v.what)
 
 describe('raw-error class — member-facing surfaces never render a raw exception', () => {
   it('finds a real, non-trivial set of Notebook source files to check', () => {
@@ -147,12 +163,25 @@ describe('raw-error class — member-facing surfaces never render a raw exceptio
     expect(FILES.length).toBeGreaterThan(20)
   })
 
+  it('scans app/src/lib too (non-vacuity for the widened scope)', () => {
+    const lib = FILES.filter((f) => f.startsWith(LIB + path.sep))
+    expect(lib.length).toBeGreaterThan(20)
+    expect(lib.some((f) => f.endsWith(`${path.sep}saveFile.js`))).toBe(true)
+  })
+
   it('no native alert(), and no caught exception rendered into member-facing text', () => {
-    const all = FILES.flatMap(violations)
+    const all = FILES.flatMap(violations).filter((v) => !exempt(v))
     const report = all
-      .map((v) => `  ${path.relative(ROOT, v.file)}:${v.line} — ${v.what}`)
+      .map((v) => `  ${path.relative(SRC, v.file)}:${v.line} — ${v.what}`)
       .join('\n')
     expect(all, `raw-error violations:\n${report}`).toEqual([])
+  })
+})
+
+describe('the diagnostic-state rows are still true (the list only shrinks)', () => {
+  it.each(Object.keys(DIAGNOSTIC_STATE))('%s still keeps an error string (else delete its row)', (file) => {
+    const hits = violations(path.join(SRC, file)).filter((v) => /rendered into a string/.test(v.what))
+    expect(hits.length).toBeGreaterThan(0)
   })
 })
 
