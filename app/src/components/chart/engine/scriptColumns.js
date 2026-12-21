@@ -215,12 +215,15 @@ export function readSupply(def, bars, ctx, computeFor) {
   const ib = ctx && Array.isArray(ctx.intrabarDays) ? ctx.intrabarDays : null
   const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
     + (ib ? `|ib:${ib.length}:${ib.length ? ib[ib.length - 1].t : ''}:${ib.length ? ib[ib.length - 1].c : ''}` : '')
-    + (daily ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
+    + (daily || (ctx && ctx.dailyFrame && isBelowADay(ctx.tf) && timeframes.some((t) => t === 'W' || t === 'M'))
+      ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
   // ⭐ (2026-12-13) THE CHART'S OWN DAILY READ k DAYS BACK, AS ONE PLACEMENT: the formula lane's `tf(field[k], 'D')` is the
   // field of daily bar j - k placed where daily bar j is (`interpret.js`, `supply.place`), so the daily bars' own index is
   // placed ONCE a run and every k of every field is read off it (a 14-day ATR reads 42 values: one placement, not 42
   // computes). Held equal to the formula lane bar for bar by jsLaneTfBack.test.js.
-  const frame = daily ? ctx.dailyFrame : null
+  // ⭐⭐ (2026-12-20) the daily frame is used by a weekly or monthly read below a day too (`weeksOnDays`), whenever handed
+  const frame = daily ? ctx.dailyFrame
+    : (ctx && ctx.dailyFrame && isBelowADay(ctx.tf) && timeframes.some((t) => t === 'W' || t === 'M') ? ctx.dailyFrame : null)
   let dayIndex = null
   const dailyBack = (field, back) => {
     const rows = frame.bars
@@ -230,6 +233,21 @@ export function readSupply(def, bars, ctx, computeFor) {
       const row = Number.isInteger(j) && j - back >= 0 ? rows[j - back] : null
       return row && Number.isFinite(row[f]) ? row[f] : null
     })
+  }
+  // ⭐⭐ (2026-12-20) A WEEKLY OR MONTHLY READ BELOW A DAY IS COMPUTED ON THE DAILY BARS, as Deepvue and TradingView read
+  // real weekly bars: weeks resampled from the chart's own 5 minute bars closed on the last 5 minute bar (not the official
+  // close; the post-market's with extended hours on) and began where the chart's history did. On a daily chart each day
+  // shows the last COMPLETED week (`interpret.js`), so placing that column on the day each chart bar is inside is the
+  // same last completed week, never the forming one. Held equal by jsLaneWeeksOnDays.test.js and its server twin.
+  const weeksOnDays = (tf, field, back) => {
+    const cols = computeFor(readDefinition(def, '', tf, field, back, false), frame.bars, {},
+      { ...(ctx || {}), tf: 'D', hostPane: undefined, dailyFrame: undefined, intrabarDays: undefined }) || {}
+    const err = columnErrors(cols).v
+    if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${tf} could not be computed` }
+    const c = cols.v
+    if (!c || c.length !== frame.bars.length) return null
+    const placed = frame.place(Float64Array.from(c, (v) => (Number.isFinite(v) ? v : NaN)), bars, String(ctx.tf), { inside: true })
+    return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
   }
   const read = (key) => {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
@@ -260,6 +278,10 @@ export function readSupply(def, bars, ctx, computeFor) {
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
       const v = dailyBack(field, back)
       if (v.length === bars.length) return { v }
+    }
+    if (frame && !sym && (tf === 'W' || tf === 'M') && !inside && typeof frame.place === 'function') {
+      const w = weeksOnDays(tf, field, back)
+      if (w) return w
     }
     // ⭐⭐ (2026-12-19, the owner's ATR% cloud: "daily SMA and ATR on every timeframe") A READ AT THE CHART'S OWN TIMEFRAME
     // IS THE CHART'S OWN BARS, as Pine's request.security at the chart's timeframe is (and Deepvue's `resolve` of '1D' on a

@@ -32,7 +32,7 @@ import { formulaDataReadOf } from './ast/parse.js'
 import { dataReadsOnDailyBars, dataFreshnessRecordOf, markDataFreshness, placeDataReadRows, scriptDataReadsOf } from './otherSymbols'
 import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 // ⭐⭐ (2026-12-01) a JavaScript indicator's declared reads are the formula lane's trees (`jsLane/scriptReads.js`)
-import { scriptReadTrees } from './jsLane/scriptReads.js'
+import { scriptReadTrees, scriptReadsOf } from './jsLane/scriptReads.js'
 
 /** The document as the binding at `inputs` draws it (its knob arms pruned; a knob test reads inputs only), or the saved
  *  document when no inputs are given. */
@@ -50,13 +50,22 @@ export function dailyDataTree(id) {
   return { type: 'tf', value: 'D', args: [{ type: 'sym', value: id, args: [{ type: 'series', name: 'close' }] }] }
 }
 
+const OWN_DAILY_TREE = Object.freeze({ type: 'tf', value: 'D', args: [{ type: 'series', name: 'close' }] })
+
 function treesOf(def) {
   const c = def && def.compute
   if (!c || typeof c !== 'object') return []
   // ⭐⭐ (2026-12-04, capability matrix A1936 / A2679) and its declared UCT data reads (`bar.data(id)`), each read INSIDE
   // a daily read below a day (E1, as a formula's must be: `scriptColumns.js::dataReadDefinition`), so their DAILY bars
   // are fetched and placed here. Asked only below a day (`dailyReadNeeds` / `dailyReadSupplyFor` callers).
-  if (c.kind === 'script') return [...scriptReadTrees(def), ...scriptDataReadsOf(def).map(dailyDataTree)]
+  // ⭐⭐ (2026-12-20) and a WEEKLY or MONTHLY read below a day is computed on the symbol's DAILY bars too (the official
+  // closes, every week the daily bars hold: `scriptColumns.js::weeksOnDays`), never on weeks resampled from the chart's
+  // own intraday bars, so a script declaring W or M fetches the daily bars as a daily read does
+  if (c.kind === 'script') {
+    const tfs = scriptReadsOf(def).timeframes
+    const htf = tfs.includes('W') || tfs.includes('M') ? [OWN_DAILY_TREE] : []
+    return [...scriptReadTrees(def), ...scriptDataReadsOf(def).map(dailyDataTree), ...htf]
+  }
   const out = []
   if (c.ast && typeof c.ast === 'object') out.push(c.ast)
   if (c.trees && typeof c.trees === 'object') for (const k of Object.keys(c.trees)) out.push(c.trees[k])

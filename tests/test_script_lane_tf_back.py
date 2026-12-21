@@ -208,3 +208,83 @@ def test_the_doors_self_check_answers_the_raw_daily_reads_as_the_alert_lane_does
     assert read("|D|index|raw")["v"] == [2, 2, 2, 3, 3, 3, 4, 4, 4]
     assert read("|D|close|raw")["v"] == [r["c"] for r in daily]
     assert len(read("|D|close")["v"]) == len(five)                            # CONTROL: the ordinary read is per chart bar
+
+
+WEEKLY_EMA = """var __dvH = { name: "Weekly EMA", pane: "price", timeframes: ["W"], symbols: [], reqs: { weekly: { tf: "W", sym: null } } };
+globalThis.__dvDef = {
+  name: 'Weekly EMA',
+  panel: 'overlay',
+  outputs: { e3: { type: 'line', color: '#00BCD4', label: 'EMA 3' }, wc: { type: 'line', color: '#FF9800', label: 'Week close' } },
+  resolve: () => ({ weekly: { timeframe: '1W', gaps: 'raw' } }),
+  compute: (bar) => {
+    const w = bar.tf('weekly');
+    if (!w || w.index < 0 || !Number.isFinite(w.close)) return { e3: null, wc: null };
+    return { e3: w.ta.ema('close', 3), wc: w.close };
+  },
+};
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));"""
+
+
+def _weeks_fixture():
+    from datetime import date, datetime, timedelta, timezone
+    days, d = [], date(2026, 6, 1)
+    while len(days) < 150:
+        if d.weekday() < 5:
+            days.append(d.isoformat())
+        d += timedelta(days=1)
+    daily = [{"t": t, "o": 0, "h": 0, "l": 0, "c": 100 + j + 7 * math.sin(j / 3), "v": 1e6} for j, t in enumerate(days)]
+    for b in daily:
+        b["o"], b["h"], b["l"] = b["c"] - 1, b["c"] + 2, b["c"] - 2
+    last = days[-6:]
+    five = []
+    for t in last:
+        base = int(datetime.fromisoformat(t + "T13:30:00").replace(tzinfo=timezone.utc).timestamp())
+        for k in range(4):
+            c = daily[days.index(t)]["c"] - (0.37 if k == 3 else 1 + k)
+            five.append({"t": base + 300 * k, "o": c, "h": c + 1, "l": c - 1, "c": c, "v": 1000})
+    return days, daily, last, five
+
+
+def test_a_weekly_read_on_an_intraday_alert_is_computed_on_the_daily_bars(qjs, monkeypatch):
+    """⭐⭐ (2026-12-20) the alert lane's twin of ``jsLaneWeeksOnDays.test.js``: each 5 minute bar reads the last completed
+    week from the OFFICIAL daily closes (the 5 minute bars' last close is 0.37 under it), as the chart now does."""
+    from datetime import date, timedelta
+    from api.services import alert_daily_supply
+    days, daily, last, five = _weeks_fixture()
+    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda sym, o, d, bars: ({"bars": daily, "symbols": {}, "newestFinal": True}, None))
+    week = lambda iso: (date.fromisoformat(iso) - timedelta(days=date.fromisoformat(iso).weekday())).isoformat()
+
+    def closes_before(iso):
+        out = []
+        for b in daily:
+            w = week(b["t"])
+            if w >= week(iso):
+                break
+            if out and out[-1][0] == w:
+                out[-1][1] = b["c"]
+            else:
+                out.append([w, b["c"]])
+        return [c for _w, c in out]
+
+    def ema3(cl):
+        e = sum(cl[:3]) / 3
+        for x in cl[3:]:
+            e = 0.5 * x + 0.5 * e
+        return e
+    definition = {"id": DEF_ID, "compute": {"kind": "script", "source": WEEKLY_EMA, "timeframes": ["W"], "symbols": []}}
+    fns = {f"|W|{f}": object() for f in ("open", "high", "low", "close", "volume")}
+    supply = aus._script_reads_supply(definition, fns, five, "5", "NVDA")
+    r = ssl.run(WEEKLY_EMA, five, {}, supply)
+    cols = r["columns"] if "columns" in r else r
+    for i, b in enumerate(five):
+        cl = closes_before(last[i // 4])
+        assert cols["wc"][i] == pytest.approx(cl[-1], abs=1e-9), i
+        assert cols["e3"][i] == pytest.approx(ema3(cl), abs=1e-9), i
+    assert len(set(cols["wc"])) == 2                                   # the six sessions cross a week boundary
+
+
+def test_a_weekly_read_with_no_daily_bars_held_is_the_resampled_read_as_before(monkeypatch):
+    from api.services import alert_daily_supply
+    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda *a: (None, ("daily-read:no-daily-bars", "none held")))
+    assert aus._weeks_on_days_read({"tf": "W", "field": "close", "back": 0}, [], "5", "NVDA") is None
+    assert aus._weeks_on_days_read({"tf": "W", "field": "close", "back": 0}, [], "D", "NVDA") is None

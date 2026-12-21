@@ -248,6 +248,22 @@ def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars
     return out
 
 
+def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
+                  chart_tf: Any, newest_final: bool) -> List[Any]:
+    """⭐⭐ (2026-12-20) a WEEKLY or MONTHLY read below a day, computed on the symbol's DAILY bars (the official closes, every
+    week they hold) and placed on the day each chart bar is inside: a daily chart shows the last COMPLETED week on each
+    day, so each bar shows the last completed week (``scriptColumns.js::weeksOnDays``, the twin)."""
+    from api.services import ast_interpret
+    rows = [dict(b) for b in frame_bars]
+    col = ast_interpret.interpret(read_tree("", code, field, back), rows, opts={"tf": "D"})
+    at, _stale = ast_interpret.daily_read_placement(rows, list(chart_bars), chart_tf, newest_final, inside=True)
+    out: List[Any] = []
+    for j in at:
+        v = col[j] if isinstance(j, int) and 0 <= j < len(col) else None
+        out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
+    return out
+
+
 _SOURCE_PARTS = {"hl2": ["high", "low"], "hlc3": ["high", "low", "close"], "ohlc4": ["open", "high", "low", "close"]}
 
 
