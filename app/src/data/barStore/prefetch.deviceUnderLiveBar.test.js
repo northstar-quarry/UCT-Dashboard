@@ -13,6 +13,11 @@
 //   LB3 (red first) rows the stream itself made (a pushed bar closed at the roll) under the next pushed bar, no copy at
 //       all: the plain look reads the device (`_deviceMay`) and it joins
 //   LB4 (red first) 1m: a device copy never carries a forming row; complete to the pushed minute's start, it joins
+//   LB5 (red first) 60m on the 09:30 grid: the session's first bucket, and a half day's last one (12:30-13:00)
+//   LB7 after the join the stream leaves: past the roll the closed bar is the device's complete row, never the pushed
+//       partial one (reducer `_pushedBehind`, store.deviceStalePushedBar)
+//   LB6 (red first) a regular-hours copy under a PRE-MARKET pushed bar, the device complete to that bucket: it joins; the
+//       regular-hours view paints and the extended one does not (the copy holds no pre-market row)
 // Still refused, the entry left exactly as it was:
 //   LR1 the device is short of the pushed bucket (the roll: its forming row is the bucket before; on 1m, its newest
 //       minute is not in yet)
@@ -24,6 +29,10 @@
 //   LR7 a stamped entry that holds no closed row under the pushed bar (no copy to judge)
 //   LR8 a pushed bar the stream left behind (written before the moment the device copy is complete to)
 //   LR9 a SAVE's own forming bar, however recent its write: never the stream's (prefetch.deviceJoined J4's rule stands)
+//   LR6b a weekly key: the saved copy is asked for (persist `_savedWm`) and the whole device copy refused under the pushed bar
+//   LR10 under a pre-market pushed bar, a device copy stamped only through yesterday (the seed alone)
+//   LR11 a held copy that ends in post-market rows the device copy lacks, under a pushed bar (the after-hours tail
+//        allowance is for a copy with no forming bar of any kind)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -41,6 +50,9 @@ const px = (t, step) => { const o = 50 + ((t / step) % 23) / 4; return { o, h: o
 const rth = (iso, n = 78) => Array.from({ length: n }, (_, i) => { const t = etOpen(iso) + i * 300; return { t, ...px(t, 300) } })
 const mins = (iso, n = 390) => Array.from({ length: n }, (_, i) => { const t = etOpen(iso) + i * 60; return { t, ...px(t, 60) } })
 const T11 = et(11, 0), T1055 = et(10, 55), T1105 = et(11, 5)
+/** ET wall clock on the session `iso` (unix s), and that session's first `n` buckets of the 60m session grid (09:30, 10:30 ...). */
+const etOn = (iso, hh, mm, ss = 0) => etOpen(iso) + ((hh - 9) * 60 + (mm - 30)) * 60 + ss
+const hours = (iso, n = 7) => Array.from({ length: n }, (_, i) => { const t = etOpen(iso) + i * 3600; return { t, ...px(t, 3600) } })
 /** The stream's bar of the 11:00 bucket: values no copy holds, so the test sees whose bar the entry keeps. */
 const PUSHED = { o: 70, h: 70.6, l: 69.9, c: 70.3, v: 4321 }
 /** The device's 5m copy complete through `through`: every closed bucket to 10:55, and (`forming`) the 11:00 one as it stands. */
@@ -156,6 +168,66 @@ describe('a pushed bar over a copy no chart shows: the device copy joins beneath
     expect(s.bars.length).toBe(390 + 94)
     expect(s.developing).toMatchObject({ t: T1104, src: DEV_SRC.PUSH, ...PUSHED })
     expect(b.pf.peekDisplayable('NEWB', '1', { showExtended: false })).toBe(true)
+    b.store.dispose()
+  })
+
+  for (const [name, prev, day, hh, mm, closed] of [
+    ['the session’s first bucket (09:30-10:30)', THU, FRI, 9, 47, 0],
+    ['a half day’s last bucket (12:30-13:00, Fri 2026-11-27)', '2026-11-25', '2026-11-27', 12, 45, 3],
+  ]) {
+    it(`LB5 60m on the 09:30 grid, ${name}: the copy joins beneath the pushed bar and paints`, async () => {
+      const bucket = etOpen(day) + closed * 3600
+      const b = boot(etOn(day, hh, mm, 30), '60')
+      saved(b, hours(prev), etOn(prev, 16, 5), false)              // the pack's rows: through the session before
+      push(b, bucket)
+      expect(b.store.peek(b.key), 'NON-VACUITY').toMatchObject({ source: 'idb', developing: { t: bucket, src: DEV_SRC.PUSH } })
+      const through = etOn(day, hh, mm)
+      b.cur.copy = { rows: [...hours(prev), ...hours(day, closed), { t: bucket, o: 60, h: 61, l: 59, c: 60, v: 9 }], through, savedAt: through * 1000, formingT: bucket }
+      const read = b.store.persist.refreshDevice(b.key, { urgent: true })
+      await vi.advanceTimersByTimeAsync(30)
+      expect(await read, 'the copy moved the entry').toBe(true)
+      const s = b.store.peek(b.key)
+      expect(s.source).toBe('device')
+      expect(s.bars.map((r) => r.t)).toEqual([...hours(prev), ...hours(day, closed)].map((r) => r.t))
+      expect(s.developing).toMatchObject({ t: bucket, src: DEV_SRC.PUSH, ...PUSHED })
+      expect(b.pf.peekDisplayable('NEWB', '60', { showExtended: false })).toBe(true)
+      b.store.dispose()
+    })
+  }
+
+  it('LB7 joined beneath a current pushed bar, then the stream leaves: past the roll the closed bar is the device’s', async () => {
+    const b = await warmed()
+    saved(b, [...rth(WED), ...rth(THU), ...rth(FRI, 6)], et(10, 0))
+    vi.setSystemTime(et(11, 4, 20) * 1000)
+    push(b, T11)
+    b.cur.copy = copy5(et(11, 4))
+    expect(await press(b, et(11, 4, 30))).toBe('current')
+    expect(b.store.peek(b.key).developing, 'NON-VACUITY: joined beneath the pushed bar').toMatchObject({ t: T11, src: DEV_SRC.PUSH, ...PUSHED })
+    // no further frame; the device closes 11:00 and forms 11:05
+    b.cur.copy = { rows: [...rth(THU), ...rth(FRI, 19), { t: T1105, o: 61, h: 62, l: 60, c: 61, v: 77 }], through: et(11, 6), savedAt: et(11, 6) * 1000, formingT: T1105 }
+    expect(await press(b, et(11, 6, 30))).toBe('current')
+    const s = b.store.peek(b.key)
+    expect(s.bars.find((r) => r.t === T11), 'the device’s complete bucket').toMatchObject({ t: T11, ...px(T11, 300) })
+    expect(s.developing).toMatchObject({ t: T1105, v: 77, src: DEV_SRC.LOCAL })
+    b.store.dispose()
+  })
+
+  it('LB6 a pre-market pushed bar, the device complete to its bucket: the regular-hours copy joins; only that view paints', async () => {
+    const PRE = et(8, 30)
+    const b = boot(et(8, 31, 30))
+    saved(b, rth(THU), etOn(THU, 16, 5), false)
+    push(b, PRE)
+    expect(b.store.peek(b.key), 'NON-VACUITY').toMatchObject({ source: 'idb', developing: { t: PRE, src: DEV_SRC.PUSH } })
+    b.cur.copy = { rows: [...rth(WED), ...rth(THU)], through: et(8, 31), savedAt: et(8, 31) * 1000 }   // the feed's minutes to 08:31, no regular-session row today
+    const read = b.store.persist.refreshDevice(b.key, { urgent: true })
+    await vi.advanceTimersByTimeAsync(30)
+    expect(await read, 'the copy moved the entry').toBe(true)
+    const s = b.store.peek(b.key)
+    expect(s.source).toBe('device')
+    expect(s.bars.length).toBe(78 * 2)
+    expect(s.developing).toMatchObject({ t: PRE, src: DEV_SRC.PUSH, ...PUSHED })
+    expect(b.pf.peekDisplayable('NEWB', '5', { showExtended: false })).toBe(true)
+    expect(b.pf.peekDisplayable('NEWB', '5', { showExtended: true }), 'the copy holds no pre-market row').toBe(false)
     b.store.dispose()
   })
 })
@@ -346,6 +418,56 @@ describe('...and every case that must still refuse leaves the entry as it was', 
     expect(before.developing.rev, 'NON-VACUITY: a rev past the device stamp').toBeGreaterThanOrEqual(et(11, 4) * 1000)
     b.cur.copy = copy5(et(11, 4))
     expect(await press(b, et(11, 4, 30))).toBe('pending')
+    expect(b.device.read, 'NON-VACUITY: the device was asked').toHaveBeenCalled()
+    expect(b.store.peek(b.key)).toBe(before)
+    b.store.dispose()
+  })
+
+  it('LR6b a weekly key: the saved copy is asked for, and the whole device copy is refused under the pushed bar', async () => {
+    const WEEK = Date.UTC(2026, 10, 20) / 1000                  // the label of the week in progress (its Friday)
+    const weeks = Array.from({ length: 30 }, (_, i) => { const t = WEEK - (29 - i) * 7 * 86400; return { t, ...px(t, 7 * 86400) } })
+    const b = boot(et(11, 4, 20), 'W')
+    saved(b, weeks.slice(0, 29), etOn(THU, 16, 5))              // a stamped saved answer through last week
+    push(b, WEEK)
+    const before = b.store.peek(b.key)
+    expect(before, 'NON-VACUITY: a pushed weekly bar over the saved rows').toMatchObject({ source: 'idb', developing: { t: WEEK, src: DEV_SRC.PUSH } })
+    b.cur.copy = { rows: weeks, n: 30, through: et(11, 4), savedAt: et(11, 4) * 1000, formingT: WEEK, lastT: WEEK, wholeFrom: weeks[0].t }
+    const read = b.store.persist.refreshDevice(b.key, { urgent: true })
+    await vi.advanceTimersByTimeAsync(30)
+    expect(await read).toBe(false)
+    expect(b.device.read, 'NON-VACUITY: the device was asked (a saved W copy never keeps it out)').toHaveBeenCalled()
+    expect(b.store.peek(b.key)).toBe(before)
+    b.store.dispose()
+  })
+
+  it('LR10 a pre-market pushed bar and a device copy stamped only through yesterday: refused', async () => {
+    const PRE = et(8, 30)
+    const b = boot(et(8, 31, 30))
+    saved(b, rth(THU), etOn(THU, 16, 5), false)
+    push(b, PRE)
+    const before = b.store.peek(b.key)
+    const dayEnd = Date.UTC(2026, 10, 20) / 1000                // the seed alone: complete through Thursday's day
+    b.cur.copy = { rows: [...rth(WED), ...rth(THU)], through: dayEnd, savedAt: dayEnd * 1000 }
+    const read = b.store.persist.refreshDevice(b.key, { urgent: true })
+    await vi.advanceTimersByTimeAsync(30)
+    expect(await read).toBe(false)
+    expect(b.device.read, 'NON-VACUITY: the device was asked').toHaveBeenCalled()
+    expect(b.store.peek(b.key)).toBe(before)
+    b.store.dispose()
+  })
+
+  it('LR11 a held copy ending in post-market rows the device copy lacks, under a pushed bar: refused, as before', async () => {
+    const PRE = et(8, 30)
+    const post = Array.from({ length: 6 }, (_, i) => { const t = etOn(THU, 16, 0) + i * 300; return { t, ...px(t, 300) } })
+    const b = boot(et(8, 31, 30))
+    saved(b, [...rth(THU), ...post], etOn(THU, 16, 35), false)
+    push(b, PRE)
+    const before = b.store.peek(b.key)
+    expect(before.bars.at(-1).t, 'NON-VACUITY: the held copy ends after the close').toBe(etOn(THU, 16, 25))
+    b.cur.copy = { rows: [...rth(WED), ...rth(THU)], through: et(8, 31), savedAt: et(8, 31) * 1000 }
+    const read = b.store.persist.refreshDevice(b.key, { urgent: true })
+    await vi.advanceTimersByTimeAsync(30)
+    expect(await read).toBe(false)
     expect(b.device.read, 'NON-VACUITY: the device was asked').toHaveBeenCalled()
     expect(b.store.peek(b.key)).toBe(before)
     b.store.dispose()

@@ -420,7 +420,9 @@ export function createPersist({
    * refused every device copy, and the switch waited for the server with the whole chart on the device. A PUSHED bar is the
    * server's own word for its bucket, now (reducer applyPush: the whole bar, never a tick's provisional open), and the
    * reducer keeps it over a device copy's forming row (_applyLocal: a device copy never drops a live bar). So it stands
-   * aside while the copy beneath it is judged by every other rule here, exactly as if it held no forming bar, when:
+   * aside while the copy beneath it is judged by every other rule here, as if it held no forming bar (but for the
+   * after-hours tail allowance below, which a forming bar of any kind still shuts: a held copy that ends in post-market
+   * rows the device copy lacks is refused under a pushed bar, as before), when:
    *   pushed    the bar is the stream's (DEV_SRC.PUSH): never a save's (LOCAL, ticked or not) and never a tick's open
    *   rows      the copy holds closed rows (one that holds none and a stamp is no copy to judge: refused, as before)
    *   intraday  the session grid only (a D / W / M period in progress is the server's daily row, not a pushed bucket)
@@ -887,7 +889,8 @@ export function createPersist({
     const minute = Math.floor(now() / 60_000)
     const same = before && got.of ? _sameAnswer.get(key) : null
     if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev && same.gen === gen) { _note(key, 'same', got, before, vouched); return false }
-    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key) }
+    const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key), rth: rthFirst.get(key),
+      whole: Number.isFinite(got.wholeFrom) ? (wholeFirst.get(key) ?? null) : undefined }
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
     // ⛔ ...AND THE RTH_WHOLE NAME (typed-gap, 2026-12-09). The waiter woken inside the dispatch asks the short-copy rule
@@ -896,6 +899,12 @@ export function createPersist({
     // that do not exist (2026-12-08 abl runs: 36 of 192 typed misses; 41-43% of named-whole typed charts late against 2-4%
     // of deep ones). deviceRthWhole still checks the entry as it is when asked (the device's, starting at this first bar).
     _noteRth(key, got.rthWholeFrom)
+    // ⛔ ...AND THE WHOLE-SERIES MARK (2026-12-21, review of #5761). The daily hold's watcher, woken inside the dispatch, asks
+    // whether anything more is coming for the set (useSymbolHandoff `nothingMore` -> network.deepPending -> `deviceWhole`).
+    // Noted after the dispatch, a whole W / M copy's FIRST landing read as "its deep history is due" in that wake, nothing
+    // woke the watcher again, and the switch waited out DAILY_HOLD_MAX_MS with the whole series in hand. deviceWhole still
+    // checks the entry as it is when asked (it starts at this first bar). A copy that names none leaves the mark as it was.
+    if (was.whole !== undefined) _noteWhole(key, got.wholeFrom)
     // `forming_t`: the copy's last row is the bucket in progress (deviceStore/source.js `formingT`): the reducer files
     // it as the developing bar whatever the clock says, never as a closed bar (review of #2537, M1)
     const formingT = Number.isFinite(got.formingT) ? { forming_t: got.formingT } : null
@@ -924,12 +933,18 @@ export function createPersist({
       if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
       if (was.saved) _noteSaved(key, was.savedAt); else savedAt.delete(key)
       _noteRth(key, was.rth)
-    } else if (Number.isFinite(got.wholeFrom)) {
-      wholeFirst.delete(key)
-      wholeFirst.set(key, got.wholeFrom)
-      if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+      if (was.whole !== undefined) _noteWhole(key, was.whole)
     }
     return after !== before
+  }
+  /** (whole series) the first bar of the device copy the entry holds when the copy is the symbol's whole series; `first`
+   *  not a number: forgotten. */
+  function _noteWhole(key, first) {
+    wholeFirst.delete(key)
+    if (Number.isFinite(first)) {
+      wholeFirst.set(key, first)
+      if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+    }
   }
   /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
   function _noteRth(key, first) {
