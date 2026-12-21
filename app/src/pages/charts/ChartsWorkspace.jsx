@@ -5253,6 +5253,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     return (
       <ContextChannelsProvider>
       <WorkspaceContext.Provider value={workspaceValue}>
+        {/* QA pass 3 follow-up (O3): the phone and tablet shell names its symbol too. It returned before the desktop
+            board's ChartsTitleSync, so "Pick up where you left off" on the member's other devices read "Charts", never
+            "NVDA 1D chart" (lib/places.js reads the detail this publishes). Renders nothing. */}
+        <ChartsTitleSync store={groupSymsStore} active={!boardHidden} tf={placeTf} />
         {gridMode ? (
           <div className={styles.workspace} data-charts-theme={chartsTheme} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             {/* Phone toolbar: an exit control, kept as a safety net.
@@ -5284,6 +5288,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             onAddWidget={handleAddWidget}
             layoutReady={!prefsLoading && !templatesLoading}
             tablet={shellTablet}
+            /* QA pass 3 follow-up (O7): the legacy doors' ?ensure=<type> opens that widget as the page */
+            openOnLand={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('ensure') : null}
             /* MOB-01 — the phone's door to the EXISTING layout system. Every one of
                these is the same callback the desktop menu uses; the sheet adds no
                persistence of its own. */

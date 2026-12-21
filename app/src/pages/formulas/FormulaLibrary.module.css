@@ -97,3 +97,9 @@
 
 .install:focus-visible,
 .more:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* QA pass 3 follow-up: on the touch tier "Open … in the builder" (24 px tall) and "More" are 44 px finger targets. */
+@media (max-width: 1024px) {
+  .install,
+  .more { min-height: var(--tap-min, 44px); }
+}

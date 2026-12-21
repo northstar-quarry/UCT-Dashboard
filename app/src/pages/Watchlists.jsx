@@ -570,6 +570,14 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
 // and makes fast scanning lag. React.memo + all-primitive props + stable callbacks means a
 // selection change only re-renders the TWO rows whose `selected` flipped (see WatchlistWidget
 // setSym stability + the stable onRow* callbacks + memoized orderedKeys in the parent).
+/** QA pass 3 follow-up (O4): a new price alert starts at the row's last price, never an empty "$0.00" box. Cents for
+ *  a price of $1 or more, four significant digits under $1 (a penny stock, a coin). '' when there is no live price. */
+function alertPriceDefault(q) {
+  const p = Number(q?.price)
+  if (!Number.isFinite(p) || p <= 0) return ''
+  return p >= 1 ? p.toFixed(2) : String(Number(p.toPrecision(4)))
+}
+
 const WatchRow = React.memo(function WatchRow({
   sym, name, price, changePct, volume, flagged, selected, orderedKeys, brandMark = false,
   displayName = null,
@@ -2927,7 +2935,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const openTitleMenuFrom = (el) => { const r = el?.getBoundingClientRect?.(); openTitleMenu(r ? r.left : 0, r ? r.bottom + 4 : 0) }
   const closeTitleMenu = () => { setCtxMenu(null); titleMenuBtnRef.current?.focus?.() }
   useEffect(() => {
-    if (!ctxMenu?.fromTitle) return
+    if (!ctxMenu) return
+    // QA pass 3 follow-up (O4): a ROW menu takes focus too (the menu itself, no ring on an item), so its own
+    // onKeyDown hears Escape. Element-scoped on purpose: no new document key listener (keyListenerCensus).
+    if (!ctxMenu.fromTitle) { ctxMenuRef.current?.focus?.({ preventScroll: true }); return }
     ctxMenuRef.current?.querySelector?.('button')?.focus?.()
   }, [ctxMenu])
 
@@ -3637,7 +3648,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // Handlers that read mutable render state reach it through a ref, so the callback identity
   // never changes even as the underlying value does. ──
   const rowStateRef = useRef({})
-  rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat, handleRemoveSym, setSwipeUndo, setAlertPopover, setAlertPrice, setAlertDir }
+  rowStateRef.current = { get hubSym() { return hub.get() }, setHubSym, toggleFlag, setCtxMenu, myLists, communityLists, setAttnPopover, visibleSymsFlat, handleRemoveSym, setSwipeUndo, setAlertPopover, setAlertPrice, setAlertDir, pricesRef }
   // ── Lane Y5 (X9): touch row actions ──
   // Swipe right removes; the undo toast puts it back through the same add door a typed add uses.
   const onRowSwipeRemove = useCallback((sym, wlId) => {
@@ -3651,7 +3662,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const r = rowStateRef.current
     const w = typeof window !== 'undefined' ? window.innerWidth : 390
     r.setAlertPopover({ sym, x: Math.max(8, Math.round(w / 2) - 120), y: 120 })
-    r.setAlertPrice('')
+    r.setAlertPrice(alertPriceDefault(r.pricesRef?.current?.[sym]))
     r.setAlertDir('above')
   }, [])
   const onCycleChg = useCallback(() => {
@@ -4941,7 +4952,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
 
       {/* ── Alert popover ── */}
       {alertPopover && (
-        <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}>
+        // QA pass 3 follow-up (O4): Escape closes the form (its price box holds focus: autoFocus); element-scoped
+        <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAlertPopover(null) } }}>
           <div className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
             <div className={styles.alertPopTitle}>Alert for {alertPopover.sym}</div>
             <div className={styles.alertForm}>
@@ -5076,7 +5089,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-menu-id="alert"
               onClick={() => {
                 setAlertPopover({ sym: ctxMenu.sym, x: ctxMenu.x, y: ctxMenu.y })
-                setAlertPrice('')
+                setAlertPrice(alertPriceDefault(pricesRef.current?.[ctxMenu.sym]))
                 setAlertDir('above')
                 setCtxMenu(null)
               }}
@@ -5184,6 +5197,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-guide="watchlist.rowMenu"
               style={ctxMenu.bottom != null ? { bottom: ctxMenu.bottom, left: ctxMenu.x } : { top: ctxMenu.y, left: ctxMenu.x }}
               onClick={e => e.stopPropagation()}
+              tabIndex={-1}
               onKeyDown={ctxMenu.fromTitle ? (e => {
                 if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTitleMenu(); return }
                 if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -5191,7 +5205,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 const at = items.indexOf(document.activeElement)
                 const next = items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]
                 if (next) { e.preventDefault(); next.focus() }
-              }) : undefined}
+              }) : (e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setCtxMenu(null) } })}
             >
               {ctxBody}
             </div>

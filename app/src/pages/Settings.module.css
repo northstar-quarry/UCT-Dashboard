@@ -668,3 +668,16 @@
   .voicePlay { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); }
   .footerLink { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
 }
+
+/* QA pass 3 follow-up: what the floor above left under 44 px (moving-average checkboxes, the Compass voice radios,
+   the speed slider, the chart color swatches). Hit area, not size: `.hitBox` is a 44 px label around the 22 px control
+   whose negative margin keeps the row exactly as it was; the slider gets a 44 px box around its unchanged track; the
+   swatch rows get room for the swatches' own 44 px hit boxes (ColorPicker.module.css) so neighbours never overlap.
+   The iPad app in landscape is wider than 1024 px, so the touch screen is named too. */
+.hitBox { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .hitBox { width: 44px; height: 44px; margin: -11px; }
+  .hitBox :where(input[type=checkbox], input[type=radio]) { margin: 0; }
+  .content :where(input[type=range]) { min-height: var(--tap-min, 44px); }
+  .swatchRow { column-gap: 24px; }
+}

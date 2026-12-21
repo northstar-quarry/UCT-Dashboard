@@ -7,7 +7,7 @@ import { nativeDeviceWords } from '../../lib/nativeDeviceWords'
 // The phone app's half of Settings → push. WKWebView has no Web Push, so inside the app this row
 // replaces PushNotificationsRow's browser toggle (PushNotificationsRow picks it by CAPABILITY,
 // `native-push`). Server: /api/app/push/* (api/routers/app_push.py), dark until APP_PUSH_ENABLED:
-// /config answers 404 and this row renders nothing (402 for a free member: nothing either).
+// /available answers {available:false} and this row renders nothing (a free member: nothing either).
 //
 // ⛔ iOS permission is asked ONLY inside the click handler below, never on mount.
 // Words for the device come from lib/nativeDeviceWords.js (iPhone / phone); behaviour never branches on platform.
@@ -63,6 +63,11 @@ export default function AppPushRow() {
   useEffect(() => {
     let live = true
     ;(async () => {
+      // QA pass 3 follow-up: ask /available first (always 200). /config's dark answer is a 404, the
+      // shells' native "do not ask" signal, so asking it here logged a failed request on every visit.
+      const avail = await getJson('/api/app/push/available')
+      if (!live) return
+      if (!avail || !avail.available) { setConfig(null); return }
       const cfg = await getJson('/api/app/push/config')
       if (!live) return
       setConfig(cfg && cfg.configured ? cfg : null)

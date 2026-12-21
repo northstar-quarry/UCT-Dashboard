@@ -13,6 +13,7 @@ import { OTHER_TOURS } from '../pages/journal-2-0/components/notebook/onboarding
 import FeedbackWidget from './FeedbackWidget'
 import { registerFirstRunSlot } from './firstRun/firstRunStage'
 import ChartsDeskHost from '../pages/charts/ChartsDeskHost'
+import RouteErrorBoundary from './RouteErrorBoundary'
 import { usePageKey } from '../lib/routePageKey'
 import HubRoot from '../hub/HubRoot'
 import NotebookHubSection from '../hub/sections/NotebookHubSection'
@@ -296,7 +297,10 @@ export default function Layout({ children }) {
                 {/* ⭐ (2026-11-30, page switches) the PAGE is remounted per path here, under this boundary, not the whole
                     shell above it (lib/routePageKey.js): this boundary stays mounted, so a switch to a page whose chunk is
                     still loading keeps the page it leaves on screen (a transition) instead of painting an empty <main>. */}
-                <Fragment key={pageKey}>{children ?? <Outlet />}</Fragment>
+                {/* QA pass 3 follow-up (O12): the page's own error boundary, INSIDE the shell. App.jsx's boundary sits
+                    above Layout, so offline (a page whose code was never fetched) its "You are offline" page took the
+                    top bar and the tab bar with it. Here the bars stay; a tab tap tries the next page. */}
+                <RouteErrorBoundary inShell><Fragment key={pageKey}>{children ?? <Outlet />}</Fragment></RouteErrorBoundary>
               </Suspense>
             </main>
             {/* Backdrop dim behind the desktop nav while it is hovered-open, so the

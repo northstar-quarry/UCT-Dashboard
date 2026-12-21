@@ -475,6 +475,28 @@ class TestRoutes:
         assert c.put("/api/app/push/prefs", json={}).status_code == 404
         assert c.post("/api/app/push/test").status_code == 404
 
+    def test_available_is_always_200_and_true_only_when_config_would_be_200(self, client, monkeypatch):
+        # QA pass 3 follow-up: the page asks /available (never a 404) before /config.
+        assert client.get("/api/app/push/available").json() == {"available": False}      # dark
+        assert client.get("/api/app/push/config").status_code == 404
+        monkeypatch.setenv("APP_PUSH_ENABLED", "1")
+        assert client.get("/api/app/push/available").json() == {"available": True}
+        android = {"User-Agent": "Mozilla/5.0 (Linux; Android 15) UCTApp/android/0.1.0"}
+        assert client.get("/api/app/push/config", headers=android).status_code == 404  # no FCM sender
+        assert client.get("/api/app/push/available", headers=android).json() == {"available": False}
+
+    def test_available_is_false_for_a_free_member(self, monkeypatch):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from api.middleware.auth_middleware import get_current_user_with_plan
+        from api.routers import app_push as router
+        _arm(monkeypatch)
+        app = FastAPI()
+        app.include_router(router.router)
+        app.dependency_overrides[get_current_user_with_plan] = lambda: {"id": "u2", "role": "user", "plan": "free"}
+        r = TestClient(app).get("/api/app/push/available")
+        assert r.status_code == 200 and r.json() == {"available": False}
+
     def test_on_but_signed_out_is_401(self, monkeypatch):
         from fastapi.testclient import TestClient
         from api.main import app

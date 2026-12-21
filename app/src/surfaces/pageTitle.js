@@ -65,6 +65,8 @@ export const MEMBER_PAGE_TITLES = [
   ['/setup-library', brandedTitle('Setup Library')],
   ['/formulas/library', brandedTitle('Formula library')],
   ['/research', brandedTitle('Research')],
+  // QA pass 3 follow-up (O11): its top bar already read "Delete account"; its tab kept "Coming soon".
+  ['/account/delete', brandedTitle('Delete account')],
 ]
 export const EXPLICIT_TITLES = [
   ['/journal/notebook', NOTEBOOK_TITLE],

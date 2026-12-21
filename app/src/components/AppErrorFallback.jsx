@@ -11,7 +11,7 @@ import UIcon from './ui/UIcon'
 
 const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false)
 
-export default function AppErrorFallback({ error }) {
+export default function AppErrorFallback({ error, inShell = false }) {
   const isDev = import.meta.env.DEV
   const errorName = error?.name || 'Error'
   // QA pass 3 (2026-12-21): offline, a page that was never opened cannot load its code. That is no error of the page:
@@ -33,7 +33,8 @@ export default function AppErrorFallback({ error }) {
       flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
-      minHeight: '100vh',
+      // inShell: inside Layout's <main>, under the top bar and above the tab bar, so it never covers them
+      minHeight: inShell ? '60vh' : '100vh',
       background: '#0e0f0d',
       color: '#e5e1d3',
       fontFamily: 'Inter, system-ui, sans-serif',

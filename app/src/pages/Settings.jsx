@@ -316,14 +316,17 @@ function CompassVoicePicker({ value, onChange, enabled }) {
             onClick={() => enabled && onChange(v.id)}
           >
             <div className={styles.voiceCardTop}>
-              <Radio
-                name="compass-voice"
-                aria-label={v.label}
-                checked={selected}
-                onChange={() => enabled && onChange(v.id)}
-                disabled={!enabled}
-                onClick={(e) => e.stopPropagation()}
-              />
+              {/* QA pass 3 follow-up: a 44 px hit box around the 22 px radio, drawn at 22 px (styles.hitBox) */}
+              <label className={styles.hitBox} onClick={(e) => e.stopPropagation()}>
+                <Radio
+                  name="compass-voice"
+                  aria-label={v.label}
+                  checked={selected}
+                  onChange={() => enabled && onChange(v.id)}
+                  disabled={!enabled}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </label>
               <span className={styles.voiceName}>{v.label}</span>
               <button
                 type="button"
@@ -625,7 +628,7 @@ function ChartSettingsSection({ prefs, setPref }) {
         <SetGroup label="Moving averages" aside={<span className={styles.chartMiniLabel}>Also editable from the chart's Indicators tab</span>}>
           {averageSlotView(cs).map((ov, i) => ov && (
             <div key={i} className={styles.overlayRow}>
-              <Checkbox aria-label={`Show moving average ${i + 1}`} checked={ov.enabled} onChange={e => updateOverlay(i, 'enabled', e.target.checked)} />
+              <label className={styles.hitBox}><Checkbox aria-label={`Show moving average ${i + 1}`} checked={ov.enabled} onChange={e => updateOverlay(i, 'enabled', e.target.checked)} /></label>
               <span className={styles.maBar} style={{ background: ov.color, opacity: ov.enabled ? 1 : .35 }} aria-hidden="true" />
               <Select
                 aria-label={`Moving average ${i + 1} type`}
