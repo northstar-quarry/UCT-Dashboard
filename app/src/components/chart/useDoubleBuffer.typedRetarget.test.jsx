@@ -27,7 +27,7 @@ const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 
-const SYMS = ['AAA', 'BBB', 'NVDA', 'NVAX']
+const SYMS = ['AAA', 'BBB', 'NVDA', 'NVAX', 'BA', 'BABA']
 const keyOf = (sym) => chartKeyFor({ sym, resolvedTf: 'D', showExtended: false, replayCutoff: null, hasOverride: false })
 const bars = {}
 const settings = { look: 1 }
@@ -75,6 +75,24 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     h.rerender({ ...base(), sym: 'NVDA' })
     expect(h.result.current.front).toBe(1)
     expect(db.doubleBufferStats().flips).toBe(1)
+  })
+
+  it('Y14 (2026-12-21, typedLocal typedExact) BA named early and drawn, the member typed on to BABA: Enter shows BABA, never BA', async () => {
+    const h = await ready()
+    act(() => { nf.publishTypedNext('AAA', 'BA') })
+    report(h, 1, 'BA')
+    h.rerender({ ...base(), sym: 'BABA' })
+    expect(db.doubleBufferStats().flips, 'a layer holding BA flipped for BABA').toBe(0)
+    const f = h.result.current.front
+    expect(h.result.current.syms[f], 'the layer in front').toBe('BABA')
+  })
+  it('Y14b CONTROL: Enter on BA, the name the hidden layer drew, flips', async () => {
+    const c = await ready()
+    act(() => { nf.publishTypedNext('AAA', 'BA') })
+    report(c, 1, 'BA')
+    c.rerender({ ...base(), sym: 'BA' })
+    expect(db.doubleBufferStats().flips, 'CONTROL').toBe(1)
+    expect(c.result.current.syms[c.result.current.front]).toBe('BA')
   })
 
   it('Y3 CONTROL: a list publishing its rows still waits for the frame after the paint', async () => {

@@ -139,6 +139,21 @@ export function typedPredicted(query, list, breadthAll = null) {
 }
 
 /**
+ * ⚡ (2026-12-21, the typed-only diag sweep: 95% of typed names were named by the device lane before Enter; the slow rest were
+ * UNDECIDED names of two or more letters, PG, BA, MS, named only when the paced hold ended 107-182 ms after the text, 0-70 ms
+ * before Enter) THE TEXT IS EXACTLY ITS TOP TICKER (undecided: longer tickers start with it). createTypedLocal names such a
+ * top without the hold, but only once its device copy paints and covers the view at the moment its read lands; otherwise
+ * the hold stands. Never a one-letter text (typedNameable: it is never named undecided).
+ */
+export function typedExact(query, list, breadthAll = null) {
+  const q = String(query || '').trim()
+  const clean = q ? String(canonicalTicker(q, breadthAll) || '').toUpperCase() : ''
+  if (!clean || clean.length < 2 || !_TICKER_RE.test(clean) || !Array.isArray(list) || !list.length) return false
+  if (String(list[0] || '').toUpperCase() !== clean) return false
+  try { return isKnownTicker(clean) === true } catch { return false }
+}
+
+/**
  * SymbolSearch's half: tell `onTypedLocal(list)` on every change of the typed text, once per distinct list per open
  * search, and `onTypedLocal(null)` ONCE when the search closes or unmounts after it told something (the host then
  * drops what is pending and withdraws its name: a read still in flight must not name a symbol for a closed search).
@@ -159,6 +174,8 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     const decided = typedDecided(query, list[0], topRef.current, breadthAll)
     // (typedPredicted) the name the member is most likely still typing, read a key early into the device's cache by the host
     const ahead = decided ? null : typedPredicted(query, list, breadthAll)
+    // ⚡ (2026-12-21, typedExact) the undecided text IS its top ticker: the host may name it without the hold once its copy covers
+    const exact = !decided && typedExact(query, list, breadthAll)
     // ⚡ (2026-12-17, the slow-PC typed sweeps: the device read of the text a name came from left ~100 ms after its key, the 0 ms
     // timer this was told from waiting behind the page's queued work) TOLD IN THE KEYSTROKE'S OWN TASK, from this effect (a
     // typed key's render flushes its effects at its end): the read leaves with the key. What it costs here is one worker
@@ -167,7 +184,12 @@ export function useTypedLocalReport({ open, query, chip, sym, breadthAll, onType
     lastRef.current = sig
     topRef.current = list[0] ?? null
     if (list.length) toldRef.current = onTypedLocal
-    try { if (decided) onTypedLocal(list, { decided: true }); else if (ahead) onTypedLocal(list, { ahead }); else onTypedLocal(list) } catch { /* a warm never breaks search */ }
+    try {
+      if (decided) onTypedLocal(list, { decided: true })
+      else if (ahead) onTypedLocal(list, exact ? { ahead, exact: true } : { ahead })
+      else if (exact) onTypedLocal(list, { exact: true })
+      else onTypedLocal(list)
+    } catch { /* a warm never breaks search */ }
     return undefined
   }, [query, open, chip, onTypedLocal, breadthAll, sym, openRef])
   const end = () => {
@@ -268,6 +290,8 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
      * @param {(top) => boolean} [ctx.live]  false once the chart or a newer typed intent has moved on
      * @param {(center) => string|null} [ctx.standing]  the typed next symbol standing for `center` now (neighborFrames.typedNextFor)
      * @param {boolean} [ctx.decided]   the text's top name is decided (typedDecided): no hold, named once its read landed
+     * @param {boolean} [ctx.exact]     (undecided) the text IS its top ticker (typedExact): named WITHOUT the hold when, at the
+     *                                   moment its read lands, its copy paints and covers the view (otherwise the hold stands)
      * @param {string} [ctx.ahead]      the name the member is most likely still typing (typedPredicted): read into the device's
      *                                   cache only, one read at a time, at `tf` and every `alsoTfs`
      * @param {string[]} [ctx.alsoTfs]  the linked charts' timeframes (their reads at Enter find the guess there too; an
@@ -277,7 +301,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
      * @returns {string[]} the names of this text (the top one is read now)
      */
     report(list, ctx) {
-      const { center, tf, showExtended, covers, live = () => true, standing = null, decided = false, ahead: guess = null, alsoTfs = null, linkedRead = null } = ctx || {}
+      const { center, tf, showExtended, covers, live = () => true, standing = null, decided = false, exact = false, ahead: guess = null, alsoTfs = null, linkedRead = null } = ctx || {}
       const c = _up(center)
       const syms = [...new Set((Array.isArray(list) ? list : []).map(_up).filter((s) => s && s !== c))].slice(0, k)
       drop()                                         // a newer text: the older one's name and later reads are given up
@@ -307,11 +331,12 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
       const top = syms[0]
       let landed = false
       let held = false
+      let told = false        // this text's name was published (the hold's end, after an early name, publishes nothing again)
       // the device rule paints its copy, or (2026-12-11) the switch paints the copy the store holds (`heldPaints`)
       const paints = () => devicePaints(top, tf, opts) === true || (typeof heldPaints === 'function' && heldPaints(top, tf, opts) === true)
       const ready = () => { try { return paints() && covers(top) === true } catch { return false } }
       const maybeName = () => {
-        if (cur !== mine || !landed || !held) return
+        if (told || cur !== mine || !landed || !held) return
         let on = false
         try { on = live(top) !== false } catch { on = false }
         if (!on || !ready() || !typedNameable(top, decided)) return
@@ -319,7 +344,7 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         // (publishTypedLocal answers false) is the OTHER lane's name: end() must not take it back.
         // (a decided name says so: the hidden layers it aims draw it on a busy page too, useDoubleBuffer typedNow)
         _clock(top, decided ? 'device-decided' : 'device', readAt, landAt)
-        try { if ((decided ? publish(c, top, { decided: true }) : publish(c, top)) !== false) named = { center: c, sym: top } } catch { /* the name is a hint */ }
+        try { if ((decided ? publish(c, top, { decided: true }) : publish(c, top)) !== false) { named = { center: c, sym: top }; told = true } } catch { /* the name is a hint */ }
       }
       const tfsAll = [...new Set([tf, ...(Array.isArray(alsoTfs) ? alsoTfs : [])].filter(Boolean).map(String))]
       const readAt = _perfNow()
@@ -353,7 +378,16 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
         const waitLinked = decided && linkedRead != null && typeof linkedRead.then === 'function'
         read.then(() => {}, () => {}).then(() => {
           landAt = _perfNow()
-          if (!waitLinked) { landed = true; maybeName(); return }
+          if (!waitLinked) {
+            landed = true
+            // ⚡ (typedExact) THE TEXT IS EXACTLY THIS TICKER AND ITS COPY COVERS THE VIEW NOW: held at once (what an older text
+            // named is taken back, as at the hold's end). Only the hidden layers move: the flip at Enter still asks that the
+            // hidden name be the text submitted and its rows cover the view (useDoubleBuffer), so BA named, then BABA typed,
+            // shows BABA. A copy that does not cover yet keeps the hold.
+            if (exact && !decided && !held && cur === mine && ready()) { held = true; withdrawOld(top) }
+            maybeName()
+            return
+          }
           let gone = false
           const go = () => { if (gone) return; gone = true; landed = true; maybeName() }
           linkedRead.then(go, go)

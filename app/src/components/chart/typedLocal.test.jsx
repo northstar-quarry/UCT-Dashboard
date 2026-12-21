@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedExact, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
@@ -737,5 +737,101 @@ describe('TLK the linked charts of a typed name', () => {
     publishTypedLocal('AAPL', 'GLD', { publish, topOf, decidedOf: () => false })
     publishTypedLocal('AAPL', 'GLD', { publish, topOf, decided: true })
     expect(publish, 'CONTROL').not.toHaveBeenCalled()
+  })
+})
+
+// ⚡ (2026-12-21, the typed-only diag sweep: the slow typed names were UNDECIDED exact tickers, PG/BA/MS, named only when the
+// paced hold ended, 0-70 ms before Enter) AN EXACT TICKER WHOSE COPY COVERS THE VIEW IS NAMED WITHOUT THE HOLD (typedExact):
+//   TX1 the rule (the text IS its top ticker; never one letter, never without the universe)
+//   TX2 exact + copy painting and covering the view when its read lands: named at the landing, before the hold; the hold's
+//       end publishes nothing again. CONTROL: the same text not exact waits for the hold
+//   TX3 CONTROL: exact, but the copy does not cover the view when it lands: the hold stands (named at its end, covering)
+//   TX4 BA named early, the member keeps typing BABA: BA is never named again after BABA's text (the flip at Enter is
+//       useDoubleBuffer's, unchanged: useDoubleBuffer.typedRetarget Y14)
+//   TX5 a one-letter exact text is never named (TN stands)
+//   TX6 SymbolSearch tells `exact` with an undecided exact text only
+// Mutation proof (remote runs): see the PR body.
+describe('TX an exact ticker whose copy covers the view is named without the hold', () => {
+  it('TX1 the rule', async () => {
+    const tu = await import('../../lib/tickerUniverse')
+    expect(typedExact('crm', ['CRM']), 'NO UNIVERSE').toBe(false)
+    await openSearch()
+    expect(tu.isKnownTicker('CRM'), 'NON-VACUITY: the universe is held').toBe(true)
+    expect(typedExact('crm', ['CRM', 'CRWD'])).toBe(true)
+    expect(typedExact(' crm ', ['CRM'])).toBe(true)
+    expect(typedExact('cr', ['CRM', 'CRWD']), 'a prefix').toBe(false)
+    expect(typedExact('crm', ['CRWD', 'CRM']), 'not its top').toBe(false)
+    expect(typedExact('f', ['F', 'FA']), 'one letter').toBe(false)
+    expect(typedExact('zzzz', ['ZZZZ']), 'no ticker').toBe(false)
+    expect(typedExact('crm', [])).toBe(false)
+  })
+  it('TX2 named when its read lands, before the hold; the hold publishes nothing again; CONTROL: not exact waits for the hold', async () => {
+    const r = rig()
+    r.tl.report(['MS', 'MSFT', 'MSTR'], CTX({ exact: true }))
+    await r.land('MS')
+    expect(r.publish.mock.calls, 'named at the landing').toEqual([['AAPL', 'MS']])
+    await r.settle()
+    expect(r.publish.mock.calls, 'the hold named it again').toEqual([['AAPL', 'MS']])
+    const c = rig()
+    c.tl.report(['MS', 'MSFT', 'MSTR'], CTX())
+    await c.land('MS')
+    expect(c.publish, 'CONTROL: named before the hold').not.toHaveBeenCalled()
+    await c.settle()
+    expect(c.publish.mock.calls).toEqual([['AAPL', 'MS']])
+  })
+  it('TX3 CONTROL: exact, its copy short of the view when it lands: the hold stands', async () => {
+    const r = rig()
+    let cover = false
+    r.tl.report(['MS', 'MSFT'], CTX({ exact: true, covers: () => cover }))
+    await r.land('MS')
+    expect(r.publish, 'a copy short of the view named early').not.toHaveBeenCalled()
+    cover = true
+    await r.settle()
+    expect(r.publish.mock.calls).toEqual([['AAPL', 'MS']])
+    const p = rig()
+    p.tl.report(['MS', 'MSFT'], CTX({ exact: true }))
+    await p.land('MS', false)
+    expect(p.publish, 'a copy the device rule does not paint named early').not.toHaveBeenCalled()
+  })
+  it('TX4 BA named early, then BABA typed: BA is never named after BABA', async () => {
+    const r = rig()
+    r.tl.report(['BA', 'BABA', 'BAC'], CTX({ exact: true }))
+    await r.land('BA')
+    expect(r.publish.mock.calls).toEqual([['AAPL', 'BA']])
+    r.tl.report(['BABA'], CTX({ exact: true }))
+    await r.land('BABA')
+    await r.settle()
+    const calls = r.publish.mock.calls.map((x) => x[1])
+    expect(calls[calls.length - 1]).toBe('BABA')
+    expect(calls.slice(calls.indexOf('BABA')), 'BA after BABA').not.toContain('BA')
+  })
+  it('TX5 a one-letter exact text is never named', async () => {
+    const r = rig()
+    r.tl.report(['F', 'FA'], CTX({ exact: true }))
+    await r.land('F')
+    await r.settle()
+    expect(r.publish).not.toHaveBeenCalled()
+  })
+  it('TX6 SymbolSearch tells exact with an undecided exact text only (never a prefix, never one letter, never a decided one)', async () => {
+    const BAP = { v: 't', symbols: ['BA', 'BABA', 'BAC', 'B', 'CRM'], pop: [100, 90, 80, 5, 50] }
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe') ? BAP : { symbols: [] }) }))
+    const { input, onTypedLocal } = await openSearch()
+    const last = (top) => onTypedLocal.mock.calls.filter((c) => c[0] && c[0][0] === top).pop()
+    fireEvent.change(input, { target: { value: 'B' } }); await wait(5)
+    fireEvent.change(input, { target: { value: 'BA' } }); await wait(5)
+    expect(last('BA'), 'NON-VACUITY: BA was told').toBeTruthy()
+    expect(last('BA')[1]?.decided, 'BA is undecided (BABA, BAC)').not.toBe(true)
+    expect(last('BA')[1]?.exact).toBe(true)
+    fireEvent.change(input, { target: { value: 'BAB' } }); await wait(5)
+    expect(last('BABA'), 'NON-VACUITY: BAB was told').toBeTruthy()
+    expect(last('BABA')[1]?.exact, 'a prefix').not.toBe(true)
+    fireEvent.change(input, { target: { value: '' } }); await wait(5)
+    fireEvent.change(input, { target: { value: 'B' } }); await wait(5)
+    const b = onTypedLocal.mock.calls.filter((c) => c[0] && c[0][0] === 'B').pop()
+    expect(b, 'NON-VACUITY: B was told').toBeTruthy()
+    expect(b[1]?.exact, 'one letter').not.toBe(true)
+    fireEvent.change(input, { target: { value: 'CRM' } }); await wait(5)
+    expect(last('CRM'), 'NON-VACUITY: CRM was told').toBeTruthy()
+    expect(last('CRM')[1], 'decided: told decided, not exact').toEqual({ decided: true })
   })
 })

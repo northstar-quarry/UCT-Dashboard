@@ -1397,7 +1397,7 @@ function ChartPane({
     // (2026-12-17) the linked charts' timeframes go with every text: an undecided top is read there too, into the device's
     // cache only, so the name decided at a later key finds the linked copies held (../typedLocal report)
     typedLocalRef.current.report(list, {
-      center, tf, showExtended: ext, decided, ahead, alsoTfs: typedTfsRef.current, linkedRead,
+      center, tf, showExtended: ext, decided, exact: !decided && opts?.exact === true, ahead, alsoTfs: typedTfsRef.current, linkedRead,
       covers: (s) => {
         const need = viewNeed(paintMemberRef.current, tf)
         return (storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0) >= need
