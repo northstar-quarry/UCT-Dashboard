@@ -39,8 +39,11 @@ _ANSWERS = re.compile(r"^\W*(?:yes|yeah|yep|yup|ya|sure|ok|okay|k|please|pls|do\
                       r"sounds\s+good|absolutely|definitely|of\s+course|why\s+not|add\s+it|add\s+that|no|nope|nah|"
                       r"not\s+now|no\s+thanks)\b", re.I)
 ANSWER_MAX_WORDS = 6
-#: the assistant's own words that nothing changed, in the forms `script_conversation._SAYS_UNCHANGED` does not read
-_NOTHING_CHANGED = re.compile(r"\bnothing\s+(?:else\s+)?(?:(?:was|has|had|is)\s+)?(?:need(?:ed|s)\s+(?:changing|to\s+change|"
+#: the assistant's own words that nothing changed, in the forms `script_conversation._SAYS_UNCHANGED` does not read.
+#: ⭐ (2026-12-21, rig M028) "Nothing in the script needed to change." / "so nothing in the script needs to change" were
+#: followed by UCT's "Nothing in the script changed.": the words may name what did not change (the script, indicator, code)
+_NOTHING_CHANGED = re.compile(r"\bnothing\s+(?:else\s+)?(?:in\s+(?:the|your|this)\s+(?:script|indicator|code)\s+)?"
+                              r"(?:(?:was|has|had|is)\s+)?(?:need(?:ed|s)\s+(?:changing|to\s+change|"
                               r"to\s+be\s+changed)|changed)\b|\bno\s+changes?\s+(?:(?:was|were|is|are)\s+)?needed\b", re.I)
 #: ...said as a sentence of its own ("Nothing else changed."): UCT's line is that sentence, said in UCT's words
 _BARE_NOTHING_CHANGED = re.compile(r"^nothing\s+(?:else\s+)?(?:(?:was|has)\s+)?changed[.!]?$", re.I)

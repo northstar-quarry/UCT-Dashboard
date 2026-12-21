@@ -42,3 +42,79 @@ def test_after_the_close_a_stalled_store_never_pulls_the_brief_back(monkeypatch)
     _patch(monkeypatch, {"session_live": False, "degraded": False, "superseded": False, "session_date": "2026-12-03"})
     s = r._brief_snapshot(None)
     assert s["date"] == "2026-12-02"                       # the newest stored row, not the store's 12-01
+
+
+# ── the shared latest brief (2026-12-21) ──────────────────────────────────────────
+
+def _brief_counter(monkeypatch, note=None):
+    import api.routers.breadth_monitor as r
+    from api.services import breadth_brief_writer as writer
+    builds = []
+
+    def fake_current(snap, may_write=True):
+        assert may_write is False
+        builds.append(1)
+        out = {"n": len(builds)}
+        if note:
+            out["note"] = note
+        return out
+    monkeypatch.setattr(r, "_brief_snapshot", lambda d: {"rows": []})
+    monkeypatch.setattr(writer, "current", fake_current)
+    r.reset_latest_brief()
+    return r, builds
+
+
+def test_the_latest_brief_is_made_once_and_shared(monkeypatch):
+    monkeypatch.delenv("BREADTH_BRIEF_SERVE_TTL_S", raising=False)
+    r, builds = _brief_counter(monkeypatch)
+    assert r.latest_brief() == {"n": 1}
+    assert r.latest_brief() == {"n": 1}
+    assert builds == [1]
+
+
+def test_a_stale_brief_is_served_while_one_background_build_runs(monkeypatch):
+    import time as _t
+    monkeypatch.delenv("BREADTH_BRIEF_SERVE_TTL_S", raising=False)
+    r, builds = _brief_counter(monkeypatch)
+    r.latest_brief()
+    r._brief_slot["at"] = _t.monotonic() - 40          # past the 30 s life, inside the stale window
+    assert r.latest_brief() == {"n": 1}                # the held copy, at once
+    for _ in range(100):
+        if r._brief_slot["val"] == {"n": 2}:
+            break
+        _t.sleep(0.02)
+    assert r._brief_slot["val"] == {"n": 2} and len(builds) == 2
+
+
+def test_a_brief_older_than_the_stale_window_is_rebuilt_by_the_request(monkeypatch):
+    import time as _t
+    monkeypatch.delenv("BREADTH_BRIEF_SERVE_TTL_S", raising=False)
+    r, builds = _brief_counter(monkeypatch)
+    r.latest_brief()
+    r._brief_slot["at"] = _t.monotonic() - 30 - r.BRIEF_STALE_S - 1
+    assert r.latest_brief() == {"n": 2}
+
+
+def test_the_knob_off_builds_every_time(monkeypatch):
+    monkeypatch.setenv("BREADTH_BRIEF_SERVE_TTL_S", "0")
+    r, builds = _brief_counter(monkeypatch)
+    r.latest_brief(); r.latest_brief()
+    assert len(builds) == 2
+
+
+def test_a_brief_without_its_history_is_never_held(monkeypatch):
+    monkeypatch.delenv("BREADTH_BRIEF_SERVE_TTL_S", raising=False)
+    r, builds = _brief_counter(monkeypatch, note="history not loaded")
+    r.latest_brief(); r.latest_brief()
+    assert len(builds) == 2 and r._brief_slot["val"] is None
+
+
+def test_the_route_serves_the_shared_brief_only_for_the_default_request(monkeypatch):
+    import api.routers.breadth_monitor as r
+    from api.services import breadth_brief_writer as writer
+    monkeypatch.setattr(writer, "served_to", lambda u: True)
+    monkeypatch.setattr(r, "latest_brief", lambda: {"shared": True})
+    monkeypatch.setattr(r, "_brief_snapshot", lambda d: {"rows": [], "date": d})
+    monkeypatch.setattr(writer, "current", lambda snap, may_write=True: {"own": snap.get("date")})
+    assert r.get_breadth_brief(date="", cp="", _user={}) == {"shared": True}
+    assert r.get_breadth_brief(date="2026-12-18", cp="", _user={}) == {"own": "2026-12-18"}
