@@ -1926,10 +1926,12 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
         elif parts and bars and facts.get("tf"):
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
             first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
-            away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
+            # (an alert draws nothing (`unmarked`): there is nothing on the chart to scroll back to for it)
+            marked = [e for e in said if e["count"] and not e.get("unmarked")]
+            away = bool(first) and bool(marked) and all(e.get("back", 0) >= first for e in marked)
             # ⭐⭐ (2026-12-19, dev ask L016) ...unless every one of them recurs each session (`EACH_SESSION_SHARE`)
-            away = away and not all(e.get("each_session") for e in said if e["count"])
-            see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
+            away = away and not all(e.get("each_session") for e in marked)
+            see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in marked) == 1 else "them") if away else ""
             out.append(_checked_on(facts) + "; ".join(parts) + see + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
             # ⭐⭐ (2026-12-16) a build that only draws: where its newest drawing is, said only when the chart first shows none
@@ -2508,7 +2510,9 @@ def _alert_event(alerts: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dic
     last = _day(on) if on else None
     if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
         last = f"{last} {on.year}"
-    return {"key": "__alert", "label": "Alert", "count": len(fired), "on": len(fired), "last": last,
+    # ⭐ (2026-12-21, rig P5663mx6: 5 of 6 grades "tells the member to scroll back on the chart to see an alert that draws
+    # nothing") an alert puts nothing on the chart, so `unmarked` keeps it out of the "scroll back ... to see" clause
+    return {"key": "__alert", "label": "Alert", "count": len(fired), "on": len(fired), "last": last, "unmarked": True,
             **({"back": len(bars) - 1 - fired[-1]} if last else {})}
 
 
