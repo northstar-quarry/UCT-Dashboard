@@ -674,6 +674,89 @@ function deepvue(dvOf, h) {
     }
     return false;
   };
+  // ⭐ (2026-12-21) THE BAR A DEEPVUE PROGRAM IS HANDED, in three layers: the lane's one bar object (its readers are
+  // getters on the bar being computed); a view made once a run holding what every bar shares (helpers, the chart's
+  // resolution, the series, the bar count) and, as readers, what each bar computes only when the program asks (its UTC
+  // calendar, its session, hlcc4 and a price source); and this bar's own object (its settings, its barstate). A program
+  // paid ~45 property writes and a calendar and session per bar whether it read them or not: a third of a minimal
+  // program's time (18,747 5m bars: 634 ms, of which the bar's own fields 200, its session 181, its calendar 115).
+  // A reader answers for the bar being computed, as the lane's own readers (bar.close, bar.index) always have; a program
+  // may still assign any of these names (its own property, on that bar).
+  var mid = null, midBar = null, midKey = null, now = { i: -1, cal: undefined, ses: undefined, hl: undefined, src: undefined };
+  var nowOf = function () {
+    if (now.i !== __i) { now.i = __i; now.cal = undefined; now.ses = undefined; now.hl = undefined; now.src = undefined; }
+    return now;
+  };
+  var calNow = function () {
+    var n = nowOf();
+    if (n.cal !== undefined) return n.cal;
+    var tt = __S.time ? __S.time[__i] : null;
+    if (typeof tt !== "number" || !isFinite(tt)) return (n.cal = null);
+    // a UTC day's calendar is read once (an intraday day's bars share it), the clock by arithmetic
+    var pt = __i > 0 ? __S.time[__i - 1] : null;
+    var cd = calOf(tt), pc = typeof pt === "number" && isFinite(pt) ? calOf(pt) : null, ms = ((tt % 86400000) + 86400000) % 86400000;
+    return (n.cal = { year: cd.year, month: cd.month, dayofmonth: cd.dayofmonth, weekofyear: cd.weekofyear,
+      hour: Math.floor(ms / 3600000), minute: Math.floor(ms / 60000) % 60, second: Math.floor(ms / 1000) % 60, dayOfWeek: cd.dayOfWeek,
+      isNewDay: !pc || pc.day !== cd.day,
+      isNewMonth: !pc || pc.year !== cd.year || pc.month !== cd.month,
+      isNewWeek: !pc || (pc.wyear * 60 + pc.weekofyear) !== (cd.wyear * 60 + cd.weekofyear) });
+  };
+  var CAL_NAMES = ["year", "month", "dayofmonth", "weekofyear", "hour", "minute", "second", "dayOfWeek", "isNewDay", "isNewMonth", "isNewWeek"];
+  var sessionNow = function () {
+    var n = nowOf();
+    if (n.ses !== undefined) return n.ses;
+    var ses = midBar.session, sv = {};
+    if (ses && typeof ses === "object") for (var sk in ses) sv[sk] = ses[sk];
+    var at = __dvSessionOf(__i);
+    sv.ismarket = at === "regular"; sv.ispremarket = at === "pre"; sv.ispostmarket = at === "post";
+    return (n.ses = sv);
+  };
+  // hlcc4 is (high + low + 2 close) / 4; bar.source is the src setting's value on this bar (close without one)
+  var hlNow = function () { var n = nowOf(); return n.hl !== undefined ? n.hl : (n.hl = __num((midBar.high + midBar.low + 2 * midBar.close) / 4)); };
+  var srcNow = function () {
+    var n = nowOf();
+    if (n.src !== undefined) return n.src;
+    var sn = paramsOf && typeof paramsOf.src === "string" ? paramsOf.src : "close";
+    return (n.src = sn === "hlcc4" ? hlNow() : __num(__at(sn, __i)));
+  };
+  var midOf = function (bar, res) {
+    if (mid && midBar === bar && midKey === __S.close) return mid;
+    midBar = bar; midKey = __S.close; mid = Object.create(bar); now.i = -1;
+    var put = function (k, v) { Object.defineProperty(mid, k, { value: v, writable: true, enumerable: true, configurable: true }); };
+    var reader = function (k, read) {
+      Object.defineProperty(mid, k, { enumerable: true, configurable: true, get: read,
+        set: function (v) { Object.defineProperty(this, k, { value: v, writable: true, enumerable: true, configurable: true }); } });
+    };
+    put("prev", prevOf); put("ta", taOf(bar));
+    put("sessionAt", once.sessionAt); put("timepart", __dvTimepart);
+    var count = __S.close ? __S.close.length : 0;
+    put("barCount", count); put("lastBarIndex", count - 1);
+    put("symbolInfo", once.symbolInfo);
+    // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
+    // daily or longer chart starts one)
+    put("createNewSessionCheck", once.createNewSessionCheck);
+    put("timeFor", __dvTimeFor);
+    put("isintraday", res.isintraday); put("isdaily", res.isdaily); put("isweekly", res.isweekly); put("ismonthly", res.ismonthly); put("isdwm", res.isdwm);
+    var dw = drawingsOf(bar);
+    put("label", dw.label); put("line", dw.line); put("box", dw.box);
+    put("tf", once.tf);
+    // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
+    put("symbol", once.symbol);
+    put("series", __dvSeries());
+    put("interval", res.interval); put("timeframe", res.timeframe);
+    // bar.error(message): the program says why it draws nothing here; the member reads it on the chart
+    put("error", once.error);
+    // Deepvue's table builder: bar.table(id, position, columns, rows, opts).cell(column, row, text, style), drawn after
+    // compute returns; reusing an id replaces its cells
+    put("table", once.table);
+    // Deepvue's calendar getters on bar are UTC (timepart is the exchange's clock), and isNewDay / Week / Month are UTC
+    // boundaries from the bar before; with no time on the bar, the lane's own reader answers
+    CAL_NAMES.forEach(function (k) { reader(k, function () { var c = calNow(); return c ? c[k] : midBar[k]; }); });
+    reader("session", sessionNow);
+    reader("hlcc4", hlNow);
+    reader("source", srcNow);
+    return mid;
+  };
   var calOf = function (t) {
     var day = Math.floor(t / 86400000);
     if (calA && calA.day === day) return calA;
@@ -818,64 +901,24 @@ function deepvue(dvOf, h) {
       }
       var p = Object.assign({}, paramsOf);
       var tf0 = bar.tf;
-      var vb = Object.create(bar), own = {};
-      own.params = p;
-      own.prev = prevOf;
-      own.ta = taOf(bar);
       var res = __dvResolution();
-      own.sessionAt = once.sessionAt;
-      own.timepart = __dvTimepart;
-      // Deepvue's calendar getters on bar are UTC (timepart is the exchange's clock), and isNewDay / Week / Month are
-      // UTC boundaries from the bar before
-      var tt = __S.time ? __S.time[__i] : null;
-      if (typeof tt === "number" && isFinite(tt)) {
-        // (2026-12-21) a UTC day's calendar is read once (an intraday day's bars share it), the clock by arithmetic
-        var pt = __i > 0 ? __S.time[__i - 1] : null;
-        var cd = calOf(tt), pc = typeof pt === "number" && isFinite(pt) ? calOf(pt) : null, ms = ((tt % 86400000) + 86400000) % 86400000;
-        own.year = cd.year; own.month = cd.month; own.dayofmonth = cd.dayofmonth;
-        own.weekofyear = cd.weekofyear; own.hour = Math.floor(ms / 3600000); own.minute = Math.floor(ms / 60000) % 60;
-        own.second = Math.floor(ms / 1000) % 60; own.dayOfWeek = cd.dayOfWeek;
-        own.isNewDay = !pc || pc.day !== cd.day;
-        own.isNewMonth = !pc || pc.year !== cd.year || pc.month !== cd.month;
-        own.isNewWeek = !pc || (pc.wyear * 60 + pc.weekofyear) !== (cd.wyear * 60 + cd.weekofyear);
-      }
-      // bar.source is the src setting's value on this bar (close without one); hlcc4 is (high + low + 2 close) / 4
+      // (2026-12-21) what is the same on every bar of a run sits once on a view between the bar and this bar's (midOf); this
+      // bar's own fields are only its settings, its barstate and a source read from one of its own series
+      var mid = midOf(bar, res), vb = Object.create(mid), own = {};
+      own.params = p;
       var srcName = typeof p.src === "string" ? p.src : "close";
-      own.source = srcName === "hlcc4" ? __num((bar.high + bar.low + 2 * bar.close) / 4) : __num(__at(srcName, __i));
-      own.hlcc4 = __num((bar.high + bar.low + 2 * bar.close) / 4);
-      own.barCount = __S.close ? __S.close.length : 0; own.lastBarIndex = own.barCount - 1;
-      own.symbolInfo = once.symbolInfo;
-      // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
-      // daily or longer chart starts one)
-      own.createNewSessionCheck = once.createNewSessionCheck;
-      own.timeFor = __dvTimeFor;
-      var ses = bar.session, sv = {};
-      if (ses && typeof ses === "object") for (var sk in ses) sv[sk] = ses[sk];
-      var now = __dvSessionOf(__i);
-      sv.ismarket = now === "regular"; sv.ispremarket = now === "pre"; sv.ispostmarket = now === "post";
-      own.session = sv;
-      own.isintraday = res.isintraday; own.isdaily = res.isdaily; own.isweekly = res.isweekly; own.ismonthly = res.ismonthly; own.isdwm = res.isdwm;
-      var dw = drawingsOf(bar);
-      own.label = dw.label; own.line = dw.line; own.box = dw.box;
+      if (srcName !== "hlcc4" && __BUILTIN.indexOf(srcName) < 0) own.source = __num(__at(srcName, __i));
+      drawingsOf(bar);
       cur.live = liveReqs(paramsOf); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
-      own.tf = once.tf;
-      // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
-      own.symbol = once.symbol;
-      own.series = __dvSeries();
       var last = !!bar.isLast;
       own.barstate = { isfirst: __i === 0, islast: last, isconfirmed: !last, isnew: true, isrealtime: last, ishistory: !last, islastconfirmedhistory: false };
-      own.interval = res.interval; own.timeframe = res.timeframe;
-      // bar.error(message): the program says why it draws nothing here; the member reads it on the chart
-      own.error = once.error;
-      // Deepvue's table builder: bar.table(id, position, columns, rows, opts).cell(column, row, text, style), drawn after
-      // compute returns; reusing an id replaces its cells
       var pendingTables = cur.tables = [];
       own.table = once.table;
       // own properties, never assignments: bar's own readers (session, time, ...) are getters with no setter
       // (2026-12-21) ...which only a name the bar reads with a getter needs; any other is a plain assignment (a defineProperty
       // per name per bar was most of a Deepvue run's own time). Which names those are is asked once a run.
       for (var ok in own) {
-        if (needsDefine[ok] === undefined) needsDefine[ok] = accessorOn(bar, ok);
+        if (needsDefine[ok] === undefined) needsDefine[ok] = accessorOn(mid, ok);
         if (needsDefine[ok]) Object.defineProperty(vb, ok, { value: own[ok], writable: true, enumerable: true, configurable: true });
         else vb[ok] = own[ok];
       }
