@@ -45677,6 +45677,56 @@
     "LARK",
     "FBGL"
    ]
+  },
+  {
+   "id": "cloud/50865861367-1/COV-def-dd-arrows",
+   "at": "2026-12-21T18:09:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SNDA",
+    "OCLT",
+    "FVR",
+    "WULF",
+    "WETO",
+    "XRN",
+    "SPH",
+    "BYD",
+    "EU",
+    "NXE",
+    "SCOR",
+    "GSBD",
+    "LYB"
+   ],
+   "reused": [
+    "SNDA",
+    "OCLT",
+    "FVR",
+    "WULF",
+    "WETO",
+    "XRN",
+    "SPH",
+    "BYD",
+    "EU",
+    "NXE",
+    "SCOR",
+    "GSBD",
+    "LYB"
+   ]
+  },
+  {
+   "id": "cloud/50865861367-1/COV-def-tabs",
+   "at": "2026-12-21T18:09:36+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LFST",
+    "VIDA",
+    "YAAS"
+   ],
+   "reused": [
+    "LFST",
+    "VIDA",
+    "YAAS"
+   ]
   }
  ]
 }
