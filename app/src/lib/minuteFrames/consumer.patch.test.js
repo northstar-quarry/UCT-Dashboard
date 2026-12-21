@@ -93,6 +93,8 @@ function edge(st) {
 const filesOf = (frames, through, missing = []) =>
   Object.fromEntries(frames.slice(0, through + 1).map((f, s) => [s, f]).filter(([s]) => !missing.includes(Number(s))))
 const flush = () => new Promise((r) => setTimeout(r, 0))
+/** today.bin as the publisher holds it after the hole: every frame through `through` but 595-596. */
+const todayHoled = (through) => [...FRAMES.slice(0, 595), ...HOLED.slice(597, through + 1)]
 
 function rig(st, consumerOpts = {}) {
   const clock = { ms: at(14, 0, 8) }
@@ -111,8 +113,9 @@ const TFS = ['1', '5', '15', '30', '60']
 const cols = (c) => (c ? Array.from(c.t, (t, i) => [t, c.o[i], c.h[i], c.l[i], c.c[i], c.v[i]]) : null)
 const view = (o, sym) => Object.fromEntries(TFS.map((tf) => { const r = o.read(sym, tf, PREV); return [tf, r && { through: r.through, forming: r.forming ?? null, cols: cols(r.cols) }] }))
 
-async function reference() {
-  const ref = rig({ head: { day: 20261118, seq: 599, today_seq: 599 }, today: FRAMES.slice(0, 600), files: {} })
+async function reference(through = 599) {
+  const ref = rig({ head: { day: 20261118, seq: through, today_seq: through }, today: FRAMES.slice(0, through + 1), files: {} })
+  ref.clock.ms = at(4 + Math.floor((through + 1) / 60), (through + 1) % 60, 8)
   ref.feed.visible(true)
   await ref.feed.start()
   await ref.round()
@@ -164,6 +167,24 @@ describe('a publisher hole patched symbol by symbol', () => {
     await ref2.round()
     for (const sym of ['DENSE', 'THIN', 'RTHONLY']) expect(view(r.overlay, sym)).toEqual(view(ref2.overlay, sym))
     expect(r.feed.status().resyncs.reasons).toEqual([])               // no re-sync: the whole repair is not declared
+  })
+
+  it('Q1b a patch that lands long after the hole (the buckets around it no longer held by the rollup): rebuilt exactly', async () => {
+    const st = {
+      head: { day: 20261118, seq: 619, today_seq: 610, patches: [{ id: JOB, n: 1, minutes: [[M595, M596]] }], patching: true },
+      today: todayHoled(610), files: filesOf(HOLED, 619, [595, 596]),
+      patches: { [`patch-${JOB}-0.json`]: patchOf(0, ['DENSE', 'THIN']) },
+    }
+    const r = rig(st)
+    r.clock.ms = at(14, 20, 8)
+    r.feed.visible(true)
+    await r.feed.start()
+    await r.round()
+    expect(r.feed.status().consumer.gaps.map((g) => g.reason)).toEqual(['not-published'])
+    expect(r.feed.status().consumer.patches.symbols).toBe(2)
+    const ref = await reference(619)
+    for (const sym of ['DENSE', 'THIN']) expect(view(r.overlay, sym)).toEqual(view(ref.overlay, sym))
+    expect(r.overlay.why('RTHONLY', '15', PREV)).toBe('gap')
   })
 
   it('Q2 a patch that is not there is asked PATCH_MISSES_OFF times in all, then never again today', async () => {
@@ -252,7 +273,7 @@ describe('a publisher hole patched symbol by symbol', () => {
     }
   })
 
-  it('Q6 an early file of the hole minute: replaced exactly by the patch, and a bar the patch denies is not taken', async () => {
+  it.each([[599, 'at once'], [619, 'twenty minutes later (the rollup no longer remembers the minute)']])('Q6 an early file of the hole minute, the patch landing through %i (%s): replaced exactly, and a bar the patch denies is not taken', async (through) => {
     const dense = holeRows('DENSE')[String(M595)]
     const rth = holeRows('RTHONLY')[String(M595)]
     // what arrived by 2.5 s: DENSE's bar of 13:55 not yet final (inside its range, less volume), RTHONLY's
@@ -275,14 +296,17 @@ describe('a publisher hole patched symbol by symbol', () => {
     // the vendor says it did not trade at 13:55, though the early file brought a bar)
     const rthPatch = patchOf(0, ['DENSE', 'RTHONLY'])
     delete rthPatch.rows[String(M595)].RTHONLY
-    Object.assign(st, { head: { ...head0, seq: 599, patches: [{ id: JOB, n: 1, minutes: [[M595, M596]] }], patching: true },
-      files: filesOf(HOLED, 599, [595, 596]), patches: { [`patch-${JOB}-0.json`]: rthPatch } })
-    r.clock.ms = at(14, 0, 8)
+    Object.assign(st, { head: { ...head0, seq: through, today_seq: through === 599 ? 594 : 610,
+      patches: [{ id: JOB, n: 1, minutes: [[M595, M596]] }], patching: true },
+    today: through === 599 ? FRAMES.slice(0, 595) : todayHoled(610), files: filesOf(HOLED, through, [595, 596]),
+    patches: { [`patch-${JOB}-0.json`]: rthPatch } })
+    r.clock.ms = at(4 + Math.floor((through + 1) / 60), (through + 1) % 60, 8)
     r.feed.visible(true)
     await r.round()
     expect(r.feed.status().consumer.gaps.map((g) => g.reason)).toEqual(['not-published'])
     expect(r.feed.status().consumer.patches.applied).toBe(1)
-    const ref = await reference()
+    expect(r.feed.status().resyncs.reasons, 'NON-VACUITY: the early rows were not dropped by a re-sync').toEqual([])
+    const ref = await reference(through)
     expect(view(r.overlay, 'DENSE')).toEqual(view(ref.overlay, 'DENSE'))
     expect(r.overlay.why('RTHONLY', '5', PREV)).toBe('gap')
   })
