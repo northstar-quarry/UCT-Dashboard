@@ -1670,6 +1670,12 @@ function _notLakeOnly(state, out) {
   return out === state || !out.lakeOnly ? out : Object.freeze({ ...out, lakeOnly: false })
 }
 
+/** Do the ascending closed `rows` of a copy hold a row at `t`? (a developing bar's bucket: at or near their end) */
+function _closedAt(rows, t) {
+  for (let i = rows.length - 1; i >= 0 && rows[i].t >= t; i--) if (rows[i].t === t) return true
+  return false
+}
+
 function _applyLocal(state, action, ctx, source) {
   const p = action.payload || {}
   if (isForeign(state, p)) return state
@@ -1862,6 +1868,12 @@ function _applyLocal(state, action, ctx, source) {
   // is never dropped here: a push re-sources the bar it touches (PUSH), and a TICK keeps it LOCAL but marks it `ticked`
   // (applyTick), a live observation, the same distinction applyRest makes (review of #2549, P2-L1).
   if (source === 'device' && dev && dev.src === DEV_SRC.LOCAL && !dev.ticked) dev = null
+  // ⛔ (2026-12-21, review of #5697: store.deviceFormingUnderTick FT8) ...AND A TICK-OPENED BAR OF A BUCKET THIS COPY HOLDS
+  // CLOSED GOES TOO. It is flat at the first price this page happened to see (provisional, I6: nothing of it locks), and
+  // the device says its bucket ended, with every minute of it. Kept, it was settled INTO the rows below, where a tick
+  // row outranks a copy's (`_wins`), and the flat bar REPLACED the device's complete candle. (A pushed bar is the
+  // server's own frame: not judged by this rule.)
+  else if (source === 'device' && dev && (dev.provisional || dev.src === DEV_SRC.TICK) && _closedAt(rows, dev.t)) dev = null
   let st = { ...working, bars, sealedSpans: spans }
   let devMerged = false   // (the device's forming row joined a tick-opened bar of its bucket, below)
   if (devIn && (!dev || devIn.t > dev.t)) {
@@ -1879,8 +1891,8 @@ function _applyLocal(state, action, ctx, source) {
     // server's minutes) was dropped here, the first frame drew a flat candle after the device's rows, and the server's
     // answer then filled it in. The bar is the device's row extended by what the ticks showed: its open and volume, the
     // union of the extremes, the live close. Exactly what the other order leaves (the copy first, the tick folded into
-    // its bar: applyTick), so it is the device's own forming bar, `ticked`. A PUSHED bar is the server's bucket to date,
-    // newer than the device's minute: never touched here.
+    // its bar: applyTick), so it is the device's own forming bar, `ticked`. A PUSHED bar (the server's bucket to date,
+    // authoritative as a whole) is not a tick's: this rule never touches it.
     const row = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar
     devMerged = true
     dev = fromChartDev({ ...row, high: Math.max(row.high, dev.h), low: Math.min(row.low, dev.l), close: dev.c,

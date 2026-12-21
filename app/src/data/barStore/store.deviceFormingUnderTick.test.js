@@ -12,11 +12,14 @@
 //       the copy lands is the DEVICE'S row (its open, high, low, volume) carrying the live close; never flat
 //   FT2 (red first) the ticks' own extremes widen it (a print above the device's high, one below its low): union
 //   FT3 (red first) both orders reach the same bar (tick then copy == copy then tick)
-//   FT4 a PUSHED bar of that bucket (the server's bucket-to-date bar, newer than the device's minute) stays the push's
+//   FT4 a PUSHED bar of that bucket, newer than the device's last minute, is not a tick's: this rule leaves it alone
+//       (a pushed bar OLDER than the device's row is another rule's question, not judged here)
 //   FT5 a tick-opened bar of a LATER bucket than the copy's forming row stays as it is (nothing of the device's to merge)
 //   FT6 (red first) the roll: the device's rows, a tick opening the next bucket, then the device's newer copy of it
 //   FT7 a live gap that tick opened over is settled by the copy that brings the missing bucket, as it was
 //       when the bar stayed the tick's (the merged bar is the device's: the gap rule must still be asked)
+//   FT8 (red first) a tick-opened bar alone whose bucket the device's copy holds CLOSED: the device's complete candle
+//       stands (the flat bar was settled into the rows, where a tick row outranks a copy's, and replaced it)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -119,16 +122,20 @@ describe('the device\'s forming row is never lost to a flat tick bar of its own 
     a.store.dispose(); b.store.dispose()
   })
 
-  it('FT4 a PUSHED bar of that bucket is the server\'s bucket to date: it stays the push\'s', async () => {
+  it('FT4 a PUSHED bar of that bucket, newer than the device\'s last minute, is not a tick\'s: this rule leaves it the push\'s', async () => {
+    // (the frame's newest trade is 10:07:25, the device's copy complete through 10:07:00: the push is the newer of the two.
+    // Which wins when a pushed bar is OLDER than the device's row is another rule's, not judged here.)
     const { store } = boot()
     const key = keyOf({ sym: 'FTK', tf: '5' })
     store.registry.acquire(key)
-    store.registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: 'FTK', t: T5, o: 52, h: 52.8, l: 51.6, c: 52.4, v: 1500, rev: 3 } })
+    vi.setSystemTime((NOW_S + 30) * 1000)
+    store.registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: 'FTK', t: T5, o: 52, h: 52.8, l: 51.6, c: 52.4, v: 1500, rev: 3, trade_ts: (NOW_S + 25) * 1000 } })
+    expect(store.peek(key).developing?.src, 'NON-VACUITY: the frame was taken').toBe(DEV_SRC.PUSH)
     await store.persist.refreshDevice(key, { urgent: true })
     const s = store.peek(key)
     expect(s.source).toBe('device')
     expect(ohlcv(s.developing)).toEqual({ t: T5, o: 52, h: 52.8, l: 51.6, c: 52.4, v: 1500 })
-    expect(s.developing.src).toBe(DEV_SRC.PUSH)
+    expect([s.developing.src, s.developing.rev, s.developing.ticked]).toEqual([DEV_SRC.PUSH, 3, undefined])
     store.dispose()
   })
 
@@ -200,6 +207,28 @@ describe('the device\'s forming row is never lost to a flat tick bar of its own 
     expect(ohlcv(s.developing)).toEqual({ t: T10, o: 52.3, h: 52.7, l: 52.1, c: 52.4, v: 400 })
     expect(s.bars[s.bars.length - 1].t).toBe(T5)
     expect(s.liveGapFrom).toBe(null)
+    store.dispose()
+  })
+
+  it('FT8 a tick-opened bar alone whose bucket the device holds CLOSED: the device\'s complete candle stands, never the flat bar', async () => {
+    // 10:02: a tick opens the 10:00 bucket, flat; nothing after it. 10:07: the device's copy holds 10:00 closed (every
+    // minute of it) and 10:05 forming.
+    const T0 = OPEN + 30 * 60
+    const { store, pf } = boot()
+    const key = keyOf({ sym: 'FTK', tf: '5' })
+    store.registry.acquire(key)
+    vi.setSystemTime((T0 + 120) * 1000)
+    tick(store, key, 50.7, T0 + 120)
+    expect(ohlcv(store.peek(key).developing)).toEqual({ t: T0, o: 50.7, h: 50.7, l: 50.7, c: 50.7, v: 0 })
+    vi.setSystemTime(NOW_S * 1000)
+    await store.persist.refreshDevice(key, { urgent: true })
+    const s = store.peek(key)
+    expect(s.source).toBe('device')
+    expect(s.bars.map((b) => b.t)).toEqual(ROWS[5].slice(0, -1).map((b) => b.t))
+    const row = s.bars[s.bars.length - 1]
+    expect([ohlcv(row), row.src]).toEqual([{ t: T0, ...px(6) }, 'local'])
+    expect([ohlcv(s.developing), s.developing.src, s.developing.ticked]).toEqual([{ t: T5, ...FORMING }, DEV_SRC.LOCAL, undefined])
+    expect(pf.peekDisplayable('FTK', '5', { showExtended: false })).toBe(true)
     store.dispose()
   })
 })
