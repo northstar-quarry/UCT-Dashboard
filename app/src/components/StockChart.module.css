@@ -2192,3 +2192,15 @@ div.legAboutTitle {
 }
 .marginGuide[data-show] { display: block; }
 .marginGuide[data-vert] { border-top: none; border-left: 1px dashed var(--text-muted, #9aa0a6); }
+
+/* The chart menu's touch-only ⋯ door (components/mobile/MoreDoor): the top of the price-axis column, clear of the
+   A/L/% chips docked at its bottom. On the chart's own toolbar surface so candles never show through it. */
+.wrapper > .chartMoreDoor {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  margin: 0;
+  z-index: 45;
+  background: var(--chart-panel-bg-low, var(--bg-elevated));
+  color: var(--text-muted);
+}

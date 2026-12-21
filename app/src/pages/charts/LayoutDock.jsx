@@ -33,6 +33,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLongPressBinder } from '../../components/mobile/useLongPress'
+import MoreDoor from '../../components/mobile/MoreDoor'
 import usePreferences from '../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
@@ -334,6 +335,15 @@ export default function LayoutDock({
     openLibrary: () => { setOverflowOpen(false); setMenu(null); setConfirmDeleteId(null); setHistoryEntry(null); setLibraryOpen(true) },
   }), [])
 
+  // A pin's menu: right-click, a 500 ms hold (pinPressFor) and, on touch, the ⋯ door for the open layout.
+  const openPinMenu = (e, slot) => {
+    e.preventDefault()
+    setLibraryOpen(false)
+    setOverflowOpen(false)
+    const rect = dockRef.current?.getBoundingClientRect()
+    setMenu({ slot, x: rect ? e.clientX - rect.left : 0 })
+  }
+
   const renderItem = (slot, isProvisional = false) => {
     const { entry, index } = slot
     const active = !isProvisional && !gridTab?.active && entry.id === activeId
@@ -347,14 +357,7 @@ export default function LayoutDock({
         // automation and a few input devices do) must open the MENU, not switch
         // the board out from under you.
         onClick={(e) => { if (!isProvisional && e.button === 0) open(entry) }}
-        {...pinPressFor((e) => {
-          if (isProvisional) return
-          e.preventDefault()
-          setLibraryOpen(false)
-          setOverflowOpen(false)
-          const rect = dockRef.current?.getBoundingClientRect()
-          setMenu({ slot, x: rect ? e.clientX - rect.left : 0 })
-        })}
+        {...pinPressFor((e) => { if (!isProvisional) openPinMenu(e, slot) })}
         title={entry.name}
         aria-current={active ? 'true' : undefined}
       >
@@ -388,6 +391,7 @@ export default function LayoutDock({
   if (dock.hidden) return null
 
   const menuEntry = menu?.slot?.entry
+  const activeSlot = gridTab?.active ? null : (slots.find(sl => sl.entry.id === activeId) || null)
 
   return (
     <div
@@ -466,6 +470,11 @@ export default function LayoutDock({
       </div>
 
       <div className={styles.right}>
+        {/* Touch: the visible door to the open layout's pin menu (the same openPinMenu a right-click or a hold runs). */}
+        {activeSlot && (
+          <MoreDoor label={`${activeSlot.entry.name} layout`}
+            onOpen={(e) => { if (menu) { setMenu(null); return } openPinMenu(e, activeSlot) }} />
+        )}
         {overflow.length > 0 && (
           <button
             type="button"

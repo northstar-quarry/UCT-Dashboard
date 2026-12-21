@@ -192,6 +192,7 @@ import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
 import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
+import MoreDoor from '../components/mobile/MoreDoor'
 import useSwipeAction, { mergeHandlers } from '../components/mobile/useSwipeAction'
 import { CHG_MODES, chgDisplay } from './watchlist/chgDisplay'
 import { haptic } from '../lib/nativeBridge'
@@ -695,6 +696,8 @@ const WatchRow = React.memo(function WatchRow({
               local bars store — never the network — and renders/fetches nothing
               on desktop. See components/mobile/RowSpark.jsx. */}
           <RowSpark sym={sym} />
+          {/* Touch: the row menu's visible door (the hold on this cell is invisible); the same onRowMenu. */}
+          {wlId && isOwner && <MoreDoor className={styles.rowDoor} label={sym} onOpen={onRowMenu} />}
         </span>
       )
     }
