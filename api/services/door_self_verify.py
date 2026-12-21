@@ -2146,7 +2146,11 @@ def _alert_condition_rx() -> Optional["re.Pattern[str]"]:
 
 #: ⭐⭐ (2026-12-13, failure study M5: state_machine-031, style_heavy-005, ambiguous_clarify-013) advice a member never reads:
 #: the contrast check's own words (a colour code, a background code, a ratio) are the look round's input, not an offer
-NOT_SAID_ADVICE = (TEXT_UNREADABLE,)
+#: ⭐ (2026-12-21, shortfall triage #7: ambiguous_clarify-D005, edit_followup-D006, long_conversation-D005, capability-M017 /
+#: M026) ...and the axis-format offer (`check_raw_digits`): "A choice for you: Volume runs to about 3,090,000; its axis can
+#: read in K / M / B" was read by every grader who mentioned it as noise nobody asked about, its size is the check's
+#: 1,500-bar run and not the member's chart, and the dock fold cut it to "A choice for you: Est.". It stays in the trace
+NOT_SAID_ADVICE = (TEXT_UNREADABLE, "raw-digits")
 
 
 def advice_line(verdict: Optional[Verdict]) -> Optional[str]:
