@@ -24,7 +24,7 @@
 // REMOTE_FOCUS_EVENT dispatched here with a chip, "On your iPhone: AAPL · Switch".
 import { mutate as swrMutate } from 'swr'
 import { PREFS_URL, preferenceWritesOpen, mergeIntoPreferenceCache, beginPrefsOp, parsePref } from '../hooks/usePreferences'
-import { isAppVisible } from './deskVisibility'
+import { isAppVisible, onDeskHiddenChange } from './deskVisibility'
 import { onAppResume } from './nativeBridge'
 import { flaggedOwner, applyServerFlagged } from '../hooks/flaggedStore'
 import { REMOTE_FOCUS_EVENT } from './remoteFocus'
@@ -167,6 +167,10 @@ export function startMemberSync({ cache, origin, every = PROBE_EVERY_MS } = {}) 
   window.addEventListener('focus', onFocus)
   window.addEventListener('online', onFocus)
   const offResume = onAppResume(() => probe())
+  // The desktop app's desk coming back (from the tray, or un-minimized). Its pages never see a visibilitychange (the shell
+  // turns background throttling off), and the window's focus can reach the page BEFORE the desk's 'visible' does, when
+  // probe() still refuses (isAppVisible false): without this the chip waited for the next minute's tick.
+  const offDesk = onDeskHiddenChange((hidden) => { if (!hidden) probe() })
   const tick = setInterval(() => probe(), every)
   probe(true)
 
@@ -179,6 +183,7 @@ export function startMemberSync({ cache, origin, every = PROBE_EVERY_MS } = {}) 
     window.removeEventListener('focus', onFocus)
     window.removeEventListener('online', onFocus)
     offResume()
+    offDesk()
   }
   return Object.assign(stop, { probe: () => probe(true) })
 }

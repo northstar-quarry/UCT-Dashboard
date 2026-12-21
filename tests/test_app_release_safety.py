@@ -51,7 +51,28 @@ def test_the_config_door_is_anonymous_and_carries_no_member_data(monkeypatch):
     body = r.json()
     assert set(body) == {"min_version", "store_url", "features"}
     assert body["features"] == {"push": False, "device_login": False}   # both flags unset = off
-    assert body["min_version"] == {"ios": app_config.min_version("ios"), "android": "2.0.0"}
+    assert body["min_version"] == {"ios": app_config.min_version("ios"), "android": "2.0.0",
+                                   "desktop": app_config.min_version("desktop")}
+
+
+def test_the_desktop_app_has_its_own_floor_and_installer_page(monkeypatch):
+    # the desktop shell (uct-desktop checkMinShell) and the page (PhoneAppUpdate) read min_version.desktop
+    monkeypatch.delenv("APP_MIN_VERSION_DESKTOP", raising=False)
+    monkeypatch.delenv("APP_STORE_URL_DESKTOP", raising=False)
+    monkeypatch.setenv("APP_MIN_VERSION_IOS", "9.0.0")               # another platform's floor never leaks
+    assert app_config.min_version("desktop") is None
+    assert app_config.update_required("desktop", "0.1.0") is False
+    monkeypatch.setenv("APP_MIN_VERSION_DESKTOP", "0.1.22")
+    assert app_config.min_version("desktop") == "0.1.22"
+    assert app_config.update_required("desktop", "0.1.21") is True
+    assert app_config.update_required("desktop", "0.1.22") is False
+    monkeypatch.setenv("APP_MIN_VERSION_DESKTOP", "latest")           # a typo never blocks
+    assert app_config.min_version("desktop") is None
+    assert app_config.store_url("desktop").startswith("https://github.com/") and "uct-desktop-releases" in app_config.store_url("desktop")
+    monkeypatch.setenv("APP_STORE_URL_DESKTOP", "http://example.com/x.exe")   # https only
+    assert app_config.store_url("desktop") == app_config.DEFAULT_STORE_URL["desktop"]
+    cfg = app_config.public_config()
+    assert set(cfg["min_version"]) == set(cfg["store_url"]) == {"ios", "android", "desktop"}
 
 
 def test_me_carries_the_app_block():

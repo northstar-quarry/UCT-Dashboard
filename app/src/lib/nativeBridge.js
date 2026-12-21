@@ -12,7 +12,7 @@
 // ⛔ isDesktopApp() stays DESKTOP-ONLY. It picks the persistent device store, the double-buffered
 // frame loop, light packs and the Faster-charts card: phones must never get those by accident.
 // Branch on a CAPABILITY (hasNativeCapability with a capability name), never on a platform string.
-import { getDesktopBridgeInfo, getDesktopInfo, hasDesktopFeature, isDesktopApp, reportDesktopEvent } from './desktopBridge'
+import { getDesktopBridgeInfo, getDesktopInfo, hasDesktopFeature, isDesktopApp, onDesktopOpenPath, reportDesktopEvent, setDesktopBadge } from './desktopBridge'
 
 export const MOBILE_PLATFORMS = Object.freeze(['ios', 'android'])
 
@@ -235,11 +235,19 @@ export const setStatusBarStyle = (style) => fire('status-bar', 'statusBar.setSty
 /** The store page for an app update (App Store on iOS, Google Play on Android). */
 export const openAppStore = () => fire('app-update', 'openAppStore')
 
-// The app icon's unread badge (bridge v3, capability `badge`; iOS only, Android launchers draw a dot). The count is
-// the bell's unread alerts: APNs sets it with each alert (api/services/app_push.py), the page keeps it current.
+// The app icon's unread badge (capability `badge`: iOS bridge v3, and the desktop app from 0.1.22 as a taskbar overlay;
+// Android launchers draw a dot). The count is the bell's unread alerts: APNs sets it with each alert on iOS
+// (api/services/app_push.py), and the page keeps it current everywhere.
 /** Show `count` (0-9999) on the app icon; 0 clears it. A no-op outside a shell with the capability. */
-export const setAppBadge = (count) => fire('badge', 'badge.set', [Math.min(9999, Math.max(0, Math.floor(count) || 0))])
-export const clearAppBadge = () => fire('badge', 'badge.clear')
+export const setAppBadge = (count) => {
+  const n = Math.min(9999, Math.max(0, Math.floor(count) || 0))
+  if (isDesktopApp()) setDesktopBadge(n)
+  else fire('badge', 'badge.set', [n])
+}
+export const clearAppBadge = () => {
+  if (isDesktopApp()) setDesktopBadge(0)
+  else fire('badge', 'badge.clear')
+}
 
 // Home-screen quick actions (bridge v4, capability `quick-actions`): the shell owns the menu (Search, Alerts, Today,
 // Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out).
@@ -248,9 +256,9 @@ export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickAc
 export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
 
 /**
- * A link the phone app was opened with while it was running (a universal link / App Link, or a home-screen quick
- * action): `cb({ path, ... })`, so the page can route in place instead of the facade's fallback full-page load
+ * A link the app was opened with while it was running (phone: a universal link / App Link, or a home-screen quick
+ * action; desktop from 0.1.22: a Jump List task, or a clicked alert notification): `cb({ path, ... })`, so the page can route in place instead of the facade's fallback full-page load
  * (the caller validates the path: lib/quickActions.js routeInPlace). `onRoute` is core on every phone shell; the page
  * subscribes from v4 (`quick-actions`), so an older shell keeps its fallback load. Returns an unsubscribe.
  */
-export const onNativeRoute = (cb) => listen('quick-actions', 'onRoute', cb)
+export const onNativeRoute = (cb) => (isDesktopApp() ? onDesktopOpenPath(cb) : listen('quick-actions', 'onRoute', cb))
