@@ -20082,8 +20082,8 @@ def _said_after(out: Dict[str, Any], reply: str) -> None:
 
 def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-07 speed5, blind honesty review) A BUILT reply READ AGAINST WHAT WAS BUILT, on every lane:
-      - a hidden plot's invented purpose ("so the script can be used in alerts") becomes the true one when the program
-        sets no alert (`reply_claims.hidden_plot_reasons_cut`);
+      - a hidden plot's invented purpose ("so the script can be used in alerts") is cut when the program sets no alert
+        (`reply_claims.hidden_plot_reasons_cut`);
       - a mark on the NET insider read compared with zero says it marks only the sessions one side outweighed
         (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
       - a Pine shade the member asked to be see-through, written opaque, is given transparency 80
