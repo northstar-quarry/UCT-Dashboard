@@ -33,6 +33,8 @@ const NATIVE_FEATURE_METHODS = {
   'badge': ['badge.set', 'badge.clear'],
   'session-keeper': ['session.enroll', 'session.recover', 'session.signOut', 'session.status'],
   'quick-actions': ['quickActions.setRecent'],
+  'widgets': ['widgets.reload'],
+  'share-target': [],
 }
 
 const noop = () => {}
@@ -253,6 +255,9 @@ export const clearAppBadge = () => {
 // Charts); the page reports the member's last viewed symbols, newest first. [] removes them (sign-out).
 export const setQuickActionSymbols = (symbols) => fire('quick-actions', 'quickActions.setRecent', [Array.isArray(symbols) ? symbols : []])
 /** Sign-out: the app icon forgets the member (no unread count, no symbols in the long-press menu). */
+/** The member changed something a Home Screen widget shows (a watchlist edit): the phone app refreshes its widgets
+ *  (bridge v5 `widgets`; the shell coalesces, carries no data). A no-op everywhere else. */
+export const reloadNativeWidgets = () => fire('widgets', 'widgets.reload')
 export const forgetAppMember = () => { clearAppBadge(); setQuickActionSymbols([]) }
 
 /**
