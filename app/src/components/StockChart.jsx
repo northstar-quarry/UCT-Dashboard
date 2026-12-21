@@ -84,6 +84,7 @@ import {
 // right-click menu rather than silently not being offered at all.
 const LEGEND_MODE_MENU_LABELS = { always: 'Always', hold: 'Hold to peek', off: 'Off' }
 import { LONG_PRESS_MS } from './mobile/useLongPress'
+import { readAngleSnap, saveAngleSnap } from './chart/angleSnap'
 import { haptic } from '../lib/nativeBridge'
 import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
 import { clusterDarkPoolPrints } from './chart/darkPoolCluster'
@@ -7696,6 +7697,9 @@ function StockChartBody({
   }, [cs.drawingDefaults.color])
   const [drawWidth, setDrawWidth] = useState(cs.drawingDefaults.width)
   const [magnet, setMagnet] = useState(false)  // snap drawings to nearest O/H/L/C
+  // The drawing bar's 45° snap (touch has no Shift key; a keyboard holds Shift). Remembered on this device.
+  const [angleSnap, setAngleSnapState] = useState(readAngleSnap)
+  const setAngleSnap = useCallback((on) => { setAngleSnapState(!!on); saveAngleSnap(!!on) }, [])
   const [selectedId, setSelectedId] = useState(null)
   // the date replay's ← / → read it at key time: a selected drawing owns the arrows (it is nudged instead)
   const selectedIdRef = useRef(selectedId)
@@ -11356,8 +11360,34 @@ function StockChartBody({
         } catch { /* disposed */ }
       }
     }
+    // ⭐ Lane Y5 (X9): a DOUBLE-TAP on the axis is the same reset on touch. iOS WebKit does not reliably turn two
+    // taps into `dblclick`, so two short, still taps on the axis within 350 ms and 24 px call the same handler (it
+    // is idempotent, so an engine that ALSO sends dblclick resets once in effect). A tap that travelled (an axis drag)
+    // is never a tap. Y4 owns the alert auto-fit; this is only the member's "fit it back" gesture.
+    let tapDown = null
+    let lastTap = null
+    const onTapDown = (e) => { tapDown = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY } }
+    const onTapUp = (e) => {
+      if (e.pointerType === 'mouse' || !tapDown) return
+      const still = Math.abs(e.clientX - tapDown.x) < 10 && Math.abs(e.clientY - tapDown.y) < 10
+      tapDown = null
+      if (!still) { lastTap = null; return }
+      const now = performance.now()
+      const prev = lastTap
+      lastTap = { t: now, x: e.clientX, y: e.clientY }
+      if (prev && now - prev.t < 350 && Math.abs(prev.x - e.clientX) < 24 && Math.abs(prev.y - e.clientY) < 24) {
+        lastTap = null
+        onDbl(e)
+      }
+    }
     el.addEventListener('dblclick', onDbl)
-    return () => el.removeEventListener('dblclick', onDbl)
+    el.addEventListener('pointerdown', onTapDown, true)
+    el.addEventListener('pointerup', onTapUp, true)
+    return () => {
+      el.removeEventListener('dblclick', onDbl)
+      el.removeEventListener('pointerdown', onTapDown, true)
+      el.removeEventListener('pointerup', onTapUp, true)
+    }
   }, [chartReady, mainPriceScale])
 
   // Detect a manual PRICE-axis drag/pinch → latch the resulting vertical range so
@@ -24765,6 +24795,7 @@ function StockChartBody({
             lineStyle={cs.drawingDefaults?.style || 'solid'}
             fontSize={cs.drawingDefaults?.fontSize ?? 13}
             magnet={magnet}
+            angleSnap={angleSnap}
             drawings={cs.hideDrawings || drawingGap ? NO_DRAWINGS : drawings}
             addDrawing={addDrawing}
             updateDrawing={updateDrawing}
@@ -24806,6 +24837,8 @@ function StockChartBody({
               canRedo={canRedo}
               magnet={magnet}
               setMagnet={setMagnet}
+              angleSnap={angleSnap}
+              setAngleSnap={setAngleSnap}
               repeatMode={repeatMode}
               setRepeatMode={handleSetRepeatMode}
             />
