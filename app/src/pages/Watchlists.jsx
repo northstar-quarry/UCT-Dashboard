@@ -572,7 +572,7 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
 // setSym stability + the stable onRow* callbacks + memoized orderedKeys in the parent).
 /** QA pass 3 follow-up (O4): a new price alert starts at the row's last price, never an empty "$0.00" box. Cents for
  *  a price of $1 or more, four significant digits under $1 (a penny stock, a coin). '' when there is no live price. */
-export function alertPriceDefault(q) {
+function alertPriceDefault(q) {
   const p = Number(q?.price)
   if (!Number.isFinite(p) || p <= 0) return ''
   return p >= 1 ? p.toFixed(2) : String(Number(p.toPrecision(4)))
@@ -1873,18 +1873,6 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const [comparePopover, setComparePopover] = useState(null) // { sym, x, y }
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
-  // QA pass 3 follow-up (O4): Escape closes the price-alert form and the row menu (a keyboard on an iPad, a desktop).
-  const alertOrMenuOpen = !!alertPopover || !!ctxMenu
-  useEffect(() => {
-    if (!alertOrMenuOpen) return undefined
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return
-      setAlertPopover(null)
-      setCtxMenu(null)
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [alertOrMenuOpen])
 
   // In scan mode, only the symbols in the virtualized visible window are live-streamed
   // (a ~5,000-row scan can't stream every row). The ScanRows virtualizer reports them here.
@@ -2947,7 +2935,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const openTitleMenuFrom = (el) => { const r = el?.getBoundingClientRect?.(); openTitleMenu(r ? r.left : 0, r ? r.bottom + 4 : 0) }
   const closeTitleMenu = () => { setCtxMenu(null); titleMenuBtnRef.current?.focus?.() }
   useEffect(() => {
-    if (!ctxMenu?.fromTitle) return
+    if (!ctxMenu) return
+    // QA pass 3 follow-up (O4): a ROW menu takes focus too (the menu itself, no ring on an item), so its own
+    // onKeyDown hears Escape. Element-scoped on purpose: no new document key listener (keyListenerCensus).
+    if (!ctxMenu.fromTitle) { ctxMenuRef.current?.focus?.({ preventScroll: true }); return }
     ctxMenuRef.current?.querySelector?.('button')?.focus?.()
   }, [ctxMenu])
 
@@ -4961,7 +4952,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
 
       {/* ── Alert popover ── */}
       {alertPopover && (
-        <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}>
+        // QA pass 3 follow-up (O4): Escape closes the form (its price box holds focus: autoFocus); element-scoped
+        <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAlertPopover(null) } }}>
           <div className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
             <div className={styles.alertPopTitle}>Alert for {alertPopover.sym}</div>
             <div className={styles.alertForm}>
@@ -5204,6 +5197,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-guide="watchlist.rowMenu"
               style={ctxMenu.bottom != null ? { bottom: ctxMenu.bottom, left: ctxMenu.x } : { top: ctxMenu.y, left: ctxMenu.x }}
               onClick={e => e.stopPropagation()}
+              tabIndex={-1}
               onKeyDown={ctxMenu.fromTitle ? (e => {
                 if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTitleMenu(); return }
                 if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -5211,7 +5205,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 const at = items.indexOf(document.activeElement)
                 const next = items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]
                 if (next) { e.preventDefault(); next.focus() }
-              }) : undefined}
+              }) : (e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setCtxMenu(null) } })}
             >
               {ctxBody}
             </div>

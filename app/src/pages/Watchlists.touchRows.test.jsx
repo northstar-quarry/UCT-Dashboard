@@ -141,7 +141,7 @@ test('a long swipe opens the alert at the last price; Escape closes it', async (
   drag(symCell('AAPL'), 230, 20, 50, 22)
   expect(await screen.findByText(/Alert for AAPL/)).toBeInTheDocument()
   expect(screen.getByRole('spinbutton', { name: 'Alert price' })).toHaveValue(101.5)
-  fireEvent.keyDown(document, { key: 'Escape' })
+  fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Alert price' }), { key: 'Escape' })
   expect(screen.queryByText(/Alert for AAPL/)).toBeNull()
 })
 
