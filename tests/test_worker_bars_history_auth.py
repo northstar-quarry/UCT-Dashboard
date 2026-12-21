@@ -189,6 +189,35 @@ def test_an_AUTHORIZED_request_returns_the_same_bytes_as_before(build_worker):
 
 # ── the web pod is still able to reach it ───────────────────────────────────
 
+class _StreamingClient:
+    """The httpx.AsyncClient surface the history proxy calls since 2026-12-01 (it streams the worker's
+    gzip through undecoded): `stream(method, url, params=, headers=)` as an async context manager whose
+    response has `status_code`, `headers` and `aiter_raw()`. Records the request in `captured`."""
+
+    def __init__(self, status, body, captured):
+        self.status, self.body, self.captured = status, body, captured
+
+    def stream(self, method, url, params=None, headers=None):
+        self.captured.update(method=method, url=url, headers=headers or {})
+        status, body = self.status, self.body
+
+        class _Resp:
+            status_code = status
+            headers = {"content-type": "application/json"}
+
+            async def aiter_raw(self):
+                yield body
+
+        class _Ctx:
+            async def __aenter__(self):
+                return _Resp()
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return _Ctx()
+
+
 def test_the_WEB_PROXY_presents_the_service_credential(monkeypatch):
     """⭐⭐ THE OTHER HALF, AND WITHOUT IT THE GATE IS AN OUTAGE.
 
@@ -203,18 +232,8 @@ def test_the_WEB_PROXY_presents_the_service_credential(monkeypatch):
     monkeypatch.setenv("PUSH_SECRET", SECRET)
     captured = {}
 
-    class _Resp:
-        status_code = 200
-        content = b'{"bars": []}'
-        headers = {"content-type": "application/json"}
-
-    class _Client:
-        async def get(self, url, params=None, headers=None):
-            captured["url"] = url
-            captured["headers"] = headers or {}
-            return _Resp()
-
-    monkeypatch.setattr(bars_router, "_bars_history_proxy_client", _Client())
+    monkeypatch.setattr(bars_router, "_bars_history_proxy_client",
+                        _StreamingClient(200, b'{"bars": []}', captured))
     asyncio.run(bars_router._proxy_bars_history_to_worker(
         "AAPL", "D", 100, "", "", "http://worker.railway.internal:8080"))
 
@@ -231,16 +250,10 @@ def test_the_proxy_treats_a_worker_REFUSAL_as_its_own_problem(monkeypatch):
     import asyncio
     import api.routers.bars as bars_router
 
-    class _Resp:
-        status_code = 401
-        content = b'{"detail": "Not authenticated"}'
-        headers = {"content-type": "application/json"}
-
-    class _Client:
-        async def get(self, *a, **k):
-            return _Resp()
-
-    monkeypatch.setattr(bars_router, "_bars_history_proxy_client", _Client())
-    with pytest.raises(Exception):
+    monkeypatch.setattr(bars_router, "_bars_history_proxy_client",
+                        _StreamingClient(401, b'{"detail": "Not authenticated"}', {}))
+    # ⛔ The proxy's OWN refusal, by its words: a bare `Exception` also passed when the fake lacked `.stream`
+    # (an AttributeError), so this rail read green for a fake the proxy could not call (2026-12-21, Lane R).
+    with pytest.raises(RuntimeError, match="refused the service token"):
         asyncio.run(bars_router._proxy_bars_history_to_worker(
             "AAPL", "D", 100, "", "", "http://worker.railway.internal:8080"))

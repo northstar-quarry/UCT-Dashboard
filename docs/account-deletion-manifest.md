@@ -49,7 +49,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 
 <!-- BEGIN GENERATED: python tools/account_deletion_manifest.py --write (derived from api/services/journal_two/account_purge.py) -- never hand-edit -->
 
-**166 tables in auth.db** (153 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
+**168 tables in auth.db** (155 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -107,6 +107,8 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `j2_capture_inbox` | `user_id` | Direct | `DELETE FROM j2_capture_inbox WHERE user_id = ?` |
 | `j2_capture_tokens` | `user_id` | Direct | `DELETE FROM j2_capture_tokens WHERE user_id = ?` |
 | `j2_capture_auth_codes` | `user_id` | Direct | `DELETE FROM j2_capture_auth_codes WHERE user_id = ?` |
+| `app_extension_tokens` | `user_id` | Direct | `DELETE FROM app_extension_tokens WHERE user_id = ?` |
+| `app_share_receipts` | `user_id` | Direct | `DELETE FROM app_share_receipts WHERE user_id = ?` |
 | `j2_public_profiles` | `user_id` | Direct | `DELETE FROM j2_public_profiles WHERE user_id = ?` |
 | `j2_note_shares` | `user_id` | Direct | `DELETE FROM j2_note_shares WHERE user_id = ?` |
 | `j2_note_publications` | `user_id` | Direct | `DELETE FROM j2_note_publications WHERE user_id = ?` |
@@ -214,6 +216,8 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `user_preferences` | `user_id` | Direct | `DELETE FROM user_preferences WHERE user_id = ?` |
 | `import_sessions` | `user_id` | Direct | `DELETE FROM import_sessions WHERE user_id = ?` |
 | `session_evictions` | `user_id` | Direct | `DELETE FROM session_evictions WHERE user_id = ?` |
+| `app_extension_tokens` | `user_id` | Direct | `DELETE FROM app_extension_tokens WHERE user_id = ?` |
+| `app_share_receipts` | `user_id` | Direct | `DELETE FROM app_share_receipts WHERE user_id = ?` |
 | `j2_data_version` | `user_id` | Direct | `DELETE FROM j2_data_version WHERE user_id = ?` |
 | `daily_usage_counters` | `subject` (the member's id) | Direct | `DELETE FROM daily_usage_counters WHERE subject = ?` |
 | `j2_gallery_follows` | `follower_id` (the member's id) | Direct | `DELETE FROM j2_gallery_follows WHERE follower_id = ?` |
@@ -443,6 +447,15 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
   the purge removed, or whose member is DELETED (a tombstone AND no `users` row -- the sweep's
   rule). ⛔ A tombstone alone is never a refusal: the delete doors write it before the first
   DELETE, and a deletion that then fails leaves a live member whose URL must keep working.
+- The member's loose files (2026-12-21, found by the Google Play / App Store data-disclosure
+  audit; both survived every deletion until then) — `account_deletion.remove_member_files`, run
+  by the one door after the purges and BEFORE the cascade (the `ticket_attachments` rows the
+  cascade deletes are what name the files): the profile picture `<AVATAR_DIR>/<user_id>.webp`
+  (`/api/auth/avatar/{user_id}` serves it with no session, so a deleted member's picture stayed
+  public) and every support-ticket image `<ATTACH_DIR>/<filename>` a row of theirs names (their
+  uploads and what staff attached on their tickets), plus any file still carrying their id as its
+  prefix. Non-fatal and idempotent; neither folder is backed up, so no restore replays it. Rail:
+  `tests/test_account_deletion_member_files.py`.
 - 2FA (`user_totp`, `user_backup_codes`) is deleted inside `auth._cascade_delete_user`, in the
   same transaction as `DELETE FROM users` (`DELETED_WITH_THE_ACCOUNT_ROW`), never by the purge
   that runs before it: a failed cascade leaves the account AND its 2FA; the cascade rolls back

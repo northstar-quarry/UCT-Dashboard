@@ -293,11 +293,20 @@ def test_the_routes_act_for_the_session_member_and_never_answer_the_key():
 def test_no_module_but_the_store_reads_the_keys_table():
     """So no export, share, log line or model prompt can carry a key: only the store and the erasure name it."""
     allowed = {"api/services/member_series.py", "api/services/member_store_erasure.py"}
+    # The address-space census (1ff968658f) must name EVERY owned table, and names this one only to say it may never
+    # become an address: a registry KEY, never a query. Allowed on exactly that shape, so a read added there still fails.
+    named_only = {"api/services/address_space.py"}
     found = set()
     for p in (ROOT / "api").rglob("*.py"):
         rel = p.relative_to(ROOT).as_posix()
-        if "member_series_keys" in p.read_text(encoding="utf-8", errors="replace"):
-            found.add(rel)
+        text = p.read_text(encoding="utf-8", errors="replace")
+        if "member_series_keys" not in text:
+            continue
+        if rel in named_only:
+            lines = [ln.strip() for ln in text.splitlines() if "member_series_keys" in ln]
+            assert lines and all(ln.startswith('"member_series_keys": "not-a-saved-object:') for ln in lines), lines
+            continue
+        found.add(rel)
     assert found == allowed
 
 
