@@ -49,7 +49,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 
 <!-- BEGIN GENERATED: python tools/account_deletion_manifest.py --write (derived from api/services/journal_two/account_purge.py) -- never hand-edit -->
 
-**166 tables in auth.db** (153 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
+**168 tables in auth.db** (155 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -107,6 +107,8 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `j2_capture_inbox` | `user_id` | Direct | `DELETE FROM j2_capture_inbox WHERE user_id = ?` |
 | `j2_capture_tokens` | `user_id` | Direct | `DELETE FROM j2_capture_tokens WHERE user_id = ?` |
 | `j2_capture_auth_codes` | `user_id` | Direct | `DELETE FROM j2_capture_auth_codes WHERE user_id = ?` |
+| `app_extension_tokens` | `user_id` | Direct | `DELETE FROM app_extension_tokens WHERE user_id = ?` |
+| `app_share_receipts` | `user_id` | Direct | `DELETE FROM app_share_receipts WHERE user_id = ?` |
 | `j2_public_profiles` | `user_id` | Direct | `DELETE FROM j2_public_profiles WHERE user_id = ?` |
 | `j2_note_shares` | `user_id` | Direct | `DELETE FROM j2_note_shares WHERE user_id = ?` |
 | `j2_note_publications` | `user_id` | Direct | `DELETE FROM j2_note_publications WHERE user_id = ?` |

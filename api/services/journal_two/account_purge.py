@@ -92,6 +92,11 @@ _DIRECT_USER_TABLES = (
     # exists is the worst kind of orphan.
     "j2_capture_tokens",
     "j2_capture_auth_codes",
+    # Lane X11 (e0d9ee6f75, app_extensions.py, auth.db): the phone apps' Home Screen widget / share-extension
+    # tokens and the share door's receipts (key -> the note a shared link became). A deleted member's widget token
+    # must not keep reading their watchlist, and a receipt names their note; both leave with the account.
+    "app_extension_tokens",
+    "app_share_receipts",
     "j2_public_profiles",
     "j2_note_shares",
     # Wave 8 (lane 8B, publish-to-web) — the member's public pages. Self-ensured by
