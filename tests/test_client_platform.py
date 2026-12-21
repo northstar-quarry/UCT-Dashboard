@@ -44,3 +44,9 @@ def test_session_label():
     assert cp.label_for_session(ipad + " UCTApp/ios/1.0.0") == "UCT iPad app 1.0.0"
     assert cp.label_for_session(ipad + " UCTApp/android/1.0.0") == "UCT Android app 1.0.0"
     assert cp.label_for_session(SAFARI) is None
+    win = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)"
+    assert cp.label_for_session(win + " UCTApp/desktop/0.1.22 Chrome/134.0.0.0 Electron/35.1.0") == "UCT desktop app 0.1.22"
+    # a desktop shell before 0.1.22 has only Electron's own marker: labelled, without a version
+    assert cp.label_for_session(win + " uct-desktop/0.1.21 Chrome/134.0.0.0 Electron/35.1.0 Safari/537.36") == "UCT desktop app"
+    assert cp.label_for_session(win + " Chrome/134.0.0.0 Safari/537.36") is None    # a desktop browser stays a browser
+    assert cp.label_for_session("x" * 3000 + " Electron/35") is None                # oversized header ignored

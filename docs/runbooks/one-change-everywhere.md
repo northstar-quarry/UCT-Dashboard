@@ -102,7 +102,7 @@ Run either locally with `tools/mobile_audit.py` (CLAUDE.md "Mobile audit harness
 |---|---|---|---|
 | iPhone / iPad | `APP_MIN_VERSION_IOS` | Railway `web` variable, read per request (`api/services/app_config.py`, `GET /api/app/config`) | an older app shows a full-screen "Update UCT" screen with an App Store button |
 | Android | `APP_MIN_VERSION_ANDROID` | same | same, Play Store |
-| Desktop | none live yet | `uct-desktop/src/main/updates.ts` `checkMinShell` exists but is NOT wired, and the site serves no `min_shell_version` | installed apps auto-update in the background and offer "Restart to update"; nothing forces it |
+| Desktop | `APP_MIN_VERSION_DESKTOP` (+ `APP_STORE_URL_DESKTOP`) | same (`min_version.desktop`) | the page shows the same full-screen screen in EVERY installed desktop shell (`PhoneAppUpdate.jsx`): "Restart to update" once the app has the update, else "Download the latest version"; a 0.1.22+ shell also fetches the update at once at launch (`checkMinShell`) |
 
 Raise a minimum ONLY when an old binary is broken or unsafe (`docs/ios/release-checklist.md`). A malformed value is
 ignored (never locks anyone out).
@@ -139,7 +139,7 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | app-update | yes (restart to update) | yes (min version + App Store) | yes | reload |
 | disk-space | yes | n/a: device store is desktop-only | n/a | no floor |
 | lake-mirror, lake-index (DT1, OFF) | yes | n/a: multi-GB on-disk history | n/a | server lake |
-| native-push | **GAP**: alerts only while the app runs (tray); none once quit | yes (APNs) | conditional: only a build with `google-services.json` reports it; sender `api/services/fcm.py` inert until `FCM_SERVICE_ACCOUNT_JSON` + `FCM_PROJECT_ID` (#5589) | Web Push |
+| native-push | **GAP, narrowed** (0.1.22): alerts arrive while the app runs, window closed to the tray included (`alert-notify`); none once QUIT | yes (APNs) | conditional: only a build with `google-services.json` reports it; sender `api/services/fcm.py` inert until `FCM_SERVICE_ACCOUNT_JSON` + `FCM_PROJECT_ID` (#5589) | Web Push |
 | biometric (Face ID lock) | n/a: Windows sign-in | yes | yes | password |
 | haptics | n/a | yes | yes | none |
 | share | n/a: copy link | yes | yes | navigator.share / copy |
@@ -147,7 +147,9 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | openExternal | n/a: shell already opens the system browser | yes | yes | window.open |
 | status-bar | n/a: shell colours its own title bar | yes | yes | theme-color |
 | billing-mode (no sales) | n/a: desktop sells as web | yes | yes | sells |
-| badge | **GAP**: taskbar overlay badge not built | yes | n/a: no badge API on Android | none |
+| badge | yes (0.1.22): taskbar overlay + tray tooltip | yes | n/a: no badge API on Android | none |
+| alert-notify | yes (0.1.22): the shell shows each alert once across tabs; a click brings the desk forward and routes in place | n/a: push | n/a: push | Notification API toast / Web Push |
+| quick-actions | yes (0.1.22): Windows Jump List (Search, Alerts, Today, Charts) + `onOpenPath`; no recent symbols yet | yes | yes | none |
 | session-keeper | n/a: cookie in Electron profile | yes | yes | 30-day cookie |
 
 ### 8b. Shell-only features with no site involvement (not in any contract)
@@ -156,14 +158,14 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 |---|---|---|---|
 | Tabs in the title bar, new-tab page, tab rename/reorder | yes | n/a: the site's bottom tab bar is the navigation | n/a |
 | Pop-out chart windows, desk restore, window placement per monitor | yes | n/a | n/a |
-| Tray residency, open at login | yes | n/a (OS app lifecycle) | n/a |
+| Tray residency, open at login | yes (ON from 0.1.22; `UCT_DESKTOP_TRAY=0` opts out) | n/a (OS app lifecycle) | n/a |
 | App menu (Edit roles, Copy Diagnostics, Reset app data) | yes | n/a; diagnostics via Sentry | n/a |
 | Zoom keys | yes | n/a: pinch | n/a |
 | Microphone consent (voice) | yes (consent gate) | Info.plist string | manifest permission |
 | Offline / outage screen with retry | yes (error page) | yes ("Updating UCT") | yes |
 | Crash reporting | local crashReporter + enum telemetry | Sentry Cocoa | Sentry (Android) |
 | Auto-update | yes (electron-updater) | App Store | Play Store |
-| Minimum-version gate | **GAP** (section 6) | yes | yes |
+| Minimum-version gate | yes (section 6) | yes | yes |
 | Deep links / universal links | n/a | apple-app-site-association (after enrollment) | assetlinks.json |
 
 ### 8c. Known drift (2026-12-20)
@@ -174,7 +176,12 @@ the Android contract copy was still the empty v1 stub (uct-ios ships v3); the de
 only "the iOS app"; the mobile audit never measured a control inside `<main>` (the page scroller) for clipping or
 overlap, and could not see a page that pans sideways inside `<main>` (`pageScrollX`, new).
 
-Open, not small: (1) desktop min-version gate unwired (section 6); (2) Android push is built but dark: it needs the Firebase project (`google-services.json` in the Android build, `FCM_*` vars on `web`); (3) desktop has no
-alerts once quit; (4) desktop taskbar badge; (5) three `capability-candidate` branches in
+Closed 2026-12-21 (Lane D, desktop 0.1.22 + this site): the desktop min-version gate (section 6), alerts with the window
+closed (tray residency + `alert-notify`), the taskbar badge, the Jump List (`quick-actions`), and the desktop app's
+`UCTApp/desktop/<semver>` user agent (Active sessions said nothing for a desktop session; now "UCT desktop app 0.1.22",
+and "UCT desktop app" for an older shell through Electron's own marker).
+
+Open, not small: (2) Android push is built but dark: it needs the Firebase project (`google-services.json` in the Android build, `FCM_*` vars on `web`); (3) desktop has no
+alerts once QUIT (by design, like Slack / Discord desktop); (5) three `capability-candidate` branches in
 `docs/platform_branches.json` (orb tuck CSS and FloatingOrb keyed on the phone APP where the mobile browser has the
 same layout; SoundPicker's redundant `isMobileApp()`; webPush.js reading `window.uctDesktop` directly).
