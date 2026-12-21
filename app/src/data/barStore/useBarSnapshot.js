@@ -25,6 +25,13 @@ function _sameMarks(a, b) {
   if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)) return false
   return !(a.developing ?? null) === !(b.developing ?? null)
 }
+/** The marks equal and the developing bar, when there is one, of the SAME bucket: its values are the developing channel's
+ *  to paint (useBarSnapshotBars devFlushTakes), never a reason to render. */
+function _sameButDevValues(a, b) {
+  if (!_sameMarks(a, b)) return false
+  const da = a.developing ?? null, db = b.developing ?? null
+  return !da || da.t === db.t
+}
 /** Are two snapshots of one key the same in everything but their bars? */
 export function sameNonBarFields(a, b) {
   if (a === b) return true
@@ -75,9 +82,7 @@ function _sameClosedRows(a, b) {
 export function redrawsNothing(shown, next) {
   if (!shown || !next || shown === next || shown.key !== next.key) return false
   if (!Array.isArray(shown.bars) || !Array.isArray(next.bars) || !shown.bars.length) return false
-  if (!_sameMarks(shown, next)) return false
-  const da = shown.developing ?? null, db = next.developing ?? null
-  if (da && da.t !== db.t) return false
+  if (!_sameButDevValues(shown, next)) return false
   return _sameClosedRows(shown.bars, next.bars)
 }
 
@@ -119,13 +124,18 @@ export function smallCatchUp(shown, next) {
  * offset), the newest row unchanged by value, and every other rendered field the same. Such a change moves nothing on
  * screen (the rows are left of the render window), so the shown chart renders it as an interruptible TRANSITION. A
  * predicate of PRIORITY only: whatever it answers, the render reads the store's snapshot of now.
+ * ⛔ (2026-12-21, measured on the rig, after hours: 22 of 148 changes of a shown chart's base were a deep history joined
+ * under a developing bar that had TICKED since the chart's last render, each a synchronous full setData) THE DEVELOPING
+ * BAR IS COMPARED BY ITS BUCKET, NOT ITS VALUES. Its values move with every trade and are painted by the developing
+ * channel, never by this render; compared by value, the history of any symbol that trades joined synchronously, which
+ * is the case this rule was written for. A bar opened, closed or of another bucket is still no older-rows change.
  */
 export function olderRowsOnly(shown, next) {
   if (!shown || !next || shown === next) return false
   const a = shown.bars
   const b = next.bars
   if (a === b || !Array.isArray(a) || !Array.isArray(b) || !a.length || b.length <= a.length) return false
-  if (!sameNonBarFields(shown, next)) return false
+  if (!_sameButDevValues(shown, next)) return false
   const off = b.length - a.length
   if (a[0]?.t !== b[off]?.t) return false
   const x = a[a.length - 1], y = b[b.length - 1]

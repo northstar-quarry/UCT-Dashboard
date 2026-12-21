@@ -5,8 +5,8 @@
 //       candles bar for bar. Control: a final whose volume differs renders at once and the chart draws it
 //   QB2 the developing bar never stands still behind that transition: a tick that lands before it commits is painted
 //       (red without devFlushTakes' second clause: the flush was left to a render the page had not reached)
-//   QB3 devFlushTakes: the store's base redraws nothing of the base rendered -> taken; a closed row differs, or the
-//       developing bar is of another bucket -> not
+//   QB3 devFlushTakes: the store's base redraws nothing of the base rendered, or only joins older rows in front of it
+//       -> taken; a closed row differs, or the developing bar is of another bucket -> not
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { pinWallClock } from '../../testing/pinnedWallClock'
@@ -160,5 +160,10 @@ describe('a base change that redraws nothing is not rendered in the frame’s ta
     expect(devFlushTakes(base, s({ baseRev: 2, devRev: 5 }), K, storeOf(rowMoved)), 'a closed row differs').toBe(false)
     const rolled = s({ baseRev: 2, bars: resourced, developing: d(4, 10.4) })
     expect(devFlushTakes(base, s({ baseRev: 2, devRev: 5 }), K, storeOf(rolled)), 'another bucket').toBe(false)
+    // (2026-12-21) ...or joins older rows in front of the rows rendered (olderRowsOnly), the forming bar as it ticked
+    const older = s({ baseRev: 2, bars: [b(0), ...bars], developing: d(3, 10.4) })
+    expect(devFlushTakes(base, s({ baseRev: 2, devRev: 5 }), K, storeOf(older)), 'older rows joined in front').toBe(true)
+    const olderMoved = s({ baseRev: 2, bars: [b(0), b(1), b(2, 11)], developing: d(3, 10.4) })
+    expect(devFlushTakes(base, s({ baseRev: 2, devRev: 5 }), K, storeOf(olderMoved)), 'older rows, and the newest row moved').toBe(false)
   })
 })

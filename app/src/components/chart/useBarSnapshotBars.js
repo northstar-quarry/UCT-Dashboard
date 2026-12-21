@@ -25,7 +25,7 @@
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
-import { useBarSnapshot, sameNonBarFields, redrawsNothing } from '../../data/barStore/useBarSnapshot'
+import { useBarSnapshot, sameNonBarFields, redrawsNothing, olderRowsOnly } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
@@ -242,7 +242,8 @@ export function devFlushTakes(base, s, key, store) {
   if (!base || !s || base.key !== key || s.key !== key || !s.restSeen) return false
   if (s.baseRev === base.baseRev) return true
   const nb = store?.getBaseSnapshot?.(key)
-  return !!nb && nb.baseRev === s.baseRev && (drawsSameBase(base, nb) || redrawsNothing(base, nb))
+  // (...or only joins older rows in front of it, olderRowsOnly: the same newest rows, the same bucket)
+  return !!nb && nb.baseRev === s.baseRev && (drawsSameBase(base, nb) || redrawsNothing(base, nb) || olderRowsOnly(base, nb))
 }
 
 /** Daily value sanity of a LOCAL copy's last bar (the legacy `_idbDailyLastInsane`). */
