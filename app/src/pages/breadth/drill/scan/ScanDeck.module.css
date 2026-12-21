@@ -314,7 +314,7 @@ span.metric:hover { background-color: transparent; }
 .scanHead [data-chrome="chart-head"] { cursor: inherit; }
 .scanHeadMeta {
   min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--widget-text, var(--text-muted)); font-weight: 500; opacity: 0.85;
+  color: var(--widget-text, var(--text-muted)); font-weight: 500;
 }
 /* The header's icon button (Enlarge / Back), the multi chart cell's maximize look. */
 .cellIconBtn {
