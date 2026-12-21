@@ -109,6 +109,7 @@ def _new_process():
         ps._cache.clear()
         ps._refreshing.clear()
         ps._carry_tried["v"] = False
+        ps._carry_hold["until"] = 0.0
 
 
 def _wait_refresh(n, builds):
@@ -126,8 +127,9 @@ def test_a_restarted_process_answers_the_carried_overview_without_building(pos):
     assert ps.overview()["generated_at"] == "b1" and len(builds) == 1
 
 
-def test_the_carried_overview_keeps_only_the_life_it_had_left(pos):
+def test_the_carried_overview_keeps_only_the_life_it_had_left(pos, monkeypatch):
     tmp, builds = pos
+    monkeypatch.setenv("POSITIONING_CARRY_REFRESH_DELAY_S", "0")
     ps.overview()
     doc = json.loads((tmp / ps.CARRY_FILE).read_text())
     doc["built_at"] -= ps.CACHE_TTL_S + 60                     # built 11 min before the restart
@@ -239,3 +241,22 @@ def test_the_lifespan_starts_it():
 def test_the_cheap_steps_run_before_the_positioning_build():
     import api.main as m
     assert m.ROUND0_WARM_STEPS[-1] == "positioning-overview"
+
+
+def test_a_stale_adopted_copy_waits_out_the_boot_window_before_refreshing(pos, monkeypatch):
+    """2026-12-21 production: the adopted copy was past its TTL and its refresh ran at boot at 40-78% of the leader."""
+    tmp, builds = pos
+    monkeypatch.delenv("POSITIONING_CARRY_REFRESH_DELAY_S", raising=False)
+    ps.overview()
+    doc = json.loads((tmp / ps.CARRY_FILE).read_text())
+    doc["built_at"] -= ps.CACHE_TTL_S + 60
+    (tmp / ps.CARRY_FILE).write_text(json.dumps(doc))
+    _new_process()
+    for _ in range(3):
+        assert ps.overview()["generated_at"] == "b1"
+    time.sleep(0.1)
+    assert len(builds) == 1 and not ps._refreshing, "the refresh ran inside the boot window"
+    ps._carry_hold["until"] = 0.0                              # the window has passed
+    assert ps.overview()["generated_at"] == "b1"
+    _wait_refresh(2, builds)
+    assert len(builds) == 2

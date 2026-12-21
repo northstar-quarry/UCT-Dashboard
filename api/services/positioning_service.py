@@ -311,6 +311,19 @@ def _build_lock(key: str) -> threading.Lock:
 CARRY_FILE = "positioning_overview.json"
 CARRY_MAX_AGE_S = 6 * 3600.0
 _carry_tried = {"v": False}
+# ⚰️ (2026-12-21, production boot log, first market-hours deploy) the adopted copy was past CACHE_TTL_S, so the first
+# read started its refresh at boot: thread `positioning-overview` at 40-78% of the leader from boot+11 s to +31 s,
+# inside the first round of member requests. A STALE adopted copy is now served for up to
+# POSITIONING_CARRY_REFRESH_DELAY_S (default 120 s; 0 = refresh at once) before that refresh starts. The data behind
+# it changes daily and the served payload carries its own `generated_at`.
+_carry_hold = {"until": 0.0}
+
+
+def _carry_refresh_delay_s() -> float:
+    try:
+        return max(0.0, min(900.0, float(os.environ.get("POSITIONING_CARRY_REFRESH_DELAY_S", "120"))))
+    except (TypeError, ValueError):
+        return 120.0
 
 
 def _carry_enabled() -> bool:
@@ -371,6 +384,7 @@ def _adopt_carried_overview() -> None:
     with _cache_lock:
         if "overview" not in _cache:
             _cache["overview"] = (time.monotonic() - age, val)
+            _carry_hold["until"] = time.monotonic() + _carry_refresh_delay_s()
 
 
 def _refresh(key: str, fn: Callable[[], object]) -> None:
@@ -398,6 +412,8 @@ def _cached(key: str, fn: Callable[[], object], ttl: float = CACHE_TTL_S):
         hit = _cache.get(key)
         if hit and now - hit[0] < ttl:
             return hit[1]
+        if hit and key == "overview" and now < _carry_hold["until"]:
+            return hit[1]                 # an adopted stale copy: its refresh waits out the boot window
         if hit and key not in _refreshing:
             _refreshing.add(key)
             threading.Thread(target=_refresh, args=(key, fn), name=f"positioning-{key}"[:30], daemon=True).start()
@@ -429,6 +445,7 @@ def clear_cache() -> None:
     with _cache_lock:
         _cache.clear()
         _refreshing.clear()
+        _carry_hold["until"] = 0.0
         _carry_tried["v"] = True          # a clear means rebuild: the persisted copy is never adopted after one
 
 
