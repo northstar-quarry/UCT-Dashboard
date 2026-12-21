@@ -559,7 +559,9 @@ COUNT_RULE = (
 ONSET_RULE = (
     "A MARK, LABEL OR ALERT FOR A CONDITION FIRES ON THE FIRST BAR IT BECOMES TRUE (cond and not cond[1] on the chart's "
     "own bars) and once per occurrence: a run of qualifying bars is ONE event. Mark every bar only when the member "
-    "asks for it (\"while\", \"every bar\", \"each bar\", a shading or colour for the span).")
+    "asks for it (\"while\", \"every bar\", \"each bar\", a shading or colour for the span). This is for a state that "
+    "lasts: a day defined by what that day alone does (closes up 4%, trades over 9 million shares, makes a new 60-day "
+    "high) is its own event on every bar that does it, back-to-back days included.")
 STATE_NAME_RULE = (
     "NAMED STATES ARE SHOWN BY NAME. A build with named states draws a label (or a text marker) naming the new state "
     "on the bar it changes, besides any colour for the state's span, and the legend or reply says which colour is which "
@@ -669,7 +671,11 @@ ONLY_IN["js"] += (BAR_EVENT_RULE,)
 _BAR_EVENT_WORDS = (r"\bgaps? (up|down|over|above|below|of)\b|engulf|\b(inside|outside) (day|bar)s?\b|\bhammers?\b|\bdoji|"
                     r"pin.?bar|\btaps?\b|\bdips? into\b|\bretests?\b|\bnew \d+.?(day|bar|week|month)\w* (high|low)|"
                     r"\b(more than |over )?\d+ ?(x|times) (its|the|their|average|normal)\b|\bwhat happens\b|\bhow often\b|"
-                    r"\bhit.?rate\b|\bmark (a|the|each|every) (bar|day|candle)\b")
+                    r"\bhit.?rate\b|\bmark (a|the|each|every) (bar|day|candle)\b|"
+                    # (2026-12-20, P5564 long_conversation-D005, P5564n capability-N041: 24 grades) "makes a 60 day high"
+                    # and "days that trade over 9 million shares" were marked on the first bar of each run only
+                    r"\b\d+.?(day|bar|week|month|session)s?\b \w*\s?(high|low)s?\b|"
+                    r"\b(days?|bars?|sessions?|candles?) (that|when|where|with) (\w+ ){0,2}(over|above|below|under|more than|at least|up|down)\b")
 
 #: ⭐⭐ (2026-12-11, 1,200-idea eval set A, class #10 "named definitions built as proxies", 20 FAIL items) the statistic
 #: kind of proxy: relative_strength-015 a nightly screener beta for "rolling beta over an editable window",
