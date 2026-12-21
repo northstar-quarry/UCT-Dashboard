@@ -125,8 +125,17 @@ function __cssHex(s) {
   var aa = Math.round(a * 255).toString(16).toUpperCase();
   return a === 1 ? hex : hex + (aa.length < 2 ? "0" + aa : aa);
 }
+// (2026-12-21) a run names few colours and asks for them on every bar (a fill's rgba() built each bar): each spelling that IS
+// a colour is read once. A spelling that is not one is never kept, so it refuses with its caller's name every time.
+var __colourMemo = Object.create(null), __colourMemoN = 0, __packMemo = Object.create(null), __packMemoN = 0;
 function __colour(c, who) {
   if (c === undefined || c === null) return null;
+  if (typeof c === "string" && __colourMemo[c] !== undefined) return __colourMemo[c];
+  var hex = __colourOf(c, who);
+  if (typeof c === "string" && __colourMemoN < 4096) { __colourMemo[c] = hex; __colourMemoN++; }
+  return hex;
+}
+function __colourOf(c, who) {
   var s = typeof c === "string" ? c.trim() : "";
   if (!__HEX.test(s) && __cssHex(s) !== null) s = __cssHex(s);
   if (!__HEX.test(s)) __refuse("script:colour", who + ": " + JSON.stringify(c) + " is not a colour; write '#RRGGBB', or '#RRGGBBAA' where AA is the opacity (00 clear, FF solid)");
@@ -138,6 +147,13 @@ function __colour(c, who) {
 // a colour output's column holds THIS number, so the chart paints it and an alert reads the same number
 function __pack(hex) {
   if (hex === null) return null;
+  var hit = __packMemo[hex];
+  if (hit !== undefined) return hit;
+  var w = __packOf(hex);
+  if (__packMemoN < 4096) { __packMemo[hex] = w; __packMemoN++; }
+  return w;
+}
+function __packOf(hex) {
   var r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
   var tb = hex.length === 9 ? 255 - parseInt(hex.slice(7, 9), 16) : 0;
   return tb * 16777216 + b * 65536 + g * 256 + r;
@@ -361,10 +377,25 @@ function __dvPalette(cs) {
   Object.keys(cs).forEach(function (k) { var e = cs[k]; var v = e && typeof e === "object" ? e.value : e; if (typeof v === "string") out[k] = v; });
   return out;
 }
-function __dvSymSeries(sym, src) {
-  var name = "__dv:" + sym + ":" + src;
+// ⭐⭐ (2026-12-21) ANOTHER SYMBOL AT THE CHART'S TIMEFRAME, AS DEEPVUE ALIGNS IT. A requirement's gaps mode (deepvue-SKILL.md,
+// "Secondary symbols and timeframes"): 'fill_forward' (the default) and 'raw' give a chart bar the latest observation at or
+// before it, so a bar the other symbol has no bar for (a quiet pre-market minute) carries its last value; 'none' is exact
+// timestamps only. This lane read every one as 'none': MarketSurge-style RS (a 252-bar high of stock / SPY) went blank for
+// 252 bars after ONE missing SPY bar. Its helpers ('.ta') run on the same carried series. ('raw' computes them on the
+// symbol's own bars in Deepvue: the carried series differs only on bars the symbol has none, where a gap read blank.)
+function __dvFilled(col) {
+  var out = new Array(col.length), last = null;
+  for (var j = 0; j < col.length; j++) { var v = __num(col[j]); if (v !== null) last = v; out[j] = last; }
+  return out;
+}
+function __dvSymSeries(sym, src, fill) {
+  var name = "__dv:" + sym + ":" + src + (fill ? ":ff" : "");
   if (__S[name]) return name;
-  var col = function (f) { return __readCol(sym, "", f, 0); };
+  var col = function (f) {
+    if (!fill) return __readCol(sym, "", f, 0);
+    var fk = "__dv:" + sym + ":" + f + ":ffcol";
+    return __S[fk] || (__S[fk] = __dvFilled(__readCol(sym, "", f, 0)));
+  };
   var a;
   if (__READ_FIELDS.indexOf(src) >= 0) a = col(src);
   else {
@@ -391,7 +422,16 @@ function __dvAccessor(bar, q) {
   // 496.19; the morning's own close would have given 495.98). So a daily read here is the day the bar is inside
   // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
   var inside = code === "D" && !sym && __dvResolution().isintraday === true;
-  var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src); };
+  // another symbol at the chart's own timeframe, read as its gaps mode says (__dvSymSeries)
+  var fill = !!sym && !code && q.gaps !== "none" && __readsSupplied !== null;
+  var at = function (src) {
+    if (fill) return __num(__S[__dvSymSeries(sym, src === undefined ? "close" : src, true)][__i]);
+    return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src);
+  };
+  // (2026-12-21) its helpers depend on the symbol and timeframe alone (and the run's one bar object): made once a run for each
+  // accessor, where a program calling bar.tf('daily') on every bar made some twenty functions each time
+  var taKey = (sym || "") + "|" + (code || "") + "|" + (fill ? "ff" : ""), taHit = __dvTaOnce[taKey];
+  if (taHit && taHit.bar === bar && taHit.inside === inside) return __dvAccessorOn(bar, q, code, sym, inside, at, taHit.ta, fill);
   var ta = {};
   __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : __tfTa(code, n, src === undefined ? "close" : src, len, inside); }; });
   ta.smma = ta.rma;
@@ -401,9 +441,9 @@ function __dvAccessor(bar, q) {
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   if (sym && (!code || ownTf) && __readsSupplied !== null) {
     __DV_TA_SRC.concat(["smma"]).forEach(function (n) {
-      ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](__dvSymSeries(sym, src === undefined ? "close" : src), len); };
+      ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](__dvSymSeries(sym, src === undefined ? "close" : src, fill), len); };
     });
-    ta.atr = function (len) { return bar.ta.rma(__dvSymSeries(sym, "__tr"), len); };
+    ta.atr = function (len) { return bar.ta.rma(__dvSymSeries(sym, "__tr", fill), len); };
   } else if (sym && code) {
     // ⭐ (2026-12-20, SEC-08 at a timeframe) another symbol at a COARSER timeframe: the helper computed on that symbol's
     // closed periods (bar.tfTa's own read, for that symbol: 'SPY|W|ema(close,10)')
@@ -421,6 +461,12 @@ function __dvAccessor(bar, q) {
     ta.smma = function (src, len) { return symTa("rma", src, len); };
     __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return symTa(n, len); }; });
   }
+  __dvTaOnce[taKey] = { bar: bar, inside: inside, ta: ta };
+  return __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill);
+}
+var __dvTaOnce = {};
+function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
+  var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   var close = at("close");
   var acc = { index: close === null ? -1 : 0, open: at("open"), high: at("high"), low: at("low"), close: close,
     volume: at("volume"), time: bar.time, ta: ta };
@@ -583,6 +629,10 @@ function deepvue(dvOf, h) {
   var drawn = [], drawAt = -1, drawN = 0;
   // a UTC day's calendar parts, kept for the last two days asked (this bar's and the bar before's)
   var calA = null, calB = null;
+  var paramsFor = null, paramsOf = null;
+  var NO_PALETTE = {};
+  // a colour as a palette key or as itself
+  var colourIn = function (pv, c) { return typeof c !== "string" ? null : (Object.prototype.hasOwnProperty.call(pv, c) ? pv[c] : c); };
   // (2026-12-21) what is the same on every bar of a run, made once
   var cur = { bar: null, live: null, tf0: null, sym0: null, tables: null };   // the bar being computed, for 'once'
   var accessorFor = function (name, alias, src, args, base) {
@@ -623,6 +673,96 @@ function deepvue(dvOf, h) {
       if (d) return !!(d.get || d.set) || d.writable === false;
     }
     return false;
+  };
+  // ⭐ (2026-12-21) THE BAR A DEEPVUE PROGRAM IS HANDED, in three layers: the lane's one bar object (its readers are
+  // getters on the bar being computed); a view made once a run holding what every bar shares (helpers, the chart's
+  // resolution, the series, the bar count) and, as readers, what each bar computes only when the program asks (its UTC
+  // calendar, its session, hlcc4 and a price source); and this bar's own object (its settings, its barstate). A program
+  // paid ~45 property writes and a calendar and session per bar whether it read them or not: a third of a minimal
+  // program's time (18,747 5m bars: 634 ms, of which the bar's own fields 200, its session 181, its calendar 115).
+  // A reader answers for the bar being computed, as the lane's own readers (bar.close, bar.index) always have; a program
+  // may still assign any of these names (its own property, on that bar).
+  var mid = null, midBar = null, midKey = null, now = { i: -1, cal: undefined, ses: undefined, hl: undefined, src: undefined };
+  var nowOf = function () {
+    if (now.i !== __i) { now.i = __i; now.cal = undefined; now.ses = undefined; now.hl = undefined; now.src = undefined; }
+    return now;
+  };
+  var calNow = function () {
+    var n = nowOf();
+    if (n.cal !== undefined) return n.cal;
+    var tt = __S.time ? __S.time[__i] : null;
+    if (typeof tt !== "number" || !isFinite(tt)) return (n.cal = null);
+    // a UTC day's calendar is read once (an intraday day's bars share it), the clock by arithmetic
+    var pt = __i > 0 ? __S.time[__i - 1] : null;
+    var cd = calOf(tt), pc = typeof pt === "number" && isFinite(pt) ? calOf(pt) : null, ms = ((tt % 86400000) + 86400000) % 86400000;
+    return (n.cal = { year: cd.year, month: cd.month, dayofmonth: cd.dayofmonth, weekofyear: cd.weekofyear,
+      hour: Math.floor(ms / 3600000), minute: Math.floor(ms / 60000) % 60, second: Math.floor(ms / 1000) % 60, dayOfWeek: cd.dayOfWeek,
+      isNewDay: !pc || pc.day !== cd.day,
+      isNewMonth: !pc || pc.year !== cd.year || pc.month !== cd.month,
+      isNewWeek: !pc || (pc.wyear * 60 + pc.weekofyear) !== (cd.wyear * 60 + cd.weekofyear) });
+  };
+  var CAL_NAMES = ["year", "month", "dayofmonth", "weekofyear", "hour", "minute", "second", "dayOfWeek", "isNewDay", "isNewMonth", "isNewWeek"];
+  var sessionNow = function () {
+    var n = nowOf();
+    if (n.ses !== undefined) return n.ses;
+    var ses = midBar.session, sv = {};
+    if (ses && typeof ses === "object") for (var sk in ses) sv[sk] = ses[sk];
+    var at = __dvSessionOf(__i);
+    sv.ismarket = at === "regular"; sv.ispremarket = at === "pre"; sv.ispostmarket = at === "post";
+    return (n.ses = sv);
+  };
+  // hlcc4 is (high + low + 2 close) / 4; bar.source is the src setting's value on this bar (close without one)
+  var hlNow = function () { var n = nowOf(); return n.hl !== undefined ? n.hl : (n.hl = __num((midBar.high + midBar.low + 2 * midBar.close) / 4)); };
+  var srcNow = function () {
+    var n = nowOf();
+    if (n.src !== undefined) return n.src;
+    var sn = paramsOf && typeof paramsOf.src === "string" ? paramsOf.src : "close";
+    return (n.src = sn === "hlcc4" ? hlNow() : __num(__at(sn, __i)));
+  };
+  var midOf = function (bar, res) {
+    if (mid && midBar === bar && midKey === __S.close) return mid;
+    midBar = bar; midKey = __S.close; mid = Object.create(bar); now.i = -1;
+    var put = function (k, v) { Object.defineProperty(mid, k, { value: v, writable: true, enumerable: true, configurable: true }); };
+    // a reader's first read on a bar settles its value there as a plain field: a program that reads bar.year inside a loop
+    // over its history (Deepvue #410, every bar) paid a getter call per step, and a bar a program keeps reads its own values
+    var reader = function (k, read) {
+      Object.defineProperty(mid, k, { enumerable: true, configurable: true,
+        get: function () {
+          var v = read();
+          if (this !== mid) Object.defineProperty(this, k, { value: v, writable: true, enumerable: true, configurable: true });
+          return v;
+        },
+        set: function (v) { Object.defineProperty(this, k, { value: v, writable: true, enumerable: true, configurable: true }); } });
+    };
+    put("prev", prevOf); put("ta", taOf(bar));
+    put("sessionAt", once.sessionAt); put("timepart", __dvTimepart);
+    var count = __S.close ? __S.close.length : 0;
+    put("barCount", count); put("lastBarIndex", count - 1);
+    put("symbolInfo", once.symbolInfo);
+    // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
+    // daily or longer chart starts one)
+    put("createNewSessionCheck", once.createNewSessionCheck);
+    put("timeFor", __dvTimeFor);
+    put("isintraday", res.isintraday); put("isdaily", res.isdaily); put("isweekly", res.isweekly); put("ismonthly", res.ismonthly); put("isdwm", res.isdwm);
+    var dw = drawingsOf(bar);
+    put("label", dw.label); put("line", dw.line); put("box", dw.box);
+    put("tf", once.tf);
+    // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
+    put("symbol", once.symbol);
+    put("series", __dvSeries());
+    put("interval", res.interval); put("timeframe", res.timeframe);
+    // bar.error(message): the program says why it draws nothing here; the member reads it on the chart
+    put("error", once.error);
+    // Deepvue's table builder: bar.table(id, position, columns, rows, opts).cell(column, row, text, style), drawn after
+    // compute returns; reusing an id replaces its cells
+    put("table", once.table);
+    // Deepvue's calendar getters on bar are UTC (timepart is the exchange's clock), and isNewDay / Week / Month are UTC
+    // boundaries from the bar before; with no time on the bar, the lane's own reader answers
+    CAL_NAMES.forEach(function (k) { reader(k, function () { var c = calNow(); return c ? c[k] : midBar[k]; }); });
+    reader("session", sessionNow);
+    reader("hlcc4", hlNow);
+    reader("source", srcNow);
+    return mid;
   };
   var calOf = function (t) {
     var day = Math.floor(t / 86400000);
@@ -746,7 +886,7 @@ function deepvue(dvOf, h) {
     var dvp = program();
     if (typeof dvp.resolve !== "function") return reqs;
     // (2026-12-21) the settings are the same on every bar of a run: compared value by value, never serialised per bar
-    if (liveKey && sameParams(liveKey, p)) return liveVal;
+    if (liveKey && (liveKey === p || sameParams(liveKey, p))) return liveVal;
     liveKey = p;
     var got = null;
     try { got = __dvReqsOf(dvp.resolve(p)); } catch (e) { got = null; }
@@ -755,71 +895,37 @@ function deepvue(dvOf, h) {
   };
   var def = { name: h.name, pane: h.pane, inputs: h.inputs || {}, outputs: h.outputs,
     compute: function (bar) {
-      var p = {}, k;
-      for (k in consts) p[k] = consts[k];
-      for (k in def.inputs) {
-        var v = bar.input[k];
-        p[k] = values[k] && Object.prototype.hasOwnProperty.call(values[k], v) ? values[k][v] : v;
+      // (2026-12-21) the settings are one object for the whole run: resolved once, and each bar has its own copy of them (a
+      // program that writes to bar.params changes only that bar's, as before)
+      if (paramsFor !== bar.input) {
+        var q = {}, k;
+        for (k in consts) q[k] = consts[k];
+        for (k in def.inputs) {
+          var v = bar.input[k];
+          q[k] = values[k] && Object.prototype.hasOwnProperty.call(values[k], v) ? values[k][v] : v;
+        }
+        paramsFor = bar.input; paramsOf = q;
       }
+      var p = Object.assign({}, paramsOf);
       var tf0 = bar.tf;
-      var vb = Object.create(bar), own = {};
-      own.params = p;
-      own.prev = prevOf;
-      own.ta = taOf(bar);
       var res = __dvResolution();
-      own.sessionAt = once.sessionAt;
-      own.timepart = __dvTimepart;
-      // Deepvue's calendar getters on bar are UTC (timepart is the exchange's clock), and isNewDay / Week / Month are
-      // UTC boundaries from the bar before
-      var tt = __S.time ? __S.time[__i] : null;
-      if (typeof tt === "number" && isFinite(tt)) {
-        // (2026-12-21) a UTC day's calendar is read once (an intraday day's bars share it), the clock by arithmetic
-        var pt = __i > 0 ? __S.time[__i - 1] : null;
-        var cd = calOf(tt), pc = typeof pt === "number" && isFinite(pt) ? calOf(pt) : null, ms = ((tt % 86400000) + 86400000) % 86400000;
-        own.year = cd.year; own.month = cd.month; own.dayofmonth = cd.dayofmonth;
-        own.weekofyear = cd.weekofyear; own.hour = Math.floor(ms / 3600000); own.minute = Math.floor(ms / 60000) % 60;
-        own.second = Math.floor(ms / 1000) % 60; own.dayOfWeek = cd.dayOfWeek;
-        own.isNewDay = !pc || pc.day !== cd.day;
-        own.isNewMonth = !pc || pc.year !== cd.year || pc.month !== cd.month;
-        own.isNewWeek = !pc || (pc.wyear * 60 + pc.weekofyear) !== (cd.wyear * 60 + cd.weekofyear);
-      }
-      // bar.source is the src setting's value on this bar (close without one); hlcc4 is (high + low + 2 close) / 4
+      // (2026-12-21) what is the same on every bar of a run sits once on a view between the bar and this bar's (midOf); this
+      // bar's own fields are only its settings, its barstate and a source read from one of its own series
+      var mid = midOf(bar, res), vb = Object.create(mid), own = {};
+      own.params = p;
       var srcName = typeof p.src === "string" ? p.src : "close";
-      own.source = srcName === "hlcc4" ? __num((bar.high + bar.low + 2 * bar.close) / 4) : __num(__at(srcName, __i));
-      own.hlcc4 = __num((bar.high + bar.low + 2 * bar.close) / 4);
-      own.barCount = __S.close ? __S.close.length : 0; own.lastBarIndex = own.barCount - 1;
-      own.symbolInfo = once.symbolInfo;
-      // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
-      // daily or longer chart starts one)
-      own.createNewSessionCheck = once.createNewSessionCheck;
-      own.timeFor = __dvTimeFor;
-      var ses = bar.session, sv = {};
-      if (ses && typeof ses === "object") for (var sk in ses) sv[sk] = ses[sk];
-      var now = __dvSessionOf(__i);
-      sv.ismarket = now === "regular"; sv.ispremarket = now === "pre"; sv.ispostmarket = now === "post";
-      own.session = sv;
-      own.isintraday = res.isintraday; own.isdaily = res.isdaily; own.isweekly = res.isweekly; own.ismonthly = res.ismonthly; own.isdwm = res.isdwm;
-      var dw = drawingsOf(bar);
-      own.label = dw.label; own.line = dw.line; own.box = dw.box;
-      cur.live = liveReqs(p); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
-      own.tf = once.tf;
-      // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
-      own.symbol = once.symbol;
-      own.series = __dvSeries();
+      if (srcName !== "hlcc4" && __BUILTIN.indexOf(srcName) < 0) own.source = __num(__at(srcName, __i));
+      drawingsOf(bar);
+      cur.live = liveReqs(paramsOf); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
       var last = !!bar.isLast;
       own.barstate = { isfirst: __i === 0, islast: last, isconfirmed: !last, isnew: true, isrealtime: last, ishistory: !last, islastconfirmedhistory: false };
-      own.interval = res.interval; own.timeframe = res.timeframe;
-      // bar.error(message): the program says why it draws nothing here; the member reads it on the chart
-      own.error = once.error;
-      // Deepvue's table builder: bar.table(id, position, columns, rows, opts).cell(column, row, text, style), drawn after
-      // compute returns; reusing an id replaces its cells
       var pendingTables = cur.tables = [];
       own.table = once.table;
       // own properties, never assignments: bar's own readers (session, time, ...) are getters with no setter
       // (2026-12-21) ...which only a name the bar reads with a getter needs; any other is a plain assignment (a defineProperty
       // per name per bar was most of a Deepvue run's own time). Which names those are is asked once a run.
       for (var ok in own) {
-        if (needsDefine[ok] === undefined) needsDefine[ok] = accessorOn(bar, ok);
+        if (needsDefine[ok] === undefined) needsDefine[ok] = accessorOn(mid, ok);
         if (needsDefine[ok]) Object.defineProperty(vb, ok, { value: own[ok], writable: true, enumerable: true, configurable: true });
         else vb[ok] = own[ok];
       }
@@ -872,8 +978,7 @@ function deepvue(dvOf, h) {
       // markers: Deepvue's number (or true) shows one, null hides it; at an absolute location the number is its price.
       // <key>_color colours a line, step, histogram or marker on this bar; a barcolor is a colour or a palette key
       for (var ok2 in def.outputs) {
-        var od2 = def.outputs[ok2], pv = palettes[ok2] || {}, col = r[ok2 + "_color"];
-        var colourOf = function (c) { return typeof c !== "string" ? null : (Object.prototype.hasOwnProperty.call(pv, c) ? pv[c] : c); };
+        var od2 = def.outputs[ok2], pv = palettes[ok2] || NO_PALETTE, col = r[ok2 + "_color"];
         if (od2.type === "marker" && r[ok2] !== undefined) {
           var mv = r[ok2];
           r[ok2] = markers[ok2] && markers[ok2].absolute ? (typeof mv === "number" && isFinite(mv) ? mv : null)
@@ -881,11 +986,11 @@ function deepvue(dvOf, h) {
         }
         if (od2.type === "barcolor") {
           var bv = r[ok2];
-          r[ok2] = typeof bv === "string" ? colourOf(bv) : (bv === null || bv === false || bv === undefined ? (col !== undefined && col !== null ? colourOf(col) : bv) : bv);
+          r[ok2] = typeof bv === "string" ? colourIn(pv, bv) : (bv === null || bv === false || bv === undefined ? (col !== undefined && col !== null ? colourIn(pv, col) : bv) : bv);
           continue;
         }
         if (od2.barColor && col !== undefined && col !== null && r[ok2] !== null && r[ok2] !== undefined && typeof r[ok2] !== "object") {
-          var cc = colourOf(col);
+          var cc = colourIn(pv, col);
           if (cc) r[ok2] = { value: r[ok2], color: cc };
         }
       }
@@ -1134,6 +1239,8 @@ function __dvReqsOf(got) {
     var sym = typeof r.symbol === "string" && r.symbol.trim() ? r.symbol.trim().toUpperCase() : null;
     if (r.timeframe !== undefined && !code) { unread.push(alias); notes.push("its read '" + alias + "' at " + JSON.stringify(r.timeframe) + " is not a timeframe this chart reads yet"); return; }
     out[alias] = { tf: code || "", sym: sym };
+    // (2026-12-21) its gaps mode, when it names one other than Deepvue's default ('fill_forward'): 'raw' or 'none'
+    if (r.gaps === "raw" || r.gaps === "none") out[alias].gaps = r.gaps;
   });
   return { reqs: out, notes: notes, unread: unread };
 }
@@ -1223,9 +1330,70 @@ function __extreme(src, len, j, up) {
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
   if (j - len + 1 < 0) return null;
   if (typeof src === "number") return __num(src);
-  var a = __src(src), m = null;
+  var a = __src(src);
+  if (len > 8) return __extremeSliding(a, src, len, j, up);
+  return __extremeScan(a, len, j, up);
+}
+function __extremeScan(a, len, j, up) {
+  var m = null;
   for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; if (m === null || (up ? v > m : v < m)) m = v; }
   return m;
+}
+// ⭐ (2026-12-21) percentrank over a long window, without walking it on every bar: the finished bars' values in the window,
+// kept sorted (each bar adds the newest and drops the oldest, by binary search and the engine's own splice), and the count
+// at or below this bar's value read by one more search. The window is the 'len' bars BEFORE this one, all finished, so a
+// value set later on this bar is not in it. A window that begins at bar 0 is kept apart from any fixed length (it only
+// grows). Asked out of order, or should a dropped value not be found, it walks.
+var __rankMemo = Object.create(null);
+function __lowerBound(s, x) { var lo = 0, hi = s.length; while (lo < hi) { var mid = (lo + hi) >> 1; if (s[mid] < x) lo = mid + 1; else hi = mid; } return lo; }
+function __upperBound(s, x) { var lo = 0, hi = s.length; while (lo < hi) { var mid = (lo + hi) >> 1; if (s[mid] <= x) lo = mid + 1; else hi = mid; } return lo; }
+function __rankScan(a, len, j, cur) {
+  var n = 0;
+  for (var k = j - len; k < j; k++) { var v = a[k]; if (typeof v === "number" && isFinite(v) && v <= cur) n++; }
+  return 100 * n / len;
+}
+function __rankSliding(a, src, len, j, cur) {
+  var lo = j - len, hi = j - 1, key = src + "|" + (lo === 0 ? "all" : len), m = __rankMemo[key];
+  if (!m || m.a !== a || m.hi > hi || m.lo > lo || hi - m.hi > len) m = __rankMemo[key] = { a: a, lo: lo, hi: lo - 1, s: [] };
+  var s = m.s, v;
+  while (m.hi < hi) { v = a[++m.hi]; if (typeof v === "number" && isFinite(v)) s.splice(__lowerBound(s, v), 0, v); }
+  while (m.lo < lo) {
+    v = a[m.lo++];
+    if (typeof v !== "number" || !isFinite(v)) continue;
+    var at = __lowerBound(s, v);
+    if (s[at] !== v) { delete __rankMemo[key]; return null; }
+    s.splice(at, 1);
+  }
+  return 100 * __upperBound(s, cur) / len;
+}
+// ⭐ (2026-12-21) highest / lowest over a long window, without walking it on every bar: the finished bars' extremes in a
+// queue kept per series and length (a later bar that beats an earlier one retires it; a value equal to the front stays
+// behind it, so the front is the FIRST extreme, as the walk returns). This bar's value is read when asked (a program may
+// bar.set it after), and the window has no value where any bar in it has none. Asked out of order, it walks.
+// (2026-12-21) A window that begins at bar 0 ('bar.ta.highest(x, bar.index + 1)', an all-time high: its length grows with
+// every bar) is one queue whose front never retires, kept apart from any fixed length: keyed by its length, it was a new
+// queue on every bar, walked from the first bar (Deepvue #754 on 18,747 5m bars: 23 s).
+var __extMemo = Object.create(null);
+function __extremeSliding(a, src, len, j, up) {
+  var key = (up ? "H|" : "L|") + src + "|" + (j - len + 1 === 0 ? "all" : len), m = __extMemo[key];
+  if (!m || m.a !== a) m = __extMemo[key] = { a: a, i: -1, dq: [], head: 0, bad: -1 };
+  if (m.i > j - 1) return __extremeScan(a, len, j, up);
+  while (m.i < j - 1) {
+    var t = ++m.i, v = a[t];
+    if (typeof v !== "number" || !isFinite(v)) { m.bad = t; m.dq = []; m.head = 0; continue; }
+    var dq = m.dq;
+    while (dq.length > m.head && (up ? a[dq[dq.length - 1]] < v : a[dq[dq.length - 1]] > v)) dq.pop();
+    dq.push(t);
+  }
+  var cur = a[j];
+  if (typeof cur !== "number" || !isFinite(cur)) return null;
+  var lo = j - len + 1;
+  if (m.bad >= lo) return null;
+  while (m.head < m.dq.length && m.dq[m.head] < lo) m.head++;
+  if (m.head > 4096) { m.dq = m.dq.slice(m.head); m.head = 0; }
+  if (m.head >= m.dq.length) return cur;
+  var best = a[m.dq[m.head]];
+  return up ? (cur > best ? cur : best) : (cur < best ? cur : best);
 }
 function __sma(src, len, j) { var s = __total(src, len, j); return s === null ? null : s / Math.floor(len); }
 // a recursive average, caught up over every bar to j: alpha * x + (1 - alpha) * prev, seeded by the first full sma
@@ -1424,9 +1592,10 @@ function __tfTa(code, name, a, b, inside) {
   var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
   if (!kind) throw new Error("bar.tfTa computes " + Object.keys(__READ_HELPERS).join(", ") + " on a higher timeframe, not " + JSON.stringify(name));
   var src = kind === "src" ? (a === undefined ? "close" : a) : null, len = kind === "src" ? b : a;
-  var who = "bar.tfTa(" + JSON.stringify(f) + ", " + JSON.stringify(name) + (kind === "src" ? ", " + JSON.stringify(src) : "") + ", " + JSON.stringify(len) + ")";
-  if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
-  if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
+  // (2026-12-21) the call's own name is spelled only for a refusal: it was built on every call, every bar
+  var who = function () { return "bar.tfTa(" + JSON.stringify(f) + ", " + JSON.stringify(name) + (kind === "src" ? ", " + JSON.stringify(src) : "") + ", " + JSON.stringify(len) + ")"; };
+  if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who() + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
+  if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who() + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
   if (__readsSupplied === null) return null;
   return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && f === "D" ? "now" : 0)[__i]);
 }
@@ -2049,8 +2218,12 @@ var __lib = (function () {
   function percentrank(src, len) {
     len = whole(len, "percentrank", 1);
     var cur = __at(src, __i); if (cur === null || __i - len < 0) return null;
-    var n = 0; for (var k = 1; k <= len; k++) { var v = __at(src, __i - k); if (v !== null && v <= cur) n++; }
-    return 100 * n / len;
+    // (2026-12-21) the bars read straight from the series (a read through __at per bar of the window was most of a program's
+    // time: Deepvue #179, two 100-bar ranks, 5 s on 18,747 5m bars); a number is the same on every bar, so every bar counts
+    if (typeof src === "number") return 100;
+    var a = __src(src);
+    if (len > 16) { var r = __rankSliding(a, src, len, __i, cur); if (r !== null) return r; }
+    return __rankScan(a, len, __i, cur);
   }
   function sorted(src, len) { var w = __window(src, len, __i); return w ? w.sort(function (a, b) { return a - b; }) : null; }
   // ── TradingView's ta.percentile_linear_interpolation (p from 0 to 100) and ta.median
@@ -3458,9 +3631,12 @@ function __run(IN) {
   var out = {};
   var typeOf = {};
   var atOf = {};                 // (M3) the value markers, decided once
+  var whoOf = {}, putEarly = [], putLate = [];   // (2026-12-21) each output's name in a refusal, and which pass fills it
   for (var k = 0; k < keys.length; k++) {
     var kk = keys[k], odk = __def.outputs[kk] || {}, tk = String(odk.type || "line");
     typeOf[kk] = tk;
+    whoOf[kk] = "outputs." + kk;
+    if (tk !== "hline") (tk === "fill" ? putLate : putEarly).push(kk);
     if (tk === "hline") continue;
     out[kk] = new Array(n);
     if (odk.barColor === true || tk === "candles" || tk === "fill") out[kk + "__color"] = new Array(n);
@@ -3573,8 +3749,9 @@ function __run(IN) {
     var r = __def.compute(bar);
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
-    for (var k2 = 0; k2 < keys.length; k2++) __put(keys[k2], r ? r[keys[k2]] : undefined, false);
-    for (var k4 = 0; k4 < keys.length; k4++) __put(keys[k4], r ? r[keys[k4]] : undefined, true);
+    // (2026-12-21) each pass walks only the outputs it fills (lines and the rest, then fills): every output went through both
+    for (var k2 = 0; k2 < putEarly.length; k2++) __put(putEarly[k2], r ? r[putEarly[k2]] : undefined, false);
+    for (var k4 = 0; k4 < putLate.length; k4++) __put(putLate[k4], r ? r[putLate[k4]] : undefined, true);
   }
   __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
@@ -3687,7 +3864,7 @@ function __run(IN) {
   for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
   // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs
   function __put(key, val, late) {
-    var od = __def.outputs[key] || {}, t = typeOf[key], who = "outputs." + key;
+    var od = __def.outputs[key] || {}, t = typeOf[key], who = whoOf[key];
     if (t === "hline" || (t === "fill") !== late) return;
     if (t === "candles") {
       var cs = val && typeof val === "object" ? val : null;
