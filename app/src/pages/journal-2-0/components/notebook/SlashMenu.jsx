@@ -714,7 +714,11 @@ const built = background((uid) => Promise.all([import('../../lib/builtWidgets'),
   import('./widgetBuilder/builderDraft')]).then(async ([b, f, d]) => {
   // Fix round 1 m-3: a save, archive, delete or restore anywhere in this tab drops the rows (the client's one hook).
   b.onWidgetsChanged(dropBuilt)
-  return { b, f, d, uid, list: await b.loadWidgetList() }
+  // Lane X13: a widget draft kept on another device fills an empty slot here, beside the list read, before the offer
+  // is read (bounded by serverDrafts.readDraft's timeout; never refuses the load).
+  const hydrate = typeof d.hydrateFromServer === 'function' ? d.hydrateFromServer(uid).catch(() => false) : null
+  const [list] = await Promise.all([b.loadWidgetList(), hydrate])
+  return { b, f, d, uid, list }
 }))
 function dropBuilt() { built.drop() }
 const doorLost = (editor) => editor?.storage?.uctJournalWidgets?.notify?.(doorLostSentence(), 'error')

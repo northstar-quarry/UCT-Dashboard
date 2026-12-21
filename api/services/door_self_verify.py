@@ -2631,6 +2631,9 @@ def js_daily_supply(sym: str, tf: str) -> Any:
         def read(key: str) -> Dict[str, Any]:
             # (2026-12-13) a daily read k days back (``|D|<field>|<k>``) is the formula lane's ``tf(field[k], 'D')``
             k = ssl.parse_read_key(key)
+            if k and k.get("raw"):
+                # (2026-12-20, SEC-06) the daily bars' own arrays (``daily.series``, ``daily.index``)
+                return {"v": ssl.daily_raw_column(k["field"], frame["bars"], [dict(b) for b in rows], tf, frame["newestFinal"])}
             tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"], k.get("inside") is True)
                                       if k and k["base"] in trees else None)
             if tree is None:
@@ -2645,7 +2648,8 @@ _READ_CONTRACT = "uct.authoring.patch/1"
 
 
 #: the families of `/api/bars` this server computes from its own stores (`routers.bars.held_series` reads them held)
-MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index")
+#: (2026-12-20) "econ" and "fred": an economic series, read off the same stored vintages its own doors serve
+MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index", "econ", "fred")
 
 
 #: the most outputs one patch may create (the patch contract's own bound is 16)
@@ -3273,7 +3277,9 @@ _VS_ASK = re.compile(r"\b(?:vs\.?|versus|compared\s+(?:to|with)|relative\s+to|ag
 _COMPARISON_OUT = re.compile(r"\b(?:ratios?|divided|spread|difference|gap|relative|percent(?:age)?|z-?scores?)\b", re.I)
 #: the parts an ask names and an offer may name back
 _PART_NOUNS = ("ratio", "spread", "difference", "z-score", "zscore", "percent", "percentage", "table", "label",
-               "marker", "arrow", "fill", "band", "histogram", "signal line", "median", "divergence", "midline")
+               "marker", "arrow", "fill", "band", "histogram", "signal line", "median", "divergence", "midline",
+               # (2026-12-20, set N N148 x4: "Want the dashboard added next?" passed as a finished build)
+               "dashboard", "panel", "percentile", "percentile rank", "heatmap", "background")
 
 
 def _named(text: str, noun: str) -> bool:

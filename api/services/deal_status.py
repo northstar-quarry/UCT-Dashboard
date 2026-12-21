@@ -976,6 +976,7 @@ def reset_cache() -> None:
         _SAVED_NAMES["v"] = None
         _SETS["v"] = None
         _SETS["gen"] += 1
+        _SETS["tried"] = True             # a reset means rebuild: the persisted copy is never adopted after one
 
 
 def _snapshot() -> dict:
@@ -1256,7 +1257,97 @@ def _build_sets() -> dict:
 
 def _store_sets(got: dict, gen: int) -> None:
     with _LOCK:
-        if _SETS["gen"] == gen:           # a reset since this build began: it is discarded
+        stored = _SETS["gen"] == gen      # a reset since this build began: it is discarded
+        if stored:
+            _SETS["v"] = got
+    if stored:
+        _persist_sets(got)
+
+
+# -- the day's sets survive a restart (lane Q, 2026-12-20) -----------------------------------------
+# ⚰️ WHY. `_SETS` is per process, so every web boot's FIRST reader built the day's sets on its own
+# thread, and every other first reader waited on `_SETS_BUILD_LOCK` behind it: in round 0 after a
+# production deploy (+23 s) /api/leadership, /api/rs-rankings and /api/nhnl/live answered in 13.2,
+# 9.5 and 6.3 s (29.0 and 13.1 s for the first two on the deploy before). Each stored build is now
+# written to the volume; a process with no sets restores TODAY's (ET) copy once and serves it at
+# once with the life it had LEFT (its own build time and TTL: the contract an in-process set has).
+# Stamping it expired (#5664) ran the refresh at boot at 12-35% of the leader for a minute, inside
+# the first round of member requests (production boot log 2026-12-20). A deploy never extends how
+# long a set is trusted. The current
+# hand lists are added to the restored pending set so a name hand-listed in this very deploy is
+# never missed. Another day's copy is never served. `reset_cache()` (a PC push) never restores.
+# DEAL_STATUS_SETS_CARRY=0 = before.
+SETS_FILE = "deal_status_sets.json"
+
+
+def _sets_carry_enabled() -> bool:
+    return os.environ.get("DEAL_STATUS_SETS_CARRY", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _sets_path() -> str:
+    # ⛔ under pytest never the default volume: this PC has a real C:/data (a test names its own DATA_DIR)
+    if not os.environ.get("DATA_DIR") and os.environ.get("PYTEST_CURRENT_TEST"):
+        return ""
+    return os.path.join(_data_dir(), SETS_FILE)
+
+
+def _persist_sets(got: dict) -> None:
+    """Best effort: temp file then os.replace, so a reader never sees half a file. Never raises."""
+    path = _sets_path()
+    if not path or not _sets_carry_enabled():
+        return
+    try:
+        d = os.path.dirname(path)
+        if not os.path.isdir(d):
+            return
+        doc = {"day": got["day"].isoformat(), "built_at": got["at"], "ttl": got.get("ttl", 0.0),
+               "pending": sorted(got["pending"]), "completed": sorted(got["completed"])}
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        os.replace(tmp, path)
+    except Exception:  # noqa: BLE001
+        _log.warning("[deal-status] deal sets not persisted", exc_info=True)
+
+
+def _restore_sets() -> dict | None:
+    """Today's persisted sets with the life they have left (past it: served, refreshed behind the reader), or None."""
+    path = _sets_path()
+    if not path or not _sets_carry_enabled():
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        today = _today()
+        if not isinstance(doc, dict) or doc.get("day") != today.isoformat():
+            return None
+        pending = frozenset(str(x) for x in doc["pending"]) | hand_deals() | mirror_list()
+        completed = frozenset(str(x) for x in doc["completed"])
+        built_at, ttl = float(doc.get("built_at") or 0.0), float(doc.get("ttl") or 0.0)
+    except Exception:  # noqa: BLE001 -- no file, another day, or unreadable: build as before
+        return None
+    if built_at > time.time():
+        built_at, ttl = 0.0, 0.0                 # a clock that went backwards: trust nothing, refresh at once
+    return {"pending": pending, "completed": completed, "day": today, "at": built_at, "ttl": ttl,
+            "restored": True}
+
+
+def _maybe_restore_sets() -> None:
+    """Once per process, before its first build: adopt today's persisted sets."""
+    if _SETS.get("tried"):
+        return
+    with _LOCK:
+        if _SETS.get("tried"):
+            return
+        _SETS["tried"] = True
+        if _SETS["v"] is not None:
+            return
+        gen = _SETS["gen"]
+    got = _restore_sets()
+    if got is None:
+        return
+    with _LOCK:
+        if _SETS["v"] is None and _SETS["gen"] == gen:
             _SETS["v"] = got
 
 
@@ -1275,6 +1366,7 @@ def _refresh_sets() -> None:
 
 
 def _sets() -> dict:
+    _maybe_restore_sets()
     today = _today()
     now = time.time()
     spawn = False

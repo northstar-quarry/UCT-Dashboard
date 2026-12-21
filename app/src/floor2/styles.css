@@ -502,4 +502,16 @@
   .floorx .fx-tab { min-height: var(--tap-min); font-size: 13px; }
   .floorx .vote-btn { width: var(--tap-min); height: var(--tap-min); }
   .floorx .c-vote button { width: 36px; height: 36px; }
+  /* QA pass 3 follow-up: what was left under 44 px on /community in the iPhone app (23 targets): the header's
+     notifications (38) and account (32) buttons, New Post (36), the search field (20 px input), and the post actions
+     (30 px reaction pills, the 30 px add-reaction, 30 px comments / bookmark / share / report). The header pieces and
+     the search grow; the pills and actions keep their drawn size and answer a 44 px finger through an invisible box
+     (they sit 8 px apart, so the 7 px each side reaches never covers a neighbour). */
+  .floorx .hdr-icon { width: var(--tap-min); height: var(--tap-min); }
+  .floorx .acct-btn { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .floorx .btn-new { min-height: var(--tap-min); }
+  .floorx .search { height: var(--tap-min); }
+  .floorx .search input { align-self: stretch; }
+  .floorx .reaction, .floorx .act-btn { position: relative; }
+  .floorx .reaction::after, .floorx .act-btn::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%); }
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { markSegmentHeadings } from '../components/wire/segmentHeadings'
+import { findWireSection } from '../lib/wireLink'
 import useSWR, { useSWRConfig } from 'swr'
 import PullToRefresh from '../components/PullToRefresh'
 import TileCard from '../components/TileCard'
@@ -231,6 +232,18 @@ export default function MorningWire() {
 
   // D19: the brief's segment titles are headings for VoiceOver (components/wire/segmentHeadings.js).
   useEffect(() => { markSegmentHeadings(rundownRef.current) }, [rundownHtml])
+  // X7 (2026-12-20): `/morning-wire#top-picks` opens the brief AT that segment (lib/wireLink.js). The rundown is
+  // injected HTML that arrives after first paint, so the browser's own hash jump finds nothing: scroll once it is
+  // written, once per hash (a member who scrolls on is never pulled back).
+  const wireHashDoneRef = useRef('')
+  useEffect(() => {
+    const hash = typeof window !== 'undefined' ? window.location.hash : ''
+    if (!hash || wireHashDoneRef.current === hash || !rundownHtml) return
+    const el = findWireSection(rundownRef.current, hash)
+    if (!el) return
+    wireHashDoneRef.current = hash
+    try { el.scrollIntoView({ block: 'start' }) } catch { /* no layout (tests) */ }
+  }, [rundownHtml])
 
   // Per-segment + overall feedback: inject 👍/👎 AND a ✎ note affordance into the
   // rundown DOM (the rundown is dangerouslySetInnerHTML, so controls are injected,

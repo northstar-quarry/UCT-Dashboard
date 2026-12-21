@@ -10,7 +10,7 @@ import { useTerminalNavPath } from '../../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../../pages/terminal/terminalGate'
 import useSupportUnread from '../../hooks/useSupportUnread'
 import { openFeedback, feedbackMenuMounted } from '../feedbackDoor'
-import { PurchaseSurface } from '../../lib/billingMode'
+import { PurchaseSurface, useBillingMode, NOT_IN_PLAN } from '../../lib/billingMode'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -89,6 +89,9 @@ export default function MoreSheet({ open, onClose }) {
   const { user, plan, isPaid } = useAuth()
   const isAdmin = user?.role === 'admin'
   const showAll = isPaid  // admin + pro/premium/lifetime (AuthContext single source)
+  // Where the client may not sell (the phone apps) a locked row says so plainly and goes nowhere (QA pass 2).
+  const sells = useBillingMode() === 'web'
+  const lockNote = sells ? 'unlock with Pro' : NOT_IN_PLAN
 
   const { data: pending } = useSWR(
     open && user ? '/api/voice/insights/pending' : null,
@@ -155,8 +158,9 @@ export default function MoreSheet({ open, onClose }) {
                     type="button"
                     className={`${styles.item} ${isActive(l.to) ? styles.active : ''} ${locked ? styles.locked : ''}`}
                     aria-current={isActive(l.to) ? 'page' : undefined}
-                    aria-label={locked ? `${l.label} — unlock with Pro` : undefined}
-                    onClick={() => go(locked ? '/subscribe' : l.to === TERMINAL_PATH ? terminalNavPath : `${l.to}${l.search || ''}`)}
+                    aria-label={locked ? `${l.label} — ${lockNote}` : undefined}
+                    aria-disabled={locked && !sells ? 'true' : undefined}
+                    onClick={() => (locked && !sells) || go(locked ? '/subscribe' : l.to === TERMINAL_PATH ? terminalNavPath : `${l.to}${l.search || ''}`)}
                   >
                     {lead(l.icon)}
                     <span className={styles.itemLabel}>{l.label}</span>
@@ -209,8 +213,9 @@ export default function MoreSheet({ open, onClose }) {
           <button
             type="button"
             className={`${styles.item} ${isActive('/settings') ? styles.active : ''} ${!showAll ? styles.locked : ''}`}
-            aria-label={!showAll ? 'Settings — unlock with Pro' : undefined}
-            onClick={() => go(showAll ? '/settings' : '/subscribe')}
+            aria-label={!showAll ? `Settings — ${lockNote}` : undefined}
+            aria-disabled={!showAll && !sells ? 'true' : undefined}
+            onClick={() => (!showAll && !sells) || go(showAll ? '/settings' : '/subscribe')}
           >
             {lead("gear")}
             <span className={styles.itemLabel}>Settings</span>

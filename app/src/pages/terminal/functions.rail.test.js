@@ -281,6 +281,7 @@ describe('every registry function resolves to a real surface', () => {
       '/post-market', '/setup-library',                         // PMKT / SETL removed from the terminal 2026-10-08 (owner decision); pages kept
       '/today',                                                 // the phone/tablet/app home: a board of tiles that are each a function already (WIRE, BRD, UCT20, ...)
       '/trader-archive',                                        // TSDR archive, dark behind WISDOM_ARCHIVE_ENABLED: no AuthContext flag to gate a registry entry; reached from Research > Catalysts
+      '/alerts',                                                // X7: the member's own price alerts, reached from the bell, a notification or a link (each row opens its chart)
     ])
     const doors = new Set(variants.flatMap((x) => [x.v.door, x.v.surface, x.v.full])
       .filter(Boolean).map((d) => doorRoute(d, appRoutes())))

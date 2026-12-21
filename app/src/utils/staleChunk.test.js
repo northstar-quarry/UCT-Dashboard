@@ -118,3 +118,30 @@ describe('recoverFromStaleChunk with pop-outs open', () => {
     release()
   })
 })
+
+// QA pass 3 (2026-12-21): the phone app offline. A tab bar tap onto a page whose chunk was never loaded failed like a
+// stale chunk, the one reload was spent offline, and back online the member was left on "Something went wrong".
+describe('recoverFromStaleChunk offline', () => {
+  const stale = () => new Error('Importing a module script failed.')
+
+  it('does not reload or spend the stamp while offline, and reloads once the connection is back', () => {
+    const reload = vi.fn()
+    const storage = mkStorage()
+    let wake = null
+    const ok = recoverFromStaleChunk(stale(), { storage, reload, now: () => 1000, isOnline: () => false, onOnline: (fn) => { wake = fn } })
+    expect(ok).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+    expect(storage._data).toEqual({})
+    expect(typeof wake).toBe('function')
+    wake()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('CONTROL: online, the same error reloads at once', () => {
+    const reload = vi.fn()
+    const onOnline = vi.fn()
+    expect(recoverFromStaleChunk(stale(), { storage: mkStorage(), reload, now: () => 1000, isOnline: () => true, onOnline })).toBe(true)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(onOnline).not.toHaveBeenCalled()
+  })
+})

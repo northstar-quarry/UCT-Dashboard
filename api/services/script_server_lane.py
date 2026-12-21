@@ -139,6 +139,11 @@ def script_reads(definition: Mapping[str, Any]) -> tuple:
 #: ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) the 4th part of a daily read key that asks for THE DAY THE BAR IS INSIDE
 #: (a Deepvue program's daily accessor on an intraday chart): ``scriptReads.js::READ_INSIDE``
 READ_INSIDE = "now"
+# ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays on an intraday chart (Deepvue's ``daily.series`` / ``daily.index``):
+# ``|D|<field>|raw`` is one value per DAILY bar (``time`` in ms), ``|D|index|raw`` per chart bar the day it is inside
+# (``scriptReads.js::READ_RAW``, the twin)
+READ_RAW = "raw"
+RAW_FIELDS = ("open", "high", "low", "close", "volume", "time", "index")
 
 
 def read_key(sym: str, tf: str, field: str, back: int = 0, inside: bool = False) -> str:
@@ -205,6 +210,10 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     if len(parts) == 3 and tf and read_helper(field):
         # (2026-12-13) a helper on a higher timeframe: allowed wherever that timeframe's own read is
         return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "helper": True}
+    if len(parts) == 4 and parts[3] == READ_RAW:
+        if sym or tf != "D" or field not in RAW_FIELDS:
+            return None
+        return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": 0, "raw": True}
     if len(parts) == 4 and parts[3] == READ_INSIDE:
         # (2026-12-20) the day the bar is inside: a daily read only (``scriptReads.js::parseReadKey``)
         if tf != "D":
@@ -220,6 +229,39 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
         if back > read_back_max() or not tf:
             return None
     return {"base": f"{sym}|{tf}|{field}", "sym": sym, "tf": tf, "field": field, "back": back}
+
+
+def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]], chart_tf: Any,
+                     newest_final: bool) -> List[Any]:
+    """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer, for every server lane that holds the daily bars (the alert
+    lane, the door's self-check): each field one value per DAILY bar (``time`` in ms, ``_ms``), ``index`` per chart bar
+    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin)."""
+    from api.services import ast_interpret
+    if field == "index":
+        at, _stale = ast_interpret.daily_read_placement(list(frame_bars), list(chart_bars), chart_tf, newest_final, inside=True)
+        return [j if isinstance(j, int) and j >= 0 else -1 for j in at]
+    short = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}.get(field)
+    out: List[Any] = []
+    for r in frame_bars:
+        x = _ms(r.get("t")) if field == "time" else r.get(short)
+        out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
+    return out
+
+
+def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
+                  chart_tf: Any, newest_final: bool) -> List[Any]:
+    """⭐⭐ (2026-12-20) a WEEKLY or MONTHLY read below a day, computed on the symbol's DAILY bars (the official closes, every
+    week they hold) and placed on the day each chart bar is inside: a daily chart shows the last COMPLETED week on each
+    day, so each bar shows the last completed week (``scriptColumns.js::weeksOnDays``, the twin)."""
+    from api.services import ast_interpret
+    rows = [dict(b) for b in frame_bars]
+    col = ast_interpret.interpret(read_tree("", code, field, back), rows, opts={"tf": "D"})
+    at, _stale = ast_interpret.daily_read_placement(rows, list(chart_bars), chart_tf, newest_final, inside=True)
+    out: List[Any] = []
+    for j in at:
+        v = col[j] if isinstance(j, int) and 0 <= j < len(col) else None
+        out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
+    return out
 
 
 _SOURCE_PARTS = {"hl2": ["high", "low"], "hlc3": ["high", "low", "close"], "ohlc4": ["open", "high", "low", "close"]}

@@ -16,6 +16,9 @@ import Select from '../ui/Select'
 // (2026-11-29, first-open bytes) the compare picker is its own chunk, and its failed load never reloads the page
 // (CompareSymbolSearchLazy.jsx / lazyDoor.jsx)
 import CompareSymbolSearch from '../CompareSymbolSearchLazy'
+// The ticker's long-press menu (color tag, flag, add to list, alert, send to note), behind this sheet's visible ⋯ door.
+import TickerActionsMenu, { useTickerActions } from '../TickerActions'
+import MoreDoor from './MoreDoor'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
@@ -73,6 +76,9 @@ function TickerHubBody({ sym, onClose }) {
   const [alertPrice, setAlertPrice] = useState('')
   const [showFund, setShowFund] = useState(false)
   const [showCompare, setShowCompare] = useState(false)
+  // A hold on any ticker opens its ticker-actions menu; a tap on a ticker opens this sheet, so this sheet carries that
+  // menu's visible door (the SAME menu: TickerActionsMenu, opened through its own openMenu).
+  const tickerActions = useTickerActions()
 
   const live = prices[sym] || prices[String(sym).toUpperCase()]
   const flagged = isFlagged(sym)
@@ -233,7 +239,9 @@ function TickerHubBody({ sym, onClose }) {
           >
             <span className={styles.aicon} aria-hidden="true"><UIcon name="columns" size={14} /></span>Compare
           </button>
+          <MoreDoor className={styles.moreDoor} label={sym} onOpen={(e) => tickerActions.openMenu(e, sym)} />
         </div>
+        {tickerActions.menu && <TickerActionsMenu menu={tickerActions.menu} onClose={tickerActions.closeMenu} />}
 
         {/* Inline compare picker — same "+ Compare" SymbolSearch usage as
             TickerPopup/TickerActions, toggled by the Compare action above. */}
@@ -280,7 +288,7 @@ function TickerHubBody({ sym, onClose }) {
         <div className={styles.compassRow}>
           {/* ariaLabel = the visible words (WCAG 2.5.3 label in name); the
               default "Talk to Compass about chart of X" did not contain them. */}
-          <CompassAssistButton pageHint={`chart of ${sym}`} label={`🧭 Ask Compass about ${sym}`} ariaLabel={`Ask Compass about ${sym}`} />
+          <CompassAssistButton pageHint={`chart of ${sym}`} label={<><UIcon name="compass" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask Compass about {sym}</>} ariaLabel={`Ask Compass about ${sym}`} />
         </div>
 
         {/* Why it's moving — recent tweets */}

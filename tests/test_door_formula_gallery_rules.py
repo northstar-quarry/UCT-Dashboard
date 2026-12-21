@@ -21,3 +21,13 @@ def test_the_formula_prompt_carries_the_gallery_readings():
     # EVERY_CONDITION_RULE is every lane's: the JS contract states it in its own terms, so the block leaves it out there
     from api.services import script_js_conversation as sjs
     assert rules.EVERY_CONDITION_RULE not in rules.text("js") and "EVERY condition" in sjs.contract()
+
+
+# ── (2026-12-20, P5564 alerts-D006/D007) an alert on a yes/no condition is seen on the candles, not as a 0/1 pane ──────
+def test_the_formula_prompt_builds_an_alert_condition_as_marks_on_the_candles():
+    from api.services import door_build_rules as rules
+    assert rules.FORMULA_ALERT_MARK_RULE in dc.system_prompt()
+    assert "set_marker" in rules.FORMULA_ALERT_MARK_RULE and "placement \"price\"" in rules.FORMULA_ALERT_MARK_RULE
+    assert "0/1 line" in rules.FORMULA_ALERT_MARK_RULE
+    # the formula lane's own words: the script lanes draw marks in their own terms
+    assert rules.FORMULA_ALERT_MARK_RULE not in rules.text("js") and rules.FORMULA_ALERT_MARK_RULE not in rules.text("script")

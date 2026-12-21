@@ -78,6 +78,7 @@ NOT_GUARDED = [
     ("POST", "/api/ai-search/saved"), ("POST", "/api/ai-search/threads"), ("GET", "/api/ai-search/stream"),
     ("POST", "/api/agent/turn/extra"), ("POST", "/api/catalysts/refresh"), ("GET", "/api/catalysts/explain/NVDA"),
     ("POST", "/api/community/chat/channels/general/messages"), ("POST", "/api/user-definitions"),
+    ("POST", "/api/user-definitions/open-paste"),   # a bare pasted script, no model call (`paste_open`)
     ("GET", "/api/ai-consent"), ("POST", "/api/ai-consent"), ("GET", "/api/flow-explain"),
 ]
 

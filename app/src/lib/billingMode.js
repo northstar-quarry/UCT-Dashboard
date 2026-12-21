@@ -47,6 +47,10 @@ export function billingMode() {
 /** True where the website may sell as it does today (a browser or the desktop app). */
 export const canSellOnWeb = () => billingMode() === 'web'
 
+/** What a locked feature says where the client may not sell (the phone apps): neutral, no link, no call to action
+ *  (App Store 3.1.1 / Play payments; owner decision QA pass 2, 2026-12-21). The web keeps its own upgrade copy. */
+export const NOT_IN_PLAN = 'Not included in your current plan'
+
 function subscribe(fn) {
   listeners.add(fn)
   return () => listeners.delete(fn)

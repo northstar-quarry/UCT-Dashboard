@@ -1,5 +1,6 @@
 """Native push endpoints for the UCT phone apps (iOS app program PR-8), DARK.
 
+  GET  /api/app/push/available   -> {"available"}: always 200 (the page asks this before /config)
   GET  /api/app/push/config      -> {"configured", "platforms", "environments", "topic", "categories": [...]}
   POST /api/app/push/register    -> {token, platform, environment, bundle_id, app_version}
   POST /api/app/push/unregister  -> {token}
@@ -7,7 +8,7 @@
   PUT  /api/app/push/prefs       -> a partial update of the same
   POST /api/app/push/test        -> queue one test notification to the caller's phones
 
-Unset `APP_PUSH_ENABLED` => every route answers 404 BEFORE identity is read. Paid-gated (402)
+Unset `APP_PUSH_ENABLED` => every route but /available answers 404 BEFORE identity is read. Paid-gated (402)
 exactly like `/api/push/*` (web push); owner-scoped: every write names the session's own user id,
 never one from the body. Plain `def` handlers: they touch SQLite, so they run on the threadpool.
 The shell calls these from the live page (same-origin, the member's cookie), never natively,
@@ -41,7 +42,7 @@ def _armed() -> None:
 def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
     """Paid gate for push notifications (the web push router's sentence)."""
     if not is_paid_user(user):
-        raise HTTPException(status_code=402, detail="Push notifications require a paid plan")
+        raise HTTPException(status_code=402, detail="Phone app notifications require a paid plan")
     return user
 
 
@@ -80,6 +81,20 @@ class PrefsBody(BaseModel):
 def _categories() -> list[dict]:
     return [{"id": c, "label": m["label"], "default": m["default"], "time_sensitive": m["ts"]}
             for c, m in svc.CATEGORIES.items()]
+
+
+@router.get("/available")
+def app_push_available(request: Request, user: dict = Depends(get_current_user_with_plan)):
+    """The PAGE's question (Settings > Notifications): may this member's app show the push row?
+    Always 200 for a signed-in member. QA pass 3 follow-up (2026-12-21): the row asked /config,
+    whose dark answer is a 404 (the native shells' "do not ask" signal, kept as is), so every
+    Settings > Notifications visit logged a failed request. True exactly when /config would
+    answer 200 for this caller: armed, paid, and (Android) a sender configured."""
+    if not svc.is_enabled() or not is_paid_user(user):
+        return {"available": False}
+    if client_platform.platform_of(request) == "android" and fcm.config() is None:
+        return {"available": False}
+    return {"available": True}
 
 
 @router.get("/config", dependencies=[Depends(_armed)])

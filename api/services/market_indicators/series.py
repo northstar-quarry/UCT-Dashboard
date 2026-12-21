@@ -604,6 +604,25 @@ def boot_delay_s(restored: bool) -> int:
         return BOOT_DELAY_DEFAULT_S
 
 
+def boot_lane_turn(name: str, restored: bool):
+    """The context one pass of the web boot job (`api/main.py::_market_indicator_jobs`) runs in.
+
+    ⚰️ WHY (lane Q, 2026-12-20, production 0676992c2d): `BOOT_DELAY_DEFAULT_S` moved the first pass past the
+    post-deploy window, and it landed at boot+305-330 s at 71-102% of the leader; that round answered 13 of the iOS
+    app's 55 tab endpoints in over 2 s. So the pass is background-lane work (`api/services/bg_lane.py`: after the
+    lane's settle, one item at a time, then its duty pause; a pass-through outside web).
+
+    ⛔ Only when the boot RESTORED the snapshot. Without one it is still owed, and `availability()` on a member's
+    series-meta read would compute it inline (87 s measured), so that boot keeps the immediate pass.
+    `MARKET_INDICATORS_BOOT_LANE` (default on; 0 = the timing before)."""
+    from contextlib import nullcontext
+    off = os.environ.get("MARKET_INDICATORS_BOOT_LANE", "1").strip().lower() in ("0", "false", "no", "off")
+    if off or not restored:
+        return nullcontext()
+    from api.services import bg_lane
+    return bg_lane.turn(name)
+
+
 def availability_snapshot() -> tuple[dict, bool]:
     """`(payload, fresh)` — the cached snapshot, NEVER computing on the caller's thread.
 

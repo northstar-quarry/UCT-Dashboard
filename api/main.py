@@ -379,6 +379,7 @@ from api.routers import single_stock_etfs as single_stock_etfs_router
 from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
 from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
+from api.routers import member_places as member_places_router  # Lane Y4: last places, "Pick up where you left off" (D5)
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
 # calls and the /admin/landing-analytics page had no backend at all.
@@ -1377,6 +1378,7 @@ def _start_breadth_series_warm_background(delay_seconds: int = 5) -> None:
         log = logging.getLogger(__name__)
         try:
             from api.services import boot_pace
+            boot_pace.hold_for_members("breadth-series")   # lane Q 2026-12-20: after the first members (positioning follows here)
             boot_pace.wait_quiet("breadth-series", 15)   # start into a quiet event loop (2026-12-08)
             from api.routers.breadth_monitor import warm_series_deep
             log.info("[breadth-series-warm] %s", warm_series_deep())
@@ -1437,6 +1439,68 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
             log.exception("[research-warm] failed")
 
     threading.Thread(target=_delayed, daemon=True, name="research-panel-warmer").start()
+
+
+# Cheapest first (2026-12-20, production boot log: etf-index 2.2 s, breadth-live 0.1 s; the positioning overview took
+# 39.3 s at 41-66% of the leader through the first round of member requests on a boot with no carried copy, so it
+# goes last; from the next boot on it is adopted from the volume in milliseconds).
+ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "positioning-overview")
+
+
+def _round0_warm_step(label: str):
+    """The callable behind one `ROUND0_WARM_STEPS` label (a test asserts every label resolves)."""
+    def _etf_index():
+        _etf_index_symbols_build()
+
+    def _positioning():
+        from api.services import positioning_service
+        positioning_service.warm()
+
+    def _breadth_live():
+        from api.services import breadth_live
+        breadth_live.warm()
+        breadth_live.compute_live()
+
+    def _breadth_260():
+        from api.routers.breadth_monitor import get_breadth_history
+        get_breadth_history(days=260)
+
+    return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning,
+            "breadth-live": _breadth_live, "breadth-260": _breadth_260}[label]
+
+
+def _round0_warm_enabled() -> bool:
+    return os.environ.get("BOOT_ROUND0_WARM", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _start_round0_warm_background(delay_seconds: float = 0.0) -> None:
+    """⚰️ WHY (lane Q, 2026-12-20, production post-deploy harness). The iOS app's first round of requests after a
+    web deploy lands at ~+23 s, and these reads were each still building there or in the next deploy's first round:
+    `/api/ticker-types/etf-index-symbols` 5.6-32.5 s, `/api/positioning/overview` 22.3-41.0 s, and
+    `/api/breadth-monitor/brief` 7.9-45.8 s (it reads the 260-day window and the live payload). The dashboard chain
+    starts at +20 s and reaches its breadth steps minutes later (behind screener-meta, scatter and sizzle), and it
+    never built the 260-day window or the live payload at all. This thread builds those four at once, one at a time,
+    from the start of the lifespan, so a first reader finds them built or joins the build already running (each is
+    single-flighted). Best effort, each step on its own. `BOOT_ROUND0_WARM=0` = not started."""
+    import threading
+
+    if not _round0_warm_enabled():
+        return
+
+    def _run():
+        import time
+        if delay_seconds:
+            time.sleep(delay_seconds)
+        log = logging.getLogger(__name__)
+        for label in ROUND0_WARM_STEPS:
+            t0 = time.monotonic()
+            try:
+                _round0_warm_step(label)()
+                log.info("[round0-warm] %s ok in %.1fs", label, time.monotonic() - t0)
+            except Exception:
+                log.exception("[round0-warm] %s failed", label)
+
+    threading.Thread(target=_run, daemon=True, name="round0-warmer").start()
 
 
 def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
@@ -1938,6 +2002,11 @@ def _start_scanner_warm_background(delay_seconds: int = 30) -> None:
     def _delayed():
         import time
         time.sleep(delay_seconds)
+        try:
+            from api.services import boot_pace as _bp
+            _bp.hold_for_members("scanner-warmer")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
+        except Exception:  # noqa: BLE001
+            pass
         from api.services import scan_volume, scan_ipo, scan_gainers
         scans = [
             ("highest-volume-1y", scan_volume.get_highest_volume_1y),
@@ -4411,7 +4480,7 @@ def _ymd_to_iso(ymd) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 else s
 
 
-def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None) -> list[str]:
+def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None, cancel=None) -> list[str]:
     """Active set for the vision judge: the curated leader_universe (same active
     set the pattern scan prioritizes), falling back to the head of cap_universe.
     Kept small + curated so the Opus judge never runs the full ~3,700 universe.
@@ -4499,6 +4568,9 @@ def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None) -> list
         return _fail_open("no_session_floor")
     kept, dropped, no_bars = [], [], []
     for u in out:
+        # `cancel` (a threading.Event): the boot log line's 3 s budget ran out, stop reading (lane Q 2026-12-20)
+        if cancel is not None and cancel.is_set():
+            return _fail_open("cancelled")
         try:
             last = bars_sqlite.get_last_ts(u, "D")
         except Exception:
@@ -4543,10 +4615,14 @@ def _bounded_active_set_count(timeout_s: float) -> str:
     'unresolved(<reason>)'. Never blocks longer than timeout_s; never raises."""
     import threading
     box: dict = {}
+    # ⚰️ 2026-12-20 (lane Q): on timeout the count only stopped being WAITED for; its thread went on reading the last
+    # daily bar of every symbol for ~40 s, at up to 60% of the leader's CPU in the minute members reconnect after a
+    # deploy, for a number nobody would print. Now the timeout also stops the reading.
+    stop = threading.Event()
 
     def _run():
         try:
-            box["n"] = len(_resolve_active_set_for_patterns())
+            box["n"] = len(_resolve_active_set_for_patterns(cancel=stop))
         except Exception as e:  # noqa: BLE001
             box["err"] = type(e).__name__
 
@@ -4554,6 +4630,7 @@ def _bounded_active_set_count(timeout_s: float) -> str:
     t.start()
     t.join(timeout_s)
     if t.is_alive():
+        stop.set()
         return "unresolved(timeout)"
     if "err" in box:
         return f"unresolved({box['err']})"
@@ -5269,6 +5346,12 @@ async def lifespan(app: FastAPI):
         bg_lane.activate(_BOOT_T0)
         from api.services import boot_pace as _boot_pace
         _boot_pace.activate(_BOOT_T0)   # boot warmers one at a time in the first minutes (2026-11-30)
+        # Lane Q 2026-12-20: three warmers live in modules bars-api runs too, so the web fills their start hook
+        # here instead of them importing boot_pace. Each waits on the member hold (off unless BOOT_HOLD_WARMERS).
+        from api.services import bars_reconciliation as _brec, breadth_symbols as _bsy, ticker_search_index as _tsx
+        _brec._before_start = lambda: _boot_pace.hold_for_members("bars-reconciliation")
+        _bsy._before_start = lambda: _boot_pace.hold_for_members("breadth-bars-warm")
+        _tsx._before_start = lambda: _boot_pace.hold_for_members("ticker-search-liquidity")
         print(f"[startup] background lane: {'ON' if bg_lane.enabled() else 'OFF'} "
               f"(settle {bg_lane.settle_s():.0f}s, duty {bg_lane.duty():.2f})")
     except Exception as e:
@@ -6077,6 +6160,8 @@ async def lifespan(app: FastAPI):
             _start_dashboard_warm_background()
         if not _light_skip("breadth-series-warmer"):
             _start_breadth_series_warm_background()
+        if not _light_skip("round0-warmer"):
+            _start_round0_warm_background()
         if not _light_skip("research-panel-warmer"):
             _start_research_panel_warm_background()
         if not _light_skip("chart-renderer-warmer"):
@@ -7447,9 +7532,14 @@ async def lifespan(app: FastAPI):
     if (os.environ.get("MARKET_INDICATORS_BOOT_JOBS", "1") != "0"
             and not _light_skip("market-indicator-jobs")):
         def _market_indicator_jobs():
+            _restored = [False]   # each pass = bg-lane turns after a restore (series.boot_lane_turn, 2026-12-20)
+            def _mi_turn(name):
+                from api.services.market_indicators import series as _msl
+                return _msl.boot_lane_turn(name, _restored[0])
             try:  # restore the last snapshot, then wait out the post-deploy window (series.py)
                 from api.services.market_indicators import series as _ms0
                 _r0 = _ms0.restore_availability()
+                _restored[0] = bool(_r0)
                 time.sleep(_ms0.boot_delay_s(_r0))
                 from api.services import boot_pace as _bp0
                 _bp0.wait_quiet("market-indicators")   # start into a quiet event loop (2026-12-08)
@@ -7459,7 +7549,8 @@ async def lifespan(app: FastAPI):
                 if os.environ.get("MARKET_INDICATORS_CBOE_REFRESH", "1") != "0":
                     try:
                         from api.services.market_indicators import cboe_store as _cs
-                        res = _cs.refresh()
+                        with _mi_turn("market-indicators-cboe"):
+                            res = _cs.refresh()
                         print(f"[startup] cboe refresh: ingested={res['ingested']} "
                               f"errors={res['errors']}")
                     except Exception as e:
@@ -7470,7 +7561,8 @@ async def lifespan(app: FastAPI):
                 # must never be the one who computes it.
                 try:
                     from api.services.market_indicators import series as _mseries
-                    _mseries.warm_availability()
+                    with _mi_turn("market-indicators-availability"):
+                        _mseries.warm_availability()
                 except Exception as e:
                     print(f"[startup] market-indicator availability warm failed: {e}")
                 time.sleep(int(os.environ.get("CBOE_REFRESH_SECS", "86400")))
@@ -13123,6 +13215,7 @@ app.include_router(insider_router.router)
 app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
 app.include_router(ai_consent_router.router)
+app.include_router(member_places_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)
@@ -13263,6 +13356,8 @@ app.include_router(notebook_personal_api_router.router)
 # H1 / I1 / I3 (2026-11-29): the member's own data series (upload, web link, refresh, list, delete).
 from api.routers import member_series as member_series_router  # noqa: E402
 app.include_router(member_series_router.router)
+from api.routers import member_drafts as member_drafts_router  # noqa: E402
+app.include_router(member_drafts_router.router)  # Lane X13 /api/me/drafts -- server drafts per device; kill switch MEMBER_DRAFTS_ENABLED
 app.include_router(notebook_inbound_email_router.router)
 app.include_router(community_router.router)
 app.include_router(dashboard_signposts_router.router)

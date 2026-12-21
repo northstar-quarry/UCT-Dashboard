@@ -322,6 +322,9 @@ _DIRECT_USER_TABLES = (
     "upb_note_links",
     "user_preferences",                # auth_db.py -- every preference they saved
     "import_sessions",                 # auth_db.py -- their trade-import history
+    "session_evictions",               # auth_db.py (Lane X12) -- why the device guard signed each of their sessions
+                                       # out: their id, the reason and the device class. Ages out in 30 days; an
+                                       # account deletion does not wait for that.
     # The journal's change counter (journal_two/data_version.py). LAST ON PURPOSE: the deletes
     # above fire the triggers that write this row, so purging it any earlier lets a later
     # delete put it back. Rail: tests/test_journal_data_version.py.
