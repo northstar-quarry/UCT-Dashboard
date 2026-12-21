@@ -23,6 +23,7 @@
 import { shownPlotLabel } from './labelText'
 import { lexPine, blockStatements, findTop, isPunct, boundName, parseWholeExpression } from './ast/pine.js'
 import { hostColourLinks } from './runHalfInputs.js'
+import { nameOfTree, isClipped } from '../builder/authoring/derivedName.js'
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const INPUT_CALL = (v) => v === 'input' || (typeof v === 'string' && v.startsWith('input.'))
@@ -97,13 +98,32 @@ function ownTitleOfPlot(p, standIn = null, def = null) {
     && !(standIn && standIn(p.label)) ? shownPlotLabel(def, p) : null
 }
 
+/** The longest name an untitled plot takes from what it draws; a longer one is a formula, not a name. */
+export const DRAWN_NAME_MAX = 28
+
+/**
+ * ⭐ (2026-12-21) WHAT AN UNTITLED PLOT DRAWS, IN WORDS, from its own tree (`derivedName.nameOfTree`, the name a formula
+ * built here is given): "EMA 50", "RSI 14". ⚰️ Every untitled plot of a script was `Plot`, so a script of two averages
+ * offered "Plot colour" twice, and the first one could carry the indicator's own name (`importStandIn`).
+ * Null when the document holds no tree for the plot (a runtime document), or the words run past `DRAWN_NAME_MAX`.
+ */
+export function drawnNameOfPlot(p, def) {
+  const c = isObj(def) && isObj(def.compute) ? def.compute : null
+  if (!c || !isObj(p) || typeof p.key !== 'string') return null
+  const tree = isObj(c.trees) ? c.trees[p.key] : (p.key === 'value' ? c.ast : null)
+  if (!isObj(tree)) return null
+  let name = null
+  try { name = nameOfTree(tree) } catch { return null }
+  return typeof name === 'string' && name && name.length <= DRAWN_NAME_MAX && !isClipped(name) ? name : null
+}
+
 /** ONE plot's name: its own title (`ownTitleOfPlot`), else the group of the script colour it draws in,
- *  else TradingView's `Plot`. */
+ *  else what it draws (`drawnNameOfPlot`), else TradingView's `Plot`. */
 function titleOfPlot(p, links, byName, standIn = null, def = null) {
   const colourKey = refOf(p, 'color')
   const linked = colourKey && links[colourKey] ? byName.get(links[colourKey]) : null
   const own = ownTitleOfPlot(p, standIn, def)
-  return own || (linked && linked.group) || 'Plot'
+  return own || (linked && linked.group) || drawnNameOfPlot(p, def) || 'Plot'
 }
 
 const PLOT_CALL = /\bplot(?:shape|char|arrow|candle|bar)?\s*\(/
@@ -196,7 +216,7 @@ export function pineFieldPresentation(def) {
   const plotTitle = new Map()
   const standIn = importStandIn(def)
   for (const p of (Array.isArray(def.plots) ? def.plots : [])) {
-    const title = titleOfPlot(p, links, byName, standIn)
+    const title = titleOfPlot(p, links, byName, standIn, def)
     for (const field of ['color', 'width']) {
       const k = refOf(p, field)
       if (k) plotTitle.set(k, { title, field })
