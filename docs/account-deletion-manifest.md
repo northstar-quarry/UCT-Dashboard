@@ -49,7 +49,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 
 <!-- BEGIN GENERATED: python tools/account_deletion_manifest.py --write (derived from api/services/journal_two/account_purge.py) -- never hand-edit -->
 
-**165 tables in auth.db** (152 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
+**166 tables in auth.db** (153 direct by `user_id`, 3 direct by another member key, 1 direct by a key derived from the member's id, 9 indirect).
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -213,6 +213,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `upb_note_links` | `user_id` | Direct | `DELETE FROM upb_note_links WHERE user_id = ?` |
 | `user_preferences` | `user_id` | Direct | `DELETE FROM user_preferences WHERE user_id = ?` |
 | `import_sessions` | `user_id` | Direct | `DELETE FROM import_sessions WHERE user_id = ?` |
+| `session_evictions` | `user_id` | Direct | `DELETE FROM session_evictions WHERE user_id = ?` |
 | `j2_data_version` | `user_id` | Direct | `DELETE FROM j2_data_version WHERE user_id = ?` |
 | `daily_usage_counters` | `subject` (the member's id) | Direct | `DELETE FROM daily_usage_counters WHERE subject = ?` |
 | `j2_gallery_follows` | `follower_id` (the member's id) | Direct | `DELETE FROM j2_gallery_follows WHERE follower_id = ?` |
@@ -384,12 +385,14 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `reports` | `reporter_id` | **Anonymised** (community.db) | `UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?` ('' where NOT NULL); the rest of each row is kept |
 | `chat_reports` | `reporter_id` | **Anonymised** (community.db) | `UPDATE chat_reports SET reporter_id = NULL WHERE reporter_id = ?` ('' where NOT NULL); the rest of each row is kept |
 
-**Deleted WITH the account row** -- 2 tables in auth.db, deleted by `auth._cascade_delete_user` in the same transaction as `DELETE FROM users` (`DELETED_WITH_THE_ACCOUNT_ROW`), so they go if and only if the account goes.
+**Deleted WITH the account row** -- 4 tables in auth.db, deleted by `auth._cascade_delete_user` in the same transaction as `DELETE FROM users` (`DELETED_WITH_THE_ACCOUNT_ROW`), so they go if and only if the account goes.
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
 | `user_totp` | `user_id` | **With the account row** | `DELETE FROM user_totp WHERE user_id = ?` beside `DELETE FROM users` |
 | `user_backup_codes` | `user_id` | **With the account row** | `DELETE FROM user_backup_codes WHERE user_id = ?` beside `DELETE FROM users` |
+| `member_sync_head` | `user_id` | **With the account row** | `DELETE FROM member_sync_head WHERE user_id = ?` beside `DELETE FROM users` |
+| `member_sync_scope` | `user_id` | **With the account row** | `DELETE FROM member_sync_scope WHERE user_id = ?` beside `DELETE FROM users` |
 
 **ANONYMISED, not deleted** -- 2 tables in auth.db (`_ANONYMISED`): the rows stay, every identifying column is cleared (NULL, or '' where the column is NOT NULL).
 
