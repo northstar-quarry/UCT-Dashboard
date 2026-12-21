@@ -133,6 +133,12 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
                 # (2026-12-19, dev set L018) a per-report claim over a latest-only build goes, and UCT says which it is
                 if any(c["kind"] == "each-report" for c in claims) and reply_claims.LATEST_REPORT_LINE not in said:
                     said = f"{said} {reply_claims.LATEST_REPORT_LINE}".strip()
+            # ⭐⭐ (2026-12-19, dev ask M003, J015, J016) a JavaScript reply that says all-time, or all loaded history,
+            # keeps its words and UCT says the bars it was calculated on
+            spans = reply_claims.span_claims(said, lane, built)
+            if spans:
+                notes["span_claims"] = len(spans)
+                said = f"{said} {reply_claims.span_line(spans)}".strip()
             # (gallery ftd) another symbol's read is said at the timeframe it reads, every lane
             said = reply_claims.timeframe_corrected(said, built, lane)
             # (gallery FTD: a teal marker called "lime") a colour word is the colour the build draws, by eye
@@ -140,6 +146,11 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             if colours:
                 notes["colour_claims"] = [c["word"] + "->" + c["near"] for c in colours]
                 said = reply_claims.colours_corrected(said, colours)
+            # (2026-12-20, set N N086/N473) a formula's numbers are its settings: never "fixed in the formula"
+            corrected = reply_claims.formula_fixed_corrected(said, lane, built)
+            if corrected != said:
+                notes["formula_fixed"] = True
+                said = corrected
             fixed = reply_claims.settings_claims(said, lane, built)
             if fixed:
                 notes["settings_claims"] = len(fixed)

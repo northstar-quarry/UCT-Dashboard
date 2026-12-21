@@ -41,6 +41,12 @@ describe('the member’s sentence', () => {
       'factor_mom', 'factor_r2', 'up_capture_1y', 'down_capture_1y']
     for (const name of notFilled) expect(says.get(name), name).toMatch(/^Not filled in yet, so a formula cannot read it\./)
     expect(says.get('next_ex_div_date')).toBe('A date, not a number, so a formula cannot read it. Filter by it in the Screener.')
+    // #4750's five earnings columns (partitioned by #4798) word the same R8 hold as "NULL until the first build ... (R8)"
+    for (const name of ['sales_surprise_last', 'sales_beat_streak', 'eps_growth_next_q', 'sales_growth_next_q', 'guide_eps_vs_est']) {
+      expect(says.get(name), name).toMatch(/^Not filled in yet, so a formula cannot read it\./)
+    }
+    // `cross` is declared as `crossAny` (#5033): available under its own name, so not on the "not available" list
+    expect(says.has('cross')).toBe(false)
     // CONTROL: a column of those families held back for ANY OTHER reason is not called "not filled": it asks for its
     // own sentence (the fallback, which the rail above turns red)
     for (const family of ['VOLUME & VOLATILITY', 'BEATS, INSIDERS & FUNDS', 'HELD-STORE COLUMNS', 'ROW COLUMNS']) {
@@ -70,7 +76,7 @@ describe('what is left out of the member’s roster', () => {
     expect(leftOut.length).toBeGreaterThan(30)
     for (const e of leftOut) {
       expect(String(e.reason).replace(/^[^A-Za-z`]+/, ''), e.name)
-        .toMatch(/^DARK\b|^TEXT, and DARK\b|ARCHIVE CONTEXT|^NOT A MEMBER COLUMN|^RS EXIT WARNINGS|^an operations timestamp|^an `as_of` SOURCE|^the same, for the bar-dated family|EXPANSION/)
+        .toMatch(/^DARK\b|^TEXT, and DARK\b|ARCHIVE CONTEXT|^NOT A MEMBER COLUMN|^RS EXIT WARNINGS|^an operations timestamp|^an `as_of` SOURCE|^the same, for the bar-dated family|EXPANSION|^DECLARED ABOVE AS `/)
     }
     // ⛔ nothing shown to a member is one of those
     for (const e of shown) {

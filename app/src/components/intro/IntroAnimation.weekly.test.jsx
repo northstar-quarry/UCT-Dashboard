@@ -133,3 +133,22 @@ describe('IntroAnimation: the film once a week per device, a 0.6 s fade otherwis
     expect(fullIntroDue()).toBe(false)   // the session mark answered
   })
 })
+
+// iOS app program (owner decision 2026-12-19): inside the iPhone/Android app the intro NEVER plays, not even the
+// first time and not the Notebook fade: the native launch screen covers boot. The week's film is not spent either,
+// so the same member opening the website later still gets it.
+describe('IntroAnimation: never inside the mobile app', () => {
+  afterEach(() => { delete window.uctNative })
+  it('a device that has never seen the film, in the app: no film, no fade, the week not spent', () => {
+    window.uctNative = { platform: 'ios', bridgeVersion: 1, capabilities: [] }
+    window.history.replaceState(null, '', '/journal/notebook')
+    render(<IntroAnimation />)
+    expect(film()).toBeNull()
+    expect(fade()).toBeNull()
+    expect(window.localStorage.getItem(KEY)).toBeNull()
+  })
+  it('CONTROL: the same device in a browser plays the film', () => {
+    render(<IntroAnimation />)
+    expect(film()).not.toBeNull()
+  })
+})

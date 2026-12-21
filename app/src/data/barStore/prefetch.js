@@ -2821,6 +2821,22 @@ export function createPrefetch(o = {}) {
       return (Number.isFinite(from) && s.bars.length > 0 && s.bars[0].t <= from) || !!S().historyComplete?.(key)
     } catch { return false }
   }
+  /** (diagnostics, 2026-12-19: the switch record's `prep`, useSymbolHandoff prepWhy) WHAT THE WHOLE-SERIES PROOF SAID for the
+   *  key (holdsWholeSeries), named: 'yes', or 'no(from=<wholeFrom|->,first=<the first row held|->,src=<source>,rth=<0|1>)'
+   *  (`rth`: persist.deviceRthWhole, the pack's `rth_whole` name the short-copy count reads). Read by no decision. */
+  function wholeSeriesWhy(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    if (!key) return 'no(key)'
+    if (_wholeSeries(key)) return 'yes'
+    try {
+      const s = S().peek(key)
+      const first = s?.bars?.length ? s.bars[0].t : null
+      const from = Number.isFinite(s?.wholeFrom) ? s.wholeFrom : null
+      let rth = false
+      try { rth = S().persist?.deviceRthWhole?.(key) === true } catch { rth = false }
+      return `no(from=${from ?? '-'},first=${first ?? '-'},src=${s?.source ?? '-'},rth=${rth ? 1 : 0})`
+    } catch { return 'no(error)' }
+  }
 
   /** (2026-12-10) Intraday: neither the server nor the history lake has a row older than the ones held for the chart `sym` /
    *  `tf` shows (store.nothingOlder). Not the proof of a whole series (holdsWholeSeries): the switch reads it only once its
@@ -4430,7 +4446,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, wholeSeriesWhy, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -4487,6 +4503,8 @@ export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sy
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
 export function settledRows(sym, tf, opts = {}) { return _f().settledRows(sym, tf, opts) }
 export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
+/** (diagnostics, 2026-12-19) What the whole-series proof said for (sym, tf), named (createPrefetch `wholeSeriesWhy`). */
+export function wholeSeriesWhy(sym, tf, opts = {}) { return _f().wholeSeriesWhy(sym, tf, opts) }
 /** (2026-12-09) Does a regular-hours view draw nothing of the rows held for (sym, tf)? (createPrefetch `viewDrawsNone`) */
 export function viewDrawsNone(sym, tf, opts = {}) { return _f().viewDrawsNone(sym, tf, opts) }
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }

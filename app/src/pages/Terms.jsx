@@ -6,20 +6,20 @@ export default function Terms() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Terms of Service</h1>
-      <p className={styles.subheading}>Last updated: October 12, 2026</p>
+      <p className={styles.subheading}>Last updated: December 21, 2026</p>
 
       <div className={styles.prose}>
         <h2>1. Acceptance of Terms</h2>
         <p>
-          By accessing or using UCT Intelligence ("the Service"), operated by UCT Intelligence LLC
-          ("we", "us", "our"), you agree to be bound by these Terms of Service. If you do not agree
+          By accessing or using UCT Intelligence ("the Service"), operated by Uncharted Territory LLC,
+          doing business as UCT Intelligence ("we", "us", "our"), you agree to be bound by these Terms of Service. If you do not agree
           to these terms, do not use the Service.
         </p>
 
         <h2>2. Description of Service</h2>
         <p>
           UCT Intelligence provides market analysis tools, data visualizations, and
-          AI-generated trading intelligence for informational and educational purposes.
+          AI-generated market research for informational and educational purposes.
           The Service includes features such as the Morning Wire, UCT 20 portfolio tracker,
           breadth monitor, scanner, theme tracker, trade journal, research notebook, and
           related tools.
@@ -41,7 +41,7 @@ export default function Terms() {
           content from the Service to third parties is prohibited.
         </p>
         <p>
-          One subscription is for one person. An account may be signed in on at most two
+          One account is for one person. An account may be signed in on at most two
           devices at a time; signing in on another device signs out the one used least
           recently. We monitor sign-in activity, including the network each sign-in comes from.
           An account that is signed in from many different locations in a short period is
@@ -50,22 +50,21 @@ export default function Terms() {
 
         <h2>4. Payment and Refunds</h2>
         <p>
-          Paid subscriptions are billed monthly or annually through Stripe. By subscribing, you
-          authorize recurring charges to your payment method. You may cancel at any time through
-          your account settings; cancellation takes effect at the end of the current billing period.
+          Paid plans are sold only on the website and are processed by our payment provider; the
+          iPhone, iPad and Android apps do not sell plans or take payments. A paid plan bought on
+          the website renews monthly or annually until cancelled, and you can cancel it on the
+          website at any time; cancellation takes effect at the end of the current billing period.
         </p>
         <p>
-          New subscriptions include a 7-day free trial. A valid payment method is required to
-          start the trial; your card is not charged until the trial ends. Cancel at any time
-          before the trial ends and you will not be charged. All charges are final and
-          non-refundable — the trial period is provided so you can evaluate the full Service
-          before any charge occurs.
+          A website plan is charged when it starts and at the start of each renewal period, and
+          a plan cancelled before its renewal date is not charged again. All charges are final and
+          non-refundable.
         </p>
 
         <h2>5. Intellectual Property</h2>
         <p>
           Except for Your Content (below), all content, data, analysis, and software provided
-          through the Service is owned by UCT Intelligence LLC or its licensors and protected by
+          through the Service is owned by Uncharted Territory LLC or its licensors and protected by
           copyright and intellectual property laws. You may not reproduce, distribute, modify,
           or create derivative works from any of it without prior written consent.
         </p>
@@ -120,7 +119,7 @@ export default function Terms() {
 
         <h2>7. Limitation of Liability</h2>
         <p>
-          To the maximum extent permitted by law, UCT Intelligence LLC shall not be liable
+          To the maximum extent permitted by law, Uncharted Territory LLC shall not be liable
           for any indirect, incidental, special, consequential, or punitive damages, including
           but not limited to loss of profits, data, or trading losses, arising from your use
           of the Service.
@@ -140,6 +139,22 @@ export default function Terms() {
           <li>Use automated tools to access the Service without authorization</li>
         </ul>
 
+        <h3>Community standards: zero tolerance</h3>
+        <p>
+          The Floor, its chat and every other place members post (in the browser, the desktop
+          app and the phone app) have zero tolerance for objectionable content and abusive
+          members. Do not post harassment, hate speech, threats, sexual content, content that
+          encourages violence or self-harm, spam, scams or stock promotion (pump schemes), or
+          content that impersonates another person. We remove content that breaks these
+          standards, and members who post it are muted or removed from the community, or lose
+          their account.
+        </p>
+        <p>
+          Every post and comment has a Report button. A moderator reviews every report within
+          24 hours. To reach us about community content, write to{' '}
+          <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>.
+        </p>
+
         <h2>9. Termination</h2>
         <p>
           We reserve the right to suspend or terminate your account at any time for violation
@@ -157,15 +172,17 @@ export default function Terms() {
 
         <h2>11. Governing Law</h2>
         <p>
-          These terms are governed by the laws of the State of Texas, without regard to
-          conflict of law principles. Any disputes shall be resolved in the courts located
-          in Texas.
+          These terms are governed by the laws of the State of Minnesota, without regard to
+          conflict of law principles. Any disputes shall be resolved in the state courts located
+          in Stearns County, Minnesota, or the United States District Court for the District of
+          Minnesota.
         </p>
 
         <h2>12. Contact</h2>
         <p>
           Questions about these terms may be directed to{' '}
-          <a href="mailto:support@uctintelligence.com">support@uctintelligence.com</a>.
+          <a href="mailto:patrick@uctintelligence.com">patrick@uctintelligence.com</a>. Help, account
+          deletion and how to report content: <Link to="/help">Help and support</Link>.
         </p>
 
         <h2>13. Third-Party Data — FRED&reg; API</h2>

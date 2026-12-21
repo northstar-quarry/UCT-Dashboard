@@ -1427,3 +1427,19 @@ def test_coverage_tape_built_minute_official_close_adds_no_volume(monkeypatch):
     assert b.apply_seed("ZZA", bars, gap_trades=tape, fetched_at=M + 12_000, tape_from=T0 + MIN) is True
     x = [r for r in b.snapshot_bars("ZZA", "5") if r["t"] == T0][0]
     assert (x["o"], x["h"], x["v"]) == (6.0, 9.5, 120)
+
+
+def test_a_minute_frame_repair_reads_the_symbols_members_charts_hold_first():
+    """(2026-12-21) attach hands the publisher the symbols holding live interest (minute_frame_publisher.set_interest):
+    its repair reads, and patches, them first."""
+    from api.services import minute_frame_publisher as mfp
+    try:
+        rig = Rig()
+        rig.rt._interest.update({"AAPL", "NVDA"})
+        assert sorted(mfp._interest_fn()) == ["AAPL", "NVDA"]
+        p = mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0)
+        assert sorted(p._interest_now()) == ["AAPL", "NVDA"]
+        rig.rt._interest.discard("NVDA")
+        assert p._interest_now() == ["AAPL"]
+    finally:
+        mfp.set_interest(None)

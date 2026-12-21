@@ -321,3 +321,32 @@ describe('the copy contract — in this fix the words ARE the feature', () => {
     expect(screen.getByText(restoreToast(true))).toBeTruthy()
   })
 })
+
+describe('the restore tab inside the phone / tablet app (app defect D8)', () => {
+  const inApp = () => { window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [] } }
+  afterEach(() => { delete window.uctNative })
+
+  it('is ABSENT for a member who never turned the hub on: nothing to restore, no sliver beside the tab bar', () => {
+    inApp()
+    renderIn(<HubRoot />)
+    expect(screen.queryByTestId('hub-root')).toBeNull()
+    expect(screen.queryByTestId('hub-edge-tab')).toBeNull()
+  })
+
+  it('control: the same member in a BROWSER still gets the tab (browsers unchanged)', () => {
+    renderIn(<HubRoot />)
+    expect(screen.getByTestId('hub-edge-tab')).toBeTruthy()
+  })
+
+  it('still appears in the app after an explicit off, and after a session hide: a hide always has a way back', () => {
+    inApp()
+    mockPrefs = { joystick_hub: JSON.stringify({ enabled: false }) }
+    const { unmount } = renderIn(<HubRoot />)
+    expect(screen.getByTestId('hub-edge-tab')).toBeTruthy()
+    unmount()
+    mockPrefs = { joystick_hub: JSON.stringify({ enabled: true }) }
+    renderIn(<HubRoot />)
+    act(() => hideForSession())
+    expect(screen.getByTestId('hub-edge-tab')).toBeTruthy()
+  })
+})

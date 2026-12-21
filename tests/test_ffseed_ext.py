@@ -293,22 +293,30 @@ def test_a_pass_cut_short_reaches_every_device_symbol_before_any_ext_symbol(monk
     assert "ffseed.main_first(ffseed.fill_universe())" in code
 
 
-def test_a_series_older_than_1970_is_packed_from_1970_on_as_partial(monkeypatch):
-    """BA, IBM, GE...: their stored daily history starts before 1970 and the format holds no negative bar time, so the
-    whole symbol was refused and its daily chart waited on the network. It is packed from 1970 on and named partial."""
+def test_a_series_older_than_1970_is_packed_whole(monkeypatch):
+    """BA, IBM, GE...: their stored daily history starts before 1970. Until format version 2 they were packed from 1970 on
+    as partial (no device D before 1970, no device W / M at all). Now the whole series is packed (a `t_base`), and only a
+    row older than the format's floor (1800) is clipped, naming the symbol partial."""
     row = lambda t: {"t": t, "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7}
-    assert ffseed.clip_pre_epoch([row("1969-12-31"), row("1970-01-02")], "D") == ([row("1970-01-02")], True)
-    assert ffseed.clip_pre_epoch([row("1970-01-02")], "D") == ([row("1970-01-02")], False)
-    assert ffseed.clip_pre_epoch([row(-300), row(300)], "5") == ([row(-300), row(300)], False)   # date timeframes only
-    assert ffseed.clip_pre_epoch([], "D") == ([], False)
+    assert ffseed.clip_before_floor([row("1799-12-31"), row("1800-01-01")], "D") == ([row("1800-01-01")], True)
+    assert ffseed.clip_before_floor([row("1962-01-02"), row("1970-01-02")], "W") == ([row("1962-01-02"), row("1970-01-02")], False)
+    assert ffseed.clip_before_floor([row(fmt.T_BASE - 86400), row(300)], "D") == ([row(300)], True)
+    assert ffseed.clip_before_floor([row(fmt.T_BASE - 300), row(300)], "5") == ([row(fmt.T_BASE - 300), row(300)], False)
+    assert ffseed.clip_before_floor([], "D") == ([], False)
     monkeypatch.setenv("FFSEED_DEPTH_D", "12500")
     days = [d.isoformat() for d in _days(ASOF)]
     table = {("OLD", "D"): [row("1962-01-02"), row("1969-12-31")] + [row(d) for d in days],
-             ("NEW", "D"): [row(d) for d in days]}
-    built = ffseed.build(tfs=["D"], symbols=["OLD", "NEW"], asof=ASOF, read=_fake_read(table), now=NOW, min_symbols=1)
-    pack = built["packs"]["D"]
+             ("NEW", "D"): [row(d) for d in days],
+             ("ANCIENT", "D"): [row("1799-06-03"), row("1962-01-02")] + [row(d) for d in days]}
+    built = ffseed.build(tfs=["D"], symbols=["OLD", "NEW", "ANCIENT"], asof=ASOF, read=_fake_read(table), now=NOW,
+                         min_symbols=1)
+    pack = built["packs"]["v2/D"]                               # (the version 1 copy beside it: test_ffseed_dual_publish.py)
     tr = fmt.read_trailer(pack)
-    assert set(tr["symbols"]) == {"OLD", "NEW"}                # OLD is IN the pack (it was refused whole)
+    assert set(tr["symbols"]) == {"OLD", "NEW", "ANCIENT"} and tr["v"] == 2
+    assert tr["t_base"] == {"OLD": fmt.T_BASE, "ANCIENT": fmt.T_BASE}
     served = fmt.read_served(pack, "OLD", tr)
-    assert served[0]["t"] == days[0] and len(served) == len(days)   # from 1970 on: nothing older, nothing lost after
-    assert "OLD" not in fmt.whole_symbols(tr) and "NEW" in fmt.whole_symbols(tr)   # partial: the device joins its history
+    assert [b["t"] for b in served[:2]] == ["1962-01-02", "1969-12-31"] and len(served) == len(days) + 2
+    assert served == fmt.read_served(pack, "OLD", tr)          # (a pure read)
+    assert {"OLD", "NEW"} <= fmt.whole_symbols(tr)              # WHOLE: no history join, and W / M build from it
+    assert "ANCIENT" not in fmt.whole_symbols(tr)               # a row before the floor: partial, as before
+    assert fmt.read_served(pack, "ANCIENT", tr)[0]["t"] == "1962-01-02"

@@ -8,13 +8,15 @@
 //   W4 `join`: what became of the device copies offered to the chart's key (prefetch.deviceTrailOf)
 //   W5 (2026-12-14) `settle`: what settled the prepare's race (prefetch.prepareSettledOf), also once the prepare reported:
 //      `race:N` is the age of an await, never a request's time
+//   W6 (2026-12-19) `rt`: where this chart's own device reads of the last 5 s spent their time (client.opTimes), asked for
+//      this chart's symbol and timeframe; none: null
 //   C1 CONTROL: a prepare that reported: `wait` null
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { prepared: null, wait: null, trail: null, settle: null }
+const st = { prepared: null, wait: null, trail: null, settle: null, rt: [], rtAsk: null }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => false,
   lakePending: () => false,
@@ -38,7 +40,7 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 vi.mock('../data/deviceStore/switch', () => ({ deviceStoreEnabled: () => true }))
 const why = vi.fn(async () => 'missing')
 const OPS = { sent: [{ op: 'read', sym: 'Q', tf: '60', ms: 3990, pos: 0 }, { op: 'read', sym: 'FBLLU', tf: '60', ms: 3950, pos: 1 }], sentN: 2, waiting: 3 }
-vi.mock('../data/deviceStore/source', () => ({ deviceSource: () => ({ why: (...a) => why(...a), liveTiming: async () => null, inFlight: () => 5, pendingOps: () => OPS }) }))
+vi.mock('../data/deviceStore/source', () => ({ deviceSource: () => ({ why: (...a) => why(...a), liveTiming: async () => null, inFlight: () => 5, pendingOps: () => OPS, opTimes: (o) => { st.rtAsk = o; return st.rt } }) }))
 
 let useSymbolHandoff
 async function load() {
@@ -54,7 +56,7 @@ const switchTo = (tf, to) => {
   return h
 }
 
-beforeEach(() => { Object.assign(st, { prepared: null, wait: null, trail: null, settle: null }); why.mockClear(); vi.useFakeTimers() })
+beforeEach(() => { Object.assign(st, { prepared: null, wait: null, trail: null, settle: null, rt: [], rtAsk: null }); why.mockClear(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('uct.deviceStore.diag') })
 
 describe('the switch record names what the switch waited on', () => {
@@ -103,6 +105,22 @@ describe('the switch record names what the switch waited on', () => {
     switchTo('5', 'B')
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(window.__uctDeviceDiag.log()[0]).toMatchObject({ outcome: 'current', wait: null, settle: { by: 'since', ms: 74, held: true } })
+  })
+
+  it('W6 where the chart own device reads spent their time; none: null', async () => {
+    st.prepared = 'current'
+    st.rt = [{ op: 'read', sym: 'B', tf: '5', u: 1, at: 10, q: 2, dl: 60, tot: 90 }]
+    await load()
+    switchTo('5', 'B')
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(window.__uctDeviceDiag.log()[0].rt).toEqual(st.rt)
+    expect(st.rtAsk).toMatchObject({ sym: 'B', tf: '5', max: 4 })
+    expect(performance.now() - st.rtAsk.since).toBeGreaterThanOrEqual(5000)
+    expect(performance.now() - st.rtAsk.since).toBeLessThan(5100)
+    st.rt = []
+    switchTo('5', 'C')
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(window.__uctDeviceDiag.log().at(-1)).toMatchObject({ sym: 'C', rt: null })
   })
 
   it('C1 CONTROL: a prepare that reported: no await left (wait null), one record', async () => {

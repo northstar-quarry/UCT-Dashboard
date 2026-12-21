@@ -48,7 +48,8 @@
 // board's panes re-target and re-render while nobody sees them, and each of their header fits forced a layout of the whole
 // board, in the very frames and commits the member's presses wait for. With `hiddenNow` (the pane's layer is not shown),
 // every read the fit owes is taken in idle time instead (one pending per pane); a pane shown before that takes it on the
-// show, in a microtask of the flip's task: before the paint, so a shown header is never painted unfitted.
+// show, in a microtask of the flip's task (the layer a decided typed name aims: in the show's next frame, 2026-12-19):
+// before the paint, so a shown header is never painted unfitted.
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { lastPress, ensurePressClock, __resetPressClockForTests } from '../../../lib/pressClock'
@@ -280,12 +281,28 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   }
   const isHidden = () => { if (owedRunRef.current) return false; try { return !!live.current.hiddenNow?.() } catch { return false } }
   // the show: an owed fit runs before the paint (a microtask of the show's task: the flip commits inside React's work)
+  // ⚡ (2026-12-19, the slow-PC rig: the typed flip's Enter handler spent ~9 ms in `isClipped`'s forced layout, handler work
+  // p50 27 -> 18 ms without it) A SHOW OF THE LAYER A DECIDED TYPED NAME AIMS (`aimedNow`) READS IN THE SHOW'S FRAME, not in
+  // its task: in the next animation frame's callbacks every write of the press is in, so the read is the layout that frame
+  // computes anyway, taken once, and a row that clips still steps there synchronously (flushSync), before the paint.
+  // ⛔ ONLY THAT SHOW. A click's or an arrow's show keeps the microtask: moved to the frame for every show (#5399's change 3),
+  // the click p90 measured worse beyond the rig's noise (tag cfb2: 428 vs 274 ms, tol 127).
+  const showRafRef = useRef(null)
   useEffect(() => {
     if (typeof subscribeVisibility !== 'function') return undefined
-    return subscribeVisibility(() => {
+    const runIfOwed = () => { if (owedRef.current && !isHidden()) runOwed() }
+    const off = subscribeVisibility(() => {
       if (!owedRef.current || isHidden()) return
-      queueMicrotask(() => { if (owedRef.current && !isHidden()) runOwed() })
+      let aimed = false
+      try { aimed = live.current.aimedNow?.() === true } catch { aimed = false }
+      if (!aimed || typeof requestAnimationFrame !== 'function') { queueMicrotask(runIfOwed); return }
+      if (showRafRef.current != null) return
+      showRafRef.current = requestAnimationFrame(() => { showRafRef.current = null; runIfOwed() })
     })
+    return () => {
+      if (typeof off === 'function') off()
+      if (showRafRef.current != null) { cancelAnimationFrame(showRafRef.current); showRafRef.current = null }
+    }
   }, [subscribeVisibility])   // eslint-disable-line react-hooks/exhaustive-deps
   const startFrom = () => {
     provedRef.current = true

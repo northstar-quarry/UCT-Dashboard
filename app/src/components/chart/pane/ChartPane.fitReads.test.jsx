@@ -84,7 +84,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane from './ChartPane'
 import { act } from '@testing-library/react'
 import { BoardVisibilityContext, createBoardVisibility } from '../boardVisibility'
-import { owedFitsPending } from './useRowLadder'
+import { owedFitsPending, __notePressForTests } from './useRowLadder'
 
 // count layout reads of the two properties the fit checks use
 const READS = { n: 0, on: false }
@@ -168,5 +168,44 @@ test('(red first) a hidden layer pane: a switch reads no layout in the commit or
     await act(async () => { vis.set('visible'); await Promise.resolve() })
     READS.on = false
     expect(READS.n, 'the show did not fit the pane it showed').toBeGreaterThan(0)
+  } finally { raf.mockRestore(); window.requestIdleCallback = savedIdle }
+})
+
+// ⚡ (2026-12-19) ...and the show of the layer a DECIDED TYPED NAME aims (useDoubleBuffer `typedAimUntil` on the layer's handle,
+// read by ChartPane's ladder as `aimedNow`) fits it in the show's next frame, never in the show's own task (the Enter handler)
+test('(red first) the show of a typed-aimed layer pane reads no layout in its own task; its next frame fits it', async () => {
+  const slots = { identityDragClass: 'drag' }
+  const vis = createBoardVisibility({ layer: true })
+  vis.set('hidden')
+  const frames = []
+  const idles = []
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length })
+  const savedIdle = window.requestIdleCallback
+  window.requestIdleCallback = (cb) => { idles.push(cb); return idles.length }
+  try {
+    const tree = (sym) => (
+      <BoardVisibilityContext.Provider value={vis}>
+        <ChartPane sym={sym} tf="D" onSymbolChange={noop} onTfChange={noop} slots={slots} />
+      </BoardVisibilityContext.Provider>
+    )
+    let view
+    readsOn(() => { view = render(tree('NVDA')) })
+    readsOn(() => {
+      view.rerender(tree('AMD'))
+      frames.splice(0).forEach((cb) => cb(0))
+    })
+    expect(owedFitsPending(), 'NON-VACUITY: the fit is owed').toBeGreaterThan(0)
+    vis.typedAimUntil = performance.now() + 60_000   // the decided typed name aims this layer; Enter shows it
+    // (the Enter press itself: the quiet batch of owed fits, a timer path of its own, waits OWED_FIT_QUIET_MS after it, so
+    // what this test counts is the show's own read)
+    __notePressForTests(Date.now())
+    frames.length = 0
+    READS.n = 0; READS.on = true
+    await act(async () => { vis.set('visible'); for (let i = 0; i < 5; i++) await Promise.resolve() })
+    const inTask = READS.n
+    act(() => { frames.splice(0).forEach((cb) => cb(0)) })
+    READS.on = false
+    expect(inTask, 'the typed show read layout in its own task').toBe(0)
+    expect(READS.n, 'the typed show was not fitted in its frame').toBeGreaterThan(0)
   } finally { raf.mockRestore(); window.requestIdleCallback = savedIdle }
 })

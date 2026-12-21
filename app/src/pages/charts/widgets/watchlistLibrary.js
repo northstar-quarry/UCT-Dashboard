@@ -2,6 +2,7 @@
 // My Lists (Flagged + the member's own) — shared by the full-widget picker (WatchlistPicker)
 // and the library rail beside an open list (LibraryRail, owner 11-13). ONE grouping and ONE
 // pick key per row, so the two surfaces can never disagree about what a list is or opens to.
+import { reloadNativeWidgets } from '../../../lib/nativeBridge'
 import useSWR, { mutate as swrMutate } from 'swr'
 import { writeListIntoCaches } from '../../../lib/watchlistCache'
 import { useFlagged } from '../../../hooks/useFlagged'
@@ -57,6 +58,22 @@ export const communityPick = (wl) => ({ key: `community:${wl.id}`, name: wl.name
 export const minePick = (wl) => ({ key: `user:${wl.id}`, name: wl.name, tab: 'mine' })
 export const flaggedPick = (label) => ({ key: 'flagged', name: label, tab: 'mine' })
 
+/**
+ * What a NEW Watchlist widget opens on (app defect N7, 2026-12-20). The member's last list wins (unless it is
+ * Flagged); Flagged only while it holds tickers. An EMPTY Flagged is never the answer while the member has a list
+ * of their own with tickers in it: the iPad chart docked an empty "Flagged" beside the chart for an account with a
+ * real 8-name list (the same rule as Today's "My watchlist" card, #5547 `primaryWatchlist`). `null` = wait: the
+ * member's lists have not loaded yet, and opening Flagged now would be the empty list this exists to avoid.
+ */
+export function openingListPick({ last = null, flagged = [], myLists, flaggedLabel = 'Flagged' } = {}) {
+  if (last && last.key && last.key !== 'flagged') return last
+  if (Array.isArray(flagged) && flagged.length > 0) return flaggedPick(flaggedLabel)
+  if (myLists === undefined) return null
+  const own = (Array.isArray(myLists) ? myLists : []).filter((wl) => wl && wl.id != null && !wl.is_prebuilt && !wl.is_flagged_list)
+  const withTickers = own.find((wl) => (countOf(wl) || 0) > 0)
+  return withTickers ? minePick(withTickers) : flaggedPick(flaggedLabel)
+}
+
 /** The three libraries, filtered by `query` (names only — counts, never items). */
 export function useWatchlistLibrary(query = '', enabled = true) {
   const { flagged, flaggedName } = useFlagged()
@@ -101,7 +118,10 @@ export function rememberList(sel, storage = globalThis.localStorage, owner = nul
 // page makes (handleCreate / handleRename / handleTogglePublic / handleDeleteList / bulk add),
 // then EVERY cached /api/watchlists* read revalidates — the rail (names + counts) and the open
 // list (items) are separate SWR keys and must both see the change.
-export const refreshWatchlists = () => swrMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlists'))
+export const refreshWatchlists = () => {
+  reloadNativeWidgets() // a list edit: the phone app's Home Screen widget follows (a no-op off the phone app)
+  return swrMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlists'))
+}
 const sendJson = (url, method, body) => fetch(url, {
   method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 })

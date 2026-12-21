@@ -1,0 +1,112 @@
+"""Dark Pool RECORDS card — ranked by multiple over the ticker's own prior, with
+marginal records and same-session re-records suppressed, as ONE embed.
+
+Before this, `_alert` looped and posted one Discord message per record, unbatched
+and uncapped, sorted by absolute notional. On 12/18/2026 that printed a wall of 25
+near-identical siren lines led by AVGO at $6.89B (only 2.6x its own prior) while
+LNG, which beat its prior by 12.0x, sat near the bottom.
+"""
+import pytest
+
+from api import darkpool_records as dr
+
+D = "12/18/2026"
+
+
+def _ev(ticker, notional, prev, prev_date=D.replace("18", "01"), date=D):
+    return {"ticker": ticker, "notional": notional, "prev_notional": prev,
+            "prev_date": prev_date, "date": date, "price": 10.0}
+
+
+def test_ranks_by_multiple_not_notional():
+    """The real 12/18 pair: AVGO is 3.4x the dollars but a third of the event."""
+    avgo = _ev("AVGO", 6.89e9, 2.64e9)      # 2.6x
+    lng = _ev("LNG", 1.02e9, 84.7e6)        # 12.0x
+    ranked, _, _ = dr.rank_records([avgo, lng], 100e6, 1.15)
+    assert [r["ticker"] for r in ranked] == ["LNG", "AVGO"]
+    assert ranked[0]["multiple"] == pytest.approx(12.04, rel=1e-3)
+
+
+def test_suppresses_marginal_records():
+    """ALL at 1.01x and MNST at 1.01x are rounding, not news."""
+    keep = _ev("LNG", 1.02e9, 84.7e6)
+    ranked, marginal, _ = dr.rank_records(
+        [keep, _ev("ALL", 178e6, 176e6), _ev("MNST", 177e6, 175e6)], 100e6, 1.15)
+    assert [r["ticker"] for r in ranked] == ["LNG"]
+    assert {m["ticker"] for m in marginal} == {"ALL", "MNST"}
+
+
+def test_suppresses_same_session_re_records():
+    """ROIV fired twice on 12/18: the second alert beat a 'prior' it had set hours
+    earlier the same day. prev_date == date means we already pinged this name."""
+    ranked, _, resets = dr.rank_records(
+        [_ev("ROIV", 411e6, 369e6, prev_date=D)], 100e6, 1.15)
+    assert ranked == []
+    assert [r["ticker"] for r in resets] == ["ROIV"]
+
+
+def test_respects_the_absolute_floor():
+    ranked, _, _ = dr.rank_records([_ev("TINY", 9e6, 1e6)], 100e6, 1.15)
+    assert ranked == []
+
+
+def test_record_without_a_prior_sorts_last():
+    """Defensive only: `_apply` stores a first-ever ticker SILENTLY and never
+    emits an event for it, so every real event carries a prior. If one ever
+    arrives with no baseline it has no multiple to rank on, so it goes last
+    rather than inheriting the top slot."""
+    ranked, _, _ = dr.rank_records(
+        [_ev("BIG", 5e9, 2e9), _ev("NEW", 200e6, 0)], 100e6, 1.15)
+    assert [r["ticker"] for r in ranked] == ["BIG", "NEW"]
+    assert ranked[-1]["multiple"] is None
+
+
+def test_card_is_one_embed_with_overflow_and_suppression_notes():
+    events = [_ev(f"T{i:02d}", (30 - i) * 100e6, 10e6) for i in range(14)]
+    events += [_ev("ALL", 178e6, 176e6), _ev("ROIV", 411e6, 369e6, prev_date=D)]
+    ranked, marginal, resets = dr.rank_records(events, 100e6, 1.15)
+    emb = dr._build_embed(ranked, marginal, resets, {}, "2026-12-18T20:10:00+00:00")
+    d = emb["description"]
+    assert emb["title"].endswith("New dark-pool records")
+    assert d.count("```") == 2                 # exactly ONE table, not 16 messages
+    assert "+4 more above" in d                # 14 ranked, cap 10
+    assert "1 marginal" in d and "ALL" in d
+    assert "1 same-session re-record" in d and "ROIV" in d
+    assert len(d) <= 4096
+
+
+def test_card_shows_where_and_window_from_context():
+    ranked, marginal, resets = dr.rank_records([_ev("ODFL", 977e6, 102e6)], 100e6, 1.15)
+    ctx = {"ODFL": {"lo": 168.94, "hi": 168.94, "prints": 18,
+                    "t0": 16 * 60, "t1": 16 * 60 + 32, "close_pct": 100.0}}
+    d = dr._build_embed(ranked, marginal, resets, ctx,
+                        "2026-12-18T20:10:00+00:00")["description"]
+    assert "168.94 x18" in d          # 18 prints, one price: a rebalance cross
+    assert "16:00-16:32" in d
+    assert "close" in d
+
+
+def test_card_header_aligns_with_data_rows():
+    ranked, _, _ = dr.rank_records([_ev("LNG", 1.02e9, 84.7e6)], 100e6, 1.15)
+    d = dr._build_embed(ranked, [], [], {}, "2026-12-18T20:10:00+00:00")["description"]
+    head = next(l for l in d.splitlines() if "TICKER" in l)
+    data = next(l for l in d.splitlines() if " LNG " in l)
+    assert head.index("TICKER") == data.index("LNG")
+
+
+def test_alert_posts_nothing_when_everything_is_suppressed(monkeypatch):
+    posts = []
+    monkeypatch.setattr(dr, "_post_embed", lambda e: posts.append(e) or True)
+    monkeypatch.setattr(dr, "print_context", lambda *a, **k: {}, raising=False)
+    assert dr._alert([_ev("ALL", 178e6, 176e6)]) == 0
+    assert posts == []
+
+
+def test_alert_posts_exactly_one_embed(monkeypatch):
+    posts = []
+    monkeypatch.setattr(dr, "_post_embed", lambda e: posts.append(e) or True)
+    import api.darkpool_bigblock as bb
+    monkeypatch.setattr(bb, "print_context", lambda *a, **k: {})
+    events = [_ev(f"T{i:02d}", 1e9, 50e6) for i in range(25)]
+    assert dr._alert(events) == 25
+    assert len(posts) == 1            # was 25 separate messages

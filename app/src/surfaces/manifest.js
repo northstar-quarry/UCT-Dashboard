@@ -50,6 +50,10 @@ const r = (path, element, kind, order = null, pathKind = 'literal') => ({ path, 
 
 export const MANIFEST = [
   r("/dashboard", "Dashboard", "surface", 1),
+  // ⭐ ADDED 2026-12-19: the mobile Today page (phone, tablet and app home, feat/mobile-today) landed in App.jsx
+  // without a row here. Telemetry has not measured it, so `order` is null.
+  r("/today", "Today", "surface"),
+  r("/alerts", "AlertsCenter", "detail"),
   r("/morning-wire", "MorningWire", "surface", 8),
   r("/uct-20", "UCT20", "surface"),
   r("/charts", "ChartsWorkspace", "surface", 5),
@@ -122,6 +126,9 @@ export const MANIFEST = [
   r("/journal-2-0/wrapped/:year", "J2WrappedSurface", "detail"),
   r("/support", "Support", "surface"),
   r("/settings", "Settings", "surface", 11),
+  // iOS app program PR-7b: self-serve account deletion, reached from Settings, the subscribe page and the
+  // in-app no-access screen; not a sidebar entry.
+  r("/account/delete", "AccountDelete", "surface"),
   r("/admin", "Admin", "admin"),
   r("/catalysts/history", "CatalystsHistory", "surface"),
   r("/admin/chart-health", "ChartHealth", "admin"),

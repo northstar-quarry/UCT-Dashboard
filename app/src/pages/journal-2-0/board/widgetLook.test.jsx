@@ -163,12 +163,12 @@ describe('a setting changes what is drawn', () => {
     expect(view().textContent).toContain('+$120.00')
   })
 
-  it('a line: its fill, and its points resting hidden', () => {
-    const a = render(<EngineWidget card={{ payload: LINE }} width={400} />)
+  it('a line: its fill, and its points resting hidden unless the member marks each period', () => {
+    const a = render(<EngineWidget card={{ payload: LINE }} width={400} opts={{ dots: true }} />)
     expect(a.container.querySelectorAll('[data-area]').length).toBeGreaterThan(0)
     expect(screen.getByTestId('built-line-view').getAttribute('data-dots')).toBeNull()
     a.unmount()
-    const b = render(<EngineWidget card={{ payload: LINE }} width={400} opts={{ fill: false, dots: false }} />)
+    const b = render(<EngineWidget card={{ payload: LINE }} width={400} opts={{ fill: false }} />)
     expect(b.container.querySelectorAll('[data-area]')).toHaveLength(0)
     expect(screen.getByTestId('built-line-view').getAttribute('data-dots')).toBe('off')
     expect(b.container.querySelectorAll('circle').length).toBe(3)    // still there for the pointer and keyboard

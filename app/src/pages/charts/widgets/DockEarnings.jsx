@@ -47,6 +47,7 @@ import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import EarningsReaction from './EarningsReaction'
 import styles from './dockPanels.module.css'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
+import { saveFileOrSay } from '../../../lib/saveFile'
 
 // TERM-033: a failed read THROWS (sectionFetcher). It used to resolve to `null`, which the
 // table rendered as "No earnings history is available for {sym}": the NVDA-shaped lie, a
@@ -433,14 +434,7 @@ export default function DockEarnings({ sym, onGoToDate = null }) {
   }, [intel, mode, growth])
   const downloadCsv = useCallback(() => {
     const { csv } = tableExport(intel, mode, growth)
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${sym}-earnings-${mode}.csv`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
+    saveFileOrSay(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${sym}-earnings-${mode}.csv`)
   }, [intel, mode, growth, sym])
 
   const selectMode = useCallback((key) => {

@@ -26,8 +26,8 @@ describe('the mirror reads the shared cases', () => {
   for (const c of CASES) {
     it(`${c.kind}: ${c.text.slice(0, 30).replace(/\n/g, ' ')}`, () => expect(codeKindOf(c.text)).toBe(c.kind))
   }
-  it('CONTROL: the cases hold both kinds and chat', () => {
-    expect(new Set(CASES.map((c) => c.kind))).toEqual(new Set(['deepvue', 'pine', null]))
+  it('CONTROL: the cases hold every kind and chat', () => {
+    expect(new Set(CASES.map((c) => c.kind))).toEqual(new Set(['deepvue', 'uct-js', 'pine', null]))
   })
 })
 

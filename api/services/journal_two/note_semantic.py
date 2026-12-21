@@ -525,7 +525,9 @@ def run_sweep(*, conn: sqlite3.Connection | None = None,
     try:
         conn.row_factory = sqlite3.Row
         ensure_semantic_schema(conn)
+        from api.services import ai_consent as _ai_consent
         members = [r[0] for r in conn.execute(_MEMBERS_WITH_WORK_SQL, (provider.name,))]
+        members = _ai_consent.filter_consented(members)  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
         total = {"members": 0, "embedded": 0, "deferred": 0}
         budget = max_embeds
         for uid in members:

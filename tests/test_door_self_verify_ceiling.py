@@ -115,3 +115,15 @@ def test_the_sentence_is_the_doors_own_and_the_reply_passes_leave_it(turn, extra
     out = reply_voice_truth.truthful({"ok": True, "turn": turn, "disposition": "change", "reply": reply, **extra},
                                      "plot the RSI")
     assert line in out["reply"], out["reply"]
+
+
+def test_a_read_list_built_in_code_is_not_checked_empty(monkeypatch):
+    """(2026-12-20, set N N116) `data: ids` (27 earnings ids built in a loop) drew on the chart, but the check read only a
+    literal list, supplied nothing, and told the member the EPS histogram "has no value on any bar". Not run, nothing said."""
+    monkeypatch.setattr(dsv, "enabled", lambda: True)
+    monkeypatch.setattr(dsv, "chart_of", lambda c: ("AAPL", "D"))
+    built = ("const ids = ['EV-FED-Q0']; for (let i = 1; i <= 4; i++) ids.push('EV-FED-QB' + i)\n"
+             "indicator({ name: 'EPS', inputs: {}, data: ids, symbols: [], timeframes: [], outputs: { y: { type: 'histogram' } },\n"
+             "  compute(bar) { return { y: bar.data('EV-FED-Q0') } } })")
+    assert dsv._verify_js(built, "eps growth", {"sym": "AAPL"}).skipped == "declares-reads"
+    assert dsv.BUILT_READ_LIST.search(built.replace("data: ids", "data: ['EV-FED-Q0']")) is None     # CONTROL: a literal list

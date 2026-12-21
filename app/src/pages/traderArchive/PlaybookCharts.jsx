@@ -15,6 +15,9 @@
 import { Suspense, lazy, useMemo, useState } from 'react'
 
 import { archiveRefPriceLines, dayOf, fmtR, rTone, traderOf } from '../../utils/traderArchive'
+import useOwnChartLook from '../../components/chart/pane/useOwnChartLook'
+import useChartSurfaceSettings from '../../components/chart/pane/useChartSurfaceSettings'
+import { chartTypeCanvasEntry, isDarkCanvas } from '../../components/chart/pane/headerChrome'
 import styles from './PlaybookCharts.module.css'
 
 const StockChart = lazy(() => import('../../components/StockChart'))
@@ -42,6 +45,11 @@ function CallChart({ call, side, lines }) {
   const frame = chartFrame(call.posted)
   const tone = rTone(call.r20)
   const priceLines = useMemo(() => archiveRefPriceLines(lines), [lines])
+  // (owner 2026-12-19/20: every chart location wears the member's main chart) the card draws the main chart's settings
+  // and look; the call day's mark contrasts with THAT canvas (white on dark, black on a light chart)
+  const ownLook = useOwnChartLook()
+  const { canvasCs, theme } = useChartSurfaceSettings()
+  const markInk = isDarkCanvas(chartTypeCanvasEntry(canvasCs, theme)?.canvas) ? '#ffffff' : '#000000'
   return (
     <figure className={styles.card} data-testid="pb-chart" data-side={side}>
       <figcaption className={styles.caption}>
@@ -55,6 +63,7 @@ function CallChart({ call, side, lines }) {
         {frame ? (
           <Suspense fallback={<p className={styles.note}>Loading the chart…</p>}>
             <StockChart
+              {...ownLook.look}
               sym={call.ticker}
               tf="D"
               height="100%"
@@ -69,12 +78,15 @@ function CallChart({ call, side, lines }) {
               hideCrosshair
               hideLegend
               hideJournalOverlay
-              boldCandles
+              hideWatermark
               hideLastValue
               showVolume
               volumeSeparatePane
               highlightBarTime={frame.day}
-              highlightColor="#ffffff"
+              highlightColor={markInk}
+              settingsOverride={ownLook.settingsOverride}
+              onSettingsPersist={ownLook.onSettingsPersist}
+              viewLockKey={null}
               {...(priceLines.length ? { priceLines } : {})}
             />
           </Suspense>

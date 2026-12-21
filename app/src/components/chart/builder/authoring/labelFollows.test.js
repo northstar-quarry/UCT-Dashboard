@@ -52,7 +52,9 @@ describe('a text the door wrote follows what it names', () => {
       { op: 'set_output_tree', output: 'hot', tree: { type: 'op', name: '>', args: [sym('NASDAQ:NETHL'), { type: 'series', name: 'lim' }] } }])
     expect(JSON.stringify(s.working)).not.toContain('"NYSE')
     expect(JSON.stringify(s.working)).toContain('"Nasdaq"')
-    expect(s.working.meta.name).toBe('Nasdaq')               // the name came from the table's title
+    // (2026-12-19) a flag that compares the chart's series with a setting is not a calculator, so the table's header
+    // cell no longer names the indicator "Nasdaq": it keeps the name it was built with, with the market moved
+    expect(s.working.meta.name).toBe('Nasdaq Net New Highs-Lows')
     expect(s.working.inputs.find((x) => x.key === 'lim').label).toBe('Nasdaq limit')
   })
 })

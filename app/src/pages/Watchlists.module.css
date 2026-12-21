@@ -337,9 +337,17 @@
 }
 .flagStar:hover { color: var(--ut-gold); }
 .flagStarActive { color: var(--ut-gold); }
+/* QA pass 1 (2026-12-20): the row star was a 30x13 finger target in the phone watchlist (iPhone /charts). On touch its
+   hit area is the row's full 44 px height; the drawn star does not move. */
+@media (max-width: 1024px) {
+  .flagStar { position: relative; }
+  .flagStar::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap-min); transform: translateY(-50%); }
+}
 
 /* Ticker symbols anchor LEFT (they read better left-aligned); all other columns center. */
 .symCell { display: flex; align-items: center; justify-content: flex-start; min-width: 0; overflow: hidden; }
+/* The row menu's touch-only ⋯ door (components/mobile/MoreDoor), at the end of the symbol cell. */
+.symCell > .rowDoor { margin-left: auto; margin-block: 0; }
 
 .priceCell, .volCell, .changeCell {
   display: flex;
@@ -2214,4 +2222,61 @@
   line-height: 1.4;
   margin: 6px 8px;
   overflow-wrap: anywhere;
+}
+
+/* TOUCH TIER (<=1024px), QA pass 2 (2026-12-21): the column header row's sort targets were 18 px tall, the Columns (+)
+   button 22x20 and "‹ Lists" 50x22. The header spans clip (overflow: hidden, for the ellipsis), so a pseudo-element
+   cannot reach past them: on touch the header row is a 44 px row and each sort cell fills it. The two buttons keep
+   their drawn size and get a 44x44 hit area from a pseudo-element (their rows are 44 px tall here, so it fits). */
+@media (max-width: 1024px) {
+  .gridHead { min-height: var(--tap-min); }
+  .gridHead > .hSym, .gridHead > .hCol { align-self: stretch; min-height: var(--tap-min); }
+  .pickHeader { min-height: var(--tap-min); }
+  .hAddCol, .pickBackBtn { position: relative; }
+  .hAddCol::after, .pickBackBtn::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%);
+  }
+}
+
+/* QA pass 2 follow-up (2026-12-21): on production the Columns (+) hit area above measured 38 x 53, not 44 wide. The
+   column-resize handle on the gridline beside it (.gridDivider, z-index 5) sat on top of the hit area's left side. That
+   handle listens to onMouseDown only, so on a screen with no hover it cannot resize anything; it only swallowed taps
+   meant for Columns. Raise Columns above it there, and only there: a mouse keeps the whole handle at any width.
+   Measured on production with this injected (WebKit iPad app, 1376 and 1032): Columns answers ~46-49 px wide. */
+@media (max-width: 1024px) and (hover: none) {
+  .hAddCol { z-index: 6; }
+}
+
+/* ── Lane Y5 (X9): touch row actions ──
+   The symbol cell carries the row's swipe: the browser keeps vertical scrolling there and leaves sideways travel to
+   useSwipeAction; the rest of a wide row still scrolls the table sideways. Touch tier only. */
+@media (max-width: 1024px) {
+  .swipeCell { touch-action: pan-y; }
+}
+.wlRow[data-swipe] { transition: none; }
+.wlRow[data-swipe="left"] { background: color-mix(in srgb, var(--ut-gold) 16%, transparent); }
+.wlRow[data-swipe="leftLong"] { background: color-mix(in srgb, var(--info) 16%, transparent); }
+.wlRow[data-swipe="right"] { background: color-mix(in srgb, var(--loss) 16%, transparent); }
+.swipeHint {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  padding: 3px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+  background: var(--bg-elevated, #1a1b1f); color: var(--text-muted, #a9a59b);
+  pointer-events: none; white-space: nowrap; z-index: 2;
+}
+.swipeHint[data-kind="left"] { color: var(--ut-gold, #c9a84c); }
+.swipeHint[data-kind="leftLong"] { color: var(--info); }
+.swipeHint[data-kind="right"] { color: var(--danger-ink); }
+.changeCell[data-chg-cycle] { cursor: pointer; }
+.swipeUndo {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--m-float-base, env(safe-area-inset-bottom, 0px)) + 16px);
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 8px 8px 14px; border-radius: 10px; z-index: 1200;
+  background: var(--signature-panel); border: 1px solid var(--signature-sel); color: var(--signature-text); font-size: 13px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.swipeUndoBtn {
+  min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); padding: 0 12px;
+  background: transparent; border: none; color: var(--ut-gold, #c9a84c); font: inherit; font-weight: 700; cursor: pointer;
 }

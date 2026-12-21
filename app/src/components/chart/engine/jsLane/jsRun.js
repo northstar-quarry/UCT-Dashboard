@@ -40,7 +40,7 @@ export const MAX_SOURCE_CHARS = 60000
 export { barTimeMs }
 
 export class ScriptLaneError extends Error {
-  constructor(code, message) { super(message); this.code = code }
+  constructor(code, message, extra) { super(message); this.code = code; if (extra) Object.assign(this, extra) }
 }
 
 /**
@@ -72,9 +72,11 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
   let timedOut = false
   let ticks = 0                        // the work done: one tick is 10,000 jumps and calls, on any computer
   let overworked = false
+  let reading = false
   let hostMs = 0                       // the host's own read time, never the script's
   runtime.setInterruptHandler(() => {
     ticks += 1
+    if (reading) return false            // the host reading where a stopped run got to (`reachedBar`)
     if (ticks > lim.ticks) { overworked = true; return true }
     if (Date.now() - hostMs > deadline) { timedOut = true; return true }
     return false
@@ -107,6 +109,15 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
       vm.setProp(vm.global, '__uctHostRead', fn)
       fn.dispose()
     }
+    const reachedBar = () => {
+      reading = true
+      try {
+        const r = vm.evalCode('typeof __i === "number" ? __i : -1', 'uct-reached.js')
+        if (r.error) { r.error.dispose(); return null }
+        const v = vm.dump(r.value); r.value.dispose()
+        return Number.isInteger(v) && v >= 0 ? v : null
+      } finally { reading = false }
+    }
     const step = (code, what) => {
       const r = vm.evalCode(code, what)
       if (r.error) {
@@ -114,8 +125,11 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
         r.error.dispose()
         const msg = e && typeof e === 'object' ? `${e.name || 'Error'}: ${e.message || ''}` : String(e)
         if (readRefusal) throw new ScriptLaneError(readRefusal.guard, readRefusal.message)
-        if (overworked) throw new ScriptLaneError('script:work-limit', workSentence(list.length))
-        if (timedOut) throw new ScriptLaneError('script:deadline', clockSentence(lim.deadlineMs))
+        // ⭐⭐ (2026-12-21) ...with the bar it had reached: a program whose work grows with the square of the history (a loop
+        // over every earlier bar, on every bar) stops on a long chart and fits a shorter one, and the bar says how short
+        // (`scriptColumns.js` fitBarsOf)
+        if (overworked) throw new ScriptLaneError('script:work-limit', workSentence(list.length), { reached: reachedBar(), bars: list.length })
+        if (timedOut) throw new ScriptLaneError('script:deadline', clockSentence(lim.deadlineMs), { reached: reachedBar(), bars: list.length })
         const named = preludeRefusalOf(msg)
         if (named) throw new ScriptLaneError(named.guard, named.message)
         if (msg.indexOf('UCT-READS-UNDECLARED:') >= 0) throw new ScriptLaneError(SCRIPT_READS_UNDECLARED, msg.slice(msg.indexOf('UCT-READS-UNDECLARED:') + 21).trim())

@@ -29,6 +29,11 @@ const InsightsSurface = lazyChunk(() => import('../surfaces/InsightsSurface'))
 const CompassSurface = lazyChunk(() => import('../surfaces/CompassSurface'))
 const AccountsSurface = lazyChunk(() => import('../surfaces/AccountsSurface'))
 const CommunitySurface = lazyChunk(() => import('../surfaces/CommunitySurface'))
+// The market widgets are the Charts board's own (pages/charts/widgets): same data, same settings, same look.
+// `journalDoor={false}`: their "Send to Journal" door would send a widget into the page it already sits on.
+const BreadthWidget = lazyChunk(() => import('../../charts/widgets/BreadthWidget'))
+const MarketContextWidget = lazyChunk(() => import('../../charts/widgets/MarketContextWidget'))
+const IndexesWidget = lazyChunk(() => import('../../charts/widgets/IndexesWidget'))
 // Where a trade just written from the open book is shown: the closed trades, as on the Trades page.
 export const CLOSED_TRADES_HREF = '/journal/trades?seg=closed'
 
@@ -60,20 +65,27 @@ const BOUND = {
   'compass-page': () => <CompassSurface />,
   'accounts-page': () => <AccountsSurface />,
   'community-page': () => <CommunitySurface />,
+  'market-breadth': ({ opts, onOptsChange }) => <BreadthWidget opts={opts} onOptsChange={onOptsChange} journalDoor={false} />,
+  'market-context': () => <MarketContextWidget journalDoor={false} />,
+  'market-indexes': ({ opts, onOptsChange }) => <IndexesWidget opts={opts} onOptsChange={onOptsChange} journalDoor={false} />,
 }
 export const BOUND_PARTS = Object.freeze(Object.keys(BOUND))
+const MARKET_PARTS = new Set(['market-breadth', 'market-context', 'market-indexes'])
 
-export default function PartWidget({ part }) {
+// `opts` / `onOptsChange`: the board widget's own saved options, for a market widget's choices (hidden tiles,
+// tile style). The Journal's own pieces keep theirs where they always did and ignore both.
+export default function PartWidget({ part, opts = null, onOptsChange = null }) {
   const ctx = useOutletContext()
   const { accountId, account } = useJ2SelectedAccount()
   const navigate = useNavigate()
   const Draw = BOUND[part]
   if (!Draw) return null
   return (
-    <div className={s.part} data-jboard-part="" data-testid="part-widget" data-part={part}>
+    <div className={s.part} data-jboard-part="" data-testid="part-widget" data-part={part} data-market={MARKET_PARTS.has(part) ? '' : undefined}>
       <Suspense fallback={<p className={s.wNote} role="status">{LOADING_SENTENCE}</p>}>
         <BoardPartContext.Provider value>
-          <Draw settings={ctx?.settings} accountId={accountId} account={account} toClosed={() => navigate(CLOSED_TRADES_HREF)} />
+          <Draw settings={ctx?.settings} accountId={accountId} account={account} toClosed={() => navigate(CLOSED_TRADES_HREF)}
+            opts={opts} onOptsChange={onOptsChange} />
         </BoardPartContext.Provider>
       </Suspense>
     </div>

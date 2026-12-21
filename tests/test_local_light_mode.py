@@ -26,7 +26,7 @@ EXPECTED = {
     "thread-burst-watch", "boot-probe", "substack-initial-poll", "modelbook-stats-warm",
     "chart-health-bootstrap", "indicator-alert-evaluator", "price-alert-evaluator",
     "startup-priority-audit", "hot-tier-warmer", "breadth-numeric-backfill", "cold-preload",
-    "dashboard-warmer", "breadth-series-warmer", "research-panel-warmer",
+    "dashboard-warmer", "breadth-series-warmer", "round0-warmer", "research-panel-warmer",
     "chart-renderer-warmer", "calendar-enrichment-warmer", "calendar-weekly-rewarm",
     "theme-index-prewarm", "screener-deal-gate-warm", "rs-rankings-warmer",
     "industry-map-warmer", "darkpool-prewarm-warmer", "scanner-warmer",

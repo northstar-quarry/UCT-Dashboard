@@ -245,8 +245,8 @@ function CurveMarks({ still, terminus, herePoint }) {
 const CONTACTS = [
   { label: '@TSDR_Trading', href: 'https://x.com/TSDR_Trading', channel: 'x-tsdr' },
   { label: '@Braczyy',      href: 'https://x.com/Braczyy',      channel: 'x-bracco' },
-  { label: 'unchartedterritory5995@gmail.com',
-    href: 'mailto:unchartedterritory5995@gmail.com',            channel: 'email' },
+  { label: 'patrick@uctintelligence.com',
+    href: 'mailto:patrick@uctintelligence.com',                 channel: 'email' },
   { label: '(612) 730-0632', href: 'tel:+16127300632',          channel: 'phone' },
 ]
 
@@ -511,8 +511,19 @@ export default function ComingSoon() {
       </main>
 
       <footer className={styles.foot}>
-        <span className={styles.copy}>© {new Date().getFullYear()} Uncharted Territory</span>
-        <nav className={styles.footLinks}>
+        {/* What the product is, in plain facts, for anyone (or any reviewer) arriving cold: a holding
+            page that only says "Coming soon" reads as an empty site. Facts only: no prices, no
+            performance claims, no advice. Kept in the footer so the one-screen layout above, and the
+            countdown in it, do not move. */}
+        <p className={styles.about} data-cs-about>
+          UCT Intelligence is a market research and education platform for active traders, from
+          Uncharted Territory LLC: the daily Morning Wire market letter, charts and market breadth, the
+          UCT 20 list, options flow, and a trading journal and notes. Arriving on the web, desktop,
+          iPhone and iPad. Educational and research content only; not investment advice.
+        </p>
+        <span className={styles.copy}>© {new Date().getFullYear()} Uncharted Territory LLC</span>
+        <nav className={styles.footLinks} aria-label="Legal and help">
+          <Link to="/help">Help</Link>
           <Link to="/terms">Terms</Link>
           <Link to="/privacy">Privacy</Link>
         </nav>

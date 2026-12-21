@@ -764,6 +764,15 @@ def held_series(ticker: str, tf: str, bars: int) -> list | None:
             return None                              # a cold build takes seconds: not on a member's check
     if fam in ("breadth", "breadth_published", "market_indicator", "pine_seed"):
         return (web_store_payload(fam, name, tf, bars) or {}).get("bars") or None
+    # ⭐ (2026-12-20, headline HL1220 breadth-D001: `data: ['ECON:UST10Y2Y', 'FRED:DFF']` was never checked) an economic
+    # series a formula or script reads, from the SAME producers its own doors serve (`/api/econ/bars`, `/api/bars/FRED:`):
+    # stored vintages, placed by release, no agency call
+    if fam == "econ" and tf == "D":
+        from api.services.econ import formula_bars as _econ_bars
+        return (_econ_bars.build_bars(name, tf, bars) or {}).get("bars") or None
+    if fam == "fred" and tf == "D":
+        from api.services import fred_series as _fred
+        return (_fred.build_bars(name, tf, bars) or {}).get("bars") or None
     if fam == PROVIDER:
         from api.services import local_bars
         return local_bars.read_bars(name, tf, bars) or None

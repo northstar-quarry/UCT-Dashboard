@@ -1823,11 +1823,13 @@
      the last 54px of chart permanently buried — so the height here must
      subtract EXACTLY what Layout.module.css reserves, via the SAME token,
      never retyped (a second authority over one value is exactly how that bar
-     got forgotten). Today that is the top bar + the two safe areas. */
+     got forgotten). Today that is the top bar + the top safe area + the touch
+     tab bar (back 2026-12-19, owner decision; its token already includes the
+     home indicator, and is 0 where no bar shows, leaving the bare inset). */
   height: calc(100vh - var(--mobile-topbar-h)
-               - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+               - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px)));
   height: calc(100dvh - var(--mobile-topbar-h)
-               - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+               - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px)));
   min-height: 0;
 }
 /* Portrait full-height charting (Phase 9): the phone chart shell hides the top
@@ -2099,7 +2101,10 @@
   font-weight: 500;
   margin-left: 4px;
 }
-.widgetIntegrated [data-sym-ticker]:not([data-sym-custom]) { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
+/* the built-in title ink: the header scope's (`--chart-title-ink`: white on a dark header, the canvas's strong text on a light
+   one, headerChrome.js); a light frame that sets no title ink falls to its strong text */
+.widgetIntegrated [data-sym-wrap] { color: var(--chart-title-ink, var(--widget-text-strong, var(--text-bright, #f8f7f3))); }   /* a ticker-only title (no split spans); a saved colour is inline and wins */
+.widgetIntegrated [data-sym-ticker]:not([data-sym-custom]) { color: var(--chart-title-ink, var(--widget-text-strong, var(--text-bright, #f8f7f3))); }
 .widgetIntegrated [data-sym-name]:not([data-sym-custom]) { color: var(--widget-text, var(--text-muted, #cfcac0)); }
 .widgetIntegrated .chartHeaderTop .chartDayGain { font-size: 13px; font-weight: 600; }
 .widgetIntegrated .headerTopRight { gap: 12px; cursor: auto; }
@@ -2205,6 +2210,10 @@
   color: var(--widget-text, var(--text-muted, #cfcac0)); opacity: 0.85;
 }
 .widgetIntegrated .headerTopRight > .chartSettingsBtn:hover { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
+/* (2026-12-19) The -10px above meets the window buttons that follow the gear on the board. Where the gear is the LAST
+   thing in the row (a chart pane off the board, a multi chart cell) it pulled the gear 10 px out of its cluster, and
+   the row's fit read that overflow as "clipped" at every width and shed everything. */
+.widgetIntegrated .headerTopRight > .chartSettingsBtn:last-child { margin-right: 0; }
 .widgetIntegrated .headerTopRight > .chartSettingsBtn + .ctrlGroup { border-left: none; padding-left: 0; margin-left: 0; }
 .widgetIntegrated .sessionToggle { flex-shrink: 0; }
 
@@ -2786,6 +2795,20 @@
 .widgetIntegrated .chartHeaderTop,
 .widgetIntegrated .chartHeaderTop.chartHeaderTopOneRow { zoom: var(--uhd-z); height: 36px; min-height: 36px; }
 .widgetIntegrated .chartWidget > .tfBar { zoom: var(--uhd-z); }
+
+/* ⭐⭐ (owner 2026-12-19) Every chart pane OFF the board draws the board chart's header: ChartPane wraps its one-row
+   header in `.widgetIntegrated.paneHeadScope` (ChartPane OwnHeadScope), so every `.widgetIntegrated …` header rule
+   above applies to it, at the same --uhd-z. `.widgetIntegrated` also styles a board widget's FRAME (radius, shadow,
+   border colour); this wrapper is only a header, so those are off, and it is not a drag handle. */
+.widgetIntegrated.paneHeadScope {
+  flex: 0 0 auto;
+  min-width: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+:global([data-theme='light']) .widgetIntegrated.paneHeadScope { box-shadow: none; }
+.widgetIntegrated.paneHeadScope .chartHeaderTop { cursor: auto; }
 
 /* ═══ Top-bar menus — Widgets · Layouts · Tools (owner 11-14) ═══════════════════════════
    The widgets' menu look (the Theme sets menu): a dark rounded panel, sentence-case group

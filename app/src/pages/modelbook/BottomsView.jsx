@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import StockChart from '../../components/StockChart'
+import useOwnChartLook from '../../components/chart/pane/useOwnChartLook'
 import CompanyLogo from '../../components/CompanyLogo'
 import UIcon from '../../components/ui/UIcon'
 import {
@@ -174,6 +175,8 @@ const ACCENT_MARKER = {
 }
 
 function BottomDetail({ bottom, onBack }) {
+  // (owner 2026-12-20) the member's main chart look, indicators and settings; the lesson keeps its framing
+  const ownLook = useOwnChartLook()
   const markers = useMemo(() => {
     return (bottom.signposts || [])
       .filter(sp => sp.date)
@@ -229,6 +232,7 @@ function BottomDetail({ bottom, onBack }) {
         </div>
         <div className={styles.chart}>
           <StockChart
+            {...ownLook.look}
             sym={bottom.chartSym}
             tf="D"
             height="100%"
@@ -241,14 +245,14 @@ function BottomDetail({ bottom, onBack }) {
             frozen
             hideLastValue
             forceScaleMode="arith"
-            boldCandles
             showVolume
             volumeSeparatePane
-            markVolumeExtremes
             volumePaneHeightPct={14}
             priceScaleTopMargin={0.12}
             priceScaleBottomMargin={0.08}
-            watermarkOpacity={0.22}
+            settingsOverride={ownLook.settingsOverride}
+            onSettingsPersist={ownLook.onSettingsPersist}
+            viewLockKey={null}
             watermarkName={bottom.index}
             markers={markers}
             highlightBarTime={bottom.lowDate}

@@ -1,0 +1,25 @@
+// X7 (2026-12-20): `?hub=NVDA` on ANY page opens the ticker hub (TickerHubSheet) over that page — the URL a
+// notification, a widget or a shared link uses for "show me this stock" without leaving where the member is
+// (catalyst, news and filing alerts; continuity spec §3.5). The param is a one-shot instruction: applied through
+// the hub's own `openTicker`, then stripped (replace, so Back never re-opens it), like the chart's deep link.
+// Same everywhere: the hub is a modal at desktop width and a bottom sheet on touch (Sheet.jsx).
+import { useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useTickerHub } from './TickerHubContext'
+// The param's spelling and its pure helpers live in lib/hubLink.js (no React: the top bar's bell uses them too).
+import { HUB_PARAM, readHubParam, stripHubParam } from '../../lib/hubLink'
+
+export default function TickerHubUrlDoor() {
+  const { openTicker } = useTickerHub()
+  const location = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).has(HUB_PARAM)) return
+    const sym = readHubParam(location.search)
+    if (sym) openTicker(sym)
+    navigate({ pathname: location.pathname, search: stripHubParam(location.search), hash: location.hash },
+      { replace: true, state: location.state })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
+  return null
+}

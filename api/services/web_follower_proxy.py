@@ -51,6 +51,8 @@ FOLLOWER_ROUTES: dict[str, str] = {
     # ── the shell: who am I, my settings ──
     "/api/auth/me": "validate_session + get_user_plan read auth.db on every call; flags are per-call env reads",
     "/api/auth/preferences": "user_preferences rows; the workspace-doc heal writes with BEGIN IMMEDIATE CAS, not an in-process lock",
+    "/api/auth/preferences/version": "member_sync_head / member_sync_scope rows in auth.db (one indexed read, no writes); "
+                                     "the knob is a per-call env read",
     "/api/auth/avatar/{user_id}": "a file under AVATAR_DIR on the volume, no auth, no memory",
     # ── the board's lists, tags and layouts (the 3 s /api/watchlists is the biggest single wait in the burst) ──
     "/api/watchlists": "watchlist_service SQLite + the prebuilt list files (watchlist_prebuilt file memo); origin annotate is SQLite",
@@ -226,7 +228,30 @@ SHED_DETAIL = "Server restarting, try again in a moment"
 #: Methods a follower may answer itself (still only for an allowlisted template).
 READ_METHODS = frozenset({"GET", "HEAD"})
 
+#: How long an idle hand-off connection is kept for the next request. It must be SHORTER than the leader loopback's
+#: own idle limit (uvicorn's `timeout_keep_alive`, 5 s; `web_roles.start_leader_loopback`). With the two equal (httpx's
+#: default is also 5 s), both sides let go of a connection in the same instant, and a request written in that instant
+#: lands on a connection the leader has just closed: `ReadError` / "Server disconnected" ⇒ the member's 503
+#: "leader-unreachable" while the leader was up (2026-12-21, /api/breadth-monitor/live at +729 s and /api/movers at
+#: +864 s after a deploy, when a busy leader's loop closes idle sockets late). The same margin as front_app's
+#: UPSTREAM_KEEPALIVE_EXPIRY_S; tests/test_web_handoff_keepalive.py reads the leader's limit and requires it.
+HANDOFF_KEEPALIVE_EXPIRY_S = 2.0
+#: A GET/HEAD whose pooled connection turned out closed is sent ONCE more on a new connection. "1" (default) on;
+#: "0" / "off" / "false" = answer the 503 at once, as before. Never another method, never a refused connect.
+STALE_RETRY_ENV = "WEB_HANDOFF_STALE_RETRY"
+
 _client_box: dict = {}
+
+
+def _stale_retry_enabled() -> bool:
+    return (os.environ.get(STALE_RETRY_ENV) or "1").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _stale_connection_error(e: BaseException) -> bool:
+    """A pooled connection the leader had already closed: the request never got an answer, and a new connection
+    will. A refused or timed-out connect is NOT this (the leader is down or swamped): no retry for those."""
+    import httpx
+    return isinstance(e, (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError))
 
 
 def _client():
@@ -237,7 +262,8 @@ def _client():
         jar = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
         c = httpx.AsyncClient(cookies=jar, follow_redirects=False, trust_env=False,
                               timeout=httpx.Timeout(connect=2.0, read=None, write=30.0, pool=5.0),
-                              limits=httpx.Limits(max_connections=1024, max_keepalive_connections=128))
+                              limits=httpx.Limits(max_connections=1024, max_keepalive_connections=128,
+                                                  keepalive_expiry=HANDOFF_KEEPALIVE_EXPIRY_S))
         _client_box["c"] = c
     return c
 
@@ -479,14 +505,27 @@ async def _hand_off(scope, receive, send, port, disconnected: asyncio.Event, is_
 
     if not has_body:
         body_done.set()
-    req = httpx.Request(scope.get("method", "GET"), url, headers=headers, content=body() if has_body else None)
+    method = scope.get("method", "GET")
+    req = httpx.Request(method, url, headers=headers, content=body() if has_body else None)
     try:
         resp = await _client().send(req, stream=True)
     except Exception as e:                                  # noqa: BLE001 - unreachable leader, refused, reset
-        _log.warning("[web-follower] hand-off to 127.0.0.1:%d failed: %s", port, type(e).__name__)
-        if not disconnected.is_set():
-            await _shed(send, "leader-unreachable")
-        return
+        resp = None
+        if (method in READ_METHODS and not disconnected.is_set() and _stale_connection_error(e)
+                and _stale_retry_enabled()):
+            # ⭐ The pooled connection was one the leader had just closed (see HANDOFF_KEEPALIVE_EXPIRY_S): the
+            # request never reached an answer, so the same read goes once more, on a new connection. Only GET/HEAD:
+            # never a sign-out, a sign-in or any other write, which could have reached the leader before the close.
+            _log.info("[web-follower] hand-off met a closed connection (%s): sent again", type(e).__name__)
+            try:
+                resp = await _client().send(httpx.Request(method, url, headers=headers), stream=True)
+            except Exception as e2:                         # noqa: BLE001 - the leader really is unreachable
+                e = e2
+        if resp is None:
+            _log.warning("[web-follower] hand-off to 127.0.0.1:%d failed: %s", port, type(e).__name__)
+            if not disconnected.is_set():
+                await _shed(send, "leader-unreachable")
+            return
 
     async def watch_disconnect():
         await body_done.wait()

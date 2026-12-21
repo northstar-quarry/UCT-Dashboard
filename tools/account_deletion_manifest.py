@@ -51,7 +51,10 @@ END = "<!-- END GENERATED -->"
 #: (database file, its erasure module, the module's literal member-table tuple,
 #:  the `<module>.<function>` call account_purge.py makes to reach it,
 #:  the module's literal JOIN tuple of `(table, key column, parent member table)`, or None,
-#:  the module's literal ANONYMISED tuple of `(table, column)`, or None)
+#:  the module's literal ANONYMISED tuple of `(table, column)`, or None,
+#:  [optional] the module's literal KEYED tuple of `(table, column)` deleted by another member key,
+#:  [optional] the module's literal FORMER-MEMBER tuple of `(table, column)` whose rows stay with the
+#:  author reassigned to the store's "Former member" sentinel (community.db, owner ruling 2026-12-19))
 _ALERTS = REPO / "api" / "services" / "alert_erasure.py"
 _MEMBER_STORES = REPO / "api" / "services" / "member_store_erasure.py"
 SECOND_DATABASES = (
@@ -73,6 +76,15 @@ SECOND_DATABASES = (
     # A member's own data series (PR #3363, joined 2026-11-29): the series with its connector and failure log,
     # and every recorded point. Reached by the same call.
     ("member_series.db", _MEMBER_STORES, "MEMBER_SERIES_TABLES", ("member_store_erasure", "purge_user"), None, None),
+    # The member's AI Search history (Lane X13, 2026-12-20): threads with their turns, saved answers, deep research
+    # jobs and briefings. Reached by the same call.
+    ("ai_search_member.db", _MEMBER_STORES, "AI_SEARCH_MEMBER_TABLES", ("member_store_erasure", "purge_user"),
+     "AI_SEARCH_MEMBER_JOINS", None),
+    # The Floor / community store (iOS app program PR-7a, owner ruling 2026-12-19): posts are KEPT with
+    # the author shown as "Former member"; everything else of the member's goes or loses their id.
+    ("community.db", REPO / "api" / "services" / "community_erasure.py", "COMMUNITY_TABLES",
+     ("community_erasure", "purge_user"), None, "COMMUNITY_ANONYMISED", "COMMUNITY_KEYED",
+     "COMMUNITY_FORMER_MEMBER"),
 )
 
 _JOIN = re.compile(
@@ -218,11 +230,14 @@ def derive(source: str | None = None) -> dict:
     if dupes:
         raise DerivationError(f"listed twice in _DIRECT_USER_TABLES: {dupes}")
     databases = {}
-    for db, module_path, tuple_name, (mod, fn), joins_name, anon_name in SECOND_DATABASES:
+    for db, module_path, tuple_name, (mod, fn), joins_name, anon_name, *extra in SECOND_DATABASES:
+        keyed_name, former_name = (list(extra) + [None, None])[:2]
         if _calls(tree, mod, fn):
             databases[db] = {"tables": _literal_tuple(module_path, tuple_name),
                              "joins": _literal_joins(module_path, joins_name) if joins_name else [],
                              "anonymised": _literal_pairs(module_path, anon_name) if anon_name else [],
+                             "keyed": _literal_pairs(module_path, keyed_name) if keyed_name else [],
+                             "former_member": _literal_pairs(module_path, former_name) if former_name else [],
                              "module": module_path.relative_to(REPO).as_posix(),
                              "call": f"{mod}.{fn}"}
     return {"direct": direct, "indirect": indirect, "keyed": keyed, "hashed": hashed,
@@ -253,10 +268,12 @@ def _anonymised(tree: ast.AST) -> list[tuple[str, list[str]]]:
 
 
 def anonymised_tables(source: str | None = None) -> set[str]:
-    """auth.db's `_ANONYMISED` tables and every second database's ANONYMISED tables."""
+    """auth.db's `_ANONYMISED` tables and every second database's ANONYMISED and FORMER-MEMBER tables
+    (rows kept, the member's id gone)."""
     d = derive(source)
     return ({t for t, _cols in d["anonymised"]}
-            | {t for info in d["databases"].values() for t, _col in info["anonymised"]})
+            | {t for info in d["databases"].values() for t, _col in info["anonymised"]}
+            | {t for info in d["databases"].values() for t, _col in info["former_member"]})
 
 
 def second_database_anonymised(source: str | None = None) -> set[tuple[str, str]]:
@@ -275,7 +292,8 @@ def purged_tables(source: str | None = None) -> set[str]:
     return (set(d["direct"]) | {t for t, _fk, _p in d["indirect"]} | {t for t, _c in d["keyed"]}
             | {t for t, _c, _f in d["hashed"]}
             | {t for info in d["databases"].values() for t in info["tables"]}
-            | {t for info in d["databases"].values() for t, _fk, _p in info["joins"]})
+            | {t for info in d["databases"].values() for t, _fk, _p in info["joins"]}
+            | {t for info in d["databases"].values() for t, _c in info["keyed"]})
 
 
 def render(source: str | None = None) -> str:
@@ -303,9 +321,12 @@ def render(source: str | None = None) -> str:
         rows.append(f"| `{table}` | `{col}` (`{via}(user_id)`, a keyed hash of the member's id) | Direct | "
                     f"`DELETE FROM {table} WHERE {col} = ?` with `{via}(user_id)` |")
     for db, info in d["databases"].items():
-        reached = len(info["tables"]) + len({t for t, _fk, _p in info["joins"]} - set(info["tables"]))
+        reached = len(set(info["tables"]) | {t for t, _fk, _p in info["joins"]} | {t for t, _c in info["keyed"]})
         cleared = (f" **{len(info['anonymised'])} columns** keep their rows and lose the member's id "
                    "(NULL, or '' where the column is NOT NULL)." if info["anonymised"] else "")
+        if info["former_member"]:
+            cleared += (f" **{len(info['former_member'])} tables** keep the member's posts with the author "
+                        "reassigned to the \"Former member\" sentinel.")
         rows += [
             "",
             f"**{db}** -- a second database, which no statement on auth.db reaches: "
@@ -320,6 +341,13 @@ def render(source: str | None = None) -> str:
                         f"join delete through `{parent}`, run before the direct deletes |")
         for table in info["tables"]:
             rows.append(f"| `{table}` | `user_id` | Direct ({db}) | `DELETE FROM {table} WHERE user_id = ?` |")
+        for table, col in info["keyed"]:
+            rows.append(f"| `{table}` | `{col}` (the member's id) | Direct ({db}) | "
+                        f"`DELETE FROM {table} WHERE {col} = ?` |")
+        for table, col in info["former_member"]:
+            rows.append(f"| `{table}` | `{col}` | **Former member** ({db}) | "
+                        f"`UPDATE {table} SET {col} = 'former-member' WHERE {col} = ?`; the post is kept and "
+                        f"shown as \"Former member\" |")
         for table, col in info["anonymised"]:
             rows.append(f"| `{table}` | `{col}` | **Anonymised** ({db}) | "
                         f"`UPDATE {table} SET {col} = NULL WHERE {col} = ?` ('' where NOT NULL); "

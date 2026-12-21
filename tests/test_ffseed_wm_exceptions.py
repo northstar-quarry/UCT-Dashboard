@@ -15,7 +15,8 @@ bars a device cannot build from its daily, published beside the seed build.
      hours, never with it off
   E9 the nightly path: no full W / M packs; the step is a pass's last work, after the build's marker, with the published
      build's D packs (ext's too), once a build, and tried again until it is done
-  E10 a ticker with a recent split: only where both stores agree; no split list, no packs
+  E10 a ticker with a recent split: only where both stores agree, from the newest bar before the split list's span on
+      (a lone older bar that disagrees is an exception like any other); no split list, no packs
   E11 a series that ENDED before the as-of session (halted, acquired, thin): its STORED W / M are what /api/bars answers
       (`_get_bars_inner` itself, field by field), and daily + exceptions is that answer for EVERY period through its last
       session, the ticker marked `ended`; its rows only when the serve path would correct none; never the delisted branch;
@@ -180,8 +181,8 @@ def test_E3_a_ticker_that_cannot_be_proven_is_in_no_pack(r2, monkeypatch):
     first = _resample("W", _daily())[0]
     seam = lambda s, tf, t: [{**first, "t": fmt.iso_of_day_seconds(t), "c": first["c"] * 1.1}]   # noqa: E731
     assert _why(r2, ["AAA"], older=seam)["W"][1]["why"] == {"seam": 1}
-    old = lambda s, tf, t: [{**first, "t": "1969-12-26"}]   # noqa: E731
-    assert _why(r2, ["AAA"], older=old)["W"][1]["why"] == {"before-1970": 1}
+    old = lambda s, tf, t: [{**first, "t": "1799-12-27"}]   # noqa: E731
+    assert _why(r2, ["AAA"], older=old)["W"][1]["why"] == {"before-floor": 1}   # (1969 ships: E2b)
     _export(["LACK"])
     tails = wx._tails(lambda tf: r2[wm_served.KEY.format(tf=tf)], WED.isoformat())
     dpack = _pack(["AAA"])
@@ -231,6 +232,32 @@ def test_E3_bars_api_publishes_only_settled_rows(r2, monkeypatch):
     monkeypatch.setattr(ffseed, "wm_store_read", races)
     st = _export(["AAA"])
     assert fmt.read_trailer(r2["wm-served/M.ffs"])["symbols"] == {} and st["why"]["moved"] == 2
+
+
+def test_E2b_a_series_from_before_1970_daily_plus_exceptions_is_the_servers_answer(r2, monkeypatch):
+    """(2026-12-19, format version 2) BA / CAT / IBM: a daily from before 1970 (the D pack held it from 1970 on, PARTIAL, so
+    no W / M was built at all); KO / XOM: W / M rows older than the daily, before 1970 (`before-1970`). Both now pack WHOLE,
+    and daily + exceptions is the server's answer for every completed period, the pre-1970 ones included. The old rows come
+    from the worker's history behind bars-api's newest (WM_TAIL_READ), as in production."""
+    monkeypatch.setattr(ffseed, "WM_TAIL_READ", 8)
+    monkeypatch.setenv("FFSEED_V1", "0")                        # version 2 alone (DUAL-PUBLISH: test_ffseed_dual_publish.py)
+    deep = _daily(14600)                                        # every session since 1969 (a gap would be served as one)
+    assert deep[0]["t"] < "1970" < deep[300]["t"]
+    _seed("OLDD", daily=deep, spoil=_old)
+    _seed("OLDW", daily=deep[300:], stored_from=deep)
+    dtr = fmt.read_trailer(_pack(["OLDD", "OLDW"]))
+    assert dtr["v"] == 2 and set(dtr["t_base"]) == {"OLDD"} and {"OLDD", "OLDW"} <= fmt.whole_symbols(dtr)
+    packs = _run(r2, ["OLDD", "OLDW"])
+    assert packs is not None
+    for tf in TFS:
+        now_in = bf._wm_key_of(tf, WED_YMD)
+        for sym in ("OLDD", "OLDW"):
+            done = lambda rows: {t: r for t, r in rows.items() if int(t.replace("-", "")) < now_in}   # noqa: E731
+            want = done(_rows(ffseed.wm_store_read(sym, tf, 60000, WED_YMD, recent=frozenset())[0]))   # every row
+            assert min(want) < "1970", (sym, tf, "NON-VACUITY: the server serves rows before 1970")
+            assert done(_device(sym, tf, packs)) == want, (sym, tf)
+        tr = packs[tf][1]
+        assert set(tr["symbols"]) == {"OLDD", "OLDW"} and tr["v"] == 2 and "OLDW" in tr["t_base"], tf
 
 
 def test_E4_the_history_behind_the_newest_rows_is_the_workers(r2, monkeypatch):
@@ -363,7 +390,7 @@ def test_E9_the_nightly_path(r2, monkeypatch):
     monkeypatch.setattr(ffseed, "build", fake_build)
     monkeypatch.setattr(ffseed, "_upload_pack", lambda entry, data: None)
     monkeypatch.setattr(ffseed, "_write_marker", lambda ymd: order.append("marker"))
-    monkeypatch.setattr(wx, "after_publish", lambda m, d: order.append((list(d()), ffseed.building())) or said[0])
+    monkeypatch.setattr(wx, "after_publish", lambda m, d, d2=None: order.append((list(d()), ffseed.building())) or said[0])
     said = [ffseed.build_and_publish(asof=WED)]
     assert order == ["publish"], "the build waits for none of it"
     from api.services import ffseed_intraday, ffseed_onemin
@@ -417,19 +444,57 @@ def test_E9_the_builders_loop_the_builds_then_w_and_m_then_the_extended_hours(mo
     assert order == ["tick", "wm", "eth"]
 
 
+def _scale(when, k=2.0, every=False):
+    """spoil: the first completed bar dated `when` or later (`every`: every bar before `when`) on another scale"""
+    seen = set()
+
+    def spoil(tf, i, p):
+        if (p["t"] < when) if every else (p["t"] >= when and tf not in seen):
+            seen.add(tf)
+            p.update({c: round(p[c] * k, 4) for c in "ohlc"})
+    return spoil
+
+
 def test_E10_a_recent_split_needs_both_stores(r2, monkeypatch):
     names = lambda packs: list(packs["W"][1]["symbols"]) if packs else None    # noqa: E731
+    # (WED 2026-11-18: the split list's span starts 2026-07-11; the daily, 2026-05-13)
     _seed("NEAR", spoil=_old)                                                  # (within 2% of its daily: they agree)
-    _seed("FAR", spoil=lambda tf, i, p: i == 4 and p.update({k: p[k] * 2 for k in "ohlc"}))      # one week on another scale
+    _seed("FAR", spoil=_scale("2026-10-01"))                                   # one bar on another scale, inside the span
+    _seed("BASIS", spoil=_scale("2026-09-01", 0.5, every=True))                # a split one store has not applied
     whole = _daily(160)
-    _seed("OLDER", daily=whole[50:], stored_from=whole)                        # a week no daily can confirm
-    all_ = ["FAR", "NEAR", "OLDER"]
+    _seed("OLDER", daily=whole[110:], stored_from=whole)                       # bars inside the span no daily confirms
+    all_ = ["BASIS", "FAR", "NEAR", "OLDER"]
     assert names(_run(r2, all_)) == all_, "CONTROL: no split listed"
     listed = [frozenset(all_)]
     monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof, rows=None: listed[0])
     assert names(_run(r2, all_)) == ["NEAR"]
     listed[0] = None
     assert _run(r2, all_) is None, "no list: no packs"
+
+
+def test_E10b_a_bar_no_split_in_the_span_can_touch_is_an_exception(r2, monkeypatch):
+    """(2026-12-19) Build 20261219T1041Z refused 239 W tickers as `split`, MNST / SOXX on one 2010 week, CAN / SITM on
+    their listing week: a split rescales every bar before it, so a bar older than the span that disagrees ALONE is a
+    vendor value the server serves. It ships, and daily + exceptions is still the server's answer; the bar before the
+    span is always compared, so a store on the other side of a split in it is still refused."""
+    names = lambda packs: list(packs["W"][1]["symbols"]) if packs else None    # noqa: E731
+    _seed("OLDBAR", spoil=lambda tf, i, p: i == 0 and p.update({c: p[c] * 2 for c in "ohlc"}))   # its first bar
+    _seed("EDGE", spoil=_scale("2026-06-29"))                                  # the newest bar wholly before the span
+    whole = _daily(160)
+    _seed("OLDER", daily=whole[50:], stored_from=whole)                        # bars older than the daily, before the span
+    all_ = ["EDGE", "OLDBAR", "OLDER"]
+    monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof, rows=None: frozenset(all_))
+    packs = _run(r2, all_)
+    assert names(packs) == ["OLDBAR", "OLDER"]
+    # M: OLDER's daily starts in June, the month wholly before the span's (July): the bar that must agree cannot
+    assert list(packs["M"][1]["symbols"]) == ["OLDBAR"]
+    for tf in TFS:
+        now_in = bf._wm_key_of(tf, WED_YMD)
+        for sym in (("OLDBAR", "OLDER") if tf == "W" else ("OLDBAR",)):
+            done = lambda rows: {t: r for t, r in rows.items() if int(t.replace("-", "")) < now_in}   # noqa: E731
+            want = done(_served(sym, tf))
+            assert want != done(_rows(_resample(tf, fmt.read_served(_pack([sym]), sym)))), ("NON-VACUITY", sym, tf)
+            assert done(_device(sym, tf, packs)) == want, (sym, tf)
 
 
 # ── E11 a series that ENDED ─────────────────────────────────────────────────────────────────────────────────────────

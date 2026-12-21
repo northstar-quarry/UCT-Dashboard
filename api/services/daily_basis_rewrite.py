@@ -28,6 +28,7 @@ Undo: `bars_split_repair.undo_repair(TICKER, TF, AT_MS)` per written series (the
 
 Order across pods and the rebuild (one run per ticker): worker, then web, then bars-api; then the ticker is RETIRED from
 the rebuild manifest and `bars_rebuild.sync()` is run worker -> web -> bars-api. Rails: tests/test_daily_basis_rewrite.py.
+⛔ (2026-12-19) The tickers in `bars_d_basis_repair.REVIEWED` are OWNED by BARS_D_BASIS_REPAIR: never rewrite them here (two writers never touch one series).
 """
 from __future__ import annotations
 

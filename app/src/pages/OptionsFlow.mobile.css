@@ -408,3 +408,100 @@
     display: none;
   }
 }
+
+/* ── Phone pass for the app (iOS app program, 2026-12-19; Ravi OK'd the phone redesign, owner relayed) ──────────
+ * Options Flow is one of the five main tabs now, so its first screen has to read like an app, not a shrunk desktop.
+ * Still additive only: four new className hooks (`of-modes-wrap`, `of-modes`, `of-periods`, `of-daycount`) on elements whose
+ * inline style is untouched, and everything below sits behind the phone query.
+ *   1. The data-mode row (Stocks · Indexes / ETF's · Live Flow · Dark Pool · GEX) was `justify-content:center` inside
+ *      a too-narrow box, so its START was clipped off-screen and unreachable ("cks"). It becomes a left-aligned
+ *      horizontal chip strip with an edge fade that says "there is more".
+ *   2. The period block (1d … All · Dates) becomes ONE row of chips; the "n trading days" caption sits under it.
+ *   3. The page headline drops to a phone size and the badge beside it wraps under it.
+ *   4. A 12 px text floor: inline 9-11 px text rises to 12 px (51 nodes under 12 px in the audit).
+ */
+@media (max-width: 640px) {
+  .of-mroot .of-modes-wrap {
+    justify-content: flex-start !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    margin-left: -10px;
+    margin-right: -10px;
+    padding: 0 10px;
+  }
+  .of-mroot .of-modes-wrap::-webkit-scrollbar { display: none; }
+  .of-mroot .of-modes { flex: none; flex-wrap: nowrap !important; }
+  .of-mroot .of-modes > button {
+    flex: none;
+    white-space: nowrap;
+    padding: 0 16px !important;
+    min-height: var(--tap-min, 44px);
+    font-size: 14px !important;
+  }
+
+  .of-mroot .of-periods {
+    flex-wrap: wrap !important;
+    justify-content: space-between !important;
+    width: 100%;
+    box-sizing: border-box;
+    gap: 2px !important;
+  }
+  .of-mroot .of-periods > button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 6px !important;
+    font-size: 13px !important;
+  }
+  .of-mroot .of-periods > span:not(.of-daycount) { display: none; }
+  .of-mroot .of-daycount {
+    flex-basis: 100%;
+    order: 99;
+    text-align: center;
+    font-size: 12px !important;
+    padding-top: 2px;
+  }
+
+  .of-mroot h1 {
+    font-size: 17px !important;
+    line-height: 1.25 !important;
+    letter-spacing: 0 !important;
+  }
+  .of-mroot h1 + span { margin-left: 0 !important; flex-basis: 100%; }
+  .of-mroot div:has(> h1) { flex-wrap: wrap; }
+
+  .of-mroot [style*="font-size: 8px"],
+  .of-mroot [style*="font-size: 9px"],
+  .of-mroot [style*="font-size: 10px"],
+  .of-mroot [style*="font-size: 11px"],
+  .of-mroot [style*="font-size: 9.5px"],
+  .of-mroot [style*="font-size: 10.5px"],
+  .of-mroot table { font-size: 12px !important; }
+}
+
+/* Touch is 1024 px and below (tablet too): the mode chips keep the finger floor there, at their own layout. */
+@media (max-width: 1024px) {
+  .of-mroot .of-modes > button { min-height: var(--tap-min, 44px); }
+}
+
+/* NO-HOVER DEVICES (QA pass 1, 2026-12-20) -----------------------------------------------------------------------------
+   The root's inline zoom:1.18 made the flow rows (position notes, "N hits — sustained accumulation") about 1,170 px wide,
+   wider than <main> in the iPad app (1032 portrait; 1376 landscape leaves main 1024 beside the rail), so the whole page
+   panned 148 px sideways (changed-surface gate: /options-flow pageScrollX). A touch screen gets the 1:1 size the
+   phone block above already uses; a desktop with a mouse keeps its magnified dashboard. */
+@media (hover: none) {
+  .of-mroot { zoom: 1 !important; }
+}
+
+/* TOUCH TIER (<=1024px), QA pass 2 (2026-12-21), owner decision 8: once a touch screen dropped the root's zoom:1.18
+   (QA pass 1, the iPad app panned sideways), the lookback / top-N / side segments were 44 px tall but 34-43 px wide.
+   A width floor too. Measured on production in WebKit iPad-app emulation with this rule injected: 12 controls under
+   44 -> 0 at 1376 and 9 -> 0 at 1032, and <main> still pans 0 px. */
+@media (max-width: 1024px) {
+  .of-mroot .of-chiprow > button,
+  .of-mroot .of-chiprow-wrap > button,
+  .of-mroot .of-chiprow-seg > button {
+    min-width: var(--tap-min, 44px);
+  }
+}

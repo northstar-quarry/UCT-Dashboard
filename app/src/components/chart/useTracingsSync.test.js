@@ -7,6 +7,7 @@ import { renderHook, act } from '@testing-library/react'
 import * as drawingsStore from './drawingsStore'
 
 let mockPrefs = {}
+let mockReadFailed = false
 let mockLoading = false
 // ⭐ RESOLVES A BOOLEAN, because `setPref` now reports whether the write landed
 // and MOB-09's whole contract is 'the highwatermark moves only on a confirmed
@@ -17,7 +18,7 @@ const setPref = vi.fn(async () => pushConfirms)
 
 vi.mock('../../hooks/usePreferences', async (orig) => {
   const actual = await orig()
-  return { ...actual, default: () => ({ prefs: mockPrefs, setPref, loading: mockLoading }) }
+  return { ...actual, default: () => ({ prefs: mockPrefs, setPref, loading: mockLoading, readFailed: mockReadFailed }) }
 })
 
 // Import AFTER the mock is registered.
@@ -37,6 +38,7 @@ beforeEach(() => {
   drawingsStore._reset()
   mockPrefs = {}
   mockLoading = false
+  mockReadFailed = false
   setPref.mockClear()
   pushConfirms = true
   vi.useFakeTimers()
@@ -48,6 +50,26 @@ afterEach(() => {
 })
 
 describe('useTracingsSync', () => {
+  // Lane M1 (2026-12-20): a refused read is served as `{}`; this device's (older) tracings must not be pushed over
+  // the account's newer ones on the strength of "the server had nothing".
+  it('a REFUSED read pushes nothing; the hydrate waits for a read that answers', () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    drawingsStore.addDrawing('NVDA', hz(11))
+    setPref.mockClear()
+    mockReadFailed = true
+    mockPrefs = {}
+    const { rerender } = renderHook(() => useTracingsSync())
+    vi.advanceTimersByTime(10_000)
+    expect(setPref).not.toHaveBeenCalled()
+    // the read answers with the account's newer copy: adopted, not overwritten
+    mockReadFailed = false
+    mockPrefs = { tracings_doc: JSON.stringify({ updatedAt: 5000, doc: serverBlob(42) }) }
+    rerender()
+    vi.advanceTimersByTime(10_000)
+    expect(drawingsStore.getActiveTracingId()).toBe('srv')
+    expect(setPref.mock.calls.some(([, v]) => JSON.stringify(v).includes('"price":11'))).toBe(false)
+  })
+
   it('adopts the server copy when it is newer than the highwatermark', () => {
     mockPrefs = { tracings_doc: JSON.stringify({ updatedAt: 5000, doc: serverBlob(42) }) }
     renderHook(() => useTracingsSync())
@@ -314,5 +336,46 @@ describe('useTracingsSync', () => {
     expect(setPref).not.toHaveBeenCalled()             // debounce hasn't fired yet
     act(() => { unmount() })
     expect(setPref).toHaveBeenCalledTimes(1)           // flushed on unmount
+  })
+})
+
+// Lane X2 (2026-12-20): lib/memberSync.js re-reads `tracings_doc` when another device changed it, while this page is
+// open. The board adopts a newer copy at once, and never over a drawing of this device the server has not confirmed.
+describe('useTracingsSync: another device drew while this page is open (Lane X2)', () => {
+  const doc = (updatedAt, price) => ({ tracings_doc: JSON.stringify({ updatedAt, doc: serverBlob(price) }) })
+
+  it('X2a a newer copy that lands after the hydrate is adopted, and is not pushed back', () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    mockPrefs = doc(5000, 42)
+    const { rerender } = renderHook(() => useTracingsSync())
+    expect(drawingsStore.peekDrawings('NVDA')[0].points[0].price).toBe(42)
+    mockPrefs = doc(9000, 77)
+    rerender()
+    expect(drawingsStore.peekDrawings('NVDA')[0].points[0].price).toBe(77)
+    expect(Number(localStorage.getItem('uct-tracings-sync-hw'))).toBe(9000)
+    vi.advanceTimersByTime(10_000)
+    expect(setPref).not.toHaveBeenCalled()
+  })
+
+  it('X2b a drawing made here and not yet confirmed is never overwritten; its push goes', () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    mockPrefs = doc(5000, 42)
+    const { rerender } = renderHook(() => useTracingsSync())
+    drawingsStore.addDrawing('NVDA', hz(11))               // the push is scheduled, not yet sent
+    mockPrefs = doc(9000, 77)
+    rerender()
+    expect(drawingsStore.peekDrawings('NVDA').some((d) => d.points[0].price === 11)).toBe(true)
+    expect(drawingsStore.peekDrawings('NVDA').some((d) => d.points[0].price === 77)).toBe(false)
+    vi.advanceTimersByTime(10_000)
+    expect(setPref.mock.calls.some(([, v]) => JSON.stringify(v).includes('"price":11'))).toBe(true)
+  })
+
+  it('X2c CONTROL: a copy no newer than what this browser has seen changes nothing', () => {
+    drawingsStore.subscribe('NVDA', () => {})
+    mockPrefs = doc(5000, 42)
+    const { rerender } = renderHook(() => useTracingsSync())
+    mockPrefs = doc(5000, 77)
+    rerender()
+    expect(drawingsStore.peekDrawings('NVDA')[0].points[0].price).toBe(42)
   })
 })

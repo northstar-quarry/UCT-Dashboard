@@ -1,16 +1,14 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import AuthShell from '../components/auth/AuthShell'
 import styles from './AuthForm.module.css'
 
 export default function Subscribe() {
-  const { user, subscription, startCheckout, logout } = useAuth()
+  const { user, startCheckout, logout } = useAuth()
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  // Never completed a checkout → backend grants the 7-day card-required trial.
-  const trialEligible = !subscription
 
   async function handleSubscribe() {
     setLoading(true)
@@ -64,19 +62,13 @@ export default function Subscribe() {
             aria-busy={loading}
             style={{ fontSize: 14 }}
           >
-            {loading
-              ? 'Redirecting to Stripe...'
-              : trialEligible
-                ? 'Start your 7-day free trial'
-                : 'Subscribe — $200/mo'}
+            {loading ? 'Redirecting to Stripe...' : 'Subscribe — $200/mo'}
           </button>
 
-          {trialEligible && (
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--sig-faint)', lineHeight: 1.5 }}>
-              Card required — $0 today. $200/mo after the trial; cancel in one
-              click before day 7 and you pay nothing.
-            </p>
-          )}
+          <p style={{ margin: 0, fontSize: 12, color: 'var(--sig-faint)', lineHeight: 1.5 }}>
+            Full access the moment you subscribe. Cancel in one click from Settings;
+            access runs to the end of the period you paid for.
+          </p>
 
           <button
             onClick={() => navigate('/settings?section=billing')}
@@ -97,6 +89,10 @@ export default function Subscribe() {
           >
             Log out
           </button>
+          {/* iOS PR-7b (Guideline 5.1.1(v)): deleting the account is reachable without a plan. */}
+          <Link to="/account/delete" style={{ color: 'var(--sig-faint)', fontSize: 12, padding: 8 }}>
+            Delete account
+          </Link>
         </div>
     </AuthShell>
   )

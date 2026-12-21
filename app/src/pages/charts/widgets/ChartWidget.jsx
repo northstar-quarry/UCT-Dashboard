@@ -1157,11 +1157,18 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const [dbEligible] = useState(() => isMainTab && doubleBufferEligible({ scope: groupScope, color: activeColor, parentVis: boardVisAny }))
   const layerInstRef = useRef(DB_SLOTS.map(() => null))
   const layerElRef = useRef(DB_SLOTS.map(() => null))
+  // ⚡⚡ (2026-12-19, useDoubleBuffer's imperative swap) what this widget shows OUTSIDE its layers for its symbol, which a swap
+  // would leave on the old symbol until React's catch-up: the company dock or earnings strip (`sym`), an open holdings panel
+  // (portaled to <body>), the chart menu; and a replay (its controls are the front layer's alone). With any of them the
+  // widget is never swapped (its group takes the React flip).
+  const swapOkRef = useRef(null)
+  swapOkRef.current = () => !replayCutoff && !dock.company && !dock.strip && !ctxMenu && !layerHoldingsRefs.some((r) => r.current?.open)
   const db = useDoubleBuffer({
     eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayLoad || null, anchor: anchorKey,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     boardCharts,
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
+    swapOk: () => swapOkRef.current(),
   })
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own
   // Time Navigator is bound to ITS pane (review of #2922, F7b)
@@ -1530,6 +1537,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           <div
             className={styles.chartCtxBackdrop}
             onClick={closeCtx}
+            // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
           <div ref={ctxMenuRef} className={styles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y, ...menuVars }} role="menu" data-guide="chart.contextMenu">

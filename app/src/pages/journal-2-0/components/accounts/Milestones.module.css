@@ -22,8 +22,6 @@
   margin: 0;
   font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -65,8 +63,8 @@
 
 .tierHit {
   opacity: 1;
-  border-color: var(--ut-gold);
-  background: var(--ut-gold-dim);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
 .tierActive {
@@ -89,8 +87,8 @@
 }
 
 .tierHit .badge {
-  background: var(--ut-gold);
-  border-color: var(--ut-gold);
+  background: var(--text-muted);
+  border-color: transparent;
   color: var(--bg);
   font-size: 14px;
 }
@@ -121,6 +119,6 @@
 
 .tierBarFill {
   height: 100%;
-  background: var(--ut-gold);
+  background: var(--text-muted);
   border-radius: 2px;
 }

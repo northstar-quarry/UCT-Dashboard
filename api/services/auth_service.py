@@ -110,10 +110,14 @@ def get_user_by_email(email: str) -> dict | None:
 SESSION_TTL_DAYS = 30
 
 
-def create_session(user_id: str, user_agent: str = None, ip_address: str = None) -> str:
+def create_session(user_id: str, user_agent: str = None, ip_address: str = None,
+                   device_credential_id: str = None) -> str:
     """Create a new session. user_agent + ip_address are optional but
     strongly recommended — they power Settings → Account → Active sessions
-    so a user can recognise "this is my phone" vs "this is my laptop"."""
+    so a user can recognise "this is my phone" vs "this is my laptop".
+
+    `device_credential_id`: the phone app's re-login (device_login.claim) links the row
+    BEFORE the session guard runs, so the guard's revocations can tell it apart."""
     token = secrets.token_urlsafe(48)
     expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
     conn = get_connection()
@@ -124,6 +128,11 @@ def create_session(user_id: str, user_agent: str = None, ip_address: str = None)
             (token, user_id, expires_at.isoformat(),
              (user_agent or None), (ip_address or None)),
         )
+        if device_credential_id:
+            from api.services import device_login
+            device_login.ensure_session_column(conn)
+            conn.execute("UPDATE sessions SET device_credential_id = ? WHERE token = ?",
+                         (device_credential_id, token))
         conn.commit()
     finally:
         conn.close()
@@ -243,6 +252,12 @@ def revoke_sessions(user_id: str, keep_token: str | None = None) -> int:
     """
     conn = get_connection()
     try:
+        # The phone app's device credentials go with the sessions (iOS app PR-10), except the
+        # one behind the kept session: otherwise a stolen Keychain secret would outlive a
+        # password change. Before the delete: it reads the kept row's link.
+        from api.services import device_login
+        device_login.revoke_all_for_user(user_id, "sessions_revoked", except_session=keep_token,
+                                         conn=conn)
         if keep_token:
             cur = conn.execute(
                 "DELETE FROM sessions WHERE user_id = ? AND token != ?", (user_id, keep_token))

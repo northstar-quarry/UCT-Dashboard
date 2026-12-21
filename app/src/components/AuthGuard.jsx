@@ -6,6 +6,7 @@ import BrandSplash from './BrandSplash'
 // than a second, drifting regex.
 import { normalizeSym } from '../pages/calendar/useEarningsModalRoute'
 import { FREE_PAGES, UPGRADE_PATH } from '../constants/freePages'
+import { quickActionLoginPath } from '../lib/quickActionsEntry'
 import { takeBootMaintenance, MAINTENANCE_URL, MAINTENANCE_TIMEOUT_MS } from '../lib/bootFetch'
 
 function MaintenancePage() {
@@ -153,7 +154,8 @@ export default function AuthGuard() {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />
+    // A home-screen quick action of the phone app (lib/quickActions.js): sign in first, then the target.
+    return <Navigate to={quickActionLoginPath(location) || '/login'} replace />
   }
 
   // Require email verification (admins exempt)
@@ -220,6 +222,11 @@ export default function AuthGuard() {
   // standard isPaid gate below.
   if (location.pathname === '/live-flow' || location.pathname === '/live-massive') {
     return isPaid ? <Outlet /> : <Navigate to={FREE_HOME} replace />
+  }
+
+  // iOS PR-7b (App Store Guideline 5.1.1(v)): deleting your account must not need a paid plan.
+  if (location.pathname === '/account/delete') {
+    return <Outlet />
   }
 
   const isFreePage = FREE_PAGES.some(p => location.pathname.startsWith(p))

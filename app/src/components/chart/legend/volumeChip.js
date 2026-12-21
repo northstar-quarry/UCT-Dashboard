@@ -24,6 +24,7 @@
 import { chipMenuItems } from './chipMenu'
 import { clearPaneSize, storedPaneSizes } from '../engine/paneSizes'
 import { CHART_DEFAULTS } from '../chartDefaults'
+import { showUnfinished } from '../../../lib/unfinished'
 
 /** Volume's row id on every legend surface, and its pane key in `paneSizes`. */
 export const VOLUME_CHIP_ID = 'volume'
@@ -177,7 +178,9 @@ export function volumeMenuHandlers(h = {}) {
  */
 export function volumeMenuItems(cs, h = {}, caps = volumeMenuCaps(cs)) {
   const rows = chipMenuItems(volumeChipOf(cs), VOLUME_DEF, volumeMenuHandlers(h), caps)
-  return rows.map((r) => {
+  // In the phone apps the not-yet rows (Value in header, Add alert) are left out, not shown as Soon (lib/unfinished.js).
+  const unfinished = showUnfinished()
+  return rows.filter((r) => unfinished || !r || (r.key !== 'info-value' && r.key !== 'alerts')).map((r) => {
     if (!r || !r.key) return r
     if (r.key === 'move') {
       const priceRefusal = caps.guestForcesPane ? 'another series is displayed in the Volume pane' : undefined

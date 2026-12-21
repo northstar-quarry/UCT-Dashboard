@@ -403,17 +403,23 @@ function formulaRowName(row, mode = 'plain') {
 // indicator (no visible line of its own) — an EMA that also shows a small table keeps
 // its maths name. A member's own name is untouched (it is custom, as always).
 
+// ⭐⭐ (2026-12-19, dev ask J020: "make the volume multiple a setting" on a breakout signal renamed the indicator
+// "Calculator · Volume multiple" and its marker "Calculator") A CALCULATOR ROW IS WORKED OUT FROM THE MEMBER'S OWN
+// NUMBERS ALONE (account size, risk %, entry, stop): it reads a member input and no series of the chart. A signal or a
+// line that takes a threshold from a setting reads the chart's bars too, and is named by its maths as any other.
 const readsMemberInput = (model, row) => {
   const keys = new Set(((model && model.memberInputs) || []).map((x) => x && x.key))
   if (!keys.size || !row || !row.ast) return false
   const stack = [row.ast]
+  let reads = false
   while (stack.length) {
     const n = stack.pop()
     if (!n || typeof n !== 'object') continue
-    if (n.type === 'series' && keys.has(n.name)) return true
+    if (n.type === 'series') { if (keys.has(n.name)) reads = true; else return false }
+    if (n.type === 'sym' || n.type === 'tf') return false
     if (Array.isArray(n.args)) stack.push(...n.args)
   }
-  return false
+  return reads
 }
 
 /** {title, labels, labelOf} from this model's OWN table, when the naming applies; else null. */

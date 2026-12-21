@@ -51,7 +51,7 @@ def _build(**kw):
 def test_the_absent_list_names_the_delisted_symbols_apart_under_the_servers_own_reason():
     asked = []
     m = _build(ext_symbols=["EXTA"], delisted=lambda active: asked.append(set(active)) or ["DEADCO", "oldco"])
-    assert m["absent"] == {"asof": "2026-11-18", "tfs": ["5", "15", "30", "60"], "symbols": ["GONE"],
+    assert m["absent"] == {"asof": "2026-11-18", "tfs": ["5", "15", "30", "60", "1"], "symbols": ["GONE"],
                            "reasons": {"delisted": ["DEADCO", "OLDCO"]}}
     # the key IS the server's spelling of the reason (one constant: the answer and the list)
     assert delisted_registry.NO_DATA_REASON == "delisted"

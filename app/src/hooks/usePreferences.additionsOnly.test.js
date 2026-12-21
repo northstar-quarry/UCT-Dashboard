@@ -110,6 +110,7 @@ const JSXParser = Parser.extend(jsx())
 const BASELINE_KEYS = {
   alert_sound: 'scalar',
   alert_sound_type: 'scalar',
+  journal_onboarding_dismissed: 'scalar',  // Lane L3 / D25 2026-12-20: '1' once the Journal getting-started card is closed
   breadth_widget_settings: 'structured',
   calendar_event_types_v2: 'structured',
   calendar_filters_v2: 'structured',
@@ -158,6 +159,9 @@ const BASELINE_KEYS = {
   // account (FirstRunCard.jsx, literal at the call site). Stores the string '1'.
   terminal_orientation_seen: 'scalar',
   theme: 'scalar',
+  // ⭐ 2026-12-19 (fix/master-red-mobile-merge): the mobile Today page's widget order and visibility
+  // (pages/today/Today.jsx, TODAY_LAYOUT_KEY), literal at the call site as terminal_layout is. A JSON object.
+  today_layout: 'structured',
   theme_tracker_settings: 'structured',
   volume_scan_lists: 'structured',
   watchlist_digest: 'structured',
@@ -230,7 +234,6 @@ const BASELINE_OPAQUE = {
   // literal one hop from both sites (save, delete). Not computed. Declared with
   // its literal so the census knows which preference these two sites write.
   'pages/screener/hooks/useColumnPresets.js': 2,
-  'pages/watchlist/watchlistTemplates.js': 2,
   'testing/device/authHarness.js': 4,
 }
 

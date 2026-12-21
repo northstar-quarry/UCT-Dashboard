@@ -21,6 +21,7 @@
 // sends at once; only a failed send loses a day.
 import { useEffect } from 'react'
 import { hasOpenPopouts, subscribePopouts } from '../lib/popoutRegistry'
+import { nativePlatform } from '../lib/nativeBridge'
 
 export const DESK_USAGE_SENT_KEY = 'uct.deskUsage.sent'
 export const DESK_USAGE_ENDPOINT = '/api/auth/desk-usage'
@@ -76,7 +77,11 @@ export function readDeskUsage(popoutOpened) {
     os = classifyOs(nav.userAgentData?.platform || nav.platform || nav.userAgent)
     if (os === 'other' && nav.userAgent) os = classifyOs(nav.userAgent)
   } catch { /* other */ }
-  return { multi_monitor: multi, popout_opened: !!popoutOpened, standalone, os }
+  // iOS app program PR-11: which client this is, so app use is not counted as a browser (the
+  // iOS shell is a WKWebView, which also reads as standalone-false Safari).
+  let client = 'browser'
+  try { client = nativePlatform() || 'browser' } catch { /* browser */ }
+  return { multi_monitor: multi, popout_opened: !!popoutOpened, standalone, os, client }
 }
 
 function readSent() {

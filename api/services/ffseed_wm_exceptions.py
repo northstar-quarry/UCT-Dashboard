@@ -13,6 +13,12 @@ IS what the server answers, for every completed period, by construction:
     a split for in the last 130 days is proven only where the two stores AGREE (every bar of bars-api's is in this
     worker's daily, within SPLIT_TOL): a split mended as a chart is served moves no history_rev, so rows on the wrong
     scale would stay on the device. No split list tonight: no packs.
+    ⭐ (2026-12-19) "Every bar" is every bar a split in the list's span can rescale ON ITS OWN BASIS: the bars from the
+    newest one wholly before that span onward (`split_window`). A split rescales EVERY bar before it by one ratio, so
+    a store on the wrong side of it disagrees on that bar too; an older bar that disagrees alone is a vendor value
+    the server serves (the 2010-05-07 week, a listing week), shipped as an exception like any other ticker's. Build
+    20261219T1041Z: 239 W refusals, MNST / SOXX / RUSHA on one 2010 or 2007 week each, CAN / SITM on their listing
+    week; ENVX (279 weeks at 0.8) and CBSH (its 2026-11-27 week) still refused.
 
 A ticker with no exception carries its newest completed bar (so it is named).
 
@@ -37,7 +43,7 @@ import hashlib
 import json
 import logging
 import time
-from datetime import date
+from datetime import date, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -102,12 +108,25 @@ def older_rows(sym: str, tf: str, first: int) -> Optional[List[dict]]:
     return [b for b in rows if b["t"] <= iso]
 
 
+def split_window(served: Dict[int, tuple], tf: str, span_from: Optional[int]) -> int:
+    """The first label the split check compares (see the header): the newest served bar wholly before the period holding
+    `span_from` (unix s, the split list's first day), so one bar no listed split can have touched is always compared.
+    Every bar (the oldest's label) when there is none, or no span is given."""
+    first = min(served)
+    if span_from is None:
+        return first
+    lo = _label(tf, fmt.iso_of_day_seconds(int(span_from)))
+    return max((t for t in served if t < lo), default=first)
+
+
 def exceptions(sym: str, tf: str, daily: dict, tail: dict, bound: int, *, older=older_rows,
-               split: bool = False, ended: Optional[int] = None) -> Tuple[Optional[list], str]:
+               split: bool = False, ended: Optional[int] = None,
+               span_from: Optional[int] = None, floor: Optional[str] = None) -> Tuple[Optional[list], str]:
     """(the bars to ship, "ok") or (None, why the ticker is not proven). `daily`, `tail`: D pack and bars-api columns;
     `bound`: the first label that is not compared (the period in progress at bars-api's session); `split`: the vendor
-    lists one, so the two stores must agree; `ended`: bars-api's mark (unix s of the series' last session): every period
-    through the one holding it is compared instead (see the header)."""
+    lists one, so the two stores must agree from `split_window` on (`span_from`: unix s of the split list's first day;
+    None: every bar); `ended`: bars-api's mark (unix s of the series' last session): every period through the one
+    holding it is compared instead (see the header)."""
     if daily["vscale"] != 1 or tail["vscale"] != 1:
         return None, "volume"
     if ended is not None:
@@ -123,8 +142,11 @@ def exceptions(sym: str, tf: str, daily: dict, tail: dict, bound: int, *, older=
     if ffseed._seam_refuses(seam, {"c": served[first][3]}):
         return None, "seam"
     for b in back:
-        if b["t"] < "1970":
-            return None, "before-1970"
+        # (2026-12-19) a row before 1970 ships (format version 2, ffseed_format.T_BASE); only one older than the format's
+        # floor cannot (was "before-1970": AEP, BP, CVX, KO, XOM ... had no device W / M at all)
+        # (`floor` ffseed.V1_FLOOR_ISO: the version 1 copy, DUAL-PUBLISH, refused as before)
+        if b["t"] < (floor or ffseed.PACK_FLOOR_ISO):
+            return None, "before-floor"
         served[fmt._day_seconds(b["t"])] = (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"] or 0))
     served = {t: r for t, r in served.items() if t < bound}
     if not served:
@@ -132,13 +154,22 @@ def exceptions(sym: str, tf: str, daily: dict, tail: dict, bound: int, *, older=
     built = {t: r for t, r in derive(daily, tf).items() if t < bound}
     if any(t not in served for t in built):
         return None, "server-lacks"                       # a device would draw a bar the server does not
-    if split and any(t not in built or any(abs(a / b - 1.0) > SPLIT_TOL for a, b in zip(served[t][:4], built[t][:4]))
-                     for t in served):
-        return None, "split"
+    if split:
+        since = split_window(served, tf, span_from)
+        if any(t not in built or any(abs(a / b - 1.0) > SPLIT_TOL for a, b in zip(served[t][:4], built[t][:4]))
+               for t in served if t >= since):
+            return None, "split"
     out = [t for t in sorted(served) if built.get(t) != served[t]]
     if len(out) > MAX_ROWS:
         return None, "too-many"
     return [{"t": fmt.iso_of_day_seconds(t), **dict(zip("ohlcv", served[t]))} for t in out or [max(served)]], "ok"
+
+
+def _entry(m: dict, tf: str, data: bytes, st: dict) -> dict:
+    key = f"{ffseed.PREFIX}/{m['build']}/{tf}.ffs"
+    return {"key": key, "url": f"{ffseed.EDGE_PATH}/{m['build']}/{tf}.ffs", "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(), "symbols": st["symbols"], "bars": st["bars"],
+            "depth": ffseed.depth_for(tf), "tunit": fmt.T_UNIT[tf], "exceptions": True}
 
 
 def _tails(get, asof: str) -> Optional[dict]:
@@ -154,12 +185,15 @@ def _tails(get, asof: str) -> Optional[dict]:
     return out
 
 
-def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: frozenset, *, older=older_rows) -> dict:
+def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: frozenset, *, older=older_rows,
+          floor: Optional[str] = None) -> dict:
     """{tf: (pack bytes, stats)}. `dailies()`: the D packs of build `m`, main then ext, one at a time (each is large).
-    `splits`: the vendor's names with a recent split (ffseed.wm_recent_splits)."""
+    `splits`: the vendor's names with a recent split (ffseed.wm_recent_splits). `floor`: the oldest row a pack may hold
+    (default the format's; ffseed.V1_FLOOR_ISO for the version 1 copy, from the version 1 D packs)."""
     from api.services.massive import to_polygon_symbol
     pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf)) for tf in ffseed.WM_TFS}
     bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
+    span_from = fmt._day_seconds((date.fromisoformat(m["asof"]) - timedelta(days=ffseed.WM_SPLIT_SPAN_DAYS)).isoformat())
     stats = {tf: {"tickers": 0, "bars": 0, "why": {}, "named": {}} for tf in pbs}
     for data in dailies():
         tr = fmt.read_trailer(data)
@@ -175,7 +209,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                         daily = daily or fmt.decode_symbol_fast(data, tr, sym)
                         end = (ttr.get("ended") or {}).get(sym)
                         rows, why = exceptions(sym, tf, daily, fmt.decode_symbol_fast(blob, ttr, sym), bound[tf], older=older,
-                                               split=to_polygon_symbol(sym).upper() in splits, ended=end)
+                                               split=to_polygon_symbol(sym).upper() in splits, ended=end,
+                                               span_from=span_from, floor=floor)
                         if rows:
                             if end is not None:
                                 pb.mark_ended(sym, end)
@@ -189,9 +224,15 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
     return {tf: (pb.finish(), {**stats[tf], "symbols": len(pb)}) for tf, pb in pbs.items()}
 
 
-def after_publish(m: dict, dailies: Callable[[], List[bytes]]) -> dict:
+def after_publish(m: dict, dailies: Callable[[], List[bytes]],
+                  dailies_v2: Optional[Callable[[], List[bytes]]] = None) -> dict:
     """The step itself (ffseed.wm_step, its manifest `m` already published). Returns the manifest devices now read. NEVER
-    RAISES: on any failure the build stands as it was published."""
+    RAISES: on any failure the build stands as it was published.
+
+    DUAL-PUBLISH (ffseed.V2_DIR): with FFSEED_V1 on, the packs are built TWICE, exactly as before from `dailies()` (the
+    version 1 D packs, every row from 1970 on: ffseed.V1_FLOOR_ISO) at the old keys, and from `dailies_v2()` (the version
+    2 D packs; `dailies` when none) at `.../v2/<tf>.ffs`, named under the manifest's `v2` field only when their bytes
+    differ. With it off, once, from `dailies_v2()`, at the old keys."""
     from api.services import data_sync, wm_served
     t0 = time.monotonic()
     try:
@@ -201,23 +242,39 @@ def after_publish(m: dict, dailies: Callable[[], List[bytes]]) -> dict:
         splits = ffseed.wm_recent_splits(date.fromisoformat(m["asof"]))
         if splits is None:
             return m                                       # (it has said why)
-        entries = {}
-        for tf, (data, st) in build(m, dailies, tails, splits).items():
-            log.warning("[ffseed-wm] tf=%s %d of %d tickers, %d bars, %d bytes %s left out: %s", tf, st["symbols"],
-                        st["tickers"], st["bars"], len(data), json.dumps(st["why"], sort_keys=True),
-                        json.dumps(st["named"], sort_keys=True))
-            if not st["symbols"]:
-                return m
-            key = f"{ffseed.PREFIX}/{m['build']}/{tf}.ffs"
-            entries[tf] = {"key": key, "url": f"{ffseed.EDGE_PATH}/{m['build']}/{tf}.ffs", "bytes": len(data),
-                           "sha256": hashlib.sha256(data).hexdigest(), "symbols": st["symbols"], "bars": st["bars"],
-                           "depth": ffseed.depth_for(tf), "tunit": fmt.T_UNIT[tf], "exceptions": True}
-            ffseed._upload_pack(entries[tf], data)
+        dual = ffseed.dual_v1_enabled()
+        v1: Dict[str, Tuple[bytes, dict]] = {}
+        if dual:
+            v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO)
+        v2 = build(m, dailies_v2 or dailies, tails, splits)
+        entries, over = {}, {}
+        for tf in v2:
+            for ver, (data, st) in (("v1", v1[tf]), ("v2", v2[tf])) if dual else (("v2", v2[tf]),):
+                log.warning("[ffseed-wm] tf=%s %s %d of %d tickers, %d bars, %d bytes %s left out: %s", tf, ver,
+                            st["symbols"], st["tickers"], st["bars"], len(data), json.dumps(st["why"], sort_keys=True),
+                            json.dumps(st["named"], sort_keys=True))
+                if not st["symbols"]:
+                    return m
+            if dual and v2[tf][0] != v1[tf][0]:
+                over[tf] = ffseed.v2_entry(_entry(m, tf, *v2[tf]))
+                ffseed._upload_pack(over[tf], v2[tf][0])
+            entries[tf] = _entry(m, tf, *(v1 if dual else v2)[tf])
+            ffseed._upload_pack(entries[tf], (v1 if dual else v2)[tf][0])
         with ffseed._MANIFEST_LOCK:
             now = ffseed._read_published_manifest()
             if not now or now.get("build") != m["build"]:
                 return m                                   # another build is out
             now["tfs"].update(entries)
+            side = (now.get(ffseed.V2_DIR) or {}).get("tfs") or {}
+            for tf in entries:                             # the build's own W / M version 2 entry, if any, is gone
+                side.pop(tf, None)
+            side.update(over)
+            if side:
+                now.setdefault(ffseed.V2_DIR, {})["tfs"] = side
+            elif isinstance(now.get(ffseed.V2_DIR), dict):
+                now[ffseed.V2_DIR].pop("tfs", None)
+                if not now[ffseed.V2_DIR]:
+                    now.pop(ffseed.V2_DIR)
             body = json.dumps(now, sort_keys=True, separators=(",", ":")).encode("ascii")
             if not data_sync.put_bytes(f"{ffseed.PREFIX}/latest.json", body, "application/json"):
                 return m

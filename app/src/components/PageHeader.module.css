@@ -58,3 +58,20 @@
   }
   .title { font-size: 17px; }
 }
+
+/* iOS app program (2026-12-19), "duplicate headers" (mobile plan, shell-wide P0): at 1024 px and below the top bar
+   (MobileNav) already names the page, so this bar's title was a second one, 48 px of the first screen. The title
+   stays in the document for screen readers (the page's h1) and leaves the screen; a header with nothing else in it
+   (no tabs, no right-hand controls) takes no room at all. A header with controls keeps them, in the same bar. */
+@media (max-width: 1024px) {
+  .title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .header:not(:has(> .controls)):not(:has(> .right)) { display: none; }
+}

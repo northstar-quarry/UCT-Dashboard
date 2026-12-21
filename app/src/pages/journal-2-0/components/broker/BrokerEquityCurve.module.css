@@ -30,8 +30,6 @@
   font-size: 13px;
   font-weight: 700;
   color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .change { font-size: 14px; font-weight: 700; }
@@ -57,7 +55,7 @@
 }
 
 .pill:hover { color: var(--accent); border-color: #dcbb5e; }
-.pillOn { color: var(--accent); border-color: #dcbb5e; background: rgba(220, 187, 94, 0.08); }
+.pillOn { color: var(--text); border-color: transparent; background: color-mix(in srgb, var(--text) 13%, transparent); }
 
 .footnote {
   margin: 0;

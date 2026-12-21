@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { markSegmentHeadings } from '../components/wire/segmentHeadings'
+import { findWireSection } from '../lib/wireLink'
 import useSWR, { useSWRConfig } from 'swr'
 import PullToRefresh from '../components/PullToRefresh'
 import TileCard from '../components/TileCard'
@@ -28,6 +30,7 @@ import { injectSetupControls, setupAnchor, missedSymFrom, loggedMisses, topPickS
 import MemberInterestNotice from '../components/memberInterest/MemberInterestNotice'
 import { useMemberInterestSurface } from '../lib/memberInterest'
 import styles from './MorningWire.module.css'
+import NativeShareButton from '../components/NativeShareButton'
 import jsonFetcher from '../utils/jsonFetcher'
 import { formatPercent } from '../lib/presentation/presentationPrimitives'
 
@@ -226,6 +229,21 @@ export default function MorningWire() {
     wireDate: rundown?.date,
     html: rundown?.html,
   }))
+
+  // D19: the brief's segment titles are headings for VoiceOver (components/wire/segmentHeadings.js).
+  useEffect(() => { markSegmentHeadings(rundownRef.current) }, [rundownHtml])
+  // X7 (2026-12-20): `/morning-wire#top-picks` opens the brief AT that segment (lib/wireLink.js). The rundown is
+  // injected HTML that arrives after first paint, so the browser's own hash jump finds nothing: scroll once it is
+  // written, once per hash (a member who scrolls on is never pulled back).
+  const wireHashDoneRef = useRef('')
+  useEffect(() => {
+    const hash = typeof window !== 'undefined' ? window.location.hash : ''
+    if (!hash || wireHashDoneRef.current === hash || !rundownHtml) return
+    const el = findWireSection(rundownRef.current, hash)
+    if (!el) return
+    wireHashDoneRef.current = hash
+    try { el.scrollIntoView({ block: 'start' }) } catch { /* no layout (tests) */ }
+  }, [rundownHtml])
 
   // Per-segment + overall feedback: inject 👍/👎 AND a ✎ note affordance into the
   // rundown DOM (the rundown is dangerouslySetInnerHTML, so controls are injected,
@@ -440,6 +458,9 @@ export default function MorningWire() {
             >
               Read aloud
             </ReadAloudButton>
+            {/* the iOS app only (renders nothing in a browser or the desktop app) */}
+            <NativeShareButton title="The Morning Wire" text={rundown?.date ? `The Morning Wire, ${rundown.date}` : 'The Morning Wire'}
+              path="/morning-wire" className={styles.wireShare} testId="morning-wire-share" />
           </div>
           {rundown?.html && pickSyms.length > 0 && (
             <MemberInterestNotice enabled={interestOn} syms={pickSyms}

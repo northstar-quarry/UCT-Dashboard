@@ -29,6 +29,8 @@ def db(tmp_path, monkeypatch):
             self._t(*self._a)
 
     monkeypatch.setattr(session_guard.threading, "Thread", _NoThread)
+    # these cases prove the FLAT pool (SESSION_LIMIT_MODE=flat); the per-class default is tests/test_session_classes.py
+    monkeypatch.setenv("SESSION_LIMIT_MODE", "flat")
     for k in ("SESSION_DEVICE_LIMIT", "SESSION_SHARING_GUARD_ENABLED",
               "SESSION_SHARING_MIN_LOGINS", "SESSION_SHARING_MIN_NETWORKS"):
         monkeypatch.delenv(k, raising=False)

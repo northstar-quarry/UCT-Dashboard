@@ -286,10 +286,20 @@ _DIRECT_USER_TABLES = (
     "user_alerts",
     #   * where alerts are PUSHED to: the member's browser push subscriptions (web_push.py).
     "web_push_subscriptions",
+    #   * the UCT phone app's push devices, category switches and quiet hours (app_push.py, iOS PR-8).
+    "app_push_devices",
+    "app_push_prefs",
+    "app_push_settings",
+    #   * the phone app's "stay signed in" credentials and their one-time codes
+    #     (device_login.py, iOS PR-10). Also cascade with the users row (FK), listed for the sweep.
+    "app_device_credentials",
+    "app_session_handoffs",
     # Other member tables in auth.db the account-deletion census found with a member id and
     # no foreign key (owner-approved 2026-10-30, the census in tests/test_alert_erasure.py):
     # each is the member's own saved state, keyed by their user_id, self-ensured by its module.
     "screener_saved_screens",          # screener/saved_screens.py -- their saved screens
+    "ai_consent",                      # ai_consent.py -- their AI features yes/no (2026-12-20: a leaving
+                                       # member keeps no record of what they chose; a returning one is asked again)
     # Community scan-board layouts (screener_layout_gallery.py, auth.db): the layouts the member
     # shared, the reports they filed and the record of which layouts they loaded. What OTHER
     # members recorded about a leaving author's layouts goes in the join pass below. A layout
@@ -312,6 +322,9 @@ _DIRECT_USER_TABLES = (
     "upb_note_links",
     "user_preferences",                # auth_db.py -- every preference they saved
     "import_sessions",                 # auth_db.py -- their trade-import history
+    "session_evictions",               # auth_db.py (Lane X12) -- why the device guard signed each of their sessions
+                                       # out: their id, the reason and the device class. Ages out in 30 days; an
+                                       # account deletion does not wait for that.
     # The journal's change counter (journal_two/data_version.py). LAST ON PURPOSE: the deletes
     # above fire the triggers that write this row, so purging it any earlier lets a later
     # delete put it back. Rail: tests/test_journal_data_version.py.
@@ -510,6 +523,20 @@ def purge_user_data(user_id: str, conn: sqlite3.Connection, *,
         errors.append(f"member stores: {type(e).__name__}: {e}")
         log.warning("member store purge failed for %s: %s", user_id, e)
 
+    # The Floor / community store (community.db, iOS app program PR-7a, owner ruling 2026-12-19):
+    # posts are KEPT and shown as "Former member"; votes, reactions, bookmarks, read markers,
+    # notifications, attachments and uploaded images go; reports they filed lose their id.
+    # community.db is backed up, so a restore replays this through
+    # `account_tombstones.STORE_REPLAYS["community"]`.
+    community_report: dict[str, Any] = {}
+    try:
+        from api.services import community_erasure
+        community_report = community_erasure.purge_user(user_id)
+        errors.extend(f"community: {e}" for e in community_report.get("errors", []))
+    except Exception as e:  # noqa: BLE001 -- one store can never abort the rest; reported, not skipped
+        errors.append(f"community: {type(e).__name__}: {e}")
+        log.warning("community purge failed for %s: %s", user_id, e)
+
     # The tombstone (R-9) was recorded before the first delete above: the live purge is
     # immediate, the BACKUPS still hold this member, and the tombstone -- a row here and
     # an object beside the backups -- is what makes every restore delete them again.
@@ -523,6 +550,7 @@ def purge_user_data(user_id: str, conn: sqlite3.Connection, *,
         "alert_credentials": credentials,
         "alert_stores": alert_stores_report,
         "member_stores": member_stores_report,
+        "community": community_report,
         "errors": errors,
         "tombstone": tomb,
     }

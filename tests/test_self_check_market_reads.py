@@ -157,8 +157,19 @@ def test_THE_FINDING_four_timeframes_are_asked_in_runs_the_patch_contract_admits
     assert sizes == [15, 5] and max(len(r["envelope"]["ops"][0]["outputs"]) for r in intraday) <= 16
 
 
-def test_CONTROL_minutes_beside_a_day_or_week_are_skipped_as_before(intraday):
+def test_THE_FINDING_minutes_beside_a_day_or_week_are_read_off_the_symbol_s_daily_bars(intraday):
+    """(2026-12-19, paired drive MK4, multi_timeframe-D001: `['60', '120', '240', 'D', 'W']`, a setting's choices)"""
+    mixed = HOURLY.replace("timeframes: ['60']", "timeframes: ['60', 'D', 'W']")
+    v = dsv.verify_js(mixed, "plot the hourly close as steps and mark bars above it", {"sym": "AAPL", "tf": "5"})
+    assert v.ran and not v.skipped
+    assert list(intraday[0]["dailyBars"]) == ["AAPL"]
+    trees = [o["tree"] for o in intraday[0]["envelope"]["ops"][0]["outputs"]]
+    assert {"type": "tf", "value": "W", "args": [{"type": "series", "name": "close"}]} in trees
+
+
+def test_CONTROL_with_no_daily_bars_held_the_mixed_list_is_a_skip_and_a_minute_list_asks_for_none(intraday, monkeypatch):
+    assert "dailyBars" not in dsv.verify_js(HOURLY, "x", {"sym": "AAPL", "tf": "5"}).__dict__ and "dailyBars" not in intraday[0]
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: [] if tf == "D" else list(MIN5))
     mixed = HOURLY.replace("timeframes: ['60']", "timeframes: ['60', 'D', 'W']")
     v = dsv.verify_js(mixed, "x", {"sym": "AAPL", "tf": "5"})
-    assert not v.ran and v.skipped == "declares-reads" and intraday == []
-
+    assert not v.ran and v.skipped == "supply-missing"

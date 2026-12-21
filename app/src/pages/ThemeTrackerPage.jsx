@@ -10,6 +10,7 @@ import useMobileSWR from '../hooks/useMobileSWR'
 import { SkeletonTileContent } from '../components/Skeleton'
 import styles from './ThemeTrackerPage.module.css'
 import StockChart from '../components/StockChart'
+import useOwnChartLook from '../components/chart/pane/useOwnChartLook'
 import CompanyLogo from '../components/CompanyLogo'
 import uctMark from '../components/intro/assets/compass-mark.webp'
 import useThemeIndexBars from '../hooks/useThemeIndexBars'
@@ -22,6 +23,7 @@ import { sessionState, nextBoundary } from '../lib/marketClock/marketClock'
 import { useNeighborWarm } from '../hooks/useNeighborWarm'
 import { fetchTf } from '../components/chart/timeframes'
 import TickerActionsMenu, { useTickerActions } from '../components/TickerActions'
+import MoreDoor from '../components/mobile/MoreDoor'
 import UIcon from '../components/ui/UIcon'
 import { useChartsSym } from './charts/ChartsSymContext'
 import usePreferences, { parsePref } from '../hooks/usePreferences'
@@ -386,6 +388,8 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
               {showLogos && <span className={styles.stockLogo} data-logo-slot=""><CompanyLogo sym={h.sym} name={h.name} size={logoSize} round /></span>}
               {getTag && getTag(h.sym) && <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: TAG_BY_KEY[getTag(h.sym)]?.hex, marginRight: 4 }} />}
               <span className={styles.sym}>{h.sym}</span>
+              {/* touch door: the same ticker menu the row's hold opens (Lane Y7) */}
+              {tickerActions && !editing && <MoreDoor className={styles.rowDoor} label={h.sym} onOpen={(ev) => tickerActions.openMenu(ev, h.sym)} />}
             </span>
             {editing && onRemoveSym ? (
               <button
@@ -613,6 +617,8 @@ function AddThemePicker({ palette, inSet, onAdd, onCreateCustom, up = false, boa
 export default function ThemeTrackerPage({ embedded = false, activeRef = null, widgetKey = null, opts = null, onOptsChange = null, onOpenThemeChange = null }) {
   // the layer keep-alive's handle of this tracker's board, or null (boardVisibility.js); stable for its life
   const layerBoard = useLayerBoard()
+  // The theme-index chart draws the member's main chart: settings, indicators, look (owner 2026-12-19).
+  const ownLook = useOwnChartLook()
   // Per-widget persistence (opts) — the Close/Open basis and the chosen theme set stick
   // per widget instance via the workspace's debounced layout save.
   const patchOpts = useCallback((patch) => {
@@ -1860,7 +1866,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
                   ))}
                 </div>
               </div>
-              <StockChart
+              <StockChart {...ownLook.look} settingsOverride={ownLook.settingsOverride} onSettingsPersist={ownLook.onSettingsPersist} viewLockKey={null}
                 sym={selectedSym}
                 tf={indexTf}
                 barsOverride={themeIdx.bars}

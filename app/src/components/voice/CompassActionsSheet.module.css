@@ -1,0 +1,33 @@
+/* The Compass sheet (touch): grouped inset list, 52 px rows, neutral icons (gold only marks "here"). */
+.list {
+  margin: 8px 0 12px;
+  border-radius: var(--radius-xl, 12px);
+  background: var(--signature-card, var(--bg-elevated));
+  overflow: hidden;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--m-line, var(--border));
+  background: transparent;
+  color: var(--m-ink, var(--text-bright));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+.row:last-child { border-bottom: 0; }
+button.row:active { background: var(--signature-raised, var(--bg-hover)); }
+.icon { flex: none; display: grid; place-items: center; width: 28px; color: var(--m-ink-2, var(--text-muted)); }
+.text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.name { font-size: 16px; font-weight: 600; }
+.desc { font-size: 13px; color: var(--m-ink-2, var(--text-muted)); }
+.attach { flex: none; }
+.groupLabel { margin: 4px 4px 0; font-size: 13px; font-weight: 600; color: var(--m-ink-2, var(--text-muted)); }
+.note { padding: 14px 16px; font-size: 14px; color: var(--m-ink-2, var(--text-muted)); }

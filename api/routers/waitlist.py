@@ -24,6 +24,7 @@ from api.middleware.auth_middleware import require_admin
 from api.services.auth_db import get_connection
 from api.services.discord_notify import notify_waitlist_signup
 from api.services.email_service import send_waitlist_confirmation
+from api.services.client_platform import is_mobile_app
 from api.services.request_ip import client_ip
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,11 @@ def join(request: Request, body: JoinBody) -> dict[str, Any]:
     Idempotent: a repeat submission reports success with `already=true` rather
     than leaking whether that address is already on the list.
     """
+    # The launch list is marketing email, and the owner's rule (2026-12-19) is that sign-ups through the
+    # iPhone/iPad app get none: the app never offers the list (Login.jsx), and a join from the app's user
+    # agent is refused here too, before anything is stored or sent. UA-based = defence in depth only.
+    if is_mobile_app(request):
+        raise HTTPException(status_code=403, detail="The launch list isn't available in the app.")
     email = body.email.strip().lower()
     total: int | None = None
 

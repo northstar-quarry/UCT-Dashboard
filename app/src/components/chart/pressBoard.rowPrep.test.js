@@ -7,26 +7,38 @@
 //   Q5 ...but a long frame that ran a step's OWN work is no busy page: the next step is not held
 //   Q6 the press's own check (pressStepFits) is the busy rule alone, counted as #5217's `busy`
 //   Q7 markPressTargets asks the charts showing the centre (with the row), no other
+//   Q8 (2026-12-19) after a press's step the rest of the queue runs on the PRESS scheduler (a task each, no input-quiet wait),
+//      one chart per task; the window ends (PRESS_PREP_WINDOW_MS) and a new staging ends it: the quiet scheduler again
+//   Q9 ...but a measured slow device keeps the input-quiet scheduler after a press
+//   Q10 (2026-12-21) a row staged `prompt` (a still mouse on a big board) runs its queue on the PRESS scheduler from the
+//      first step, one chart per task; CONTROL: an unprompted staging waits on the quiet one; a measured slow device keeps it
 // Mutation proof (remote runs): `_tick` running every queued step -> Q1 red; the busy check removed from `_tick` -> Q4 red;
-// the own-frame exclusion removed from `_take` -> Q5 red; the name check (`_stands`) removed -> Q3 red.
+// the own-frame exclusion removed from `_take` -> Q5 red; the name check (`_stands`) removed -> Q3 red; (2026-12-19)
+// `_armPrep` always on `_schedule` -> Q2/Q8 red; the slow-device check removed from `_pressing` -> Q9 red.
+// (2026-12-21) the `prompt` window not set in stageRowPrep -> Q10 red.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const typed = vi.hoisted(() => new Map())
+const median = vi.hoisted(() => ({ ms: null }))
 vi.mock('./neighborFrames', async (orig) => ({ ...(await orig()), typedNextFor: (c) => typed.get(String(c || '').toUpperCase()) ?? null }))
+vi.mock('./boardVisibility', async (orig) => ({ ...(await orig()), pressRenderMedian: () => median.ms }))
 
 const pb = await import('./pressBoard')
 
 const ticks = []
 const tick = () => { const t = ticks.shift(); if (t) t() }
+const pressTicks = []
+const pressTick = () => { const t = pressTicks.shift(); if (t) t() }
+const queueOf = (list) => (fn) => { list.push(fn); return () => { const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1) } }
 const name = (c, s) => { if (s) typed.set(c, s); else typed.delete(c) }
 const stage = (c, s) => { pb.stageRowPrep(c, s); name(c, s) }
 
 beforeEach(() => {
-  typed.clear(); ticks.length = 0
+  typed.clear(); ticks.length = 0; pressTicks.length = 0; median.ms = null
   pb.__resetPressBoardForTests()
-  pb.__setRowPrepSchedulerForTests((fn) => { ticks.push(fn); return () => { const i = ticks.indexOf(fn); if (i >= 0) ticks.splice(i, 1) } })
+  pb.__setRowPrepSchedulerForTests(queueOf(ticks), queueOf(pressTicks))
 })
-afterEach(() => { vi.useRealTimers(); pb.__setRowPrepSchedulerForTests(null); pb.__resetPressBoardForTests() })
+afterEach(() => { vi.useRealTimers(); pb.__setRowPrepSchedulerForTests(null, null); pb.__resetPressBoardForTests() })
 
 const charts = (n, ran) => Array.from({ length: n }, (_, i) => ({ owner: { i }, step: () => ran.push(i), rank: () => n - i }))
 
@@ -52,9 +64,10 @@ describe('the staged preparation queue', () => {
     expect(pb.runRowPrepStep()).toBe(true)
     expect(ran).toEqual([2])
     expect(pb.rowPrepState().queued).toBe(2)
-    expect(ticks.length, 'the rest re-armed for the scheduler').toBe(1)
+    expect(pressTicks.length, 'the rest re-armed on the press scheduler').toBe(1)
+    expect(ticks.length, 'never on the input-quiet one').toBe(0)
     expect(pb.pressBoardStats().prep.pressSteps).toBe(1)
-    tick(); tick()
+    pressTick(); pressTick()
     expect(ran).toEqual([2, 1, 0])
     expect(pb.runRowPrepStep(), 'an empty queue draws nothing').toBe(false)
   })
@@ -123,6 +136,87 @@ describe('the staged preparation queue', () => {
     expect(pb.pressStepFits(t)).toBe(false)
     expect(pb.pressBoardStats().busy).toBe(1)
     expect(pb.pressBoardStats().big, 'the board size is no refusal here').toBe(0)
+  })
+
+  it('Q8 after a press the rest of the row runs one per task, no input-quiet wait; the window and a new row end it', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    stage('AAA', 'CCC')
+    const ran = []
+    for (const c of charts(4, ran)) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+    expect(ticks.length, 'CONTROL: before the press, the queue waits for input quiet').toBe(1)
+    expect(pressTicks.length).toBe(0)
+    pb.runRowPrepStep()
+    expect(ran).toEqual([3])
+    expect(ticks.length, 'the quiet wait was withdrawn').toBe(0)
+    expect(pressTicks.length, 'one task armed').toBe(1)
+    pressTick()
+    expect(ran, 'one chart per task').toEqual([3, 2])
+    expect(pressTicks.length).toBe(1)
+    pressTick(); pressTick()
+    expect(ran, 'the whole board before the click').toEqual([3, 2, 1, 0])
+    expect(pressTicks.length + ticks.length, 'nothing left').toBe(0)
+    // the window ends: what is queued after it waits for input quiet again
+    stage('AAA', 'DDD')
+    const more = []
+    for (const c of charts(3, more)) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+    pb.runRowPrepStep()
+    expect(pressTicks.length).toBe(1)
+    vi.advanceTimersByTime(pb.PRESS_PREP_WINDOW_MS + 1)
+    pressTick()
+    expect(more).toEqual([2, 1])
+    expect(pressTicks.length, 'past the window: no press task').toBe(0)
+    expect(ticks.length, 'NON-VACUITY: the quiet scheduler again').toBe(1)
+    // a new staging ends the window at once
+    stage('AAA', 'EEE')
+    const third = []
+    for (const c of charts(2, third)) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+    expect(pressTicks.length, 'a new row is no press').toBe(0)
+    expect(ticks.length).toBe(1)
+  })
+
+  it('Q9 a measured slow device keeps the input-quiet wait after a press', () => {
+    median.ms = pb.PRESS_RENDER_SLOW_MS + 30
+    expect(pb.slowPressDevice()).toBe(true)
+    stage('AAA', 'CCC')
+    const ran = []
+    for (const c of charts(3, ran)) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+    pb.runRowPrepStep()
+    expect(ran).toEqual([2])
+    expect(pressTicks.length, 'a slow device stepped without the quiet wait').toBe(0)
+    expect(ticks.length).toBe(1)
+    // CONTROL: the same press on a fast PC
+    median.ms = 20
+    stage('AAA', 'DDD')
+    for (const c of charts(3, [])) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+    pb.runRowPrepStep()
+    expect(pressTicks.length, 'NON-VACUITY: a fast PC steps on').toBe(1)
+  })
+
+  it('Q10 a prompt staging runs its queue on the press scheduler, one chart per task', () => {
+    pb.stageRowPrep('AAA', 'CCC', { prompt: true }); name('AAA', 'CCC')
+    const ran = []
+    for (const c of charts(3, ran)) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+    expect(ran, 'nothing in the queueing task').toEqual([])
+    expect(pb.rowPrepPrompt()).toBe(true)
+    expect(pressTicks.length, 'armed on the press scheduler').toBe(1)
+    expect(ticks.length, 'never on the input-quiet one').toBe(0)
+    pressTick()
+    expect(ran, 'one chart per task').toEqual([2])
+    pressTick(); pressTick()
+    expect(ran).toEqual([2, 1, 0])
+    // CONTROL: the same row staged without `prompt` waits on the quiet scheduler
+    pb.stageRowPrep('AAA', 'DDD'); name('AAA', 'DDD')
+    for (const c of charts(2, [])) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+    expect(pb.rowPrepPrompt()).toBe(false)
+    expect(pressTicks.length).toBe(0)
+    expect(ticks.length, 'NON-VACUITY: the quiet scheduler').toBe(1)
+    // CONTROL: a measured slow device keeps the input-quiet wait however it was staged
+    ticks.length = 0
+    median.ms = pb.PRESS_RENDER_SLOW_MS + 30
+    pb.stageRowPrep('AAA', 'EEE', { prompt: true }); name('AAA', 'EEE')
+    for (const c of charts(2, [])) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+    expect(pressTicks.length, 'a slow device stepped without the quiet wait').toBe(0)
+    expect(ticks.length).toBe(1)
   })
 
   it('Q7 markPressTargets aims the charts showing the centre', () => {

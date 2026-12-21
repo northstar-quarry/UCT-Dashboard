@@ -270,6 +270,27 @@ test("nothing but the three path forms, inside 04:00-19:59, reaches the bucket",
   assert.equal(head.res.status, 200);
 });
 
+test("(2026-12-21) a repair's PATCH: its one path form, written once, served as gzip JSON and kept like a minute file", async () => {
+  const name = "patch-1796830000000-3.json";
+  assert.deepEqual(parseLive1mPath(P(name)), { kind: "patch", rel: `${DAY}/${name}` });
+  for (const p of ["patch-1-3.json", "patch-1796830000000-.json", "patch-1796830000000-12345.json", "patch-x-1.json",
+    "patch-1796830000000-3.json.gz", "patch-1796830000000-3.bin", "../patch-1796830000000-3.json"]) {
+    assert.equal(parseLive1mPath(P(p)), null, p);
+  }
+  const body = JSON.stringify({ v: 1, id: 1796830000000, k: 3, symbols: ["AAPL"], minutes: [[1, 1]], rows: {} });
+  const env = { CHART_EDGE_SECRET: SECRET, LIVE1M: bucket() };
+  env.LIVE1M.store.set(`live1m/${DAY}/${name}`, new Uint8Array(zlib.gzipSync(Buffer.from(body))));
+  const cache = fakeCache();
+  const r = (await ask(P(name), { env, cache })).res;
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "application/json");
+  assert.equal(r.headers.get("content-encoding"), "gzip");
+  assert.match(r.headers.get("cache-control"), /immutable/);
+  assert.equal(zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString(), body);
+  assert.equal(cache.log.put.length, 1);
+  assert.equal((await ask(P("patch-1796830000000-4.json"), { env, cache })).res.status, 404);
+});
+
 test("LIVE1M_PREFIX overrides the object prefix", async () => {
   const env = { CHART_EDGE_SECRET: SECRET, LIVE1M: bucket("x/"), LIVE1M_PREFIX: "x/" };
   assert.equal((await ask(P("0930.bin"), { env })).res.status, 200);

@@ -7,6 +7,8 @@
 // ⛔ Every sentence here reaches a member as it stands, and says what the format KEEPS — not
 // how it works. The per-node detail is `docs/notebook/export-formats.md` (measured).
 
+import { saveFile } from '../../../../../lib/saveFile'
+
 export const EXPORT_FORMATS = Object.freeze([
   Object.freeze({
     id: 'md',
@@ -67,15 +69,6 @@ export function filenameFromDisposition(header, fallback) {
 export async function saveResponse(res, fallbackName) {
   const blob = await res.blob()
   const filename = filenameFromDisposition(res.headers.get('content-disposition'), fallbackName)
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.rel = 'noopener'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  // Give the click a tick to reach the download manager before the object URL goes.
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  await saveFile(blob, filename)   // the iOS app's share sheet, or the anchor download (lib/saveFile.js)
   return filename
 }

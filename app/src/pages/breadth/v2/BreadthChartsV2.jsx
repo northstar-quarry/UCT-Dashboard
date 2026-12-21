@@ -32,6 +32,7 @@
  *     rank or z-score (one shared axis = compare mode), drawdown shading, a measure tool,
  *     a stats rail for the window in view, saved views, PNG / CSV export.
  */
+import { dataUrlToBlob, saveFileOrSay } from '../../../lib/saveFile'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { registerShortcuts } from '../../command/shortcutRegistry'
 import { modalLayerOpen } from '../../../lib/topLayer'
@@ -241,13 +242,9 @@ const SAMPLED_NOTE = 'Some points are combined for readability on this range. Zo
 /** Calendar days the heat ribbon can show (it is capped in sessions — see studies.js). */
 const RIBBON_DAYS = Math.floor((STUDY_MAX_SESSIONS.ribbon * 365) / SESSIONS_PER_YEAR)
 
-function download(name, href) {
-  const a = document.createElement('a')
-  a.href = href
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
+/** Through the one download door (lib/saveFile.js): the iOS app's share sheet, an anchor elsewhere. */
+function download(name, blob) {
+  saveFileOrSay(blob, name)
 }
 const csvCell = v => {
   const s = v === null || v === undefined ? '' : String(v)
@@ -1270,7 +1267,7 @@ export default function BreadthChartsV2({ keys, from, to }) {
   function exportPng() {
     const chart = getChart()
     if (!chart) return
-    download(`breadth-chart-${today}.png`, chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: chrome.surface }))
+    download(`breadth-chart-${today}.png`, dataUrlToBlob(chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: chrome.surface })))
   }
   function exportCsv() {
     const d = merged.dates
@@ -1281,9 +1278,7 @@ export default function BreadthChartsV2({ keys, from, to }) {
     for (let i = win.start; i <= win.end; i += 1) {
       lines.push([d[i], ...cols.map(k => merged.series[k]?.[i] ?? '')].map(csvCell).join(','))
     }
-    const url = URL.createObjectURL(new Blob([`${lines.join('\n')}\n`], { type: 'text/csv' }))
-    download(`breadth-${d[win.start]}-to-${d[win.end]}.csv`, url)
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    download(`breadth-${d[win.start]}-to-${d[win.end]}.csv`, new Blob([`${lines.join('\n')}\n`], { type: 'text/csv' }))
   }
 
   const activePreset = useMemo(

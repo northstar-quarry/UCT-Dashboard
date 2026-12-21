@@ -7,18 +7,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import StockChart from './StockChart'
+import useOwnChartLook from './chart/pane/useOwnChartLook'
 import UIcon from './ui/UIcon'
 import Input from './ui/Input'
 
 const POPOVER_W = 460
 const POPOVER_H = 360
 
-// 9/20 EMA in the standard chart palette (matches chartDefaults overlays).
-const POPUP_OVERLAYS = [
-  { enabled: true, type: 'EMA', period: 9,  color: '#4ade80' },
-  { enabled: true, type: 'EMA', period: 20, color: '#f472b6' },
-]
-const VWAP_WHITE = { color: '#ffffff' }
 
 const fetcher = (url) => fetch(url, { credentials: 'include' }).then(r => (r.ok ? r.json() : null))
 
@@ -67,6 +62,8 @@ function parseIntradayCsv(text) {
 }
 
 export default function IntradayDayPopover({ symbol, date, stockId, isAdmin, anchorRef, bottomBoundaryRef, clientX, clientY, onClose }) {
+  // (owner 2026-12-20) the member's main chart look, indicators and settings; the day's bars and frame stay this popover's
+  const ownLook = useOwnChartLook()
   const { data, mutate } = useSWR(
     symbol && date
       ? `/api/modelbook/intraday-day?symbol=${encodeURIComponent(symbol)}&date=${encodeURIComponent(date)}${stockId ? `&stock_id=${stockId}` : ''}`
@@ -217,6 +214,7 @@ export default function IntradayDayPopover({ symbol, date, stockId, isAdmin, anc
           )}
           {bars && bars.length > 0 && (
             <StockChart
+              {...ownLook.look}
               key={`${symbol}_${date}`}
               sym={symbol}
               tf="5"
@@ -228,15 +226,8 @@ export default function IntradayDayPopover({ symbol, date, stockId, isAdmin, anc
               showVolume
               volumeSeparatePane
               volumePaneHeightPct={22}
-              overlays={POPUP_OVERLAYS}
-              overlaysFromStart
-              vwapOverride={VWAP_WHITE}
               disableHvc
-              hidePriceLine
-              hideWatermark
               subtleSeparator
-              modelBookLook
-              hideLegend
               leftBarPad={3}
               priceScaleTopMargin={0.06}
               priceScaleBottomMargin={0.04}
@@ -245,6 +236,9 @@ export default function IntradayDayPopover({ symbol, date, stockId, isAdmin, anc
               hidePatterns
               hideCompare
               hideCountdown
+              settingsOverride={ownLook.settingsOverride}
+              onSettingsPersist={ownLook.onSettingsPersist}
+              viewLockKey={null}
             />
           )}
         </div>

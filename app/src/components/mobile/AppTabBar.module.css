@@ -1,0 +1,87 @@
+/* app/src/components/mobile/AppTabBar.module.css — the touch tab bar (owner decision 2026-12-19).
+   Height is the --m-tabbar-row token (styles/mobileTokens.css) plus the home-indicator inset: Layout reserves
+   exactly --m-tabbar-h, so the bar and the space kept for it can never drift. Glass is for navigation only
+   (design language principle 4); gold marks only the tab you are on (principle 3). */
+.bar {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  /* IN FLOW, not fixed: it is the last child of Layout's column `.shell`, so `<main>` (flex: 1) ends exactly where the
+     bar begins. Nothing on any page can be buried under it, and no viewport-locked route has to subtract it to stay
+     visible (the trap that buried 54 px of chart under the old fixed bar, pages/charts/mobileShellHeight.test.js). */
+  .bar {
+    position: relative;
+    flex: none;
+    z-index: var(--z-nav);
+    display: flex;
+    align-items: stretch;
+    height: var(--m-tabbar-h);
+    padding: 0 max(4px, env(safe-area-inset-left, 0px)) env(safe-area-inset-bottom, 0px) max(4px, env(safe-area-inset-right, 0px));
+    box-sizing: border-box;
+    /* In flow, nothing scrolls under it, so it is an opaque graphite plate (no backdrop blur to pay for). */
+    background: var(--signature-panel, var(--bg-surface));
+    border-top: 0.5px solid color-mix(in srgb, var(--text-bright) 12%, transparent);
+  }
+  /* The full-screen chart owns the viewport (owner decision): no bar, and the token is 0 there too. */
+  :global(html[data-mobile-chart-shell]) .bar { display: none; }
+  /* A composer owns the bottom edge while the keyboard is up. */
+  :global(html[data-keyboard-open]) .bar { display: none; }
+}
+
+.tab {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  margin: 0;
+  padding: 6px 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--m-ink-2);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.tab:active .icon { transform: scale(0.92); }
+.tab:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -4px; border-radius: 10px; }
+.tab[aria-current='page'] { color: var(--m-accent); }
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  transition: transform 90ms ease;
+}
+.label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 13px;
+  letter-spacing: 0.01em;
+}
+.tab[aria-current='page'] .label { font-weight: 700; }
+
+/* Tablet: icon beside the label, the iPadOS compact tab bar. */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .tab { flex-direction: row; gap: 8px; }
+  .label { font-size: 13px; line-height: 16px; }
+}
+
+/* Landscape phone outside the chart: a compact bar. */
+@media (max-width: 1024px) and (orientation: landscape) and (max-height: 500px) {
+  .tab { flex-direction: row; gap: 6px; padding-top: 2px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon { transition: none; }
+}

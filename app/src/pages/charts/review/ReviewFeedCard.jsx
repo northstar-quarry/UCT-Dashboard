@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef } from 'react'
 import StockChart from '../../../components/StockChart'
+import useOwnChartLook from '../../../components/chart/pane/useOwnChartLook'
 import styles from './ReviewFeed.module.css'
 
 /* ONE CARD OF THE REVIEW FEED.
@@ -23,6 +24,7 @@ function ReviewFeedCard({
   onOpen, onBarsReady, onSnapshot, snapshot,
 }) {
   const bodyRef = useRef(null)
+  const ownLook = useOwnChartLook()
 
   /* SNAPSHOT ON THE WAY OUT. The effect's cleanup runs while the chart's
    * canvases are still in the DOM — one tick later they are gone and there is
@@ -64,7 +66,10 @@ function ReviewFeedCard({
 
       <div className={styles.cardBody} ref={bodyRef} data-testid={`feed-body-${sym}`}>
         {live ? (
+          // (owner 2026-12-19) the member's main chart: its look, indicators and settings (useOwnChartLook);
+          // what follows the spread is this feed's own behaviour, not its look
           <StockChart
+            {...ownLook.look}
             sym={sym}
             tf={tf}
             showDrawingTools={false}
@@ -77,21 +82,10 @@ function ReviewFeedCard({
             backgroundWarm={false}
             onBarsReady={onBarsReady}
             liveUpdates
-            boldCandles
-            userCandleColors
-            colorByNetChange
-            candlesOnTop
-            markVolumeExtremes
-            hidePriceLine
-            hideWatermark
-            hideJournalOverlay
-            verticalLegend
-            rightPadBars={4}
-            dailyDefaultBars={126}
             volumeSeparatePane
-            volumePaneHeightPct={9}
-            priceScaleTopMargin={0.12}
-            priceScaleBottomMargin={0.10}
+            settingsOverride={ownLook.settingsOverride}
+            onSettingsPersist={ownLook.onSettingsPersist}
+            viewLockKey={null}
           />
         ) : snapshot ? (
           /* ⭐ THE LAST FRAME THIS CARD PAINTED. Not decoration: it is what makes

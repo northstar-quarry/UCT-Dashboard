@@ -20,6 +20,7 @@ import styles from './AiSearchWidget.module.css'
 import Provenance from '../../../components/provenance/Provenance'
 import { resolveCashtags } from '../../../lib/tickerResolver'
 import { failureDetail, readSuccessBody } from '../../../lib/responseBody'
+import { OWNER_KEY } from '../../../lib/persistence/memberOwner'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
 // TERM-087: the editable-object card (and, behind it, the builder) load only when
@@ -68,16 +69,34 @@ const emitSignal = (answerId, kind) => {
 
 // Server-side saved answers (cross-device; the localStorage list stays as the
 // offline cache). Fire-and-forget both ways — saving must never block reading.
+// Resolves true when the server kept it (the item is then `synced`), never rejects.
 const serverSaveAnswer = (item) => {
-  if (!item?.answerId) return
+  if (!item?.answerId) return Promise.resolve(false)
   try {
-    fetch('/api/ai-search/saved', {
+    return Promise.resolve(fetch('/api/ai-search/saved', {
       method: 'POST', credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ answer_id: item.answerId, q: item.q, answer: item.answer,
                              citations: item.citations || [], personal: !!item.personal }),
-    }).catch(() => {})
-  } catch { /* noop */ }
+    })).then((r) => !!r?.ok).catch(() => false)
+  } catch { return Promise.resolve(false) }
+}
+
+// ⭐ Lane X13 (2026-12-20): the saved list FOLLOWS THE ACCOUNT. The server's list is the authority; this browser's
+// copy is its cache. An item the server confirmed carries `synced`, so one missing from the server's list was
+// removed on another device and goes here too (before, it stayed forever on every other device). An item never
+// confirmed (saved offline, a failed POST, or saved before 2026-08-28 without an answer id) is sent up ONCE instead,
+// and only while this browser's member data belongs to a signed-in account (the vault rule, #5560): another
+// account's leftovers are never pushed into this one. Nothing unsynced is ever dropped.
+const ownsLiveData = () => {
+  try { const o = localStorage.getItem(OWNER_KEY); return !!o && !o.startsWith('~') } catch { return false }
+}
+// A stable id for an item saved before answer ids rode along: same question, same id, on every device.
+const legacyAnswerId = (q) => {
+  let h = 5381
+  const t = String(q || '')
+  for (let i = 0; i < t.length; i += 1) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0
+  return `local-${h.toString(36)}-${t.length}`
 }
 const serverUnsaveAnswer = (answerId) => {
   if (!answerId) return
@@ -941,6 +960,15 @@ export default function AiSearchWidget({
   // Save / unsave an answer to localStorage (keyed by question) so a member can
   // reopen it in a later session; restore drops the saved turn back into the thread.
   // A new save also emits a best-effort 'save' quality signal (joined by answerId).
+  const markSynced = useCallback((qs) => {
+    if (!qs || !qs.length) return
+    const set = new Set(qs)
+    setSaved((prev) => {
+      const next = prev.map((s) => (set.has(s.q) && !s.synced ? { ...s, synced: true } : s))
+      persistSaved(next)
+      return next
+    })
+  }, [])
   const toggleSave = useCallback((entry) => {
     setSaved((prev) => {
       const exists = prev.some((s) => s.q === entry.q)
@@ -957,12 +985,12 @@ export default function AiSearchWidget({
         const gone = prev.find((s) => s.q === entry.q)
         serverUnsaveAnswer(gone?.answerId || entry.answerId)
       } else {
-        serverSaveAnswer(item)
+        serverSaveAnswer(item).then((ok) => { if (ok) markSynced([item.q]) })
       }
       persistSaved(next)
       return next
     })
-  }, [])
+  }, [markSynced])
   const restoreSaved = useCallback((item) => {
     const entry = { id: ++idRef.current, q: item.q, answer: item.answer || '',
                     citations: item.citations || [], related: item.related || [],
@@ -995,23 +1023,30 @@ export default function AiSearchWidget({
           if (!live || !Array.isArray(d?.saved)) return
           const server = d.saved.map((s) => ({
             q: s.q || '', answer: s.answer || '', citations: s.citations || [],
-            related: [], personal: !!s.personal, answerId: s.answer_id || null,
+            related: [], personal: !!s.personal, answerId: s.answer_id || null, synced: true,
           })).filter((s) => s.answer)
-          setSaved((prev) => {
-            // Dedupe server rows by question (list is newest-first; keep the
-            // first) — duplicate q's under different answer_ids rendered twin
-            // rows with duplicate React keys that resurrected after delete.
-            const seen = new Set()
-            const uniq = server.filter((s) => (seen.has(s.q) ? false : (seen.add(s.q), true)))
-            const next = [...uniq, ...prev.filter((p) => !seen.has(p.q))].slice(0, 30)
-            persistSaved(next)
-            return next
-          })
+          // Dedupe server rows by question (list is newest-first; keep the
+          // first) — duplicate q's under different answer_ids rendered twin
+          // rows with duplicate React keys that resurrected after delete.
+          const seen = new Set()
+          const uniq = server.filter((s) => (seen.has(s.q) ? false : (seen.add(s.q), true)))
+          // Lane X13: a confirmed item the server no longer lists was removed elsewhere; an unconfirmed one stays and
+          // goes up. Read from this browser's copy (what the state was loaded from and every change persists to), so
+          // the list to send is known here, not inside a state updater React may run later.
+          const localOnly = loadSaved().filter((p) => p && !seen.has(p.q) && !p.synced).map((p) => (
+            p.answerId ? p : { ...p, answerId: legacyAnswerId(p.q) }))
+          const next = [...uniq, ...localOnly].slice(0, 30)
+          persistSaved(next)
+          setSaved(next)
+          if (localOnly.length && ownsLiveData()) {
+            Promise.all(localOnly.map((it) => serverSaveAnswer(it).then((ok) => (ok ? it.q : null))))
+              .then((qs) => { if (live) markSynced(qs.filter(Boolean)) })
+          }
         })
         .catch(() => {})
     } catch { /* fetch stubbed out (tests) — localStorage cache stands alone */ }
     return () => { live = false }
-  }, [chrome, readOnly])
+  }, [chrome, readOnly, markSynced])
 
   // Conversations survive a refresh: after each finished turn, persist the whole
   // thread server-side (debounced; replace semantics — idempotent). The thread id

@@ -133,7 +133,7 @@ def get_serve_marks() -> list:
 # depend on WHICH provider answered. `tests/test_bar_price_precision.py` derives
 # the site list from this module's AST and fails on a literal `round(x, 2)`
 # reappearing anywhere in it.
-PRICE_DP = 4
+from api.services.price_grain import PRICE_DP  # noqa: E402 - the ONE value (price_grain.py: stream-ingest reads it there)
 
 
 def _px(value) -> float:
@@ -5943,7 +5943,7 @@ _OVERLAP_RECENT_SESSIONS = 2
 _ANCHOR_AGREE_BARS = 10
 
 
-def _desc_chain_valid(bars, anchor) -> bool:
+def _desc_chain_valid(bars, anchor, step_s=None) -> bool:
     """The chained per-bar check run NEWEST → OLDEST. Each bar's CLOSE is compared to the next-newer bar's OPEN
     (the bar is handed to `validate_bar` with o/c swapped, so the same rules apply mirrored). ≥
     `_PARTIAL_VALIDATION_THRESHOLD` valid passes — the threshold `_payload_passes_validation` uses.
@@ -5958,7 +5958,15 @@ def _desc_chain_valid(bars, anchor) -> bool:
     within the deviation limit (50%) of `anchor` (the stored close), so a payload on another price basis is still
     refused whole, and one phantom newest bar is not. The 5% low-volume rule is a NEIGHBOUR rule and is not asked of
     the anchor: the stored close can be days old, and a thin ticker 12% from it is an ordinary gap (production
-    2026-12-07: HOOC, MPWC, EHCC, CPU, CRUC refused all session for it)."""
+    2026-12-07: HOOC, MPWC, EHCC, CPU, CRUC refused all session for it).
+
+    ⭐ (2026-12-19) THE LOW-VOLUME RULE IS ASKED ONLY OF AN ADJACENT NEIGHBOUR. With `step_s` (the tf in seconds) a
+    bar whose next-newer bar is more than one bucket later is judged without the 5% low-volume rule: hours or days
+    without a print are not a neighbour, and a 100-share print 5% from the last one a day earlier is how a thin
+    warrant trades. Production 2026-12-18: every ARCLW 15m answer (a $0.07 warrant, 100-share prints days apart, all
+    real) was refused, the store held 3 rows of Massive's 80; RFAIR and GTERW 5m the same. The 50% deviation, the
+    wide-bar rule and the anchor check still apply to every bar, and adjacent buckets keep the low-volume rule.
+    `step_s=None` keeps the old rule on every bar."""
     rows = [b for b in bars if isinstance(b, dict)]
     if not rows:
         return False
@@ -5975,8 +5983,13 @@ def _desc_chain_valid(bars, anchor) -> bool:
             return False
     pc = anchor
     valid = 0
+    newer_t = None                         # the next-newer bar's time (None: the anchor is the reference)
     for bar in reversed(rows):
-        ok, _ = _bar_validation.validate_bar(dict(bar, o=bar.get("c"), c=bar.get("o")), prior_close=pc)
+        t = bar.get("t") if isinstance(bar.get("t"), (int, float)) else None
+        adjacent = step_s is None or (newer_t is not None and t is not None and newer_t - t <= step_s)
+        ok, _ = _bar_validation.validate_bar(dict(bar, o=bar.get("c"), c=bar.get("o")), prior_close=pc,
+                                             low_volume_threshold=None if adjacent else 0)
+        newer_t = t
         if ok:
             valid += 1
         nxt = bar.get("o")
@@ -6095,7 +6108,7 @@ def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) ->
     anchor = _payload_anchor(ticker, src_tf, anchor_tfs, bars)
     # (2026-12-07) a payload that HAD bars and is refused says which rule refused it: "all sources failed validation"
     # alone could not tell a refusal from an empty answer (TCBI, KOYN: stale beside a current daily, cause not known)
-    if not _desc_chain_valid(bars, anchor):
+    if not _desc_chain_valid(bars, anchor, step_s=int(src_tf) * 60 if str(src_tf).isdigit() else None):
         _note_refused(ticker, src_tf, "chain", bars, anchor)
         return False
     if _overlap_disagrees(ticker, src_tf, bars):
@@ -6299,8 +6312,32 @@ def _fill_daily_tail_with_yf(ticker: str, massive_iso: list[dict]) -> list[dict]
     slice/filter as needed.
     """
     massive_max = max((int(b["t"].replace("-", "")) for b in massive_iso), default=0)
-    if massive_iso and massive_max >= _expected_latest_session_yyyymmdd():
+    latest = _expected_latest_session_yyyymmdd()
+    if massive_iso and massive_max >= latest:
         return massive_iso  # fresh — no fallback, no yfinance call
+    # ⛔ (2026-12-20, BARS_YF_TAIL_PROOF, `daily_tail_proof`) a session after Massive's newest bar is filled only where
+    # Massive's own GROUPED daily proves a lag (its bar, not Yahoo's); one it proves untraded gets no row; Yahoo only for
+    # the newest session while its grouped daily is not known. (No Massive answer at all: the path below, unchanged.)
+    from api.services import daily_tail_proof as _tail_proof
+    _proof = _tail_proof.mode() if massive_iso else "off"
+    if _proof == "on":
+        def _yahoo():
+            try:
+                return _fetch_daily_yf(ticker, timeout=_REQUEST_YF_DAILY_TIMEOUT)
+            except Exception:  # noqa: BLE001 - no Yahoo answer: the newest session waits
+                return []
+        try:
+            got, counts = _tail_proof.tail(ticker, massive_max, latest, _yahoo, _no_trade,
+                                           is_session=_is_trading_day_ymd)
+        except Exception:  # noqa: BLE001 - unproven: nothing laid after Massive's answer
+            got, counts = {}, {"failed": 1}
+        _tail_proof.note(counts, 0)
+        if not got:
+            return massive_iso
+        by_date = dict(got)
+        for b in massive_iso:
+            by_date[b["t"]] = b
+        return [by_date[k] for k in sorted(by_date)]
     try:
         # REQUEST PATH: cap the Yahoo call hard. A Massive-lagging thin ticker
         # (recent SPAC / illiquid small-cap) otherwise blocked a cold chart open
@@ -6319,6 +6356,13 @@ def _fill_daily_tail_with_yf(ticker: str, massive_iso: list[dict]) -> list[dict]
         b["t"]: b for b in yf_daily
         if int(b["t"].replace("-", "")) > massive_max and not _no_trade(b)
     }
+    if _proof == "dry":
+        try:
+            got, counts = _tail_proof.tail(ticker, massive_max, latest, lambda: yf_daily, _no_trade,
+                                           is_session=_is_trading_day_ymd)
+            _tail_proof.note(counts, sum(1 for k, b in by_date.items() if got.get(k) is not b))
+        except Exception:  # noqa: BLE001 - counting only
+            pass
     for b in massive_iso:
         by_date[b["t"]] = b
     out = [by_date[k] for k in sorted(by_date)]
@@ -7477,10 +7521,29 @@ def _proven_key(ticker_up: str, tf: str) -> str:
 
 
 def proven_spans(ticker: str, tf: str) -> list:
-    """[(lo, hi), ...] unix-second stretches the provider has answered for (merged, sorted)."""
+    """[(lo, hi), ...] unix-second stretches the provider has answered for (merged, sorted).
+    ⭐ (2026-12-19) THIS PROCESS'S PROOFS AND THE STORE'S (`proven_span_store`): bars-api's 13 follower processes never
+    ask the provider, so a proof held only in the leader's memory left them cutting every thin chart the leader served
+    whole (APAC 60m: 8 rows or 274, by process). A seed build reads only the state it began with (`_frozen_state`)."""
     key, held = _proven_key(str(ticker).upper(), tf), _frozen_state()
-    got = _proven_cache.get(key) if held is None else held["proofs"].get(key)
-    return list(got) if got else []
+    if held is not None:
+        got = held["proofs"].get(key)
+        return list(got) if got else []
+    got = list(_proven_cache.get(key) or ())
+    try:
+        from api.services import proven_span_store as _pss
+        stored = _pss.spans(ticker, tf)
+    except Exception:                      # noqa: BLE001 - no stored proof
+        stored = []
+    if not stored:
+        return got
+    merged: list = []
+    for a, b in sorted(got + stored):
+        if merged and a <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
 
 
 def note_provider_span(ticker: str, tf: str, lo: int, hi: int) -> None:
@@ -7499,6 +7562,12 @@ def note_provider_span(ticker: str, tf: str, lo: int, hi: int) -> None:
         _proven_cache.set(_proven_key(str(ticker).upper(), tf), merged[-_PROVEN_SPAN_MAX:],
                           ttl=_PROVEN_SPAN_TTL)
     except Exception:                      # noqa: BLE001 — a missing proof only costs a re-fetch
+        return
+    try:
+        # (2026-12-19) and in bars.db: every process of this store, and the next boot, read it (`proven_span_store`)
+        from api.services import proven_span_store as _pss
+        _pss.record(ticker, tf, lo, hi)
+    except Exception:                      # noqa: BLE001
         pass
 
 

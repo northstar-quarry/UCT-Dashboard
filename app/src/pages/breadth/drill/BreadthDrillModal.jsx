@@ -21,6 +21,7 @@ import {
 import { markColorFor, scanDayView } from './scanDay'
 import { keepHours, showAccountHours } from './drillHours'
 import useChartSurfaceSettings from '../../../components/chart/pane/useChartSurfaceSettings'
+import useFollowMainChart from '../../../components/chart/pane/useFollowMainChart'
 import { resolveShowExtended } from '../../../utils/viewSession'
 import DayTools from './DayTools'
 import useScanDeck from './scan/useScanDeck'
@@ -34,7 +35,7 @@ import useReading from './reading/useReading'
 import HistoryDrawer, { HISTORY_DRAWER_ATTR } from './reading/HistoryDrawer'
 import { universeLabel } from '../monitorUniverses'
 import { resetDrillSort } from './drillListCols'
-import { followAppTheme } from './drillTheme'
+import { followAppTheme, followOpts } from './drillTheme'
 import styles from './BreadthDrillModal.module.css'
 import { longHistoryCache, loadLongHistory, mergeHistory } from './longHistory'
 
@@ -51,14 +52,32 @@ export const WIDGET_MENU_SELECTOR = '[data-wtab-add-menu],[data-float-tab-menu]'
 
 const POPUP_BLOCKED_MSG = 'Your browser blocked the pop-out window. Allow pop-ups for this site and try again.'
 
-// The built-in scan look: the same settings a brand-new /charts chart tab starts
-// with (price, the four default averages, volume) and none of a member's own
-// indicator panes. Before this, the drill chart inherited the member's whole
-// /charts stack and the price pane got a fifth of the height.
-const SCAN_TEMPLATE_ID = 'scan'
-function scanSeedOpts() {
-  return { settings: uctDefaultTabSettings(), scanTemplate: SCAN_TEMPLATE_ID }
+// ⭐⭐ (owner 2026-12-20) THE DRILL'S CHART IS THE MEMBER'S MAIN CHART: "keep all of the breadth functions ... but the
+// visual for each user of their charts". The chart widget (and every scan-grid card, which draws its settings) shows the
+// member's main /charts chart settings, live (useFollowMainChart); a settings edit here is the main chart's edit. The
+// board stores the chart's OTHER opts only (timeframe, tabs, ...). What it no longer stores, and strips from a board saved
+// before: the scan template's settings (a fixed look of the four default averages, 11-09 to 12-20), its app-theme
+// following marks (the chart wears the main chart's theme; the LIST still follows the app theme) and its own hours.
+const MAIN_OWNED = ['settings', 'look', 'lookManual', 'hoursOwn', 'scanTemplate']
+function withoutMainOwned(o) {
+  if (!o || !MAIN_OWNED.some((k) => k in o)) return o
+  const out = { ...o }
+  for (const k of MAIN_OWNED) delete out[k]
+  return out
 }
+function mapChartOpts(board, fn) {
+  if (!board?.widgets) return board
+  let changed = false
+  const widgets = board.widgets.map((w) => {
+    if (w.id !== CHART_WIDGET_ID) return w
+    const opts = fn(w.opts || {})
+    if (opts === w.opts) return w
+    changed = true
+    return { ...w, opts }
+  })
+  return changed ? { ...board, widgets } : board
+}
+const followListLook = (board, appTheme) => followAppTheme(board, appTheme, null, { chart: false })
 
 /** Keys the scan window answers, unless focus is somewhere that owns typing:
  *  a text field, a select, or a chart (whose type-to-search takes letters). */
@@ -79,7 +98,7 @@ function scanKeyTarget(e) {
 // bar is hidden (`hosted`), because this window owns identity, layout and close.
 
 export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose, rows = null, drillCols = null, onNavigate = null, universe = 'uct' }) {
-  const { prefs, setPref } = usePreferences()
+  const { prefs, setPref, loading: prefsLoading, readFailed: prefsReadFailed } = usePreferences()
   // Same expression ChartsWorkspace uses, deliberately — not a near-equivalent.
   const chartsTheme = prefs?.charts_theme || 'default'
 
@@ -89,21 +108,34 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   // The app theme (Slate, Graphite, Light…). The chart and the list wear it
   // until the member changes their look themselves (see drillTheme.js).
   const appTheme = prefs?.theme ?? null
-  const [board, setBoard] = useState(() => {
-    const raw = prefs?.[DRILL_BOARD_PREF]
-    const parsed = parseBoard(raw, scanSeedOpts())
+  const seedBoard = (prefsNow) => {
+    const raw = prefsNow?.[DRILL_BOARD_PREF]
+    const parsed = mapChartOpts(parseBoard(raw), withoutMainOwned)
     // The scan day's options: the board's saved values, else the localStorage mirror.
     let stored = {}
     try { stored = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : {} } catch { stored = {} }
     const local = readDayPrefsLocal()
     for (const k of ['markDay', 'replay']) if (typeof stored?.[k] !== 'boolean' && typeof local[k] === 'boolean') parsed[k] = local[k]
-    return followAppTheme(parsed, appTheme, scanSeedOpts().settings)
-  })
+    return followListLook(parsed, appTheme)
+  }
+  const [board, setBoard] = useState(() => seedBoard(prefs))
+  // ⛔ (Lane M1, 2026-12-20) A BOARD SEEDED FROM DEFAULTS NEVER REPLACES THE MEMBER'S SAVED ONE. The save below used to
+  // fire 500 ms after EVERY open, so an open before the preferences answered (or after a refused read, served as `{}`)
+  // wrote the default board over the saved one. Now only a board the member CHANGED is saved, and only when it was
+  // seeded from the server's answer; a board seeded before that answer is re-seeded from it if untouched.
+  const boardTouchedRef = useRef(false)
+  const boardDirtyRef = useRef(false)     // a member change not yet handed to setPref
+  const seededFromServerRef = useRef(!prefsLoading && !prefsReadFailed)
+  useEffect(() => {
+    if (seededFromServerRef.current || prefsLoading || prefsReadFailed) return
+    seededFromServerRef.current = true
+    if (!boardTouchedRef.current) setBoard(seedBoard(prefs))
+  }, [prefsLoading, prefsReadFailed])   // eslint-disable-line react-hooks/exhaustive-deps
   // Re-skin on an app-theme switch, and notice when the member takes over a
   // widget's look (followAppTheme marks it and stops following). Adjusted while
   // rendering, not in an effect: followAppTheme returns the same board once it
   // is settled, so this settles in one extra pass.
-  const followed = followAppTheme(board, appTheme, scanSeedOpts().settings)
+  const followed = followListLook(board, appTheme)
   if (followed !== board) setBoard(followed)
   // Once per open, before the list first reads its columns: % Chg, biggest first.
   useState(() => { resetDrillSort(); return null })
@@ -117,11 +149,27 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   const { canvasCs } = useChartSurfaceSettings()
   const accountHours = resolveShowExtended(canvasCs)
   const hoursBoard = useMemo(() => showAccountHours(board, accountHours), [board, accountHours])
+  // The chart as drawn: the main chart's settings (an edit not yet handed to the main chart, for the frame it is stored here)
+  const { mainSettings, splitOpts } = useFollowMainChart()
+  const mainBoard = useMemo(
+    () => mapChartOpts(hoursBoard, (o) => ({ ...o, settings: o.settings || mainSettings })),
+    [hoursBoard, mainSettings],
+  )
+  // A chart settings edit lands on the board (the widget's own opts write); it is the main chart's at once, and the
+  // board keeps the rest. (An effect, not the board update itself: that runs while React renders this window.)
+  useEffect(() => {
+    const o = board.widgets.find((w) => w.id === CHART_WIDGET_ID)?.opts
+    if (!o || o === withoutMainOwned(o)) return
+    splitOpts(o)
+    setBoard((b) => mapChartOpts(b, withoutMainOwned))
+  }, [board, splitOpts])
   const shownBoard = useMemo(
-    () => (withdrawn ? { ...hoursBoard, widgets: hoursBoard.widgets.filter((w) => w.id === LIST_WIDGET_ID) } : hoursBoard),
-    [hoursBoard, withdrawn],
+    () => (withdrawn ? { ...mainBoard, widgets: mainBoard.widgets.filter((w) => w.id === LIST_WIDGET_ID) } : mainBoard),
+    [mainBoard, withdrawn],
   )
   const onBoardChange = useCallback((fn) => {
+    boardTouchedRef.current = true
+    boardDirtyRef.current = true
     setBoard(prev => keepHours(prev, typeof fn === 'function' ? fn(showAccountHours(prev, accountHours)) : fn, accountHours))
   }, [accountHours])
 
@@ -151,7 +199,10 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   useEffect(() => { boardRef.current = board }, [board])
   useEffect(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current)
+    if (!boardTouchedRef.current || !seededFromServerRef.current) return undefined
     saveTimer.current = setTimeout(() => {
+      saveTimer.current = null
+      boardDirtyRef.current = false
       setPref(DRILL_BOARD_PREF, serializeBoard(boardRef.current))
     }, 500)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
@@ -162,6 +213,8 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   const [tfPresses] = useState(() => createTfPressQueue({
     defer: afterPaint,
     write: (presses) => {
+      boardTouchedRef.current = true
+      boardDirtyRef.current = true
       boardRef.current = applyTfPresses(boardRef.current, presses)   // (a close before the render saves it)
       setBoard((prev) => applyTfPresses(prev, presses))
       return true
@@ -172,8 +225,10 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   ), [tfPresses])
   useEffect(() => () => {
     tfPresses.flush({ now: true })
-    if (saveTimer.current) {
-      clearTimeout(saveTimer.current)
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    // (a member change still unsaved, on a board seeded from the server's answer: never a default seed)
+    if (boardDirtyRef.current && seededFromServerRef.current) {
+      boardDirtyRef.current = false
       setPref(DRILL_BOARD_PREF, serializeBoard(boardRef.current))
     }
   }, [setPref, tfPresses])
@@ -183,25 +238,31 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
     () => ({ chart: chartTypeCanvasEntry(prefs?.chart_settings, chartsTheme) }),
     [prefs?.chart_settings, chartsTheme],
   )
-  // ONE canvas for the whole window: the chart's (its own settings when it has
-  // them, else the member's /charts default). The list is given the same entry,
-  // so list and chart read as one panel rather than two widgets side by side.
+  // ⭐ (owner 2026-12-20) THE WINDOW'S FRAME KEEPS THE SCAN LOOK; ONLY THE CHART IS THE MEMBER'S. The header strip
+  // (`--drill-canvas`) and the list wear the canvas of the built-in scan look (a new /charts tab's settings, following the
+  // app theme), as before the chart followed the main chart. Taking the CHART's canvas gave a member with a light main
+  // chart a cream frame under the app theme's pale text. The chart widget keeps its own (main chart) canvas.
+  const frameEntry = useMemo(() => {
+    const seed = uctDefaultTabSettings()
+    return widgetOwnChrome({ type: 'chart', opts: followOpts({ settings: seed }, false, appTheme, seed) }, chartsTheme)
+  }, [appTheme, chartsTheme])
   // Held by content, as on /charts: it is part of the workspace value, and a board write that changes no canvas (a timeframe
   // press) must not render every widget that reads the workspace.
   const ownCanvasById = useMemo(() => {
     const out = {}
-    for (const w of board.widgets) {
+    for (const w of mainBoard.widgets) {
       const entry = widgetOwnChrome(w, chartsTheme)
       if (entry) out[w.id] = entry
     }
-    const chartEntry = out[CHART_WIDGET_ID] || widgetCanvasByType.chart
-    if (chartEntry) out[LIST_WIDGET_ID] = chartEntry
+    const listEntry = frameEntry || out[CHART_WIDGET_ID] || widgetCanvasByType.chart
+    if (listEntry) out[LIST_WIDGET_ID] = listEntry
     return out
-  }, [board.widgets, chartsTheme, widgetCanvasByType])
+  }, [mainBoard.widgets, chartsTheme, widgetCanvasByType, frameEntry])
   const [heldCanvasById, setHeldCanvasById] = useState(ownCanvasById)
   const widgetCanvasById = sameStructure(heldCanvasById, ownCanvasById) ? heldCanvasById : ownCanvasById
   if (widgetCanvasById !== heldCanvasById) setHeldCanvasById(widgetCanvasById)
-  const drillCanvas = widgetCanvasById[CHART_WIDGET_ID]?.canvas || widgetCanvasByType.chart?.canvas || null
+  const chartCanvas = widgetCanvasById[CHART_WIDGET_ID]?.canvas || widgetCanvasByType.chart?.canvas || null
+  const drillCanvas = frameEntry?.canvas || chartCanvas
 
   const firstSym = drill?.items?.[0]?.t || null
   const baseWorkspace = useDrillWorkspace({
@@ -227,7 +288,7 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
   const markOn = board.markDay !== false
   const replayOn = !!board.replay
   const dayIso = drill?.date || null
-  const markColor = markColorFor(drillCanvas)
+  const markColor = markColorFor(chartCanvas)
   const { markDay, replayCutoff } = scanDayView({ markDay: markOn, replay: replayOn, date: dayIso, live: !!drill?.live })
   const setDayPref = useCallback((k, v) => {
     onBoardChange(b => ({ ...b, [k]: v }))
@@ -510,10 +571,10 @@ export default function BreadthDrillModal({ drill, latestDate, onRetry, onClose,
                 dir={deck.dir}
                 // Clicking a card selects it (and points Focus at it) without leaving the grid.
                 onSelect={(sym) => setSym('A', sym)}
-                chartSettings={hoursBoard.widgets.find(w => w.id === CHART_WIDGET_ID)?.opts?.settings || null}
-                // The enlarged chart's settings gear (and its legend edits) write the
-                // Focus chart's look, which every card draws with.
-                onChartSettingsChange={(next) => onBoardChange(b => ({ ...b, widgets: b.widgets.map(x => (x.id === CHART_WIDGET_ID ? { ...x, opts: { ...x.opts, settings: next } } : x)) }))}
+                chartSettings={mainBoard.widgets.find(w => w.id === CHART_WIDGET_ID)?.opts?.settings || null}
+                // The enlarged chart's settings gear (and its legend edits) write the member's main chart, which the
+                // Focus chart and every card draw with.
+                onChartSettingsChange={(next) => { if (next) splitOpts({ settings: next }) }}
                 toolbarStart={(
                   <>
                     <FilterButton filters={deck.filters} total={total} shown={deck.shownRows.length} />

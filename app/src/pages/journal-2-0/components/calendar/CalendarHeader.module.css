@@ -28,10 +28,8 @@
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.4px;
   cursor: pointer;
   border-radius: var(--radius-md);
-  text-transform: uppercase;
 }
 
 .pill:hover {
@@ -39,12 +37,12 @@
 }
 
 .pillActive {
-  background: var(--ut-gold);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  color: var(--text);
 }
 
 .pillActive:hover {
-  background: var(--ut-gold);
+  background: color-mix(in srgb, var(--text) 13%, transparent);
 }
 
 .periodNav {
@@ -85,8 +83,6 @@
 
 .modeLabel {
   font-size: 11px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -108,8 +104,6 @@
 
 .statLabel {
   font-size: 10px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 

@@ -1,5 +1,5 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState, lazy } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import NavBar from './NavBar'
 import MobileNav from './MobileNav'
 import CommandPaletteGate from './CommandPaletteGate'
@@ -13,6 +13,7 @@ import { OTHER_TOURS } from '../pages/journal-2-0/components/notebook/onboarding
 import FeedbackWidget from './FeedbackWidget'
 import { registerFirstRunSlot } from './firstRun/firstRunStage'
 import ChartsDeskHost from '../pages/charts/ChartsDeskHost'
+import RouteErrorBoundary from './RouteErrorBoundary'
 import { usePageKey } from '../lib/routePageKey'
 import HubRoot from '../hub/HubRoot'
 import NotebookHubSection from '../hub/sections/NotebookHubSection'
@@ -20,6 +21,8 @@ import HomeHubSection from '../hub/sections/HomeHubSection'
 import useHubActive from '../hub/useHubActive'
 import { HubProvider } from '../hub/HubContext'
 import MoreSheet from './mobile/MoreSheet'
+import AppTabBar from './mobile/AppTabBar'
+import { useIsTouch } from '../hooks/useBreakpoint'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
 import { TickerHubProvider } from './mobile/TickerHubContext'
 import TickerHubSheet from './mobile/TickerHubSheet'
@@ -32,11 +35,24 @@ import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVa
 import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
+import { syncStatusBar } from '../lib/statusBar'
+import { hasNativeCapability } from '../lib/nativeBridge'
+// X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
+// carries neither (ContinuityHost.jsx)
+const ContinuityHost = lazy(() => import('./ContinuityHost'))
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
 const AccountHours = lazy(() => import('./AccountHours').catch(() => ({ default: () => null })))
 const UpdateReadyToast = lazy(() => import('./UpdateReadyToast').catch(() => ({ default: () => null })))
+// The phone app's home-screen quick actions and in-place links (lib/quickActions.js). Off first load like the two above:
+// it costs the Notebook's byte budget nothing, and it mounts only in a shell with the `quick-actions` capability.
+// The scheduled-deletion notice renders nothing for nearly every member, so it is off first load too (it made room in
+// the Notebook's byte budget for the quick actions above: first open read 1,233 B under master on a local build).
+const DeletionBanner = lazy(() => import('./DeletionBanner').catch(() => ({ default: () => null })))
+// The page's one general toast (lib/appToast.js): lib/ code with no screen of its own says a sentence through it.
+const AppToast = lazy(() => import('./AppToast').catch(() => ({ default: () => null })))
+const NativeRouteListener = lazy(() => import('./NativeRouteListener').catch(() => ({ default: () => null })))
 
 function usePageTracking() {
   const location = useLocation()
@@ -90,7 +106,8 @@ export default function Layout({ children }) {
   // The floating Help "?" stays off /charts (owner 11-15): it sat over the workspace's top row.
   // Every other page keeps it; on a chart, "?" (the chart toolbar's key) still opens the shortcuts.
   // Breadth's top bar owns the top-right corner too, so it stays off /breadth as well.
-  const { pathname, hash } = useLocation()
+  const { pathname, hash, key: locationKey } = useLocation()
+  const navigationType = useNavigationType()
   const onCharts = /^\/charts(\/|$)/.test(pathname)
   const onBreadth = /^\/breadth(\/|$)/.test(pathname)
   usePageTracking()
@@ -133,6 +150,10 @@ export default function Layout({ children }) {
     el.dataset.theme = t === 'light' ? 'light' : t === 'oled' ? 'oled' : 'dark'
   }, [prefs.theme])
 
+  // iOS app program PR-11: the status bar's text follows the theme (dark text on a light theme).
+  // Runs after the theme effect above; a no-op outside a shell with `status-bar`.
+  useEffect(() => { syncStatusBar(document.documentElement) }, [prefs.theme])
+
   // Smooth theme transitions
   useEffect(() => {
     document.documentElement.style.transition = 'background-color 0.3s ease, color 0.3s ease'
@@ -157,6 +178,10 @@ export default function Layout({ children }) {
   // which already requires (max-width:1023px) and (pointer:coarse), so this
   // single read already means "hub enabled AND the viewport is touch."
   const hubActive = useHubActive()
+  // Mount decisions only (never layout): whether the help menu must be mounted to answer More's "Help & feedback".
+  const isTouch = useIsTouch()
+  // Desktop keeps the "?" off Charts and Breadth (their own corners); touch mounts it everywhere (see the mount).
+  const feedbackOffHere = !isTouch && (onCharts || onBreadth)
 
   // F4 / A2R-01 (WCAG 2.4.1): "Skip to main content" moves focus to <main>, which takes focus
   // only programmatically (tabIndex -1). ⛔ Focused here, never by the anchor's own jump: a bare
@@ -165,11 +190,38 @@ export default function Layout({ children }) {
   // ⛔ (review of #3467, F1) <main> is the app's scroller and is no longer remounted by a navigation: a new PAGE opens at the
   // top, set before its paint (no jump); an in-page hash link (#anchor) keeps its own scroll
   const scrolledPageRef = useRef(pageKey)
+  // iOS app program (2026-12-19, mobile plan §2.2): Back (the top bar's chevron, the edge swipe, the browser's own)
+  // returns to where the member was in the list, not its top. Each history entry's scroll is remembered as it moves;
+  // a POP restores it once the page has grown tall enough to hold it (a list still loading is retried for ~1 s).
+  const scrollMemoRef = useRef(new Map())
+  useEffect(() => {
+    const el = mainRef.current
+    if (!el || !locationKey) return undefined
+    const memo = scrollMemoRef.current
+    const onScroll = () => {
+      memo.delete(locationKey)
+      memo.set(locationKey, el.scrollTop)
+      if (memo.size > 60) memo.delete(memo.keys().next().value)
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [locationKey])
   useLayoutEffect(() => {
     if (scrolledPageRef.current === pageKey) return
     scrolledPageRef.current = pageKey
     if (hash) return
-    if (mainRef.current) mainRef.current.scrollTop = 0
+    const el = mainRef.current
+    if (!el) return
+    const saved = navigationType === 'POP' ? scrollMemoRef.current.get(locationKey) : undefined
+    el.scrollTop = 0
+    if (!(saved > 0) || typeof requestAnimationFrame !== 'function') return
+    let frames = 0
+    const restore = () => {
+      if (scrolledPageRef.current !== pageKey) return
+      el.scrollTop = saved
+      if (Math.abs(el.scrollTop - saved) > 2 && ++frames < 60) requestAnimationFrame(restore)
+    }
+    restore()
   }, [pageKey])   // eslint-disable-line react-hooks/exhaustive-deps
   const skipToMain = (e) => {
     e.preventDefault()
@@ -195,13 +247,12 @@ export default function Layout({ children }) {
           </div>
           {/* Desktop sidebar — hidden at <=1024px via CSS */}
           <NavBar onOpenPalette={openPalette} />
-          {/* Mobile top bar — shown at <=1024px via CSS. Its top-left menu
-              button opens the ONE unified MoreSheet. The bottom tab bar that
-              duplicated it route-for-route was removed 2026-09-01 (owner
-              call): on touch, the hamburger is the app menu everywhere, and
-              the phone chart shell — which hides this top bar — carries its
-              own Menu trigger in the symbol strip via MoreSheetContext. */}
-          <MobileNav onMenu={openMore} onOpenPalette={openPalette} />
+          {/* Mobile top bar — shown at <=1024px via CSS: Back (detail routes), title, search, movers, bell.
+              ⭐ 2026-12-19 (owner decision, iOS app plan v2 §14): the menu door moved to the bottom tab bar's
+              "More" tab (AppTabBar, below <main>), and the hamburger left, so the ONE MoreSheet still has one
+              door per screen. The phone chart shell, which hides both bars, keeps its own Menu trigger in the
+              symbol strip via MoreSheetContext. */}
+          <MobileNav onOpenPalette={openPalette} />
           {/* HubProvider wraps <main> (not just HubRoot): Phase 3 section
               controllers call useHubMode()/useHubCursor() from INSIDE the
               pages <main> renders, and the hub cannot own an index into a
@@ -231,6 +282,9 @@ export default function Layout({ children }) {
                   nothing on the page; the slot itself is empty and has no box at all.
                   components/firstRun/firstRunStage.js; rail Layout.firstRunSlot.test.jsx. */}
               <div ref={registerFirstRunSlot} data-first-run-slot="" />
+              {/* iOS PR-7b: "Your account will be deleted on ..." + Cancel deletion, only while scheduled. */}
+              <Suspense fallback={null}><DeletionBanner /></Suspense>
+              <Suspense fallback={null}><AppToast /></Suspense>
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
               <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>
@@ -246,7 +300,10 @@ export default function Layout({ children }) {
                 {/* ⭐ (2026-11-30, page switches) the PAGE is remounted per path here, under this boundary, not the whole
                     shell above it (lib/routePageKey.js): this boundary stays mounted, so a switch to a page whose chunk is
                     still loading keeps the page it leaves on screen (a transition) instead of painting an empty <main>. */}
-                <Fragment key={pageKey}>{children ?? <Outlet />}</Fragment>
+                {/* QA pass 3 follow-up (O12): the page's own error boundary, INSIDE the shell. App.jsx's boundary sits
+                    above Layout, so offline (a page whose code was never fetched) its "You are offline" page took the
+                    top bar and the tab bar with it. Here the bars stay; a tab tap tries the next page. */}
+                <RouteErrorBoundary inShell><Fragment key={pageKey}>{children ?? <Outlet />}</Fragment></RouteErrorBoundary>
               </Suspense>
             </main>
             {/* Backdrop dim behind the desktop nav while it is hovered-open, so the
@@ -267,7 +324,10 @@ export default function Layout({ children }) {
                 (`<GlobalVoiceGate/>`), never a descendant of `<Layout/>`.
                 Gating it would mean editing App.jsx or FloatingOrb.jsx, both
                 outside this file's scope — see the Wiring engineer's report. */}
-            {!hubActive && !onCharts && !onBreadth && <FeedbackWidget />}
+            {/* 2026-12-19 (one floating control per screen, owner decision): on touch the "?" is not drawn at all
+                (FeedbackWidget.module.css); its menu opens from More → "Help & feedback" (MoreSheet), so it is
+                mounted on every touch page, the chart and Breadth included, to answer that door. */}
+            {!hubActive && !feedbackOffHere && <FeedbackWidget />}
             {/* §3.7 — the Notebook's controller mounts HERE rather than inside its page,
                 the only section that does. Rule 12 forbids editing NotebookTab.jsx, and
                 R-18's `data-note-card-id` makes the note list readable from the DOM, so the
@@ -282,9 +342,15 @@ export default function Layout({ children }) {
             <HomeHubSection />
             <HubRoot />
           </HubProvider>
+          {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
+              begins. Display none at >= 1025 px and on the full-screen phone chart. */}
+          <AppTabBar onMore={() => setMoreOpen((v) => !v)} moreOpen={moreOpen} />
           <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
           <TickerHubSheet />
+          {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
+          <Suspense fallback={null}><ContinuityHost /></Suspense>
           <CommandPaletteGate ref={paletteRef} />
+          {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />

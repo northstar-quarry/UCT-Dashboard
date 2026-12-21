@@ -26,12 +26,18 @@
  *   R2 ...a move of ROW_HOVER_STILL_PX or more starts the still rest again (a smaller one does not), and a pointer that keeps
  *      moving is named by the plain rest, ROW_HOVER_REST_MS from entering
  *   R3 ...its draw is rendered in its task and timed (the budget's sample); CONTROL: a fast page's rest is neither
+ *   R4 (2026-12-20, linked8 row clicks: 2-3 of 8 charts prepared by the click) A BIG BOARD (more than PRESS_RENDER_MAX_CHARTS)
+ *      stages a still row at ROW_HOVER_STILL_MS on a fast page too; CONTROL: a board of 3 waits the plain rest, and a pointer
+ *      moving across the row stages nothing before it
+ *   R5 (2026-12-21, linked8 row clicks 0% <=60 ms) ...AND ITS QUEUE RUNS AT ONCE (pressBoard `prompt`: the press scheduler, one
+ *      chart per task), its bars asked at the rest (ROW_PRESS_INTENT); CONTROL: a measured slow device's still rest stages
+ *      the row with the input-quiet steps
  *   C1 (the rig's profiles: the press's after-paint pre-render ran inside the click's window) a click that comes before the
  *      press's pre-render ran drops it, while the switch is still held (the centre not yet moved); CONTROL: a press alone
  *      names its row
  * Mutation proof (remote runs): the still rule's `h.slow` arm forced false -> R1, R2 red; the move's re-arm removed -> R2 red;
  * the move's still-px check removed -> R2 red; the slow rest's timePressRender/flushSync dropped -> R3 red; onRowSelect's
- * cancel removed -> C1 red.
+ * cancel removed -> C1 red. (2026-12-21) the rest's `prompt` dropped -> R5 red; its warm removed -> R5 red.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -44,7 +50,7 @@ const SMALL = 12         // < VIRTUALIZE_MIN_ROWS
 const mkItems = (n, prefix) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, sym: `${prefix}${i}`, notes: '' }))
 const WITH_GAP = { order: ['flag', 'sym', 'price', 'vol', 'chg', 'gap'] }   // Gap %: a LIVE column of the library
 
-const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map(), flushed: 0, steps: 0, drawMs: 0 }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map(), flushed: 0, steps: 0, drawMs: 0, warms: [] }))
 vi.mock('../components/chart/pressBoard', async (orig) => {
   const m = await orig()
   return { ...m, runRowPrepStep: () => { hoisted.steps += 1; return m.runRowPrepStep() } }
@@ -85,7 +91,7 @@ vi.mock('../context/AuthContext', async () => {
 })
 vi.mock('../utils/prefetchBars', () => ({
   prefetchBars: () => {}, prefetchBarsToIDB: () => {}, prefetchAllTimeframes: () => {},
-  prefetchBarOnIntent: () => {}, prefetchListAllTimeframes: () => {}, warmMemFromIDB: () => {},
+  prefetchBarOnIntent: (sym, tf, o) => { hoisted.warms.push([sym, tf, o ?? null]) }, prefetchListAllTimeframes: () => {}, warmMemFromIDB: () => {},
   prefetchVisibleList: () => {}, prewarmVisibleList: () => {},
 }))
 // A NEW prices object on every call, as a live feed hands one over on every tick: the rows' values must not
@@ -563,6 +569,66 @@ describe('a slow device names a resting row sooner (pressBoard.slowPressDevice, 
     const s = bv.pressRenderStats().samples
     expect(s.length, 'the slow rest is a sample of the budget').toBe(bv.PRESS_RENDER_SAMPLES)
     expect(s[s.length - 1]).toBeGreaterThanOrEqual(hoisted.drawMs)
+  })
+
+  it('R4 a big board stages a still row at ROW_HOVER_STILL_MS on a fast page; CONTROL: a board of 3 waits the plain rest, and a moving pointer stages nothing early', async () => {
+    const { ROW_HOVER_REST_MS, ROW_HOVER_STILL_MS, ROW_HOVER_STILL_PX } = await import('./Watchlists')
+    const offs = []
+    const charts = (n) => { for (let i = 0; i < n; i++) offs.push(pb.registerPressChart(() => 'D0')) }
+    try {
+      const view = await mount()
+      measured(30)
+      expect(pb.slowPressDevice(), 'a fast page').toBe(false)
+      charts(pb.PRESS_RENDER_MAX_CHARTS)
+      act(() => { enter(row(view.container, 'D2')) })
+      tick(ROW_HOVER_STILL_MS + 5)
+      expect(hoisted.named, 'CONTROL: a board of 3 waits the plain rest').toEqual([])
+      tick(ROW_HOVER_REST_MS)
+      expect(hoisted.named).toEqual([['D0', 'D2']])
+      hoisted.named.length = 0
+      charts(5)   // a board of 8
+      act(() => { enter(row(view.container, 'D3')) })
+      tick(ROW_HOVER_STILL_MS - 5)
+      expect(hoisted.named, 'not before the still rest').toEqual([])
+      tick(10)
+      expect(hoisted.named, 'a big board stages the still row before the plain rest').toEqual([['D0', 'D3']])
+      expect(pb.stagedRowFor('D0')).toBe('D3')
+      expect(hoisted.steps, 'the rest draws nothing in its own task').toBe(0)
+      hoisted.named.length = 0
+      const b = row(view.container, 'D6')
+      act(() => { enter(b, 10) })
+      let t = 0, x = 10
+      while (t + 10 < ROW_HOVER_REST_MS) { tick(10); t += 10; x += ROW_HOVER_STILL_PX * 2; act(() => { move(b, x) }) }
+      expect(hoisted.named, 'a pointer moving across the row stages nothing early').toEqual([])
+      tick(ROW_HOVER_REST_MS - t + 1)
+      expect(hoisted.named, 'the plain rest stands behind the still one').toEqual([['D0', 'D6']])
+    } finally { for (const off of offs) off() }
+  })
+
+  it('R5 a big board\'s still row is prepared at once and its bars asked at the rest; CONTROL: a slow device keeps the quiet steps', async () => {
+    const { ROW_HOVER_STILL_MS, ROW_PRESS_INTENT } = await import('./Watchlists')
+    const offs = []
+    const charts = (n) => { for (let i = 0; i < n; i++) offs.push(pb.registerPressChart(() => 'D0')) }
+    try {
+      const view = await mount()
+      measured(30)
+      charts(8)
+      hoisted.warms.length = 0
+      act(() => { enter(row(view.container, 'D3')) })
+      tick(ROW_HOVER_STILL_MS + 5)
+      expect(pb.stagedRowFor('D0')).toBe('D3')
+      expect(pb.rowPrepPrompt(), 'the still row\'s queue runs at once, one chart per task').toBe(true)
+      expect(hoisted.warms.filter(([s, , o]) => s === 'D3' && o === ROW_PRESS_INTENT).length, 'its bars are asked at the rest, undebounced').toBeGreaterThan(0)
+      expect(hoisted.steps, 'the rest draws nothing in its own task').toBe(0)
+      // CONTROL: a measured slow device stages the row on its still rest, with the input-quiet steps
+      pb.cancelRowPrep()
+      measured(pb.PRESS_RENDER_SLOW_MS + 40)
+      expect(pb.slowPressDevice()).toBe(true)
+      act(() => { enter(row(view.container, 'D5')) })
+      tick(ROW_HOVER_STILL_MS + 5)
+      expect(pb.stagedRowFor('D0'), 'NON-VACUITY: the slow rest staged its row').toBe('D5')
+      expect(pb.rowPrepPrompt(), 'a slow device keeps the input-quiet steps').toBe(false)
+    } finally { for (const off of offs) off() }
   })
 })
 

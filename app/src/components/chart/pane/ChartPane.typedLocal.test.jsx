@@ -16,7 +16,8 @@ const heldRows = vi.fn(() => 0)
 const poolWarm = vi.fn()
 const deepJoined = vi.fn(() => Promise.resolve(true))
 const deepPending = vi.fn(() => false)
-vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), deviceWarm: (...a) => deviceWarm(...a), devicePaints: (...a) => devicePaints(...a), heldPaints: (...a) => heldPaints(...a), deviceAhead: (...a) => deviceAhead(...a) }))
+const deepUnavailable = vi.fn(() => false)
+vi.mock('../../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), warmTypedSymbol: (...a) => storeWarm(...a), warmTypedCandidates: (...a) => poolWarm(...a), lakeJoined: (...a) => lakeJoined(...a), heldRows: (...a) => heldRows(...a), deepJoinedFor: (...a) => deepJoined(...a), deepPending: (...a) => deepPending(...a), deepUnavailable: (...a) => deepUnavailable(...a), deviceWarm: (...a) => deviceWarm(...a), devicePaints: (...a) => devicePaints(...a), heldPaints: (...a) => heldPaints(...a), deviceAhead: (...a) => deviceAhead(...a) }))
 const deviceWarm = vi.fn(() => Promise.resolve(true))
 const devicePaints = vi.fn(() => true)
 const heldPaints = vi.fn(() => false)
@@ -50,6 +51,7 @@ const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() 
 beforeEach(() => {
   search.props.length = 0; published.length = 0; deviceOn.v = true; standing.v = null
   for (const m of [storeWarm, poolWarm, legacyWarm, heldRows, deviceWarm, devicePaints, heldPaints, deviceAhead]) m.mockReset()
+  deepPending.mockImplementation(() => false); deepUnavailable.mockImplementation(() => false)
   deviceAhead.mockImplementation(() => Promise.resolve(true))
   heldPaints.mockImplementation(() => false)
   deviceWarm.mockImplementation(() => Promise.resolve(true)); devicePaints.mockImplementation(() => true); heldRows.mockImplementation(() => 0)
@@ -123,9 +125,10 @@ test('F2 three fast texts: one publish, of the last', async () => {
   expect(published).toEqual([['NVDA', 'NVDS']])
 })
 
-test('not named: rows short of the view; the device rule refuses the copy (CONTROL: the tests above)', async () => {
+test('not named: rows short of the view (its deep history still due); the device rule refuses the copy (CONTROL: the tests above)', async () => {
   const need = viewNeed(null, 'D')
   heldRows.mockImplementation(() => need - 1)
+  deepPending.mockImplementation(() => true)
   pane()
   chartSearch().onTypedLocal(['AMZN'])
   await wait(SETTLE)
@@ -436,4 +439,36 @@ test('PA1 the device lane reads the guess at this timeframe and the linked ones,
   expect(deviceWarm.mock.calls.map((c) => c[0]), "the store's own read of the guess").not.toContain('AAPL')
   await wait(SETTLE)
   expect(published.filter(([, t]) => t === 'AAPL'), 'a guess named').toEqual([])
+})
+
+// ⭐ (2026-12-21, the mixed-load diag pass: 8 of 47 typed names refused 'covers', every one a W / M pane whose whole series is
+// shorter than the view) A SHORT SET WITH NOTHING MORE COMING COVERS THE VIEW: the flip's own exemption (../shadowWhole,
+// useDoubleBuffer 'shadow-short'), never a looser one.
+//   CW1 a W pane, a short weekly series with no deep history due: named; CONTROL deep history due / unavailable / no rows: not
+test('CW1 a short W series with nothing more coming is named; CONTROL: its deep history due, failed, or no rows: not named', async () => {
+  const need = viewNeed(null, 'W')
+  heldRows.mockImplementation((s) => (s === 'MRVL' ? need - 100 : 0))
+  pane({ tf: 'W' })
+  chartSearch().onTypedLocal(['MRVL'])
+  await wait(SETTLE)
+  expect(published, 'a whole short series').toEqual([['NVDA', 'MRVL']])
+  expect(deepPending).toHaveBeenCalledWith('MRVL', 'W', expect.anything())
+  cleanup(); search.props.length = 0; published.length = 0; standing.v = null
+  deepPending.mockImplementation(() => true)
+  pane({ tf: 'W' })
+  chartSearch().onTypedLocal(['MRVL'])
+  await wait(SETTLE)
+  expect(published, 'its deep history still due').toEqual([])
+  cleanup(); search.props.length = 0
+  deepPending.mockImplementation(() => false); deepUnavailable.mockImplementation(() => true)
+  pane({ tf: 'W' })
+  chartSearch().onTypedLocal(['MRVL'])
+  await wait(SETTLE)
+  expect(published, 'its deep history failed or shed').toEqual([])
+  cleanup(); search.props.length = 0
+  deepUnavailable.mockImplementation(() => false); heldRows.mockImplementation(() => 0)
+  pane({ tf: 'W' })
+  chartSearch().onTypedLocal(['MRVL'])
+  await wait(SETTLE)
+  expect(published, 'no rows at all').toEqual([])
 })

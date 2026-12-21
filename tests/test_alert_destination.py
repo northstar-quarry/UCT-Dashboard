@@ -112,6 +112,14 @@ CONVERTED = {
     # 2026-11-11 — the chart-data synthetic monitor (P0a) and its web-pod dead-man: born on the
     # OPS resolver (one poster, api/services/chart_monitor/alerting.py), never a literal read.
     "api/services/chart_monitor/alerting.py",
+    # 2026-12-19 -- community reports (iOS app PR-5, App Store Guideline 1.2): a ping per new
+    # report and the once-only 20-hour "still open" reminder. Born on the OPS resolver
+    # (`ops_webhook(producer="ugc_reports")`, imported lazily), never a literal read.
+    "api/services/ugc_reports.py",
+    # 2026-12-19 -- self-serve account deletion (iOS app PR-7b): one ping when a scheduled
+    # deletion fails (it retries every tick). Born on the OPS resolver
+    # (`ops_webhook(producer="account_deletion")`, imported lazily), never a literal read.
+    "api/services/account_deletion.py",
     # TERM-011 step 5, 2026-09-27 — the OPS member of D7's nine, converted to the shared
     # resolver rather than its own dedicated variable because it is the OUTAGE ORACLE and
     # must not fail closed. `_post_discord` and the `start_liveflow_monitor` gate both ask
@@ -160,6 +168,10 @@ CONVERTED = {
     # reader), an ops message (a closed-set kind, the service, a time; never the provider's text or a
     # key), resolved lazily inside `_post` with producer="llm_provider_account_refusal".
     "api/services/llm_provider_alert.py",
+    # 2026-12-19 (iOS app lane E) -- the weekly browser / desktop / iOS scorecard and the App Review
+    # demo-account alert (app_review_check posts through this module's `_post_ops`). New (never a literal
+    # reader), ops messages (counts and check names, never member data), resolved lazily inside `_post_ops`.
+    "api/services/client_scorecard.py",
 }
 
 # ══════════════════════════════════════════════════════════════════════════════

@@ -1,7 +1,7 @@
 /* The Journal workspace, in UCT Signature style (docs/uct-signature-style.md): graphite panels,
    #1a1b1f cards with hairline rows, grey text, colour only on signed numbers, and gold ONLY on what
    is current or chosen (the open board's tab, a ticked option). Sentence case everywhere. */
-.page { display: flex; flex-direction: column; gap: 12px; min-width: 0; color: #ededed; }
+.page { display: flex; flex-direction: column; gap: 10px; min-width: 0; color: #ededed; }
 /* The Signature text tones as the app's own text tokens, for everything on a board. The shared Notebook views are
    restyled for a board in THEIR stylesheets, which may name tokens only (a11y/notebookContrast.test.js): this is
    where those tokens get the board's values (docs/uct-signature-style.md: text, bright, dim, faint). */
@@ -12,13 +12,13 @@
    SnapshotFrame.module.css). A note's widget stays on the Notebook's scale (styles/notebookTokens.lint.test.js);
    on a board the same views take the Signature sizes, and those are the board's to define: here, by value
    (fs = font size, r = corner radius, s = spacing, each named for its px). */
-.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-34: 34px; --jb-fs-40: 40px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
-.top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 320px; overflow-x: auto; scrollbar-width: none; }
+.page { --jb-fs-11_5: 11.5px; --jb-fs-12_5: 12.5px; --jb-fs-16: 16px; --jb-fs-18: 18px; --jb-fs-22: 22px; --jb-fs-26: 26px; --jb-fs-34: 30px; --jb-fs-40: 34px; --jb-r-5: 5px; --jb-r-7: 7px; --jb-r-10: 10px; --jb-s-1: 1px; --jb-s-3: 3px; --jb-s-6: 6px; --jb-s-7: 7px; --jb-s-10: 10px; --jb-s-14: 14px; }
+.top { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid #1f2024; }
+.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; max-width: 40%; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
-  appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 14px; font-weight: 600;
-  padding: 8px 10px; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; min-height: 36px;
+  appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 13px; font-weight: 600;
+  padding: 6px 10px; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; min-height: 32px;
 }
 .tab:hover { color: #ededed; }
 .tab[aria-selected='true'] { color: #f8f7f3; border-bottom-color: var(--ut-gold); }
@@ -26,22 +26,28 @@
 .tab:focus-visible, .btn:focus-visible, .wBtn:focus-visible, .row:focus-visible, .wBar:focus-visible, .input:focus-visible {
   outline: 2px solid rgba(248, 247, 243, 0.5); outline-offset: 2px;
 }
-.actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .btn {
   appearance: none; border: 0; background: rgba(248, 247, 243, 0.06); color: #ededed; font: inherit;
-  font-size: 12.5px; font-weight: 600; padding: 0 11px; border-radius: 7px; cursor: pointer; min-height: 30px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 500; padding: 0 10px; border-radius: 6px; cursor: pointer; min-height: 28px; white-space: nowrap;
   transition: background 0.12s ease, color 0.12s ease;
 }
 .btn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.11); color: #f8f7f3; }
 .btn:disabled { opacity: 0.3; cursor: default; }
 /* A control that is on (Customize, a narrowed filter) takes the Selected tone, never gold. */
 .btn[aria-pressed='true'] { background: #2c2e33; color: #f8f7f3; }
-.bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; padding-left: 10px; border-left: 1px solid #26282c; }
+/* A filter that opens a list says so with a small chevron, as the range and side menus do. */
+.bar .btn svg { opacity: 0.7; margin-right: -2px; }
 .barLabel { color: #93939a; font-size: 12px; }
-.barNote { color: #93939a; font-size: 12px; margin-left: auto; }
+/* The board's one status line takes whatever room is left and gives it up first (it never pushes the actions onto
+   a second row): a long note is cut short, with the whole of it in its tooltip. */
+.barNote { color: #93939a; font-size: 12px; flex: 1 1 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.barNote:empty { visibility: hidden; }
 .input {
   border: 1px solid transparent; background: #0f1012; color: #ededed; font: inherit; font-size: 12.5px;
-  padding: 0 10px; border-radius: 7px; min-height: 30px; width: 110px; transition: border-color 0.12s ease;
+  padding: 0 10px; border-radius: 6px; min-height: 28px; width: 96px; transition: border-color 0.12s ease;
 }
 .input:hover { border-color: #26282c; }
 .input::placeholder { color: #93939a; }
@@ -56,29 +62,47 @@
 .empty p { margin: 0 0 4px; }
 
 .w {
-  height: 100%; display: flex; flex-direction: column; min-width: 0; background: #1a1b1f; border: 1px solid rgba(248, 247, 243, 0.05);
-  border-radius: 9px; overflow: hidden; transition: border-color 0.15s ease;
+  height: 100%; display: flex; flex-direction: column; min-width: 0; background: var(--jb-card, #1a1b1f); border: 1px solid rgba(248, 247, 243, 0.05);
+  /* The Charts board's widget frame (ChartsWorkspace.module.css .widgetUct): 10px corners and the same soft shadow,
+     so a Journal board, a Charts board and the Breadth page read as one family of cards. */
+  border-radius: 10px; overflow: hidden; transition: border-color 0.15s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px rgba(0, 0, 0, 0.28);
 }
 .w:hover, .w:focus-within { border-color: rgba(248, 247, 243, 0.1); }
 .board[data-edit] .w { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); }
-.wHead { display: flex; align-items: center; gap: 8px; padding: 11px 14px 6px; min-width: 0; min-height: 26px; }
+.wHead { display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; min-width: 0; height: 34px; min-height: 34px; flex: 0 0 34px; box-sizing: border-box;
+  border-bottom: 1px solid var(--jb-line, #222327); background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 2%, transparent); }
+/* The widget's glyph, in the title's white (the Charts header's .uctIdent). */
+.wIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; color: var(--jb-soft, #a9a59b); }
 .wBar { cursor: grab; }
 .wBar:active { cursor: grabbing; }
 .wGrip { color: #7d7a72; font-size: 12px; letter-spacing: -2px; }
-.wTitle { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; color: #c9c6be; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wTag { color: #93939a; font-size: 11.5px; white-space: nowrap; padding: 1px 7px; border-radius: 5px; background: rgba(248, 247, 243, 0.06); }
+.wTitle { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0; line-height: 1; color: var(--jb-ink, #f8f7f3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The window controls, behind one hairline (the Charts header's .uctCtrl). Nothing in it: no hairline either. */
+.wCtrl { display: inline-flex; align-items: center; gap: 0; padding-left: 4px; margin-left: 2px; flex: none; }
+.wCtrl:empty { display: none; }
+.wTag { color: var(--jb-muted, #93939a); font-size: 11.5px; white-space: nowrap; padding: 1px 7px; border-radius: 5px; background: rgba(248, 247, 243, 0.06); }
+/* Example numbers: a plain notice, never gold (gold means chosen), with a dotted edge so it reads as "not yours yet". */
+.wSample { color: var(--jb-soft, #c9c6be); border: 1px dashed var(--jb-line, rgba(248, 247, 243, 0.22)); background: transparent; }
 .wSpace { flex: 1; }
 .wBtn {
-  appearance: none; border: 0; background: none; color: #a9a59b; font: inherit; font-size: 16px; line-height: 1;
-  width: 26px; height: 26px; border-radius: 6px; cursor: pointer; opacity: 0; flex: none; margin: -4px -4px -4px 0;
+  appearance: none; border: 0; background: none; color: var(--jb-soft, #a9a59b); font: inherit; font-size: 14px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 26px; border-radius: 6px; cursor: pointer; opacity: 1; flex: none; padding: 0;
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
-.w:hover .wBtn, .w:focus-within .wBtn, .board[data-edit] .wBtn, .stack .wBtn { opacity: 1; }
-.wBtn:hover { background: rgba(248, 247, 243, 0.07); color: #ededed; }
-.wBody { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
+.wBtn[data-open] { background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 10%, transparent); color: var(--jb-ink, #f8f7f3); }
+.wBtn:hover { opacity: 1; background: color-mix(in srgb, var(--jb-ink, #f8f7f3) 8%, transparent); color: var(--jb-ink, #f8f7f3); }
+.wBtn[aria-label^='Remove']:hover { color: #e8665a; background: rgba(232, 102, 90, 0.14); }
+.wBody { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
+/* A market widget (the Charts board's own) draws its own padding and rows: the card only frames it. */
+.wBody:has(> [data-market]) { padding: 0 4px 4px; }
 .wInner { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 100%; container-type: inline-size; }
 .part {
   min-width: 0; container-type: inline-size;
+}
+/* A market widget keeps the Charts board's look exactly; only the Journal's own pieces are re-toned below. */
+.part:not([data-market]) {
   /* A piece of the Journal drawn in a board widget reads the Signature tokens: it sits on the widget's card, so
      its own surfaces are the card's colour (no box inside the box), its lines are hairlines and its corners soft. */
   --bg: #151619; --bg-surface: #1a1b1f; --bg-elevated: #222327; --bg-hover: #222327;
@@ -87,30 +111,40 @@
   --gain: #3fbf9a; --loss: #e8665a; --success-ink: #3fbf9a; --danger-ink: #e8665a;
 }
 /* Plain words, sentence case: no capitals-only or tracked-out labels inside a board widget. */
-.part * { text-transform: none !important; letter-spacing: 0 !important; }
-.part input[type='checkbox'], .part input[type='radio'] { accent-color: #c9c6be; }
-.part select, .part input[type='text'], .part input[type='search'], .part input[type='date'], .part input[type='number'] {
+.part:not([data-market]) * { text-transform: none !important; letter-spacing: 0 !important; }
+.part:not([data-market]) input[type='checkbox'], .part:not([data-market]) input[type='radio'] { accent-color: #c9c6be; }
+.part:not([data-market]) select, .part:not([data-market]) input[type='text'], .part:not([data-market]) input[type='search'], .part:not([data-market]) input[type='date'], .part:not([data-market]) input[type='number'] {
   background: #0f1012; border-color: transparent; border-radius: 7px;
 }
-.part select:hover, .part input:hover { border-color: #26282c; }
+.part:not([data-market]) select:hover, .part:not([data-market]) input:hover { border-color: #26282c; }
+.part[data-market] {
+  height: 100%; display: flex; flex-direction: column;
+  /* The widget paints the card's own colour (no darker box inside the card), with the card's hairlines. */
+  --bg-surface: #1a1b1f; --widget-canvas: #1a1b1f; --border: #26282c;
+}
+/* The card's title bar already names the widget: its own capitals-only title row is dropped, and the row itself
+   goes when nothing else is on it (on the Charts board the same row carries its tools). */
+.part[data-market] [data-chrome='subrow'] > span:first-child { display: none; }
+.part[data-market] [data-chrome='subrow']:not(:has(button, [role='tab'], select, input)) { display: none; }
+.part[data-market] > * { flex: 1; min-height: 0; }
 /* The one primary action of a piece ("+ Add trade") is the soft primary button, never a gold fill. */
 .part :global(.btn-primary) { background: rgba(248, 247, 243, 0.08) !important; border-color: transparent !important; color: #f8f7f3 !important; box-shadow: none !important; }
 .part :global(.btn-primary):hover { background: rgba(248, 247, 243, 0.13) !important; }
 .part :global(.btn) { border-radius: 7px; }
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
-.wNote { margin: 0; color: #a9a59b; font-size: 13px; line-height: 1.45; padding: 8px 0; }
-.wSmall { margin: 0; color: #93939a; font-size: 11.5px; line-height: 1.5; }
-.wLink { color: #ededed; text-decoration: underline; }
+.wNote { margin: 0; color: var(--jb-muted, #a9a59b); font-size: 13px; line-height: 1.45; padding: 8px 0; }
+.wSmall { margin: 0; color: var(--jb-muted, #93939a); font-size: 11.5px; line-height: 1.5; }
+.wLink { color: var(--jb-ink, #ededed); text-decoration: underline; }
 /* Links inside a widget ("Add stops to see R for more trades") are quiet text links, never gold. */
-.wInner a { margin-left: 0; color: #c9c6be; text-decoration: underline; text-decoration-color: rgba(248, 247, 243, 0.3); text-underline-offset: 2px; }
-.wInner a:hover { color: #f8f7f3; text-decoration-color: currentColor; }
+.wInner a { margin-left: 0; color: var(--jb-soft, #c9c6be); text-decoration: underline; text-decoration-color: rgba(248, 247, 243, 0.3); text-underline-offset: 2px; }
+.wInner a:hover { color: var(--jb-ink, #f8f7f3); text-decoration-color: currentColor; }
 /* A widget's table: hairline rows on the card, a faint sentence-case header, no boxes. */
-.wInner table { font-size: 12.5px; color: #ededed; }
-.wInner th { padding: 4px 8px 7px; border-bottom: 1px solid #26282c; color: #93939a; font-size: 11.5px; font-weight: 600; }
+.wInner table { font-size: 12.5px; color: var(--jb-ink, #ededed); }
+.wInner th { padding: 4px 8px 7px; border-bottom: 1px solid var(--jb-line, #26282c); color: var(--jb-muted, #93939a); font-size: 11.5px; font-weight: 600; }
 /* No colour on a cell itself: a signed figure keeps its up or down tone, the rest inherit the table's. */
-.wInner td { padding: 7px 8px; border-bottom: 1px solid #26282c; transition: background 0.12s ease; }
-.wInner td:first-child { color: #c9c6be; font-weight: 500; }
+.wInner td { padding: 7px 8px; border-bottom: 1px solid var(--jb-line, #26282c); transition: background 0.12s ease; }
+.wInner td:first-child { color: var(--jb-soft, #c9c6be); font-weight: 500; }
 .wInner tbody tr:last-child td { border-bottom: 0; }
 .wInner tbody tr:hover td { background: rgba(248, 247, 243, 0.04); }
 .wInner th:first-child, .wInner td:first-child { padding-left: 2px; }
@@ -122,6 +156,11 @@
   display: flex; flex-direction: column; background: #111214; border: 1px solid #383b41; border-radius: 12px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); color: #ededed; overflow: hidden;
 }
+.panelWide { width: min(440px, calc(100vw - 32px)); }
+/* The Charts board's look page, inside the Journal settings window (its own card styles come with it). */
+.lookPage { display: flex; flex-direction: column; gap: 10px; }
+.shot { display: inline-flex; }
+.colourCtl { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .panelHead { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
 .panelTitle { margin: 0; font-size: 15px; font-weight: 700; color: #f8f7f3; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panelBody { overflow: auto; min-height: 0; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
@@ -165,7 +204,14 @@
      voice orb (styles/tokens.css: what floats permanently sits BELOW every sheet a person opened). */
   .panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 82vh; border-radius: 14px 14px 0 0; z-index: var(--z-modal, 1000); }
   .btn, .tab, .input { min-height: 44px; }
+  /* One row on a desktop; on a phone each part has its own: the tabs across, then the filters, then the actions. */
+  .tabs { max-width: none; flex: 1 1 100%; }
+  .bar { flex: 1 1 100%; padding-left: 0; border-left: 0; }
+  .bar button { min-height: 44px; }
+  .barNote { flex: 1 1 100%; order: 3; text-align: left; white-space: normal; }
+  .barNote:empty { display: none; }
   .wBtn { width: 44px; height: 44px; opacity: 1; }
+  .wHead { height: auto; min-height: 44px; flex-basis: auto; }
   .row, .field { min-height: 48px; }
 }
 
@@ -177,7 +223,7 @@
 .col[role='button'] { cursor: pointer; }
 .col[role='button']:hover { background: rgba(255, 255, 255, 0.05); }
 .col:focus-visible { box-shadow: 0 0 0 2px rgba(248, 247, 243, 0.5); }
-.colUp, .colDown { position: absolute; left: 12%; right: 12%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--info, #6ea8fe); }
+.colUp, .colDown { position: absolute; left: 50%; width: min(64%, 14px); transform: translateX(-50%); min-height: 2px; border-radius: 3px 3px 0 0; background: var(--info, #6ea8fe); }
 .colDown { border-radius: 0 0 3px 3px; background: var(--ind-warn, #e0a03c); }
 .colsEnds { display: flex; justify-content: space-between; color: #93939a; font-size: 11px; font-variant-numeric: tabular-nums; }
 .heat { height: 100%; min-height: 120px; display: flex; flex-direction: column; gap: 6px; }
@@ -205,24 +251,30 @@
 /* Up and down colours: the engine's views draw a gain in --info and a loss in --ind-warn. */
 /* Classic is the Signature pair (#3fbf9a up, #e8665a down), on the charts and on every signed number alike. */
 .page[data-palette='classic'] { --info: #3fbf9a; --ind-warn: #e8665a; --success-ink: #3fbf9a; --danger-ink: #e8665a; }
-.page[data-style='outlined'] .w { background: transparent; border-color: rgba(255, 255, 255, 0.14); }
-.page[data-spacing='compact'] { gap: 8px; }
-.page[data-spacing='compact'] .wHead { padding: 7px 10px 2px; }
-.page[data-spacing='compact'] .wBody { padding: 2px 10px 8px; }
-.page[data-spacing='compact'] .stack { gap: 4px; }
+/* The look (gaps, headers, rows, corners, borders, shadows) is the Charts board's own stylesheet
+   (charts/density/boardDensity.css), reading the data-dn-* the page carries and the frame's uct-frame / data-uct-header /
+   data-chrome hooks. ⚰️ data-spacing and data-style (the Journal's own two settings) were retired 2026-12-19. */
+/* A UCT theme (journalLook.js themeVars): the card wears the theme's colour and ink. */
+/* (.w, .wTitle and .wIcon read --jb-card / --jb-ink themselves: a board theme sets them on the page, a widget's own
+   colours on its card, and the nearer one wins.) A widget given its own card colour wears it even when outlined. */
+.w[data-own-colours][data-card='outlined'] { background: var(--jb-card, transparent); }
 
 /* ── One widget's own frame (widgetLook.js: "Show the title", "Card") ── */
 /* No title: the content starts at the top of the card; the menu floats in the corner and shows on hover or focus.
    The title itself stays the section's name for a screen reader (aria-label), so nothing is lost by hiding it. */
 .w[data-head='off'] { position: relative; }
 .w[data-head='off'] .wHead { position: absolute; z-index: 2; top: 6px; right: 8px; padding: 0; min-height: 0; pointer-events: none; }
-.w[data-head='off'] .wHead > :not(.wBtn) { display: none; }
-.w[data-head='off'] .wBtn { pointer-events: auto; margin: 0; background: #1a1b1f; }
+.w[data-head='off'] .wHead { height: auto; flex-basis: auto; }
+.w[data-head='off'] .wHead > :not(.wCtrl) { display: none; }
+.w[data-head='off'] .wCtrl { border-left: 0; padding-left: 0; }
+/* With no title bar the controls float over the content: shown on hover or focus (and always on touch, below). */
+.w[data-head='off'] .wBtn { pointer-events: auto; margin: 0; background: #1a1b1f; opacity: 0; }
+.w[data-head='off']:hover .wBtn, .w[data-head='off']:focus-within .wBtn, .board[data-edit] .w[data-head='off'] .wBtn { opacity: 1; }
 .w[data-head='off'] .wBtn:hover { background: #222327; }
 .w[data-head='off'] .wBody { padding-top: 14px; }
-.w[data-card='filled'] { background: #1a1b1f; border-color: rgba(248, 247, 243, 0.05); }
-.w[data-card='outlined'] { background: transparent; border-color: rgba(255, 255, 255, 0.14); }
-.w[data-card='bare'], .w[data-card='bare']:hover, .w[data-card='bare']:focus-within { background: transparent; border-color: transparent; }
+.w[data-card='filled'] { background: var(--jb-card, #1a1b1f); border-color: rgba(248, 247, 243, 0.05); }
+.w[data-card='outlined'] { background: transparent; border-color: rgba(255, 255, 255, 0.14); box-shadow: none; }
+.w[data-card='bare'], .w[data-card='bare']:hover, .w[data-card='bare']:focus-within { background: transparent; border-color: transparent; box-shadow: none; }
 .board[data-edit] .w[data-card='bare'] { border-color: rgba(255, 255, 255, 0.16); }
 /* "Row height: compact" on a table */
 .wInner [data-dense] td { padding-top: 3px; padding-bottom: 3px; }
@@ -246,8 +298,86 @@
 /* No pointer to hover with (a phone, a tablet): a widget's menu button is always shown. Without this a widget with
    its title off would have no visible way into its own settings on a tablet. */
 @media (hover: none) {
-  .wBtn { opacity: 1; }
+  .wBtn, .w[data-head='off'] .wBtn { opacity: 1; }
 }
 
 /* The search box's own clear button is the browser's (blue in Chrome): drawn light grey to match the window. */
 .search::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.9); cursor: pointer; }
+
+/* The board look's row settings (charts/density/boardDensity.css reads [data-chrome-row]; the Journal's shared table
+   and list views carry no such hook, so the same settings are applied to their rows here). A widget's own value wins
+   over the board's, as on Charts. */
+:is([data-dn-rows='relaxed'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='relaxed']) .wInner td { padding-top: 10px; padding-bottom: 10px; }
+:is([data-dn-rows='compact'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='compact']) .wInner td { padding-top: 4px; padding-bottom: 4px; }
+:is([data-dn-rows='dense'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='dense']) .wInner td { padding-top: 2px; padding-bottom: 2px; }
+:is([data-dn-rows='relaxed'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='relaxed']) .wInner li { padding-top: 6px; padding-bottom: 6px; }
+:is([data-dn-rows='dense'] :global(.uct-frame):not([data-dn-rows]), :global(.uct-frame)[data-dn-rows='dense']) .wInner li { padding-top: 0; padding-bottom: 0; min-height: 0; }
+:is([data-dn-dividers='none'] :global(.uct-frame):not([data-dn-dividers]), :global(.uct-frame)[data-dn-dividers='none']) .wInner :is(td, th, li) { border-bottom-color: transparent; border-top-color: transparent; }
+:is([data-dn-stripes='on'] :global(.uct-frame):not([data-dn-stripes]), :global(.uct-frame)[data-dn-stripes='on']) .wInner :is(tbody tr:nth-child(even) td, li:nth-child(even)) { background-color: color-mix(in srgb, var(--jb-ink, #f8f7f3) 3.5%, transparent); }
+
+/* ── Tabs in one slot (Charts' widget tabs): plain labels, the open one bright with the 2px gold line (UCT Signature
+   2b.1). The strip scrolls sideways when the slot holds more than fit. ── */
+.board { position: relative; }
+.wTabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; flex: 0 0.15 auto; }
+/* In a tabbed slot the tabs come first: the tags give up their room before a tab does. */
+.w[data-tabbed] .wTag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w[data-tabbed] .wSpace { flex: 1 1 0; min-width: 0; }
+.wTabs::-webkit-scrollbar { display: none; }
+.wTabWrap { display: inline-flex; align-items: center; flex: none; }
+.wTab { height: 100%; padding: 0 8px; border: 0; background: transparent; color: var(--jb-muted, #a9a59b); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.wTab:hover { color: var(--jb-ink, #ededed); }
+.wTab[aria-selected='true'] { color: var(--jb-ink, #ededed); box-shadow: inset 0 -2px 0 var(--ut-gold); }
+.wTabX, .wTabAdd { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--jb-muted, #a9a59b); cursor: pointer; flex: none; }
+.wTabX:hover, .wTabAdd:hover { color: var(--jb-ink, #ededed); background: color-mix(in srgb, var(--jb-ink, #ededed) 8%, transparent); }
+.wTabAdd { align-self: center; margin-left: 2px; }
+.wTabName { height: 24px; align-self: center; width: 140px; font-size: 12.5px; }
+
+/* ── Floating over the board: a card lifted above the grid, dragged by its bar, sized from its corner. ── */
+.floatBox { position: absolute; z-index: 30; display: flex; min-width: 240px; min-height: 160px; }
+.floatBox > .w { flex: 1; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); }
+.wFloatBar { cursor: grab; touch-action: none; }
+.wFloatBar:active { cursor: grabbing; }
+.wFloatSize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; }
+.w[data-floating] { position: relative; }
+
+/* ── Where a new widget will land, shown while the picker is open (Charts' ghost placement). ── */
+.ghost { display: flex; align-items: center; justify-content: center; border: 1.5px dashed color-mix(in srgb, var(--text, #ededed) 35%, transparent);
+  border-radius: 10px; background: color-mix(in srgb, var(--text, #ededed) 4%, transparent); color: var(--text-muted, #a9a59b); font-size: 12px; pointer-events: none; }
+
+/* ── A widget open in its own window leaves a note in its place. ── */
+.wPopped { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 100%; }
+.popPage { min-height: 100vh; padding: 8px; display: flex; box-sizing: border-box; }
+.popPage > .w { flex: 1; }
+
+/* ── "Show on board" from the widget settings window: a short ring around the widget. ── */
+.w[data-focused] { outline: 2px solid color-mix(in srgb, var(--text, #ededed) 55%, transparent); outline-offset: 2px; }
+
+/* ── The widget settings window with its rail (the Charts settings window: every widget on the board, left). ── */
+.panelRail { width: min(720px, calc(100vw - 32px)); }
+.panelSplit { display: flex; min-height: 0; flex: 1; }
+.panelSplit > .panelBody { flex: 1; min-width: 0; }
+.rail { width: 210px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 8px 10px 10px; border-right: 1px solid rgba(255, 255, 255, 0.06); min-height: 0; }
+.railList { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; }
+.railRow { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: #a9a59b; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.railRow[data-depth] { padding-left: 22px; }
+.railRow:hover { background: rgba(255, 255, 255, 0.04); color: #ededed; }
+.railRow[aria-current='true'] { background: #2c2e33; color: #ededed; font-weight: 600; }
+.railName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.railDot[data-in-use] { width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); flex: none; }
+.showOn { align-self: flex-start; }
+
+/* ── A board tab's right-click menu, and a tab being renamed (the Charts layout dock). ── */
+.tabMenu { position: fixed; z-index: 70; min-width: 160px; padding: 4px; display: flex; flex-direction: column; background: #1a1b1f; border: 1px solid #383b41; border-radius: 9px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+.tabMenuItem { padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #ededed; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.tabMenuItem:hover:not(:disabled), .tabMenuItem:focus-visible { background: #2c2e33; outline: none; }
+.tabMenuItem:disabled { color: #6b6862; cursor: default; }
+.tabName { height: 28px; width: 160px; align-self: center; }
+
+/* A widget's "more" menu (JournalBoard WidgetMenu): the board tab menu's look, with a glyph before each word. */
+.wMenu { position: fixed; z-index: 80; min-width: 200px; padding: 4px; display: flex; flex-direction: column; background: #1a1b1f; border: 1px solid #383b41; border-radius: 9px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+.wMenuItem { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #ededed; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.wMenuItem svg { color: #a9a59b; flex: none; }
+.wMenuItem:hover, .wMenuItem:focus-visible { background: #2c2e33; outline: none; }
+.wMenuItem[data-danger]:hover, .wMenuItem[data-danger]:focus-visible { color: #e8665a; }
+.wMenuItem[data-danger]:hover svg, .wMenuItem[data-danger]:focus-visible svg { color: #e8665a; }
+@media (max-width: 640px) { .wMenuItem { min-height: 44px; } }

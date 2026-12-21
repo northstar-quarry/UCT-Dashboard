@@ -14,6 +14,7 @@
  */
 
 import UIcon from '../../../components/ui/UIcon'
+import { renderInlineMarkdown } from '../../../lib/inlineMarkdown'
 
 export default function CompassOverview({ overview, onScrollToProfile }) {
   if (!overview) return null
@@ -49,13 +50,14 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ut-gold, #c9a84c)' }}>
           <UIcon name="compass" size={12} style={{ verticalAlign: '-1px', marginRight: 5 }} />Compass overview
         </div>
-        <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', gap: 12 }}>
           {/* PACKET-W CP1 (fingerprint 425778f2c): label only -- the `regime`
-              prop/field name is unchanged, only the displayed word is. */}
-          {regime && <span>Exposure Backdrop: <strong>{regime}</strong> · </span>}
+              prop/field name is unchanged, only the displayed word is. Each fact is its own item, so no
+              separator dangles when the next one is absent. */}
+          {regime && <span>Exposure backdrop: <strong style={{ color: 'var(--text-bright)' }}>{String(regime).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())}</strong></span>}
           {active_interventions_count > 0 && (
             <span style={{ color: 'var(--loss, #ef4444)' }}>
-              {active_interventions_count} alert{active_interventions_count === 1 ? '' : 's'} ·{' '}
+              {active_interventions_count} alert{active_interventions_count === 1 ? '' : 's'}
             </span>
           )}
           {pending_profile_suggestions_count > 0 && (
@@ -77,7 +79,7 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
             Profile {!onboarded && <span style={{ color: 'var(--ut-gold, #c9a84c)' }}>· not onboarded yet</span>}
           </div>
           <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)', maxHeight: 60, overflow: 'hidden' }}>
-            {profile_excerpt || <em style={{ color: 'var(--text-muted)' }}>No profile yet — Compass will build one as you interact.</em>}
+            {renderInlineMarkdown(profile_excerpt) || <em style={{ color: 'var(--text-muted)' }}>No profile yet — Compass will build one as you interact.</em>}
           </div>
           {onScrollToProfile && (
             <button
@@ -99,7 +101,7 @@ export default function CompassOverview({ overview, onScrollToProfile }) {
           </div>
           {this_weeks_focus ? (
             <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)' }}>
-              {this_weeks_focus}
+              {renderInlineMarkdown(this_weeks_focus)}
             </div>
           ) : (
             <em style={{ fontSize: 11, color: 'var(--text-muted)' }}>

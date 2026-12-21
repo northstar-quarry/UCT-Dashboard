@@ -257,7 +257,17 @@ def follower_sync(force: bool = False) -> None:
         logger.debug("[ticker_search_index] follower sync failed: %s", e)
 
 
+
+# Lane Q 2026-12-20: the web lifespan sets this to boot_pace's member hold (off unless BOOT_HOLD_WARMERS), so
+# this module never imports boot_pace and bars-api, which runs it too, keeps it unset.
+_before_start = None
+
 def _liquidity_loop(sleep=time.sleep) -> None:
+    if _before_start is not None:
+        try:
+            _before_start()
+        except Exception:  # noqa: BLE001
+            pass
     while True:
         try:
             n = refresh_liquidity()
@@ -301,6 +311,122 @@ def _grouped_dollar_volume(today, sessions: int = _GROUPED_SESSIONS, fetch=None)
         if got >= sessions:
             break
     return {k: sums[k] / counts[k] for k in sums}
+
+
+# ── Symbols search must not offer (L9 audit, 2026-12-19) ─────────────────────────
+# Measured on production (build 20261219T1041Z): 389 searchable symbols had no current daily bar. Read against Massive's
+# whole reference and 20 sessions of its grouped daily, they are TWO different things:
+#
+#   377 are LIVE securities the app serves no bars for: preferred series, structured products and rights, which the
+#   vendor spells with a lowercase marker (`ABRpD`, `FpC`, `AIIAr`). Since 2026-11-18 every whole-market reader skips
+#   such a ticker (api/services/vendor_symbols.py: it has no app key), and a per-ticker ask of the upper-cased spelling
+#   (`ABRPD`) answers nothing, so the chart is a two-bar stub from 11-17 or empty. Upper-casing also COLLIDES: `BCpC`
+#   (Brunswick's preferred C) overwrote Balchem's `BCPC` row here and `TpC` overwrote Tutor Perini's `TPC`, so both
+#   companies carried a preferred's name and type and were missing from the common-share list. Rule 1 keeps every
+#   vendor-marked listing out of the index (switch TICKER_SEARCH_SKIP_VENDOR_MARKED, on; 0 = the old rows).
+#
+#   The rest, and 70+ more L9 did not file as dead (EQR, KVUE, QRVO, WBD, AVB, ...), are DELISTED: rule 2
+#   (`dead_symbols`). A symbol is dead when tonight's whole reference (`fresh_reference`) lists it as delisted, lists it
+#   active in NO market and as no index name, AND the whole-market grouped daily shows no print of it in the last
+#   DEAD_PRINT_SESSIONS settled sessions. Either signal alone is not enough: the reference can lag a delisting by days,
+#   and a thin listing can go sessions without a print. A dead symbol STAYS in the index (`contains`, the bars carry
+#   check and direct entry are unchanged) and an exact-symbol search still answers it; it is only not suggested (prefix,
+#   contains and name matches, and the browser's keystroke lists). Switch TICKER_SEARCH_HIDE_DEAD: unset = DRY (decided
+#   and logged, nothing hidden), 1 = hidden, 0 = not decided at all (no reference read).
+def _skip_vendor_marked() -> bool:
+    return os.environ.get("TICKER_SEARCH_SKIP_VENDOR_MARKED", "1").strip() != "0"
+
+
+DEAD_ENV = "TICKER_SEARCH_HIDE_DEAD"
+DEAD_PRINT_SESSIONS = 10
+
+
+def dead_mode() -> str:
+    """'hide' (TICKER_SEARCH_HIDE_DEAD=1), 'off' (=0) or 'dry' (unset or anything else: decided and logged only)."""
+    v = os.environ.get("TICKER_SEARCH_HIDE_DEAD", "").strip().lower()
+    return "hide" if v in ("1", "hide") else ("off" if v in ("0", "off") else "dry")
+
+
+def dead_print_sessions() -> int:
+    try:
+        n = int(os.environ.get("TICKER_SEARCH_DEAD_SESSIONS", str(DEAD_PRINT_SESSIONS)))
+    except ValueError:
+        return DEAD_PRINT_SESSIONS
+    return max(3, n)
+
+
+def recent_prints(today, sessions: int, fetch=None):
+    """The app symbols (`reference_symbol` keys) with a print in the whole-market grouped daily of the last `sessions`
+    sessions before `today`, or None when fewer than `sessions` sessions could be read in sessions*2+6 weekdays-or-not
+    (a failed read answers {} like a holiday: too few answers means no decision, never "nothing printed")."""
+    from datetime import timedelta as _td
+    if fetch is None:
+        from api.services import massive
+        fetch = massive.get_grouped_daily_ohlcv
+    out: set = set()
+    got, d = 0, today
+    for _ in range(sessions * 2 + 6):
+        d = d - _td(days=1)
+        if d.weekday() >= 5:
+            continue
+        rows = fetch(d.isoformat()) or {}
+        if not rows:
+            continue
+        got += 1
+        out.update(reference_symbol(k) for k in rows)
+        if got >= sessions:
+            return out
+    return None
+
+
+def dead_symbols(candidates, reference, printed) -> set:
+    """Rule 2: the candidates `reference` (a `fresh_reference` answer) lists as delisted, active in no market and as no
+    index name, that have no print in `printed` (a `recent_prints` answer). An unread reference or print set (None)
+    decides nothing: an empty set."""
+    if not reference or printed is None:
+        return set()
+    active, inactive = reference.get("active") or set(), reference.get("inactive") or set()
+    index_names = {s for s, _r in (reference.get("indices") or [])}
+    return {s for s in candidates
+            if s in inactive and s not in active and s not in index_names and s not in printed}
+
+
+_DEAD: frozenset = frozenset()
+_SNAP_RULES = False
+
+
+def _decide_dead(candidates, today=None, reference=None, printed=None) -> frozenset:
+    """Rule 2 at build time: the dead set and ONE log line naming the count, the mode and a sample. Never raises: any
+    failure is an empty set (nothing hidden)."""
+    mode = dead_mode()
+    if mode == "off":
+        return frozenset()
+    try:
+        if today is None:
+            from datetime import datetime as _dt
+            from zoneinfo import ZoneInfo as _ZI
+            today = _dt.now(_ZI("America/New_York")).date()
+        n = dead_print_sessions()
+        ref = reference if reference is not None else fresh_reference()
+        prt = printed if printed is not None else (recent_prints(today, n) if ref else None)
+        if not ref or prt is None:
+            logger.warning("[ticker_search_index] dead symbols: not decided (%s unread); nothing hidden",
+                           "reference" if not ref else "grouped daily")
+            return frozenset()
+        dead = frozenset(dead_symbols(candidates, ref, prt))
+    except Exception as e:  # noqa: BLE001 -- a search aid never breaks the build
+        logger.warning("[ticker_search_index] dead symbols: not decided (%s); nothing hidden", e)
+        return frozenset()
+    logger.info("[ticker_search_index] dead symbols: %d of %d (delisted, active nowhere, no print in %d sessions) %s; "
+                "e.g. %s", len(dead), len(candidates), n,
+                "HIDDEN from suggestions" if mode == "hide" else f"DRY: still offered ({DEAD_ENV}=1 hides)",
+                ",".join(sorted(dead)[:12]))
+    return dead
+
+
+def hidden() -> frozenset:
+    """The symbols search does not suggest right now: the build's dead set when TICKER_SEARCH_HIDE_DEAD=1, else none."""
+    return _DEAD if dead_mode() == "hide" else frozenset()
 
 
 def _sort_key(rank: int, row: dict, liq: dict) -> tuple:
@@ -412,12 +538,23 @@ def _collect_rows() -> list[dict]:
 
     # 1) Stocks + ETFs (market='stocks': CS/ETF/ETN/ADRC/…)
     try:
+        from api.services.vendor_symbols import marked as _marked
+        skip_marked, n_marked = _skip_vendor_marked(), 0
         for r in massive.list_reference_tickers(active=True, market="stocks"):
-            sym = (r.get("ticker") or "").strip().upper()
+            raw = (r.get("ticker") or "").strip()
+            if _marked(raw):
+                # rule 1 (see `dead_symbols`' block): a lowercase-marked listing has no app key and no bars here, and
+                # its upper case can name another company (`BCpC` is not Balchem's `BCPC`)
+                n_marked += 1
+                if skip_marked:
+                    continue
+            sym = raw.upper()
             if not sym or sym.startswith("I:"):
                 continue
             at = ticker_types.normalize_type((r.get("type") or ""), "stocks")
             _put(sym, r.get("name"), at, _friendly_exchange(r.get("primary_exchange")), ref=r)
+        logger.info("[ticker_search_index] vendor-marked listings %s: %d (preferred series, rights: no app key, no bars)",
+                    "skipped" if skip_marked else "KEPT (TICKER_SEARCH_SKIP_VENDOR_MARKED=0)", n_marked)
     except Exception as e:
         logger.warning("[ticker_search_index] stocks fetch failed: %s", e)
 
@@ -466,7 +603,7 @@ def _collect_rows() -> list[dict]:
 def build_index() -> int:
     """(Re)build the in-memory index + write the disk snapshot. Returns row count.
     Serialized — concurrent callers coalesce onto the first build."""
-    global _INDEX, _BY_SYM, _BUILT_AT, _BUILDING, _SNAP_V
+    global _INDEX, _BY_SYM, _BUILT_AT, _BUILDING, _SNAP_V, _DEAD
     with _LOCK:
         if _BUILDING:
             return len(_INDEX)
@@ -480,15 +617,17 @@ def build_index() -> int:
             r["name_lc"] = r["name"].lower()
         rows.sort(key=lambda r: r["sym"])
         by_sym = {r["sym"]: r for r in rows}
+        dead = _decide_dead(set(by_sym))      # rule 2, decided off the lock (it reads the vendor)
         with _LOCK:
             _INDEX = rows
             _BY_SYM = by_sym
             _BUILT_AT = time.time()
             _SNAP_V = SNAPSHOT_V
+            _DEAD = dead
         try:
             tmp = _SNAP_PATH + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"built_at": _BUILT_AT, "v": SNAPSHOT_V,
+                json.dump({"built_at": _BUILT_AT, "v": SNAPSHOT_V, "dead": sorted(dead),
                            "rows": [{"s": r["sym"], "n": r["name"], "t": r["type"],
                                      "e": r["exch"], "eid": r.get("entity_id"), "mt": r.get("mt")} for r in rows]},
                           fh, separators=(",", ":"))
@@ -503,7 +642,7 @@ def build_index() -> int:
 
 
 def _load_snapshot() -> bool:
-    global _INDEX, _BY_SYM, _BUILT_AT, _SNAP_V
+    global _INDEX, _BY_SYM, _BUILT_AT, _SNAP_V, _DEAD, _SNAP_RULES
     try:
         with open(_SNAP_PATH, "r", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -520,6 +659,9 @@ def _load_snapshot() -> bool:
             _BY_SYM = {r["sym"]: r for r in rows}
             _BUILT_AT = float(data.get("built_at") or 0.0)
             _SNAP_V = int(data.get("v") or 1)
+            # a follower takes the leader's decision; a snapshot written before the rules hides nothing and is stale
+            _DEAD = frozenset(data.get("dead") or ())
+            _SNAP_RULES = "dead" in data
         logger.info("[ticker_search_index] loaded %d rows from snapshot", len(rows))
         return True
     except FileNotFoundError:
@@ -532,7 +674,10 @@ def _load_snapshot() -> bool:
 def start_background_build() -> None:
     """Load the disk snapshot instantly, then (re)build in a daemon thread if it's
     missing or stale. Also arms a daily refresh loop. Call once at web startup."""
-    fresh = _load_snapshot() and (time.time() - _BUILT_AT) < _REFRESH_TTL and _SNAP_V >= SNAPSHOT_V
+    # (2026-12-19) a snapshot from before the search rules (no "dead" key) is rebuilt at once: it still holds the
+    # vendor-marked rows (rule 1). Its rows serve meanwhile and `_SNAP_V` keeps the keystroke lists ready.
+    fresh = (_load_snapshot() and (time.time() - _BUILT_AT) < _REFRESH_TTL and _SNAP_V >= SNAPSHOT_V
+             and _SNAP_RULES)
 
     def _loop():
         if not fresh:
@@ -564,7 +709,7 @@ def common_stocks_encoded() -> tuple[bytes, bool]:
     """(the JSON bytes of `common_stocks()`, ready?) built ONCE per index build (review of #3079, M1): a hit serves the
     cached bytes, never a copy of the index, two filters, a sort and a JSON encode of thousands of symbols."""
     with _LOCK:
-        key = (_BUILT_AT, _SNAP_V, len(_INDEX))
+        key = (_BUILT_AT, _SNAP_V, len(_INDEX), hidden())
         if _COMMON_CACHE["key"] == key and _COMMON_CACHE["body"] is not None:
             return _COMMON_CACHE["body"], _COMMON_CACHE["ready"]
     body = common_stocks()
@@ -580,7 +725,7 @@ _ETF_CACHE: dict = {"key": None, "body": None, "ready": False}
 def etfs_encoded() -> tuple[bytes, bool]:
     """(2026-11-29) (the JSON bytes of `etfs()`, ready?), built once per index build like `common_stocks_encoded`."""
     with _LOCK:
-        key = (_BUILT_AT, _SNAP_V, len(_INDEX))
+        key = (_BUILT_AT, _SNAP_V, len(_INDEX), hidden())
         if _ETF_CACHE["key"] == key and _ETF_CACHE["body"] is not None:
             return _ETF_CACHE["body"], _ETF_CACHE["ready"]
     body = etfs()
@@ -602,7 +747,9 @@ def etfs() -> dict:
     # NOT ready (never cached): a ready-but-empty list sent public for an hour would keep every browser's ETF text cold
     if v < SNAPSHOT_V or not rows:
         return {"ready": False, "built_at": at or None, "count": 0, "rows": []}
-    out = sorted([r["sym"], r.get("exch") or ""] for r in rows if r.get("type") == "etf" and r.get("sym"))
+    hide = hidden()
+    out = sorted([r["sym"], r.get("exch") or ""] for r in rows
+                 if r.get("type") == "etf" and r.get("sym") and r["sym"] not in hide)
     return {"ready": bool(out), "built_at": at or None, "count": len(out), "rows": out}
 
 
@@ -618,7 +765,10 @@ def common_stocks() -> dict:
     if v < SNAPSHOT_V or not rows:
         return {"ready": False, "built_at": at or None, "count": 0, "rows": [], "other": []}
     out, other = [], []
+    hide = hidden()
     for r in rows:
+        if r["sym"] in hide:
+            continue
         mt = r.get("mt") or ""
         if mt in COMMON_TYPES:
             out.append([r["sym"], r.get("exch") or ""])
@@ -677,7 +827,8 @@ def fund_not_applicable(sym: str, why: str) -> dict | None:
 
 def status() -> dict:
     return {"rows": len(_INDEX), "built_at": _BUILT_AT, "building": _BUILDING,
-            "snapshot": _SNAP_PATH, "liquidity_symbols": len(_LIQ), "liquidity_at": _LIQ_AT}
+            "snapshot": _SNAP_PATH, "liquidity_symbols": len(_LIQ), "liquidity_at": _LIQ_AT,
+            "dead": len(_DEAD), "dead_mode": dead_mode(), "hidden": len(hidden())}
 
 
 # ── Search ───────────────────────────────────────────────────────────────────
@@ -702,6 +853,7 @@ def search(q: str, limit: int = 25, types: set | None = None) -> list[dict]:
     with _LOCK:
         idx = _INDEX
         liq = _LIQ
+    hide = hidden()
     scored: list[tuple[tuple, dict]] = []
     for r in idx:
         if types and r["type"] not in types:
@@ -721,6 +873,8 @@ def search(q: str, limit: int = 25, types: set | None = None) -> list[dict]:
                     rank = 3
                 elif ql in nlc:
                     rank = 4
+        if rank is not None and rank and sym in hide:
+            continue    # a dead symbol is not suggested; typed exactly (rank 0) it still answers (direct entry)
         if rank is not None:
             scored.append((_sort_key(rank, r, liq), r))
     scored.sort(key=lambda t: t[0])

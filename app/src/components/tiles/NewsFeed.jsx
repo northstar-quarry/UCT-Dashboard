@@ -5,6 +5,7 @@ import TickerPopup from '../TickerPopup'
 import ErrorState from '../ErrorState'
 import { SkeletonTileContent } from '../Skeleton'
 import styles from './NewsFeed.module.css'
+import { openExternal } from '../../lib/openExternal'
 
 // ⛔ NOT `fetch(url).then(r => r.json())` — a 402 answers JSON too, and
 // its `{detail}` body is truthy, so every `!data` loading guard below is
@@ -98,7 +99,8 @@ export default function NewsFeed({ data: propData }) {
                 className={`${styles.item} ${sentimentClass}`}
                 onClick={e => {
                   if (e.target.closest('a,[data-ticker-chip]')) return
-                  if (item.url) window.open(item.url, '_blank', 'noopener,noreferrer')
+                  // In the phone app the shell opens it (Safari view); elsewhere a new tab.
+                  if (item.url) openExternal(item.url)
                 }}
               >
                 <a

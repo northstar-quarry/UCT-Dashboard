@@ -686,6 +686,7 @@ PINNED_FAMILIES = [
     # The two telemetry beacons: anonymous-writable intake whose own durable quotas are the real limit.
     ("/api/perf/beacon", "public-intake"),
     ("/api/desktop/event", "public-intake"),
+    ("/api/app/event", "public-intake"),
     # ...and their admin reads stay admin-ops (the beacon prefixes are the exact doors, nothing wider).
     ("/api/admin/perf", "admin-ops"),
     ("/api/admin/desktop-events", "admin-ops"),

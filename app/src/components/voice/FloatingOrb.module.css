@@ -393,3 +393,82 @@
     display: none;
   }
 }
+
+/* iOS app program (2026-12-19): on touch the card sits BELOW every sheet and overlay (it was in the toast layer, above
+   the search overlay and the menu sheet, mobile UX audit problem 1). Same layer as the orb it points at. */
+@media (max-width: 1024px) {
+  .coachmark { z-index: var(--z-fab); }
+}
+
+/* iOS app program (2026-12-19): the touch tab bar owns the bottom edge, so the orb and its card clear it
+   (--m-float-base = the bar, or the home indicator where no bar shows). The chart-shell and terminal step-ups above
+   are more specific and still win where they apply. */
+@media (max-width: 1024px) {
+  .orbCluster { bottom: calc(12px + var(--m-float-base)); }
+  .coachmark { bottom: calc(84px + var(--m-float-base)); }
+}
+@media (max-width: 640px) {
+  .coachmark { bottom: calc(84px + var(--m-float-base)); }
+}
+
+/* ⭐ ONE floating control per screen (owner decision 2026-12-19; mobile UX audit problem 1). On touch the cluster is
+   the orb alone: Train Me, the screenshot paperclip and the specialist menu were three more floating buttons over the
+   content. They live in the Compass sheet now (press and hold the orb, CompassActionsSheet), so every function stays
+   one gesture away. A live session's badges stay. Desktop keeps the full cluster. */
+@media (max-width: 1024px) {
+  .orbCluster > :not(.orb):not(.trainBadge):not(.agentBadge) { display: none !important; }
+  .orb { -webkit-touch-callout: none; user-select: none; }
+}
+.coachTouchOnly { display: none; }
+@media (max-width: 1024px) {
+  .coachTouchOnly { display: inline; }
+}
+
+/* iOS / Android app (app defect D7, 2026-12-19): the edge tuck left a 14 px sliver of the 64 px orb, which read as
+   a broken half-off-screen control (iPad most of all), and the full orb sat over list and table data. In the app the
+   tucked orb SHRINKS INTO ITS CORNER instead: fully on screen, about a third of the area it covered, and still the
+   tap that wakes it (FloatingOrb.jsx consumeTuckTap). Browsers and the desktop app keep the slide-to-edge tuck. */
+:global(html[data-native]) .orbCluster.tuckedRight,
+:global(html[data-native]) .orbCluster.tuckedLeft {
+  transform: scale(0.56);
+  opacity: 0.85;
+}
+:global(html[data-native]) .orbCluster.tuckedRight { transform-origin: right bottom; }
+:global(html[data-native]) .orbCluster.tuckedLeft { transform-origin: left bottom; }
+/* App defect N2 (2026-12-20): the resting dot still reached into the right-hand data column (UCT 20's rating, Today's
+   Movers %, the Options Flow card amounts sit 14-46 px from the edge). On touch the dot is half the orb (32 px) and its
+   outer edge sits 4 px from the screen edge, inside the page's own gutter, so no column is under it; the orb starts
+   tucked there on touch (FloatingOrb.jsx). Translate first, then scale about the outer corner: 14 px -> 4 px. */
+@media (max-width: 1024px) {
+  :global(html[data-native]) .orbCluster.tuckedRight { transform: translateX(10px) scale(0.5); opacity: 0.8; }
+  :global(html[data-native]) .orbCluster.tuckedLeft { transform: translateX(-10px) scale(0.5); opacity: 0.8; }
+}
+/* App defect P3 (2026-12-20): the 32 px dot in the gutter still covered UCT 20 row 8's chevron (iPhone) and the edge of
+   Today's Movers % (iPad): the content runs to the screen edge right above the tab bar. Where the orb rests at its
+   own corner (never dragged: FloatingOrb.jsx `tuckDock`), the tucked dot DOCKS INTO THE TAB BAR'S RIGHT CORNER instead:
+   a 24 px dot centred on the bar's row, right of the More tab's icon and label, where the bar draws nothing. It drops
+   by the bar's half row plus the 12 px it floated above the bar plus half the dot; `min()` with --m-tabbar-h keeps it
+   where it was wherever no bar shows (the full-screen chart, the desktop rail: the token is 0 there). */
+@media (max-width: 1024px) {
+  :global(html[data-native]) .orbCluster.tuckedRight.tuckDock {
+    transform: translate(10px, var(--orb-dock-y)) scale(0.375);
+  }
+  :global(html[data-native]) {
+    --orb-dock-y: min(var(--m-tabbar-h), calc(24px + var(--m-tabbar-row) / 2));
+  }
+  /* the keyboard hides the bar (AppTabBar.module.css): nothing to dock into */
+  :global(html[data-native][data-keyboard-open]) { --orb-dock-y: 0px; }
+}
+/* QA pass 2 (2026-12-21), owner decision 4: the docked dot keeps its 24 px look and gets a 44 px-tall hit area. The dot
+   is the 64 px orb scaled by 0.375, so lengths here are divided by 0.375. Measured on production (WebKit app, 390 and
+   1032): the More tab's label ends at the dot's LEFT edge (label 334-362 px, dot 362-386 px), so a hit area centred on
+   the dot would take the right of "More" and its icon. It is anchored at the dot's left edge instead and runs right,
+   past the screen edge: on screen 28 x 44 (the screen ends 4 px past the dot), with no pixel of the More tab under it. */
+@media (max-width: 1024px) {
+  /* parity:exempt the tab-bar dock exists only in the phone apps (browsers and the desktop app keep the edge tuck, at full size); this is that dot's hit area */
+  :global(html[data-native]) .orbCluster.tuckedRight.tuckDock .orb::after {
+    content: ''; position: absolute; left: 0; top: 50%;
+    width: calc(var(--tap-min, 44px) / 0.375); height: calc(var(--tap-min, 44px) / 0.375);
+    transform: translateY(-50%);
+  }
+}

@@ -191,6 +191,16 @@ export function scopeActiveCount(scope) {
  * @param {Scope} scope
  * @returns {boolean}
  */
+/**
+ * How many FILTER facets are set: everything but the account. An account is always chosen, so it never counts as
+ * narrowing anything (the scope bar's "loud" state and Today's note both read this).
+ */
+export function scopeFilterCount(scope) {
+  const s = scope || EMPTY_SCOPE
+  return (scalarSet(s.from) || scalarSet(s.to) ? 1 : 0) + (scalarSet(s.symbol) ? 1 : 0)
+    + (arraySet(s.sides) ? 1 : 0) + (arraySet(s.setups) ? 1 : 0) + (arraySet(s.tags) ? 1 : 0)
+}
+
 export function scopeIsActive(scope) {
   return scopeActiveCount(scope) > 0
 }

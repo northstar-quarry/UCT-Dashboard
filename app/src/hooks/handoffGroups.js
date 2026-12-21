@@ -132,12 +132,13 @@ export function observeGroupSwitches(observer) { _observer = observer || null }
 
 /** THE KEY PRESS, in the order it must run (the board's setGroupSym calls this one function): every member's
  *  device read starts (primeGroup), THEN the group decides (decideGroupShow), so a copy the device already holds
- *  can be shown in this task. Returns the decision's answer. */
-export function beginGroupSwitch(scope, group, sym) {
+ *  can be shown in this task. Returns the decision's answer ('applied' when the group was SWAPPED imperatively: `swap`,
+ *  see decideGroupShow). */
+export function beginGroupSwitch(scope, group, sym, { swap = false } = {}) {
   const o = scope && group && sym ? _observer : null
   if (o) { try { o.press(scope, group, sym, _groupsOf(scope).get(group) || null) } catch { /* a measurement only */ } }
   primeGroup(scope, group, sym)
-  const decided = decideGroupShow(scope, group, sym)
+  const decided = decideGroupShow(scope, group, sym, { swap })
   if (o && decided) { try { o.decided(group, sym) } catch { /* a measurement only */ } }
   return decided
 }
@@ -190,8 +191,16 @@ const _decisionsOf = (scope) => { let m = _decisions.get(scope); if (!m) { m = n
  * true: every registered member answered yes (all answers are taken before the first showDecided runs); each
  * member's showDecided ran in this task, and the decision { sym, seq, tfs: {id: tf}, applied: {id: true} } is
  * published. false: the group's decision is cleared and its members take the round.
+ * ⚡⚡ (2026-12-19) 'applied': `swap` was asked (a host that writes the symbol AFTER the frame: ChartsWorkspace setGroupSym)
+ * and EVERY member could show the symbol BY ITSELF (`member.canSwap(sym)`: its double buffer proved the flip, chart/flipReady
+ * setFlipSwap), so each one SWAPPED its layers in this task (`member.swap(sym)`) and the decision is NOT published here: the
+ * board's own write of the symbol renders the members, which adopt it then (the decision stands for DECISION_TTL_MS).
+ * ⛔ ALL OR NOTHING, as the decision itself: one member that cannot swap and none is asked to (every member then takes the
+ * decision in the React render, as before). A member whose swap failed after all said they could (it never should: the same
+ * task) leaves the answer `true` and the decision published, so the host writes the symbol now and the group renders in
+ * this task: the swapped members adopt the state they already show, the rest take the decision, one frame either way.
  */
-export function decideGroupShow(scope, group, sym, { now = Date.now() } = {}) {
+export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = false } = {}) {
   if (!scope || !group || !sym) return false
   const members = _groupsOf(scope).get(group)
   const decisions = _decisionsOf(scope)
@@ -210,17 +219,24 @@ export function decideGroupShow(scope, group, sym, { now = Date.now() } = {}) {
     tokens.push(token)
   }
   clock.applied(now)
+  const swapAll = !!swap && entries.every(([, m]) => { try { return typeof m.canSwap === 'function' && m.canSwap(sym) === true } catch { return false } })
   const decision = { sym, seq: ++_seq, tfs: {}, applied: {} }
   entries.forEach(([id, m], i) => {
     try { decision.tfs[id] = String(m.tf()) } catch { decision.tfs[id] = null }
     let r
-    try { r = m.showDecided(sym, decision, tokens[i]) } catch { r = undefined }
+    if (swapAll) {
+      try { r = m.swap(sym) === true ? 'applied' : undefined } catch { r = undefined }
+      try { m.showDecided(sym, decision, tokens[i]) } catch { /* diagnostics only */ }
+    } else {
+      try { r = m.showDecided(sym, decision, tokens[i]) } catch { r = undefined }
+    }
     if (r === 'applied') decision.applied[id] = true
   })
   decisions.set(group, decision)
-  _emit()
+  const applied = swapAll && entries.every(([id]) => decision.applied[id])
+  if (!applied) _emit()
   setTimeout(() => { if (decisions.get(group) === decision) decisions.delete(group) }, DECISION_TTL_MS)
-  return true
+  return applied ? 'applied' : true
 }
 
 /** The group's current decision (a useSyncExternalStore snapshot: the same object until the next publish). */

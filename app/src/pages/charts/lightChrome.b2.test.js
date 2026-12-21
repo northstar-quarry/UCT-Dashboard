@@ -89,9 +89,13 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
   it('a bottom-docked header over a gradient cannot keep its canvas inks: every var WidgetHost sets inline is !important here', () => {
     // review, 2026-11-07: inline custom properties beat a class, so without this the bar
     // went white while its tab labels kept the dark canvas's light grey
-    const src = read('pages/charts/WidgetHost.jsx')
-    const inline = [...src.slice(src.indexOf('const headerStyle'), src.indexOf('const addMenuTheme'))
-      .matchAll(/'(--widget-[\w-]+)'/g)].map((m) => m[1])
+    // (2026-12-19) WidgetHost's header vars are `chromeStyleVars(bottomChrome, { panel: false })` (pane/headerChrome.js, one
+    // list shared with every chart header scope): every var it sets before its popup (`panel`) block
+    const host = read('pages/charts/WidgetHost.jsx')
+    expect(host).toMatch(/const headerStyle = chromeStyleVars\(bottomChrome, \{ panel: false \}\)/)
+    const src = read('components/chart/pane/headerChrome.js')
+    const fn = src.slice(src.indexOf('export function chromeStyleVars'))
+    const inline = [...fn.slice(0, fn.indexOf('...(panel &&')).matchAll(/'(--widget-[\w-]+)'/g)].map((m) => m[1])
     expect(inline.length, 'the inline header vars were found').toBeGreaterThan(4)
     const bar = rules(WS).filter(([sels]) => sels.length === 1 && sels[0] === DRAG_BAR).map(([, b]) => decls(b))[0]
     for (const t of new Set(inline)) expect(bar.get(t), t).toMatch(/^var\(--pg-[\w-]+\)\s*!important$/)

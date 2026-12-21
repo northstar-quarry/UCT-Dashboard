@@ -26,6 +26,7 @@ const LEFT_OUT = [
   /^DISPLAY-ONLY ARCHIVE CONTEXT/, /^NOT A MEMBER COLUMN/, /^RS EXIT WARNINGS/,
   /^an operations timestamp/, /^an `as_of` SOURCE/, /^the same, for the bar-dated family/,
   /\bAN EXPANSION SINCE\b/, /HAS IT AS AN EXPANSION/,     // available now: not "not available"
+  /^DECLARED ABOVE AS `/,                                  // available under its own name (`cross` -> `crossAny`, #5033)
 ]
 
 const NOT_FILLED = 'Not filled in yet, so a formula cannot read it. It becomes available once the nightly data carries it.'
@@ -47,6 +48,8 @@ const SENTENCES = [
   // them says it is a date: it is text, not a number, whether or not it is filled.
   [/^HELD-STORE COLUMNS\b[^\n]*?-- TEXT, for the same reason as `next_earnings_date`/, A_DATE],
   [/^(?:VOLUME & VOLATILITY|BEATS, INSIDERS & FUNDS|HELD-STORE COLUMNS|ROW COLUMNS)\b[\s\S]*\bRE-ADMIT WHEN THE ARTIFACT SHOWS THE COLUMN FILLED\b/, NOT_FILLED],
+  // the five earnings columns of 2026-12-10 (#4750, partitioned by #4798) state the same R8 hold in shorter words
+  [/^(?:VOLUME & VOLATILITY|BEATS, INSIDERS & FUNDS|HELD-STORE COLUMNS|ROW COLUMNS)\b[\s\S]*\bNULL until the first build after it lands \(R8\)/, NOT_FILLED],
   [/^NOT GRANTED YET/, 'A Screener filter, not a formula name yet. Use it as a filter in the Screener; on a chart, describe it and the UCT Agent writes the formula.'],
   [/^LIVE-ONLY/, 'A live extended-hours value. Formulas read the nightly snapshot, so it is a Screener column and not a formula name.'],
   [/^holds letter grades/, 'A letter grade, not a number. Filter by it in the Screener.'],
