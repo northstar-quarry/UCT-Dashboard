@@ -723,8 +723,15 @@ function deepvue(dvOf, h) {
     if (mid && midBar === bar && midKey === __S.close) return mid;
     midBar = bar; midKey = __S.close; mid = Object.create(bar); now.i = -1;
     var put = function (k, v) { Object.defineProperty(mid, k, { value: v, writable: true, enumerable: true, configurable: true }); };
+    // a reader's first read on a bar settles its value there as a plain field: a program that reads bar.year inside a loop
+    // over its history (Deepvue #410, every bar) paid a getter call per step, and a bar a program keeps reads its own values
     var reader = function (k, read) {
-      Object.defineProperty(mid, k, { enumerable: true, configurable: true, get: read,
+      Object.defineProperty(mid, k, { enumerable: true, configurable: true,
+        get: function () {
+          var v = read();
+          if (this !== mid) Object.defineProperty(this, k, { value: v, writable: true, enumerable: true, configurable: true });
+          return v;
+        },
         set: function (v) { Object.defineProperty(this, k, { value: v, writable: true, enumerable: true, configurable: true }); } });
     };
     put("prev", prevOf); put("ta", taOf(bar));

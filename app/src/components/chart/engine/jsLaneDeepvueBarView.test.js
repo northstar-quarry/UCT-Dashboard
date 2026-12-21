@@ -18,7 +18,7 @@ for (const day of ['2025-12-03', '2025-12-04']) {
 }
 const CTX = { tf: '5', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, exchangeOf: () => 'NASDAQ' }
 const vals = (c) => Array.from(c || [], (v) => (Number.isFinite(v) ? v : null))
-const OUTS = ['hour', 'minute', 'newDay', 'dom', 'mkt', 'pre', 'hl4', 'srcv', 'yr', 'cnt', 'intra']
+const OUTS = ['hour', 'minute', 'newDay', 'dom', 'mkt', 'pre', 'hl4', 'srcv', 'yr', 'cnt', 'intra', 'settled']
 const PORTED = `// Deepvue indicator, run as written by UCT's Deepvue layer.
 var __dvH = { name: "Bar view", pane: "new", timeframes: [], symbols: [], reqs: {  } };
 
@@ -30,7 +30,9 @@ globalThis.__dvDef = {
     if (bar.index === 5) bar.year = 1;
     return { hour: bar.hour, minute: bar.minute, newDay: bar.isNewDay ? 1 : 0, dom: bar.dayofmonth,
       mkt: bar.session.ismarket ? 1 : 0, pre: bar.session.ispremarket ? 1 : 0, hl4: bar.hlcc4, srcv: bar.source,
-      yr: bar.year, cnt: bar.barCount, intra: bar.isintraday ? 1 : 0 };
+      yr: bar.year, cnt: bar.barCount, intra: bar.isintraday ? 1 : 0,
+      // a read settles on this bar as a plain field (a loop reading bar.year over its history pays no getter per step)
+      settled: ['hour', 'session', 'hlcc4', 'source'].every((k) => { const d = Object.getOwnPropertyDescriptor(bar, k); return d && 'value' in d }) ? 1 : 0 };
   },
 };
 
@@ -63,6 +65,7 @@ describe('the bar a Deepvue program is handed', () => {
       expect(col.yr[i], at).toBe(i === 5 ? 1 : 2025)
       expect(col.cnt[i], at).toBe(BARS.length)
       expect(col.intra[i], at).toBe(1)
+      expect(col.settled[i], at).toBe(1)
       market += col.mkt[i]; pre += col.pre[i]
     })
     expect(market).toBe(2 * 78)        // not vacuous: both sessions' regular bars are read as such
