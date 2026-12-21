@@ -53,6 +53,39 @@ holds every frame through the minute before applies an early file's rows (consum
 symbols' copies through that minute (deviceStore/live.js): the same AM bar the server writes, so the same values.
 Best effort: an early upload that fails is dropped (never retried, never ahead of a frame in the queue).
 
+⭐ THE BURST DECIDES, NOT THE CLOCK ALONE (2026-12-21, perf/minute-roll-proof). The vendor sends a minute's AM bars as ONE
+BURST, and neither fixed time knew whether it had come. Measured on production 12-21 (R2's own write times of all 800
+frames and 792 early files, each early file decoded against its frame; `am_first_lag_ms` of that afternoon; frames of
+12-15..12-21):
+  * no bar arrives in the first second; 80% of a minute's bars are in 1.0-1.5 s after it ends, 94% by 2.0 s, and in 788 of
+    792 minutes EVERY bar of the frame was in the early file (2.5 s): the early file waited ~1 s for nothing;
+  * in the other 4 minutes (10:31, 12:48, 14:33, 15:58 ET) the burst was late: 13-78% of it by 2.5 s, all of it by 5 s;
+  * ⛔ THE CLOSING MINUTE IS LATE EVERY DAY: on 4 of 5 sessions the 15:59 frame went out COMPLETE WITH ZERO ROWS. On three
+    (12-15, 12-16, 12-21) its ~8,300 bars arrived after the grace (5-10 s after 16:00 on 12-21) and rode the 16:00 frame as
+    LATE, a minute later; on the fifth (12-17) 170 of them did. For that minute every device held "no trade at 15:59" for
+    every symbol: a 1m chart drawn then lacked the day's last bar. (On 12-18 no frame of the next 15 minutes carried them
+    at all: a burst that never comes inside the bound below is still published empty, as before. Open.)
+  * no value ever differed: 1.75 M early rows equal their frame rows field for field, and no REPLACE record all day.
+So the publisher now watches each minute's burst (`burst`: the first and the newest new bar of a pending minute, O(1) in
+`on_am`):
+  * THE EARLY FILE LEAVES WHEN THE BURST IS IN: from `MINUTE_FRAMES_EARLY_MIN_S` (default 1.5; 0, or not below
+    MINUTE_FRAMES_EARLY_S, = the fixed time as before) after the minute's end, as soon as no NEW bar of it has come for
+    `MINUTE_FRAMES_BURST_QUIET_S` (0.3) and it holds at least `MINUTE_FRAMES_EARLY_SHARE` (0.9) of the rows the minute
+    before published; else at MINUTE_FRAMES_EARLY_S as before (the deadline: a late or thin burst costs nothing it did
+    not cost). Still ONE file a minute, the same bytes' rules: a bar that comes after it rides the frame, as before.
+    head.json names `early_min_ms`, the earliest it can be out, so the browser asks from then (consumer.js).
+  * THE FRAME WAITS FOR A BURST THAT IS STILL COMING: at the grace a frame is NOT built while (a) a new bar of its minute
+    came within the last MINUTE_FRAMES_BURST_QUIET_S, or (b) fewer than a twentieth (HOLD_SHARE) of the rows the minute
+    before published have come and that minute was busy (MINUTE_FRAMES_BUSY_ROWS, 1000: the regular session; a thin pre-
+    or post-market minute is never held, and the minutes after the close are not: 16:00 carries ~40% of 15:59's rows,
+    16:01 ~18% of 16:00's, 12-15..12-21). At most until `MINUTE_FRAMES_GRACE_MAX_S` (default 15; 0, or not above the grace, =
+    off) after the minute's end, then it is built as before, whatever came. A held frame's bars are ON TIME in it; the
+    minutes after it wait their turn (frames are built in order). A device reads a frame that is not out yet again
+    (consumer.js LATE_TRIES), so a held frame is a later one, never a missing one.
+`status()`: `burst_end_lag_ms` (when each minute's LAST new bar came) and `burst_gap_max_ms` (the longest pause inside a
+burst) are the measurements that must gate any change of the quiet time or the grace; `early_at_ms`, `early_quiet`,
+`early_missed_rows` (bars that came after their minute's early file), `frames_held`, `held_ms_max`.
+
 LATE AND CORRECTED BARS. An AM bar for a minute whose frame is already out rides in the NEXT
 frame: as a LATE block if that (symbol, minute) was never published, or a REPLACE block if it
 was and the values differ (an identical repeat is dropped). Published minutes are remembered
@@ -282,6 +315,21 @@ def head_key(day: int, prefix: Optional[str] = None) -> str:
 
 #: `am_first_lag_ms` buckets (ms after the minute's end; the last bucket is everything later)
 FIRST_LAG_EDGES_MS = (250, 500, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 10000, 60000)
+#: THE BURST (see the header). `burst_gap_max_ms` buckets: the longest pause between two new bars of one minute
+BURST_GAP_EDGES_MS = (50, 100, 200, 300, 500, 1000, 2000, 5000)
+#: `early_at_ms` buckets: when a minute's early file was built, after the minute's end
+EARLY_AT_EDGES_MS = (1500, 1750, 2000, 2250, 2500, 3000)
+#: the frame is held (rule b) while fewer than this share of the rows the BUSY minute before published have come
+HOLD_SHARE = 0.05
+#: how often the loop looks while a minute's early file or its frame waits on the burst (s): its end is not on the clock
+BURST_LOOK_S = 0.05
+
+
+def _edge_index(edges, x) -> int:
+    i = 0
+    while i < len(edges) and x > edges[i]:
+        i += 1
+    return i
 
 
 class Publisher:
@@ -298,7 +346,10 @@ class Publisher:
                  daily: Optional[Callable[[int], Optional[dict]]] = None,
                  repair: Optional[Callable[[dict, Callable[[dict], None]], None]] = None,
                  early_s: Optional[float] = None,
-                 interest: Optional[Callable[[], object]] = None):
+                 interest: Optional[Callable[[], object]] = None,
+                 early_min_s: Optional[float] = None, quiet_s: Optional[float] = None,
+                 early_share: Optional[float] = None, grace_max_s: Optional[float] = None,
+                 busy_rows: Optional[int] = None):
         self.put = put
         self.get = get
         self.live = live or (lambda: True)
@@ -308,6 +359,19 @@ class Publisher:
         self.early_ms = early_ms if 0 < early_ms < self.grace_ms else 0
         self.early_minute: Optional[int] = None    # newest minute an early file was built for
         self._early: list = []                     # early files built, not yet encoded
+        # THE BURST (see the header). The early file's floor: off at 0 and at or past its deadline (`early_ms`)
+        emin = int(1000 * (_env_float("MINUTE_FRAMES_EARLY_MIN_S", 1.5) if early_min_s is None else early_min_s))
+        self.early_min_ms = emin if 0 < emin < self.early_ms else 0
+        self.quiet_ms = max(0, int(1000 * (_env_float("MINUTE_FRAMES_BURST_QUIET_S", 0.3) if quiet_s is None else quiet_s)))
+        self.early_share = _env_float("MINUTE_FRAMES_EARLY_SHARE", 0.9) if early_share is None else float(early_share)
+        # ...and the frame's bound: off at 0 and at or below the grace (the frame is then built at the grace, as before)
+        gmax = int(1000 * (_env_float("MINUTE_FRAMES_GRACE_MAX_S", 15.0) if grace_max_s is None else grace_max_s))
+        self.grace_max_ms = gmax if gmax > self.grace_ms else 0
+        self.busy_rows = max(1, int(_env_float("MINUTE_FRAMES_BUSY_ROWS", 1000) if busy_rows is None else busy_rows))
+        self.burst: dict = {}                      # pending minute -> [first new bar ms, newest new bar ms, longest pause ms]
+        self.held_minute: Optional[int] = None     # the minute whose frame is held now (None: none)
+        self._held_counted: Optional[int] = None   # ...and the newest one counted in `frames_held`
+        self._early_rows: dict = {}                # minute -> rows its early file carried (until its frame is built)
         self.roll_every = max(1, int(_env_float("MINUTE_FRAMES_ROLL_EVERY", 5) if roll_every is None else roll_every))
         self.late_keep = int(_env_float("MINUTE_FRAMES_LATE_KEEP_MIN", 10) if late_keep_min is None else late_keep_min)
         self.with_av = _with_av() if with_av is None else bool(with_av)
@@ -339,9 +403,15 @@ class Publisher:
                       "future": 0, "unmapped": 0, "upload_ok": 0, "upload_errors": 0,
                       "uploads_dropped": 0, "today_rolls": 0, "resumed_frames": 0,
                       "last_frame_bytes": 0, "last_encode_ms": 0.0, "last_frame_at_ms": None,
-                      "early_files": 0, "early_rows": 0, "early_dropped": 0}
+                      "early_files": 0, "early_rows": 0, "early_dropped": 0,
+                      "early_quiet": 0, "early_missed_rows": 0, "early_missed_minutes": 0,
+                      "frames_held": 0, "held_ms_max": 0}
         # FIRST AM bar of each (symbol, minute), by its arrival after the minute's end (see the header)
         self.first_lag = [0] * (len(FIRST_LAG_EDGES_MS) + 1)
+        # THE BURST, measured (see the header): per minute published with rows, when its last new bar came, and its longest pause
+        self.burst_end_lag = [0] * (len(FIRST_LAG_EDGES_MS) + 1)
+        self.burst_gap_max = [0] * (len(BURST_GAP_EDGES_MS) + 1)
+        self.early_at = [0] * (len(EARLY_AT_EDGES_MS) + 1)
         # THE HOLE REPAIR (see the header). `repair(job, done)` starts one off the loop and calls done(result) once.
         self.repair = repair
         self.unproven: set = set()                 # today's seqs not proven: never published, or INCOMPLETE
@@ -398,16 +468,21 @@ class Publisher:
             return
         rows = self.pending.setdefault(minute, {})
         if s not in rows:
-            self._note_first(minute)
+            now = self._note_first(minute)
+            b = self.burst.get(minute)                     # THE BURST (see the header): a NEW bar of a pending minute
+            if b is None:
+                self.burst[minute] = [now, now, 0]
+            else:
+                if now - b[1] > b[2]:
+                    b[2] = now - b[1]
+                b[1] = now
         rows[s] = row                                      # a repeated minute replaces itself
 
-    def _note_first(self, minute: int) -> None:
-        """Count a (symbol, minute)'s first AM bar by how late it arrived (O(1): ~10 edges)."""
-        lag = self._now() - (minute + 1) * 60000
-        i = 0
-        while i < len(FIRST_LAG_EDGES_MS) and lag > FIRST_LAG_EDGES_MS[i]:
-            i += 1
-        self.first_lag[i] += 1
+    def _note_first(self, minute: int) -> int:
+        """Count a (symbol, minute)'s first AM bar by how late it arrived (O(1): ~10 edges). Returns the clock it read."""
+        now = self._now()
+        self.first_lag[_edge_index(FIRST_LAG_EDGES_MS, now - (minute + 1) * 60000)] += 1
+        return now
 
     def note_connected(self, now_ms: Optional[int] = None) -> None:
         """bar_stream: a socket connected while none was live (a GAP). AM bars emitted before
@@ -540,7 +615,26 @@ class Publisher:
         due = ((now - self.grace_ms) // 60000 + 1) * 60000 + self.grace_ms
         if self.early_ms:                                  # ...or the next EARLY file, when that comes first
             due = min(due, ((now - self.early_ms) // 60000 + 1) * 60000 + self.early_ms)
-        return min(1.0, max(0.02, (due - now) / 1000 + 0.005))
+        if self.early_min_ms:                              # ...or its floor (see THE BURST)
+            due = min(due, ((now - self.early_min_ms) // 60000 + 1) * 60000 + self.early_min_ms)
+        wait = min(1.0, max(0.02, (due - now) / 1000 + 0.005))
+        # ...and while a minute's early file or its frame waits on the burst, soon again: its end is not on the clock
+        return min(wait, BURST_LOOK_S) if self._watching(now) else wait
+
+    def _watching(self, now: int) -> bool:
+        """Is a frame held, or a minute between its early file's floor and its deadline with that file not built?"""
+        if self.held_minute is not None:
+            return True
+        if not self.early_min_ms:
+            return False
+        c = (now - self.early_min_ms) // 60000 - 1
+        if c <= (now - self.early_ms) // 60000 - 1:        # past its deadline: the clock's (`due`)
+            return False
+        if self.early_minute is not None and c <= self.early_minute:
+            return False
+        # (only a minute this process publishes: the day is open, the minute is in the session, its frame is not built)
+        return (self.day is not None and (self.last_minute is None or c > self.last_minute)
+                and mf.seq_of_minute(c)[1] >= 0)
 
     def tick(self, now_ms: Optional[int] = None) -> list:
         """Build every frame that is due. Returns the frames built, as dicts for the tests and
@@ -556,7 +650,11 @@ class Publisher:
             self.stats["too_late"] += len(self.pending.pop(old))
         built = []
         m = start
+        self.held_minute = None
         while m <= due_through and len(built) < 60:
+            if self._held(m, now):                         # THE FRAME WAITS FOR A BURST THAT IS STILL COMING (header)
+                self.held_minute = m
+                break
             frame = self._build(m, now)
             if frame is not None:
                 built.append(frame)
@@ -566,13 +664,48 @@ class Publisher:
         self._build_early(now)
         return built
 
+    def _held(self, minute: int, now: int) -> bool:
+        """THE FRAME WAITS FOR A BURST THAT IS STILL COMING (see the header): true while `minute`'s frame, due by the
+        grace, is not built yet. Never past `grace_max_ms` after the minute's end, never a minute outside the session."""
+        end = (minute + 1) * 60000
+        if not self.grace_max_ms or now >= end + self.grace_max_ms or mf.seq_of_minute(minute)[1] < 0:
+            return False
+        b = self.burst.get(minute)
+        if b is not None and now - b[1] < self.quiet_ms:
+            hold = True                                    # (a) its bars are still arriving
+        else:
+            prev = self.published.get(minute - 1)          # (b) the burst has not come, and the minute before was busy
+            hold = (prev is not None and len(prev) >= self.busy_rows
+                    and len(self.pending.get(minute, ())) < HOLD_SHARE * len(prev))
+        if hold and self._held_counted != minute:
+            self._held_counted = minute
+            self.stats["frames_held"] += 1
+        return hold
+
+    def _burst_in(self, minute: int, now: int) -> bool:
+        """THE EARLY FILE LEAVES WHEN THE BURST IS IN (see the header): bars of `minute` came, none new for `quiet_ms`,
+        and at least `early_share` of the rows the minute before published. Unknown (no frame of the minute before held
+        here: a restart, the day's first minutes): false, the deadline decides."""
+        b = self.burst.get(minute)
+        rows = self.pending.get(minute)
+        if b is None or not rows or now - b[1] < self.quiet_ms:
+            return False
+        prev = self.published.get(minute - 1)
+        return prev is not None and len(rows) >= self.early_share * len(prev)
+
     def _build_early(self, now: int) -> None:
-        """THE EARLY FILE (see the header) of the newest minute whose end + `early_ms` passed and whose frame is not
-        built yet: a COPY of the rows that arrived for it (the reader's loop; ~8.5k dict entries at most), encoded off
-        the loop with the frames. Once per minute; nothing when no bar arrived."""
+        """THE EARLY FILE (see the header) of the newest minute whose end + `early_ms` passed (the deadline), or whose
+        burst is in from `early_min_ms` on (THE BURST), and whose frame is not built yet: a COPY of the rows that
+        arrived for it (the reader's loop; ~8.5k dict entries at most), encoded off the loop with the frames. Once per
+        minute; nothing when no bar arrived."""
         if not self.early_ms:
             return
         em = (now - self.early_ms) // 60000 - 1
+        quiet = False
+        if self.early_min_ms:
+            c = (now - self.early_min_ms) // 60000 - 1     # the newest minute past the floor (c >= em)
+            if c > em and self._burst_in(c, now):
+                em, quiet = c, True
         if self.last_minute is not None and em <= self.last_minute:
             return                                         # its frame is built: the frame says it all
         if self.early_minute is not None and em <= self.early_minute:
@@ -587,10 +720,30 @@ class Publisher:
         blocks += [(lm, mf.KIND_LATE, dict(self.late[lm])) for lm in sorted(self.late) if lm not in repairing]
         blocks += [(rm, mf.KIND_REPLACE, dict(self.replace[rm])) for rm in sorted(self.replace) if rm not in repairing]
         self._early.append({"day": day, "seq": seq, "minute": em, "blocks": blocks})
+        self._early_rows[em] = len(rows)
+        self.early_at[_edge_index(EARLY_AT_EDGES_MS, now - (em + 1) * 60000)] += 1
+        if quiet:
+            self.stats["early_quiet"] += 1
 
     def _build(self, minute: int, now: int) -> Optional[dict]:
         day, seq = mf.seq_of_minute(minute)
         rows = self.pending.pop(minute, {})
+        # THE BURST, measured (see the header): when this minute's last new bar came, its longest pause, what came after
+        # its early file, how long the frame was held past the grace
+        b = self.burst.pop(minute, None)
+        for old in [k for k in self.burst if k < minute]:
+            del self.burst[old]
+        if b is not None and seq >= 0:
+            self.burst_end_lag[_edge_index(FIRST_LAG_EDGES_MS, b[1] - (minute + 1) * 60000)] += 1
+            self.burst_gap_max[_edge_index(BURST_GAP_EDGES_MS, b[2])] += 1
+        en = self._early_rows.pop(minute, None)
+        for old in [k for k in self._early_rows if k < minute]:
+            del self._early_rows[old]
+        if en is not None and len(rows) > en:
+            self.stats["early_missed_rows"] += len(rows) - en
+            self.stats["early_missed_minutes"] += 1
+        if self._held_counted == minute:
+            self.stats["held_ms_max"] = max(self.stats["held_ms_max"], now - (minute + 1) * 60000 - self.grace_ms)
         if seq < 0:
             if rows:
                 self.stats["outside_session"] += len(rows)
@@ -723,6 +876,8 @@ class Publisher:
                     "today_seq": None if self.today_seq == mf.NO_SEQ else self.today_seq,
                     "epoch": self.epoch, "at_ms": self._now(), "complete": fr["complete"],
                     "rolled": rolled, "grace_ms": self.grace_ms, "early_ms": self.early_ms,
+                    # THE BURST (see the header): the earliest the early file can be out (0: its fixed time, `early_ms`)
+                    "early_min_ms": self.early_min_ms,
                     # the repair, declared (see the header): what is still unproven today, and when it last repaired
                     "unproven": _ranges(self.unproven), "repaired_at_ms": self.repaired_at_ms,
                     # ...and the patches it has published so far (see the header)
@@ -943,6 +1098,14 @@ class Publisher:
                 "with_av": self.with_av, "with_daily": self.daily is not None,
                 "daily_feed": getattr(self.daily, "counts", None),
                 "grace_s": self.grace_ms / 1000, "early_s": self.early_ms / 1000,
+                "early_min_s": self.early_min_ms / 1000, "grace_max_s": self.grace_max_ms / 1000,
+                "burst_quiet_s": self.quiet_ms / 1000, "held_minute": self.held_minute,
+                "burst_end_lag_ms": dict(zip([f"<={e}" for e in FIRST_LAG_EDGES_MS] + [f">{FIRST_LAG_EDGES_MS[-1]}"],
+                                             self.burst_end_lag)),
+                "burst_gap_max_ms": dict(zip([f"<={e}" for e in BURST_GAP_EDGES_MS] + [f">{BURST_GAP_EDGES_MS[-1]}"],
+                                             self.burst_gap_max)),
+                "early_at_ms": dict(zip([f"<={e}" for e in EARLY_AT_EDGES_MS] + [f">{EARLY_AT_EDGES_MS[-1]}"],
+                                        self.early_at)),
                 "unproven": _ranges(self.unproven), "repair_in_flight": self.repair_job is not None,
                 "repaired_at_ms": self.repaired_at_ms, "patch_jobs": self.patches,
                 "am_first_lag_ms": dict(zip([f"<={e}" for e in FIRST_LAG_EDGES_MS] + [f">{FIRST_LAG_EDGES_MS[-1]}"],

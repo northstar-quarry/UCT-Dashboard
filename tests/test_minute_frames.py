@@ -148,6 +148,8 @@ DAY = "2026-11-18"
 def _pub(r2, clock, live=lambda: True, **kw):
     kw.setdefault("with_av", False)          # these rails pin the layout without av (its own rails pass with_av=True)
     kw.setdefault("early_s", 0)              # ...and the minute files alone (the early file's own rails pass early_s)
+    kw.setdefault("early_min_s", 0)          # ...at their FIXED times (the burst's own rails pass early_min_s, grace_max_s)
+    kw.setdefault("grace_max_s", 0)
     return mfp.Publisher(put=r2.put, get=r2.get, live=live, grace_s=5, roll_every=5, epoch=42,
                          now_ms=lambda: clock["ms"], prefix="live1m/", **kw)
 
@@ -440,6 +442,290 @@ def test_a_failed_early_upload_is_dropped_and_never_holds_the_frame_back():
     assert r2.order == [] and pub.uploads == [] and pub.stats["early_dropped"] == 1
     _run_to(pub, clock, (m0 + 1) * 60000 + 5000, ms=True)
     assert r2.order == [f"live1m/{DAY}/1000.bin", f"live1m/{DAY}/head.json"]
+
+
+# ── THE BURST DECIDES, NOT THE CLOCK ALONE (minute_frame_publisher.py header, 2026-12-21) ──────────────────────
+
+TEN = [f"S{i:02d}" for i in range(10)]
+
+
+def _bpub(r2, clock, **kw):
+    for k, v in (("early_s", 2.5), ("early_min_s", 1.5), ("quiet_s", 0.3), ("early_share", 0.9), ("grace_max_s", 15),
+                 ("busy_rows", 4)):
+        kw.setdefault(k, v)
+    return _pub(r2, clock, **kw)
+
+
+def _busy(pub, clock, m0, syms=TEN):
+    """The minute before m0 published with `syms`: the day is open, and that minute was busy (`busy_rows` 4)."""
+    clock["ms"] = m0 * 60000 + 1000
+    for sym in syms:
+        pub.on_am(sym, _am(m0 - 1))
+    _run_to(pub, clock, m0 * 60 + 5)
+    assert pub.last_minute == m0 - 1 and len(pub.published[m0 - 1]) == len(syms)
+
+
+def _arrive(pub, clock, at_ms, m, syms):
+    clock["ms"] = at_ms
+    for sym in syms:
+        pub.on_am(sym, _am(m))
+
+
+def _earlies(r2):
+    return [k for k in r2.order if k.endswith(".early.bin")]
+
+
+def test_the_early_file_leaves_when_the_burst_is_in_not_at_its_fixed_time():
+    """(red first) Measured 12-21: in 788 of 792 minutes every bar of the frame had arrived by 2.5 s, 80% of them by
+    1.5 s. The early file goes up from `early_min_ms` on as soon as no NEW bar came for the quiet time and it holds the
+    share of the minute before; a bar that comes after it rides the frame, as before. Still one file a minute."""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    _arrive(pub, clock, end + 900, m0, TEN[:5])
+    _arrive(pub, clock, end + 1000, m0, TEN[5:9])
+    _run_to(pub, clock, end + 1400, ms=True)
+    assert not _earlies(r2)                                       # quiet for 400 ms, the share in: but before the floor
+    _run_to(pub, clock, end + 1500, ms=True)
+    assert _earlies(r2) == [f"live1m/{DAY}/1000.early.bin"]       # at the floor: out, 1 s before the fixed time
+    e = _early_of(r2, "1000")
+    assert set(e["blocks"][0]["rows"]) == set(TEN[:9]) and e["flags"] & mf.FLAG_INCOMPLETE
+    _arrive(pub, clock, end + 2000, m0, TEN[9:])                  # after the early file: the frame's alone
+    _run_to(pub, clock, end + 2500, ms=True)
+    assert len(_earlies(r2)) == 1                                 # once a minute: the deadline builds no second one
+    _run_to(pub, clock, end + 5000, ms=True)
+    f = mf.decode_frame(r2.objects[f"live1m/{DAY}/1000.bin"])
+    assert set(f["blocks"][0]["rows"]) == set(TEN) and f["flags"] & mf.FLAG_INCOMPLETE == 0
+    for sym, row in e["blocks"][0]["rows"].items():
+        assert tuple(row) == tuple(f["blocks"][0]["rows"][sym]), sym
+    st = pub.status()
+    assert st["early_quiet"] == 1 and st["early_at_ms"]["<=1500"] == 1 and sum(st["early_at_ms"].values()) == 1
+    assert st["early_missed_rows"] == 1 and st["early_missed_minutes"] == 1
+    assert json.loads(r2.objects[f"live1m/{DAY}/head.json"])["early_min_ms"] == 1500
+
+
+def test_the_early_file_waits_while_the_burst_is_still_arriving():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    _arrive(pub, clock, end + 1100, m0, TEN[:9])
+    _arrive(pub, clock, end + 1450, m0, TEN[9:])                  # the share was in at 1.1 s; a new bar at 1.45 s
+    _run_to(pub, clock, end + 1500, ms=True)
+    _run_to(pub, clock, end + 1700, ms=True)
+    assert not _earlies(r2)                                       # 250 ms after the newest bar
+    _run_to(pub, clock, end + 1750, ms=True)
+    assert set(_early_of(r2, "1000")["blocks"][0]["rows"]) == set(TEN)
+    assert pub.stats["early_missed_rows"] == 0
+
+
+def test_a_thin_or_unknown_burst_leaves_at_the_deadline_as_before():
+    """Fewer rows than the share of the minute before (a late burst: 13-78% of it by 2.5 s on 12-21), or no word of the
+    minute before: only the deadline builds the file, with what arrived."""
+    for case in ("thin", "unknown"):
+        r2, clock = R2(), {"ms": 0}
+        m0 = fx._unix(DAY, 10, 0) // 60
+        pub = _bpub(r2, clock)
+        _busy(pub, clock, m0)
+        end = (m0 + 1) * 60000
+        _arrive(pub, clock, end + 1100, m0, TEN[:8] if case == "thin" else TEN)
+        if case == "unknown":
+            del pub.published[m0 - 1]
+        for ms in range(1500, 2500, 100):
+            _run_to(pub, clock, end + ms, ms=True)
+        assert not _earlies(r2), case
+        _run_to(pub, clock, end + 2500, ms=True)
+        assert len(_early_of(r2, "1000")["blocks"][0]["rows"]) == (8 if case == "thin" else 10), case
+        assert pub.stats["early_quiet"] == 0 and pub.status()["early_at_ms"]["<=2500"] == 1, case
+    # exactly the share is enough (9 of 10 at 0.9)
+    r2, clock = R2(), {"ms": 0}
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m0)
+    _arrive(pub, clock, end + 1100, m0, TEN[:9])
+    _run_to(pub, clock, end + 1500, ms=True)
+    assert len(_earlies(r2)) == 1
+
+
+def test_the_early_floor_is_off_at_zero_and_at_its_deadline():
+    for emin in (0, 2.5, 4):
+        r2, clock = R2(), {"ms": 0}
+        m0 = fx._unix(DAY, 10, 0) // 60
+        pub = _bpub(r2, clock, early_min_s=emin)
+        assert pub.early_min_ms == 0
+        _busy(pub, clock, m0)
+        end = (m0 + 1) * 60000
+        _arrive(pub, clock, end + 1100, m0, TEN)
+        _run_to(pub, clock, end + 2400, ms=True)
+        assert not _earlies(r2), emin
+        assert pub.next_wait_s(end + 2000) == pytest.approx(0.505), emin      # the clock's wake alone
+        _run_to(pub, clock, end + 2500, ms=True)
+        assert len(_earlies(r2)) == 1, emin
+        _run_to(pub, clock, end + 5000, ms=True)
+        assert json.loads(r2.objects[f"live1m/{DAY}/head.json"])["early_min_ms"] == 0
+    assert _pub(R2(), {"ms": 0}, early_s=0, early_min_s=1.5).early_min_ms == 0    # no early file: no floor
+
+
+def test_the_loop_looks_often_while_a_minute_waits_on_its_burst():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    assert pub.next_wait_s(end + 1200) == pytest.approx(0.305)    # asleep until the floor
+    assert pub.next_wait_s(end + 1500) == mfp.BURST_LOOK_S        # in the window, the file not built: soon again
+    assert pub.next_wait_s(end + 2400) == mfp.BURST_LOOK_S
+    _arrive(pub, clock, end + 1100, m0, TEN)
+    _run_to(pub, clock, end + 1500, ms=True)
+    assert len(_earlies(r2)) == 1
+    assert pub.next_wait_s(end + 1600) == pytest.approx(0.905)    # built: the clock's wakes again (its deadline's)
+    assert pub.next_wait_s(end + 4300) == pytest.approx(0.705)
+    # a minute outside the session is never watched (20:00 ET)
+    m20 = fx._unix(DAY, 20, 0) // 60
+    pub2 = _bpub(R2(), clock)
+    _busy(pub2, clock, m20)
+    assert pub2.next_wait_s((m20 + 1) * 60000 + 1500) == 1.0
+
+
+def test_a_frame_waits_for_a_burst_that_has_not_come_and_carries_it_on_time():
+    """(red first; the closing minute, 4 of 5 sessions 12-15..12-21) At the grace NOT ONE bar of the minute had come,
+    after a busy minute: the frame went out complete and EMPTY, its ~8,300 bars rode the next frame as LATE a minute
+    later, and for that minute every device held "no trade" for every symbol. The frame now waits (bounded), and the
+    bars are ON TIME in it."""
+    for hold in (True, False):
+        r2, clock = R2(), {"ms": 0}
+        m0 = fx._unix(DAY, 15, 59) // 60
+        pub = _bpub(r2, clock, early_s=0, **({} if hold else {"grace_max_s": 0}))
+        _busy(pub, clock, m0)
+        end = (m0 + 1) * 60000
+        built = _run_to(pub, clock, end + 5000, ms=True)
+        if not hold:                                              # the control: as before, the false "no trade"
+            assert [f["minute"] for f in built] == [m0] and pub.held_minute is None
+            _arrive(pub, clock, end + 7000, m0, TEN)
+            _run_to(pub, clock, end + 65000, ms=True)
+            f = mf.decode_frame(r2.objects[f"live1m/{DAY}/1559.bin"])
+            assert f["blocks"][0]["rows"] == {} and f["flags"] & mf.FLAG_INCOMPLETE == 0
+            late = [b for b in mf.decode_frame(r2.objects[f"live1m/{DAY}/1600.bin"])["blocks"] if b["kind"] == mf.KIND_LATE]
+            assert len(late) == 1 and set(late[0]["rows"]) == set(TEN)
+            continue
+        assert built == [] and f"live1m/{DAY}/1559.bin" not in r2.objects
+        assert pub.held_minute == m0 and pub.status()["held_minute"] == m0
+        assert pub.next_wait_s(end + 5000) == mfp.BURST_LOOK_S    # the loop looks again soon
+        _arrive(pub, clock, end + 7000, m0, TEN)
+        assert _run_to(pub, clock, end + 7100, ms=True) == []     # its bars are arriving: not yet
+        built = _run_to(pub, clock, end + 7300, ms=True)
+        assert [f["minute"] for f in built] == [m0] and pub.held_minute is None
+        f = mf.decode_frame(r2.objects[f"live1m/{DAY}/1559.bin"])
+        assert [(b["minute"], b["kind"], set(b["rows"])) for b in f["blocks"]] == [(m0, mf.KIND_ONTIME, set(TEN))]
+        assert f["flags"] & mf.FLAG_INCOMPLETE == 0
+        _arrive(pub, clock, end + 61100, m0 + 1, TEN[:2])
+        _run_to(pub, clock, end + 65000, ms=True)
+        assert all(b["kind"] == mf.KIND_ONTIME for b in mf.decode_frame(r2.objects[f"live1m/{DAY}/1600.bin"])["blocks"])
+        assert pub.stats["late"] == 0 and pub.stats["frames_held"] == 1 and pub.stats["held_ms_max"] == 2300
+
+
+def test_a_held_frame_is_built_at_the_bound_whatever_came():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    for ms in range(5000, 15000, 500):
+        assert _run_to(pub, clock, end + ms, ms=True) == [], ms
+    built = _run_to(pub, clock, end + 15000, ms=True)             # MINUTE_FRAMES_GRACE_MAX_S: as before, empty
+    assert [f["minute"] for f in built] == [m0] and built[0]["blocks"][0][2] == {}
+    assert pub.stats["frames_held"] == 1 and pub.stats["held_ms_max"] == 10000
+    # the minute after an EMPTY one is not held (nothing says a burst is due)
+    built = _run_to(pub, clock, end + 65000, ms=True)
+    assert [f["minute"] for f in built] == [m0 + 1] and pub.stats["frames_held"] == 1
+
+
+def test_a_frame_waits_while_its_bars_are_still_arriving_at_the_grace():
+    """(12-17: 170 of the closing minute's 8,578 bars came just after the grace and rode the next frame as LATE.)"""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    _arrive(pub, clock, end + 4000, m0, TEN[:8])
+    _arrive(pub, clock, end + 4900, m0, TEN[8:9])
+    assert _run_to(pub, clock, end + 5000, ms=True) == [] and pub.held_minute == m0
+    _arrive(pub, clock, end + 5100, m0, TEN[9:])
+    assert _run_to(pub, clock, end + 5300, ms=True) == []
+    built = _run_to(pub, clock, end + 5400, ms=True)
+    assert [f["minute"] for f in built] == [m0] and set(built[0]["blocks"][0][2]) == set(TEN)
+    assert pub.stats["late"] == 0
+
+
+def test_a_frame_is_not_held_after_a_thin_minute_nor_when_its_burst_came_nor_outside_the_session():
+    m0 = fx._unix(DAY, 10, 0) // 60
+    end = (m0 + 1) * 60000
+    # the minute before was thin (3 rows < busy_rows 4: a pre- or post-market minute): built at the grace, empty
+    r2, clock = R2(), {"ms": 0}
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0, TEN[:3])
+    assert [f["minute"] for f in _run_to(pub, clock, end + 5000, ms=True)] == [m0] and pub.stats["frames_held"] == 0
+    # a twentieth of the busy minute before came (HOLD_SHARE; here 1 of 10), and went quiet: the burst came
+    r2, clock = R2(), {"ms": 0}
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0)
+    _arrive(pub, clock, end + 1100, m0, TEN[:1])
+    assert [f["minute"] for f in _run_to(pub, clock, end + 5000, ms=True)] == [m0] and pub.stats["frames_held"] == 0
+    # ...but less than a twentieth has not (40 before, 1 now)
+    r2, clock = R2(), {"ms": 0}
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0, [f"T{i:02d}" for i in range(40)])
+    _arrive(pub, clock, end + 1100, m0, ["T00"])
+    assert _run_to(pub, clock, end + 5000, ms=True) == [] and pub.stats["frames_held"] == 1
+    # 20:00 ET after a busy 19:59: outside the session nothing is published, so nothing is held
+    m20 = fx._unix(DAY, 20, 0) // 60
+    r2, clock = R2(), {"ms": 0}
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m20)
+    assert _run_to(pub, clock, (m20 + 1) * 60000 + 5000, ms=True) == []
+    assert pub.last_minute == m20 and pub.held_minute is None and pub.stats["frames_held"] == 0
+
+
+def test_status_measures_each_minutes_burst():
+    """`burst_end_lag_ms` (when a minute's LAST new bar came) and `burst_gap_max_ms` (its longest pause): the numbers
+    that must gate any change of the quiet time or the grace."""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m0)                                         # (its own burst: all at 1.0 s, no pause)
+    end = (m0 + 1) * 60000
+    _arrive(pub, clock, end + 1100, m0, TEN[:5])
+    _arrive(pub, clock, end + 1250, m0, TEN[5:8])
+    _arrive(pub, clock, end + 1900, m0, TEN[8:])
+    clock["ms"] = end + 3000
+    pub.on_am(TEN[0], _am(m0, 11.0))                              # a repeat is not a NEW bar: the burst is not moved
+    _run_to(pub, clock, end + 5000, ms=True)
+    st = pub.status()
+    assert st["burst_end_lag_ms"]["<=1000"] == 1 and st["burst_end_lag_ms"]["<=2000"] == 1
+    assert sum(st["burst_end_lag_ms"].values()) == 2
+    assert st["burst_gap_max_ms"]["<=50"] == 1 and st["burst_gap_max_ms"]["<=1000"] == 1
+    assert st["early_min_s"] == 1.5 and st["grace_max_s"] == 15.0 and st["burst_quiet_s"] == 0.3
+    assert pub.burst == {} and pub._early_rows == {}              # nothing of a built minute is kept
+
+
+def test_the_burst_rules_are_on_by_default_and_named_by_env(monkeypatch):
+    for k in ("MINUTE_FRAMES_EARLY_MIN_S", "MINUTE_FRAMES_BURST_QUIET_S", "MINUTE_FRAMES_EARLY_SHARE",
+              "MINUTE_FRAMES_GRACE_MAX_S", "MINUTE_FRAMES_BUSY_ROWS", "MINUTE_FRAMES_EARLY_S", "MINUTE_FRAMES_GRACE_S"):
+        monkeypatch.delenv(k, raising=False)
+    p = mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0)
+    assert (p.early_ms, p.early_min_ms, p.quiet_ms, p.early_share, p.grace_ms, p.grace_max_ms, p.busy_rows) == \
+        (2500, 1500, 300, 0.9, 5000, 15000, 1000)
+    monkeypatch.setenv("MINUTE_FRAMES_EARLY_MIN_S", "0")
+    monkeypatch.setenv("MINUTE_FRAMES_GRACE_MAX_S", "0")
+    p = mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0)
+    assert p.early_min_ms == 0 and p.grace_max_ms == 0            # each off by name: the fixed times, as before
+    monkeypatch.setenv("MINUTE_FRAMES_EARLY_MIN_S", "2")
+    monkeypatch.setenv("MINUTE_FRAMES_GRACE_MAX_S", "5")          # not above the grace: off
+    monkeypatch.setenv("MINUTE_FRAMES_BURST_QUIET_S", "0.5")
+    p = mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0)
+    assert (p.early_min_ms, p.grace_max_ms, p.quiet_ms) == (2000, 0, 500)
 
 
 def test_status_counts_each_first_am_bar_by_how_late_it_arrived():
