@@ -292,6 +292,14 @@
       "limit": "600/minute",
       "method": "GET",
       "params": "",
+      "path": "/api/app/push/available",
+      "rate_limit_family": "auth",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
       "path": "/api/app/push/config",
       "rate_limit_family": "auth",
       "tier": "paid"
@@ -3927,6 +3935,22 @@
       "path": "/api/market-indicators/{series_id:path}",
       "rate_limit_family": "market-analytics",
       "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "kind",
+      "path": "/api/me/drafts",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "{kind}, {key}",
+      "path": "/api/me/drafts/{kind}/{key}",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
     },
     {
       "limit": "600/minute",

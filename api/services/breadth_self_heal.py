@@ -50,6 +50,92 @@ _DIVERGENCE_KEYS = ("pct_above_200sma", "pct_above_100sma",
                     "pct_above_50sma", "pct_above_40sma")
 _DIV_OK: set = set()   # dates confirmed to agree with the bars recompute (this process)
 
+# ⚡ THE AGREEMENT CARRIES ACROSS A DEPLOY (2026-12-21, production /api/health bg_lane stats). `_DIV_OK` lived in
+# one process, so every new web process re-ran the bars recompute for the newest days: the boot / auto heal took
+# 6 lane items and 200 s of busy time from +622 to +952 s after boot, the window of the post-deploy slow rounds.
+# A confirmed agreement is now kept on the volume (DATA_DIR/breadth_div_ok.json) as {date: hash of the stored row
+# it agreed with}. A new process skips a day only when the row it reads now hashes to the same value; a missing,
+# unreadable or different entry means the recompute runs as before. BREADTH_DIV_OK_CARRY=0: in-process only.
+DIV_OK_FILE = "breadth_div_ok.json"
+_DIV_OK_KEEP = 20                      # newest dates kept in the file
+_div_carry: dict = {"loaded": False, "map": {}}
+_div_carry_lock = threading.Lock()
+
+
+def _div_carry_enabled() -> bool:
+    return os.environ.get("BREADTH_DIV_OK_CARRY", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _div_carry_path() -> str:
+    # ⛔ under pytest never the default volume: this PC has a real C:/data (a test names its own DATA_DIR)
+    if not os.environ.get("DATA_DIR") and os.environ.get("PYTEST_CURRENT_TEST"):
+        return ""
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), DIV_OK_FILE)
+
+
+def row_hash(row) -> str:
+    """The stored row's identity for the carry: any change to it (a re-push, a heal) is a new hash."""
+    import hashlib
+    import json
+    try:
+        return hashlib.sha256(json.dumps(row, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    except Exception:
+        return ""
+
+
+def _div_carry_map() -> dict:
+    with _div_carry_lock:
+        if not _div_carry["loaded"]:
+            _div_carry["loaded"] = True
+            path = _div_carry_path()
+            if path and _div_carry_enabled():
+                try:
+                    import json
+                    with open(path, encoding="utf-8") as fh:
+                        doc = json.load(fh)
+                    if isinstance(doc, dict):
+                        _div_carry["map"] = {str(k): str(v) for k, v in doc.items() if isinstance(v, str) and v}
+                except Exception:
+                    _div_carry["map"] = {}
+        return _div_carry["map"]
+
+
+def _div_ok_carried(date_str: str, row) -> bool:
+    """True only when this date's agreement was recorded for exactly the row stored now."""
+    if not _div_carry_enabled():
+        return False
+    want = _div_carry_map().get(date_str)
+    return bool(want) and want == row_hash(row)
+
+
+def _remember_div_ok(date_str: str, row) -> None:
+    """Record an agreement on the volume (temp file then os.replace). Best effort, never raises."""
+    if not _div_carry_enabled():
+        return
+    h = row_hash(row)
+    if not h:
+        return
+    m = _div_carry_map()
+    with _div_carry_lock:
+        m[date_str] = h
+        for d in sorted(m)[:-_DIV_OK_KEEP]:
+            m.pop(d, None)
+        snapshot = dict(m)
+    path = _div_carry_path()
+    if not path:
+        return
+    try:
+        import json
+        d = os.path.dirname(path)
+        if not os.path.isdir(d):
+            return
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(snapshot, fh)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
 
 def _divergence_from_recompute(stored: dict, rec: dict) -> Optional[dict]:
     """A MATERIAL disagreement between the stored MA-breadth and a fresh bars
@@ -429,11 +515,15 @@ def heal_recent(days: int = 10, lane: Optional[str] = None) -> dict:
                 # this process, is skipped so we don't recompute it every loop.
                 div = (i < _DIVERGENCE_CHECK_DAYS and isinstance(m, dict)
                        and not m.get("_healed") and d not in _DIV_OK)
+                if div and _div_ok_carried(d, m):           # agreed before this deploy, same row
+                    _DIV_OK.add(d)
+                    div = False
                 if _needs_heal(m, expected) or div:
                     res = heal_date(d, check_divergence=div)
                     results.append(res)
                     if div and res.get("skipped") == "recompute agrees":
                         _DIV_OK.add(d)
+                        _remember_div_ok(d, m)
         return {"ok": True, "checked": days, "ul_repaired": repaired,
                 "healed": [r for r in results if r.get("healed")], "attempts": results}
     finally:
