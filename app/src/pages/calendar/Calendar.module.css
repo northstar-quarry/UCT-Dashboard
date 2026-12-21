@@ -1049,6 +1049,11 @@
     overflow: visible;   /* not a second scroller: min-height:auto keeps it its rows' height, so it never shrinks */
     max-height: none;    /* and every row inside its own box (the page cap, 100vh - 200px, would spill them) */
     background: var(--bg);
+    /* and room to scroll past the end: fixed edge controls (the joystick hub's 44 px "Show joystick" tab sits on the
+       right edge, mid-screen) would otherwise park over the LAST row's "..." with no way to move it out (live
+       2026-12-21: a one-row Wire put EBF's door under the tab, and a finger could not reach it). Three tap targets
+       lets any row scroll clear of a 44 px control. */
+    padding-bottom: calc(var(--tap-min) * 3);
   }
 }
 
