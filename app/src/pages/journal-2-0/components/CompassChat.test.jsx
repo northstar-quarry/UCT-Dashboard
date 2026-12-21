@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
+import { render, screen, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import CompassChat from './CompassChat'
 
@@ -174,8 +174,9 @@ describe('CompassChat', () => {
       installHardwareKeyboardDetect()
       render(<CompassChat accountId="acc1" />)
       expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass…')
-      act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true })) })
-      expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Cmd+Enter to send)')
+      await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true })) })
+      // The hook reads <html data-hw-keyboard> through a MutationObserver (its records arrive as a microtask).
+      await waitFor(() => expect(screen.getByLabelText('Message Compass').getAttribute('placeholder')).toBe('Type to Compass… (Cmd+Enter to send)'))
     } finally {
       window.matchMedia = real
       __resetHardwareKeyboardForTest()

@@ -647,7 +647,7 @@ export const SHORTCUTS = Object.freeze([
     chord: { any: true },
     observe: true,
     target: 'window', capture: true, inEditable: false, repeat: true,
-    why: 'Touch tier: a key outside a text field means a hardware keyboard, so key hints show.',
+    why: 'iPad: key hints back.',
   }),
 ])
 

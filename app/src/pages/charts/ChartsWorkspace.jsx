@@ -1065,6 +1065,10 @@ function TbItem({ icon, label, hint = null, on = false, sub = false }) {
 
 export default function ChartsWorkspace({ hidden = false, routeHidden = false, routeLayer = false, disposeRef = null }) {
   const generation = useSyncExternalStore(onPrefsUserChange, prefsGeneration, prefsGeneration)
+  // Lane Y5 / X9: the hardware-keyboard detector (lib/hardwareKeyboard.js), so an iPad with a keyboard gets the key
+  // hints the touch tier hides. A DYNAMIC import on purpose: a static one makes it a shared chunk whose name lands in
+  // the entry chunk's preload lists, and first-open bytes are a budget.
+  useEffect(() => { import('../../lib/hardwareKeyboard').then((m) => m.installHardwareKeyboardDetect()).catch(() => {}) }, [])
   return <ChartsWorkspaceBoard key={generation} boardHidden={hidden === true} routeHidden={routeHidden === true} routeLayer={routeLayer === true} disposeRef={disposeRef} />
 }
 
