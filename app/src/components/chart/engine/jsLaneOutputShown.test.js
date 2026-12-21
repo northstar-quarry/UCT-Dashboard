@@ -59,3 +59,17 @@ describe('a JavaScript output says how its number is shown', () => {
     for (const d of [7, 9]) expect(plotOf(`, decimals: ${d}`).plot.precision).toBeUndefined()
   })
 })
+
+// ⭐ (2026-12-20, set M M005 x2, relative_strength-D003) an output LABELLED as a percent reads as one when no format is given
+describe('an output labelled as a percent reads as one', () => {
+  it.each(["% from 50 SMA", 'Percent from high', 'Daily change pct', 'RS %'])('%s', (label) => {
+    const { plot, def } = plotOf(`, label: '${label}'`)
+    expect(plot.legend.percent).toBe(true)
+    expect(plot.valueFormat).toBe('percent')
+    expect(validateDefinition(def).errors || []).toEqual([])
+  })
+  it('CONTROL: a named indicator with a % sign, a plain label, and a format the script chose stay as they are', () => {
+    for (const label of ['%B', 'Stoch %K', 'Williams %R', 'RSI']) expect(plotOf(`, label: '${label}'`).plot.valueFormat).toBeUndefined()
+    expect(plotOf(", label: 'Volume %', format: 'volume'").plot.valueFormat).toBe('volume')
+  })
+})

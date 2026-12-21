@@ -104,7 +104,7 @@ test('touch long-press on a ticker cell opens the chart popup', async () => {
 
   vi.useFakeTimers()
   fireEvent.pointerDown(tickerCell, { pointerType: 'touch', clientX: 10, clientY: 10 })
-  act(() => { vi.advanceTimersByTime(460) })
+  act(() => { vi.advanceTimersByTime(510) })
   vi.useRealTimers()
 
   expect(await screen.findByTestId('chart-modal', {}, { timeout: 8000 })).toBeInTheDocument()

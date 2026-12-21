@@ -68,10 +68,18 @@ export const SCRIPT_FORMING_NOTE_KEY = 'script:forming-drawings'
 
 const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 'table', linefill: 'linefill', polyline: 'polyline' })
 
-/**
- * The plots (and paints) of a script whose sandbox run declared `meta.outputs`.
- * @returns {{plots: object[], paints: object[]}}
- */
+/** ⭐ (2026-12-20, set M M005 x2, relative_strength-D003: "the percent output has no percent format, so the axis and legend
+ *  show 6.81 instead of 6.81%") AN OUTPUT LABELLED AS A PERCENT READS AS ONE when the script names no format: its label
+ *  says "%", "percent" or "pct". Never a named indicator whose name holds a % sign (%B, %K, %D, %R: Bollinger %B is a
+ *  ratio, the others are their own scales), and never over a format the script chose. */
+const PERCENT_LABEL = /%|\bper ?cent(?:age)?\b|\bpct\b/i
+const NAMED_PERCENT = /%\s?[A-Z]\b/
+export function withPercentOf(o) {
+  if (!o || typeof o !== 'object' || o.format !== undefined) return o
+  const label = typeof o.label === 'string' ? o.label : ''
+  return PERCENT_LABEL.test(label) && !NAMED_PERCENT.test(label) ? { ...o, format: 'percent' } : o
+}
+
 /** A key that does not read as words: one letter ('x'), or letters run into digits ('Fu1', 'f2', 'l0'). Short words a
  *  trader reads ('rsi', 'ema', 'obv', 'up') are words. */
 // (2026-12-20, headline HL1220 picture-D003: settings rows 'Zt to line fill', 'Zb to line fill') two letters in mixed
@@ -81,6 +89,19 @@ const KIND_NAMES = Object.freeze({ fill: 'Fill', background: 'Background', marke
   hline: 'Level', step: 'Step line', area: 'Area', barcolor: 'Bar colour', candles: 'Candles', arrow: 'Arrows', line: 'Line' })
 const BUILTIN_NAMES = Object.freeze({ open: 'Open', high: 'High', low: 'Low', close: 'Close', hl2: 'HL2', hlc3: 'HLC3', ohlc4: 'OHLC4' })
 
+/** ⭐ (2026-12-20, set N N213 x3: "a row of dots along the top of the chart" drawn on each bar's high) A MARKER AT THE PANE'S
+ *  EDGE (`position: 'top'` / `'bottom'`): one row along that edge whatever the bars do, as Pine's `location.top` draws
+ *  (`markerPrimitive.js::edgeRowY`, reached by `positionApprox`). Any other position: its own style, else below. */
+function edgeOr(marker, position) {
+  if (position === 'top') return { ...(marker.above || {}), positionApprox: true }
+  if (position === 'bottom') return { ...(marker.below || {}), positionApprox: true }
+  return marker[position] || marker.below || {}
+}
+
+/**
+ * The plots (and paints) of a script whose sandbox run declared `meta.outputs`.
+ * @returns {{plots: object[], paints: object[]}}
+ */
 export function plotsFromScriptMeta(meta, marker = {}) {
   const outputs = Object.entries((meta && meta.outputs) || {})
   const plots = []
@@ -96,7 +117,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   // (2026-12-16) how an output's number is shown (`prelude.js` meta `decimals` / `format`): the chip's decimals and the
   // axis's (`precision`), a volume (`legend.compact`, 1.2M) or a percent. A member's own choice in the settings still wins
   // (`presentation.plotPrecisionOverride`). Absent: the chart's own two decimals, as before.
-  const shownOf = (o) => {
+  const shownOf = (o0) => {
+    const o = withPercentOf(o0)
     const lg = { ...(PLOT_DECIMALS.includes(o.decimals) ? { decimals: o.decimals } : {}),
       ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}) }
     // (`valueFormat`: the axis and the crosshair read it, `pool.seriesOptionsForPlot`, as they read a member's own choice)
@@ -209,7 +231,7 @@ export function plotsFromScriptMeta(meta, marker = {}) {
         : Number.isFinite(marker.size) && !at.at && !char.text && !words.text && !from.textFrom ? { size: marker.size } : {}
       // (2026-12-15) a marker coloured bar by bar (`barColor: true`): its colour column, as a line's (`binder` colours each glyph)
       const byBar = o.barColor === true ? packed(`${key}__color`) : {}
-      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...char, ...words, ...from, ...at, ...size } })
+      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...edgeOr(marker, o.position), ...shape, ...char, ...words, ...from, ...at, ...size } })
       if (at.at) plots.push(hidden(at.at, `${label} price`))
       if (o.barColor === true) plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'value') {

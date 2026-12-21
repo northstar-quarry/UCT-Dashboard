@@ -137,6 +137,8 @@ SPARSE_MIN_VALUES = 5
 #: the repair then took the shaded band away. A level is judged against a pane series, and an event's silence counted,
 #: only with at least this many defined values; fewer is the warm-up's tail, and nothing is said.
 MIN_RANGE_VALUES = 60
+#: a marker silent while its build's other markers fire at least this many times is a part that is not working
+SIBLING_FIRES_MIN = 10
 
 LINE_TYPES = ("line", "histogram", "value", "area")
 EVENT_TYPES = ("marker", "background")
@@ -770,6 +772,15 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
     if total == 0:                                 # (a warm-up's silence: `confirmed`, on the longer history)
         names = ", ".join(f"`{_label(k, s)}`" for k, s in events.items())
         out.append(Finding("never-fires", next(iter(events)), f"{names} never fired"))
+    elif total >= SIBLING_FIRES_MIN:
+        # ⭐⭐ (2026-12-20, headline set d strategy-D004: entries and exits marked 95 times, and the "stop-out" diamond the
+        # reply described never drawn: its stop was checked only on trades open at the bar's start) ONE MARKER SILENT
+        # BESIDE MARKERS THAT FIRE is a part that is not working, said by its name (`confirmed`, on the longer history).
+        # A background is a regime, legitimately off for a whole history, and is not judged here.
+        for key, spec in events.items():
+            col = columns.get(key) or []
+            if spec.get("type") != "background" and len(col) >= MIN_RANGE_VALUES and not _fired(col):
+                out.append(Finding("never-fires", key, f"`{_label(key, spec)}` never fired"))
     return out
 
 
@@ -2634,7 +2645,8 @@ _READ_CONTRACT = "uct.authoring.patch/1"
 
 
 #: the families of `/api/bars` this server computes from its own stores (`routers.bars.held_series` reads them held)
-MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index")
+#: (2026-12-20) "econ" and "fred": an economic series, read off the same stored vintages its own doors serve
+MARKET_FAMILIES = ("breadth", "breadth_published", "market_indicator", "pine_seed", "index", "econ", "fred")
 
 
 #: the most outputs one patch may create (the patch contract's own bound is 16)
@@ -3262,7 +3274,9 @@ _VS_ASK = re.compile(r"\b(?:vs\.?|versus|compared\s+(?:to|with)|relative\s+to|ag
 _COMPARISON_OUT = re.compile(r"\b(?:ratios?|divided|spread|difference|gap|relative|percent(?:age)?|z-?scores?)\b", re.I)
 #: the parts an ask names and an offer may name back
 _PART_NOUNS = ("ratio", "spread", "difference", "z-score", "zscore", "percent", "percentage", "table", "label",
-               "marker", "arrow", "fill", "band", "histogram", "signal line", "median", "divergence", "midline")
+               "marker", "arrow", "fill", "band", "histogram", "signal line", "median", "divergence", "midline",
+               # (2026-12-20, set N N148 x4: "Want the dashboard added next?" passed as a finished build)
+               "dashboard", "panel", "percentile", "percentile rank", "heatmap", "background")
 
 
 def _named(text: str, noun: str) -> bool:

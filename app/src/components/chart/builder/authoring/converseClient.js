@@ -271,6 +271,19 @@ export const CONVERSATION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/
 /** The gate of a turn the MEMBER stopped waiting for (`signal` aborted). Not a failure. */
 export const STOPPED_GATE = 'client:stopped'
 
+/** The no-model door for a bare pasted script (`api/services/paste_open.py`), asked only when AI features are off. */
+export const OPEN_PASTE_ENDPOINT = '/api/user-definitions/open-paste'
+
+/** The same turn sent to `/open-paste`: `{r, body}` when it OPENED the paste (an `ok` answer), else null. Never throws. */
+async function openPasteTurn(doFetch, init) {
+  try {
+    const r = await doFetch(OPEN_PASTE_ENDPOINT, init)
+    if (!r || !r.ok) return null
+    const body = await r.json()
+    return body && body.ok === true ? { r, body } : null
+  } catch { return null }
+}
+
 /** `Retry-After` as whole seconds, or null when the header is absent or not a count. */
 function retryAfterOf(r) {
   try {
@@ -345,12 +358,24 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     }
     if (!(await waitUnlessStopped(wait, signal, sleep))) return stopped()
   }
+  // ⭐⭐ (2026-12-20, owner's ruling) AI FEATURES OFF, AND THE TURN IS A BARE PASTED SCRIPT: it is opened as written by
+  // `/open-paste`, which never calls a model (`api/services/paste_open.py`). Only an answer that opened it is used; for
+  // anything else the member is told AI features are off, as before.
+  let failed = null                      // the refusal's body, read once
+  let opened = null                      // the open-paste answer's body, when it opened the paste
+  if (r && !r.ok && r.status === 428) {
+    try { failed = { body: await r.json() } } catch { failed = { body: null } }
+    if (failed.body?.detail?.code === CONSENT_CODE) {
+      const o = await openPasteTurn(doFetch, init)
+      if (o) { r = o.r; opened = o.body }
+    }
+  }
   if (!r || !r.ok) {
     const status = r ? r.status : 0
     let detail = ''
     let consent = false
     try {
-      const body = await r.json()
+      const body = failed ? failed.body : await r.json()
       if (typeof body?.detail === 'string') detail = body.detail
       // (2026-12-20, found pasting the owner's Deepvue script with "Not now") the AI consent refusal's detail is an object,
       // so the member read "The UCT Agent could not answer (428)": now it says what happened and how to turn it on
@@ -363,8 +388,8 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     return { ok: false, gate: `http:${status}`, reason, notUnderstood: [], unavailable: [],
       ...(retryAfterS ? { retryAfterS } : {}) }
   }
-  let body
-  try { body = await r.json() } catch { body = null }
+  let body = opened
+  if (!body) { try { body = await r.json() } catch { body = null } }
   const notUnderstood = (body && Array.isArray(body.not_understood)) ? body.not_understood : []
   const unavailable = (body && Array.isArray(body.unavailable)) ? body.unavailable : []
   if (!body || body.ok === false) {

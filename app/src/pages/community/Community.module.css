@@ -576,3 +576,14 @@
   font-size: 12px;
   cursor: pointer;
 }
+
+/* TOUCH TIER (<=1024px), QA pass 2 (2026-12-21): the agreement's inline "Terms" link was a 36x15 target. A 44 px hit
+   area centred on its 20.6 px line (12.5px x 1.65) reaches 11.7 px below the line, inside the card's 12 px gap, so it
+   never covers the "I agree" button; what is drawn does not move. */
+@media (max-width: 1024px) {
+  .ackText a { position: relative; }
+  .ackText a::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%);
+  }
+}

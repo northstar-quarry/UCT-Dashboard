@@ -47,6 +47,12 @@ let _install = null             // {load} -> a promise of {Q, run, ScriptLaneErr
  *  chart loads and never freezes it. Without one (a test, a browser that cannot start it) a run is the page's. */
 const workerClient = () => (_install && _install.client && _install.client.usable() ? _install.client : null)
 export function installScriptSandbox(install) { _install = install && typeof install.load === 'function' ? install : null }
+/** The bars a run on the page reads. ⭐ (2026-12-20) a host with no frame to keep (the rig's node oracle) installs
+ *  `maxBars` and reads as deep as the worker does; the member's page keeps `SCRIPT_PAGE_BARS`.
+ *  ⚰️ The oracle ran a backtest on the newest 5,000 bars (124 trades) while the member's chart, in the worker, ran all
+ *  11,781 (287): the graders were told of a gap no member saw. */
+const pageBars = () => (_install && Number.isInteger(_install.maxBars) && _install.maxBars > 0
+  ? Math.min(_install.maxBars, SCRIPT_MAX_BARS) : SCRIPT_PAGE_BARS)
 
 function hashText(s) {
   let h = 2166136261
@@ -235,6 +241,22 @@ export function readSupply(def, bars, ctx, computeFor) {
     }
     const { sym, tf, field, back, inside } = k
     if (missing.includes(sym)) return { v: new Array(bars.length).fill(null) }
+    if (k.raw) {
+      // ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays, and the day each chart bar is inside (`READ_RAW`)
+      if (!frame || typeof frame.place !== 'function') {
+        return { guard: DAILY_READ_NO_DAILY_BARS, message: "This indicator walks the daily bars (the timeframe 'D') on a "
+          + 'chart below a day, and this view holds no daily bars beside the chart\'s, so it is not computed' }
+      }
+      const rows = frame.bars
+      if (field === 'index') {
+        const placed = frame.place(Float64Array.from(rows, (_, j) => j), bars, String(ctx.tf), { inside: true })
+        return { v: Array.from(placed, (j) => (Number.isInteger(j) && j >= 0 ? j : -1)) }
+      }
+      return { v: rows.map((row) => {
+        const x = field === 'time' ? barTimeMs(row.t) : row[DAY_FIELD[field]]
+        return Number.isFinite(x) ? x : null
+      }) }
+    }
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
       const v = dailyBack(field, back)
       if (v.length === bars.length) return { v }
@@ -329,7 +351,7 @@ function errorColumns(def, code, message) {
  */
 export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const all = Array.isArray(bars) ? bars : []
-  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : SCRIPT_PAGE_BARS)
+  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : pageBars())
   if (win === all) return windowColumns(def, all, inputs, ctx, computeFor)
   // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
   // are computed on those bars too, which no longer start at the symbol's first bar.

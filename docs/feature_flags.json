@@ -3037,6 +3037,18 @@
       ],
       "note": "Armed 2026-09-02 on web. Decided rather than left pending: the surface was complete and its safety property was verified against real data before the flip, not assumed. Measured read-only over C:/data/bars.db: 30 symbols x 2024-01-01..2026-06-30 returned a closed coverage receipt (18750 bars in window, 18750 answered, 0 not computable) and reported NO EDGE for close > sma(close,50) - 53.7% strategy against a 53.9% baseline - which is the behaviour of a backtester that is not flattering itself. The lookahead refusal fires by name on every screen reading a scalar we hold no history of (rs_rank, market_cap, pe_ttm), including a bar formula ANDed with one. Bounded and gated: require_paid, INLINE_MAX_SYMBOLS=50 above which it queues off the request thread, and a 1.2M-cell ceiling. The auth rail (tests/test_screener_auth_surface.py) SKIPS while the flag is off, so it was run with the flag on before arming: 213 backtest tests pass in both states, 0 skipped when on. Rollback is this variable alone."
     },
+    "MEMBER_DRAFTS_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-20",
+      "where": [],
+      "note": "Lane X13 server drafts (api/services/member_drafts.py, /api/me/drafts): ON by default, set on no service. A notebook note's unsaved words (the crash draft) and the widget being built are mirrored to the server per device, so a draft started on one device is offered on another. 0 / false / no / off = every route answers 404 and pages stop mirroring until their next load; every stored row is KEPT (a stop is never a delete). Rollback = set 0."
+    },
+    "MEMBER_SYNC_PROBE_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-20",
+      "where": [],
+      "note": "Lane X2 freshness (api/services/member_sync.py, GET /api/auth/preferences/version): ON by default, set on no service. Every open page (browser, desktop app, iPhone/iPad/Android app) asks what changed in the member's account on focus, app resume and every 60 s while visible, then re-reads only those preference keys / watchlists / flags (app/src/lib/memberSync.js). 0 / false / no / off = the probe answers 404 and each page stops asking until its next load (kill switch, read per request). Rollback = set 0."
+    },
     "SESSION_SHARING_GUARD_ENABLED": {
       "status": "armed",
       "since": "2026-10-12",
@@ -4331,13 +4343,45 @@
       "default": "1",
       "note": "2026-11-14: the two rating reads a chart's RS answer makes (rs_history.read_fields for one ticker and rs_history.rating_series) run on a per-thread, read-only (query_only, autocommit) connection to screener.db that is opened once and kept (snapshot_db.read_on_reader), instead of a connection opened for each read. Production's own Server-Timing on a fast scan of the Nasdaq 100 showed the rating stage at a median 185 ms of a 408 ms computed RS answer; measured with the web pod's switch interval beside 30 busy threads an open and its two PRAGMAs cost 17 ms and each statement 6 to 14 ms however little it reads, because the thread waits to get the GIL back after every one. The same change makes the narrow ask one statement instead of four (that half is not behind this knob). Nothing is remembered by the connection: every statement reads the newest committed data. The file's identity is checked once a minute, so a database replaced by hand reopens the reader. Off under pytest. Rollback: set SCREENER_KEPT_READER=0 and redeploy; no data is involved."
     },
+    "MEMBER_SYNC_TRIGGERS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/member_sync.py::triggers_wanted (read once at start-up by auth_db.init_db -> ensure_schema)",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "Lane X2: the SQLite triggers on user_preferences / watchlists / watchlist_items that count a member's changes for the freshness probe. 1 (default, set on no service) creates them; 0 DROPS them at the next start (the tables stay, the probe then reports nothing new). The recovery path and the re-enable path are this one switch plus a restart."
+    },
+    "SESSION_LIMIT_MODE": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::limit_mode (read per call at sign-in; 'class' or 'flat'; anything else means the default)",
+      "kind": "config",
+      "status": "armed",
+      "default": "class",
+      "note": "Lane X12, owner decision D2 (2026-12-20): the device limit counts per KIND of device (the desktop app, a web browser, the phone/tablet app), SESSION_CLASS_LIMITS each (app:2,desktop:1,web:1), instead of one flat pool. The default IS the decision, set on no service. 'flat' puts back the single pool of SESSION_DEVICE_LIMIT (the recovery path, read per call). SESSION_DEVICE_LIMIT=0 still turns the limit off in either mode. A sign-in from our App Review check (its User-Agent) is a 'probe' that only replaces another probe; the APP_REVIEW_EMAIL account is exempt like @uctintelligence.internal. A device the guard signed out is told why (401 detail signed_out_elsewhere, table session_evictions, hashed tokens, 30 days)."
+    },
+    "SESSION_PER_CLASS_LIMIT": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::per_class_limit (read per call at sign-in; integer >= 1; blank or unparseable means the default)",
+      "kind": "config",
+      "status": "armed",
+      "default": "1",
+      "note": "Lane X12: the FALLBACK count for a device class SESSION_CLASS_LIMITS does not name (today only the App Review probe), and for a malformed entry there. 1 (default, set on no service). The named classes (app, desktop, web) take their counts from SESSION_CLASS_LIMITS, so this knob no longer decides whether an iPhone and an iPad coexist."
+    },
+    "SESSION_CLASS_LIMITS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/session_guard.py::class_limit (read per call at sign-in; comma list of class:count, classes app / desktop / web; a count below 1 is 1; an unnamed class or an unparseable count falls back to SESSION_PER_CLASS_LIMIT)",
+      "kind": "config",
+      "status": "armed",
+      "default": "app:2,desktop:1,web:1",
+      "note": "Lane X12b, owner decision 2026-12-20: in SESSION_LIMIT_MODE=class each device class keeps its own count. app (the iPhone/iPad/Android app) = 2, because an iPhone + an iPad together is a normal member setup and must not sign each other out; a third app sign-in replaces the oldest app session and revokes its phone credential. desktop (the desktop app) = 1 and web (a browser) = 1 stay as strict as D2. The default IS the decision, set on no service. Settings -> Active sessions labels the two apart ('UCT iPhone app' / 'UCT iPad app', from the WebView's User-Agent) but they stay one class. Recovery: 'app:1,desktop:1,web:1' puts back one app session."
+    },
     "SESSION_DEVICE_LIMIT": {
       "repo": "uct-dashboard",
       "read_at": "api/services/session_guard.py::device_limit (read per call at sign-in from auth_service; integer >= 0; blank or unparseable means the default)",
       "kind": "config",
       "status": "armed",
       "default": "2",
-      "note": "OD-SEAT (2026-10-12 audit): how many signed-in devices one member account keeps. The default IS the decision: 2, set on no service. A sign-in beyond the limit signs the account's oldest other sessions out (enforce_device_limit); accounts on @uctintelligence.internal are exempt. 0 turns the limit off (kill switch, read per call). The Terms say an account 'may be suspended' for sharing; the code never suspends, it signs devices out and alerts."
+      "note": "Since Lane X12 (2026-12-20) the size of the FLAT pool, used only with SESSION_LIMIT_MODE=flat; in the default per-class mode only its 0 (off) is read. OD-SEAT (2026-10-12 audit): how many signed-in devices one member account keeps. The default IS the decision: 2, set on no service. A sign-in beyond the limit signs the account's oldest other sessions out (enforce_device_limit); accounts on @uctintelligence.internal are exempt. 0 turns the limit off (kill switch, read per call). The Terms say an account 'may be suspended' for sharing; the code never suspends, it signs devices out and alerts."
     },
     "SOCIAL_TEXT_RETENTION_DAYS": {
       "repo": "uct-dashboard",
@@ -4656,6 +4700,153 @@
       "default": "unset = 60 (a running off-session pass records how far it got every 60 s); 0 = only at the end of the pass, the behaviour before 2026-12-20",
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-20: the off-session pass starts ~16 min after a web boot and runs up to 10 min; web deployed every 15-20 min that day, so the next deploy's SIGTERM usually stopped the pass before its end-of-pass cursor write (production 435a271f: A..EP, then replaced) and the next boot began again at 'A'. The checkpoint writes the same cursor the end of the pass writes (mode, scope, errors so far), only for tickers already finished, so an apply pass can never skip an unpurged ticker. Rails: tests/test_bars_live_session_clamp.py."
+    },
+    "BOOT_HOLD_WARMERS": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members, read at each warmer start (web only; boot_pace is activated by the web lifespan)",
+      "kind": "config",
+      "status": "dark",
+      "where": [
+        "web"
+      ],
+      "default": "unset = off (no hold); 1 = non-member boot warmers (scanner, period presets, bars reconciliation, volume-scan references, ticker liquidity, breadth bars, and the breadth-series + positioning warm thread; the member-facing warmers (hot tier, research panels, RS rankings and history, market indicators, index bars) are never held) wait until the process has served BOOT_HOLD_MIN_SERVED_S and no request is waiting, capped at BOOT_HOLD_CAP_S after process start",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "MEASURED ON PRODUCTION 2026-12-20, turned on by #5645, back off by decision: the hold never found the pod idle (member polling keeps a request answered every couple of seconds), so every held warmer was released by the 180 s cap at the same instant, a synchronized start. Round 0 (uptime ~25 s) did not move: 12 of 55 endpoints over 2 s with the hold vs 10-12 without, because the CPU then is the requests themselves and none of the held warmers run yet. The one swap round captured improved (12 slow, p95 18.8 s vs 15-20 slow, p95 27-29 s), but the next pod showed an 11-slow round at +199 s, right after the synchronized release. Before turning it on again: stagger the releases and find an idle signal that can fire under normal polling. Lane Q 2026-12-20, tools/post_deploy_timing.py on three production boots (857f84ef, b164e67d, 435a271f): the first ~60 s after every web swap answered 10-20 of the iOS app's 55 tab endpoints in over 2 s (leadership 37-39 s, calendar 25 s, Breadth brief up to 40 s), mostly cache hits, while non-member boot warmers held the interpreter; after ~60 s every round was under 1.2 s. Turned on by default only after a before/after run with the harness shows the round-0 and swap-round p95 improve with nothing else regressing. A request is 'waiting' from arrival to its first response byte (api/services/request_timing.py::requests_waiting), so a stream never pins it. Rails: tests/test_boot_member_hold.py."
+    },
+    "BOOT_HOLD_MIN_SERVED_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 60 (seconds after process start before a held warmer may start); read only while BOOT_HOLD_WARMERS is on",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: 60 s is where the measured stall ended on every boot. Rails: tests/test_boot_member_hold.py."
+    },
+    "BOOT_HOLD_CAP_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/boot_pace.py::hold_for_members",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 180 (no warmer is held past 3 minutes after process start, whatever the traffic); read only while BOOT_HOLD_WARMERS is on",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: the cap keeps every warmer starting within ~3 minutes, so a busy pod is never left cold. Rails: tests/test_boot_member_hold.py."
+    },
+    "BREADTH_STALE_SEED_ON_HIT": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/routers/breadth_monitor.py::_seed_stale_from_hit, read on each body-cache hit of /api/breadth-monitor",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a body-cache hit gives its window a last-good slot); 0 = the slot fills only from a build, the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production 857f84ef): after a deploy the window body came back from the cache snapshot, every request hit it, no build ran, so the TERM-082 slot stayed empty and the first expiry (~+660 s) rebuilt the 260-day window inside a member's request (reader 9.3 s, +250 MB; Breadth endpoints 4-13 s meanwhile). The seed reads the generation first and vouches only the very entry it served; every writer wipes body and generation together, and the slot's age counts from the body's build. Rails: tests/test_breadth_monitor_serve_stale.py."
+    },
+    "BARS_DAILY_HOLES_BG_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/bars_daily_holes.py::_lane, read per item of the daily-holes job",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker",
+        "bars-api"
+      ],
+      "default": "unset = on (on web each ticker of the scan and each phantom/settle tick is one background-lane turn: after the 600 s settle, at the lane's duty share; elsewhere the lane is inactive and it is a pass-through); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: on web the job started 300 s after boot outside the lane and took 64-87% of the leader's CPU from ~+300 s to ~+1000 s (cpu-probe: hot bars-daily-holes 67%, loop lag 811 ms). The job runs once a day inside its quiet windows; at duty 0.2 it still finishes well inside them. Rails: tests/test_boot_member_hold.py."
+    },
+    "MARKET_INDICATORS_BOOT_LANE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/market_indicators/series.py::boot_lane_turn, read per pass of api/main.py::_market_indicator_jobs",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (after a boot that restored the availability snapshot, each pass's Cboe refresh and availability recompute is one background-lane turn: after the 600 s settle, then the lane's duty pause; a boot with no snapshot keeps the immediate pass); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production 0676992c2d): the first pass landed at boot+305-330 s at 71-102% CPU of the leader and that round answered 13 of the iOS app's 55 tab endpoints in over 2 s. Rails: tests/test_market_indicators_library.py (boot_lane_turn)."
+    },
+    "CALENDAR_WEEKLY_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/routers/calendar.py::_weekly_carry_enabled, read per good current-week build and per current-week /api/calendar request",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each good current-week build is also written to the shared cache as calendar_weekly_carry with a 30 min TTL, carried by cache_snapshot; a pod whose stale slot is empty re-seeds it from that copy with its original build time, same Monday and good weeks only); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20: _WEEKLY_STALE is a module dict, so every boot started empty and the first /api/calendar and /api/calendar/wire after a deploy paid the provider build plus the 30 s TBD-session resolver on the request path (5-40 s in round 0 of every post-deploy run measured on production). Rails: tests/test_calendar_weekly_carry.py."
+    },
+    "DEAL_STATUS_SETS_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "read_at": "api/services/deal_status.py::_sets_carry_enabled, read at each persist and at a process's first sets read",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web",
+        "worker"
+      ],
+      "default": "unset = on (each stored day's deal sets are written to DATA_DIR/deal_status_sets.json; a process with no sets adopts TODAY's (ET) copy once, plus today's hand lists, serves it at once and starts the ordinary background refresh immediately; another day's copy and any copy after reset_cache() are never used); 0 = the behaviour before 2026-12-20",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-20 (production, round 0 at +23 s after the #5653 deploy): the leader's first sets build ran on a member's thread and the other first readers waited on _SETS_BUILD_LOCK: /api/leadership 13.2 s, /api/rs-rankings 9.5 s, /api/nhnl/live 6.3 s (29.0 / 13.1 s on the deploy before). Rails: tests/test_deal_status_sets_never_wait.py (mutation-proved)."
+    },
+    "BOOT_ROUND0_WARM": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/main.py::_round0_warm_enabled, read once in the web lifespan",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) and the 260-day breadth window, one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
+      "note": "Lane Q 2026-12-20 (production post-deploy harness): in round 0 (+23 s) and the next deploys' first rounds, etf-index-symbols 5.6-32.5 s, positioning overview 22.3-41.0 s, breadth brief 7.9-45.8 s. The dashboard chain starts at +20 s and reaches its breadth steps minutes later; it never built the 260-day window or the live payload. Rails: tests/test_round0_warm_carries.py."
+    },
+    "POSITIONING_OVERVIEW_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/services/positioning_service.py::_carry_enabled, read at each overview persist and at a process's first overview read",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (each built overview is written to DATA_DIR/positioning_overview.json with its wall-clock build time; a process with no overview adopts it with the life it has left: younger than CACHE_TTL_S is fresh, older is served and refreshed behind the reader, older than 6 h is not adopted; never after clear_cache()); 0 = no carry. The first build of any key is single-flighted regardless.",
+      "note": "Lane Q 2026-12-20: /api/positioning/overview 22.3 s in round 0 of the control run, 38.8-41.0 s in the first rounds of the next two deploys. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
+    "SCAN_ETF_SET_AS_LIST": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-20",
+      "kind": "config",
+      "status": "armed",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "read_at": "api/services/scan_volume.py::_etf_as_list, read at each ETF-set fetch",
+      "where": [
+        "web",
+        "worker"
+      ],
+      "default": "unset = on (the ETF exclusion set is cached under scan_etf_set as a sorted list, which cache_snapshot carries; readers get a set); 0 = cached as a Python set as before (not carried). The Polygon fetch is single-flighted regardless.",
+      "note": "Lane Q 2026-12-20: a set is not encodable by cache_snapshot, so every boot's first /api/nhnl/live (and IPO / Top-Gainers scan) paid a paginated Polygon reference listing on a member's thread: nhnl/live 4.5-25.3 s in first rounds on production. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
     },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",

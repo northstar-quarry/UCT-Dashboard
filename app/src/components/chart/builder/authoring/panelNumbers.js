@@ -17,6 +17,7 @@ import { collapseExpansions, expandCalls } from '../../engine/ast/callExpansions
 import { TABLE } from '../../engine/ast/parse'
 import { isChipCut } from '../../engine/labelText'
 import { isPineImport } from '../../engine/definitionSemantics'
+import { wholeRange } from './houseLines'
 import { numberKey, levelKey, literalAt } from '../../engine/numberSettings'
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -71,6 +72,12 @@ const ROLE = Object.freeze({ period: 'length', window: 'length', length: 'length
 const BAND = Object.freeze({ Bollinger: 1, Keltner: 1, 'ATR band': 1, Chandelier: 1 })
 const SIMPLE = 30
 const said = (tree) => nameOfTree(tree).replace(/ \(TradingView\)/g, '')
+/** ⭐ (2026-12-20) What a setting is "of", in its own words without its numbers: each number is a setting of its own row, and
+ *  a list of the prices a study always reads says nothing. ⚰️ "Lowest length of ATR 14 (High, Low)". */
+const PRICES_ONLY = /\s*\((?:Open|High|Low|Close)(?:,\s*(?:Open|High|Low|Close))*\)$/
+const bare = (words) => words.replace(PRICES_ONLY, '').replace(/\s\d[\d.,]*(?=\s|$)/g, '').trim() || words
+/** Functions whose number only says how far back to look: their setting is a lookback. */
+const LOOKS_BACK = new Set(['highest', 'lowest', 'sum', 'percentrank', 'highestbars', 'lowestbars', 'percentile', 'median'])
 const REL = Object.freeze({ '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' })
 const FLIP = Object.freeze({ '>': '<', '>=': '<=', '<': '>', '<=': '>=' })
 
@@ -94,6 +101,12 @@ function plumbing(setting, at) {
   if (!isObj(p) || at.offset) return false
   if (p.type === 'op' && (p.name === '==' || p.name === '!=' || (p.name === '?:' && Math.abs(setting.value) <= 9 && Number.isInteger(setting.value)))) return true
   if (p.type === 'op' && p.args.some((a, i) => i !== at.index && readsSelf(a))) return true
+  // ⭐ (2026-12-20) the width of a bounded reading's range, added to it or taken from it, moves the scale ("Williams %R + 100"
+  // reads 0 to 100; "100 - RSI" turns it over): changing it breaks the reading. ⚰️ "Williams %R 14 (0-100) number", set to 100.
+  if (p.type === 'op' && (p.name === '+' || p.name === '-') && p.args.length === 2) {
+    const range = wholeRange([p.args[1 - at.index]])
+    if (range && Math.abs(setting.value) === range.max - range.min) return true
+  }
   // how a formula packs two numbers into one, and how far back it may search: never a number the member asked for
   if (p.type === 'op' && (p.name === '*' || p.name === '/') && setting.value >= 1000 && /^10+$/.test(String(setting.value))) return true
   if (p.type === 'call' && (p.name === 'valuewhen' || (p.name === 'barssince' && setting.value >= 200))) return true
@@ -125,12 +138,18 @@ function nameFor(setting, at, labelOf) {
     if (line && line.length <= SIMPLE && !/\d/.test(line)) return line.toLowerCase().endsWith(role) ? line : `${line} ${role}`
     const fn = STUDY_WORDS[parent.name] || said({ ...parent, args: [] })
     const src = parent.args.find((a) => isObj(a) && a.type !== 'num' && !(a.type === 'series' && ['close', 'high', 'low'].includes(a.name)))
-    const of = src && !BAND[fn] ? brief(src) : null
+    const of = src && !BAND[fn] ? bare(brief(src)) : null
+    if (setting.whole && LOOKS_BACK.has(String(parent.name).toLowerCase())) {
+      return of ? `Lookback for ${fn.toLowerCase()} ${of}` : `${fn} lookback`
+    }
     return `${of === 'Volume' ? `Volume ${fn}` : fn} ${role}${of && of !== 'Volume' ? ` of ${of}` : ''}`
   }
   const rel = REL[index === 1 ? parent.name : FLIP[parent.name]]
   if (rel) return `${brief(others[0]) || here} ${rel}`
-  if (parent.name === '*') return `${(others[0].type !== 'num' && brief(others[0])) || here} multiple`
+  if (parent.name === '*') {
+    const w = (others[0].type !== 'num' && brief(others[0])) || here
+    return `Multiple of ${w}`
+  }
   if (parent.name === '/' && index === 1) return `${brief(others[0]) || here} divided by`
   return `${here} number`
 }

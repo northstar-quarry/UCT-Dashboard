@@ -1,0 +1,106 @@
+// ── /alerts — every price alert, armed or gone off, at one URL (X7, 2026-12-20) ───────────────────────
+//
+// The view a notification, a widget, a quick action or a shared link names when it means "my alerts". The bell lists
+// what FIRED (notifications); this page lists the ALERTS themselves (`GET /api/watchlist-alerts?active_only=false`, the
+// same list the charts' Alerts widget reads). A row opens its chart with that alert highlighted and editable
+// (`/charts?sym=…&alert=<id>`, X1 / owner decision D3), and Delete removes it here.
+// Same page at every width (the browser, the desktop app, the iPhone/iPad app, Android): a list, 44 px rows on touch.
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import useSWR from 'swr'
+import { chartsLinkPath } from '../lib/chartDeepLink'
+import { deletePriceAlert } from '../hooks/priceAlertEdits'
+import styles from './AlertsCenter.module.css'
+
+export const ALERTS_LIST_KEY = '/api/watchlist-alerts?active_only=false'
+const fetcher = (url) => fetch(url, { credentials: 'same-origin' })
+  .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+
+const money = (v) => {
+  const n = Number(v)
+  return Number.isFinite(n)
+    ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })}`
+    : '—'
+}
+const day = (iso) => {
+  const d = iso ? new Date(iso) : null
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
+}
+
+/** Armed first (newest first), then the ones that went off (most recent first). Pure. */
+export function splitAlerts(rows) {
+  const list = Array.isArray(rows) ? rows.filter((r) => r && r.id && r.sym) : []
+  const at = (r) => Date.parse(r.triggered_at || r.created_at || '') || 0
+  return {
+    armed: list.filter((r) => r.is_active).sort((a, b) => at(b) - at(a)),
+    fired: list.filter((r) => !r.is_active).sort((a, b) => at(b) - at(a)),
+  }
+}
+
+export function describeRow(r) {
+  const side = r.direction === 'below' ? 'below' : 'above'
+  const kind = r.alert_type === 'trendline' ? ' (follows a line)' : r.drawing_id ? ' (a line on your chart)' : ''
+  if (r.is_active) return `When it goes ${side} ${money(r.target_price)}${kind}`
+  const on = day(r.triggered_at)
+  return `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(r.target_price)}${on ? ` on ${on}` : ''}`
+}
+
+function Row({ r, onRemove, busy }) {
+  const sym = String(r.sym).toUpperCase()
+  return (
+    <li className={styles.row}>
+      <Link className={styles.open} to={chartsLinkPath({ symbol: sym, alert: r.id })}
+        aria-label={`${sym}: ${describeRow(r)}. Open on the chart`}>
+        <span className={styles.sym}>{sym}</span>
+        <span className={styles.what}>{describeRow(r)}</span>
+      </Link>
+      <button type="button" className={styles.del} onClick={() => onRemove(r.id)} disabled={busy}
+        aria-label={`Delete the ${sym} alert at ${money(r.target_price)}`}>Delete</button>
+    </li>
+  )
+}
+
+export default function AlertsCenter() {
+  const { data, error, mutate } = useSWR(ALERTS_LIST_KEY, fetcher, { refreshInterval: 60000 })
+  const { armed, fired } = useMemo(() => splitAlerts(data), [data])
+  const [busy, setBusy] = useState(null)
+  const [note, setNote] = useState(null)
+
+  async function onRemove(id) {
+    setBusy(id)
+    setNote(null)
+    const ok = await deletePriceAlert(id)
+    setBusy(null)
+    if (!ok) setNote('Could not delete it. Check your connection and try again.')
+    mutate()
+  }
+
+  return (
+    <div className={styles.page} data-testid="alerts-center">
+      <h1 className={styles.title}>Price alerts</h1>
+      <p className={styles.sub}>Open an alert on its chart to change it or set it again.</p>
+      {note && <p className={styles.note} role="status">{note}</p>}
+      {error && !data && <p className={styles.note} role="status">Could not load your alerts. Try again in a moment.</p>}
+      {!error && !data && <p className={styles.sub} role="status">Loading…</p>}
+      {data && armed.length + fired.length === 0 && (
+        <p className={styles.empty}>No price alerts yet. Set one from any chart.</p>
+      )}
+      {armed.length > 0 && (
+        <section aria-labelledby="alerts-armed">
+          <h2 id="alerts-armed" className={styles.h2}>Armed ({armed.length})</h2>
+          <ul className={styles.list}>
+            {armed.map((r) => <Row key={r.id} r={r} onRemove={onRemove} busy={busy === r.id} />)}
+          </ul>
+        </section>
+      )}
+      {fired.length > 0 && (
+        <section aria-labelledby="alerts-fired">
+          <h2 id="alerts-fired" className={styles.h2}>Went off ({fired.length})</h2>
+          <ul className={styles.list}>
+            {fired.map((r) => <Row key={r.id} r={r} onRemove={onRemove} busy={busy === r.id} />)}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}

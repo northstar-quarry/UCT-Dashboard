@@ -106,7 +106,8 @@ class TestEnroll:
         assert e.value.status == 400
 
     def test_one_live_credential_per_device_and_three_per_member(self, monkeypatch):
-        monkeypatch.setenv("SESSION_DEVICE_LIMIT", "20")   # not the device limit's kick under test here
+        monkeypatch.setenv("SESSION_LIMIT_MODE", "flat")   # the device limit's kick is not under test here:
+        monkeypatch.setenv("SESSION_DEVICE_LIMIT", "20")   # a flat pool of 20 keeps every session
         u = _member()
         a = dl.enroll(u, _session(u["id"]), device_id=DEV)
         b = dl.enroll(u, _session(u["id"]), device_id=DEV)
@@ -278,7 +279,8 @@ def _live(cid):
 
 
 class TestRevocation:
-    def test_password_change_revokes_every_other_device_but_keeps_the_callers(self):
+    def test_password_change_revokes_every_other_device_but_keeps_the_callers(self, monkeypatch):
+        monkeypatch.setenv("SESSION_LIMIT_MODE", "flat")   # two phone apps at once: the flat pool keeps both (Lane X12)
         u = _member()
         t1, t2 = _session(u["id"]), _session(u["id"])
         mine = dl.enroll(u, t1, device_id=DEV)
@@ -329,8 +331,9 @@ class TestRevocation:
         assert dl.revoke_all_for_user(u["id"], "x") == 0
         assert _rows("SELECT name FROM sqlite_master WHERE name='app_device_credentials'") == []
 
-    def test_routes(self, on):
+    def test_routes(self, on, monkeypatch):
         from api.main import app
+        monkeypatch.setenv("SESSION_LIMIT_MODE", "flat")   # two phone apps at once: the flat pool keeps both (Lane X12)
         u = _member()
         t_this, t_other = _session(u["id"]), _session(u["id"])
         this = dl.enroll(u, t_this, device_id=DEV)
@@ -440,7 +443,9 @@ class TestRoutes:
 
     def test_the_browser_cannot_use_the_doors(self, client, on):
         u, tok, cred = _enrolled()
-        client.cookies.set("uct_session", _session(u["id"]))
+        # the browser's own session (a web session: per device class it does not replace the phone app's, Lane X12)
+        client.cookies.set("uct_session", auth_service.create_session(u["id"], user_agent=WEB_UA,
+                                                                      ip_address="203.0.113.5"))
         assert client.post("/api/app/device-login/enroll", headers={"User-Agent": WEB_UA},
                            json={"device_id": DEV2}).status_code == 403
         code = dl.login(cred["credential_id"], cred["secret"], device_id=DEV)["code"]

@@ -1,10 +1,14 @@
 {
-  "_doc": "Every native-shell capability the website may branch on, and what a BROWSER member gets instead. tests/test_native_contract.py fails by name when a capability declared in any tests/fixtures/<platform>_bridge.json has no row here, a row lists a platform whose fixture does not declare it, or web_fallback is empty. Branch on capabilities (app/src/lib/nativeBridge.js hasNativeCapability), never on a platform string.",
+  "_doc": "Every native-shell capability the website may branch on: which shells have it, and for every shell that does NOT, a decision with its reason: `not_applicable` (it makes no sense there) or `gap` (it should exist there and does not yet; say where it is queued). `web_fallback` is what a BROWSER member gets instead. tests/test_native_contract.py fails by name when a capability declared in any tests/fixtures/<platform>_bridge.json has no row here, a row lists a platform whose fixture does not declare it, web_fallback is empty, or a shell (desktop, ios, android) is in none or more than one of platforms / not_applicable / gap. Branch on capabilities (app/src/lib/nativeBridge.js hasNativeCapability), never on a platform string. Release flow: docs/runbooks/one-change-everywhere.md.",
   "capabilities": {
     "window-state": {
       "platforms": [
         "desktop"
       ],
+      "not_applicable": {
+        "ios": "One full-screen window per app; foreground/background reaches the page as document visibility.",
+        "android": "One full-screen window per app; foreground/background reaches the page as document visibility."
+      },
       "web_fallback": "No window-state events; the page uses document visibility.",
       "added": "before 2026-12-19 (ledger start)"
     },
@@ -12,6 +16,10 @@
       "platforms": [
         "desktop"
       ],
+      "not_applicable": {
+        "ios": "The OS suspends or kills a phone app with no quit handshake; the page's own pagehide/visibility saves apply, as in a mobile browser. The desk-docking problem it solves needs pop-out windows, which phones do not have.",
+        "android": "The OS suspends or kills a phone app with no quit handshake; the page's own pagehide/visibility saves apply, as in a mobile browser. The desk-docking problem it solves needs pop-out windows, which phones do not have."
+      },
       "web_fallback": "The browser's own beforeunload prompt for unsaved text.",
       "added": "before 2026-12-19 (ledger start)"
     },
@@ -19,6 +27,10 @@
       "platforms": [
         "desktop"
       ],
+      "not_applicable": {
+        "ios": "iOS and Android suspend a backgrounded web view themselves; the page sees document.visibilityState (the shell's onResume/onPause).",
+        "android": "iOS and Android suspend a backgrounded web view themselves; the page sees document.visibilityState (the shell's onResume/onPause)."
+      },
       "web_fallback": "Polls pause on document.visibilityState (lib/deskVisibility).",
       "added": "before 2026-12-19 (ledger start)"
     },
@@ -44,6 +56,10 @@
       "platforms": [
         "desktop"
       ],
+      "not_applicable": {
+        "ios": "Its only reader is the persistent device store, which is desktop-only by design (phones use light packs, lib/lightPacks.js).",
+        "android": "Its only reader is the persistent device store, which is desktop-only by design (phones use light packs, lib/lightPacks.js)."
+      },
       "web_fallback": "Free disk unknown: the device store keeps no free-disk floor, as in a browser.",
       "added": "before 2026-12-19 (ledger start)"
     },
@@ -52,6 +68,9 @@
         "ios",
         "android"
       ],
+      "gap": {
+        "desktop": "Electron has no push service: the desktop app shows alerts through the page's Notification API only while it runs (tray residency keeps it running); nothing arrives once it is quit. Members cover it with the phone app or email alerts."
+      },
       "web_fallback": "Web Push (utils/webPush.js) where the browser supports it; in-app and email alerts otherwise.",
       "added": "2026-12-19; push.getToken 2026-12-19 (ios bridge v3); android 2026-12-20 CONDITIONAL (bridge.android.json `conditional`: only a build with google-services.json reports it; server sender api/services/fcm.py, inert until FCM_SERVICE_ACCOUNT_JSON + FCM_PROJECT_ID)"
     },
@@ -60,6 +79,9 @@
         "ios",
         "android"
       ],
+      "not_applicable": {
+        "desktop": "A PC session sits behind the Windows sign-in; a Windows Hello app lock is not planned."
+      },
       "web_fallback": "Normal password sign-in and the browser's own saved-password autofill.",
       "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
@@ -68,6 +90,9 @@
         "ios",
         "android"
       ],
+      "not_applicable": {
+        "desktop": "No haptic hardware on a PC."
+      },
       "web_fallback": "No haptic feedback (iOS Safari has no navigator.vibrate).",
       "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
@@ -76,6 +101,9 @@
         "ios",
         "android"
       ],
+      "not_applicable": {
+        "desktop": "Windows has no share sheet the site needs; copy-link (the web fallback) is the desktop UX."
+      },
       "web_fallback": "navigator.share where available, else copy-link.",
       "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
@@ -84,6 +112,9 @@
         "ios",
         "android"
       ],
+      "not_applicable": {
+        "desktop": "No status bar; the shell colours its own title bar from the site theme (DWM caption colour)."
+      },
       "web_fallback": "theme-color meta tag colors the browser chrome.",
       "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
@@ -92,6 +123,9 @@
         "ios",
         "android"
       ],
+      "not_applicable": {
+        "desktop": "Electron saves an <a download> to Downloads through the shell's will-download guard: the web fallback IS the native path there."
+      },
       "web_fallback": "A normal <a download> blob download.",
       "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
@@ -100,6 +134,9 @@
         "ios",
         "android"
       ],
+      "not_applicable": {
+        "desktop": "The shell's window-open policy (uct-desktop src/main/policy/install.ts) already sends outside links to the system browser."
+      },
       "web_fallback": "window.open in a new tab.",
       "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
@@ -108,6 +145,9 @@
         "ios",
         "android"
       ],
+      "not_applicable": {
+        "desktop": "The desktop app sells exactly as the website does (billingMode 'web'); app-store payment rules do not apply to it."
+      },
       "web_fallback": "Browsers and the desktop app always sell as today (billingMode 'web'); a shell value can only RESTRICT, the server knob decides.",
       "added": "2026-12-19; android 2026-12-20 (Android shell, bridge v3)"
     },
@@ -115,16 +155,58 @@
       "platforms": [
         "ios"
       ],
+      "not_applicable": {
+        "android": "Android has no app icon badge count API; launchers show a dot from delivered notifications (uct-ios contract `unsupported`)."
+      },
+      "gap": {
+        "desktop": "A Windows taskbar overlay badge for the unread count is possible (BrowserWindow.setOverlayIcon) and not built."
+      },
       "web_fallback": "No icon badge: a browser tab has none (the bell count shows in the page).",
-      "added": "2026-12-19 (ios bridge v3); android: UNSUPPORTED (bridge.android.json `unsupported`), so hasNativeCapability('badge') is false there and any badge control hides"
+      "added": "2026-12-19 (ios bridge v3); android: UNSUPPORTED (bridge.android.json `unsupported`), so hasNativeCapability('badge') is false there and any badge control hides; 2026-12-20 the count is the bell's unread alerts: APNs aps.badge from api/services/app_push.py, and the site's AlertBell calls badge.set on every change (ios app keeps it once the site has set it)"
     },
     "session-keeper": {
       "platforms": [
         "ios",
         "android"
       ],
+      "not_applicable": {
+        "desktop": "Electron keeps the 30-day session cookie in its own profile, and the app is one login on the device limit; nothing to re-enroll."
+      },
       "web_fallback": "The 30-day uct_session cookie only: after it lapses the member signs in again.",
       "added": "2026-12-19 (ios bridge v3); android 2026-12-20 (Android shell, bridge v3)"
+    },
+    "lake-mirror": {
+      "platforms": [
+        "desktop"
+      ],
+      "not_applicable": {
+        "ios": "A multi-GB copy of the deep-history lake on disk is a desktop feature; phones read history over the network in the light tier (storage and cellular).",
+        "android": "A multi-GB copy of the deep-history lake on disk is a desktop feature; phones read history over the network in the light tier (storage and cellular)."
+      },
+      "web_fallback": "Deep history comes from the server's history lake over the network (the normal chart path).",
+      "added": "2026-12 (uct-desktop DT1, shipped OFF; the site does not call it yet)"
+    },
+    "lake-index": {
+      "platforms": [
+        "desktop"
+      ],
+      "not_applicable": {
+        "ios": "A multi-GB copy of the deep-history lake on disk is a desktop feature; phones read history over the network in the light tier (storage and cellular).",
+        "android": "A multi-GB copy of the deep-history lake on disk is a desktop feature; phones read history over the network in the light tier (storage and cellular)."
+      },
+      "web_fallback": "The symbol's lake index is fetched from the server.",
+      "added": "2026-12 (uct-desktop DT1 step 3, shipped OFF; the site does not call it yet)"
+    },
+    "quick-actions": {
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "gap": {
+        "desktop": "A Windows Jump List (Electron app.setUserTasks) with the same quick actions (Search, Alerts, Today, Charts, last symbols) is possible and not built; queued in the mobile continuity analysis section 4 'Desktop parity gaps' (Jump List, post-launch)."
+      },
+      "web_fallback": "No icon menu: a browser has none. The same screens are one tap away in the page (tab bar, search, the alert bell).",
+      "added": "2026-12-20 (ios + android bridge v4: quickActions.setRecent; owner decision D4, quick actions + unread badge in v1.0)"
     }
   }
 }

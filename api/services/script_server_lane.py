@@ -139,6 +139,11 @@ def script_reads(definition: Mapping[str, Any]) -> tuple:
 #: ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) the 4th part of a daily read key that asks for THE DAY THE BAR IS INSIDE
 #: (a Deepvue program's daily accessor on an intraday chart): ``scriptReads.js::READ_INSIDE``
 READ_INSIDE = "now"
+# ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays on an intraday chart (Deepvue's ``daily.series`` / ``daily.index``):
+# ``|D|<field>|raw`` is one value per DAILY bar (``time`` in ms), ``|D|index|raw`` per chart bar the day it is inside
+# (``scriptReads.js::READ_RAW``, the twin)
+READ_RAW = "raw"
+RAW_FIELDS = ("open", "high", "low", "close", "volume", "time", "index")
 
 
 def read_key(sym: str, tf: str, field: str, back: int = 0, inside: bool = False) -> str:
@@ -205,6 +210,10 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     if len(parts) == 3 and tf and read_helper(field):
         # (2026-12-13) a helper on a higher timeframe: allowed wherever that timeframe's own read is
         return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "helper": True}
+    if len(parts) == 4 and parts[3] == READ_RAW:
+        if sym or tf != "D" or field not in RAW_FIELDS:
+            return None
+        return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": 0, "raw": True}
     if len(parts) == 4 and parts[3] == READ_INSIDE:
         # (2026-12-20) the day the bar is inside: a daily read only (``scriptReads.js::parseReadKey``)
         if tf != "D":

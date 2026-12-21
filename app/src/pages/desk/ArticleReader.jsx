@@ -15,6 +15,7 @@ import { ArticleIcon } from '../education/icons'
 import UIcon from '../../components/ui/UIcon'
 import TickerPopup from '../../components/TickerPopup'
 import TickerActionsMenu, { useTickerActions } from '../../components/TickerActions'
+import useLongPress from '../../components/mobile/useLongPress'
 import ReadAloudButton from '../../components/voice/ReadAloudButton'
 import useReadAloudFollow from '../../hooks/useReadAloudFollow'
 import useLivePrices from '../../hooks/useLivePrices'
@@ -66,6 +67,12 @@ export default function ArticleReader() {
   // Right-click / long-press a ticker → the universal flag/tag/watchlist/alert
   // menu. Reading the letter is exactly when a watchlist gets built.
   const tickerActions = useTickerActions()
+  // A 500 ms hold on a ticker chip opens the same menu as a right-click (iOS never fires contextmenu); a press
+  // anywhere else in the letter starts nothing, so text selection and scrolling are untouched.
+  const chipPress = useLongPress(
+    (e) => { const sym = e.target?.closest?.('.uctTickerChip')?.getAttribute('data-ticker'); if (sym) tickerActions.openMenu(e, sym) },
+    { filter: (e) => !!e.target?.closest?.('.uctTickerChip') },
+  )
   const userSet = useUserTickerSet()
   // What the covered chips show beside each symbol: today's move, or the move
   // since the issue was published ("did the call already run").
@@ -206,14 +213,8 @@ export default function ArticleReader() {
   const onBodyHover = useCallback((e) => {
     warmChip(e.target.closest?.('.uctTickerChip')?.getAttribute('data-ticker'))
   }, [warmChip])
-  // Right-click (and Android long-press, which fires contextmenu) on a body
-  // chip opens the ticker-actions menu. iOS long-press on the STATIC body
-  // chips is a known gap — the React-rendered Covered chips carry the full
-  // longPressProps binding and cover that device.
-  const onBodyContextMenu = (e) => {
-    const sym = e.target.closest?.('.uctTickerChip')?.getAttribute('data-ticker')
-    if (sym) tickerActions.openMenu(e, sym)
-  }
+  // Right-click, or a 500 ms hold on touch, on a body chip opens the ticker-actions menu: `chipPress` above
+  // (Lane Y5 closed the iOS gap on the STATIC body chips; Android's own contextmenu opens it once).
 
   // Scroll-spy + reading progress. Reads the SCROLL CONTAINER, not window —
   // this app scrolls an inner .main element (see Layout.module.css).
@@ -627,7 +628,7 @@ export default function ArticleReader() {
           className={styles.body}
           onClick={onBodyClick}
           onMouseOver={onBodyHover}
-          onContextMenu={onBodyContextMenu}
+          {...chipPress}
           dangerouslySetInnerHTML={bodyHtml}
         />
       </div>

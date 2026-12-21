@@ -11,9 +11,20 @@ import { ArticleIcon, PlusIcon } from '../education/icons'
 import * as progress from './articleProgress'
 import styles from './Desk.module.css'
 import Input from '../../components/ui/Input'
+import { showUnfinished } from '../../lib/unfinished'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
+
+// QA pass 2 (2026-12-21), owner decision: inside the phone apps an article whose title starts with "Coming soon" reads
+// to App Review as an unfinished feature (guideline 2.1). Member content is never edited; the app simply leaves those
+// cards out of the lists. The website and the desktop app show every article.
+// parity:exempt the phone apps hide "Coming soon" teasers (App Review 2.1); showUnfinished() is the app capability gate
+const TEASER_TITLE = /^\s*coming soon\b/i
+export function appVisible(list) {
+  if (showUnfinished()) return list
+  return list.filter((a) => !TEASER_TITLE.test(a.display_title || a.title || ''))
+}
 
 function fmtDate(unixSec) {
   if (!unixSec) return ''
@@ -137,7 +148,7 @@ function SearchResults({ query }) {
     fetcher,
   )
   if (isLoading) return <div className={styles.searchNote}>Searching…</div>
-  const results = data?.results || []
+  const results = appVisible(data?.results || [])
 
   if (data && data.available === false) {
     return <div className={styles.searchNote}>Archive search isn’t available right now.</div>
@@ -181,7 +192,7 @@ export default function ArticlesSection() {
     setSearchParams(next, { replace: true })
   }, [query])
 
-  const articles = data?.articles || []
+  const articles = appVisible(data?.articles || [])
 
   return (
     <div className={styles.section}>

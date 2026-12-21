@@ -4,9 +4,6 @@
 // a phone gets nothing from a door that opens onto "Coming soon". Browsers and the desktop app keep the teasers.
 //
 // QA pass 1 (2026-12-20). Branch on THIS, never on a platform string, so every surface answers the same way.
-import { isMobileApp } from './nativeBridge'
-
-/** False inside the iOS / Android app: hide anything that is not built yet. True in a browser and the desktop app. */
-export function showUnfinished() {
-  return !isMobileApp()
-}
+// The rule itself lives in nativeBridge.js (byte budget: a module of its own became a shared chunk that ~80 lazy
+// chunks import, +160 B on the first-open bundle). This re-export is the name every surface imports.
+export { showUnfinished } from './nativeBridge'

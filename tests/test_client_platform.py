@@ -39,5 +39,8 @@ def test_never_raises_on_odd_input():
 
 
 def test_session_label():
-    assert cp.label_for_session(SAFARI + " UCTApp/ios/1.0.0") == "UCT iPhone/iPad app 1.0.0"
+    assert cp.label_for_session(SAFARI + " UCTApp/ios/1.0.0") == "UCT iPhone app 1.0.0"
+    ipad = SAFARI.replace("iPhone; CPU iPhone OS", "iPad; CPU OS")
+    assert cp.label_for_session(ipad + " UCTApp/ios/1.0.0") == "UCT iPad app 1.0.0"
+    assert cp.label_for_session(ipad + " UCTApp/android/1.0.0") == "UCT Android app 1.0.0"
     assert cp.label_for_session(SAFARI) is None

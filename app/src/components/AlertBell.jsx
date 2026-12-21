@@ -11,9 +11,11 @@
 //      a sign-out → sign-in on the same tab would carry the previous member's
 //      seen-id set into the next member's session and chime on their first poll.
 import { useState, useRef, useEffect, useContext } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import useSWR from 'swr'
 import { safeInternalPath } from '../utils/safeInternalPath'
+import { hubLinkHere } from '../lib/hubLink'
+import { ALERTS_PATH } from '../pages/alertsCenterPath'
 import { playAlertSound, showBrowserNotification, requestNotificationPermission } from '../utils/alertSound'
 import usePreferences from '../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -25,6 +27,8 @@ import UIcon from './ui/UIcon'
 import { renderInlineMarkdown, stripMarkdown } from '../lib/inlineMarkdown'
 import styles from './AlertBell.module.css'
 import { sectionFetcher } from './research/sections/sectionFetch'
+import { setAppBadge } from '../lib/nativeBridge'
+import { QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActionsEntry'
 
 // `credentials: 'same-origin'` is the browser default, stated explicitly
 // because the session cookie is now load-bearing: without it every request is
@@ -99,6 +103,11 @@ export default function AlertBell() {
   const auth = useContext(AuthContext)
   const userId = auth?.user?.id ?? null
   const navigate = useNavigate()
+  // Lane Y4: a catalyst / news / filing alert's `/today?hub=SYM` opens the hub over the page the member is on
+  // (lib/hubLink.js). A ref, so a browser notification clicked later uses the page they are on THEN.
+  const location = useLocation()
+  const hereRef = useRef(location)
+  hereRef.current = location
 
   // The SWR key carries the identity. Two consequences, both deliberate:
   // a null key means SWR does not fetch at all while signed out, and a
@@ -192,11 +201,25 @@ export default function AlertBell() {
         const path = safeInternalPath(a.data?.research_url, window.location.origin)
         showBrowserNotification(stripMarkdown(a.title), stripMarkdown(a.message), undefined, {
           tag: a.id != null ? `uct-alert-${a.id}` : undefined,
-          onClick: path ? () => navigate(path) : undefined,
+          onClick: path ? () => navigate(hubLinkHere(path, hereRef.current)) : undefined,
         })
       })
     }
   }, [items, userId])
+
+  // The phone app's icon badge IS this count (owner decision D4, 2026-12-20): APNs puts it there with each alert
+  // (api/services/app_push.py, the same 20-row window), and the bell keeps it current, so reading the alerts here
+  // (one, or "Mark all read") clears it. Only from a real answer (`alerts` loaded), never from the empty first render;
+  // only when it changed (the effect's deps). A no-op in a browser and on Android (no badge capability: the launcher dot).
+  const badgeReady = !!userId && Array.isArray(alerts)
+  useEffect(() => { if (badgeReady) setAppBadge(unreadCount) }, [badgeReady, unreadCount])
+
+  // The phone app's "Alerts" quick action (lib/quickActions.js, dispatched by NativeRouteListener): open the list.
+  useEffect(() => {
+    const openList = () => setOpen(true)
+    window.addEventListener(QUICK_ACTION_OPEN_ALERTS, openList)
+    return () => window.removeEventListener(QUICK_ACTION_OPEN_ALERTS, openList)
+  }, [])
 
   // Close on outside click
   useEffect(() => {
@@ -226,7 +249,7 @@ export default function AlertBell() {
     const url = a.data?.research_url
     if (url) {
       setOpen(false)
-      navigate(url)
+      navigate(hubLinkHere(url, location))
     }
   }
 
@@ -255,9 +278,15 @@ export default function AlertBell() {
         <div className={styles.dropdown}>
           <div className={styles.header}>
             <span className={styles.headerTitle}>Alerts</span>
-            {unreadCount > 0 && (
-              <button className={styles.markAll} onClick={markAllRead}>Mark all read</button>
-            )}
+            <span className={styles.headerActions}>
+              {unreadCount > 0 && (
+                <button className={styles.markAll} onClick={markAllRead}>Mark all read</button>
+              )}
+              {/* X7: every price alert, armed or gone off, at its own URL (pages/AlertsCenter.jsx) */}
+              <button type="button" className={styles.markAll} onClick={() => { setOpen(false); navigate(ALERTS_PATH) }}>
+                Price alerts
+              </button>
+            </span>
           </div>
 
           {/* 🔴 THE ALERTS THAT DID NOT REACH YOU. Rendered ABOVE the feed on

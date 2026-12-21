@@ -129,7 +129,7 @@ def test_the_bell_reconstructs_a_fire_from_its_frozen_detail(store):
     (f,) = receipts.list_fires("u1", limit=10)
     shape = nm.alert_shape_for_fire(f)
     assert shape["type"] == "news_match" and shape["message"] == "SYNTHETIC: words as sent"
-    assert shape["data"]["research_url"] == "/research/NVDA" and shape["data"]["source"] == "news_match"
+    assert shape["data"]["research_url"] == "/today?hub=NVDA" and shape["data"]["source"] == "news_match"
     from api.services import alerts as feed
     assert any(a["id"] == shape["id"] for a in feed._s7_durable_alerts("u1", 10))
 

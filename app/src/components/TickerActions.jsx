@@ -11,6 +11,8 @@ import { alertRefusal } from '../lib/priceAlert'
 import useTagColors from '../hooks/useTagColors'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from './mobile/Sheet'
+import { LONG_PRESS_MS } from './mobile/useLongPress'
+import { haptic } from '../lib/nativeBridge'
 import UIcon from './ui/UIcon'
 import CompareSymbolSearch from './CompareSymbolSearchLazy'   // (2026-11-29, first-open bytes: its own chunk)
 import { targetsFor } from '../pages/journal-2-0/lib/captureTargets'
@@ -97,17 +99,25 @@ export function useTickerActions() {
   // `onRest`: called once a finger has stayed put for FINGER_REST_MS (a tap under way, not the start of a scroll).
   function longPressProps(sym, onRest = null) {
     return {
-      onContextMenu: (e) => openMenu(e, sym),
+      onContextMenu: (e) => {
+        // Android Chrome sends its own contextmenu for a held touch: one menu per press.
+        const now = e.timeStamp || performance.now()
+        if (now - lpFiredAt.current < 1500) { e.preventDefault?.(); return }
+        if (lpTimer.current) { clearLp(); lpFiredAt.current = now; haptic('light') }
+        openMenu(e, sym)
+      },
       onPointerDown: (e) => {
         if (e.pointerType === 'mouse') return
         lpStart.current = { x: e.clientX, y: e.clientY }
         clearLp()
         if (onRest) restTimer.current = setTimeout(() => { restTimer.current = null; onRest() }, FINGER_REST_MS)
         lpTimer.current = setTimeout(() => {
+          lpTimer.current = null
           try { navigator.vibrate?.(10) } catch { /* noop */ }
-          lpFiredAt.current = e.timeStamp || performance.now()
+          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          lpFiredAt.current = performance.now()
           openMenu({ clientX: e.clientX, clientY: e.clientY }, sym)
-        }, 450)
+        }, LONG_PRESS_MS)
       },
       onPointerMove: (e) => {
         if (!lpTimer.current) return
@@ -458,6 +468,7 @@ export default function TickerActionsMenu({ menu, onClose, lists, mutateLists })
 
   // Desktop: anchored floating menu
   return (
+    // touch-menu: the backdrop only CLOSES the menu; longPressProps above is the touch door
     <div className={styles.backdrop} onClick={onClose} onContextMenu={e => { e.preventDefault(); onClose() }}>
       <div className={styles.menu} style={{ top: y, left: x }} onClick={e => e.stopPropagation()}>
         <div className={styles.header}>{sym}</div>

@@ -481,10 +481,6 @@ KNOWN_UNPURGED = {
     # -- MEMBER DATA in a second database, NOT purged: needs an owner ruling per store --
     # (uct_agent.db and study.db left this ledger on the owner's ruling of 2026-11-17: every member
     # table in both is deleted or anonymised by `member_store_erasure`.)
-    "ais_threads": "UNPURGED member data: ai_search_member.db",
-    "ais_saved": "UNPURGED member data: ai_search_member.db",
-    "ais_briefings": "UNPURGED member data: AI search briefings store",
-    "ais_deep_jobs": "UNPURGED member data: AI search deep-research jobs",
     "artifact_versions": "UNPURGED member data: artifact_versions store",
     "artifact_version_prune_log": "UNPURGED member data: artifact_versions store",
     "charts_layouts": "UNPURGED member data: charts_layouts.db",

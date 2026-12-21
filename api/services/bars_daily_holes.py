@@ -148,6 +148,21 @@ def holes(held: Sequence[int], cal: Sequence[int]) -> list:
     return out
 
 
+def _lane():
+    """One item of this job's work as a background-lane turn (`api/services/bg_lane.py`): on web it waits out the
+    boot settle and keeps to the lane's duty share; elsewhere (bars-api, worker: the lane is never activated) and with
+    `BARS_DAILY_HOLES_BG_LANE=0` it is a plain pass-through.
+
+    ⚰️ WHY (lane Q, 2026-12-20): on web this loop started 300 s after boot outside the lane and took 64-87% of the
+    leader's CPU from ~+300 s to ~+1000 s (cpu-probe: hot bars-daily-holes 67%, loop lag 811 ms), in the minutes
+    members' tabs reconnect after a deploy."""
+    from contextlib import nullcontext
+    if os.environ.get("BARS_DAILY_HOLES_BG_LANE", "1").strip().lower() in ("0", "false", "no", "off"):
+        return nullcontext()
+    from api.services import bg_lane
+    return bg_lane.turn("bars-daily-holes")
+
+
 def find(cal: Sequence[int], lacks: dict, skip: Callable[[str], bool], pause: float = 0.002, of=None) -> dict:
     """{ticker: [(hole, before, after)]} of every stored daily (or only the tickers `of`), the sessions the vendor is
     known to lack left out."""
@@ -159,10 +174,11 @@ def find(cal: Sequence[int], lacks: dict, skip: Callable[[str], bool], pause: fl
         if (names and sym not in names) or not calendar_applies(sym) or skip(sym):
             continue
         got = []
-        for hole, before, after in holes(_held(sym, cal[0]), cal):
-            hole = [d for d in hole if sym not in none.get(d, ())]
-            if hole:
-                got.append((hole, before, after))
+        with _lane():
+            for hole, before, after in holes(_held(sym, cal[0]), cal):
+                hole = [d for d in hole if sym not in none.get(d, ())]
+                if hole:
+                    got.append((hole, before, after))
         if got:
             out[sym] = got
         if pause:
@@ -823,11 +839,13 @@ def start(server: str = "bars-api", building: Optional[Callable[[], object]] = N
                 bars_late_volume.tick(now)
                 # (2026-12-20) stored daily bars of sessions the vendor has none of (bars_daily_phantom; dry by default)
                 from api.services import bars_daily_phantom
-                bars_daily_phantom.tick(now)
+                with _lane():
+                    bars_daily_phantom.tick(now)
                 # (2026-12-20) every stored daily row of the last sessions settled to the vendor's grouped bar, so
                 # every tier holds the same daily (bars_daily_settle; dry by default)
                 from api.services import bars_daily_settle
-                bars_daily_settle.tick(now)
+                with _lane():
+                    bars_daily_settle.tick(now)
             except Exception as e:  # noqa: BLE001
                 _status.update(running=False)
                 _log.warning("[daily-holes] loop error: %s", type(e).__name__)

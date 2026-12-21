@@ -124,3 +124,74 @@ def test_the_owners_atr_cloud_ports_with_no_difference_to_name():
     weekly = atr.replace("timeframe: '1D'", "timeframe: '1W'")
     assert weekly != atr
     assert any("last completed period" in n for n in ssl.port_deepvue(weekly)["notes"])
+
+
+WALKS = """var __dvH = { name: "Walks the days", pane: "price", timeframes: ["D"], symbols: [], reqs: { daily: { tf: "D", sym: null } } };
+globalThis.__dvDef = {
+  name: 'Walks the days',
+  panel: 'overlay',
+  outputs: { pdc: { type: 'line', color: '#FFFFFF', label: 'Prior day close' }, idx: { type: 'line', color: '#FF0000', label: 'Day index' } },
+  resolve: () => ({ daily: { timeframe: '1D', gaps: 'raw' } }),
+  compute: (bar) => {
+    const d = bar.tf('daily');
+    if (d.index < 1) return { pdc: null, idx: null };
+    return { pdc: d.series.close[d.index - 1], idx: d.index };
+  },
+};
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));"""
+
+
+def test_the_raw_daily_read_key_is_the_charts_spelling():
+    """(2026-12-20, SEC-06) ``|D|<field>|raw``: the daily bars' own arrays, the chart symbol's daily read only
+    (``scriptReads.js::parseReadKey``, the same rules: ``jsLaneDeepvueDailyInside.test.js``)."""
+    assert ssl.parse_read_key("|D|close|raw") == {"base": "|D|close", "sym": "", "tf": "D", "field": "close", "back": 0, "raw": True}
+    assert ssl.parse_read_key("|D|index|raw")["raw"] is True
+    assert ssl.parse_read_key("|D|time|raw")["field"] == "time"
+    for bad in ("|W|close|raw", "SPY|D|close|raw", "|D|sma(close,5)|raw", "|D|bogus|raw"):
+        assert ssl.parse_read_key(bad) is None, bad
+
+
+def _five_and_days():
+    days = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
+    daily = [{"t": d, "o": 100 + j, "h": 102 + j, "l": 99 + j, "c": 101 + 1.5 * j, "v": 1000} for j, d in enumerate(days)]
+    from datetime import datetime, timezone
+    five = []
+    for d in days[2:]:
+        base = int(datetime.fromisoformat(d + "T14:30:00").replace(tzinfo=timezone.utc).timestamp())
+        five += [{"t": base + 300 * m, "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 10} for m in range(3)]
+    return days, daily, five
+
+
+def test_a_deepvue_program_walks_the_daily_bars_on_an_intraday_alert(qjs, monkeypatch):
+    """⭐⭐ the alert lane answers ``daily.series`` / ``daily.index`` off the finished daily bars, as the chart does: each
+    5 minute bar's index is the day it is inside and the program reads the day before's close."""
+    from api.services import alert_daily_supply
+    days, daily, five = _five_and_days()
+    monkeypatch.setattr(alert_daily_supply, "frame_for", lambda sym, o, d, bars: ({"bars": daily, "symbols": {}, "newestFinal": True}, None))
+    port = WALKS
+    definition = {"id": DEF_ID, "compute": {"kind": "script", "source": port, "timeframes": ["D"], "symbols": []}}
+    supply = aus._script_reads_supply(definition, {"|D|close": object()}, five, "5", "NVDA")
+    idx = supply["read"]("|D|index|raw")["v"]
+    assert idx == [2, 2, 2, 3, 3, 3, 4, 4, 4]
+    assert supply["read"]("|D|close|raw")["v"] == [r["c"] for r in daily]
+    from datetime import datetime, timezone
+    midnight = datetime(2026, 12, 14, tzinfo=timezone.utc).timestamp() * 1000.0   # the chart's Date.parse('2026-12-14')
+    assert supply["read"]("|D|time|raw")["v"][0] == midnight
+    real = supply["read"]
+    # the ordinary daily reads (``|D|close|now``) are the formula lane's, held elsewhere: a filler here; the raw ones real
+    run_supply = dict(supply, read=lambda k: real(k) if k.endswith("|raw") else {"v": [1.0] * len(five)})
+    r = ssl.run(port, five, {}, run_supply)
+    cols = r["columns"] if "columns" in r else r
+    pdc = cols["pdc"]
+    assert [round(x, 6) for x in pdc] == [daily[j - 1]["c"] for j in idx]
+    assert pdc[3] != pdc[2]                                                    # a new day reads a new prior close
+
+
+def test_a_raw_daily_read_on_a_daily_alert_is_refused_by_name(monkeypatch):
+    _days, daily, _five = _five_and_days()
+    definition = {"id": DEF_ID, "compute": {"kind": "script", "source": WALKS, "timeframes": ["D"], "symbols": []}}
+    supply = aus._script_reads_supply(definition, {"|D|close": object()}, daily, "D", "NVDA")
+    got = supply["read"]("|D|index|raw")
+    assert got["guard"] == ast_interpret.DAILY_READ_NO_DAILY_BARS
+    undeclared = aus._script_reads_supply(definition, {"|W|close": object()}, daily, "5", "NVDA")["read"]("|D|index|raw")
+    assert undeclared["guard"] == ssl.GUARD_READS_UNDECLARED

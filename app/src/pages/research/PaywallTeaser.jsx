@@ -1,14 +1,16 @@
 import { useNavigate } from 'react-router-dom'
 import UIcon from '../../components/ui/UIcon'
-import { PurchaseSurface } from '../../lib/billingMode'
+import { PurchaseSurface, useBillingMode, NOT_IN_PLAN } from '../../lib/billingMode'
 import styles from './ResearchPage.module.css'
 
 export default function PaywallTeaser({ sym }) {
   const navigate = useNavigate()
+  const sells = useBillingMode() === 'web'
   return (
     <div className={styles.paywall}>
       <div className={styles.paywallGlass}>
-        <h2 className={styles.paywallTitle}>Unlock {sym} Research</h2>
+        <h2 className={styles.paywallTitle}>{sells ? <>Unlock {sym} Research</> : <>{sym} Research</>}</h2>
+        {!sells && <p className={styles.paywallSub}>{NOT_IN_PLAN}.</p>}
         <p className={styles.paywallSub}>
           Full financial statements, forward estimates, proprietary UCT Ratings,
           ownership &amp; short interest, earnings-call transcripts, and more — the

@@ -12,9 +12,11 @@ public site, Cloudflare included), checks what the reviewer will see, signs out,
                  be off for the reviewer (plan v2 section 14)
   joystick_off   the `joystick_hub` preference is not enabled on the account
   has_data       the account shows real content: at least one own watchlist and one Journal note
-  guard_exempt   WARNING only: the account is exempt from the 2-device limit and the sharing alarm
-                 (api/services/session_guard.py exempts `@uctintelligence.internal`). A reviewer signs in
-                 on several devices from Apple's networks; a non-exempt account gets signed out mid-review.
+  guard_exempt   WARNING only: the account is exempt from the device limit and the sharing alarm
+                 (api/services/session_guard.is_exempt: `@uctintelligence.internal`, and since Lane X12 the
+                 APP_REVIEW_EMAIL account itself). A reviewer signs in on several devices from Apple's
+                 networks; a non-exempt account gets signed out mid-review. This check's own sign-in is a
+                 `probe` session (its User-Agent), which never replaces a reviewer's session either way.
 
 Credentials: APP_REVIEW_EMAIL / APP_REVIEW_PASSWORD on the `web` service (Railway variables, owner sets them;
 never in the repo). Base: APP_REVIEW_CHECK_BASE (default https://uctintelligence.com).
@@ -54,6 +56,14 @@ def _exempt_domain() -> str:
         return EXEMPT_DOMAIN
 
 
+def _is_exempt(email: str) -> bool:
+    try:
+        from api.services.session_guard import is_exempt
+        return bool(is_exempt(email))
+    except Exception:  # noqa: BLE001
+        return (email or "").lower().endswith(_exempt_domain())
+
+
 def evaluate(me: dict | None, prefs: dict | None, watchlists: Any, notes: Any, email: str) -> dict[str, Any]:
     """Pure: the checks over what the reviewer's session returned. {check: (ok, detail)}."""
     checks: dict[str, Any] = {}
@@ -75,7 +85,7 @@ def evaluate(me: dict | None, prefs: dict | None, watchlists: Any, notes: Any, e
     wl = watchlists if isinstance(watchlists, list) else (watchlists or {}).get("watchlists") or []
     nt = notes if isinstance(notes, list) else (notes or {}).get("notes") or (notes or {}).get("items") or []
     checks["has_data"] = (len(wl) > 0 and len(nt) > 0, f"watchlists={len(wl)} notes={len(nt)}")
-    checks["guard_exempt"] = (email.lower().endswith(_exempt_domain()), "warning only")
+    checks["guard_exempt"] = (_is_exempt(email), "warning only")
     return checks
 
 
@@ -132,7 +142,7 @@ def alert_text(result: dict[str, Any]) -> str:
         if not ok and k in FAILING:
             lines.append(f"- {k}: {detail or 'failed'}")
     if not result["checks"].get("guard_exempt", (True,))[0]:
-        lines.append("- warning: not exempt from the 2-device limit; reviewers may be signed out mid-review")
+        lines.append("- warning: not exempt from the device limit; reviewers may be signed out mid-review")
     return "\n".join(lines)
 
 

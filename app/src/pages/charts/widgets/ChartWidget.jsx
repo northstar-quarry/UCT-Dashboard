@@ -1537,6 +1537,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           <div
             className={styles.chartCtxBackdrop}
             onClick={closeCtx}
+            // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
           <div ref={ctxMenuRef} className={styles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y, ...menuVars }} role="menu" data-guide="chart.contextMenu">

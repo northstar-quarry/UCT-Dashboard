@@ -104,3 +104,14 @@ test('in a browser the line is unchanged (launch list pre-launch, else create an
   const link = screen.queryByRole('link', { name: /join the launch list|create an account/i })
   expect(link).toBeTruthy()
 })
+
+// Lane X12 (owner decision D2, 2026-12-20): a device signed out because the account signed in on another device of
+// the same kind lands here TOLD why (lib/signedOutReason.js), not on a bare form.
+test('a device the guard signed out is told why; a plain visit is not', async () => {
+  sessionStorage.setItem('uct-signed-out-reason', JSON.stringify({ reason: 'device_limit', by: 'web' }))
+  const { unmount } = renderLogin()
+  expect(screen.getByTestId('signed-out-why').textContent).toContain('another web browser')
+  unmount()
+  renderLogin()
+  expect(screen.queryByTestId('signed-out-why')).toBeNull()
+})
