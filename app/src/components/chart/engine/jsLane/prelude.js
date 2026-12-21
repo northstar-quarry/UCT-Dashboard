@@ -377,10 +377,25 @@ function __dvPalette(cs) {
   Object.keys(cs).forEach(function (k) { var e = cs[k]; var v = e && typeof e === "object" ? e.value : e; if (typeof v === "string") out[k] = v; });
   return out;
 }
-function __dvSymSeries(sym, src) {
-  var name = "__dv:" + sym + ":" + src;
+// ⭐⭐ (2026-12-21) ANOTHER SYMBOL AT THE CHART'S TIMEFRAME, AS DEEPVUE ALIGNS IT. A requirement's gaps mode (deepvue-SKILL.md,
+// "Secondary symbols and timeframes"): 'fill_forward' (the default) and 'raw' give a chart bar the latest observation at or
+// before it, so a bar the other symbol has no bar for (a quiet pre-market minute) carries its last value; 'none' is exact
+// timestamps only. This lane read every one as 'none': MarketSurge-style RS (a 252-bar high of stock / SPY) went blank for
+// 252 bars after ONE missing SPY bar. Its helpers ('.ta') run on the same carried series. ('raw' computes them on the
+// symbol's own bars in Deepvue: the carried series differs only on bars the symbol has none, where a gap read blank.)
+function __dvFilled(col) {
+  var out = new Array(col.length), last = null;
+  for (var j = 0; j < col.length; j++) { var v = __num(col[j]); if (v !== null) last = v; out[j] = last; }
+  return out;
+}
+function __dvSymSeries(sym, src, fill) {
+  var name = "__dv:" + sym + ":" + src + (fill ? ":ff" : "");
   if (__S[name]) return name;
-  var col = function (f) { return __readCol(sym, "", f, 0); };
+  var col = function (f) {
+    if (!fill) return __readCol(sym, "", f, 0);
+    var fk = "__dv:" + sym + ":" + f + ":ffcol";
+    return __S[fk] || (__S[fk] = __dvFilled(__readCol(sym, "", f, 0)));
+  };
   var a;
   if (__READ_FIELDS.indexOf(src) >= 0) a = col(src);
   else {
@@ -407,11 +422,16 @@ function __dvAccessor(bar, q) {
   // 496.19; the morning's own close would have given 495.98). So a daily read here is the day the bar is inside
   // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
   var inside = code === "D" && !sym && __dvResolution().isintraday === true;
-  var at = function (src) { return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src); };
+  // another symbol at the chart's own timeframe, read as its gaps mode says (__dvSymSeries)
+  var fill = !!sym && !code && q.gaps !== "none" && __readsSupplied !== null;
+  var at = function (src) {
+    if (fill) return __num(__S[__dvSymSeries(sym, src === undefined ? "close" : src, true)][__i]);
+    return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src);
+  };
   // (2026-12-21) its helpers depend on the symbol and timeframe alone (and the run's one bar object): made once a run for each
   // accessor, where a program calling bar.tf('daily') on every bar made some twenty functions each time
-  var taKey = (sym || "") + "|" + (code || ""), taHit = __dvTaOnce[taKey];
-  if (taHit && taHit.bar === bar && taHit.inside === inside) return __dvAccessorOn(bar, q, code, sym, inside, at, taHit.ta);
+  var taKey = (sym || "") + "|" + (code || "") + "|" + (fill ? "ff" : ""), taHit = __dvTaOnce[taKey];
+  if (taHit && taHit.bar === bar && taHit.inside === inside) return __dvAccessorOn(bar, q, code, sym, inside, at, taHit.ta, fill);
   var ta = {};
   __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return sym ? null : __tfTa(code, n, src === undefined ? "close" : src, len, inside); }; });
   ta.smma = ta.rma;
@@ -421,9 +441,9 @@ function __dvAccessor(bar, q) {
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   if (sym && (!code || ownTf) && __readsSupplied !== null) {
     __DV_TA_SRC.concat(["smma"]).forEach(function (n) {
-      ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](__dvSymSeries(sym, src === undefined ? "close" : src), len); };
+      ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](__dvSymSeries(sym, src === undefined ? "close" : src, fill), len); };
     });
-    ta.atr = function (len) { return bar.ta.rma(__dvSymSeries(sym, "__tr"), len); };
+    ta.atr = function (len) { return bar.ta.rma(__dvSymSeries(sym, "__tr", fill), len); };
   } else if (sym && code) {
     // ⭐ (2026-12-20, SEC-08 at a timeframe) another symbol at a COARSER timeframe: the helper computed on that symbol's
     // closed periods (bar.tfTa's own read, for that symbol: 'SPY|W|ema(close,10)')
@@ -442,10 +462,10 @@ function __dvAccessor(bar, q) {
     __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return symTa(n, len); }; });
   }
   __dvTaOnce[taKey] = { bar: bar, inside: inside, ta: ta };
-  return __dvAccessorOn(bar, q, code, sym, inside, at, ta);
+  return __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill);
 }
 var __dvTaOnce = {};
-function __dvAccessorOn(bar, q, code, sym, inside, at, ta) {
+function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   var close = at("close");
   var acc = { index: close === null ? -1 : 0, open: at("open"), high: at("high"), low: at("low"), close: close,
@@ -1169,6 +1189,8 @@ function __dvReqsOf(got) {
     var sym = typeof r.symbol === "string" && r.symbol.trim() ? r.symbol.trim().toUpperCase() : null;
     if (r.timeframe !== undefined && !code) { unread.push(alias); notes.push("its read '" + alias + "' at " + JSON.stringify(r.timeframe) + " is not a timeframe this chart reads yet"); return; }
     out[alias] = { tf: code || "", sym: sym };
+    // (2026-12-21) its gaps mode, when it names one other than Deepvue's default ('fill_forward'): 'raw' or 'none'
+    if (r.gaps === "raw" || r.gaps === "none") out[alias].gaps = r.gaps;
   });
   return { reqs: out, notes: notes, unread: unread };
 }
