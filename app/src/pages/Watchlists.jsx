@@ -191,7 +191,8 @@ import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
-import useLongPress from '../components/mobile/useLongPress'
+import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
+import { haptic } from '../lib/nativeBridge'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
 import { useFlagged } from '../hooks/useFlagged'
 import { useAuth } from '../context/AuthContext'
@@ -817,6 +818,7 @@ const WatchRow = React.memo(function WatchRow({
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       data-chrome-row=""
       onClick={activateRow}
+      // touch-menu: rowMenuBind (useLongPress) on the sym cell opens the row menu on touch
       onContextMenu={wlId ? onRowMenu : undefined}
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
       // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
@@ -1704,10 +1706,12 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         lpStart.current = { x: e.clientX, y: e.clientY }
         clear()
         lpTimer.current = setTimeout(() => {
+          lpTimer.current = null
           try { navigator.vibrate?.(10) } catch { /* noop */ }
-          lpFiredAt.current = e.timeStamp || performance.now()
+          haptic('light')   // the iOS/Android app's haptic engine (bridge); a no-op elsewhere
+          lpFiredAt.current = performance.now()
           setCtxMenu(build({ clientX: e.clientX, clientY: e.clientY }))
-        }, 450)
+        }, LONG_PRESS_MS)
       },
       onPointerMove: (e) => {
         if (!lpTimer.current) return
@@ -3560,6 +3564,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     )
   }
   const columnHeader = (
+    // touch-menu: the visible Columns button just below opens this same column menu on touch
     <div className={styles.gridHead} data-sticky-head="" data-chrome="colhead" onContextMenu={e => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }) }}>
       {orderedKeys.map(renderHeaderCell)}
       {/* Column library (owner 11-14): the + opens it under itself; right-click opens it at the cursor. */}
@@ -5087,6 +5092,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           )
         }
         return (
+          // touch-menu: the backdrop only CLOSES the open menu
           <div className={styles.ctxBackdrop} onClick={() => (ctxMenu.fromTitle ? closeTitleMenu() : setCtxMenu(null))} onContextMenu={e => { e.preventDefault(); if (ctxMenu.fromTitle) closeTitleMenu(); else setCtxMenu(null) }}>
             <div
               ref={ctxMenuRef}

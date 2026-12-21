@@ -2063,6 +2063,7 @@ export default function ChartDrawingOverlay({
       setSelectedId(hitId)
       setCtxMenu({ x: e.clientX, y: e.clientY, drawingId: hitId })
     }
+    // touch-menu: on touch a TAP selects the drawing and opens its quick bar (the same actions)
     canvas.addEventListener('contextmenu', onCtx)
     return () => canvas.removeEventListener('contextmenu', onCtx)
   }, [setSelectedId])

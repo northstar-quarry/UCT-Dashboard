@@ -20,6 +20,7 @@
 import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import useLongPress from '../../../components/mobile/useLongPress'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -106,6 +107,8 @@ function SurgeFlash({ flash }) {
 // in its tier colour (TC2000-style filled block, dark ink), the rest stay dark. On
 // each price tick the row flashes. Clicking charts the ticker.
 function Row({ e, onPick, logos, onContext }) {
+  // Right-click, or a 500 ms hold on touch (iOS never fires contextmenu): the row's list menu.
+  const rowPress = useLongPress((ev) => onContext?.(ev, e.sym))
   // `pending` = a name just added to a custom list, shown INSTANTLY before its first
   // server reading lands (placeholder row so the add feels immediate).
   const cls = e.pending
@@ -125,7 +128,7 @@ function Row({ e, onPick, logos, onContext }) {
       className={`${styles.row} ${cls}`}
       data-chrome-row=""
       onClick={() => onPick(e.sym)}
-      onContextMenu={onContext ? (ev) => onContext(ev, e.sym) : undefined}
+      {...(onContext ? rowPress : {})}
       aria-label={desc}
     >
       {!e.pending && <SurgeFlash flash={e.flash} />}

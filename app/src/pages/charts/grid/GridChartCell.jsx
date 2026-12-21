@@ -653,6 +653,7 @@ function GridChartCell({
           <div
             className={wsStyles.chartCtxBackdrop}
             onClick={closeCtx}
+            // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
           <div className={wsStyles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu" data-guide="chart.contextMenu">

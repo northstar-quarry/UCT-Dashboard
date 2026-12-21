@@ -2018,8 +2018,8 @@
       "store": "localStorage",
       "scope": "device-local",
       "surface": "App",
-      "kind": "work",
-      "label": "UCT Agent conversation in this browser",
+      "kind": "state",
+      "label": "Which UCT Agent chat is open in this browser (the chats themselves follow your account)",
       "files": [
         "app/src/agent/agentFlag.js",
         "app/src/lib/persistence/memberScope.js"
@@ -2237,8 +2237,8 @@
       "store": "localStorage",
       "scope": "device-local",
       "surface": "AI Search",
-      "kind": "work",
-      "label": "Saved searches",
+      "kind": "cache",
+      "label": "Saved searches (this device's copy; the list follows your account)",
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
@@ -3343,6 +3343,29 @@
       ]
     },
     {
+      "key": "uct.drafts.device",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "internal",
+      "label": "This device's id for drafts kept on the server (names the device, not the account)",
+      "files": [
+        "app/src/lib/serverDrafts.js"
+      ]
+    },
+    {
+      "key": "uct.drafts.migrated.v1:*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Notebook",
+      "kind": "internal",
+      "label": "Unsaved note drafts on this device already copied to your account",
+      "pattern": true,
+      "files": [
+        "app/src/lib/serverDrafts.js"
+      ]
+    },
+    {
       "key": "uct.dragStartFollow",
       "store": "localStorage",
       "scope": "device-local",
@@ -3739,11 +3762,12 @@
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Notebook",
-      "kind": "work",
-      "label": "Unsaved note drafts",
+      "kind": "cache",
+      "label": "Unsaved note drafts (this device's copy; also kept on the server per device, so another device offers them)",
       "pattern": true,
       "files": [
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/serverDrafts.js",
         "app/src/pages/journal-2-0/components/notebook/NoteEditorPage.jsx"
       ]
     },
@@ -4000,7 +4024,8 @@
       "files": [
         "app/src/components/chart/useTracingsSync.js",
         "app/src/lib/persistence/memberOwner.js",
-        "app/src/lib/persistence/memberScope.js"
+        "app/src/lib/persistence/memberScope.js",
+        "app/src/pages/charts/widgets/AiSearchWidget.jsx"
       ]
     },
     {
@@ -4101,8 +4126,8 @@
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Notebook",
-      "kind": "work",
-      "label": "Unsaved widget you are building",
+      "kind": "cache",
+      "label": "Unsaved widget you are building (this device's copy; also kept on the server)",
       "pattern": true,
       "files": [
         "app/src/pages/journal-2-0/components/notebook/widgetBuilder/builderDraft.js"
@@ -4113,8 +4138,8 @@
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Notebook",
-      "kind": "work",
-      "label": "Unsaved widget you are building (current account)",
+      "kind": "cache",
+      "label": "Unsaved widget you are building, current account (this device's copy; also kept on the server)",
       "files": [
         "app/src/pages/journal-2-0/components/notebook/widgetBuilder/builderDraft.js"
       ]
@@ -4947,7 +4972,8 @@
       "kind": "state",
       "label": "Voice orb tip seen",
       "files": [
-        "app/src/components/voice/FloatingOrb.jsx"
+        "app/src/components/voice/FloatingOrb.jsx",
+        "app/src/components/voice/orbCoachmark.js"
       ]
     },
     {
@@ -5003,6 +5029,17 @@
       "label": "Intro already played in this tab",
       "files": [
         "app/src/components/intro/introStorage.js"
+      ]
+    },
+    {
+      "key": "uct-signed-out-reason",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Account",
+      "kind": "internal",
+      "label": "Why this tab was signed out (shown once on the sign-in page)",
+      "files": [
+        "app/src/lib/signedOutReason.js"
       ]
     },
     {

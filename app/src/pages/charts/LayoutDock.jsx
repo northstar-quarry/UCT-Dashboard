@@ -32,6 +32,7 @@
 // member, so it is never written automatically.
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLongPressBinder } from '../../components/mobile/useLongPress'
 import usePreferences from '../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
@@ -205,6 +206,8 @@ export default function LayoutDock({
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [overflowOpen, setOverflowOpen] = useState(false)
   const [menu, setMenu] = useState(null)          // { slot, x }
+  // Touch: a 500 ms hold on a pinned layout opens the same menu as a right-click (iOS never fires contextmenu).
+  const pinPressFor = useLongPressBinder()
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
   // COV-06: the layout whose version history is open. The menu entry exists
   // only while ARTIFACT_VERSIONS_ENABLED answers, and only for YOUR OWN layouts
@@ -344,14 +347,14 @@ export default function LayoutDock({
         // automation and a few input devices do) must open the MENU, not switch
         // the board out from under you.
         onClick={(e) => { if (!isProvisional && e.button === 0) open(entry) }}
-        onContextMenu={(e) => {
+        {...pinPressFor((e) => {
           if (isProvisional) return
           e.preventDefault()
           setLibraryOpen(false)
           setOverflowOpen(false)
           const rect = dockRef.current?.getBoundingClientRect()
           setMenu({ slot, x: rect ? e.clientX - rect.left : 0 })
-        }}
+        })}
         title={entry.name}
         aria-current={active ? 'true' : undefined}
       >

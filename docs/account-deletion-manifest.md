@@ -347,6 +347,16 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `member_series` | `user_id` | Direct (member_series.db) | `DELETE FROM member_series WHERE user_id = ?` |
 | `member_series_keys` | `user_id` | Direct (member_series.db) | `DELETE FROM member_series_keys WHERE user_id = ?` |
 
+**ai_search_member.db** -- a second database, which no statement on auth.db reaches: **5 tables**, deleted by `api/services/member_store_erasure.py` through `member_store_erasure.purge_user`.
+
+| Table | Owner key | Ownership | How the purge deletes it |
+|---|---|---|---|
+| `ais_turns` | `thread_id` → `ais_threads.user_id` | **Indirect** (ai_search_member.db) | join delete through `ais_threads`, run before the direct deletes |
+| `ais_saved` | `user_id` | Direct (ai_search_member.db) | `DELETE FROM ais_saved WHERE user_id = ?` |
+| `ais_deep_jobs` | `user_id` | Direct (ai_search_member.db) | `DELETE FROM ais_deep_jobs WHERE user_id = ?` |
+| `ais_briefings` | `user_id` | Direct (ai_search_member.db) | `DELETE FROM ais_briefings WHERE user_id = ?` |
+| `ais_threads` | `user_id` | Direct (ai_search_member.db) | `DELETE FROM ais_threads WHERE user_id = ?` |
+
 **community.db** -- a second database, which no statement on auth.db reaches: **15 tables**, deleted by `api/services/community_erasure.py` through `community_erasure.purge_user`. **2 columns** keep their rows and lose the member's id (NULL, or '' where the column is NOT NULL). **3 tables** keep the member's posts with the author reassigned to the "Former member" sentinel.
 
 | Table | Owner key | Ownership | How the purge deletes it |

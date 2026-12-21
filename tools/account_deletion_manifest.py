@@ -76,6 +76,10 @@ SECOND_DATABASES = (
     # A member's own data series (PR #3363, joined 2026-11-29): the series with its connector and failure log,
     # and every recorded point. Reached by the same call.
     ("member_series.db", _MEMBER_STORES, "MEMBER_SERIES_TABLES", ("member_store_erasure", "purge_user"), None, None),
+    # The member's AI Search history (Lane X13, 2026-12-20): threads with their turns, saved answers, deep research
+    # jobs and briefings. Reached by the same call.
+    ("ai_search_member.db", _MEMBER_STORES, "AI_SEARCH_MEMBER_TABLES", ("member_store_erasure", "purge_user"),
+     "AI_SEARCH_MEMBER_JOINS", None),
     # The Floor / community store (iOS app program PR-7a, owner ruling 2026-12-19): posts are KEPT with
     # the author shown as "Former member"; everything else of the member's goes or loses their id.
     ("community.db", REPO / "api" / "services" / "community_erasure.py", "COMMUNITY_TABLES",

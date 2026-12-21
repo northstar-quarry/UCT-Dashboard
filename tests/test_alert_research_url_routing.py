@@ -53,7 +53,8 @@ def no_discord(monkeypatch):
 # ─── deliver_alert_payload — the shared seam (6 legacy families + S7) ───────
 
 def test_a_real_symbol_gets_a_research_url_via_the_shared_delivery_seam():
-    """Stands in for calendar_alert / catalyst_alert / awareness_engine —
+    """Stands in for calendar_alert / awareness_engine (catalyst, news and filing alerts open the ticker hub
+    instead: tests/test_alert_opens_hub.py) —
     any source that already passes a real sym positionally."""
     wls.deliver_alert_payload(
         user_id="u1", sym="AAPL", title="Earnings today",
@@ -67,7 +68,7 @@ def test_a_real_symbol_gets_a_research_url_via_the_shared_delivery_seam():
 def test_a_lowercase_or_untrimmed_symbol_is_normalized_uppercase():
     wls.deliver_alert_payload(
         user_id="u1", sym="  msft ".strip(), title="t", message="m",
-        source="catalyst_alert",
+        source="calendar_alert",
     )
     alerts = alerts_svc.get_alerts(user_id="u1")
     assert alerts[0]["data"]["research_url"] == "/research/MSFT"

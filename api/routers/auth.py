@@ -3049,7 +3049,7 @@ def list_my_sessions(request: Request, user: dict = Depends(get_current_user)):
         tok = d.pop("token")
         d["short_id"] = tok[-6:] if tok else ""
         d["is_current"] = bool(current_token and tok == current_token)
-        # 'UCT Android app 1.0.0' / 'UCT iPhone/iPad app 1.0.0' for a phone-app session (the
+        # 'UCT Android app 1.0.0' / 'UCT iPhone app 1.0.0' / 'UCT iPad app 1.0.0' for a phone-app session (the
         # UCTApp/<platform>/<semver> user agent), None for a browser: one label authority
         # (client_platform), so the page never re-parses the app's user agent itself.
         d["app_label"] = client_platform.label_for_session(d.get("user_agent"))
