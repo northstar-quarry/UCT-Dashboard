@@ -921,7 +921,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         // commits: the chart then shows its own honest state).
         // (zero rows counted: a source that cannot count them, so the bound and the report commit as before)
         const uncounted = () => BARSTORE && !(storePrefetch.heldRows?.(requestedSym, tf, {}) ?? 0)
-        const whole = () => !BARSTORE || uncounted() || covers(requestedSym, tf, {}, need) || !storePrefetch.deepPending?.(requestedSym, tf)
+        // (nothing more is coming for the set held: its deep history is not due, prefetch.deepPending)
+        const nothingMore = () => BARSTORE && !storePrefetch.deepPending?.(requestedSym, tf)
+        const whole = () => !BARSTORE || uncounted() || covers(requestedSym, tf, {}, need) || nothingMore()
         // (2026-12-09) ...nor on a copy the chart refuses: the watcher below lands the answer (HANDOFF_HANG_MS the guard)
         const refused = () => copyRefused(requestedSym, tf)
         // ⛔ (review of #4502) ...AND IT IS ASKED FOR WHEREVER IT IS FOUND. A copy only in IndexedDB (a returning member's usual
@@ -969,7 +971,16 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           seePre()
           // (2026-12-06) the key says "no data" now (the server's answer, or the build's proof reaching the page): shown
           if (noDataFor(requestedSym, rv.tf, sess)) { land('nodata'); return true }
-          if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need))) { land('device'); return true }
+          // ⭐ (2026-12-21, the regular-hours sweeps of 12-21: 19 of 1,351 switches, typed and clicked W / M charts,
+          // `route=daily-hold pre=paints painted=device`, each shown 90-620 ms after its device copy had joined) ...OR
+          // NOTHING MORE IS COMING FOR IT (`nothingMore`). A device W / M copy is the name's whole series (persist
+          // `_deviceHit`: never applied otherwise), shorter than the view for most listings (a monthly view asks 600
+          // months), and its deep history is then not due (network `_whole`). The hold's own rule shows such a set
+          // (`whole`, asked at the prepare's report and at the DAILY_HOLD_MAX_MS bound), and so does the key task's
+          // (dailyHoldWhy: a held set with no deep history due); a copy that landed a few ms AFTER the press waited out the
+          // bound. The watcher asks the bound's question when the copy lands. ⛔ Only of a copy the device rule paints and the
+          // chart does not refuse; one whose deep history is still due holds as before (never a short page).
+          if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need) || nothingMore())) { land('device'); return true }
           if (covers(requestedSym, tf, { answered: true }, need)) { land('covered'); return true }
           // ⭐⭐ (2026-11-28, the cold-coverage run: W + M, a typed ticker, the previous chart held ~4 s on 4 of 6 presses)
           // NOTHING MORE IS COMING: the deep history's join settled (prefetch.watch wakes on it, network.subscribeSettled)
