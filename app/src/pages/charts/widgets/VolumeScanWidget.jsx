@@ -21,6 +21,7 @@ import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useLongPress from '../../../components/mobile/useLongPress'
+import MoreDoor from '../../../components/mobile/MoreDoor'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
@@ -121,10 +122,10 @@ function Row({ e, onPick, logos, onContext }) {
   const desc = e.pending
     ? `${e.sym} — added to your list (waiting for the first reading)`
     : `${e.sym} — ${e.rvol}× relative volume (last ~10m)${e.rvol_day != null ? `, ${e.rvol_day}× on the day` : ''}${e.burst ? `, ${e.burst}× burst` : ''}, ${fmtPct(e.move)} in the last few min (${fmtPct(e.pct)} on day) at $${fmtPrice(e.price)}${e.dvol ? ` · ${fmtDollar(e.dvol)} traded in the last min` : ''}${e.lit ? '' : ' — below criteria'}`
-  return (
+  const row = (
     <button
       type="button"
-      role="listitem"
+      role={onContext ? undefined : 'listitem'}
       className={`${styles.row} ${cls}`}
       data-chrome-row=""
       onClick={() => onPick(e.sym)}
@@ -145,6 +146,14 @@ function Row({ e, onPick, logos, onContext }) {
         )}
       </span>
     </button>
+  )
+  if (!onContext) return row
+  // A list's row has a menu: on touch its visible ⋯ door opens it (the same onContext the hold and right-click run).
+  return (
+    <div role="listitem" className={styles.rowItem}>
+      {row}
+      <MoreDoor className={styles.rowDoor} label={e.sym} onOpen={(ev) => onContext(ev, e.sym)} />
+    </div>
   )
 }
 

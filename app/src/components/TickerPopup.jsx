@@ -13,6 +13,7 @@ import useFilingWatch from '../hooks/useFilingWatch'
 import { TAG_BY_KEY } from '../constants/tagColors'
 import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
+import MoreDoor from './mobile/MoreDoor'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { prefetchAllTimeframes, prefetchBar } from '../utils/prefetchBars'
 import { prefetchBarsToIDB } from '../utils/barsWarm'
@@ -614,6 +615,9 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                     place. A real <input>, not a click-to-open dropdown, so it's
                     directly typeable inside the modal. */}
                 <SwitchTickerBox onPick={setSearchSym} />
+                {/* Touch: the ticker menu's visible door (a hold on a ticker is invisible); the same TickerActionsMenu.
+                    After the symbol box, so the dialog's first stop (where focus lands on open) is unchanged. */}
+                <MoreDoor label={activeSym} onOpen={(e) => tickerActions.openMenu(e, activeSym)} />
                 <button
                   className={styles.actionBtn}
                   onClick={goToResearch}
