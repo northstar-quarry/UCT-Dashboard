@@ -12,13 +12,16 @@
 //      snapshot of now; controls: a closed row's value stays synchronous, and so does every change of an `all` reader
 //   Q4 a burst in separate tasks commits ONE render (the synchronous path renders once per change)
 //   Q5 a hidden layer is left to its own feed
+//   Q6 olderRowsOnly under a developing bar that ticked: still an older-rows change (measured: 22 of 148 changes of a
+//      shown chart were a deep history joined under a ticked bar, each a synchronous full setData); a bar opened, closed
+//      or rolled is not; through the hook it is a transition
 // Mutation proof (each red): the wrapper always synchronous -> Q3, Q4; the predicate ignoring closed rows' values -> Q1,
 // Q3 control; ignoring the developing bucket -> Q1; ignoring the compared fields -> Q1; the `base` condition dropped -> Q3
-// control (`all`).
+// control (`all`); olderRowsOnly comparing the developing bar by value again -> Q6.
 import { describe, it, expect } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { createElement } from 'react'
-import { useBarSnapshot, redrawsNothing, olderRowsStats, SNAPSHOT_FIELDS_COMPARED, REDRAW_ROWS_MAX } from './useBarSnapshot'
+import { useBarSnapshot, redrawsNothing, olderRowsOnly, olderRowsStats, SNAPSHOT_FIELDS_COMPARED, REDRAW_ROWS_MAX } from './useBarSnapshot'
 import { reduce, initialState } from './reducer'
 import { ACTION, keyOf } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
@@ -195,5 +198,32 @@ describe('the shown chart through the hook (Q3, Q4, Q5)', () => {
     const q0 = olderRowsStats().quiet
     await act(async () => { st.set(snapOf(resourced(a.bars), { baseRev: 2 })) })
     expect(olderRowsStats().quiet - q0).toBe(0)
+  })
+})
+
+describe('older rows joined under a developing bar (Q6)', () => {
+  const T = 10_000 + 300 * 50
+  const shown = snapOf(rows(10_000, 50), { developing: dev(T, 100) })
+  const deeper = [...rows(10_000 - 300 * 20, 20), ...shown.bars]
+  it('the bar ticked inside its bucket since the chart rendered: an older-rows change', () => {
+    expect(olderRowsOnly(shown, snapOf(deeper, { developing: dev(T, 104) }))).toBe(true)
+    expect(olderRowsOnly(shown, snapOf(deeper, { developing: shown.developing })), 'control: the bar as it was').toBe(true)
+  })
+  it('the bar opened, closed or of another bucket, or the newest closed row moved: not one', () => {
+    expect(olderRowsOnly(snapOf(shown.bars), snapOf(deeper, { developing: dev(T) })), 'opened').toBe(false)
+    expect(olderRowsOnly(shown, snapOf(deeper)), 'closed').toBe(false)
+    expect(olderRowsOnly(shown, snapOf(deeper, { developing: dev(T + 300, 104) })), 'another bucket').toBe(false)
+    const moved = [...deeper.slice(0, -1), row(deeper.at(-1).t, 101)]
+    expect(olderRowsOnly(shown, snapOf(moved, { developing: dev(T, 104) })), 'the newest closed row').toBe(false)
+    expect(olderRowsOnly(shown, snapOf(deeper, { developing: dev(T, 104), status: 'updating' })), 'a compared field').toBe(false)
+  })
+  it('through the hook: a transition, then the store’s snapshot of now', async () => {
+    const st = fakeStore(shown)
+    const { result } = renderHook(() => useBarSnapshot('K', { store: st, wake: 'base' }))
+    const t0 = olderRowsStats().transitions
+    const next = snapOf(deeper, { developing: dev(T, 104) })
+    await act(async () => { st.set(next) })
+    expect(olderRowsStats().transitions - t0, 'scheduled as a transition').toBe(1)
+    expect(result.current).toBe(next)
   })
 })
