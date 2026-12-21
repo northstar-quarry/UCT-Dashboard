@@ -4804,7 +4804,7 @@
         "web",
         "worker"
       ],
-      "default": "unset = on (each stored day's deal sets are written to DATA_DIR/deal_status_sets.json; a process with no sets adopts TODAY's (ET) copy once, plus today's hand lists, serves it at once and starts the ordinary background refresh immediately; another day's copy and any copy after reset_cache() are never used); 0 = the behaviour before 2026-12-20",
+      "default": "unset = on (each stored day's deal sets are written to DATA_DIR/deal_status_sets.json; a process with no sets adopts TODAY's (ET) copy once, plus today's hand lists, serves it at once with the life it had left (its saved build time and TTL; past it, served and refreshed behind the reader); another day's copy and any copy after reset_cache() are never used); 0 = the behaviour before 2026-12-20",
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-20 (production, round 0 at +23 s after the #5653 deploy): the leader's first sets build ran on a member's thread and the other first readers waited on _SETS_BUILD_LOCK: /api/leadership 13.2 s, /api/rs-rankings 9.5 s, /api/nhnl/live 6.3 s (29.0 / 13.1 s on the deploy before). Rails: tests/test_deal_status_sets_never_wait.py (mutation-proved)."
     },

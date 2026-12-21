@@ -234,3 +234,8 @@ def test_the_lifespan_starts_it():
     assert "_start_round0_warm_background()" in inspect.getsource(m)
     src = inspect.getsource(m._round0_warm_step)
     assert "compute_live()" in src and "days=260" in src and "_etf_index_symbols_build()" in src
+
+
+def test_the_cheap_steps_run_before_the_positioning_build():
+    import api.main as m
+    assert m.ROUND0_WARM_STEPS[-1] == "positioning-overview"

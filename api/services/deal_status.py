@@ -1269,9 +1269,11 @@ def _store_sets(got: dict, gen: int) -> None:
 # thread, and every other first reader waited on `_SETS_BUILD_LOCK` behind it: in round 0 after a
 # production deploy (+23 s) /api/leadership, /api/rs-rankings and /api/nhnl/live answered in 13.2,
 # 9.5 and 6.3 s (29.0 and 13.1 s for the first two on the deploy before). Each stored build is now
-# written to the volume; a process with no sets restores TODAY's (ET) copy once, serves it at
-# once, and the first read starts the ordinary background refresh immediately (the copy is stamped
-# expired), so a deploy changes WHEN the build runs, never how long a set is trusted. The current
+# written to the volume; a process with no sets restores TODAY's (ET) copy once and serves it at
+# once with the life it had LEFT (its own build time and TTL: the contract an in-process set has).
+# Stamping it expired (#5664) ran the refresh at boot at 12-35% of the leader for a minute, inside
+# the first round of member requests (production boot log 2026-12-20). A deploy never extends how
+# long a set is trusted. The current
 # hand lists are added to the restored pending set so a name hand-listed in this very deploy is
 # never missed. Another day's copy is never served. `reset_cache()` (a PC push) never restores.
 # DEAL_STATUS_SETS_CARRY=0 = before.
@@ -1298,7 +1300,7 @@ def _persist_sets(got: dict) -> None:
         d = os.path.dirname(path)
         if not os.path.isdir(d):
             return
-        doc = {"day": got["day"].isoformat(), "built_at": got["at"],
+        doc = {"day": got["day"].isoformat(), "built_at": got["at"], "ttl": got.get("ttl", 0.0),
                "pending": sorted(got["pending"]), "completed": sorted(got["completed"])}
         tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -1309,7 +1311,7 @@ def _persist_sets(got: dict) -> None:
 
 
 def _restore_sets() -> dict | None:
-    """Today's persisted sets, stamped expired (served once, refreshed behind the reader), or None."""
+    """Today's persisted sets with the life they have left (past it: served, refreshed behind the reader), or None."""
     path = _sets_path()
     if not path or not _sets_carry_enabled():
         return None
@@ -1321,9 +1323,12 @@ def _restore_sets() -> dict | None:
             return None
         pending = frozenset(str(x) for x in doc["pending"]) | hand_deals() | mirror_list()
         completed = frozenset(str(x) for x in doc["completed"])
+        built_at, ttl = float(doc.get("built_at") or 0.0), float(doc.get("ttl") or 0.0)
     except Exception:  # noqa: BLE001 -- no file, another day, or unreadable: build as before
         return None
-    return {"pending": pending, "completed": completed, "day": today, "at": 0.0, "ttl": 0.0,
+    if built_at > time.time():
+        built_at, ttl = 0.0, 0.0                 # a clock that went backwards: trust nothing, refresh at once
+    return {"pending": pending, "completed": completed, "day": today, "at": built_at, "ttl": ttl,
             "restored": True}
 
 
