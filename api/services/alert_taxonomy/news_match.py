@@ -38,6 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
+from api.services import view_urls as _view_urls
 from api.services.alert_taxonomy import delivery as _delivery
 from api.services.alert_taxonomy import ops_monitor as _ops
 from api.services.alert_taxonomy import predicates as _predicates
@@ -190,7 +191,7 @@ def _evaluate(headline: dict[str, Any], now_ms: int | None = None) -> dict[str, 
         extra = {"sym": sym, "s7_fire_key": fire_key, "event_id": eid,
                  "news_seq": headline.get("seq")}
         if sym:
-            extra["research_url"] = f"/research/{sym}"
+            extra["research_url"] = _view_urls.hub_url(sym) or f"/research/{sym}"
         report = _delivery.deliver(fire_id, user_id, sym, title, message, source=SOURCE,
                                    extra_data=extra, severity="info")
         fired += 1
@@ -235,7 +236,7 @@ def alert_shape_for_fire(fire: dict[str, Any]) -> dict[str, Any]:
     data = {"symbol": sym, "sym": sym, "source": SOURCE, "event_id": d.get("event_id"),
             "news_seq": d.get("seq"), "s7_fire_key": fire.get("fire_key")}
     if sym:
-        data["research_url"] = f"/research/{sym}"
+        data["research_url"] = _view_urls.hub_url(sym) or f"/research/{sym}"
     return {"id": f"s7fire_{fire['id']}", "type": TYPE_ID.replace("-", "_"), "severity": "info",
             "title": title, "message": message, "timestamp": ts,
             "read": fire.get("read_at") is not None, "user_id": fire.get("user_id"), "data": data}

@@ -37,7 +37,6 @@ EXEMPT: dict[str, str] = {
     "app/src/pages/Compare.jsx": "rendered only at /compare, redirected in-app by NoSaleInApp",
     "app/src/pages/Landing.jsx": "rendered only at / and /landing, redirected in-app by NoSaleInApp",
     "app/src/pages/BrokersPage.jsx": "rendered only at /brokers, redirected in-app by NoSaleInApp",
-    "app/src/pages/Terms.jsx": "legal terms of service text, no button or link to buy",
     "app/src/pages/Admin.jsx": "admin only, never on the App Review account",
     "app/src/components/brand/UTMark.jsx": "a code comment naming the whop.com lockup asset, nothing rendered",
     "app/src/agent/capabilities/terminalDataWave10.js": "assistant instruction text ('never ... a free trial'), not a surface",

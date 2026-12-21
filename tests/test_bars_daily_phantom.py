@@ -242,3 +242,49 @@ def test_a_flat_no_trade_row_goes_whatever_the_reference_says(env):
     rec = go(v)
     assert rec["tickers"] == {"XLP": ["2026-12-04"]} and rec["count"]["kept_live"] == 1
     assert 20261204 not in rows(sq, "D") and 20261203 in rows(sq, "D")
+
+
+# ---- 2026-12-21: one differing row no longer marks a renamed ticker gone; the flat-only mode -------------------------
+
+def test_mode_reads_flat_on_dry_and_off(monkeypatch):
+    for v, want in (("flat", "flat"), (" FLAT ", "flat"), ("1", "on"), ("on", "on"), ("0", "off"), ("", "dry"),
+                    ("dry", "dry")):
+        monkeypatch.setenv(ph.ENV, v)
+        assert ph.mode() == want
+    monkeypatch.delenv(ph.ENV)
+    assert ph.mode() == "dry"
+
+
+def test_an_heir_equal_on_one_of_two_rows_keeps_both(env):                        # MGPI-like
+    sq, v = env
+    real = v["grouped_fn"]
+    v["grouped_fn"] = lambda d: {**real(d), **({"XLPN": bar(d)} if d == PHANTOM[-1] else {})}
+    v["ident"] = {"state": "inactive", "delisted": 20261203, "heirs": ["XLPN"]}
+    before = rows(sq, "D")
+    rec = go(v)
+    assert rec["count"]["kept_renamed"] == 2 and rec["renamed"] == {"XLP": "XLPN"} and rows(sq, "D") == before
+
+
+def test_heirs_equal_on_no_row_keep_them(env):
+    sq, v = env
+    v["ident"] = {"state": "inactive", "delisted": 20261203, "heirs": ["XLPN"]}
+    before = rows(sq, "D")
+    rec = go(v)
+    assert rec["count"]["kept_live"] == 2 and rec["count"]["removed"] == 0 and rows(sq, "D") == before
+
+
+def test_a_delisted_tickers_repeated_rows_go_in_on_mode(env):                     # AES-like: no heir, nothing equal
+    sq, v = env
+    rec = go(v)
+    assert rec["count"]["removed"] == 2 and not set(PHANTOM) & set(rows(sq, "D"))
+
+
+def test_flat_mode_never_removes_a_priced_row(env):
+    sq, v = env
+    sq.put_bars("XLP", "D", [{"t": dh._iso(20261204), "o": 9.0, "h": 9.0, "l": 9.0, "c": 9.0, "v": 0}], date_tf=True)
+    asked = []
+    rec = ph.run(TODAY, "flat", grouped=v["grouped_fn"], vendor=v["vendor_fn"],
+                 ident=lambda s: asked.append(s) or v["ident"])                    # GONE: on-mode would remove 12-03
+    assert rec["mode"] == "flat" and rec["tickers"] == {"XLP": ["2026-12-04"]}
+    assert rec["count"]["removed"] == 1 and rec["count"]["kept_priced"] == 1 and asked == []
+    assert 20261204 not in rows(sq, "D") and 20261203 in rows(sq, "D")

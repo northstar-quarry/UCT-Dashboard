@@ -18,6 +18,11 @@ that connection reaches them, and an account deletion left every row behind:
     and failure log (`member_series`) and every value UCT recorded for it (`member_series_points`)
     (`api/services/member_series.py`, joined 2026-11-29; not backed up, so no replay either), and the
     member's own vendor API keys, encrypted (`member_series_keys`, I4, 2026-11-30).
+  * `ai_search_member.db` -- the member's AI Search history (Lane X13, 2026-12-20; it was named UNPURGED in the
+    census ledger until then): their conversation threads and every turn of them, their saved answers, their deep
+    research jobs and their scheduled briefings (`api/services/ai_search_member.py`, `ai_search_deep.py`,
+    `ai_search_briefings.py`). ⭐ This store IS backed up (`store_backup.STORES`), so a restored copy re-runs this
+    same purge for every tombstoned member (`account_tombstones.STORE_REPLAYS["ai_search_member"]`).
 Naming any of these in `account_purge._DIRECT_USER_TABLES` would have matched nothing on auth.db
 and read as covered -- the trap `user_definitions_erasure.py` and `alert_erasure.py` closed.
 
@@ -120,6 +125,20 @@ MEMBER_SERIES_TABLES = (
     "member_series_keys",
 )
 
+#: ai_search_member.db -- the member's AI Search history: threads, saved answers, deep research jobs, briefings.
+#: `ais_threads` last (the join below reads it, and it runs first anyway).
+AI_SEARCH_MEMBER_TABLES = (
+    "ais_saved",
+    "ais_deep_jobs",
+    "ais_briefings",
+    "ais_threads",
+)
+#: ai_search_member.db -- a thread's turns carry no member id; they go with their thread (`ais_threads` is keyed by
+#: `thread_id`: `alert_erasure.JOIN_PARENT_KEYS`).
+AI_SEARCH_MEMBER_JOINS = (
+    ("ais_turns", "thread_id", "ais_threads"),
+)
+
 #: study.db -- (table, column holding a reviewer's id) on the shared bank: the row stays, the id is
 #: cleared.
 STUDY_ANONYMISED = (
@@ -192,6 +211,22 @@ def _member_series_lock() -> ContextManager:
     return contextlib.nullcontext()
 
 
+def _ai_search_member_path() -> str:
+    from api.services import ai_search_member
+    return ai_search_member._db_path()
+
+
+def _ai_search_member_connect(path: str) -> sqlite3.Connection:
+    from api.services import ai_search_member
+    return ai_search_member._connect()
+
+
+def _ai_search_member_lock() -> ContextManager:
+    # ⛔ ai_search_member has no process write lock (its `_LOCK` guards schema init only): every writer opens its own
+    # WAL connection with a busy timeout, and so does this.
+    return contextlib.nullcontext()
+
+
 STORES: tuple[Store, ...] = (
     Store("chart_iq_feedback", "chart_iq_feedback.db", CHART_IQ_FEEDBACK_TABLES, (),
           _chart_iq_path, _chart_iq_connect, _chart_iq_lock),
@@ -201,6 +236,8 @@ STORES: tuple[Store, ...] = (
           _study_path, _study_connect, _study_lock),
     Store("member_series", "member_series.db", MEMBER_SERIES_TABLES, (),
           _member_series_path, _member_series_connect, _member_series_lock),
+    Store("ai_search_member", "ai_search_member.db", AI_SEARCH_MEMBER_TABLES, AI_SEARCH_MEMBER_JOINS,
+          _ai_search_member_path, _ai_search_member_connect, _ai_search_member_lock),
 )
 BY_NAME = {s.name: s for s in STORES}
 #: store name -> its (table, column) pairs to clear.
@@ -315,3 +352,53 @@ def purge_user(user_id: str) -> dict[str, Any]:
         anonymised.update(rep["rows_anonymised"])
     return {"ok": not errors, "rows_deleted": deleted, "rows_anonymised": anonymised,
             "stores": stores, "errors": errors}
+
+
+# ── a restored copy of a BACKED-UP store (only ai_search_member today) ─────────────────────────
+
+#: The stores here that `store_backup.STORES` backs up: a restore of one replays the purge.
+BACKED_UP = ("ai_search_member",)
+
+
+def replay_on_store(name: str):
+    """`account_tombstones.STORE_REPLAYS`'s shape for one store: `(conn, user_ids) -> {replayed, errors,
+    rows_deleted, authors_scrubbed, still_present}`, the SAME `purge_store_rows` the live deletion runs, for every
+    tombstoned id (the file has no `users` table). Idempotent; a restore refuses on `errors` or `still_present`."""
+    from api.services.alert_erasure import still_present
+    store = BY_NAME[name]
+
+    def replay(conn: sqlite3.Connection, user_ids, *, verify_authors: bool = True) -> dict[str, Any]:
+        ids = sorted({str(u) for u in user_ids if u})
+        replayed, errors, deleted = [], [], 0
+        for uid in ids:
+            try:
+                rep = purge_store_rows(store, uid, conn)
+            except Exception as e:  # noqa: BLE001 -- reported; still_present says what it means
+                errors.append(f"{uid}: {type(e).__name__}: {e}")
+                continue
+            errors.extend(f"{uid}: {e}" for e in rep["errors"])
+            deleted += sum(rep["rows_deleted"].values())
+            replayed.append(uid)
+        return {"replayed": replayed, "errors": errors, "rows_deleted": deleted,
+                "authors_scrubbed": 0, "still_present": still_present(store, conn, ids)}
+
+    replay.__name__ = f"replay_on_{name}_db"
+    return replay
+
+
+def members_on_store(name: str):
+    """`account_tombstones.STORE_MEMBERS`'s shape: every member id owning a row in the store's member tables."""
+    store = BY_NAME[name]
+
+    def members(conn: sqlite3.Connection) -> list[str]:
+        out: set[str] = set()
+        for table in store.tables:
+            try:
+                out.update(r[0] for r in conn.execute(
+                    f"SELECT DISTINCT user_id FROM {table} WHERE user_id IS NOT NULL"))
+            except sqlite3.Error:
+                continue
+        return sorted(str(u) for u in out)
+
+    members.__name__ = f"members_on_{name}_db"
+    return members

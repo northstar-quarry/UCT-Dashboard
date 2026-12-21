@@ -113,7 +113,18 @@ export function scriptFetchSymbols(def) {
 
 /** The key one read is supplied under: `<SYMBOL>|<TF>|<field>`, '' for the chart's own symbol / timeframe; a read `back`
  *  closed periods before the last one (2026-12-13) adds `|<back>`. */
-export const readKey = (sym, tf, field, back = 0) => `${sym || ''}|${tf || ''}|${field}${back > 0 ? `|${back}` : ''}`
+export const readKey = (sym, tf, field, back = 0, inside = false) =>
+  `${sym || ''}|${tf || ''}|${field}${inside ? '|now' : back > 0 ? `|${back}` : ''}`
+/** ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) the 4th part of a read key that asks for THE DAY THE BAR IS INSIDE (a daily
+ *  read only): a Deepvue program's daily accessor on an intraday chart, which Deepvue gives each bar its own day's values
+ *  (a past day's final ones, the forming day's so far). Asked only by the Deepvue layer (`prelude.js::__dvAccessor`). */
+export const READ_INSIDE = 'now'
+/** ⭐⭐ (2026-12-20, SEC-06) THE DAILY BARS' OWN ARRAYS on an intraday chart (Deepvue's `daily.series`, `daily.index`):
+ *  `|D|<field>|raw` is the chart symbol's daily frame, one value per DAILY bar (`time` in ms), and `|D|index|raw` is, per
+ *  chart bar, the index of the day it is inside (READ_INSIDE's placement), -1 where that day is not held. Allowed wherever
+ *  the daily read is declared (`scriptColumns.js` answers it off `ctx.dailyFrame`). */
+export const READ_RAW = 'raw'
+export const SCRIPT_RAW_FIELDS = Object.freeze(['open', 'high', 'low', 'close', 'volume', 'time', 'index'])
 
 /** `{base, sym, tf, field, back}` of a read key (`back` 0 for the last closed period), or null for one that is not a key.
  *  `base` is the key of the same read at back 0: what the declaration supplies. */
@@ -162,6 +173,14 @@ export function parseReadKey(key) {
   }
   // a helper on a higher timeframe is allowed wherever that timeframe's own read is (its base is the close's)
   if (parts.length === 3 && tf && readHelperOf(field)) return { base: `${sym}|${tf}|close`, sym, tf, field, back: 0 }
+  if (parts.length === 4 && parts[3] === READ_RAW) {
+    return !sym && tf === 'D' && SCRIPT_RAW_FIELDS.includes(field)
+      ? { base: `|${tf}|close`, sym, tf, field, back: 0, raw: true } : null
+  }
+  if (parts.length === 4 && parts[3] === READ_INSIDE) {
+    if (tf !== 'D') return null
+    return { base: readHelperOf(field) ? `${sym}|${tf}|close` : `${sym}|${tf}|${field}`, sym, tf, field, back: 0, inside: true }
+  }
   let back = 0
   if (parts.length === 4) {
     if (!/^[1-9][0-9]*$/.test(parts[3])) return null
@@ -189,7 +208,7 @@ export const SCRIPT_DAILY_READ = 'D'
  *  lane's own placement: `sym` outside `tf`). ⭐⭐ (2026-12-01) A DAILY read is the one exception, again the formula
  *  lane's own: a daily read sits at the chart's level and holds the other symbol (`tf(sym('SPY', close), 'D')`,
  *  `interpret.js::assertSymPlacement`), so the daily-read supply hands it that symbol's daily bars. */
-export function readTree(sym, tf, field, back = 0) {
+export function readTree(sym, tf, field, back = 0, inside = false) {
   // (2026-12-13) `back` closed periods before the last one: the formula lane's `tf(src[k], code)`, the offset on the period's own bars
   const helper = readHelperOf(field)
   let node = helper
@@ -197,7 +216,7 @@ export function readTree(sym, tf, field, back = 0) {
     : back > 0 ? { type: 'offset', value: back, args: [{ type: 'series', name: field }] } : { type: 'series', name: field }
   if (tf === SCRIPT_DAILY_READ) {
     if (sym) node = { type: 'sym', value: sym, args: [node] }
-    return { type: 'tf', value: tf, args: [node] }
+    return inside ? { type: 'tf', value: tf, inside: true, args: [node] } : { type: 'tf', value: tf, args: [node] }
   }
   if (tf) node = { type: 'tf', value: tf, args: [node] }
   if (sym) node = { type: 'sym', value: sym, args: [node] }
@@ -221,10 +240,10 @@ export function scriptReadTrees(def) {
 }
 
 /** The read as an ordinary one-plot formula document (`v`), the shape `scriptColumns.js` hands `computeFor`. */
-export function readDefinition(def, sym, tf, field, back = 0) {
-  const key = readKey(sym, tf, field, back)
+export function readDefinition(def, sym, tf, field, back = 0, inside = false) {
+  const key = readKey(sym, tf, field, back, inside)
   return { schemaVersion: 1, id: `__script-read:${def && def.id}:${key}`, version: 1,
-    compute: { kind: 'ast', fn: `script-read:${key}`, rev: 1, ast: readTree(sym, tf, field, back) },
+    compute: { kind: 'ast', fn: `script-read:${key}`, rev: 1, ast: readTree(sym, tf, field, back, inside) },
     meta: { name: key }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label: key, style: 'line', role: 'primary' }] }
 }

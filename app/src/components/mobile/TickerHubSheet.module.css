@@ -65,6 +65,14 @@
   cursor: pointer;
 }
 .action.on { color: var(--ut-gold); border-color: var(--ut-gold); }
+/* The ticker menu's ⋯ door (MoreDoor), drawn as one more action tile. */
+.actions > .moreDoor {
+  margin-block: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text-bright);
+}
 .aicon { font-size: var(--text-xl); }
 
 .compareRow {

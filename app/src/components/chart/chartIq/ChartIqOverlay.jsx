@@ -314,6 +314,10 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
   const closePin = useCallback(() => setPin(null), [])
   const svgRef = useRef(null)
   const [dockRef, dockMax] = useDockRoom()
+  // Phone (Lane Y5, plan P0 "Chart IQ behind one IQ chip"): the now line and "The chart's levels" card fold behind ONE
+  // small IQ chip at the pane's foot, so the read never sits over the candles until the member asks for it. Not
+  // remembered: every chart opens folded on a phone (the desktop dock is unchanged).
+  const [phoneDockOpen, setPhoneDockOpen] = useState(false)
   const clipId = `ciq-pane-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   if (!chart || !series || !plan || !size.width) return null
   const W = size.width
@@ -717,11 +721,22 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
         <div ref={dockRef} data-testid="chart-iq-plan-dock" style={{ position: 'absolute', left: 8, top: Math.max(0, paneH - 8), transform: 'translateY(-100%)',
           zIndex: 6, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, pointerEvents: 'none',
           maxWidth: Math.max(160, plotRight - 24), ...(dockMax != null ? { maxHeight: dockMax } : null) }}>
-          <ChartIqNowChip text={P.now} />
-          <div data-testid="chart-iq-plan-scroll" style={{ minHeight: 0, flex: '0 1 auto', overflowY: dockMax != null ? 'auto' : 'visible',
+          {phone && !phoneDockOpen ? null : <ChartIqNowChip text={P.now} />}
+          {phone && !phoneDockOpen ? null : <div data-testid="chart-iq-plan-scroll" style={{ minHeight: 0, flex: '0 1 auto', overflowY: dockMax != null ? 'auto' : 'visible',
             pointerEvents: 'auto', overscrollBehavior: 'contain' }}>
             <ChartIqPlanCard plan={P.plan} phone={phone} />
-          </div>
+          </div>}
+          {phone ? (
+            <button type="button" data-testid="chart-iq-phone-fold" aria-expanded={phoneDockOpen}
+              aria-label={phoneDockOpen ? 'Hide the Chart IQ read' : 'Show the Chart IQ read'}
+              onPointerDown={(e) => e.stopPropagation()} onClick={() => setPhoneDockOpen((o) => !o)}
+              style={{ pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4,
+                minWidth: 44, minHeight: 44, padding: '0 6px', margin: '0 0 -12px -6px', background: 'none', border: 0, cursor: 'pointer',
+                font: 'inherit' }}>
+              <span style={{ fontSize: 11, lineHeight: '20px', fontWeight: 600, padding: '0 8px', borderRadius: 7, color: '#a9a59b',
+                background: 'rgba(17,18,20,0.88)', border: '1px solid #383b41' }}>IQ {phoneDockOpen ? '▾' : '▸'}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
     </>

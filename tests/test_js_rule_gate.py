@@ -50,6 +50,9 @@ def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
     ("make the number of swings a setting", "EDIT_LEAVES_RULE"),              # (2026-12-17) K010, K030
     ("only show the changes of character", "EDIT_LEAVES_RULE"),               # K008
     ("let me pick the colours", "EDIT_LEAVES_RULE"),
+    # (2026-12-20, P5564 long_conversation-D005 / P5564n capability-N041) one-bar events worded without "new" or "mark every"
+    ("add a marker when OBV makes a 60 day high", "BAR_EVENT_RULE"),
+    ("plus a separate mark for days that trade over 9 million shares", "BAR_EVENT_RULE"),
 ])
 def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")

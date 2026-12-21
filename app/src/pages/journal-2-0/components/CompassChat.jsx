@@ -9,6 +9,7 @@ import { useState, useRef, useEffect, useMemo, useContext } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import useJ2CoachChat from '../hooks/useJ2CoachChat'
 import ChatMessage from './ChatMessage'
+import { isEmptyOldCard } from '../lib/compassCardText'
 import ChatActionCard from './ChatActionCard'
 import VoiceInputButton from './VoiceInputButton'
 import UnlimitedBadge from './UnlimitedBadge'
@@ -16,6 +17,8 @@ import { VoiceContext } from '../../../context/VoiceContext'
 import useRealtimeSession from '../../../hooks/useRealtimeSession'
 import styles from './CompassChat.module.css'
 import Textarea from '../../../components/ui/Textarea'
+import { useHasNoHover } from '../../../hooks/useBreakpoint'
+import useHardwareKeyboard from '../../../hooks/useHardwareKeyboard'
 
 const SUGGESTED_PROMPTS = [
   'How am I doing this week?',
@@ -41,6 +44,11 @@ export default function CompassChat({ accountId }) {
   const inVoiceSession = !!voice
     && voice.mode === 'c' && voice.status !== 'idle' && voice.status !== 'error'
   const [input, setInput] = useState('')
+  // QA pass 1 (2026-12-20): a phone or tablet has no Cmd key; the shortcut hint is for a keyboard and pointer only.
+  const noHover = useHasNoHover()
+  // …unless that touch screen has a hardware keyboard (an iPad with a keyboard attached: Lane Y5 / X9).
+  const hwKeyboard = useHardwareKeyboard()
+  const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : 'Type to Compass… (Cmd+Enter to send)'
   const scrollerRef = useRef(null)
   const [showMenu, setShowMenu] = useState(false)
   const [ttsEnabled, setTtsEnabled] = useState(() => {
@@ -282,7 +290,7 @@ export default function CompassChat({ accountId }) {
         )}
 
         {messages
-          .filter((m) => m.content !== '[BEGIN_ONBOARDING_INTERVIEW]')
+          .filter((m) => m.content !== '[BEGIN_ONBOARDING_INTERVIEW]' && !isEmptyOldCard(m))
           .map((m) => (
             <ChatMessage key={m.id} message={m} toolResults={toolResults} />
           ))}
@@ -322,7 +330,7 @@ export default function CompassChat({ accountId }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={limitHit ? 'Daily limit reached. Resets at midnight UTC.' : 'Type to Compass… (Cmd+Enter to send)'}
+          placeholder={limitHit ? 'Daily limit reached. Resets at midnight UTC.' : composerHint}
           disabled={composerDisabled}
           style={{
             width: '100%', boxSizing: 'border-box', padding: '8px 12px',

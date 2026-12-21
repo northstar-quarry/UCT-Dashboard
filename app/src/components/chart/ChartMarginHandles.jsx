@@ -58,7 +58,7 @@ const MEASURE_FALLBACK_MS = 250
 export default function ChartMarginHandles({
   styles, chartRef, containerRef, candleSeriesRef, mainPriceScale, ready,
   topPct, bottomPct, gapBars, onVerticalStart, onCommit,
-  canvasTop = null, canvasBottom = null, handleColor = null, onHandleMenu = null, showGap = true,
+  canvasTop = null, canvasBottom = null, handleColor = null, onHandleMenu = null, showGap = true, registerDoor = null,
 }) {
   const layerRef = useRef(null)
   const topRef = useRef(null)
@@ -77,6 +77,19 @@ export default function ChartMarginHandles({
   useLayoutEffect(() => { saved.current = { topPct, bottomPct, gapBars, canvasTop, canvasBottom, handleColor } })
   const menuRef = useRef(onHandleMenu)
   useLayoutEffect(() => { menuRef.current = onHandleMenu })
+  // The picker's VISIBLE touch door (Lane Y7): the chart menu's "Margin arrow color…" item calls the registered door,
+  // which opens the SAME picker the arrow's hold opens, through the same menuRef call, anchored under that arrow.
+  useLayoutEffect(() => {
+    if (!registerDoor) return undefined
+    registerDoor((which = 'top') => {
+      const el = which === 'bottom' ? botRef.current : which === 'gap' ? gapRef.current : topRef.current
+      if (!el) return false
+      const r = el.getBoundingClientRect()
+      menuRef.current?.(which, r.left, r.bottom + 4, el.ownerDocument)
+      return true
+    })
+    return () => registerDoor(null)
+  }, [registerDoor])
 
   // ⛔ THE ONE DOM READ. Called from the ResizeObserver (after layout, so it forces nothing) and at a drag's start.
   // Never from a frame, a chart event or a pointer move.
@@ -243,6 +256,7 @@ export default function ChartMarginHandles({
     const offs = els.map(([el, which]) => {
       if (!el) return null
       const fn = (e) => { e.preventDefault(); e.stopPropagation(); menuRef.current?.(which, e.clientX, e.clientY, el.ownerDocument) }
+      // touch-menu: the handles' own touch hold (R2) opens the same picker
       el.addEventListener('contextmenu', fn)
       return () => el.removeEventListener('contextmenu', fn)
     })

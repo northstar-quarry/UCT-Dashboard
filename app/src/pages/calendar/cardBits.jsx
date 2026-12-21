@@ -21,7 +21,8 @@ export function DateMovedChip({ moved }) {
   return (
     <span className={styles.dateMoved}
           title={`This report's date shifted from ${fmtShort(moved.from)} to ${fmtShort(moved.to)}`}>
-      date moved {fmtShort(moved.from)} → {fmtShort(moved.to)}
+      {/* a phone drops the leading word (Calendar.module.css); the title keeps the sentence */}
+      <span className={styles.dateMovedLead}>date </span>moved {fmtShort(moved.from)} → {fmtShort(moved.to)}
     </span>
   )
 }

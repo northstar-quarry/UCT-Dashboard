@@ -199,6 +199,18 @@
   .row { justify-content: center; }
 }
 
+/* QA pass 3 follow-up (O6): on a tablet (the iPad app, a touch screen wider than a phone) the notices sat at top: 64px,
+   centred, right over the chart's symbol and price header ("On your iPhone: AAPL" hid the last price in landscape).
+   There they stand at the bottom instead, above the chart's toolbar, where they cover a strip of volume for as long
+   as they show. One line high: the 44 px buttons centre with the text instead of leaving an empty band under it. */
+@media (hover: none) and (pointer: coarse) and (min-width: 641px) {
+  .noticeHost {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 88px);
+  }
+  .notice { align-items: center; }
+}
+
 /* Phone: the panel becomes a bottom sheet across the full width. */
 @media (max-width: 640px) {
   .backdrop {

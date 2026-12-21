@@ -74,6 +74,15 @@ def test_B_the_hand_off_is_marked_before_the_script_lanes_run():
 def test_B_the_budget_is_hard_and_compact():
     assert ob.TARGET_OUTPUT_TOKENS <= 2500
     note = ob.budget_note()
-    for part in ("2,500", "HARD", "NO comments", "NO blank lines", "Never restate", "helper reused", "CORE only",
+    for part in ("2,500", "HARD", "NO comments", "NO blank lines", "Never restate", "helper reused", "CORE first",
                  "offer to add them next turn"):
         assert part in note, part
+
+
+def test_B_the_budget_builds_every_part_it_can():
+    """⭐⭐ (2026-12-20, set N N148 x4, N116: "a requested dashboard/table is left out and offered as a next step") the
+    note told every ask of 3+ parts to build "the CORE only"; since door calls stream to the turn's own bound (12-09)
+    a cheap part is built, and core-first is only for an ask that truly cannot fit."""
+    note = ob.budget_note()
+    assert "Build EVERY part the member named" in note and "never left for later" in note
+    assert "Build the CORE only" not in note

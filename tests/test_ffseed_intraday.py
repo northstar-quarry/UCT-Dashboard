@@ -2127,7 +2127,7 @@ def test_a_same_session_rebuild_whose_absent_ledger_cannot_be_read_publishes_no_
     # (2026-12-09) never the list the session published: it may rest on a withdrawn rule (the 400-day 15m proof)
     kw = dict(tfs=["D"], symbols=SYMS + ["GONE"], read=_read(_daily(MON, SYMS)), min_symbols=1)
     b1 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 1, 37), absent=lambda a, s: ["GONE"], **kw)
-    want = {"asof": "2026-11-20", "tfs": ["5", "15", "30", "60"], "symbols": ["GONE"]}
+    want = {"asof": "2026-11-20", "tfs": ["5", "15", "30", "60", "1"], "symbols": ["GONE"]}
     assert b1["absent"] == want
     b2 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 2, 7), **kw)            # no ledger to read
     assert "absent" not in b2 and "absent" not in json.loads(r2.get("ffseed/latest.json"))
@@ -2165,3 +2165,25 @@ def test_an_absent_proof_spans_what_the_chart_can_ask_for():
     intraday.save_absent({"5": {"OLD": e(365)}, "15": {"OLD": e(3200)}})
     assert intraday.proved_absent(FRI, ["OLD"], last_ts=st.last_ts, days=days) == ["OLD"]
     assert intraday.proved_absent(FRI, ["OLD"], last_ts=st.last_ts, days=days, reach=boom) == []
+
+
+def test_a_quiet_sessions_1m_is_packed_on_its_proof_and_stays_stale_without_it():
+    """(2026-12-20) A QUIET SESSION'S 1m (ffseed_onemin): a 1m series ending on an earlier session is packed only when
+    `quiet_1m` proves it, counted `quiet`, the pack still `proven`; without the 1m pass's own proof nothing changes."""
+    prior = onemin.prev_session(FRI)
+    table = _table(FRI, "1", {"AAA": None})
+    table[("OLD", "1")] = day_bars(prior, 1, last=11 * 60 + 3)
+    asked = []
+
+    def quiet(sym, t1):
+        asked.append((sym, t1))
+        return sym == "OLD"
+    data, st = ffseed.build_tf("1", ["AAA", "OLD"], FRI, "B", read=_read(table), complete_1m=lambda s: False,
+                               quiet_1m=quiet)
+    assert (st["symbols"], st["quiet"], st["stale"], st["incomplete"]) == (2, 1, 0, 0) and st["proven"]
+    assert asked == [("OLD", table[("OLD", "1")][-1]["t"])]
+    _d, st = ffseed.build_tf("1", ["AAA", "OLD"], FRI, "B", read=_read(table), complete_1m=lambda s: False,
+                             quiet_1m=lambda s, t: False)
+    assert (st["symbols"], st["quiet"], st["stale"]) == (1, 0, 1)
+    _d, st = ffseed.build_tf("1", ["AAA", "OLD"], FRI, "B", read=_read(table), quiet_1m=quiet)
+    assert (st["symbols"], st["stale"]) == (1, 1), "never without the 1m pass's proof beside it (`complete_1m`)"

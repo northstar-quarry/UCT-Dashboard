@@ -370,3 +370,59 @@ def test_a_chain_of_carries_names_the_original_print(_iso):
     from api.services import breadth_self_heal as heal
     heal.heal_date("2026-08-31")
     assert bm.raw_row("2026-08-31")["cboe_putcall_asof"] == "2026-08-20"
+
+
+# ── one background-lane turn per session (2026-12-21) ───────────────────────────
+# Production /api/health: the boot pass ran as ONE lane item of 115.2 s, which the lane's
+# one-item-then-pause bound cannot bound. Each session is now its own turn.
+
+def _count_turns(mp):
+    from api.services import bg_lane
+    import contextlib
+    seen = []
+
+    @contextlib.contextmanager
+    def fake_turn(name):
+        seen.append(name)
+        yield
+    mp.setattr(bg_lane, "turn", fake_turn)
+    return seen
+
+
+def test_the_lane_pass_takes_one_turn_per_session(_iso):
+    bm, recon, mp = _iso["bm"], _iso["recon"], _iso["monkeypatch"]
+    _put(bm, "2026-08-28", {"universe_count": 2606, "stage2_count": 539,
+                            "up_4pct_today": 42, "down_4pct_today": 342})
+    _put(bm, "2026-08-31", DEGRADED)
+    mp.setattr(recon, "recompute_close", lambda ts, tickers=None: dict(GOOD_RECON))
+    mp.delenv("BREADTH_HEAL_PER_DAY_TURNS", raising=False)
+    from api.services import breadth_self_heal as heal
+    seen = _count_turns(mp)
+    res = heal.heal_lane_pass("breadth-self-heal-boot", 10)
+    sessions = len(heal._recent_dates(10))
+    assert sessions >= 2
+    assert seen == ["breadth-self-heal-boot"] * (sessions + 1), seen   # the setup read, then one per session
+    assert [h["date"] for h in res["healed"]] == ["2026-08-31"], "same work, same result"
+
+
+def test_the_knob_off_restores_one_turn_around_the_pass(_iso):
+    bm, recon, mp = _iso["bm"], _iso["recon"], _iso["monkeypatch"]
+    _put(bm, "2026-08-31", DEGRADED)
+    mp.setattr(recon, "recompute_close", lambda ts, tickers=None: dict(GOOD_RECON))
+    mp.setenv("BREADTH_HEAL_PER_DAY_TURNS", "0")
+    from api.services import breadth_self_heal as heal
+    seen = _count_turns(mp)
+    heal.heal_lane_pass("breadth-self-heal-loop", 10)
+    assert seen == ["breadth-self-heal-loop"]
+
+
+def test_a_plain_heal_recent_takes_no_turn(_iso):
+    """The push-secret route and any non-web caller: no lane at all."""
+    bm, recon, mp = _iso["bm"], _iso["recon"], _iso["monkeypatch"]
+    _put(bm, "2026-08-31", DEGRADED)
+    mp.setattr(recon, "recompute_close", lambda ts, tickers=None: dict(GOOD_RECON))
+    from api.services import breadth_self_heal as heal
+    seen = _count_turns(mp)
+    heal.heal_recent(10)
+    assert seen == []
+

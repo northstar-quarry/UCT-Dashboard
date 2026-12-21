@@ -135,6 +135,9 @@ JS_READS = ("indicator({ name: 'r', inputs: {}, data: ['FRED:DGS10'], symbols: [
 
 def test_THE_SUPPLY_a_script_that_declares_reads_is_given_them_as_the_alert_lane_gives_them(monkeypatch):
     from api.services import alert_user_series as aus
+    # (2026-12-20, #5583) the ALERT LANE's supply is what this pins; 'FRED:DGS10' is a series the chart's own engine
+    # reads now (door_self_verify.MARKET_FAMILIES has 'fred'), so that path is held off here
+    monkeypatch.setattr(dsv, "market_read", lambda did: False)
     asked = {}
     monkeypatch.setattr(aus, "_script_read_fns", lambda d, definition: asked.setdefault("reads", definition) and {"k": 1})
     monkeypatch.setattr(aus, "_script_data_fns", lambda d, definition: {"FRED:DGS10": object()})

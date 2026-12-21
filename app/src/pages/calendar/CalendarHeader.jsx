@@ -618,12 +618,11 @@ export default function CalendarHeader({
   )
 
   // Short weekday label for a day tab: "THU 9" from "Thu Jul 9"
-  const tabLabel = (t) => {
+  const tabParts = (t) => {
     const parts = (t.label || '').split(' ')
-    const wd = (parts[0] || '').toUpperCase()
-    const dayNum = parts[2] || parts[1] || ''
-    return `${wd} ${dayNum}`.trim()
+    return { wd: (parts[0] || '').toUpperCase(), num: parts[2] || parts[1] || '' }
   }
+  const tabLabel = (t) => { const { wd, num } = tabParts(t); return `${wd} ${num}`.trim() }
 
   const currentMonday = dayTabs.length ? dayTabs[0].ds : null
 
@@ -677,6 +676,31 @@ export default function CalendarHeader({
     />
   )
 
+  const hubLinkEl = (
+    <Link to="/calendar/mystocks" className={styles.hubLink} title="My Stocks hub — earnings, news, calls, filings">
+      <UIcon name="star-fill" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Hub
+    </Link>
+  )
+
+  // One week picker: in the navigator row on desktop, in the phone actions row on a phone (where the day
+  // strip already names the days, so "Week of" is dropped from the label).
+  const weekPickerEl = (
+    <span className={styles.wkBtnWrap} ref={pickerRef}>
+      <button className={styles.wkBtn} onClick={() => setPickerOpen(o => !o)}
+              aria-label="Pick a week">
+        {(isPhone && weekLabel ? weekLabel.replace(/^Week of /, '') : weekLabel) || 'Pick a week'} <span className={styles.chevInline} aria-hidden="true"><UIcon name="chevronDown" size={12} gold={false} /></span>
+      </button>
+      {pickerOpen && (
+        <WeekPicker
+          currentMonday={mondayOfTodayEt()}
+          activeMonday={currentMonday}
+          onPick={(monday) => onGotoWeek?.(monday)}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
+    </span>
+  )
+
   return (
     <div className={styles.header}>
       <div className={styles.hrow}>
@@ -721,23 +745,24 @@ export default function CalendarHeader({
           </span>
         )}
 
-        {/* Phone: single ⚙ Filters button opens the sheet */}
-        {isPhone && (
-          <span style={{ marginLeft: 'auto' }}>
+        {/* Phone: one row of actions under the view switcher — the week picker (moved up from the
+            navigator so the day strip gets the whole width), ⚙ Filters (opens the sheet) and Hub, side
+            by side. Before (2026-12-21, App Store capture at 440): Hub wrapped alone under the
+            switcher and the navigator broke into "‹" / days / "›" rows. */}
+        {isPhone ? (
+          <span className={styles.phoneActions} data-testid="calendar-phone-actions">
+            {view !== 'month' && weekPickerEl}
             {filterBtn(() => setMobileFiltersOpen(true))}
+            {hubLinkEl}
           </span>
-        )}
-
-        <Link to="/calendar/mystocks" className={styles.hubLink} title="My Stocks hub — earnings, news, calls, filings">
-          <UIcon name="star-fill" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Hub
-        </Link>
+        ) : hubLinkEl}
       </div>
 
       {/* ── Week Navigator: the page's time spine (Board + Table views).
           Desktop also hosts the quick filters in its empty middle — cap
           pills + the one search + summary — so the page stays two bands. ── */}
       {view !== 'month' && (
-        <div className={styles.navRow}>
+        <div className={styles.navRow} data-testid="calendar-week-nav">
           <button className={styles.monthNavBtn} onClick={onPrevWeek}
                   aria-label="Previous week" title="Previous week (←)">‹</button>
           <span className={styles.dayTabs}>
@@ -748,7 +773,10 @@ export default function CalendarHeader({
                 onClick={() => onDayTab?.(t.ds)}
                 aria-label={`Go to ${t.label}`}
               >
-                <span className={styles.dayTabLbl}>{tabLabel(t)}</span>
+                {/* "MON 21" on one line on desktop; a phone stacks the weekday over the date (Calendar.module.css) */}
+                <span className={styles.dayTabLbl} data-label={tabLabel(t)}>
+                  <span className={styles.dayTabWd}>{tabParts(t).wd}</span> <span className={styles.dayTabNum}>{tabParts(t).num}</span>
+                </span>
                 <span className={styles.dayTabCount}>{t.count}</span>
                 {t.mineN > 0 && (
                   <span className={styles.dayTabMine}>
@@ -771,20 +799,7 @@ export default function CalendarHeader({
           {!isPhone && searchEl}
           {!isPhone && summaryEl}
 
-          <span className={styles.wkBtnWrap} ref={pickerRef}>
-            <button className={styles.wkBtn} onClick={() => setPickerOpen(o => !o)}
-                    aria-label="Pick a week">
-              {weekLabel || 'Pick a week'} <span className={styles.chevInline} aria-hidden="true"><UIcon name="chevronDown" size={12} gold={false} /></span>
-            </button>
-            {pickerOpen && (
-              <WeekPicker
-                currentMonday={mondayOfTodayEt()}
-                activeMonday={currentMonday}
-                onPick={(monday) => onGotoWeek?.(monday)}
-                onClose={() => setPickerOpen(false)}
-              />
-            )}
-          </span>
+          {!isPhone && weekPickerEl}
           {!isPhone && dataDegradedNote && (
             <span className={styles.quickSummary} data-testid="calendar-data-degraded-note">
               {dataDegradedNote}

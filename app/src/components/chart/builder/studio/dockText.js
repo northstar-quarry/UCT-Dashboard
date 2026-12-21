@@ -54,7 +54,9 @@ export function doorNotes(t, reply = '') {
  *  The door names the rows ("the table gives Trades, Win rate and Profit factor, counted over all the history the chart has
  *  loaded"): it cannot know their values on the member's chart. Where the chart has drawn the table and every named row
  *  is in it, the line says them. ⛔ Every row or none: a list with one number missing reads as a table with a blank. */
-const TABLE_GIVES = /On the chart: the table gives (.+?), counted over all the history the chart has loaded\./
+// ⛔ (2026-12-20) the door's old wording ("all the history the chart has loaded") was untrue past 5,000 bars; saved
+// conversations still carry it, so both are read and the true one is said
+const TABLE_GIVES = /On the chart: the table gives (.+?), counted over (?:all the history the chart has loaded|every bar the indicator is calculated on)\./
 export function withTableRead(text, rows) {
   if (typeof text !== 'string' || !Array.isArray(rows) || rows.length < 2) return text
   return text.replace(TABLE_GIVES, (whole, listed) => {
@@ -71,7 +73,7 @@ export function withTableRead(text, rows) {
     if (!names || !names.every((n) => value.has(n.toLowerCase()) && value.get(n.toLowerCase()))) return whole
     const reads = names.map((n) => `${n} ${value.get(n.toLowerCase())}`)
     const said = reads.length > 1 ? `${reads.slice(0, -1).join(', ')} and ${reads[reads.length - 1]}` : reads[0]
-    return `On the chart: the table reads ${said}, counted over all the history the chart has loaded.`
+    return `On the chart: the table reads ${said}, counted over every bar the indicator is calculated on.`
   })
 }
 

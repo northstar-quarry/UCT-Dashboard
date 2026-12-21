@@ -9,7 +9,7 @@ tokens, `TARGET_OUTPUT_TOKENS`), told in the per-turn message (never the cached 
   * compact code: no comments or banners, short names, a helper reused rather than repeated;
   * a short reply that never repeats the code or restates the settings;
   * brief planning (thinking counts against the same clock);
-  * CORE FIRST: when the whole ask cannot fit, build the core in this answer and say plainly in the reply what is left,
+  * EVERY PART, CORE FIRST only when the whole ask cannot fit: then build the core in this answer and say plainly what is left,
     offering to add it next turn. Never an empty answer.
 
 Deterministic: `is_heavy` reads the request words and the size of the script being edited. Never raises.
@@ -66,9 +66,10 @@ BUDGET_NOTE = (
     "and never repeat the code in the reply. The reply is REQUIRED and is two to four plain sentences: what it draws "
     "and how to read it, the key rule the script follows (when it marks, fills, allocates or resets), any number you "
     "chose (said changeable in the settings) and any ambiguity in the ask you resolved, and how. "
-    "Build the CORE only (the main logic and its main output, working and complete); list the parts not built yet in "
-    "`not_built` and make the reply's ONE closing offer to add them next turn. Never answer with nothing, and never with an empty "
-    "reply.")
+    "Build EVERY part the member named, compactly: a table, a dashboard, a percentile, markers or a second line is a few "
+    "lines and is never left for later. Only when the whole ask truly cannot fit, build the CORE first (the main logic and "
+    "its main output, working and complete), list the parts not built yet in `not_built` and make the reply's ONE closing "
+    "offer to add them next turn. Never answer with nothing, and never with an empty reply.")
 
 
 #: running state a formula cannot hold: stages, a state machine, a simulation, a counter of bars, trades

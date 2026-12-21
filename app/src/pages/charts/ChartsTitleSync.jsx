@@ -12,19 +12,25 @@ import { useEffect } from 'react'
 import { useInRouterContext, useLocation } from 'react-router-dom'
 import { chartsTitle, isChartsSymbolTitle } from './chartsTitle'
 import { APP_BRAND, titleForPath } from '../../surfaces/pageTitle.js'
+import { setPlaceDetail } from '../../lib/places'
 
 const onChartsPath = () => {
   const p = typeof window !== 'undefined' ? window.location.pathname : ''
   return p === '/charts' || p.startsWith('/charts/')
 }
 
-function Sync({ store, active, routePath }) {
+function Sync({ store, active, routePath, tf = null }) {
   useEffect(() => {
     if (!active || !store || typeof store.subscribe !== 'function') return undefined
     const write = () => {
       let next
       // (2026-12-19) what the board SHOWS: a group swapped in the press shows its symbol before its write (groupSymsStore `shown`)
-      if (onChartsPath()) next = chartsTitle((typeof store.shown === 'function' ? store.shown() : store.get())?.A)
+      if (onChartsPath()) {
+        const sym = (typeof store.shown === 'function' ? store.shown() : store.get())?.A
+        next = chartsTitle(sym)
+        // Lane Y4: the chart on screen is the member's place ("NVDA 1D chart"), for their other devices (lib/places.js)
+        setPlaceDetail(sym ? { path: '/charts', sym, tf: tf || null } : null)
+      }
       // Off /charts a symbol title must never stay up (a write that raced the page change): the page's own title.
       else if (isChartsSymbolTitle(document.title)) next = titleForPath(window.location.pathname, window.location.search) || APP_BRAND
       else return
@@ -44,7 +50,7 @@ function Sync({ store, active, routePath }) {
       // Leaving (board hidden, another page): hand the title back if it still names a symbol.
       if (!onChartsPath() && isChartsSymbolTitle(document.title)) document.title = titleForPath(window.location.pathname, window.location.search) || APP_BRAND
     }
-  }, [store, active, routePath])
+  }, [store, active, routePath, tf])
   return null
 }
 

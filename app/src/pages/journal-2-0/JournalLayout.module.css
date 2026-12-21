@@ -440,6 +440,11 @@
 @media (max-width: 1024px) {
   .settingsPill { min-width: var(--tap-min); min-height: var(--tap-min); }
 }
+/* The tab rail (Today .. Compass) on the touch tier: #5576 took its type to 13 px, which left each tab 42 px
+   tall at 820 (mobile webkit audit, /journal tablet tapLt44 1 -> 7). The floor keeps the calmer type. */
+@media (max-width: 1024px) {
+  .navItem { min-height: var(--tap-min); }
+}
 
 /* ── D2 (design finding D-1): the phone Notebook's folded header ─────────────
    Measured at 390 px on fa6710394 (docs/notebook/proof/d2-before-fa6710394):

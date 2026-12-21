@@ -36,8 +36,28 @@ with index.html, so this router is included with the others, far above it.
 `api/front_app.py` passes both paths through to `web` (PROXY_PATHS).
 
 ⚠️ Cloudflare (manual, owner/infra): Bot Fight Mode or a WAF rule can challenge
-Apple's fetcher (`app-site-association.cdn-apple.com`); `/.well-known/*` needs a
-skip rule, and no rule may redirect it between apex and www.
+Apple's fetcher (`app-site-association.cdn-apple.com`) and Google's Digital Asset
+Links verifier; `/.well-known/*` needs a skip rule, and no rule may redirect it
+between apex and www.
+
+  MEASURED 2026-12-20 (anonymous curl, browser UA and the bot UAs
+  `Google-Digital-Asset-Links/1.0`, `AASA-Bot/1.0.0`, Googlebot, plain curl): both
+  paths on https://uctintelligence.com reach the origin (404 from this router with
+  `Cache-Control: no-store`, `x-uct-app: 1`, cf-cache-status DYNAMIC), no challenge,
+  no redirect. www.uctintelligence.com 301s to the apex: fine as long as the apps
+  declare ONLY the apex host (Android `autoVerify` checks every host in the intent
+  filter; a www host there would need its own file).
+
+  THE RULE TO ADD (Cloudflare dashboard > Security > WAF > Custom rules), so a later
+  Bot Fight / Super Bot Fight change or a new WAF rule can never challenge them:
+      name:       well-known: never challenge
+      expression: (http.host eq "uctintelligence.com" and starts_with(http.request.uri.path, "/.well-known/"))
+      action:     Skip -> All remaining custom rules, Rate limiting rules, Managed rules,
+                  Super Bot Fight Mode (and Browser Integrity Check)
+  and no Page Rule / Redirect Rule / Transform may match `/.well-known/*`.
+  Re-check after any Cloudflare security change:
+      curl -sI -A "Google-Digital-Asset-Links/1.0" https://uctintelligence.com/.well-known/assetlinks.json
+  must answer 200 (or 404 while unset) with no `cf-mitigated` header and no 403/503.
 """
 from __future__ import annotations
 
@@ -109,7 +129,22 @@ def android_asset_links() -> list | None:
             "package_name": package,
             "sha256_cert_fingerprints": certs,
         },
+        # X7 (2026-12-20): Android 15+ Dynamic App Links. The app's manifest claims the whole host (scheme + host
+        # only, as Google recommends); these rules keep the SAME paths in the browser that the iPhone app leaves
+        # there (purchase, marketing, API, assets), first match wins, then everything else opens the app.
+        # Android 14 and older ignore the extension (the manifest's whole-host claim stands there).
+        # https://developer.android.com/training/app-links/configure-assetlinks#configure-dynamic
+        "relation_extensions": {
+            "delegate_permission/common.handle_all_urls": {
+                "dynamic_app_link_components": android_link_components(),
+            },
+        },
     }]
+
+
+def android_link_components() -> list[dict]:
+    """The Dynamic App Links rules: each iOS exclusion, then the catch-all. Derived, never restated."""
+    return [{"/": p, "exclude": True} for p in IOS_EXCLUDED_PATHS] + [{"/": "*"}]
 
 
 def _answer(body) -> Response:

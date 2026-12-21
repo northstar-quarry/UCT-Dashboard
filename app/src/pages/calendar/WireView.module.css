@@ -108,3 +108,8 @@
   }
   .time { font-size: var(--text-sm); }
 }
+
+/* Lane Y7: the row is a <button>, so its touch "⋯" door (MoreDoor.jsx, hidden on a mouse desktop) is a sibling. */
+.rowItem { display: flex; align-items: stretch; }
+.rowItem > .rowBtn { flex: 1; min-width: 0; }
+.rowItem > .rowDoor { margin-block: 0; border-radius: 0; border-bottom: 1px solid var(--border); }

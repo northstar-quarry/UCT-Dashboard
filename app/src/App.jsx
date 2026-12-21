@@ -27,7 +27,7 @@ import IntroAnimation from './components/intro/IntroAnimation'
 import AiConsentHost from './components/AiConsentHost'
 import LogoPrewarm from './components/LogoPrewarm'
 import { isDesktopApp } from './lib/desktopBridge'
-import { isMobileApp } from './lib/nativeBridge'
+import { isNativeApp } from './lib/nativeBridge'
 import VideoLayerGate from './components/video/VideoLayerGate'
 // Journal 2.0 P4 runtime shell kill-switch (Task A1). Eager (tiny — only imports
 // react) so window.__uctJ2Shell is wired at app boot and the /journal selector
@@ -88,8 +88,14 @@ function lazyPage(path, importer) {
 const DeskUsageReporter = plainLazy(() => import('./components/DeskUsageReporter').catch(() => ({ default: () => null })))
 // The desktop shell's messages. Only ever fetched inside the app (see the mount), so browsers pay nothing.
 const DesktopBridgeSync = plainLazy(() => import('./components/DesktopBridgeSync').catch(() => ({ default: () => null })))
+// X1: a tapped notification navigates in the running page (a few lines; capability-gated inside).
+// lazy: first paint does not wait for it (the phone shell holds a tap until the page subscribes)
+const NativePushTapRouter = plainLazy(() => import('./components/NativePushTapRouter').catch(() => ({ default: () => null })))
+const AlertsCenter = lazy(() => import('./pages/AlertsCenter'))
 // The phone app's minimum-version prompt: fetched only inside the iOS / Android app.
 const PhoneAppUpdate = plainLazy(() => import('./components/PhoneAppUpdate').catch(() => ({ default: () => null })))
+// Lane X2: what changed on the member's other devices, re-read on focus / resume / every 60 s (lib/memberSync.js)
+const MemberSync = plainLazy(() => import('./components/MemberSync').catch(() => ({ default: () => null })))
 const Landing = lazy(() => import('./pages/Landing'))
 const ComingSoon = lazy(() => import('./pages/ComingSoon'))
 const Login = lazy(() => import('./pages/Login'))
@@ -402,11 +408,13 @@ function OptionsFlowRoute() {
   }
   // TERMINAL-NEXT: `?view=gex[&ticker=SYM]` opens the page on its GEX view (the UCT
   // Terminal's GEX function). Seeds initial state only; a bad ticker falls back to SPY.
+  const t = (params.get('ticker') || '').toUpperCase()
+  const ticker = /^[A-Z][A-Z.-]{0,6}$/.test(t) ? t : null
   if (params.get('view') === 'gex') {
-    const t = (params.get('ticker') || '').toUpperCase()
-    return <OptionsFlow initialMode="gex" initialGexTicker={/^[A-Z][A-Z.-]{0,6}$/.test(t) ? t : null} />
+    return <OptionsFlow initialMode="gex" initialGexTicker={ticker} />
   }
-  return <OptionsFlow />
+  // X7 (2026-12-20): `?ticker=SYM` opens the flow page's Search tab on that ticker (a bad one: the default page).
+  return <OptionsFlow initialTicker={ticker} />
 }
 
 // A Discord Activity launch lands on "/" with Discord's own parameters (see
@@ -481,8 +489,12 @@ export default function App() {
         <ShortcutRemapGate />
         {/* Desktop-plan G2 measurement: one coarse usage report per member per day. Null render. */}
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
+        <Suspense fallback={null}><MemberSync /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
-        {isMobileApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}
+        {/* parity:counterpart every app shell gets its own update path here: phones the store, desktop restart/download */}
+        {isNativeApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}
+        {/* X1: a tapped notification navigates in this page (capability-gated inside; a no-op without native-push). */}
+        <Suspense fallback={null}><NativePushTapRouter /></Suspense>
         {/* Persistent Desk video player — one instance, survives all routing. */}
         <VideoLayerGate />
         <AgentProvider>
@@ -669,6 +681,8 @@ export default function App() {
                     kept (the `Dashboard` lazy import above) — restore by rendering it here again. */}
                 <Route path="/dashboard" element={<Navigate to="/charts" replace />} />
                 <Route path="/today" element={<Today />} />
+                {/* X7 (2026-12-20): every price alert at one URL (ALERTS_PATH in pages/alertsCenterPath.js; tests/test_view_urls.py holds the two equal). */}
+                <Route path="/alerts" element={<AlertsCenter />} />
                 <Route path="/morning-wire" element={<MorningWire />} />
                 <Route path="/uct-20" element={<UCT20 />} />
                 <Route path="/breadth" element={<Breadth />} />

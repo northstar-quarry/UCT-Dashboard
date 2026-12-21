@@ -11,6 +11,10 @@ refuses a website that:
   * branches on a platform STRING outside the allowlisted doors (branch on capabilities),
   * ships a capability without a docs/native_capabilities.json row saying what a browser member
     gets instead (the "every native branch is declared" parity gate),
+  * leaves any shell (desktop, iOS, Android) UNDECIDED on a capability: each row names every shell in
+    exactly one of `platforms` (it has it), `not_applicable` (reason) or `gap` (reason + where queued),
+    so a capability added to one shell is a visible decision for the other two
+    (docs/runbooks/one-change-everywhere.md),
   * or a contract that drops a method a released shell already answers.
 
 test_desktop_contract.py keeps its own, stricter desktop rails unchanged. Stdlib only.
@@ -141,8 +145,37 @@ def ledger_errors(ledger: dict, fixtures: dict[str, dict]) -> set[str]:
         for platform in row.get("platforms", []):
             if platform not in fixtures:
                 errors.add(f"{cap}: unknown platform {platform}")
-            elif cap not in fixtures[platform].get("capabilities", []):
+            elif cap not in fixtures[platform].get("capabilities", []) \
+                    and cap not in fixtures[platform].get("conditional", {}):
+                # a CONDITIONAL capability (Android native-push: only a build with google-services.json
+                # reports it) is declared too: the site must already have its fallback when it appears
                 errors.add(f"{cap}: {platform} fixture does not declare it")
+    return errors
+
+
+SHELL_DECISIONS = ("platforms", "not_applicable", "gap")
+_MIN_REASON = 15
+
+
+def shell_decision_errors(ledger: dict, fixtures: dict[str, dict]) -> set[str]:
+    """Every capability row decides every shell exactly once, with a reason when the shell lacks it, and agrees
+    with the shell's own contract: a shell whose contract marks it `unsupported` is NOT in `platforms` (that shell
+    said it lacks it). A `conditional` one (only some builds report it, e.g. Android native-push without
+    google-services.json) may be in `platforms` or `gap`: the site keeps its fallback either way."""
+    errors: set[str] = set()
+    for cap, row in ledger.items():
+        for platform in PLATFORMS:
+            homes = [k for k in SHELL_DECISIONS if platform in (row.get(k) or ())]
+            if len(homes) != 1:
+                errors.add(f"{cap}: {platform} must be in exactly one of {'/'.join(SHELL_DECISIONS)} (found {homes or 'none'})")
+            for k in ("not_applicable", "gap"):
+                reason = (row.get(k) or {}).get(platform)
+                if platform in (row.get(k) or {}) and len(str(reason or "").strip()) < _MIN_REASON:
+                    errors.add(f"{cap}: {k}.{platform} needs a reason")
+            f = fixtures.get(platform, {})
+            said_no = f.get("unsupported") or {}
+            if cap in said_no and platform in row.get("platforms", []):
+                errors.add(f"{cap}: {platform}'s contract says it lacks it ({said_no[cap][:60]}), but the row lists it")
     return errors
 
 
@@ -204,6 +237,10 @@ def test_every_declared_capability_has_a_web_fallback():
     assert ledger_errors(load_ledger(), _fixtures()) == set()
 
 
+def test_every_capability_is_decided_for_every_shell():
+    assert shell_decision_errors(load_ledger(), _fixtures()) == set()
+
+
 def test_no_platform_string_branching_outside_the_doors():
     files = {rel(p): p.read_text(encoding="utf-8") for p in source_files(APP_SRC)}
     assert platform_compare_offenders(files) == []
@@ -263,8 +300,39 @@ def test_rail_catches_a_capability_without_a_web_fallback():
     assert ledger_errors({"haptics": row}, fixtures) == {"haptics: unknown platform android"}
 
 
+def test_rail_catches_an_undecided_shell():
+    fixtures = {"desktop": {}, "ios": _IOS, "android": {"unsupported": {"haptics": "no motor in this test phone"}}}
+    decided = {"platforms": ["ios"], "not_applicable": {"desktop": "no haptic hardware on a PC"},
+               "gap": {"android": "queued in uct-ios docs/android.md"}}
+    assert shell_decision_errors({"haptics": decided}, fixtures) == set()
+    # a capability added to iOS only, with no word about the other two shells
+    assert shell_decision_errors({"haptics": {"platforms": ["ios"]}}, fixtures) == {
+        "haptics: desktop must be in exactly one of platforms/not_applicable/gap (found none)",
+        "haptics: android must be in exactly one of platforms/not_applicable/gap (found none)"}
+    # a shell in two places, and a reason that says nothing
+    twice = {**decided, "platforms": ["ios", "desktop"], "not_applicable": {"desktop": "n/a"}}
+    assert shell_decision_errors({"haptics": twice}, fixtures) == {
+        "haptics: desktop must be in exactly one of platforms/not_applicable/gap (found ['platforms', 'not_applicable'])",
+        "haptics: not_applicable.desktop needs a reason"}
+    # the row claims a shell whose own contract declared the capability unsupported
+    claims = {"platforms": ["ios", "android"], "not_applicable": {"desktop": "no haptic hardware on a PC"}}
+    assert shell_decision_errors({"haptics": claims}, fixtures) == {
+        "haptics: android's contract says it lacks it (no motor in this test phone), but the row lists it"}
+    # a CONDITIONAL capability (some builds report it) may be listed: the site keeps its fallback
+    cond = {"desktop": {}, "ios": _IOS, "android": {"conditional": {"haptics": "only builds with the motor plugin"}}}
+    assert shell_decision_errors({"haptics": claims}, cond) == set()
+
+
 def test_rail_catches_platform_string_branching():
     assert platform_compare_offenders({"app/src/x.jsx": "if (nativePlatform() === 'ios') go()"}) == ["app/src/x.jsx"]
     assert platform_compare_offenders({"app/src/x.jsx": "'android' !== nativePlatform()"}) == ["app/src/x.jsx"]
     assert platform_compare_offenders({"app/src/lib/billingMode.js": "nativePlatform() === 'ios'"}) == []
     assert platform_compare_offenders({"app/src/x.jsx": "hasNativeCapability('haptics')"}) == []
+
+
+def test_rail_accepts_a_conditional_capability_and_still_refuses_an_undeclared_one():
+    row = {"platforms": ["android"], "web_fallback": "browser push", "added": "2026-12-20"}
+    android = {"capabilities": [], "conditional": {"native-push": "only with google-services.json"}}
+    assert ledger_errors({"native-push": row}, {"android": android}) == set()
+    assert ledger_errors({"native-push": row}, {"android": {"capabilities": []}}) == {
+        "native-push: android fixture does not declare it"}
