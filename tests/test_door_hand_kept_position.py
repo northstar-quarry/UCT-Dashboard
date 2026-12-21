@@ -1,8 +1,9 @@
 """(2026-12-21, capability N535) A position kept by hand in bar.state beside bar.trade.
 
 The build cleared its own "in a trade" flag only when `bar.trade.last` closed on the current bar. A trade closed at the
-session's end (`flat: 'session'`) is recorded on the bar before, so the flag never cleared: no new entry, and the stop
-line kept a stale level on every bar after. `check_hand_kept_position` reads the run's bar.trade book
+session's end (`flat: 'session'`) was recorded on the bar before, so the flag never cleared: no new entry, and the stop
+line kept a stale level on every bar after. (2026-12-21, rig P5712) bar.trade now closes it ON the session's last bar, so
+that shape clears (pinned below); the same stale flag comes from one cleared only by the script's own exit. `check_hand_kept_position` reads the run's bar.trade book
 (`script_server_lane.run`'s ``trades``) and says so; a stop drawn from bar.trade.open, an always-on line and a script
 with no trade never fire."""
 import datetime as dt
@@ -44,13 +45,23 @@ _HEAD = """indicator({ name: 't', pane: 'price', inputs: {}, outputs: {
   compute(bar) { const st = bar.state, T = bar.trade, e = bar.ta.ema('close', 20)
 """
 
-#: the failure's shape: the flag clears only when the newest close is on THIS bar; a session close is on the bar before
-HAND_KEPT = _HEAD + """
+#: N535's shape: the flag clears only when the newest close is on THIS bar. A session close is told on that bar now
+#: (rig P5712), so it clears and the build keeps trading (`test_the_n535_shape_now_keeps_trading`)
+EXITBAR_IDIOM = _HEAD + """
   const lt = T.trades(1)[0]
   if (st.inPos && lt && lt.exitBar === bar.index) { st.inPos = 0; st.stop = null }
   let L = false
   if (!st.inPos && bar.session.regular && bar.index % 20 === 5
       && T.enter('long', { stop: bar.low * 0.9, flat: 'session' })) { L = true; st.inPos = 1; st.stop = bar.low * 0.9 }
+  return { ema: e, stop: st.inPos ? st.stop : null, long: L } } })"""
+
+#: the failure's shape that stays: the flag clears only when the script's OWN exit is made, and the engine closes the
+#: trade at the session's end first, so it never is
+HAND_KEPT = _HEAD + """
+  if (st.inPos && bar.close > st.entry * 1.5 && T.exit()) { st.inPos = 0; st.stop = null }
+  let L = false
+  if (!st.inPos && bar.session.regular && bar.index % 20 === 5
+      && T.enter('long', { stop: bar.low * 0.9, flat: 'session' })) { L = true; st.inPos = 1; st.entry = bar.close; st.stop = bar.low * 0.9 }
   return { ema: e, stop: st.inPos ? st.stop : null, long: L } } })"""
 
 #: the repair: the position is the engine's
@@ -90,6 +101,16 @@ def test_the_same_build_reading_bar_trade_open_is_not_found():
     found, run = _found(HEALTHY)
     assert found == []
     assert len(run["trades"]["closed"]) > 20                          # it kept trading: the control is a real backtest
+
+
+def test_the_n535_shape_now_keeps_trading():
+    """(2026-12-21, rig P5712) the engine's half, through the server lane: a session close is told ON the session's last
+    bar, so a flag cleared on exitBar === bar.index clears and the build keeps trading."""
+    found, run = _found(EXITBAR_IDIOM)
+    assert found == []
+    closed = run["trades"]["closed"]
+    assert len(closed) > 20 and {t["reason"] for t in closed} == {"session"}
+    assert all(t["exitBar"] > t["bar"] for t in closed)                 # never closed on its entry bar
 
 
 def test_a_stop_level_drawn_on_every_bar_is_not_found():

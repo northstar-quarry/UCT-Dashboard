@@ -1679,7 +1679,9 @@ def check_rearms(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Fi
 #: ⭐⭐ (2026-12-21, capability N535, an intraday opening-range backtest) A POSITION KEPT BY HAND BESIDE bar.trade. The build
 #: kept its own "in a trade" flag in bar.state and cleared it only when `bar.trade.last` closed on the current bar; a trade
 #: closed at the session's end is recorded on the bar BEFORE, so the flag never cleared: no entry for a month, and the
-#: dashed stop line kept drawing a stale level on almost every bar. The check passed it. A trade's own line (a stop, a
+#: dashed stop line kept drawing a stale level on almost every bar. The check passed it. (2026-12-21, rig P5712: bar.trade
+#: now closes a session trade ON the session's last bar, so that shape clears; a flag cleared only by the script's own exit,
+#: or on a half day told on the bar after, sticks the same way, and this check stays.) A trade's own line (a stop, a
 #: target, an entry, a position) is drawn while the engine holds a trade; drawn on every bar of a long last stretch the
 #: engine held none, after a run where it followed the trades, it is a position the engine does not know of.
 TRADE_LINE_RX = re.compile(r"(?<![a-z])(?:stops?|stop[ _-]?loss|trail(?:ing)?(?:[ _-]?stop)?|targets?|entry|entries|"
@@ -1695,10 +1697,25 @@ HAND_KEPT_EARLIER_SHARE = 0.1
 #: the book the run hands over: its newest closed trades (`script_server_lane.run`); older bars are not judged
 BOOK_MAX = 500
 HAND_KEPT_REPAIR = ("A position is never kept by hand in bar.state beside bar.trade: the engine closes trades the script "
-                    "does not see close (a stop, a target, the session's end, which is recorded on the bar before). Read "
-                    "the position from bar.trade.open (null when no trade is held; its side, entry and stop when one is), "
-                    "enter only when bar.trade.open is null, and draw the stop (or target or entry) only while "
-                    "bar.trade.open is set, from bar.trade.open.stop; remove the hand-kept flag and level.")
+                    "does not close itself (a stop, a target, the session's end). Read the position from bar.trade.open "
+                    "(null when no trade is held; its side, entry and stop when one is), enter only when bar.trade.open is "
+                    "null, draw the stop (or target or entry) only while bar.trade.open is set, from bar.trade.open.stop, "
+                    "and mark an exit when bar.trade.last is set (never by comparing exitBar with bar.index); remove the "
+                    "hand-kept flag and level.")
+#: ⭐⭐ (2026-12-21, rig P5712 rep 2: `trade-hand-kept` was found, no repair was started, and the build shipped with the
+#: finding as its reply's last sentence) THE FINDINGS THAT LEAVE A BUILD WRONG AT ITS CORE, not a look or a hint: a backtest
+#: that stops trading after its first exit. Their one repair is started whenever a repair call fits the turn
+#: (`definition_conversation.another_call_fits`), not only inside the 45 s hint budget (`soft_repair_fits`): that first call
+#: took 35 s, and a hint repair may start only by about 30 s.
+MUST_REPAIR = ("trade-hand-kept",)
+
+
+def must_repair(findings: Sequence[Any]) -> bool:
+    """Does one of ``findings`` leave the build wrong at its core (`MUST_REPAIR`)? Never raises."""
+    try:
+        return any(getattr(f, "code", None) in MUST_REPAIR for f in findings or ())
+    except Exception:                                  # noqa: BLE001 -- a gate never breaks a turn
+        return False
 
 
 def _held_bars(book: Any, n: int) -> Optional[tuple]:
