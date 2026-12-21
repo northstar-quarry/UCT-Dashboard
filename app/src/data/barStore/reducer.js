@@ -1863,6 +1863,7 @@ function _applyLocal(state, action, ctx, source) {
   // (applyTick), a live observation, the same distinction applyRest makes (review of #2549, P2-L1).
   if (source === 'device' && dev && dev.src === DEV_SRC.LOCAL && !dev.ticked) dev = null
   let st = { ...working, bars, sealedSpans: spans }
+  let devMerged = false   // (the device's forming row joined a tick-opened bar of its bucket, below)
   if (devIn && (!dev || devIn.t > dev.t)) {
     if (dev) { ({ bars } = closeDeveloping(st, bars)); st = { ...st, bars } }
     dev = fromChartDev(mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar, devIn.rev, DEV_SRC.LOCAL)
@@ -1870,6 +1871,20 @@ function _applyLocal(state, action, ctx, source) {
     // verified through to replace its extremes (applyRest, restored forming bar).
     const seenMs = numOrNull(p.saved_at ?? p.savedAt)
     if (seenMs != null) dev = Object.freeze({ ...dev, seenAt: Math.floor(seenMs / 1000) })
+  } else if (source === 'device' && devIn && dev && devIn.t === dev.t && (dev.provisional || dev.src === DEV_SRC.TICK)) {
+    // ⛔ (2026-12-21, review of #5697: store.deviceFormingUnderTick) THE DEVICE'S FORMING ROW IS NEVER LOST TO A FLAT TICK
+    // BAR OF ITS OWN BUCKET. A bar a TICK opened is flat at the first price this page happened to see (lib/liveBarMerge
+    // `provisionalOpen`, I6: none of its O/H/L may lock), and since #5697 a device copy seeds beneath one that stands alone
+    // (`liveOnly` above). Kept as it was, the copy's own row of that bucket (the open, the high and the low so far, the
+    // server's minutes) was dropped here, the first frame drew a flat candle after the device's rows, and the server's
+    // answer then filled it in. The bar is the device's row extended by what the ticks showed: its open and volume, the
+    // union of the extremes, the live close. Exactly what the other order leaves (the copy first, the tick folded into
+    // its bar: applyTick), so it is the device's own forming bar, `ticked`. A PUSHED bar is the server's bucket to date,
+    // newer than the device's minute: never touched here.
+    const row = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar
+    devMerged = true
+    dev = fromChartDev({ ...row, high: Math.max(row.high, dev.h), low: Math.min(row.low, dev.l), close: dev.c,
+      volume: Math.max(_vol(row.volume), _vol(dev.v)) }, devIn.rev, DEV_SRC.LOCAL, true)
   }
   ;({ bars, developing: dev } = settleDeveloping(st, bars, dev))
   // An interior HOLE in the copy (barsIDB `_intradayGapStart`, reported by persist as
@@ -1911,7 +1926,8 @@ function _applyLocal(state, action, ctx, source) {
     localHoleFrom,
     // ⛔ (2026-12-10) ...and what lies between the copy's newest bar and the candle the live feed was already forming (the
     // feed first, the copy after it): the other order is finalize's
-    ...(!state.restSeen && dev && dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL && bars.length
+    // (a tick-opened bar the device's forming row joined, `devMerged`, was the live feed's candle: judged as before)
+    ...(!state.restSeen && dev && ((dev.src !== DEV_SRC.SERVER && dev.src !== DEV_SRC.LOCAL) || devMerged) && bars.length
       ? _gapsUnder({ ...working, verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)) }, bars, dev.t) : {}),
     // Restored seals make a since= delta sound (deltaFrom starts after the newest seal).
     ...(spans !== state.sealedSpans ? { needsFull: false } : {}),
