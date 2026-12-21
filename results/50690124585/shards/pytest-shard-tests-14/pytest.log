@@ -1,0 +1,279 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+..............................s.s....s....ssss..................ss...s.. [  1%]
+........................................................................ [  3%]
+...........................s............................................ [  4%]
+.........s.............................................................. [  6%]
+..........FF.................ssssss.........ss....s..................... [  7%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+......................................................................ss [ 17%]
+ss...................................................................... [ 18%]
+s................................................s...................... [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+...........................................................ssssss....... [ 26%]
+........................................................................ [ 27%]
+..........................ssssssssssssssssssss.......................... [ 29%]
+..........................s............................................. [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+.....................................................................F.. [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................F............................................... [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+.................sssssssssssssss........................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 99%]
+.....................                                                    [100%]
+=================================== FAILURES ===================================
+________________ test_every_derived_path_is_declared_text_unset ________________
+
+    def test_every_derived_path_is_declared_text_unset():
+        missing = {p: a for p, a in check_attr(derive()).items() if a != "unset"}
+>       assert not missing, (
+            "these blobs are stored with CR and nothing protects them:\n  "
+            + "\n  ".join(f"{p} (text={a})" for p, a in sorted(missing.items())))
+E       AssertionError: these blobs are stored with CR and nothing protects them:
+E           api/data/entitlements_manifest.json (text=unspecified)
+E           app/src/components/chart/builder/memberPane/drawingOnlyInputs.test.js (text=unspecified)
+E           docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json (text=unspecified)
+E       assert not {'api/data/entitlements_manifest.json': 'unspecified', 'app/src/components/chart/builder/memberPane/drawingOnlyInputs.test.js': 'unspecified', 'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json': 'unspecified'}
+
+tests/test_gitattributes_eol.py:108: AssertionError
+_______________ test_the_declared_list_is_still_the_derived_list _______________
+
+    def test_the_declared_list_is_still_the_derived_list():
+        """⛔ Both directions. A path that qualifies and is missing is the hole this
+        exists to close; a declared path that no longer qualifies is a stale entry
+        claiming protection nothing needs."""
+        d, dec = set(derive()), set(declared())
+        # Entries for paths that are binary-by-extension live elsewhere in the file and
+        # are not part of this list, so compare only against what the derivation covers.
+        unprotected = d - dec
+>       assert not unprotected, f"newly qualifying, undeclared: {sorted(unprotected)}"
+E       AssertionError: newly qualifying, undeclared: ['api/data/entitlements_manifest.json', 'app/src/components/chart/builder/memberPane/drawingOnlyInputs.test.js', 'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json']
+E       assert not {'api/data/entitlements_manifest.json', 'app/src/components/chart/builder/memberPane/drawingOnlyInputs.test.js', 'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json'}
+
+tests/test_gitattributes_eol.py:121: AssertionError
+______________ test_c_classification_equals_the_derived_read_set _______________
+
+launcher = <module 'hub_sandbox_boot_mk' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/scripts/hub_sandbox_boot.py'>
+
+    def test_c_classification_equals_the_derived_read_set(launcher):
+        derived = derive_api_key_reads()
+        model, other = set(launcher.MODEL_PROVIDER_KEYS), set(launcher.NON_MODEL_KEYS)
+        assert not (model & other), f"classified both ways: {sorted(model & other)}"
+        unclassified = sorted(set(derived) - model - other)
+>       assert not unclassified, (
+            f"*_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: "
+            f"{ {n: derived[n][:2] for n in unclassified} } -- add it to MODEL_PROVIDER_KEYS "
+            "(blanked) or NON_MODEL_KEYS")
+E       AssertionError: *_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: {'COINGECKO_API_KEY': ['api/routers/admin_api_health.py:33', 'api/services/coingecko.py:62']} -- add it to MODEL_PROVIDER_KEYS (blanked) or NON_MODEL_KEYS
+E       assert not ['COINGECKO_API_KEY']
+
+tests/test_hub_sandbox_model_keys.py:192: AssertionError
+____________ test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes ____________
+
+    def test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes():
+        """Why every refusal here can claim "in either evaluation mode".
+    
+        Each gate's argument ends at `check_condition` answering False. That is only
+        a both-modes claim if both lanes route `triggered` through it — asserted
+        structurally, on the FunctionDefs found BY NAME. (`git grep -c` counted
+        prose comments as call sites twice this phase; an AST does not.)
+        """
+        tree = ast.parse(inspect.getsource(ev))
+        for name in ("_evaluate_one", "_evaluate_one_closed"):
+            fn = next(n for n in ast.walk(tree)
+                      if isinstance(n, ast.FunctionDef) and n.name == name)
+            calls = [n for n in ast.walk(fn)
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                     and n.func.id == "check_condition"]
+>           assert len(calls) == 1, f"{name} decides `triggered` some other way"
+E           AssertionError: _evaluate_one_closed decides `triggered` some other way
+E           assert 0 == 1
+E            +  where 0 = len([])
+
+tests/test_indicator_alert_service.py:896: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_gate_trigger3.py::test_a_stuck_queue_turns_the_whole_verdict
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_gate_trigger3.py:148: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    doc = _resume(tmp_path / "r.md", datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), 4)
+
+tests/test_history_lake_jobs.py: 19 warnings
+tests/test_history_lake_pack.py: 7 warnings
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=2535) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_history_rev_corrections.py::test_a_repair_whose_provider_changed_only_the_boundary_row_does_not_bump
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[60]
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[5]
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6706: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_history_rev_corrections.py::test_a_repair_whose_provider_changed_only_the_boundary_row_does_not_bump
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[60]
+tests/test_intraday_history_integrity.py::test_null_volume_or_price_in_a_delta_keeps_the_rest[5]
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+tests/test_intraday_tail_currentness.py::TestVerificationIsEarnedNotInferred::test_the_real_delta_sets_ok_only_on_a_provider_answer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6713: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+tests/test_htf_closure_week_unreachable.py::test_a_calendar_ticker_loses_every_day_without_a_session_at_the_producer
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6272: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_hub_sandbox_model_keys.py::test_a_the_derived_model_keys_are_all_blanked
+tests/test_hub_sandbox_model_keys.py::test_c_classification_equals_the_derived_read_set
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_i1_tool_registry_contract.py::test_RULE5_nothing_anywhere_mutates_the_registry_at_runtime
+tests/test_i1_tool_registry_contract.py::test_PART1_the_model_is_never_handed_a_tool__domain_choice_is_not_the_models
+tests/test_i1_tool_registry_contract.py::test_PART1_CONTROL_the_tool_detector_sees_a_real_tool_call
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_insider_cache_policy.py::TestInsiderFeedThrottleTtl::test_budget_denied_mid_fanout_gets_short_ttl
+tests/test_insider_cache_policy.py::TestInsiderFeedThrottleTtl::test_no_denial_gets_the_full_1h_ttl
+tests/test_insider_fmp.py::TestFeedFetchFailSignal::test_dual_provider_failure_mid_fanout_gets_short_ttl
+tests/test_insider_fmp.py::TestFeedFetchFailSignal::test_no_failure_gets_full_ttl
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:181: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_feed.py: 3404 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_insider_market_feed.py:29: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return (datetime.utcnow() - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_feed.py: 14 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:267: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    cutoff = (datetime.utcnow() - timedelta(days=_MARKET_WINDOW_DAYS)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_trades_held.py: 263 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_insider_market_trades_held.py:23: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return (datetime.utcnow() - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+tests/test_insider_market_trades_held.py::TestTheBuild::test_sells_are_read_from_their_own_feed_and_classified_as_sales
+tests/test_insider_market_trades_held.py::TestTheBuild::test_both_merges_the_two_sides_largest_first_and_caps_at_fifty
+tests/test_insider_market_trades_held.py::TestTheBuild::test_the_window_is_the_trade_date_and_a_long_window_pages_further
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_build_that_hits_its_page_bound_says_how_far_back_it_reached
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_a_failed_page_is_incomplete_and_a_total_failure_keeps_the_last_good_answer
+tests/test_insider_market_trades_held.py::TestTheBuild::test_the_answer_is_held_in_the_module_never_in_the_shared_cache
+tests/test_insider_market_trades_held.py::TestTheRequestPath::test_a_first_ask_is_computing_at_once_and_starts_one_build
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/insider.py:430: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = now or datetime.utcnow()
+
+tests/test_intraday_tail_currentness.py::TestWeeklyCurrentWeek::test_monday_weekly_request_repairs_synchronously_instead_of_serving_last_week
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:694: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_intraday_watchlist_scan_bench.py:32: the scan rail drives a real browser
+SKIPPED [1] tests/test_gate_box_lock.py:90: holder liveness is a `tasklist` query: off Windows every pid reads as alive, so a dead holder cannot be shown there
+SKIPPED [1] tests/test_gate_box_lock.py:135: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_lock.py:307: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_lock.py:489: holder liveness is a `tasklist` query: off Windows every pid reads as alive, so a dead holder cannot be shown there
+SKIPPED [1] tests/test_gate_box_lock.py:542: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_lock.py:593: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_lock.py:628: holder liveness is a `tasklist` query: off Windows every pid reads as alive, so a dead holder cannot be shown there
+SKIPPED [1] tests/test_gate_box_sampler.py:148: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_sampler.py:190: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_box_sampler.py:239: the snapshot is a Win32_Process query
+SKIPPED [1] tests/test_gate_shards.py:478: OPT-IN rail: set UCT_RUN_REAL_VITEST=1 — real `npx vitest`, 3s..>300s, unbounded; it killed a landing run on 2026-09-17
+SKIPPED [1] tests/test_gate_shards.py:1848: OPT-IN rail: spawns two real vitest runs and samples process counts
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:120: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:137: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:158: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:172: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:207: ANTHROPIC_API_KEY not set -- this is Track E's real-model-call gate working as designed (DEC-008: isolated-environment-only key, provisioned separately from this test run), not a test failure or a gap in coverage.
+SKIPPED [1] tests/test_golden_journey_04_05_live.py:237: INDICATOR_VISION_ENABLED is not '1' -- deliberate product flag, and DEC-008 requires it set ONLY in the same isolated environment as the scoped key, never globally.
+SKIPPED [1] tests/test_graph_wire_size.py:72: verified 4 bands for the bands on this machine; SKIPPED, NOT VERIFIED: 1 licence-held fixture(s) absent on this machine: u_c2d900000005.json [licence CC-BY-NC-SA; evidence ledger: no row (not a vendor capture; licence verdict per the record)]. Not committed (docs/pine/LICENSING.md section 1, 2c; docs/pine/vendor-harness/licence-held.json). Put the file in the capture store ($UCT_VENDOR_CAPTURE_STORE) at its recorded hash to run it.
+SKIPPED [1] tests/test_graph_wire_size.py:72: measured 4 bands for the bands on this machine; SKIPPED, NOT VERIFIED: 1 licence-held fixture(s) absent on this machine: u_c2d900000005.json [licence CC-BY-NC-SA; evidence ledger: no row (not a vendor capture; licence verdict per the record)]. Not committed (docs/pine/LICENSING.md section 1, 2c; docs/pine/vendor-harness/licence-held.json). Put the file in the capture store ($UCT_VENDOR_CAPTURE_STORE) at its recorded hash to run it.
+SKIPPED [1] tests/test_graph_wire_size.py:72: timed 4 bands for the bands on this machine; SKIPPED, NOT VERIFIED: 1 licence-held fixture(s) absent on this machine: u_c2d900000005.json [licence CC-BY-NC-SA; evidence ledger: no row (not a vendor capture; licence verdict per the record)]. Not committed (docs/pine/LICENSING.md section 1, 2c; docs/pine/vendor-harness/licence-held.json). Put the file in the capture store ($UCT_VENDOR_CAPTURE_STORE) at its recorded hash to run it.
+SKIPPED [1] tests/test_history_lake_build.py:707: real day files absent: ['D:/uct-history/raw/2026/2026-11-11.csv.gz', 'D:/uct-history/raw/2026/2026-11-12.csv.gz', 'D:/uct-history/raw/2026/2026-11-13.csv.gz']
+SKIPPED [1] tests/test_history_lake_build.py:724: real day files absent: ['D:/uct-history/raw/2026/2026-11-11.csv.gz', 'D:/uct-history/raw/2026/2026-11-12.csv.gz', 'D:/uct-history/raw/2026/2026-11-13.csv.gz']
+SKIPPED [1] tests/test_history_lake_build.py:730: real day files absent: ['D:/uct-history/raw/2026/2026-11-11.csv.gz', 'D:/uct-history/raw/2026/2026-11-12.csv.gz', 'D:/uct-history/raw/2026/2026-11-13.csv.gz']
+SKIPPED [1] tests/test_history_lake_build.py:739: real day files absent: ['D:/uct-history/raw/2026/2026-11-11.csv.gz', 'D:/uct-history/raw/2026/2026-11-12.csv.gz', 'D:/uct-history/raw/2026/2026-11-13.csv.gz']
+SKIPPED [1] tests/test_history_lake_factors.py:114: the vendor split reference is not on this machine
+SKIPPED [1] tests/test_history_lake_piece.py:599: real-data round trip needs D:/uct-history/raw/_probe-2026-11-13.csv.gz
+SKIPPED [3] tests/test_host_lane_probe_refuses_production.py:50: the probe's fixture patches playwright; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [3] tests/test_host_lane_probe_refuses_production.py:57: the probe's fixture patches playwright; CI installs no browser stack (remote runs 44307082879, 44308065971: every test here errored on the import)
+SKIPPED [20] tests/test_house_gallery_builds.py:159: self-verify cannot run here (no bars or no engine bundle)
+SKIPPED [1] tests/test_house_sizing_table.py:65: SKIP, NOT A PASS: uct-intelligence not found (looked in ['external/uct-intelligence', 'C:\\Users\\Patrick\\uct-intelligence']); the house table was NOT compared against _SIZING_TABLE
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:100: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:113: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:159: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [11] tests/test_inside_day_draw_lab_parity.py:176: UCT_LAB_ID_DRAW_V2 unset
+SKIPPED [1] tests/test_inside_day_draw_lab_parity.py:185: bars.db absent
+FAILED tests/test_gitattributes_eol.py::test_every_derived_path_is_declared_text_unset - AssertionError: these blobs are stored with CR and nothing protects them:
+    api/data/entitlements_manifest.json (text=unspecified)
+    app/src/components/chart/builder/memberPane/drawingOnlyInputs.test.js (text=unspecified)
+    docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json (text=unspecified)
+assert not {'api/data/entitlements_manifest.json': 'unspecified', 'app/src/components/chart/builder/memberPane/drawingOnlyInputs.test.js': 'unspecified', 'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json': 'unspecified'}
+FAILED tests/test_gitattributes_eol.py::test_the_declared_list_is_still_the_derived_list - AssertionError: newly qualifying, undeclared: ['api/data/entitlements_manifest.json', 'app/src/components/chart/builder/memberPane/drawingOnlyInputs.test.js', 'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json']
+assert not {'api/data/entitlements_manifest.json', 'app/src/components/chart/builder/memberPane/drawingOnlyInputs.test.js', 'docs/pine/evidence/2026-11-16-draw1-drawing-objects/runs/report.json'}
+FAILED tests/test_hub_sandbox_model_keys.py::test_c_classification_equals_the_derived_read_set - AssertionError: *_API_KEY read in api/ but not classified in scripts/hub_sandbox_boot.py: {'COINGECKO_API_KEY': ['api/routers/admin_api_health.py:33', 'api/services/coingecko.py:62']} -- add it to MODEL_PROVIDER_KEYS (blanked) or NON_MODEL_KEYS
+assert not ['COINGECKO_API_KEY']
+FAILED tests/test_indicator_alert_service.py::test_check_condition_is_the_SOLE_DECIDER_in_BOTH_lanes - AssertionError: _evaluate_one_closed decides `triggered` some other way
+assert 0 == 1
+ +  where 0 = len([])
+4 failed, 4556 passed, 70 skipped, 3744 warnings in 675.22s (0:11:15)

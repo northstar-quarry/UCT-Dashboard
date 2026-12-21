@@ -1,0 +1,63 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [ 16%]
+........................................................................ [ 33%]
+........................................................................ [ 49%]
+........................................................................ [ 66%]
+........................................................................ [ 82%]
+....................................................F................... [ 99%]
+..                                                                       [100%]
+=================================== FAILURES ===================================
+___ test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale ____
+
+audited = {'cap-01': {'strict': (0, 1), 'window': 'seen'}, 'cap-02': {'strict': (0, 0), 'window': 'seen'}, 'cap-03': {'strict': (0, 3), 'window': 'seen'}, 'cap-04': {'strict': (0, 3), 'window': 'seen'}, ...}
+
+    def test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale(audited):
+>       _ratchet(audited)
+
+tests/test_value_cases_blind_ratchet.py:115: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+audited = {'cap-01': {'strict': (0, 1), 'window': 'seen'}, 'cap-02': {'strict': (0, 0), 'window': 'seen'}, 'cap-03': {'strict': (0, 3), 'window': 'seen'}, 'cap-04': {'strict': (0, 3), 'window': 'seen'}, ...}
+
+    def _ratchet(audited):
+        window = {cid for cid, r in audited.items() if r["window"] == "unseen"}
+        strict = {cid: r["strict"][0] for cid, r in audited.items() if r["strict"][0]}
+        unaccepted_window = sorted(window - set(ACCEPTED_WINDOW))
+        stale_window = sorted(set(ACCEPTED_WINDOW) - window)
+        accepted_strict = {cid: sum(n for n, _r in parts) for cid, parts in ACCEPTED_STRICT.items()}
+        over = sorted(f"{cid}: {n} unseen, {accepted_strict.get(cid, 0)} accepted" for cid, n in strict.items()
+                      if n > accepted_strict.get(cid, 0))
+        stale = sorted(f"{cid}: {strict.get(cid, 0)} unseen, {n} accepted" for cid, n in accepted_strict.items()
+                       if strict.get(cid, 0) < n)
+        assert unaccepted_window == [], f"a case cannot see a window one bar longer: give it an edge, or a reason: {unaccepted_window}"
+>       assert over == [], f"a case cannot see a strict comparison flipped: give it an edge, or a reason: {over}"
+E       AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+E       assert ['k01: 3 unse..., 0 accepted'] == []
+E         
+E         Left contains 2 more items, first extra item: 'k01: 3 unseen, 0 accepted'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'k01: 3 unseen, 0 accepted',
+E         +     'k04: 2 unseen, 0 accepted',
+E         + ]
+
+tests/test_value_cases_blind_ratchet.py:110: AssertionError
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_value_cases_blind_ratchet.py::test_THE_RATCHET_no_blind_spot_is_unaccepted_and_none_accepted_is_stale - AssertionError: a case cannot see a strict comparison flipped: give it an edge, or a reason: ['k01: 3 unseen, 0 accepted', 'k04: 2 unseen, 0 accepted']
+assert ['k01: 3 unse..., 0 accepted'] == []
+  
+  Left contains 2 more items, first extra item: 'k01: 3 unseen, 0 accepted'
+  
+  Full diff:
+  - []
+  + [
+  +     'k01: 3 unseen, 0 accepted',
+  +     'k04: 2 unseen, 0 accepted',
+  + ]
+1 failed, 433 passed in 363.84s (0:06:03)

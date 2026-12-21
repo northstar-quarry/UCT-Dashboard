@@ -1,0 +1,219 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+............................................................F........... [ 10%]
+........................................................................ [ 11%]
+........................................[dormant] self-heal rebuilt active set (0 active)
+................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+..........s............................................................. [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+........................................................................ [ 36%]
+.................s...................................................... [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+.............................................s.......................... [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+...............................s........................................ [ 78%]
+....s..................................F................................ [ 79%]
+........................................................................ [ 80%]
+...F...........F.............x.......................................... [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+..........                                                               [100%]
+=================================== FAILURES ===================================
+_________________ test_the_door_refuses_by_gate[doc2-cadence] __________________
+
+doc = {'compute': {'data': ['BREADTH:NH'], 'fn': 'script:u_jsscan00001', 'kind': 'script', 'rev': 2, ...}, 'id': 'u_jsscan00001', 'inputs': [], 'meta': {'name': 'js scan'}, ...}
+gate = 'cadence'
+
+    @pytest.mark.parametrize("doc, gate", [
+        (_doc(plots=[{"key": "a", "style": "line"}, {"key": "b", "style": "line"}]), "tree"),
+        (_doc(data=["ECON:USCORECPINSA"]), "cadence"),            # a UCT read no scan has
+        (_doc(data=["BREADTH:NH"]), "cadence"),                   # not a UCT read at all
+        (_doc(symbols=["SPY"]), "symbol"),
+        (_doc(timeframes=["D"]), "cadence"),                      # a formula scan refuses `tf(…, 'D')` and '60' the same way
+        (_doc(timeframes=["W", "60"]), "cadence"),
+        (_doc(timeframes=["Q"]), "symbol"),
+    ])
+    def test_the_door_refuses_by_gate(doc, gate):
+        with pytest.raises(scan_definition.ScanRefused) as exc:
+            scan_definition.assert_scannable(doc)
+>       assert exc.value.gate == gate
+E       AssertionError: assert 'symbol' == 'cadence'
+E         
+E         - cadence
+E         + symbol
+
+tests/test_scan_script_lane.py:106: AssertionError
+_______________________ test_which_reads_are_a_market_s ________________________
+
+    def test_which_reads_are_a_market_s():
+        assert dsv.market_read("US:A200") and dsv.market_read("NYSE:NETHL")
+        for other in ("EV-FRL-D0", "FRED:DFF", "SPY", "UCTA50", "", None):
+>           assert not dsv.market_read(other), other
+E           AssertionError: FRED:DFF
+E           assert not True
+E            +  where True = <function market_read at 0x7f32d887a700>('FRED:DFF')
+E            +    where <function market_read at 0x7f32d887a700> = dsv.market_read
+
+tests/test_self_check_market_reads.py:82: AssertionError
+___________________ test_the_pinned_digest_is_the_serve_code ___________________
+
+    def test_the_pinned_digest_is_the_serve_code():
+        got = se.source_digest()
+>       assert got == se.SOURCE_SHA, (
+            "the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call "
+            "and the module-level names they read, extended_session, session_calendar, market_calendar.json): served "
+            f"intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = "
+            f"{se.EPOCH + se.STEP} and SOURCE_SHA = '{got}'.")
+E       AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 1000000 and SOURCE_SHA = '586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8'.
+E       assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+E         
+E         - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+E         + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+
+tests/test_serve_epoch.py:21: AssertionError
+________________ test_repair_and_counter_code_does_not_move_it _________________
+
+    def test_repair_and_counter_code_does_not_move_it():
+        patch = _sub("intraday_grid.py", rb"def request_repair\(", b"def request_repair( ")
+>       assert se.source_digest(_reader(patch)) == se.SOURCE_SHA
+E       AssertionError: assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+E         
+E         - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+E         + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+
+tests/test_serve_epoch.py:124: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_scan_run.py:1347
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_scan_run.py:1347: SyntaxWarning: invalid escape sequence '\d'
+    which leaves the carriage return inside the match, so a trailing ``(\d+)$``
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_scan_period.py::test_ranks_common_stock_by_period_change
+tests/test_scan_period.py::test_snaps_holiday_start_date_back_to_a_trading_day
+tests/test_scan_period_presets.py::test_a_restored_copy_never_replaces_an_answer_already_held
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7099: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_scan_period.py::test_ranks_common_stock_by_period_change
+tests/test_scan_period.py::test_snaps_holiday_start_date_back_to_a_trading_day
+tests/test_scan_period_presets.py::test_a_restored_copy_never_replaces_an_answer_already_held
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7102: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_schwab_partner_fixes.py::test_snapshot_now_is_admin_only_not_merely_logged_in
+tests/test_session_classes.py::test_the_replaced_browser_is_told_why
+tests/test_session_classes.py::test_the_replaced_browser_is_told_why
+tests/test_session_classes.py::test_an_unknown_or_signed_out_cookie_is_the_plain_401
+tests/test_session_classes.py::test_an_unknown_or_signed_out_cookie_is_the_plain_401
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+tests/test_screener_backtest_auth.py::test_a_PAID_member_still_gets_200_on_EVERY_route
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_script_format_is_a_literal.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_script_format_is_a_literal.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_serve_dual.py::test_both_sockets_answer
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_screener_auth_surface.py:71: SCREEN_BACKTEST_ENABLED is off — the router is not mounted, so there is no served route to check (this is the flag working, not a gap)
+SKIPPED [1] tests/test_screener_integration.py:15: local bars reader unavailable: no such table: ohlcv
+SKIPPED [1] tests/test_script_definitions.py:81: the minimal formula fixture is not storable here
+SKIPPED [1] tests/test_secret_scrub.py:86: HEAD has no commits beyond origin/master: there is no branch history to scan
+SKIPPED [1] tests/test_seed_large_notebook_guard.py:72: mklink /J unavailable/failed on this host ([Errno 2] No such file or directory: 'cmd') -- this guard's resistance to an NTFS-junction bypass into the shared production root is UNVERIFIED on this host.
+XFAIL tests/test_serve_label_budget.py::test_warmth_audit_tool_classifies_only_declared_labels_and_all_of_them - KNOWN ROT (P0 rails 2026-11-11): tools/bars_warmth_audit.py classifies by its own hand-copied sets; they name 'disk' (never emitted) and omit most deadline/delta labels. TODO(P1 monitor): import api.services.serve_labels.SERVE_LABELS there and delete the copies — then drop this xfail.
+FAILED tests/test_scan_script_lane.py::test_the_door_refuses_by_gate[doc2-cadence] - AssertionError: assert 'symbol' == 'cadence'
+  
+  - cadence
+  + symbol
+FAILED tests/test_self_check_market_reads.py::test_which_reads_are_a_market_s - AssertionError: FRED:DFF
+assert not True
+ +  where True = <function market_read at 0x7f32d887a700>('FRED:DFF')
+ +    where <function market_read at 0x7f32d887a700> = dsv.market_read
+FAILED tests/test_serve_epoch.py::test_the_pinned_digest_is_the_serve_code - AssertionError: the intraday serve code changed (bars_fetch._fmt_sqlite_bars / intraday_grid.fold_for_serve, what they call and the module-level names they read, extended_session, session_calendar, market_calendar.json): served intraday rows may change with no stored write. In the SAME commit set serve_epoch.EPOCH = 1000000 and SOURCE_SHA = '586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8'.
+assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+  
+  - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+  + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+FAILED tests/test_serve_epoch.py::test_repair_and_counter_code_does_not_move_it - AssertionError: assert '586ea4040806...5e7f80cd581e8' == 'f5e9b2f1c287...83257552db809'
+  
+  - f5e9b2f1c2879745cf80ce8cd2448d0d5accfc8190ed4c786ad83257552db809
+  + 586ea40408062da6e1e7740db673a636de76824a2fe06551b565e7f80cd581e8
+4 failed, 4968 passed, 5 skipped, 1 xfailed, 7295 warnings in 752.53s (0:12:32)

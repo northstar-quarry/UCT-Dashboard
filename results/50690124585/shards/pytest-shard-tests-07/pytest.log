@@ -1,0 +1,62 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.............................................F.......................... [  4%]
+........................................................................ [  8%]
+........................................................................ [ 12%]
+........................................................................ [ 17%]
+........................................................................ [ 21%]
+........................................................................ [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 60%]
+........................................................................ [ 64%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+........................................................................ [ 85%]
+........................................................................ [ 90%]
+........................................................................ [ 94%]
+........................................................................ [ 98%]
+........................                                                 [100%]
+=================================== FAILURES ===================================
+________ test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path _________
+
+    def test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path():
+        bad = {d: sorted(r) for d, r in sorted(READS.items()) if not acr.matches(d, PATHS)}
+>       assert not bad, ("docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only "
+                         "change to one never runs Agent CI). Add each to BOTH lists:\n"
+                         + "\n".join(f"  {d}  <- {', '.join(r)}" for d, r in bad.items()))
+E       AssertionError: docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only change to one never runs Agent CI). Add each to BOTH lists:
+E           docs/feature_flags.json  <- tests/test_uct_agent_v2_fastpath_yield.py
+E       assert not {'docs/feature_flags.json': ['tests/test_uct_agent_v2_fastpath_yield.py']}
+
+tests/test_ci_agent_docs_paths.py:137: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_comparison_ai_adapter.py::TestRoute::test_route_shape_when_authenticated
+tests/test_comparison_ai_adapter.py::TestRoute::test_route_degrades_safely_on_an_exception
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_ci_agent_docs_paths.py::test_every_docs_file_an_agent_suite_reads_is_an_agent_ci_path - AssertionError: docs/ files read by the Agent suites but outside agent-ci.yml's push/pull_request paths (a docs-only change to one never runs Agent CI). Add each to BOTH lists:
+    docs/feature_flags.json  <- tests/test_uct_agent_v2_fastpath_yield.py
+assert not {'docs/feature_flags.json': ['tests/test_uct_agent_v2_fastpath_yield.py']}
+1 failed, 1679 passed, 4 warnings in 424.11s (0:07:04)

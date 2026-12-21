@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 4351,
+  "passed": 4337,
+  "failed": 5,
+  "errored": 0,
+  "skipped": 9,
+  "wall_s": 675.35,
+  "failed_files": [
+    "tests/test_llm_clients_no_sdk_retries.py",
+    "tests/test_market_indicators_edge_routing.py",
+    "tests/test_massive_snapshot_last_trade_time.py",
+    "tests/test_measurement_window.py",
+    "tests/test_member_keys.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "5 failed, 4337 passed, 9 skipped, 30 warnings in 675.35s (0:11:15)",
+  "ok": true
+}

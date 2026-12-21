@@ -1,0 +1,162 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+......F................................................................. [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+.......F................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+................................F....................................... [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................ssss............ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+.....................................                                    [100%]
+=================================== FAILURES ===================================
+________________ test_inline_raw_tags_scale_linearly[<lambda>1] ________________
+
+make = <function <lambda> at 0x7fdcdf15db20>
+
+    @pytest.mark.parametrize("make", [
+        lambda n: "<b>x " * n + "</b>" * n,
+        lambda n: "a " + "</b>" * n + " z",
+        lambda n: "<span>x " * n,
+    ])
+    def test_inline_raw_tags_scale_linearly(make):
+        """D3 review M3: every text run re-checked the whole open-mark list and every close scanned
+        the open tags: 53 / 184 / 694 / 2,891 ms at 1k / 2k / 4k / 8k nested `<b>`."""
+        import time
+    
+        def timed(n):
+            started = time.perf_counter()
+            md_to_tiptap(make(n))
+            return time.perf_counter() - started
+    
+        small, big = timed(2000), timed(8000)
+>       assert big / max(small, 1e-3) < 8, (small, big)  # quadratic is 16x for 4x the input
+E       AssertionError: (0.00804272900001024, 0.15635596300000998)
+E       assert (0.15635596300000998 / 0.00804272900001024) < 8
+E        +  where 0.00804272900001024 = max(0.00804272900001024, 0.001)
+
+api/services/journal_two/test_note_convert_d3.py:613: AssertionError
+_________ test_the_invisible_character_class_is_defined_once_under_api _________
+
+    def test_the_invisible_character_class_is_defined_once_under_api():
+        import ast
+        from pathlib import Path
+    
+        api = Path(__file__).resolve().parents[2]
+        sites, scanned = [], 0
+        for path in sorted(api.rglob("*.py")):
+            if path.name.startswith("test_"):
+                continue
+            scanned += 1
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                        and any(sig in node.value.lower() for sig in _INVISIBLE_CLASS_SIGNATURE)):
+                    sites.append(f"{path.relative_to(api.parent).as_posix()}:{node.lineno}")
+        # Non-vacuity: the walk read the tree (1,332 modules when written), and it SEES
+        # the one copy there is -- by name, so an empty walk cannot pass.
+        assert scanned > 1000, scanned
+>       assert [s.rsplit(":", 1)[0] for s in sites] == [
+            "api/services/journal_two/note_connectors/convert/mddoc.py"], sites
+E       AssertionError: ['api/services/journal_two/note_connectors/convert/mddoc.py:752', 'api/services/ugc_filter.py:62']
+E       assert ['api/service...gc_filter.py'] == ['api/service...ert/mddoc.py']
+E         
+E         Left contains one more item: 'api/services/ugc_filter.py'
+E         
+E         Full diff:
+E           [
+E               'api/services/journal_two/note_connectors/convert/mddoc.py',
+E         +     'api/services/ugc_filter.py',
+E           ]
+
+api/services/journal_two/test_note_convert_mddoc.py:1096: AssertionError
+________________________ test_payload_shape_and_privacy ________________________
+
+    def test_payload_shape_and_privacy():
+        conn = _conn()
+        _trade(conn, "t1", day="2026-08-04", pnl=200.0, result="Win")
+        _trade(conn, "t2", day="2026-08-05", pnl=-100.0, result="Loss")
+        tok = pp.create_or_rotate("u1", conn)["token"]
+        out = pp.track_record(tok, conn)
+        assert out["displayName"] == "Pat G"
+        assert out["stats"]["tradeCount"] == 2
+>       assert out["stats"]["totalPnl"] == 100.0            # gross, dollars included
+E       assert 98.0 == 100.0
+
+api/services/journal_two/test_public_profile.py:58: AssertionError
+=============================== warnings summary ===============================
+api/services/journal_two/note_connectors/providers/obsidian.py:964
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/services/journal_two/test_note_convert_mddoc.py::test_the_invisible_character_class_is_defined_once_under_api
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+api/services/journal_two/test_obsidian_ingest.py::test_redeem_does_not_require_a_session_cookie
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+api/services/test_brain_sync.py::test_sync_installs_new_pack
+api/services/test_brain_sync.py::test_sync_skips_when_current
+api/services/test_brain_sync.py::test_sync_fires_on_install_callbacks
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/brain_sync.py:101: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tf.extractall(staging, members=members)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] api/services/test_brain_service.py:85: uct-intelligence submodule not checked out
+SKIPPED [1] api/services/test_brain_service.py:94: uct-intelligence submodule not checked out
+SKIPPED [1] api/services/test_brain_service.py:101: uct-intelligence submodule not checked out
+SKIPPED [1] api/services/test_brain_service.py:114: uct-intelligence submodule not checked out
+FAILED api/services/journal_two/test_note_convert_d3.py::test_inline_raw_tags_scale_linearly[<lambda>1] - AssertionError: (0.00804272900001024, 0.15635596300000998)
+assert (0.15635596300000998 / 0.00804272900001024) < 8
+ +  where 0.00804272900001024 = max(0.00804272900001024, 0.001)
+FAILED api/services/journal_two/test_note_convert_mddoc.py::test_the_invisible_character_class_is_defined_once_under_api - AssertionError: ['api/services/journal_two/note_connectors/convert/mddoc.py:752', 'api/services/ugc_filter.py:62']
+assert ['api/service...gc_filter.py'] == ['api/service...ert/mddoc.py']
+  
+  Left contains one more item: 'api/services/ugc_filter.py'
+  
+  Full diff:
+    [
+        'api/services/journal_two/note_connectors/convert/mddoc.py',
+  +     'api/services/ugc_filter.py',
+    ]
+FAILED api/services/journal_two/test_public_profile.py::test_payload_shape_and_privacy - assert 98.0 == 100.0
+3 failed, 2838 passed, 4 skipped, 7 warnings in 412.08s (0:06:52)

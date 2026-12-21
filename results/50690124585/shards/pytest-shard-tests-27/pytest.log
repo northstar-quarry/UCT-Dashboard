@@ -1,0 +1,132 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 17%]
+........................................................................ [ 20%]
+..................................................................Exception occurred during processing of request from ('127.0.0.1', 43240)
+...... [ 24%]
+........................................................................ [ 27%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+.........[dormant] self-heal rebuilt active set (0 active)
+[startup] Flow DB seeded indexes: 16,203 rows from Indexes-data.csv (1 dates)
+............................................................... [ 41%]
+................................................[darkpool_agg] days=20 all=False rows=4516 tickers=1250 dates=3 took=226ms
+[darkpool_agg] days=5 all=False rows=4516 tickers=1250 dates=3 took=1113ms
+[darkpool_agg] days=1 all=False rows=1674 tickers=727 dates=1 took=1748ms
+........................ [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 72%]
+........................................................................ [ 75%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+....................F................................................... [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 99%]
+.                                                                        [100%]
+=================================== FAILURES ===================================
+_________ test_the_rules_and_pins_are_read_from_the_engines_own_files __________
+
+    def test_the_rules_and_pins_are_read_from_the_engines_own_files():
+        rules, pins = sa.broker_rules(), sa.pinned_rules()
+        src = open(sa.BROKER_RULES_JS, encoding="utf-8").read().split("export const BROKER_RULES", 1)[1]
+        assert set(rules) == set(re.findall(r"'(B-[A-Z0-9-]+)'\s*:\s*Object\.freeze", src))     # every rule, none dropped
+        assert pins == set(json.load(open(sa.PINS_RESOLVED, encoding="utf-8"))["rules"])        # the broker's own ledger
+>       assert pins <= set(rules)                                                               # the ledger names no stranger
+E       AssertionError: assert frozenset({'B...MM-PCT', ...}) <= {'B-CANCEL', ...M-ORDER', ...}
+E         
+E         Extra items in the left set:
+E         'MK-LOOK'
+
+tests/test_strategy_authoring.py:23: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_single_authority_rails.py::test_no_rolling_subtract_moving_average_survives_in_the_backend
+tests/test_single_authority_rails.py::test_every_rolling_shape_exemption_is_live_and_one_sentence
+tests/test_single_authority_rails.py::test_the_former_setup_history_exemption_is_gone_and_baseline_does_not_match
+tests/test_single_authority_rails.py::test_the_zero_movement_rsi_decision_is_made_in_exactly_one_function
+tests/test_single_authority_rails.py::test_no_module_carries_atr_pct_as_a_second_name_for_adr_pct
+tests/test_single_authority_rails.py::test_every_rs_exemption_still_needs_it
+tests/test_single_authority_rails.py::test_the_rs_lookbacks_and_weights_live_in_exactly_one_module
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:491: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_split_auto.py: 77 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7099: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py: 12 warnings
+tests/test_split_auto.py: 77 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7102: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_spa_head_reachability.py::test_head_on_the_root_is_not_a_405
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 154, in _paced_preload
+      fut = _ensure_submitted(name)
+            ^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 98, in _ensure_submitted
+      fut = _executor.submit(_run_one, name, loader)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/concurrent/futures/thread.py", line 171, in submit
+      raise RuntimeError('cannot schedule new futures after shutdown')
+  RuntimeError: cannot schedule new futures after shutdown
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_split_known.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_split_known.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_split_known.py::test_a_period_after_the_split_is_never_moved_nor_the_one_still_forming
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_strategy_authoring.py::test_the_rules_and_pins_are_read_from_the_engines_own_files - AssertionError: assert frozenset({'B...MM-PCT', ...}) <= {'B-CANCEL', ...M-ORDER', ...}
+  
+  Extra items in the left set:
+  'MK-LOOK'
+1 failed, 2088 passed, 7470 warnings in 879.03s (0:14:39)

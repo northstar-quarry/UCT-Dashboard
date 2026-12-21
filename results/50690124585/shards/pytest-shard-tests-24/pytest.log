@@ -1,0 +1,102 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  4%]
+........................................................................ [  9%]
+........................................................................ [ 13%]
+........................................................................ [ 18%]
+........................................................................ [ 23%]
+........................................................................ [ 27%]
+........................................................................ [ 32%]
+........................................................................ [ 36%]
+........................................................................ [ 41%]
+........................................................................ [ 46%]
+........................................................................ [ 50%]
+........................................................................ [ 55%]
+........................................................................ [ 59%]
+........................................................................ [ 64%]
+........................................................................ [ 69%]
+........................................................................ [ 73%]
+........................................................................ [ 78%]
+........................................................................ [ 82%]
+........................................................................ [ 87%]
+..............ss..........................
+SCAN CHART PARITY
+{
+ "formula": {
+  "symbols": 5,
+  "rules": 75,
+  "comparisons": 5400,
+  "equal": 5400,
+  "chart_signals": 1479,
+  "scan_hits": 1479,
+  "refused": 0
+ },
+ "script": {
+  "symbols": 5,
+  "rules": 69,
+  "comparisons": 6000,
+  "equal": 6000,
+  "chart_signals": 1382,
+  "scan_hits": 1382,
+  "refused": 0
+ },
+ "script:cross+state": {
+  "symbols": 5,
+  "rules": 130,
+  "comparisons": 6800,
+  "equal": 6800,
+  "chart_signals": 1663,
+  "scan_hits": 1663,
+  "refused": 0
+ },
+ "script+settings": {
+  "symbols": 5,
+  "rules": 63,
+  "comparisons": 3000,
+  "equal": 3000,
+  "chart_signals": 662,
+  "scan_hits": 662,
+  "refused": 0
+ }
+}
+.
+SCAN CHART PARITY (Pine engine)
+{
+ "pine": {
+  "symbols": 1,
+  "rules": 15,
+  "comparisons": 216,
+  "equal": 216,
+  "chart_signals": 36,
+  "scan_hits": 36,
+  "refused": 0
+ }
+}
+............................. [ 92%]
+........................................................................ [ 96%]
+.....................................................                    [100%]
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_runtime_repaint_memo.py: 1 warning
+tests/test_s6_cp2_migration.py: 3 warnings
+tests/test_sample_never_feeds_real_numbers.py: 5 warnings
+tests/test_scan_evaluator_off_request_path.py: 1 warning
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_runtime_repaint_memo.py::test_M6_nothing_else_lexes_a_runtime_script_or_bypasses_the_memo
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [2] tests/test_scalar_population_rail.py:428: set SCALAR_POPULATION_ARTIFACT=<path to a screener.db> to measure a real snapshot (the suite's own DB is a sandbox)
+1563 passed, 2 skipped, 13 warnings in 704.80s (0:11:44)

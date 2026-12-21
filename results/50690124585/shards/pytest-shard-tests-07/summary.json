@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1680,
+  "passed": 1679,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 424.11,
+  "failed_files": [
+    "tests/test_ci_agent_docs_paths.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1679 passed, 4 warnings in 424.11s (0:07:04)",
+  "ok": true
+}

@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 3007,
+  "passed": 2982,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 19,
+  "wall_s": 596.35,
+  "failed_files": [
+    "tests/test_boot_pace.py",
+    "tests/test_boot_probe.py",
+    "tests/test_both_declined_says_the_script_reason.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 2982 passed, 19 skipped, 424 warnings in 596.35s (0:09:56)",
+  "ok": true
+}

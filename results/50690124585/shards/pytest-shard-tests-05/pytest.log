@@ -1,0 +1,334 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+................................sssss................................... [ 28%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................ssssssssssss.................................... [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+......................FFF....................................F.......... [ 49%]
+.......F...F............................................................ [ 51%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 59%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+............................F........................................... [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+..............................sss...sss...ss....ss....s.....s.....s..... [ 90%]
+s.....ss....ss....s.....s............................................... [ 92%]
+........................................................................ [ 94%]
+......................................................s.....s........... [ 96%]
+..............................sss...sss...s.....s....................... [ 98%]
+...................................                                      [100%]
+=================================== FAILURES ===================================
+_ test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fa17ca9b5c0>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_tap_records_each_run_0')
+
+    def test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit(monkeypatch, tmp_path):
+        db, code = _tap(monkeypatch, tmp_path, "nyse", code=3)
+        assert code == 3
+        rows = sqlite3.connect(db).execute("SELECT run, universe, date FROM tap_path ORDER BY run").fetchall()
+>       assert rows == [(1, "nyse", D), (2, "nyse", D)]
+E       AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+E         
+E         Right contains 2 more items, first extra item: (1, 'nyse', '2026-10-01')
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     (
+E         -         1,
+E         -         'nyse',
+E         -         '2026-10-01',
+E         -     ),
+E         -     (
+E         -         2,
+E         -         'nyse',
+E         -         '2026-10-01',
+E         -     ),
+E         - ]
+
+tests/test_breadth_path_live.py:101: AssertionError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+_______ test_the_tap_attributes_paths_by_the_targets_own_membership_rule _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fa17ca99a30>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_the_tap_attributes_paths_0')
+
+    def test_the_tap_attributes_paths_by_the_targets_own_membership_rule(monkeypatch, tmp_path):
+        """The target set nyse=['B'] (us=['A','B']); a different population is a different path record."""
+        db, _ = _tap(monkeypatch, tmp_path, "us,nyse")
+>       assert {k[0] for k in bpl.tap_paths(db)} == {"us", "nyse"}
+E       AssertionError: assert set() == {'nyse', 'us'}
+E         
+E         Extra items in the right set:
+E         'us'
+E         'nyse'
+E         
+E         Full diff:
+E         + set()
+E         - {
+E         -     'nyse',
+E         -     'us',
+E         - }
+
+tests/test_breadth_path_live.py:111: AssertionError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+_____________ test_runs_that_record_different_paths_are_never_kept _____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fa17ca99760>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_runs_that_record_differen0')
+
+    def test_runs_that_record_different_paths_are_never_kept(monkeypatch, tmp_path):
+        db, _ = _tap(monkeypatch, tmp_path, "us", drift=True)
+>       assert bpl.tap_paths(db)[("us", D)] == "NONDETERMINISTIC"
+E       KeyError: ('us', '2026-10-01')
+
+tests/test_breadth_path_live.py:116: KeyError
+----------------------------- Captured stdout call -----------------------------
+TAP runs=2 {'captured': 0, 'unattributed': 0, 'misaligned': 0, 'no_window': 0, 'passthrough': 0, 'rollup_mismatch': 0, 'rejected': 0, 'sink_errors': 0}
+_______ test_snapshot_records_the_vendor_data_time_beside_unchanged_rows _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fa17d1a53d0>
+
+    def test_snapshot_records_the_vendor_data_time_beside_unchanged_rows(monkeypatch):
+        from api.services import massive
+        c = massive._MassiveRestClient.__new__(massive._MassiveRestClient)
+        c._api_key = "k"
+        now = 1_791_830_000.0
+        monkeypatch.setattr(massive.time, "time", lambda: now)
+        tickers = [{"ticker": f"T{i}", "updated": int((now - 900 - i) * 1e9),
+                    "day": {"c": 10, "v": 5}, "prevDay": {"c": 9}, "lastTrade": {"p": 10}}
+                   for i in range(100)]
+        tickers.append({"ticker": "FUT", "updated": int((now + 3600) * 1e9), "day": {"c": 1}})
+        tickers.append({"ticker": "NOSTAMP", "day": {"c": 1}})
+        monkeypatch.setattr(c, "_get", lambda url: {"tickers": tickers}, raising=False)
+        out = c.get_full_market_snapshot()
+        # The row shape as of e2b01c4931 (2026-10-17, the screener's official-close and extended-hours
+        # sweep), which added `day_close`, `min_close` and `min_t_ms` from the same payload. What this
+        # rail holds is that the data-time META sits BESIDE the rows and adds no key to them.
+>       assert set(out["T0"]) == {"last_price", "prev_close", "today_vol", "prev_vol", "day_open",
+                                  "day_high", "day_low", "last_trade_ns",
+                                  "day_close", "min_close", "min_t_ms"}
+E       AssertionError: assert {'day_close',...rade_ns', ...} == {'day_close',...rade_ns', ...}
+E         
+E         Extra items in the left set:
+E         'min_v'
+E         
+E         Full diff:
+E           {
+E               'day_close',
+E               'day_high',
+E               'day_low',
+E               'day_open',
+E               'last_price',
+E               'last_trade_ns',
+E               'min_close',
+E               'min_t_ms',
+E         +     'min_v',
+E               'prev_close',
+E               'prev_vol',
+E               'today_vol',
+E           }
+
+tests/test_breadth_pipeline_current.py:262: AssertionError
+________ test_the_render_arguments_are_the_ones_starlette_actually_uses ________
+
+    def test_the_render_arguments_are_the_ones_starlette_actually_uses():
+        """The fixture above can only compare what it contains. This compares the CALL.
+    
+        ⭐ Read off the installed starlette rather than remembered: if a future version
+        changes `ensure_ascii` or `separators`, this fails and the body is re-checked,
+        instead of drifting silently for a release.
+        """
+        import inspect
+        src = inspect.getsource(JSONResponse.render)
+        for arg in ("ensure_ascii=False", "allow_nan=False", "indent=None",
+                    'separators=(",", ":")'):
+>           assert arg in src, f"starlette no longer renders with {arg}: {src}"
+E           AssertionError: starlette no longer renders with ensure_ascii=False: def _render(self, content: Any) -> bytes:
+E                 if type(content) is _Prerendered:
+E                     return bytes(content)
+E                 return _ORIG_RENDER(self, content)
+E             
+E           assert 'ensure_ascii=False' in 'def _render(self, content: Any) -> bytes:\n    if type(content) is _Prerendered:\n        return bytes(content)\n    return _ORIG_RENDER(self, content)\n'
+
+tests/test_breadth_preserialised.py:57: AssertionError
+______ test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs ______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fa17caff5c0>
+
+    def test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs(monkeypatch):
+        calls = _encoder_counter(monkeypatch)
+    
+        app = FastAPI()
+    
+        @app.get("/pre")
+        def pre():
+            return Response(content=rm._render_json(_payload()),
+                            media_type="application/json")
+    
+        # ⛔ NON-VACUITY: a probe that counts nothing anywhere also reports zero here.
+        @app.get("/plain")
+        def plain():
+            return _payload()
+    
+        c = TestClient(app)
+        r = c.get("/pre")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+        after_pre = calls["n"]
+        assert after_pre == 0, f"the pre-rendered route still ran the encoder {after_pre}x"
+    
+        c.get("/plain")
+>       assert calls["n"] > after_pre, (
+            "the control route did not run the encoder either — this probe cannot see a "
+            "call, so its zero above means nothing")
+E       AssertionError: the control route did not run the encoder either — this probe cannot see a call, so its zero above means nothing
+E       assert 0 > 0
+
+tests/test_breadth_preserialised.py:122: AssertionError
+_______________ test_u14_rule_vocabulary_is_read_off_brokerRules _______________
+
+    def test_u14_rule_vocabulary_is_read_off_brokerRules():
+        # 51 since 2026-11-16: B-PYR-PRICE (Q-S1g, a value witness; strategiesAreRuled.test.js pins the same count)
+        # 52 since 2026-11-16: B-FUNDS (Q-S1i, the report capture w9-q-s1a-size-v6)
+        # 54 since 2026-11-17: B-FUNDS-SHORT and B-MARGIN-CALL (Q-S1i, the report capture w9-q-s1i-short-v6)
+        # 58 since 2026-11-17: B-QTY-REVERSE, B-FUNDS-REVERSE, B-MARGIN-CALL-ALL, B-ENTRY-ORDER (w9-q-s1b-defaults-v6)
+        # 59 since 2026-11-17: B-V3 (Pine v2 / v3, w9-q-s1a-size-v2 and w9-g1-v3-properties)
+        # 60 since 2026-11-17: B-V4-MARGIN0 (ruling D12b, the two v4 captures)
+        # 63 since 2026-11-19 (the strategy unit): B-ROUND-LEVEL and B-QTY-REVERSE-M0 (the community capture
+        # macd-shortlong-strategy-is-rddt-1d-2026-11-18), B-MARGIN-ZERO (w9-q-s1b-v4-shape-b)
+        # 64 since 2026-11-19 (the strategy-only daily window): B-START-DEEP (unpinned until Q-SU-7 / Q-SU-8)
+        # 68 since 2026-12-06 (coverage C, W9-X1 / W9-X2): B-ROUND-TRAIL, B-TRAIL-PLACED, B-EXIT-GAP-ORDER, B-EXIT-QTY-BASE
+        # (strategiesAreRuled.test.js has pinned 68 since that commit; this copy was left at 64)
+>       assert len(BROKER_RULE_IDS) == 68 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
+E       AssertionError: assert (83 == 68)
+E        +  where 83 = len(['B-CANCEL', 'B-CLOSE', 'B-CLOSE-ENTER', 'B-CLOSE-QTY', 'B-COMM-CONTRACT', 'B-COMM-ORDER', ...])
+
+tests/test_broker_pins_resolve.py:261: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_breadth_cache_label.py::test_a_request_served_from_a_cache_is_never_labelled_miss
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:80: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:91: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:120: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:137: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:163: durable grouped-daily frame cache not present on this machine
+SKIPPED [12] tests/test_breadth_live.py:1035: breadth_collector.py not on this machine
+SKIPPED [30] tests/test_bs_iv.py:49: price pinned to intrinsic floor; no recoverable vol
+FAILED tests/test_breadth_path_live.py::test_the_tap_records_each_run_of_only_the_asked_universes_and_keeps_the_targets_exit - AssertionError: assert [] == [(1, 'nyse', ...'2026-10-01')]
+  
+  Right contains 2 more items, first extra item: (1, 'nyse', '2026-10-01')
+  
+  Full diff:
+  + []
+  - [
+  -     (
+  -         1,
+  -         'nyse',
+  -         '2026-10-01',
+  -     ),
+  -     (
+  -         2,
+  -         'nyse',
+  -         '2026-10-01',
+  -     ),
+  - ]
+FAILED tests/test_breadth_path_live.py::test_the_tap_attributes_paths_by_the_targets_own_membership_rule - AssertionError: assert set() == {'nyse', 'us'}
+  
+  Extra items in the right set:
+  'us'
+  'nyse'
+  
+  Full diff:
+  + set()
+  - {
+  -     'nyse',
+  -     'us',
+  - }
+FAILED tests/test_breadth_path_live.py::test_runs_that_record_different_paths_are_never_kept - KeyError: ('us', '2026-10-01')
+FAILED tests/test_breadth_pipeline_current.py::test_snapshot_records_the_vendor_data_time_beside_unchanged_rows - AssertionError: assert {'day_close',...rade_ns', ...} == {'day_close',...rade_ns', ...}
+  
+  Extra items in the left set:
+  'min_v'
+  
+  Full diff:
+    {
+        'day_close',
+        'day_high',
+        'day_low',
+        'day_open',
+        'last_price',
+        'last_trade_ns',
+        'min_close',
+        'min_t_ms',
+  +     'min_v',
+        'prev_close',
+        'prev_vol',
+        'today_vol',
+    }
+FAILED tests/test_breadth_preserialised.py::test_the_render_arguments_are_the_ones_starlette_actually_uses - AssertionError: starlette no longer renders with ensure_ascii=False: def _render(self, content: Any) -> bytes:
+      if type(content) is _Prerendered:
+          return bytes(content)
+      return _ORIG_RENDER(self, content)
+  
+assert 'ensure_ascii=False' in 'def _render(self, content: Any) -> bytes:\n    if type(content) is _Prerendered:\n        return bytes(content)\n    return _ORIG_RENDER(self, content)\n'
+FAILED tests/test_breadth_preserialised.py::test_the_route_returns_prerendered_bytes_so_the_encoder_never_runs - AssertionError: the control route did not run the encoder either — this probe cannot see a call, so its zero above means nothing
+assert 0 > 0
+FAILED tests/test_broker_pins_resolve.py::test_u14_rule_vocabulary_is_read_off_brokerRules - AssertionError: assert (83 == 68)
+ +  where 83 = len(['B-CANCEL', 'B-CLOSE', 'B-CLOSE-ENTER', 'B-CLOSE-QTY', 'B-COMM-CONTRACT', 'B-COMM-ORDER', ...])
+7 failed, 3437 passed, 47 skipped, 8 warnings in 422.52s (0:07:02)

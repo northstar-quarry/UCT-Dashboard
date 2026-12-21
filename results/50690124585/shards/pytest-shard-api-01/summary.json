@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 2298,
+  "passed": 2293,
+  "failed": 4,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 518.64,
+  "failed_files": [
+    "api/services/bars_fetch_test.py",
+    "api/services/bars_sqlite_test.py",
+    "api/services/journal_two/test_books_audit.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "4 failed, 2293 passed, 1 skipped, 43 warnings in 518.64s (0:08:38)",
+  "ok": true
+}
