@@ -68,7 +68,10 @@ def test_a_read_k_weeks_back_is_the_formula_lanes_and_one_round_gathers_every_re
         want = _formula(ssl.read_tree("", "W", "close", k))
         assert any(v is not None for v in want)
         _same(r["columns"][key], want)
-    assert sorted(asked) == sorted(["|W|close", "|W|close|1", "|W|close|3"])       # each once: one round asked all three
+    # each once: one round asked all three, and with them the read-ahead (`ssl.with_reads_ahead`, 2026-12-21 #5685)
+    need = ["|W|close", "|W|close|1", "|W|close|3"]
+    assert len(asked) == len(set(asked)), sorted(asked)
+    assert set(asked) == set(ssl.with_reads_ahead(need)), sorted(set(asked) ^ set(ssl.with_reads_ahead(need)))
 
 
 def test_k_out_of_range_is_refused_by_name(qjs):
