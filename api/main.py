@@ -7608,9 +7608,8 @@ async def lifespan(app: FastAPI):
                 while True:
                     time.sleep(interval)
                     try:
-                        from api.services import bg_lane    # a background repair: one lane turn
-                        with bg_lane.turn("breadth-self-heal-loop"):
-                            res = breadth_self_heal.heal_recent(10)
+                        # A background repair: one lane turn per session (heal_lane_pass).
+                        res = breadth_self_heal.heal_lane_pass("breadth-self-heal-loop", 10)
                         healed = res.get("healed") or []
                         if healed:
                             print(f"[breadth-heal] loop healed {len(healed)}: "
