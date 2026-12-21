@@ -2620,8 +2620,57 @@ def _alert_event(alerts: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dic
     last = _said_on(bar_date(bars[fired[-1]].get("t")), bars)
     # ⭐ (2026-12-21, rig P5663mx6: 5 of 6 grades "tells the member to scroll back on the chart to see an alert that draws
     # nothing") an alert puts nothing on the chart, so `unmarked` keeps it out of the "scroll back ... to see" clause
-    return {"key": "__alert", "label": "Alert", "count": len(fired), "on": len(fired), "last": last, "unmarked": True,
+    return {"key": ALERT_KEY, "label": "Alert", "count": len(fired), "on": len(fired), "last": last, "unmarked": True,
             **({"back": len(bars) - 1 - fired[-1]} if last else {})}
+
+
+#: ⭐⭐ (2026-12-21, rig grades on M028, N118, N158: 53 notes "an alert added in a follow-up is never shown firing; only the
+#: source confirms it") AN ALERT THE PROGRAM CALLS IS ALWAYS COUNTED, AND SAID FIRST WHEN IT IS WHAT THE MEMBER ASKED FOR.
+#: `_alert_event` adds the alert to the line only when it fired on the bars read, and the check reads one year unless
+#: something else sends it to the chart's longer history: "add an alert when it crosses back above the lower level" over a
+#: year with no such cross shipped with no word of the alert at all. A program that calls `bar.alert(` and fired none is
+#: (1) counted on the longer history (`_verify_js`), (2) said as "`Alert` has not fired" on the bars the line names when it
+#: still fired none, and (3) put first among the events when the ask names an alert, so the two events the line says
+#: include it. An alert that never fired is a fact, never a finding: rare is what an alert may be for.
+_JS_ALERT_RX = re.compile(r"\bbar\s*\.\s*alert\s*\(")
+#: ...except one made only where the chart ends (`bar.isLast` in the same statement): it cannot fire on a finished bar, so
+#: its count over the history says nothing and is not said
+_JS_ALERT_LIVE_RX = re.compile(r"\bisLast\b[^;{}]{0,200}\{?[^;{}]{0,200}\bbar\s*\.\s*alert\s*\(")
+_ALERT_ASK_RX = re.compile(r"\b(?:alerts?|alarms?|notif(?:y|ies|ication)s?|ping\s+me|tell\s+me\s+when|let\s+me\s+know)\b", re.I)
+ALERT_KEY = "__alert"
+
+
+def calls_alert(source: Any) -> bool:
+    """Does this JavaScript program call `bar.alert(` on finished bars (`//` comments not read)? Never raises."""
+    if not isinstance(source, str):
+        return False
+    code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+    return bool(_JS_ALERT_RX.search(code)) and not _JS_ALERT_LIVE_RX.search(code)
+
+
+def alert_uncounted(facts: Mapping[str, Any], source: Any) -> bool:
+    """Does the program call an alert that the run's facts hold no count of (it fired on none of the bars read)?"""
+    try:
+        return calls_alert(source) and not any(e.get("key") == ALERT_KEY for e in facts.get("events") or [])
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def with_alert_said(facts: Dict[str, Any], source: Any, message: Any) -> Dict[str, Any]:
+    """``facts`` with the program's alert as an event when it fired on no bar (count 0: "`Alert` has not fired"), and that
+    event first when the ask names an alert. Facts of a program that calls no alert are returned as they are. Never raises."""
+    try:
+        events = list(facts.get("events") or [])
+        if alert_uncounted(facts, source):
+            events.append({"key": ALERT_KEY, "label": "Alert", "count": 0, "on": 0, "last": None, "unmarked": True})
+        said = [e for e in events if e.get("key") == ALERT_KEY]
+        if not said:
+            return facts
+        if isinstance(message, str) and _ALERT_ASK_RX.search(message):
+            events = said + [e for e in events if e.get("key") != ALERT_KEY]
+        return {**facts, "events": events}
+    except Exception:                                  # noqa: BLE001 -- a fact that cannot be read is not said
+        return facts
 
 
 def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any],
@@ -3178,7 +3227,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
-                             or counted_short(v.facts, meta, cols) or v.facts.get("results")):
+                             or counted_short(v.facts, meta, cols) or v.facts.get("results")
+                             or alert_uncounted(v.facts, source)):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = history()
             again = None
@@ -3205,6 +3255,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         reach = unseen_states(reached[0], reached[1], message)
         if reach:
             v.facts = {**v.facts, "unseen": reach["unseen"], "seen_states": reach["seen"]}
+        v.facts = with_alert_said(v.facts, source, message)   # (2026-12-21) the program's alert: counted, and said
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         # ⭐⭐ (2026-12-21) a mark on every bar that is the member's own level holding on every bar: advice, not a repair
         v.findings, held_level = held_member_level(v.findings, source, meta, cols, rows,
