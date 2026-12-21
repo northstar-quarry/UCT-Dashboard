@@ -4821,7 +4821,7 @@
       "where": [
         "web"
       ],
-      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) the 260-day breadth window and the rs-rankings JSON body (2026-12-21), one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
+      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) the 260-day breadth window and the rs-rankings JSON body, the shared breadth brief and the deep breadth analogues (2026-12-21), one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
       "note": "Lane Q 2026-12-20 (production post-deploy harness): in round 0 (+23 s) and the next deploys' first rounds, etf-index-symbols 5.6-32.5 s, positioning overview 22.3-41.0 s, breadth brief 7.9-45.8 s. The dashboard chain starts at +20 s and reaches its breadth steps minutes later; it never built the 260-day window or the live payload. Rails: tests/test_round0_warm_carries.py."
     },
     "POSITIONING_OVERVIEW_CARRY": {

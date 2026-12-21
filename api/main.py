@@ -1449,8 +1449,10 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
 # so round 0 made them inside a member's request (12.5 s at +29 s). Made here they cost ~1.5 s, off the request path.
 # "breadth-brief" (2026-12-21): the shared latest brief (`breadth_monitor.latest_brief`), 19.4 s in round 0 of the
 # first market-hours deploy; made here right after the 260-day window it reads.
+# "breadth-analogues" (2026-12-21): the deep analogue match (2008+ history, held 6 h per process and dropped only by the
+# EOD push) is rebuilt by every new process; 12.2 s in round 0 of the first market-hours deploy.
 ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "breadth-brief", "rs-rankings-body",
-                     "positioning-overview")
+                     "breadth-analogues", "positioning-overview")
 
 
 def _round0_warm_step(label: str):
@@ -1475,6 +1477,10 @@ def _round0_warm_step(label: str):
         from api.routers.rs_ranking import warm_body
         warm_body()
 
+    def _breadth_analogues():
+        from api.services.breadth_analogues import find_deep_analogues
+        find_deep_analogues(top_n=5)                     # the route's default (`top_n=5`, no `date`)
+
     def _breadth_brief():
         from api.routers.breadth_monitor import latest_brief
         from api.services import breadth_brief_writer as writer
@@ -1482,7 +1488,7 @@ def _round0_warm_step(label: str):
             latest_brief()
 
     return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning, "rs-rankings-body": _rs_body,
-            "breadth-brief": _breadth_brief,
+            "breadth-brief": _breadth_brief, "breadth-analogues": _breadth_analogues,
             "breadth-live": _breadth_live, "breadth-260": _breadth_260}[label]
 
 
