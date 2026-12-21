@@ -119,13 +119,8 @@ MORE_DOOR_EXEMPT = {
     "pages/LiveFlow.jsx": "OPEN: Options Flow / Live Flow files are Ravi's (partner-owned); the chart hold has no visible door yet",
     "pages/LiveFlowMassive.jsx": "OPEN: Options Flow / Live Flow files are Ravi's (partner-owned); the chart hold has no visible door yet",
     "pages/OptionsFlow.jsx": "OPEN: Options Flow redesign files are Ravi's (partner-owned); the chart hold has no visible door yet",
-    "pages/ThemeTrackerPage.jsx": "OPEN: a row tap selects the stock in place; the ticker menu has no visible door on this page yet",
-    "pages/calendar/CalendarDayTable.jsx": "OPEN: a row tap opens the earnings peek, not the ticker hub; no visible ticker-menu door yet",
-    "pages/calendar/EarningsCard.jsx": "OPEN: a card tap opens the earnings peek, not the ticker hub; no visible ticker-menu door yet",
-    "pages/calendar/EarningsTile.jsx": "OPEN: a tile tap opens the earnings peek, not the ticker hub; no visible ticker-menu door yet",
     "pages/journal-2-0/components/notebook/widgetBuilder/sections/MeasureSection.jsx": "not a menu: the hold only reveals the measure's own description, which is also its accessible description",
-    "components/chart/ChartMarginHandles.jsx": "OPEN: a hold on a chart margin arrow opens its colour picker; the small on-chart handles have no visible door yet",
-    "pages/calendar/WireView.jsx": "OPEN: a row tap opens Research; no visible ticker-menu door yet",
+    "components/chart/ChartMarginHandles.jsx": "the hold on an arrow opens its colour picker; the visible door is the chart menu's \"Margin arrow color…\" item (StockChart, reached by the chart's ⋯), which opens the same picker through registerDoor",
 }
 
 
@@ -171,6 +166,11 @@ DOORS = {
     "components/StockChart.jsx": "chartMenuDoorRef.current?.(",
     "components/mobile/TickerHubSheet.jsx": "tickerActions.openMenu(e, sym)",
     "components/TickerPopup.jsx": "tickerActions.openMenu(e, activeSym)",
+    "pages/calendar/CalendarDayTable.jsx": "openMenu(ev, e.sym)",
+    "pages/calendar/EarningsCard.jsx": "openMenu(ev, entry.sym)",
+    "pages/calendar/EarningsTile.jsx": "openMenu(ev, e.sym)",
+    "pages/calendar/WireView.jsx": "ta.openMenu(ev, r.sym)",
+    "pages/ThemeTrackerPage.jsx": "tickerActions.openMenu(ev, h.sym)",
 }
 
 
@@ -190,6 +190,20 @@ def test_each_door_opens_the_same_menu_as_its_hold():
     css = (ROOT / "components/StockChart.module.css").read_text(encoding="utf-8")
     assert "right: calc(var(--price-axis-w, 56px) + 2px);" in css
     assert ".wrapper > .chartMoreDoor:not([data-axis-w]) { visibility: hidden; }" in css
+    # the calendar doors get the SAME useTickerActions() whose longPressProps the hold spreads: the table and the week
+    # tiles take openMenu from the parent that owns `ta`, beside its longPressProps
+    dt = (ROOT / "pages/calendar/CalendarDayTable.jsx").read_text(encoding="utf-8")
+    assert "longPressProps={ta.longPressProps} openMenu={ta.openMenu}" in dt
+    wk = (ROOT / "pages/calendar/WeekView.jsx").read_text(encoding="utf-8")
+    assert wk.count("longPressProps={ta.longPressProps} openMenu={ta.openMenu}") == 3
+    assert "longPressProps={longPressProps} openMenu={openMenu}" in wk
+    # the margin-arrow picker: the chart menu item calls the door ChartMarginHandles registers, and that door calls
+    # the very menuRef the arrow's hold calls (one picker, ChartMarginArrows)
+    assert "if (marginArrowsDoorRef.current) items.push({ id: 'pr-arrow-color', label: 'Margin arrow color…', onSelect: () => marginArrowsDoorRef.current?.('top') })" in sc
+    assert "registerDoor={registerMarginArrowsDoor}" in sc
+    mh = (ROOT / "components/chart/ChartMarginHandles.jsx").read_text(encoding="utf-8")
+    assert "menuRef.current?.(which, r.left, r.bottom + 4, el.ownerDocument)" in mh
+    assert "menuRef.current?.(which, x, y, target.ownerDocument)" in mh
 
 
 def test_the_door_is_touch_only_44px_and_named():

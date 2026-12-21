@@ -10,6 +10,7 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import TickerActionsMenu, { useTickerActions } from '../../components/TickerActions'
+import MoreDoor from '../../components/mobile/MoreDoor'
 import styles from './WireView.module.css'
 import { formatCompactTerminal, formatNumber, formatPercent } from '../../lib/presentation/presentationPrimitives'
 import { useWire } from './useWire'
@@ -146,8 +147,9 @@ export default function WireView({ dateStr }) {
         // construction, navigating to the same canonical Research
         // destination.
         return (
+          // The row is a <button>, so its touch door is a SIBLING (Lane Y7): a button cannot hold a button.
+          <div key={r.sym} className={styles.rowItem}>
           <button
-            key={r.sym}
             type="button"
             className={`${styles.row} ${styles.rowBtn} ${weightOf(r)}`}
             onClick={() => navigate(`/research/${r.sym}`)}
@@ -175,6 +177,8 @@ export default function WireView({ dateStr }) {
               </span>
             )}
           </button>
+          <MoreDoor className={styles.rowDoor} label={r.sym} onOpen={(ev) => ta.openMenu(ev, r.sym)} />
+          </div>
         )
       })}
       {ta.menu && <TickerActionsMenu menu={ta.menu} onClose={ta.closeMenu} />}
