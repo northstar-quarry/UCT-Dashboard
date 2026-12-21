@@ -12,9 +12,9 @@
 .header {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  min-height: 60px;
+  min-height: 56px;
   box-sizing: border-box;
   padding: 12px 20px;
   margin: calc(-1 * var(--page-pad-top, 20px)) calc(-1 * var(--page-pad-x, 24px)) 16px;
@@ -32,9 +32,10 @@
 
 .heading {
   margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: 0;
+  white-space: nowrap;
   color: var(--text-heading);
 }
 
@@ -206,13 +207,13 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 10px 16px;
+  padding: 10px var(--space-md, 12px);
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--text-md, 13px);
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
@@ -321,22 +322,21 @@
 /* ── Segmented control (Trades / Journal surfaces) ────────────────────────── */
 
 .segBar {
+  /* Tabs, as the Journal board's own (Overview / Edge / Risk) and every Charts tab strip: plain labels, the open one
+     bright with a 2px gold line under it (UCT Signature 2b.1). Was a gold-text pill segment. */
   display: inline-flex;
-  gap: 4px;
-  padding: 3px;
+  gap: var(--space-lg);
   margin-bottom: 16px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-pill);
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 .segBtn {
   display: inline-flex;
   align-items: center;
-  padding: 6px 16px;
+  padding: var(--space-sm) 2px;
   background: transparent;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: 0;
   color: var(--text-muted);
   font-family: inherit;
   font-size: 13px;
@@ -350,9 +350,25 @@
 }
 
 .segBtnActive {
-  background: var(--bg-surface);
-  color: var(--ut-gold);
+  color: var(--text-bright);
+  box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
+
+/* The Journal's buttons in UCT Signature: the app-wide .btn-primary is a gold fill and .btn-ghost gold text; inside the
+   Journal a primary action is the soft button one step brighter, a ghost one plain text (docs/uct-signature-style.md:
+   no gold buttons). Scoped to the Journal, so the rest of the app keeps its own until it is converted. */
+.root :global(.btn-primary) {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text-bright);
+  border-color: transparent;
+  box-shadow: none;
+}
+.root :global(.btn-primary:hover:not(:disabled)) {
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text-bright);
+}
+.root :global(.btn-ghost) { color: var(--text); }
+.root :global(.btn-ghost:hover:not(:disabled)) { color: var(--text-bright); background: color-mix(in srgb, var(--text) 7%, transparent); }
 
 .surfaceFallback {
   min-height: 240px;
@@ -424,6 +440,11 @@
 @media (max-width: 1024px) {
   .settingsPill { min-width: var(--tap-min); min-height: var(--tap-min); }
 }
+/* The tab rail (Today .. Compass) on the touch tier: #5576 took its type to 13 px, which left each tab 42 px
+   tall at 820 (mobile webkit audit, /journal tablet tapLt44 1 -> 7). The floor keeps the calmer type. */
+@media (max-width: 1024px) {
+  .navItem { min-height: var(--tap-min); }
+}
 
 /* ── D2 (design finding D-1): the phone Notebook's folded header ─────────────
    Measured at 390 px on fa6710394 (docs/notebook/proof/d2-before-fa6710394):
@@ -488,4 +509,29 @@
    ⛔ Phone only, Notebook routes only. Rail: JournalLayout.compactHeader.test.jsx. */
 @media (max-width: 640px) {
   .root[data-compact-header][data-tools-door]:not([data-tools-open]) .header { display: none; }
+}
+
+/* iOS app program (2026-12-19), one floating control per screen (mobile plan §2.10, Journal P0 "drop the duplicate
+   FAB"): the phone "+ Log" FAB duplicated the header's own Log Trade, one tap away at the top of the same page, and
+   stacked a second floating control beside the Compass orb over the new tab bar. Not drawn; the header button is
+   the door (same add flow, same modals). */
+@media (max-width: 640px) {
+  .logFab { display: none; }
+}
+
+/* D18 (Lane L2, 2026-12-20): ONE title on the touch tiers. At <=1024 px the app's top bar (MobileNav)
+   already names the page "Journal", so the in-page "Trade Journal" title was a second one above the
+   tools. It stays in the document as the page's h1 for VoiceOver (the top bar's title is not a
+   heading), only off-screen. The desktop tier (>=1025, no top bar) keeps it as it was. */
+@media (max-width: 1024px) {
+  .heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
 }

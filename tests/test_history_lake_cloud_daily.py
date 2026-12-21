@@ -113,7 +113,8 @@ def _raw(tmp_path):
 def _vendor(raw, days):
     objs = {}
     for d in days:
-        objs[f"{CD.VENDOR_PREFIX}{d[:4]}/{d}.csv.gz"] = (raw / d[:4] / f"{d}.csv.gz").read_bytes()
+        # the vendor's month folder (seen 2026-12-19): a hand-built path without it is a 403
+        objs[f"{CD.VENDOR_PREFIX}{d[:4]}/{d[5:7]}/{d}.csv.gz"] = (raw / d[:4] / f"{d}.csv.gz").read_bytes()
     return FakeS3(objs)
 
 
@@ -290,6 +291,14 @@ def test_the_lag_check_is_loud_past_one_session_and_quiet_across_a_holiday():
     assert CD.lag_sessions("2026-11-25", []) == 0
 
 
+def test_downloads_use_the_listed_key_whatever_the_vendors_folders():
+    listing = [("us_stocks_sip/minute_aggs_v1/2026/12/2026-12-16.csv.gz", 7),
+               ("us_stocks_sip/minute_aggs_v1/2025/2025-11-03.csv.gz", 9),
+               ("us_stocks_sip/minute_aggs_v1/2026/12/readme.txt", 1)]
+    assert CD.vendor_keys(listing) == {"2026-12-16": "us_stocks_sip/minute_aggs_v1/2026/12/2026-12-16.csv.gz",
+                                       "2025-11-03": "us_stocks_sip/minute_aggs_v1/2025/2025-11-03.csv.gz"}
+
+
 def test_vendor_listing_and_pack_keys():
     assert CD.vendor_sizes([("us_stocks_sip/minute_aggs_v1/2026/2026-11-25.csv.gz", 5),
                             ("us_stocks_sip/minute_aggs_v1/2026/notes.txt", 1)]) == {"2026-11-25": 5}
@@ -418,7 +427,7 @@ def test_a_ledger_day_the_live_index_does_not_hold_is_folded_again(world):
     tmp_path, raw, r2, vend = world
     led = json.loads(r2.objects[f"{PREFIX}state/ledger.json"])
     for d in DAYS_B:                                              # claimed (true sizes), never published
-        led["days"][d] = {"size": len(vend.objects[f"{CD.VENDOR_PREFIX}{d[:4]}/{d}.csv.gz"]), "rows": 1}
+        led["days"][d] = {"size": len(vend.objects[f"{CD.VENDOR_PREFIX}{d[:4]}/{d[5:7]}/{d}.csv.gz"]), "rows": 1}
     r2.objects[f"{PREFIX}state/ledger.json"] = json.dumps(led).encode()
     folded = []
 

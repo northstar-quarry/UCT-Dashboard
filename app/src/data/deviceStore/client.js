@@ -147,6 +147,9 @@ export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 /** '0' here: this browser's pages never name D on screen, for a D chart or a W / M one (see the header): D then waits its
  *  jitter, as before 2026-12-13. Anything else, or no key: named. */
 export const FIRST_SEED_D_KEY = 'uct.deviceStore.firstSeedD'
+/** '0' here: an EXPIRED held D on screen waits the full jitter, as before 2026-12-19 (workerCore THE FOURTH exception).
+ *  Anything else, or no key: it is taken after its own short jitter, last. */
+export const EXPIRED_D_NOW_KEY = 'uct.deviceStore.expiredDNow'
 /** '0' here: this browser's pages neither read nor ask for the EXT packs (see the header). */
 export const EXT_PACKS_KEY = 'uct.deviceStore.ext'
 /** '0' here: this page does not ask for the minute feed at open, only after paint and idle (see the header). */
@@ -203,6 +206,13 @@ export const DS_TTL_MS = 60_000
 /** Background reads that may wait their turn; past it the oldest is dropped (answers null). */
 export const WAITING_READS_MAX = 256
 const SERVED = new Set([...WORKER_SERVED_TFS, ...ETH_SLOTS])
+/** (2026-12-19, diagnostics) The answered worker ops whose times this page keeps (opTimes), newest last. */
+export const OP_LOG_MAX = 64
+
+/** (2026-12-19, diagnostics) The clock an op's times are stamped in, the same as the worker's (workerCore opClock): wall ms
+ *  as `performance.timeOrigin + performance.now()`, one clock on both sides of the message. */
+const _opClock = () => { try { return performance.timeOrigin + performance.now() } catch { return Date.now() } }
+const _pageOrigin = () => { try { return performance.timeOrigin } catch { return 0 } }
 
 /** Did this browser's member hand-set the store ON ('1')? Only then is persistence asked (see the header). */
 const _choseOn = () => { try { return deviceStoreKeyState() === 'on' } catch { return false } }
@@ -220,6 +230,7 @@ function _onVisibilityChange(cb) {
 
 const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_KEY) !== '0' } catch { return true } }
 const _firstSeedD = () => { try { return localStorage.getItem(FIRST_SEED_D_KEY) !== '0' } catch { return true } }
+const _expiredDNow = () => { try { return localStorage.getItem(EXPIRED_D_NOW_KEY) !== '0' } catch { return true } }
 
 const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '0' } catch { return true } }
 
@@ -270,6 +281,7 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   firstSeedD = _firstSeedD,
+  expiredDNow = _expiredDNow,
   extPacks = _extPacks,
   ethPacks = ethPacksWanted, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
@@ -282,6 +294,8 @@ export function createDeviceClient({
   diskSpace = _desktopDisk,
   skew = serverSkewMs,
   serverClock = serverNow,
+  stamp = _opClock,
+  pageOrigin = _pageOrigin,
 } = {}) {
   let worker = null
   let dead = false
@@ -311,6 +325,12 @@ export function createDeviceClient({
   let ethOpen = false            // this page may ask for the extended-hours packs (the header: the first download's turn)
   let ethTimer = null            // ...or waits for it
   /** `_eth` on an ingest ask: nothing until this browser's first download of them may start. */
+  let edOn = null               // EXPIRED_D_NOW_KEY, read once
+  /** The ingest ask's part for EXPIRED_D_NOW_KEY: nothing when on (the worker's default), `expiredD: false` when off. */
+  const _expiredDAsk = () => {
+    if (edOn == null) { try { edOn = expiredDNow() !== false } catch { edOn = true } }
+    return edOn ? {} : { expiredD: false }
+  }
   const _ethAsk = () => {
     const e = _eth()
     if (!e || ethOpen) return e
@@ -341,6 +361,7 @@ export function createDeviceClient({
   const pending = new Map()      // id → resolve
   const sentOf = new Map()       // id → {op, sym, tf, at}: what each unanswered message asked, in the order sent (diagnostics: pendingOps)
   let readTimeouts = 0           // reads the worker did not answer in time (diagnostics)
+  const opLog = []               // (2026-12-19) the answered ops' times, newest last, OP_LOG_MAX at most (diagnostics: opTimes)
   let diskAskErrors = 0          // desktop free-disk asks the bridge failed (diagnostics, TERM-033)
   const cache = new Map()        // `${tf}|${SYM}` → {cols, at, bytes} (LRU: Map order)
   let cacheBytes = 0             // the columns' bytes the cache holds (SYNC_CACHE_MAX_BYTES)
@@ -499,11 +520,16 @@ export function createDeviceClient({
     if (worker) return worker
     try { worker = makeWorker() } catch { dead = true; return null }
     worker.onmessage = (e) => {
+      const at = stamp()
       const m = e?.data
       if (!m) return
       if (m.id != null) {
         const r = pending.get(m.id)
-        if (r) { pending.delete(m.id); r(m.ok ? (m.res ?? null) : null) }
+        if (r) {
+          // (2026-12-19, diagnostics) the op's times: this page's send and this delivery around the worker's own (`tm`)
+          _noteOp(sentOf.get(m.id), m.tm, at)
+          pending.delete(m.id); r(m.ok ? (m.res ?? null) : null)
+        }
       } else if (m.type === 'event') {
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
         if (m.event?.type === 'gen' && m.event.build && isEthSlot(m.event.tf)) ethHeld()
@@ -529,9 +555,24 @@ export function createDeviceClient({
     return worker
   }
 
+  /** (2026-12-19, diagnostics) Keep one answered op's times (opTimes): `o` its sentOf entry, `tm` the worker's stamps
+   *  (workerCore onMessage; none from an older worker), `at` this page's delivery. The entry is handed to the asker
+   *  (`o.onTime`), which stamps its own continuation's end (`c`). Never throws. */
+  function _noteOp(o, tm, at) {
+    try {
+      if (!o) return
+      const w = tm && typeof tm === 'object' ? tm : {}
+      const e = { op: o.op, sym: o.sym, tf: o.tf, u: o.u, n: o.n, bg: o.bg, s: o.s, r: w.r, sv: w.s, o: w.o, e: w.e, p: w.p, pc: w.pc === 1 ? 1 : 0, m: at, c: null }
+      opLog.push(e)
+      if (opLog.length > OP_LOG_MAX) opLog.splice(0, opLog.length - OP_LOG_MAX)
+      if (typeof o.onTime === 'function') o.onTime(e)
+    } catch { /* diagnostics only */ }
+  }
+
   /** One message to the worker and its answer. `timeoutMs` > 0: unanswered after that long, it resolves null and is
-   *  forgotten (an answer that arrives later finds no entry and is ignored). The timer never outlives its answer. */
-  function _call(msg, timeoutMs = 0) {
+   *  forgotten (an answer that arrives later finds no entry and is ignored). The timer never outlives its answer.
+   *  `onTime` (diagnostics): handed the op's times when its answer arrives (_noteOp). */
+  function _call(msg, timeoutMs = 0, onTime = null) {
     const w = _worker()
     if (!w) return Promise.resolve(null)
     const id = nextId++
@@ -539,7 +580,9 @@ export function createDeviceClient({
       let timer = null
       const done = (v) => { sentOf.delete(id); if (timer != null) { clearTimer(timer); timer = null } resolve(v) }
       pending.set(id, done)
-      sentOf.set(id, { op: msg?.op ?? null, sym: msg?.sym ?? null, tf: msg?.tf ?? null, at: now() })
+      let s = null
+      try { s = stamp() } catch { s = null }
+      sentOf.set(id, { op: msg?.op ?? null, sym: msg?.sym ?? null, tf: msg?.tf ?? null, at: now(), s, u: msg?.urgent === true ? 1 : 0, n: pending.size - 1, bg: backgroundOut, onTime })
       if (timeoutMs > 0) {
         timer = setTimer(() => {
           timer = null
@@ -615,7 +658,7 @@ export function createDeviceClient({
       if (background) backgroundOut++
       // (the urgent lane says so: the member's own read pauses the leader's pack download; the leader's feed replay
       // yields to it every slice and never waits on its I/O, workerCore)
-      _call({ op: 'read', sym, tf, ...NO_EXT, ...PIECE, ...(background ? {} : { urgent: true }) }, readTimeoutMs).then((res) => {
+      _call({ op: 'read', sym, tf, ...NO_EXT, ...PIECE, ...(background ? {} : { urgent: true }) }, readTimeoutMs, (e) => { st.tm = e }).then((res) => {
         if (background) backgroundOut--
         settle(res)
         _pump()
@@ -652,7 +695,7 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk() }
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk() }
     let ask = null
     try { ask = diskSpace() } catch { ask = null }
     if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
@@ -678,7 +721,7 @@ export function createDeviceClient({
     if (FIRST_SEED_NEEDS_D.includes(tf) && _dNamed()) _noteInView(FIRST_SEED_D)
     if (inView.has(tf) || !(FIRST_SEED_TFS.includes(tf) || (tf === FIRST_SEED_D && _dNamed()))) return
     inView.add(tf)
-    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk() })
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk() })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */
@@ -791,8 +834,10 @@ export function createDeviceClient({
       }
       const st = { dropped: false, p: null }
       const p = _read(k, String(sym).toUpperCase(), tf, urgent === true, st).then((res) => {
-        if (res && res.t?.length) { const cols = Object.freeze(res); _put(k, cols); return cols }
-        return null
+        let out = null
+        if (res && res.t?.length) { const cols = Object.freeze(res); _put(k, cols); out = cols }
+        if (st.tm) { try { st.tm.c = stamp() } catch { /* diagnostics only */ } }   // (opTimes `cont`: this client's own continuation)
+        return out
       }).finally(() => { if (reads.get(k) === p) reads.delete(k) })
       st.p = p
       if (!st.dropped) reads.set(k, p)
@@ -877,6 +922,33 @@ export function createDeviceClient({
       }
       return { sent, sentN: sentOf.size, waiting: askOf.size }
     },
+    /** ⭐ (2026-12-19, DIAGNOSTICS: perf/device-read-timing) WHERE AN ANSWERED OP'S TIME WENT, newest last, at most `max`:
+     *  only (`sym`, `tf`) when named, only ops sent at or after `since` (page performance.now ms) when named. Each
+     *  {op, sym, tf, u (1: urgent), n (messages already unanswered when sent), bg (background reads out then), at (sent,
+     *  page performance.now ms), q (sent -> the worker took it: its queue), sv (-> the leader's serve began), open (-> the
+     *  read's opens done), read (-> the engine's read done), out (-> posted), dl (posted -> this page's onmessage: the
+     *  page's own queue), cont (-> this client's continuation done), tot (sent -> cont, or -> onmessage), pc (1: waited for
+     *  a piece)}, ms to 0.1; a part the worker did not stamp (not a read, an older worker, a follower tab's leader) is null.
+     *  Read by the switch's record (useSymbolHandoff `rt`) and window.__uctDeviceOps, by nothing that decides. */
+    opTimes({ sym = null, tf = null, since = null, max = 8 } = {}) {
+      const S = sym != null ? String(sym).toUpperCase() : null
+      const T = tf != null ? String(tf) : null
+      let org = 0
+      try { org = pageOrigin() } catch { org = 0 }
+      const d = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) * 10) / 10 : null)
+      const out = []
+      for (let i = opLog.length - 1; i >= 0 && out.length < max; i--) {
+        const e = opLog[i]
+        if (S != null && String(e.sym ?? '').toUpperCase() !== S) continue
+        if (T != null && String(e.tf) !== T) continue
+        const at = Number.isFinite(e.s) ? Math.round((e.s - org) * 10) / 10 : null
+        if (since != null && !(at >= since)) continue
+        const sv = Number.isFinite(e.sv) ? e.sv : null
+        out.push({ op: e.op, sym: e.sym, tf: e.tf, u: e.u, n: e.n, bg: e.bg, at, q: d(e.s, e.r), sv: d(e.r, sv), open: d(sv, e.o), read: d(e.o, e.e),
+          out: d(Number.isFinite(e.e) ? e.e : e.r, e.p), dl: d(e.p, e.m), cont: d(e.m, e.c), tot: d(e.s, Number.isFinite(e.c) ? e.c : e.m), pc: e.pc })
+      }
+      return out.reverse()
+    },
     /** Diagnostics: the asks held (each with a read still waiting, plus the one this task is filling). */
     asksHeld() { return asks.length },
     /** Diagnostics: reads the worker did not answer within READ_TIMEOUT_MS. */
@@ -933,7 +1005,7 @@ export function getDeviceClient() {
   if (!_default) {
     _default = createDeviceClient()
     // ...and `window.__uctDeviceInfo()`: all of it (the packs held; `live`: today's feed and its `resyncs`)
-    try { if (typeof window !== 'undefined') { window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null); window.__uctDeviceInfo = () => _default.info() } } catch { /* locked-down host */ }
+    try { if (typeof window !== 'undefined') { window.__uctDeviceSpace = () => _default.info().then((i) => i?.space ?? null); window.__uctDeviceInfo = () => _default.info(); window.__uctDeviceOps = (o) => _default.opTimes(o) } } catch { /* locked-down host */ }
   }
   return _default
 }

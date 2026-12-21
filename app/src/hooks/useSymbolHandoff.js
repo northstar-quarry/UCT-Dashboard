@@ -79,6 +79,8 @@ const deviceWhy = (sym, tf) => { const src = deviceSource(); return src ? src.wh
 // ⭐ DIAGNOSTICS FOR A TESTER ONLY (review of #2537, L2: diag.deviceDiagOn): a record costs a worker lookup per switch
 // the device did not paint, which no member on the default should pay. Read once per page load, like DEVICE.
 const DIAG = DEVICE && deviceDiagOn()
+/** (2026-12-19) The record's `rt`: this chart's device reads sent in the last this-many ms (diag.js). */
+const RT_WINDOW_MS = 5000
 if (DIAG) exposeDeviceDiag({ liveTiming: () => deviceSource()?.liveTiming?.() ?? null })
 // ⭐ THE FIELD INSTRUMENT FOR SWITCH SPEED (lib/switchSpeed.js, 2026-11-23), wired once per page load: it is told
 // of each key press by the group (handoffGroups.beginGroupSwitch), of each member chart's paint record
@@ -462,6 +464,13 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
         ops = { ...o, mine: m ? m.pos : null }
       }
     } catch { ops = null }
+    // `rt` (2026-12-19, perf/device-read-timing): where this chart's own device reads of the last RT_WINDOW_MS spent their
+    // time (client.opTimes: the worker's queue, its read, the page's delivery, the client's continuation), oldest first
+    let rt = null
+    try {
+      const r = deviceSource()?.opTimes?.({ sym, tf: vtf, since: performance.now() - RT_WINDOW_MS, max: 4 }) ?? null
+      rt = Array.isArray(r) && r.length ? r : null
+    } catch { rt = null }
     // `join` (prefetch.deviceTrailOf): what became of the device copies just offered to this chart's key
     let join = null
     try { join = storePrefetch.deviceTrailOf?.(sym, vtf, INTRADAY.has(String(tf)) ? sess : {}) ?? null } catch { join = null }
@@ -470,7 +479,7 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     const left = outcome === 'left'
     let bars = null
     try { bars = storePrefetch.barsNow?.() ?? null } catch { bars = null }
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, join })
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()

@@ -52,6 +52,15 @@ export function drawingsRange(state, toX, width) {
 export const NEAR_PRICE_REACH = 0.5
 // (a tenth, measured on K012: at a fifth a zone 17 points under candles spanning 96 still counted and took a fifth of the pane)
 export const NEAR_PRICE_TOUCH = 0.1
+//   NEAR_PRICE_BAND_REACH  how far a script LINE that rides with price may carry the scale: the candles' whole range
+//   NEAR_PRICE_BAND_STEP   ...if no bar-to-bar step of it in view is over a quarter of that range (it never jumps)
+export const NEAR_PRICE_BAND_REACH = 1
+export const NEAR_PRICE_BAND_STEP = 0.25
+//   NEAR_PRICE_PCT  a script LINE within this fraction of price is near whatever the candles' range in view. (2026-12-20, drive
+//                   HL1220 multi_timeframe-D005 / ambiguous_clarify-D007: on a 5-minute chart the candles in view spanned
+//                   ~9 points, so yesterday's S1 2.5% under price was "1.8 ranges away" and drawn off the pane; TradingView
+//                   and Deepvue fit it. A level 30% away, a cumulative line, are still far.)
+export const NEAR_PRICE_PCT = 0.03
 
 /**
  * @param state    the layer's render state (`objectRenderState.toRenderState`)
@@ -108,6 +117,92 @@ export function drawingsRangeNearPrice(state, from, to, candles, reach = NEAR_PR
   }
   return min <= max ? { min, max } : null
 }
+
+/**
+ * ⭐⭐ (2026-12-19, plan C1: ONE price-scale policy for every created indicator) Whose plotted LINES join the near-price
+ * fit: a JavaScript script (`compute.kind: 'script'`) AND a Pine script (`'runtime'`). Until now Pine was left out, so a
+ * Pine band (the same ATR% cloud written in Pine) ran under the toolbar where its JavaScript twin fit. Built-ins keep
+ * their own place on the scale (their overlays are guests, `placement.AUTOSCALE_MODES`).
+ */
+export const PRICE_FIT_LINE_KINDS = Object.freeze(['script', 'runtime'])
+export function fitsLinesNearPrice(def) {
+  const kind = def && def.compute && def.compute.kind
+  return PRICE_FIT_LINE_KINDS.includes(kind)
+}
+
+/**
+ * ⭐⭐ (2026-12-20, owner's ruling: a pasted Deepvue indicator "looks the same") A DEEPVUE INDICATOR RUN BY UCT'S DEEPVUE
+ * LAYER FITS EVERY LINE IT DRAWS, AS DEEPVUE DOES. Measured: the owner's ATR% cloud on AMD 5m, Deepvue's scale ran 420 to 820
+ * to hold the 7X..13X levels while the candles sat near 215; UCT's near-price rule (which never squashes the candles for a
+ * far line) left the cloud off the pane. Only a Deepvue port is fitted whole; every other script keeps the near-price
+ * rule. The port is known by the layer's own registration, written by `script_server_lane.port_deepvue`
+ * (`tests/test_deepvue_port_fit_mark.py` holds the server's port to this mark).
+ */
+export const DEEPVUE_PORT_MARK = /\bindicator\(\s*deepvue\(/
+export function fitsWholeLines(def) {
+  const c = def && def.compute
+  return !!c && c.kind === 'script' && typeof c.source === 'string' && DEEPVUE_PORT_MARK.test(c.source)
+}
+
+/**
+ * ⭐⭐ (2026-12-19, eleven grader notes: L012, L026, M029, J023, K029 and others, "the price scale does not stretch to include
+ * the build's levels, so two of the four lines are off screen") THE LINES A SCRIPT PLOTS ON THE PRICE CHART, NEAR PRICE.
+ * A script's plotted line takes no part in the candles' scale (`placement`: a guest never stretches it), so a previous-day
+ * level or a stop a little outside the candles' range was drawn off the pane.
+ * ⛔ THE WHOLE LINE IN VIEW MUST LIE NEAR PRICE (within `reach` of the candles' range, above and below). One that leaves
+ * that band anywhere in view (a cumulative line, a level 30% away, a stop that plunges) counts for nothing: the candles are
+ * never squashed for it.
+ * @param columns  per-bar value arrays (NaN / null where blank), each as long as the bars
+ * @returns {{min:number,max:number}|null}
+ */
+export function linesRangeNearPrice(columns, from, to, candles, reach = NEAR_PRICE_REACH, { whole = false } = {}) {
+  if (!Array.isArray(columns) || !columns.length || !candles) return null
+  if (!(Number.isFinite(from) && Number.isFinite(to) && to > from)) return null
+  if (!(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
+  const span = candles.max - candles.min
+  const pctRoom = Math.abs((candles.max + candles.min) / 2) * NEAR_PRICE_PCT
+  const room = Math.max(span * reach, pctRoom)
+  const lo = candles.min - room
+  const hi = candles.max + room
+  // ⭐⭐ (2026-12-19, the owner's ATR% cloud vs Deepvue: the 13X line and its label ran under the toolbar) A LINE THAT RIDES
+  // WITH PRICE MAY CARRY THE SCALE FURTHER: a band or cloud drawn as multiples of a volatility (7 to 13 ATRs over an
+  // average) lies 0.5 to 0.8 of the candles' range above them, and Deepvue and TradingView fit it whole. It counts out to
+  // NEAR_PRICE_BAND_REACH when it never jumps (no bar-to-bar step over NEAR_PRICE_BAND_STEP of the range): a cumulative
+  // line is still far, a level 30% away still beyond the band, and a stop that plunges still jumps.
+  const bandRoom = span * Math.max(reach, NEAR_PRICE_BAND_REACH)
+  const bandLo = candles.min - bandRoom
+  const bandHi = candles.max + bandRoom
+  const stepMax = span * NEAR_PRICE_BAND_STEP
+  let min = Infinity
+  let max = -Infinity
+  for (const col of columns) {
+    if (!col || !col.length) continue
+    const a = Math.max(0, Math.floor(from))
+    const b = Math.min(col.length - 1, Math.ceil(to))
+    let cmin = Infinity
+    let cmax = -Infinity
+    let step = 0
+    let prev = null
+    for (let i = a; i <= b; i += 1) {
+      const v = col[i]
+      if (!Number.isFinite(v)) { prev = null; continue }
+      if (v < cmin) cmin = v
+      if (v > cmax) cmax = v
+      if (prev !== null && Math.abs(v - prev) > step) step = Math.abs(v - prev)
+      prev = v
+    }
+    if (cmin > cmax) continue
+    const near = cmin >= lo && cmax <= hi
+    const rides = cmin >= bandLo && cmax <= bandHi && step <= stepMax
+    if (!whole && !near && !rides) continue      // a Deepvue port's lines all count (`fitsWholeLines`)
+    if (cmin < min) min = cmin
+    if (cmax > max) max = cmax
+  }
+  return min <= max ? { min, max } : null
+}
+
+/** Both ranges as one (either may be null). */
+export const rangesTogether = (a, b) => (!a ? b || null : !b ? a : { min: Math.min(a.min, b.min), max: Math.max(a.max, b.max) })
 
 /** The lowest low and highest high of the bars in view (`{h, l}` rows), or null. */
 export function candlesInView(bars, from, to) {

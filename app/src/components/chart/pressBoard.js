@@ -54,6 +54,7 @@ export function __resetPressBoardForTests() {
   _stats.big = 0; _stats.busy = 0; _stats.longEnd = -Infinity; _stats.restSlow = 0; _stats.restStill = 0; _stats.clickDrop = 0
   _stats.restQuiet = 0; _stats.restMoved = 0; _stats.restNamed = 0; _stats.restOverdue = 0; _stats.rests.length = 0
   for (const k of ['stages', 'steps', 'pressSteps', 'busy', 'dropped', 'ownLong', 'queued']) _prepStats[k] = 0
+  _pressUntil = -Infinity
   _prepStats.stepMs.length = 0; _own.length = 0
 }
 
@@ -224,8 +225,27 @@ const _afterPaintQuiet = (fn) => {
   return () => { painted(); if (quiet) quiet() }
 }
 let _schedule = _afterPaintQuiet
-/** Tests: the step scheduler (`fn -> cancel`); null restores the default. */
-export function __setRowPrepSchedulerForTests(fn) { _schedule = typeof fn === 'function' ? fn : _afterPaintQuiet }
+// ⭐⭐ (2026-12-19, the RTH sweep of 12-18: linked4 row clicks 41% <=60 ms, linked8 0%. On EVERY late click the queue had run
+// exactly the press's one step and the click dropped the other 3 (prep `steps` +1, `pressSteps` +1, `dropped` +3, on 4 charts;
+// +1/+1/+0 on every click that flipped): the rest (Watchlists ROW_HOVER_REST_MS) never came (the pointer pressed 60 ms after
+// it arrived) and the queued steps waited for input quiet, which the press and its click hold off. So the click flipped ONE
+// chart and drew the other 3 (or 7) as normal switches in its own task: 120-220 ms on 4 charts, 450-680 ms on 8)
+// AFTER A PRESS ON THE STAGED ROW, THE REST OF ITS QUEUE RUNS AT ONCE, ONE CHART PER TASK, EACH IN A TASK OF ITS OWN
+// (`_pressSchedule`, a zero timer: the press's release and click, inputs, go before any of them), for PRESS_PREP_WINDOW_MS
+// from the press's step. A step is one chart's hidden layer (~8-14 ms on the sweep PC, prep.stepMs), so the click waits at most
+// one step, and between the press and its click (70-120 ms) a board of 4 is prepared whole, one of 8 mostly. #5217's busy rule
+// still holds each step (`_tick`), and a measured slow device (slowPressDevice) keeps the input-quiet steps: there a step
+// costs 40 ms and more, and the click would wait behind it.
+/** After a press's step, the staged queue's steps skip the input-quiet wait for this long (ms). */
+export const PRESS_PREP_WINDOW_MS = 600
+let _pressUntil = -Infinity
+const _nextTask = (fn) => { const t = setTimeout(fn, 0); return () => clearTimeout(t) }
+let _pressSchedule = _nextTask
+/** Tests: the step scheduler (`fn -> cancel`) and, optionally, the one after a press; null restores the default. */
+export function __setRowPrepSchedulerForTests(fn, press = undefined) {
+  _schedule = typeof fn === 'function' ? fn : _afterPaintQuiet
+  if (press !== undefined) _pressSchedule = typeof press === 'function' ? press : _nextTask
+}
 const _stands = () => _prep.center != null && typedNextFor(_prep.center) === _prep.sym
 /** Stage `sym` as the row being prepared for the charts on `center` (call BEFORE publishing its name). A new row drops the
  *  queue of the last one; `sym` null ends the staging. */
@@ -247,6 +267,7 @@ export function cancelRowPrep() {
   if (_prep.arm) { _prep.arm(); _prep.arm = null }
   _prepStats.dropped += _prep.q.size
   _prep.q.clear(); _prep.center = null; _prep.sym = null
+  _pressUntil = -Infinity
   _prepStats.queued = 0
 }
 /** Queue chart `owner`'s preparation of the staged row: `step()` re-targets its hidden layer (in a task of its own), `rank()`
@@ -262,9 +283,11 @@ export function enqueueRowPrep(owner, center, step, rank = null) {
 export function dropRowPrep(owner) {
   if (_prep.q.delete(owner)) _prepStats.queued = _prep.q.size
 }
+/** Is the queue in a press's window (its steps then skip the input-quiet wait)? */
+const _pressing = () => _now() < _pressUntil && !slowPressDevice()
 function _armPrep() {
   if (_prep.arm || !_prep.q.size) return
-  _prep.arm = _schedule(_tick)
+  _prep.arm = (_pressing() ? _pressSchedule : _schedule)(_tick)
 }
 function _tick() {
   _prep.arm = null
@@ -303,12 +326,13 @@ function _runOne() {
   return true
 }
 /** (a press on the staged row) ONE chart's preparation now, in the caller's task: the best-ranked queued one. True when one
- *  ran. The rest stay queued for input quiet. */
+ *  ran. The rest follow one per task for PRESS_PREP_WINDOW_MS (no input-quiet wait; a slow device's wait for it stands). */
 export function runRowPrepStep() {
   if (!_stands()) { cancelRowPrep(); return false }
   if (_prep.arm) { _prep.arm(); _prep.arm = null }
   const ran = _runOne()
   if (ran) _prepStats.pressSteps += 1
+  _pressUntil = _now() + PRESS_PREP_WINDOW_MS   // (2026-12-19) the rest of the row before the click, one per task
   _armPrep()
   return ran
 }

@@ -9,11 +9,32 @@ import { render, cleanup, act } from '@testing-library/react'
 import ChartsTitleSync from './ChartsTitleSync'
 import { chartsTitle } from './chartsTitle'
 import { createGroupSymsStore } from './groupSymsStore'
+import { getPlaceDetail, setPlaceDetail } from '../../lib/places'
 
 const frame = () => act(() => new Promise((r) => requestAnimationFrame(() => r())))
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); document.title = '' })
 
 describe('ChartsTitleSync', () => {
+  // Lane Y4 (D5): the chart on screen is the member's place for their other devices (lib/places.js).
+  it('C5 publishes the place: group A\'s symbol and the main chart\'s timeframe; off /charts, nothing', async () => {
+    setPlaceDetail(null)
+    window.history.replaceState(null, '', '/charts')
+    const store = createGroupSymsStore({ A: 'QQQ', B: 'SPY' })
+    const { rerender } = render(<ChartsTitleSync store={store} active tf="D" />)
+    await frame()
+    expect(getPlaceDetail()).toEqual({ path: '/charts', sym: 'QQQ', tf: 'D' })
+    act(() => store.set({ A: 'NVDA', B: 'SPY' }))
+    expect(getPlaceDetail()).toEqual({ path: '/charts', sym: 'NVDA', tf: 'D' })
+    rerender(<ChartsTitleSync store={store} active tf="60" />)
+    await frame()
+    expect(getPlaceDetail()).toEqual({ path: '/charts', sym: 'NVDA', tf: '60' })
+    cleanup()
+    setPlaceDetail(null)
+    window.history.replaceState(null, '', '/breadth')
+    render(<ChartsTitleSync store={store} active tf="D" />)
+    await frame()
+    expect(getPlaceDetail()).toBe(null)
+  })
   it('C4 a swapped group names its symbol at once, before the write; a shell rewrite does not take it back', async () => {
     window.history.replaceState(null, '', '/charts')
     const store = createGroupSymsStore({ A: 'QQQ', B: 'SPY' })

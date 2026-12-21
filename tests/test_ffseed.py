@@ -395,7 +395,7 @@ def _absent_build(**kw):
 def test_the_manifest_carries_the_absent_list_for_the_intraday_timeframes():
     asked = []
     m = _absent_build(absent=lambda asof, syms: asked.append((asof, list(syms))) or ["nada", "GONE"])
-    assert m["absent"] == {"asof": "2026-11-18", "tfs": ["5", "15", "30", "60"], "symbols": ["GONE", "NADA"]}
+    assert m["absent"] == {"asof": "2026-11-18", "tfs": ["5", "15", "30", "60", "1"], "symbols": ["GONE", "NADA"]}
     assert asked == [(date(2026, 11, 18), ["AAA", "BBB", "GONE", "NADA"])]       # asked once, with the build's universe
     assert _absent_build(absent=lambda asof, syms: [])["absent"]["symbols"] == []  # a readable proof naming nobody
 

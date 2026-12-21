@@ -68,7 +68,7 @@ function wedgeContainerStyle({ mirrored, size }) {
     position: 'fixed',
     width: size,
     height: size,
-    bottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_OFFSET_PX + half}px)`,
+    bottom: `calc(var(--m-hub-base, env(safe-area-inset-bottom)) + ${BOTTOM_OFFSET_PX + half}px)`,
   }
   if (mirrored) {
     style.left = `${EDGE_OFFSET_PX + half}px`
@@ -95,7 +95,7 @@ function bubbleStyle({ offset, size, mirrored, colorToken }) {
     position: 'fixed',
     width: size,
     height: size,
-    bottom: `calc(env(safe-area-inset-bottom) + ${bottomPx}px)`,
+    bottom: `calc(var(--m-hub-base, env(safe-area-inset-bottom)) + ${bottomPx}px)`,
     '--hub-bubble-color': colorToken ? `var(${colorToken})` : 'var(--hub-glass-tint-strong)',
   }
   if (mirrored) style.left = `${EDGE_OFFSET_PX + half - size / 2 + offset.x}px`

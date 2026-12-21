@@ -335,6 +335,53 @@ def test_CONTROL_a_choice_that_fits_keeps_its_last_word_and_a_cut_keeps_most_of_
     assert len(js.fit_choice("word " * 40)) >= js.dconv.CHOICE_MAX_CHARS // 2
 
 
+
+# ── (2026-12-19, dev ask M033) an edit that names no colour keeps the colour settings the member has ──────────────────
+_TREND_BEFORE = """indicator({
+  name: 'EMA trend candles',
+  inputs: {
+    len: { type: 'int', default: 21, label: 'EMA length' },
+    slope: { type: 'int', default: 1, label: 'Slope lookback (bars)' },
+    upCol: { type: 'color', default: '#2962ff', label: 'Uptrend colour' },
+    dnCol: { type: 'color', default: '#ff1744', label: 'Downtrend colour' },
+    nCol: { type: 'color', default: '#9598a1', label: 'Grey (otherwise) colour' },
+  },
+  outputs: { up: { type: 'barcolor', label: 'Up' } },
+  compute(bar) { return { up: bar.input.upCol } },
+})"""
+_TREND_AFTER = """indicator({
+  name: 'Trend candles (EMA)',
+  inputs: {
+    len:     { type: 'int', default: 21, label: 'EMA length' },
+    slope:   { type: 'int', default: 3, label: 'Slope lookback (bars)' },
+    upCol:   { type: 'color', default: '#2962ff', label: 'Uptrend colour' },
+    downCol: { type: 'color', default: '#ef5350', label: 'Downtrend colour' },
+    flatCol: { type: 'color', default: '#787b86', label: 'Neutral colour' },
+  },
+  outputs: { trend: { type: 'barcolor', label: 'Trend candles' } },
+  compute(bar) { return { trend: bar.input.upCol } },
+})"""
+
+
+def test_an_edit_that_names_no_colour_keeps_the_members_colour_settings():
+    from api.services.script_js_conversation import kept_colour_settings
+    out = kept_colour_settings(_TREND_BEFORE, _TREND_AFTER, "make rising mean higher than 3 days ago")
+    assert "downCol: { type: 'color', default: '#ff1744'" in out      # found by its label: the key was renamed
+    assert "#ef5350" not in out
+    assert "flatCol: { type: 'color', default: '#787b86'" in out      # a setting the working script did not have
+    assert "slope:   { type: 'int', default: 3" in out                 # the asked change stands
+    assert out.replace("#ff1744", "#ef5350") == _TREND_AFTER           # nothing else moved
+
+
+def test_an_edit_about_the_look_is_left_as_written():
+    from api.services.script_js_conversation import kept_colour_settings
+    for words in ("make the downtrend candles orange", "use a softer colour for the downtrend",
+                  "make the down candles stand out more", "use #ef5350 for down"):
+        assert kept_colour_settings(_TREND_BEFORE, _TREND_AFTER, words) == _TREND_AFTER, words
+    assert kept_colour_settings(None, _TREND_AFTER, "anything") == _TREND_AFTER
+    assert kept_colour_settings(_TREND_BEFORE, _TREND_BEFORE, "change the lookback to 5") == _TREND_BEFORE
+
+
 @pytest.mark.parametrize("long, was, kept", [
     # the cut took the noun ("high") and left the words that only describe it
     ("RS new high: a dot under each bar where the stock's ratio to SPY is at a 50-day high",

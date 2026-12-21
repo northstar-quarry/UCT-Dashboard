@@ -16,6 +16,7 @@ import { isDiscordLaunch } from './utils/discordLaunch'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import PublicOnly from './components/auth/PublicOnly'
+import NoSaleInApp from './components/auth/NoSaleInApp'
 import { VoiceProvider } from './context/VoiceContext'
 // ⭐ W2-C1: UCT Agent's app-level host (admin + per-browser switch; dark otherwise) — the panel on pages that register a host
 import AgentProvider from './agent/AgentProvider'
@@ -23,8 +24,10 @@ import AuthGuard from './components/AuthGuard'
 import Layout from './components/Layout'
 import RouteErrorBoundary from './components/RouteErrorBoundary'
 import IntroAnimation from './components/intro/IntroAnimation'
+import AiConsentHost from './components/AiConsentHost'
 import LogoPrewarm from './components/LogoPrewarm'
 import { isDesktopApp } from './lib/desktopBridge'
+import { isMobileApp } from './lib/nativeBridge'
 import VideoLayerGate from './components/video/VideoLayerGate'
 // Journal 2.0 P4 runtime shell kill-switch (Task A1). Eager (tiny — only imports
 // react) so window.__uctJ2Shell is wired at app boot and the /journal selector
@@ -85,13 +88,26 @@ function lazyPage(path, importer) {
 const DeskUsageReporter = plainLazy(() => import('./components/DeskUsageReporter').catch(() => ({ default: () => null })))
 // The desktop shell's messages. Only ever fetched inside the app (see the mount), so browsers pay nothing.
 const DesktopBridgeSync = plainLazy(() => import('./components/DesktopBridgeSync').catch(() => ({ default: () => null })))
+// X1: a tapped notification navigates in the running page (a few lines; capability-gated inside).
+// lazy: first paint does not wait for it (the phone shell holds a tap until the page subscribes)
+const NativePushTapRouter = plainLazy(() => import('./components/NativePushTapRouter').catch(() => ({ default: () => null })))
+const AlertsCenter = lazy(() => import('./pages/AlertsCenter'))
+// The phone app's minimum-version prompt: fetched only inside the iOS / Android app.
+const PhoneAppUpdate = plainLazy(() => import('./components/PhoneAppUpdate').catch(() => ({ default: () => null })))
+// Lane X2: what changed on the member's other devices, re-read on focus / resume / every 60 s (lib/memberSync.js)
+const MemberSync = plainLazy(() => import('./components/MemberSync').catch(() => ({ default: () => null })))
 const Landing = lazy(() => import('./pages/Landing'))
 const ComingSoon = lazy(() => import('./pages/ComingSoon'))
 const Login = lazy(() => import('./pages/Login'))
 const Signup = lazy(() => import('./pages/Signup'))
 const Subscribe = lazy(() => import('./pages/Subscribe'))
+// the phone app's answer to /subscribe (lib/billingMode.js): no price, no link; Sign out + Delete account
+const NoAccessInApp = lazy(() => import('./pages/NoAccessInApp'))
+const AccountDelete = lazy(() => import('./pages/AccountDelete'))
 const Dashboard = lazyPage('/dashboard', () => import('./pages/Dashboard'))
 const MorningWire = lazyPage('/morning-wire', () => import('./pages/MorningWire'))
+// iOS app program (2026-12-19): the phone and tablet home, the member's own dashboard (lib/memberHome.js).
+const Today = lazyPage('/today', () => import('./pages/today/Today'))
 const ResearchPage = lazyPage('/research', () => import('./pages/research/ResearchPage'))
 // Plain lazy(), not lazyPage() -- lazyPage's `path` is a Map KEY used to
 // prefetch the CURRENT boot route's chunk; reusing '/research' here would
@@ -232,6 +248,7 @@ const RarePreview = lazy(() => import('./pages/admin/RarePreview'))
 const WisdomAdmin = lazy(() => import('./pages/admin/wisdom/WisdomAdmin'))
 const Terms = lazy(() => import('./pages/Terms'))
 const Privacy = lazy(() => import('./pages/Privacy'))
+const Help = lazy(() => import('./pages/Help'))
 const Methodology = lazy(() => import('./pages/Methodology'))
 const MeasuredEdgeMethod = lazy(() => import('./pages/MeasuredEdgeMethod'))
 const RsGlossary = lazy(() => import('./pages/RsGlossary'))
@@ -391,11 +408,13 @@ function OptionsFlowRoute() {
   }
   // TERMINAL-NEXT: `?view=gex[&ticker=SYM]` opens the page on its GEX view (the UCT
   // Terminal's GEX function). Seeds initial state only; a bad ticker falls back to SPY.
+  const t = (params.get('ticker') || '').toUpperCase()
+  const ticker = /^[A-Z][A-Z.-]{0,6}$/.test(t) ? t : null
   if (params.get('view') === 'gex') {
-    const t = (params.get('ticker') || '').toUpperCase()
-    return <OptionsFlow initialMode="gex" initialGexTicker={/^[A-Z][A-Z.-]{0,6}$/.test(t) ? t : null} />
+    return <OptionsFlow initialMode="gex" initialGexTicker={ticker} />
   }
-  return <OptionsFlow />
+  // X7 (2026-12-20): `?ticker=SYM` opens the flow page's Search tab on that ticker (a bad one: the default page).
+  return <OptionsFlow initialTicker={ticker} />
 }
 
 // A Discord Activity launch lands on "/" with Discord's own parameters (see
@@ -423,7 +442,7 @@ export default function App() {
             on public marketing routes: a cold visitor clicking through to the
             landing page must see it immediately, not a 9-second brand film. */}
         {!DISCORD_LAUNCH && ![
-          '/landing', '/pricing', '/compare', '/brokers', '/terms', '/privacy',
+          '/landing', '/pricing', '/compare', '/brokers', '/terms', '/privacy', '/help',
           '/r/chart', '/r/activity', '/r/catalysts', '/r/calendar', '/r/internals', '/r/tweets',
           '/r/flow', '/r/breadth', '/r/themes', '/r/book', '/r/econ',
           '/r/earncards', '/r/earnresults', '/r/movers', '/r/buzz', '/r/cot',
@@ -454,6 +473,9 @@ export default function App() {
           && !INTRO_SKIP_PREFIXES.some((prefix) => window.location.pathname.startsWith(prefix)) && (
           <IntroAnimation />
         )}
+        {/* App Store 5.1.2(i): the one-time AI consent sheet, opened by lib/aiConsent.js on a 428
+            `ai_consent_required`. Renders nothing until then. */}
+        <AiConsentHost />
         {/* Global right-click → "+ Add to Portfolio" on every StockChart.
             Skips silently when logged out; only mounts once at app root. */}
         <Suspense fallback={null}>
@@ -467,7 +489,11 @@ export default function App() {
         <ShortcutRemapGate />
         {/* Desktop-plan G2 measurement: one coarse usage report per member per day. Null render. */}
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
+        <Suspense fallback={null}><MemberSync /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}
+        {isMobileApp() && <Suspense fallback={null}><PhoneAppUpdate /></Suspense>}
+        {/* X1: a tapped notification navigates in this page (capability-gated inside; a no-op without native-push). */}
+        <Suspense fallback={null}><NativePushTapRouter /></Suspense>
         {/* Persistent Desk video player — one instance, survives all routing. */}
         <VideoLayerGate />
         <AgentProvider>
@@ -484,12 +510,12 @@ export default function App() {
               path="/"
               element={DISCORD_LAUNCH
                 ? <DiscordActivity />
-                : <PublicOnly>{COMING_SOON ? <ComingSoon /> : <Landing />}</PublicOnly>}
+                : <NoSaleInApp passSignedIn><PublicOnly>{COMING_SOON ? <ComingSoon /> : <Landing />}</PublicOnly></NoSaleInApp>}
             />
             {/* Always-public marketing landing page — reachable from the
                 in-app logo even while logged in (unlike "/", which redirects
                 authenticated users to their home). */}
-            <Route path="/landing" element={<PreLaunchGate><Landing /></PreLaunchGate>} />
+            <Route path="/landing" element={<NoSaleInApp><PreLaunchGate><Landing /></PreLaunchGate></NoSaleInApp>} />
             {/* ⛔ OUTSIDE <AuthGuard/> DELIBERATELY, and it is not a hole.
                 AuthGuard redirects an unauthenticated visitor to /login with no
                 way back, which for the Browser Capture handshake means the
@@ -513,7 +539,7 @@ export default function App() {
             <Route path="/journal/share" element={<ShareTargetPage />} />
             <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
             <Route path="/signup" element={<PreLaunchGate><Signup /></PreLaunchGate>} />
-            <Route path="/subscribe" element={<PreLaunchGate><Subscribe /></PreLaunchGate>} />
+            <Route path="/subscribe" element={<NoSaleInApp inApp={<NoAccessInApp />}><PreLaunchGate><Subscribe /></PreLaunchGate></NoSaleInApp>} />
             <Route path="/forgot-password" element={<PublicOnly><ForgotPassword /></PublicOnly>} />
             <Route path="/reset-password" element={<ResetPassword />} />
             {/* Admin-issued single-use login link for the synthetic device-test account.
@@ -524,6 +550,10 @@ export default function App() {
             <Route path="/verify-pending" element={<VerifyPending />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            {/* The public help page = App Store Connect's Support URL (guideline 1.5): contact, account deletion,
+                reporting, legal. Same class as /terms and /privacy: static, no member data, nothing for sale, so it
+                sits outside <AuthGuard/> and <NoSaleInApp/> and renders signed out, in a browser and in the iOS app. */}
+            <Route path="/help" element={<Help />} />
             <Route path="/methodology" element={<Methodology />} />
             {/* The "Measured edge" chip's Method link (owner decision 2): how the outcome replay works. Public,
                 same class as /methodology; the path is api/services/measured_edge.METHOD_URL. */}
@@ -540,14 +570,14 @@ export default function App() {
             {/* Public marketing comparison page (UCT vs. TradeZella/TraderSync/
                 Tradervue). Not in FREE_PAGES — that gates logged-in nav; this is
                 a fully public page reachable while logged out or in. */}
-            <Route path="/compare" element={<PreLaunchGate><Compare /></PreLaunchGate>} />
+            <Route path="/compare" element={<NoSaleInApp><PreLaunchGate><Compare /></PreLaunchGate></NoSaleInApp>} />
             {/* Public "Verified Sync" marketing page — the broker-trust surface.
                 Static content only (no user data), so it is safe to serve
                 logged-out, outside AuthGuard. */}
-            <Route path="/brokers" element={<PreLaunchGate><BrokersPage /></PreLaunchGate>} />
-            {/* Public pricing page — the ONE plan, 7-day
-                no-card trial, honest scope. Adapts CTA to auth state. */}
-            <Route path="/pricing" element={<PreLaunchGate><Pricing /></PreLaunchGate>} />
+            <Route path="/brokers" element={<NoSaleInApp><PreLaunchGate><BrokersPage /></PreLaunchGate></NoSaleInApp>} />
+            {/* Public pricing page — the ONE plan, no free
+                trial (2026-12-19), honest scope. Adapts CTA to auth state. */}
+            <Route path="/pricing" element={<NoSaleInApp><PreLaunchGate><Pricing /></PreLaunchGate></NoSaleInApp>} />
 
             {/* 🔴 THE FAR END OF A SCREENER SHARE LINK.
                 `GET /api/screener/shared/{share_token}` has been served all
@@ -649,6 +679,9 @@ export default function App() {
                 {/* ⚰️ Dashboard HIDDEN (owner 2026-11-11): Charts is the home now. The page is
                     kept (the `Dashboard` lazy import above) — restore by rendering it here again. */}
                 <Route path="/dashboard" element={<Navigate to="/charts" replace />} />
+                <Route path="/today" element={<Today />} />
+                {/* X7 (2026-12-20): every price alert at one URL (ALERTS_PATH in pages/alertsCenterPath.js; tests/test_view_urls.py holds the two equal). */}
+                <Route path="/alerts" element={<AlertsCenter />} />
                 <Route path="/morning-wire" element={<MorningWire />} />
                 <Route path="/uct-20" element={<UCT20 />} />
                 <Route path="/breadth" element={<Breadth />} />
@@ -800,6 +833,8 @@ export default function App() {
                 <Route path="/journal-2-0/wrapped/:year" element={<><J2RouteFocus /><J2WrappedSurface /></>} />
                 <Route path="/support" element={<Support />} />
                 <Route path="/settings" element={<Settings />} />
+                {/* iOS PR-7b: every signed-in member, paid or not (AuthGuard lets it through) */}
+                <Route path="/account/delete" element={<AccountDelete />} />
                 <Route path="/admin" element={<Admin />} />
                 <Route path="/catalysts/history" element={<CatalystsHistory />} />
                 <Route path="/admin/chart-health" element={<AdminSubpage title="Chart health"><ChartHealth /></AdminSubpage>} />

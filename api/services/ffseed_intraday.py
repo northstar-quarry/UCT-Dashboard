@@ -126,7 +126,6 @@ from api.services import ffseed_onemin as onemin
 
 log = logging.getLogger(__name__)
 
-_LEDGER_FILE = "ffseed_intraday_complete.json"
 #: Seconds after the extended session's end before the pass may ask (the bar contract's own seal lag,
 #: `bar_contract.SEAL_LAG_S`, is 45 s: a bucket is final once the provider was asked that long after it ended).
 SETTLE_S = 60
@@ -254,31 +253,10 @@ def first_day(asof: date, last_ts: Optional[int], reach_days: int) -> Optional[d
 # the ledger: what this pass proved complete for ONE as-of session
 # --------------------------------------------------------------------------------------------
 
-def _ledger_path() -> str:
-    return os.path.join(os.environ.get("DATA_DIR", "/data"), _LEDGER_FILE)
-
-
-def _empty(asof: date) -> dict:
-    return {"v": 1, "asof": asof.isoformat(), "tfs": {tf: {} for tf in ffseed.GATED_TFS}}
-
-
-def load_ledger(asof: date) -> dict:
-    """The ledger for `asof`; one for another session, a missing or an unreadable one is EMPTY (nothing
-    is known complete)."""
-    try:
-        with open(_ledger_path(), encoding="ascii") as f:
-            led = json.load(f)
-        if (isinstance(led, dict) and led.get("v") == 1 and led.get("asof") == asof.isoformat()
-                and isinstance(led.get("tfs"), dict)):
-            out = _empty(asof)
-            for tf in out["tfs"]:
-                e = led["tfs"].get(tf)
-                if isinstance(e, dict):
-                    out["tfs"][tf] = e
-            return out
-    except Exception:  # noqa: BLE001
-        pass
-    return _empty(asof)
+# the ledger's reader lives in ffseed_intraday_proof (2026-12-20): bars_prewarm reads it at boot, and this module's
+# thread pools must stay out of bars-api's import graph (tests/test_bars_spawns_leave_serving_cpu.py)
+from api.services.ffseed_intraday_proof import (  # noqa: E402,F401 - re-exported: the one reader
+    _LEDGER_FILE, _empty, _holds, _ledger_path, _store_rev, known_complete, load_ledger)
 
 
 def save_ledger(led: dict) -> None:
@@ -291,35 +269,6 @@ def save_ledger(led: dict) -> None:
         log.warning("[ffseed-intraday] could not write the ledger")
 
 
-def _store_rev(sym: str, tf: str) -> int:
-    """The store's revision of a series (`bars_sqlite.series_meta`): it changes on every write and when
-    the store is replaced wholesale. 0 = no write recorded (or an unreadable store)."""
-    from api.services import bars_sqlite
-    return int(bars_sqlite.series_meta(sym, tf).get("rev") or 0)
-
-
-def _holds(entry, sym: str, tf: str, rev: Callable[[str, str], int]) -> bool:
-    """A ledger entry is `[revision after the pass's write, first day written, check instant of the rows
-    written]` (the instant since 2026-11-22; older entries have two items); it proves the series complete
-    while the store's revision is still that one (read only when there is an entry)."""
-    return isinstance(entry, list) and len(entry) in (2, 3) and int(entry[0]) == int(rev(sym, tf))
-
-
-def known_complete(asof: date, *, rev: Callable[[str, str], int] = None,
-                   ledger: Optional[dict] = None) -> Callable[[str, str], bool]:
-    """`(symbol, timeframe) -> bool`: the pass proved this series complete for `asof` and it has not been
-    written since (see the module doc). Anything it cannot read answers False."""
-    led = ledger if ledger is not None else load_ledger(asof)
-    rev = rev or _store_rev
-
-    def complete(sym: str, tf: str) -> bool:
-        try:
-            s, t = str(sym).upper(), str(tf)
-            return _holds(led["tfs"].get(t, {}).get(s), s, t, rev)
-        except Exception:  # noqa: BLE001 - unknown is not complete
-            return False
-
-    return complete
 
 
 # --------------------------------------------------------------------------------------------

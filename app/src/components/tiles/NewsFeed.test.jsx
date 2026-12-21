@@ -161,4 +161,15 @@ describe('card/chip nesting fix (A2R-05 continuation)', () => {
     expect(openSpy).toHaveBeenCalledWith('http://reuters.com/nvda', '_blank', 'noopener,noreferrer')
     expect(screen.queryByTestId('chart-modal')).not.toBeInTheDocument()
   })
+
+  test('in the phone app the card hands the article to the shell (Safari view), opening no tab', async () => {
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: ['openExternal'], openExternal: vi.fn(async () => {}) }
+    try {
+      renderWithProviders(<NewsFeed data={tickerData} />)
+      const user = userEvent.setup()
+      await user.click(screen.getByText('Reuters'))
+      await waitFor(() => expect(window.uctNative.openExternal).toHaveBeenCalledWith('http://reuters.com/nvda'))
+      expect(openSpy).not.toHaveBeenCalled()
+    } finally { delete window.uctNative }
+  })
 })

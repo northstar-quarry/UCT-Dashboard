@@ -30,11 +30,30 @@ def annual_available() -> bool:
     return bool(STRIPE_PRICE_ID_ANNUAL)
 
 
-TRIAL_PERIOD_DAYS = 7
+#: Hard ceiling on the STRIPE_TRIAL_DAYS knob (Stripe itself allows up to 730).
+TRIAL_DAYS_MAX = 30
+
+
+def trial_period_days() -> int:
+    """Days of free trial a NEW Stripe checkout grants, read per call.
+
+    Owner decision 2026-12-19: NO free trial anywhere (web and the iOS app must
+    match), so the default is 0. The knob `STRIPE_TRIAL_DAYS` exists only so the
+    old 7-day card-required trial can come back without a deploy (set it on
+    `web`); it is clamped to 0..TRIAL_DAYS_MAX and anything unparseable is 0.
+    Members already in a Stripe trial are untouched: this decides only what a
+    checkout session created from now on asks Stripe for.
+    """
+    raw = os.environ.get("STRIPE_TRIAL_DAYS", "0")
+    try:
+        days = int(str(raw).strip() or "0")
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(TRIAL_DAYS_MAX, days))
 
 
 def is_trial_eligible(user_id: str) -> bool:
-    """True when checkout should include the 7-day free trial: the user has
+    """True when checkout may include a free trial (only while STRIPE_TRIAL_DAYS > 0): the user has
     NEVER held a Stripe subscription (one trial per customer, ever — a
     canceled ex-subscriber re-subscribing pays from day one). Defensive:
     any error → not eligible (never accidentally grant a trial)."""
@@ -53,8 +72,8 @@ def create_checkout_session(
 
     `billing` selects the price: "annual" uses STRIPE_PRICE_ID_ANNUAL when it is
     configured, otherwise it falls back to the monthly STRIPE_PRICE_ID_PRO (both
-    grant the same "pro" plan). `trial_days` (the owner-approved 7-day
-    card-required trial) sets subscription_data.trial_period_days in code so it
+    grant the same "pro" plan). `trial_days` (0/None since the 2026-12-19 no-trial
+    decision; see trial_period_days()) sets subscription_data.trial_period_days in code so it
     holds regardless of how the live Stripe prices were configured;
     payment_method_collection="always" keeps the card requirement explicit on
     the $0-today trial invoice. This function only creates checkout sessions —

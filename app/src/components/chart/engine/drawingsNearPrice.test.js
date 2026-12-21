@@ -75,3 +75,110 @@ describe('a drawing must come close to price to count (2026-12-17, K012 and K020
     expect(drawingsRangeNearPrice({ lines: [{ bx1: 10, y1: 403, bx2: 90, y2: 410 }] }, 0, 100, c)).toBeNull()
   })
 })
+
+// (2026-12-19) the lines a script plots on the price chart, near price
+describe('linesRangeNearPrice', () => {
+  it('⭐ (2026-12-20, HL1220 multi_timeframe-D005) on a 5-minute view, yesterday\'s S1 2.5% under price is near', async () => {
+    const { linesRangeNearPrice } = await import('./drawingAnchor.js')
+    const intraday = { min: 636, max: 645 }               // ~9 points in view: S1 is 1.8 of those ranges below
+    const s1 = Array.from({ length: 101 }, (_, i) => (i < 60 ? 621.2 : 623.7))   // flat, one daily step
+    expect(linesRangeNearPrice([s1], 0, 100, intraday)).toEqual({ min: 621.2, max: 623.7 })
+    // ⛔ CONTROL: 5% and 30% under price are still far on the same view
+    expect(linesRangeNearPrice([Array(101).fill(607)], 0, 100, intraday)).toBeNull()
+    expect(linesRangeNearPrice([Array(101).fill(450)], 0, 100, intraday)).toBeNull()
+  })
+  const c = { min: 100, max: 200 }                       // reach is half the range: the band is 50..250
+  const col = (v, n = 101) => Array.from({ length: n }, () => v)
+  it('a level a little outside the candles widens the scale to itself', async () => {
+    const { linesRangeNearPrice } = await import('./drawingAnchor.js')
+    expect(linesRangeNearPrice([col(215), col(92)], 0, 100, c)).toEqual({ min: 92, max: 215 })
+  })
+  it('a line that leaves the band anywhere in view counts for nothing, and the others still count', async () => {
+    const { linesRangeNearPrice } = await import('./drawingAnchor.js')
+    const plunges = col(180); plunges[50] = 20
+    expect(linesRangeNearPrice([plunges], 0, 100, c)).toBeNull()
+    expect(linesRangeNearPrice([plunges, col(210)], 0, 100, c)).toEqual({ min: 210, max: 210 })
+    expect(linesRangeNearPrice([col(400)], 0, 100, c)).toBeNull()
+  })
+  it('THE OWNER\'S CLOUD: a band that rides with price counts out to the candles\' whole range, never past it', async () => {
+    const { linesRangeNearPrice } = await import('./drawingAnchor.js')
+    // a 13 ATR line 0.8 of the range above the candles, moving a little each bar (the AAPL picture: 70 above a range of 90)
+    const band = Array.from({ length: 101 }, (_, i) => 270 + 10 * Math.sin(i / 8))
+    expect(linesRangeNearPrice([band, col(150)], 0, 100, c)).toEqual({ min: 150, max: Math.max(...band) })
+    // the same band just past the whole range does not count
+    expect(linesRangeNearPrice([band.map((v) => v + 40)], 0, 100, c)).toBeNull()
+    // a line out there that JUMPS (a step of 30 on a range of 100) is no band: the half-range rule decides alone
+    const jumps = col(260); jumps[50] = 290
+    expect(linesRangeNearPrice([jumps], 0, 100, c)).toBeNull()
+  })
+  it('only the bars in view count, blanks are skipped, and nothing to read is null', async () => {
+    const { linesRangeNearPrice, rangesTogether } = await import('./drawingAnchor.js')
+    const far = col(220); far[5] = 900; far[60] = NaN
+    expect(linesRangeNearPrice([far], 40, 100, c)).toEqual({ min: 220, max: 220 })
+    expect(linesRangeNearPrice([col(NaN)], 0, 100, c)).toBeNull()
+    expect(linesRangeNearPrice([], 0, 100, c)).toBeNull()
+    expect(linesRangeNearPrice([col(150)], 0, 100, null)).toBeNull()
+    expect(rangesTogether({ min: 1, max: 2 }, { min: 0, max: 1.5 })).toEqual({ min: 0, max: 2 })
+    expect(rangesTogether(null, { min: 0, max: 1 })).toEqual({ min: 0, max: 1 })
+    expect(rangesTogether(null, null)).toBeNull()
+  })
+})
+
+describe('whose lines join the near-price fit (2026-12-19, plan C1: one policy for every created indicator)', () => {
+  it('⭐⭐ THE CASE: a Pine script joins, as a JavaScript script does', async () => {
+    const { fitsLinesNearPrice } = await import('./drawingAnchor.js')
+    expect(fitsLinesNearPrice({ compute: { kind: 'runtime' } })).toBe(true)
+    expect(fitsLinesNearPrice({ compute: { kind: 'script' } })).toBe(true)
+  })
+  it('⛔ CONTROL: a built-in, a formula and nothing at all keep their own place on the scale', async () => {
+    const { fitsLinesNearPrice } = await import('./drawingAnchor.js')
+    for (const kind of ['native', 'ast', 'server', undefined]) expect(fitsLinesNearPrice({ compute: { kind } })).toBe(false)
+    expect(fitsLinesNearPrice(null)).toBe(false)
+  })
+})
+
+// ⭐⭐ (2026-12-20, owner's ruling) a pasted Deepvue indicator fits every line it draws, as Deepvue does: AMD 5m, the ATR%
+// cloud's 7X..13X levels near 690..800 while the candles sat near 215, and Deepvue's scale ran 420 to 820
+describe('a Deepvue port fits every line it draws', () => {
+  const PORT = 'var __dvH = { name: "x" };\nglobalThis.__dvDef = { compute: (bar) => ({}) };\nindicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));'
+  const UCT = "indicator({ name: 'x', compute(bar) { return {} } })"
+  const cloud = () => Array.from({ length: 100 }, (_, i) => 690 + i * 0.01)
+  const candles5m = { min: 212, max: 218 }
+
+  it('⭐⭐ THE CASE: the cloud far above the candles is in the range for a port', async () => {
+    const { linesRangeNearPrice, fitsWholeLines, NEAR_PRICE_REACH: reach } = await import('./drawingAnchor.js')
+    const def = { compute: { kind: 'script', source: PORT } }
+    expect(fitsWholeLines(def)).toBe(true)
+    const r = linesRangeNearPrice([cloud()], 0, 99, candles5m, reach, { whole: fitsWholeLines(def) })
+    expect(r.min).toBeCloseTo(690, 6)
+    expect(r.max).toBeCloseTo(690.99, 6)
+  })
+
+  it('⛔ CONTROL: the same cloud from any other script keeps the near-price rule (counts for nothing)', async () => {
+    const { linesRangeNearPrice, fitsWholeLines, NEAR_PRICE_REACH: reach } = await import('./drawingAnchor.js')
+    for (const def of [{ compute: { kind: 'script', source: UCT } }, { compute: { kind: 'runtime', source: PORT } },
+      { compute: { kind: 'script' } }, { compute: { kind: 'native' } }, null]) {
+      expect(fitsWholeLines(def)).toBe(false)
+      expect(linesRangeNearPrice([cloud()], 0, 99, candles5m, reach, { whole: fitsWholeLines(def) })).toBeNull()
+    }
+    expect(linesRangeNearPrice([cloud()], 0, 99, candles5m)).toBeNull()       // the default is the near-price rule
+  })
+
+  it('a port\'s lines still count only the bars in view, and blanks are skipped', async () => {
+    const { linesRangeNearPrice, NEAR_PRICE_REACH: reach } = await import('./drawingAnchor.js')
+    const col = cloud()
+    col[50] = 2000
+    col[10] = NaN
+    expect(linesRangeNearPrice([col], 0, 40, candles5m, reach, { whole: true }).max).toBeCloseTo(690.40, 6)
+  })
+})
+
+describe('the binder hands the port\'s fit to the price scale', () => {
+  it('each script\'s price fit carries fitsWholeLines(def) into linesRangeNearPrice', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const src = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/components/chart/engine/binder.js'), 'utf8')
+    expect(src).toMatch(/a\.whole = fitsWholeLines\(def\)/)
+    expect(src).toMatch(/linesRangeNearPrice\(cols, view\.from, view\.to, candles, NEAR_PRICE_REACH, \{ whole: a\.whole === true \}\)/)
+  })
+})

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { VoiceProvider } from '../../context/VoiceContext'
 import ReadAloudButton from './ReadAloudButton'
+import { resetKnownConsent } from '../../lib/aiConsent'
 
 function wrap(node) {
   return render(<VoiceProvider>{node}</VoiceProvider>)
@@ -9,10 +10,13 @@ function wrap(node) {
 
 describe('ReadAloudButton', () => {
   beforeEach(() => {
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ token: 'tok123' }),
-    })
+    resetKnownConsent()
+    // Read-aloud asks GET /api/ai-consent before it prepares (hooks/useReadAloud.js, App Store 5.1.2(i)): this member has
+    // already said yes. Answering it `{ token }` like every other URL read as "no yes on file" and left the click
+    // waiting on a consent sheet this test never mounts.
+    global.fetch = vi.fn(async (url) => (String(url).includes('/api/ai-consent')
+      ? { ok: true, status: 200, json: () => Promise.resolve({ granted: true }) }
+      : { ok: true, json: () => Promise.resolve({ token: 'tok123' }) }))
     global.URL.createObjectURL = vi.fn(() => 'blob:fake')
     // jsdom <audio> doesn't implement play/pause — stub them.
     HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue()

@@ -9,7 +9,7 @@
 // (/api/live/alerts/recent) with two distinct tickers so the left-click
 // filter assertion has a second row that must disappear.
 import { renderWithProviders, screen, fireEvent, waitFor, act } from '../test-utils'
-import { vi, beforeEach, afterEach, test, expect } from 'vitest'
+import { vi, beforeAll, beforeEach, afterEach, test, expect } from 'vitest'
 
 vi.mock('../utils/prefetchBars', () => ({
   prefetchAllTimeframes: vi.fn(),
@@ -22,6 +22,11 @@ vi.mock('../components/StockChart', () => ({
 }))
 
 import LiveFlow from './LiveFlow'
+
+// The popup's chart is TickerPopup's lazy ChartPane, whose FIRST import can outlast the 8 s findBy wait (the first
+// test timed out at 8.2 s locally; LiveFlowMassive.rightclick.test.jsx is the same). Load it once up front, as
+// TickerHubSheet.test.jsx does (#5651); the tests still open the REAL popup.
+beforeAll(async () => { await import('../components/chart/pane/ChartPane') }, 120000)
 
 const NOW = Math.floor(Date.now() / 1000)
 const ALERTS = [
@@ -82,7 +87,7 @@ test('touch long-press on a ticker cell opens the chart popup', async () => {
 
   vi.useFakeTimers()
   fireEvent.pointerDown(tickerCell, { pointerType: 'touch', clientX: 10, clientY: 10 })
-  act(() => { vi.advanceTimersByTime(460) })
+  act(() => { vi.advanceTimersByTime(510) })
   vi.useRealTimers()
 
   expect(await screen.findByTestId('chart-modal', {}, { timeout: 8000 })).toBeInTheDocument()

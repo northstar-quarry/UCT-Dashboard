@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import StockChart from '../../components/StockChart'
+import useOwnChartLook from '../../components/chart/pane/useOwnChartLook'
 import TickerPopup from '../../components/TickerPopup'
 import styles from './ScannerPro.module.css'
 
@@ -11,6 +12,8 @@ const PAGE = 24
 // all chrome hidden — a 120px card has no room for toolbars/legends.
 export default function ChartsGallery({ rows, livePrices }) {
   const [page, setPage] = useState(0)
+  // The member's main chart: its settings, indicators and look (owner 2026-12-19).
+  const ownLook = useOwnChartLook()
   const count = (rows || []).length
   const pages = Math.ceil(count / PAGE)
 
@@ -39,7 +42,7 @@ export default function ChartsGallery({ rows, livePrices }) {
                     </span>
                   </div>
                   <div className={styles.galleryChart}>
-                    <StockChart sym={r.ticker} tf="D" liveUpdates={false} frozen
+                    <StockChart {...ownLook.look} settingsOverride={ownLook.settingsOverride} onSettingsPersist={ownLook.onSettingsPersist} viewLockKey={null} sym={r.ticker} tf="D" liveUpdates={false} frozen
                       showDrawingTools={false} hideLegend hideCrosshair hideCountdown
                       hideReplay hidePatterns hideCompare hideLastValue hidePriceLine
                       disableHvc />

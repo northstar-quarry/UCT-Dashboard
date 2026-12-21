@@ -26,10 +26,10 @@ describe('CompassOverview', () => {
   // PACKET-W CP1 (fingerprint 425778f2c): the header label is retired --
   // `overview.regime` is unchanged (still reads the four-tier bucket), only
   // the displayed word is renamed away from "Regime".
-  it('labels the header stat "Exposure Backdrop", never "Regime"', () => {
+  it('labels the header stat "Exposure backdrop" (sentence case, the value capitalised), never "Regime"', () => {
     render(<CompassOverview overview={baseOverview} />)
-    expect(screen.getByText(/Exposure Backdrop:/i)).toBeInTheDocument()
-    expect(screen.getByText('green')).toBeInTheDocument()
+    expect(screen.getByText(/Exposure backdrop:/i)).toBeInTheDocument()
+    expect(screen.getByText('Green')).toBeInTheDocument()
     expect(screen.queryByText(/^Regime:/i)).not.toBeInTheDocument()
   })
 

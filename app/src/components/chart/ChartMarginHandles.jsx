@@ -243,6 +243,7 @@ export default function ChartMarginHandles({
     const offs = els.map(([el, which]) => {
       if (!el) return null
       const fn = (e) => { e.preventDefault(); e.stopPropagation(); menuRef.current?.(which, e.clientX, e.clientY, el.ownerDocument) }
+      // touch-menu: the handles' own touch hold (R2) opens the same picker
       el.addEventListener('contextmenu', fn)
       return () => el.removeEventListener('contextmenu', fn)
     })

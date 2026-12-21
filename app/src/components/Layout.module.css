@@ -106,9 +106,12 @@
        --mobile-topbar-h, so a route that sizes itself against this shell
        subtracts the SAME value rather than retyping it). The bottom tab bar
        was removed 2026-09-01 (owner call — it duplicated the top-left menu),
-       so the bottom reserves only the home-indicator safe area. */
+       so the bottom reserves only the home-indicator safe area.
+       ⭐ 2026-12-19 (owner decision, iOS app plan v2 §14): the touch tab bar is back as an IN-FLOW flex item after
+       <main> (components/mobile/AppTabBar), and it pads the home indicator itself, so <main> keeps only whatever
+       inset the bar does not cover: all of it where no bar shows (--m-tabbar-h is 0 there), none of it otherwise. */
     padding-top: calc(var(--mobile-topbar-h) + env(safe-area-inset-top, 0px));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-bottom: max(0px, calc(env(safe-area-inset-bottom, 0px) - var(--m-tabbar-h, 0px)));
   }
 }
 

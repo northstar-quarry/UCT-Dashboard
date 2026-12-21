@@ -120,6 +120,22 @@ describe('chartWidgetIndex — the binding rule, stated once', () => {
     expect(chartWidgetIndex([])).toBe(-1)
     expect(chartWidgetIndex(undefined)).toBe(-1)
   })
+  // (owner 2026-12-19) the phone binds the member's MAIN chart, the one every own-chart surface reads
+  const TWO = [
+    { id: 'c1', type: 'chart', opts: {} },
+    { id: 'n', type: 'news' },
+    { id: 'c2', type: 'chart', opts: { settings: { candleUp: '#0f0' } } },
+  ]
+  test('the member\'s default chart widget, when it names one', () => {
+    expect(chartWidgetIndex([...TWO.slice(0, 2), { id: 'c2', type: 'chart', opts: {} }], 'c2')).toBe(2)
+    expect(chartWidgetIndex([...TWO.slice(0, 2), { id: 'c2', type: 'chart', opts: {} }], JSON.stringify('c2'))).toBe(2)
+  })
+  test('else the first chart widget holding settings (the main chart the other surfaces draw)', () => {
+    expect(chartWidgetIndex(TWO)).toBe(2)
+  })
+  test('a default naming no chart widget falls back to the same rule', () => {
+    expect(chartWidgetIndex(TWO, 'gone')).toBe(2)
+  })
 })
 
 describe('COLD prefs — widgets arrive AFTER the first render', () => {
@@ -140,13 +156,35 @@ describe('COLD prefs — widgets arrive AFTER the first render', () => {
     expect(screen.queryByTestId('widget-body-themes')).toBeNull()
   })
 
-  test('a layout WITHOUT a chart offers the one-tap restore instead of a blank screen', async () => {
-    const user = userEvent.setup()
-    const { rerenderWith, handlers } = renderApp([])
+  // App defect D4 (2026-12-19): a loaded board with no chart shows a DEFAULT chart (colour A's ticker, daily) instead of
+  // "No chart in this layout yet", and writes NOTHING to the board until the member changes that chart.
+  test('a loaded layout WITHOUT a chart shows a default chart and writes nothing', async () => {
+    const { rerenderWith, handlers } = renderApp([], makeHandlers(), {}, { layoutReady: true })
     rerenderWith([HYDRATED[0], HYDRATED[2]]) // themes + watchlist, no chart
+    const pane = screen.getByTestId('chart-pane')
+    expect(pane).toHaveAttribute('data-sym', 'NVDA')     // group A
+    expect(pane).toHaveAttribute('data-tf', 'D')
+    expect(screen.queryByText(/No chart in this layout yet/)).toBeNull()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(handlers.onAddWidget).not.toHaveBeenCalled()
+    expect(handlers.onOptsChange).not.toHaveBeenCalled()
+  })
+
+  test('the first change to the default chart adds a real chart widget carrying that change', async () => {
+    const user = userEvent.setup()
+    const { rerenderWith, handlers } = renderApp([], makeHandlers(), {}, { layoutReady: true })
+    rerenderWith([HYDRATED[0]])
+    await user.click(screen.getByRole('button', { name: /timeframe/i }))
+    await user.click(await screen.findByRole('option', { name: '1h' }))
+    expect(handlers.onAddWidget).toHaveBeenCalledWith('chart', expect.objectContaining({ tf: '60' }))
+    expect(handlers.onOptsChange).not.toHaveBeenCalled()
+  })
+
+  test('control: while the board is still loading there is no chart and no write', async () => {
+    const { rerenderWith, handlers } = renderApp([])
+    rerenderWith([HYDRATED[0]])
     expect(screen.queryByTestId('chart-pane')).toBeNull()
-    await user.click(screen.getByRole('button', { name: /open a chart/i }))
-    expect(handlers.onAddWidget).toHaveBeenCalledWith('chart')
+    expect(handlers.onAddWidget).not.toHaveBeenCalled()
   })
 })
 

@@ -31,8 +31,13 @@ afterEach(() => {
 const bodies = () => fetchMock.mock.calls.map((c) => JSON.parse(c[1].body))
 
 describe('payload', () => {
-  it('has exactly the four allow-listed fields', () => {
-    expect(Object.keys(readDeskUsage(false)).sort()).toEqual(['multi_monitor', 'os', 'popout_opened', 'standalone'])
+  it('has exactly the five allow-listed fields', () => {
+    expect(Object.keys(readDeskUsage(false)).sort()).toEqual(['client', 'multi_monitor', 'os', 'popout_opened', 'standalone'])
+  })
+  it('client: browser outside a shell, ios inside the iOS app (iOS app program PR-11)', () => {
+    expect(readDeskUsage(false).client).toBe('browser')
+    window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [] }
+    try { expect(readDeskUsage(false).client).toBe('ios') } finally { delete window.uctNative }
   })
   it('absent screen.isExtended is unknown; true/false map to yes/no', () => {
     expect(readDeskUsage(false).multi_monitor).toBe('unknown')

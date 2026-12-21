@@ -11,17 +11,17 @@ test('renders nav sidebar and outlet', () => {
   expect(screen.getByTestId('child-content')).toBeInTheDocument()
 })
 
-test('no bottom tab bar renders — the top-left menu is the ONE touch nav', () => {
+test('the touch nav is ONE door to the menu: no hamburger (the tab bar\'s More is the door)', () => {
   renderWithProviders(
     <Layout>
       <div>child</div>
     </Layout>
   )
-  // The bottom tab bar was removed 2026-09-01 (owner call — it duplicated the
-  // top-left menu route-for-route, and its 58px belonged to the chart). The
-  // touch shell's nav is MobileNav's menu button, opening the one MoreSheet.
+  // ⭐ 2026-12-19, owner decision (iOS app plan v2 §14), reversing the 2026-09-01 removal on purpose: the bottom tab
+  // bar is back and its 5th tab ("More") opens the one MoreSheet, so the top-left hamburger is gone and the menu still
+  // has exactly one door per screen. The bar itself (signed-in only) is railed in mobile/AppTabBar.test.jsx.
+  expect(screen.queryByLabelText('Open menu')).toBeNull()
   expect(screen.queryByRole('navigation', { name: 'Primary' })).toBeNull()
-  expect(screen.getByLabelText('Open menu')).toBeInTheDocument()
 })
 
 // 2026-09-03 discoverability slice — WIRE tests, not component tests: each

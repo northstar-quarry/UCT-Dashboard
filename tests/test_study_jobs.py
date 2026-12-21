@@ -153,10 +153,11 @@ def test_reminder_push_failure_does_not_stop_the_bell_or_the_pass(store):
     assert out["sent"] == 2 and sorted(bells) == ["u1", "u2"]
 
 
-def test_reminder_uses_web_push_dispatch_and_alerts_add_alert_by_default():
+def test_reminder_uses_the_push_fanout_door_and_alerts_add_alert_by_default():
     import inspect
     src = inspect.getsource(sj.run_reminders)
-    assert "web_push" in src and "dispatch = web_push.dispatch" in src
+    assert "push_fanout.dispatch(*a, category=\"study_reminders\")" in src
+    assert "web_push.dispatch" not in src
     assert "alerts.add_alert" in src
 
 

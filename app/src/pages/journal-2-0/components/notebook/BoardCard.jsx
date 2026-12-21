@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import StockChart from '../../../../components/StockChart'
+import useOwnChartLook from '../../../../components/chart/pane/useOwnChartLook'
 import { notePath } from '../../../../hooks/useNoteBacklinks'
 import styles from './SetupsBoard.module.css'
 import { planRoleColor } from '../../lib/planColors'
@@ -48,6 +49,8 @@ function priceSourceText(card) {
 
 function BoardCard({ card, mounted, onBarsReady, onFindSimilar }) {
   const priceLines = useMemo(() => planPriceLines(card), [card])
+  // The member's main chart: its settings, indicators and look (owner 2026-12-19).
+  const ownLook = useOwnChartLook()
   const days = card.daysInSetup
   return (
     <li className={styles.card} data-board-card={card.symbol} data-state={card.state} data-tour="setups-card">
@@ -70,7 +73,7 @@ function BoardCard({ card, mounted, onBarsReady, onFindSimilar }) {
       </div>
       <div className={styles.chart} data-chart-mounted={mounted ? 'yes' : 'no'}>
         {mounted ? (
-          <StockChart
+          <StockChart {...ownLook.look} settingsOverride={ownLook.settingsOverride} onSettingsPersist={ownLook.onSettingsPersist} viewLockKey={null}
             sym={card.symbol}
             tf="D"
             height="100%"

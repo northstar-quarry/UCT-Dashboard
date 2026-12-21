@@ -124,6 +124,58 @@ def wm_exceptions_enabled() -> bool:
     return _wm_form() not in ("0", "full")
 
 
+# ⭐ DUAL-PUBLISH (2026-12-19, format version 2: ffseed_format.T_BASE). A tab opened before the deploy runs the version 1
+# reader until it reloads (members keep chart tabs open all day; the desktop app loads the live site), and that reader
+# refuses a version 2 pack WHOLE: every symbol of D (and W / M) would wait on the network. So while it is on (the default)
+# the builder publishes BOTH:
+#   * version 1, byte for byte as before (series clipped at 1970 and named PARTIAL; deltas UFFSDLT2), at the SAME keys, named
+#     where they always were (`tfs`, `ext`): the old reader sees nothing new;
+#   * version 2 at `ffseed/<build>/v2/<tf>.ffs` (`v2/ext/D.ffs`, deltas `v2/<tf>.delta.ffs`, UFFSDLT3), named under the
+#     manifest's `v2` field ({"tfs": {...}, "ext": {...}}), ONLY for a pack whose two versions differ (one with a `t_base`;
+#     the W / M exceptions when their bytes differ). A new reader takes the `v2` entry, and on a 404 there that timeframe's
+#     version 1 entry (never the network).
+# The version 1 copy of a pack is the version 2 pack with each `t_base` symbol rebuilt as version 1 builds it and spliced in
+# (`ffseed_parallel.PackPool.v1_of`): a few dozen series read again, not the pack.
+# FFSEED_V1=0 RETIRES version 1 (see docs/charts/first-frame-seed-format.md section 8, "retiring version 1"): the old keys
+# then hold version 2 and no `v2` field is written.
+V2_DIR = "v2"
+
+
+def dual_v1_enabled() -> bool:
+    """Is the version 1 copy still published beside version 2 (FFSEED_V1, read per build; on unless "0")?"""
+    return os.environ.get("FFSEED_V1", "1").strip() != "0"
+
+
+_BUILD_SEG = re.compile(r"/(\d{8}T\d{4}Z)/")
+
+
+def v2_entry(entry: dict) -> dict:
+    """A manifest entry moved to its version 2 key and url (`.../<build>/v2/...`); no delta yet (`attach_delta`)."""
+    out = {k: v for k, v in entry.items() if k != "delta"}
+    for f in ("key", "url"):
+        out[f], n = _BUILD_SEG.subn(rf"/\1/{V2_DIR}/", entry[f], count=1)
+        if n != 1:
+            raise SeedBuildError(f"no build in the {f} {entry[f]!r}")
+    return out
+
+
+def is_v2_entry(entry: dict) -> bool:
+    return f"/{V2_DIR}/" in str(entry.get("key") or "")
+
+
+def v2_view(m: Optional[dict]) -> Optional[dict]:
+    """The manifest a version 2 reader reads: `m` with its `v2` entries laid over `tfs` / `ext` (a copy), or None."""
+    if not m:
+        return m
+    v2 = m.get(V2_DIR) if isinstance(m.get(V2_DIR), dict) else {}
+    out = dict(m)
+    for side in ("tfs", "ext"):
+        over = v2.get(side) if isinstance(v2.get(side), dict) else {}
+        if over:
+            out[side] = {**(m.get(side) or {}), **over}
+    return out
+
+
 def publish_tfs() -> Tuple[str, ...]:
     """The timeframes the nightly path builds and publishes: the six first-frame packs, then W and M."""
     return SEED_TFS + (WM_TFS if wm_enabled() else ())
@@ -167,6 +219,15 @@ def floor_for(tf: str) -> int:
 #: The timeframes packed only on proof that the as-of session is complete, and refused one at a time (see
 #: the module doc): every intraday timeframe but 1m, which has its own pass and plan (`ffseed_onemin`).
 GATED_TFS = tuple(tf for tf in SEED_TFS if tf not in ("1", "D"))   # (W / M are not SEED_TFS: never gated)
+
+
+def absent_tfs() -> Tuple[str, ...]:
+    """(2026-12-20) The timeframes the manifest's `absent` claim speaks for: the gated ones, and 1m. A symbol the fill pass
+    proved has no 5m / 15m bars at the provider has no 1m either, and /api/bars answers its 1m no data with the same
+    reason (sampled 12-20: 40 of 40 listed symbols, 20 `delisted`, 20 `no_provider_data`); a 1m visit to one waited on
+    the network (EXAS, LOKV, CEPT in the 12-17 / 12-18 sweeps). A symbol a 1m pack holds is then never named, as one a
+    gated pack holds. Off: FFSEED_ABSENT_1M=0 (the gated ones alone, as before)."""
+    return GATED_TFS + (("1",) if os.environ.get("FFSEED_ABSENT_1M", "1").strip() != "0" else ())
 #: Percent of a gated pack's symbols whose last bar must be the session's last regular bucket.
 MIN_TAIL_PCT = _int_env("FFSEED_MIN_TAIL_PCT", 90)
 
@@ -573,21 +634,32 @@ def daily_full_window(sym: str, n: int, asof_ymd: int,
     return sel, raw < n
 
 
-def clip_pre_epoch(bars: List[dict], tf: str) -> Tuple[List[dict], bool]:
-    """(`bars` without the rows dated before 1970-01-01, were any dropped?). The pack format holds no negative bar
-    time, so a series whose stored history starts before 1970 was refused WHOLE ("a bar time is negative"): build
-    20261205T0145Z left AA, BA, CAT, DIS, DTE, GE, HPQ, IBM, IP, JNJ, MCD, MMM, MO, MRK, MSI, PG, RTX and more out of
-    the daily pack, so every daily chart of those names waited on the network. Now the symbol is packed from 1970 on
-    and named PARTIAL (the caller clears `whole`): its device copy joins its older history exactly as a symbol that
-    filled the depth does. Only D / W / M can reach that far back; anything else is returned as it came."""
+#: The oldest date a pack holds (ffseed_format.T_BASE).
+PACK_FLOOR_ISO = fmt.iso_of_day_seconds(fmt.T_BASE)
+
+
+#: (2026-12-19, DUAL-PUBLISH) the floor of a VERSION 1 pack: what this builder clipped at until format version 2, and still
+#: does for the v1 copy it keeps publishing at the old keys (`dual_v1_enabled`, build_tf `v1=True`).
+V1_FLOOR_ISO = "1970-01-01"
+
+
+def clip_before_floor(bars: List[dict], tf: str, floor_iso: str = PACK_FLOOR_ISO) -> Tuple[List[dict], bool]:
+    """(`bars` without the rows dated before the format's floor (1800-01-01, ffseed_format.T_BASE), were any dropped?).
+    A dropped row makes the symbol PARTIAL (the caller clears `whole`): its device copy joins its older history.
+    (2026-12-05 .. 12-19 this clipped at 1970-01-01, when the format held no time before it: BA, CAT, DIS, IBM, JNJ, PG ...
+    were packed from 1970 on as partial, so their device D stopped at 1970 and they had no device W / M at all. Since
+    format version 2 (a per-symbol `t_base`) a series from before 1970 is packed WHOLE.) Only D / W / M can reach that
+    far back; anything else is returned as it came. `floor_iso` V1_FLOOR_ISO: the version 1 copy (DUAL-PUBLISH), clipped
+    exactly as before 2026-12-19."""
     if tf not in fmt.DATE_TFS or not bars:
         return bars, False
+    floor_t = fmt._day_seconds(floor_iso)
 
     def old(b: dict) -> bool:
         t = b.get("t")
         if isinstance(t, str):
-            return t[:10] < "1970-01-01"
-        return isinstance(t, (int, float)) and not isinstance(t, bool) and t < 0
+            return t[:10] < floor_iso
+        return isinstance(t, (int, float)) and not isinstance(t, bool) and t < floor_t
 
     if not old(bars[0]):
         return bars, False
@@ -988,14 +1060,16 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              wm_recent: Optional[Callable[[date], Optional[frozenset]]] = None,
              quiet: Optional[Callable[[str], Optional[date]]] = None,
              complete_1m: Optional[Callable[[str], bool]] = None,
+             quiet_1m: Optional[Callable[[str, int], bool]] = None,
              packed: Optional[set] = None,
              series_whole: Optional[Callable[[str, str], bool]] = None,
              thin: Optional[Callable[[str], bool]] = None,
              tally: Optional[frozenset] = None,
              series_from: Optional[Callable[[str, str, int], Optional[int]]] = None,
-             per_symbol: Optional[dict] = None) -> Tuple[bytes, dict]:
+             per_symbol: Optional[dict] = None, v1: bool = False) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal. `per_symbol` (a dict,
-    when given) is told what each symbol added to the stats (`_counted`).
+    when given) is told what each symbol added to the stats (`_counted`). `v1` (DUAL-PUBLISH, `v1_of`): the format
+    version 1 pack, every series clipped at 1970 (V1_FLOOR_ISO) and named partial, exactly as before 2026-12-19.
 
     `tally` (2026-12-09): a set of symbols whose share of the pack is counted on its own, `stats["tally"]` = {symbols,
     bars, bytes (their compressed records), read_s}: the cost of the store-only ext symbols (`ext_universe_parts`).
@@ -1020,7 +1094,12 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
 
     1m WITH `complete_1m` (the build passes `ffseed_onemin.known_complete`): a symbol whose last bar is not the
     session's last regular minute is packed only when `complete_1m(symbol)` says the 1m pass read its session whole
-    (the others: `incomplete`), so every symbol of the pack is whole and `stats["proven"]` is True."""
+    (the others: `incomplete`), so every symbol of the pack is whole and `stats["proven"]` is True.
+
+    (2026-12-20) A QUIET SESSION'S 1m (`quiet_1m(symbol, its last row's start)`, the build passes
+    `ffseed_onemin.known_quiet`): a 1m symbol whose rows end before the as-of session is packed when the 1m pass proved
+    that session had no trade for it and its rows whole through their last day (ffseed_onemin, A QUIET SESSION'S 1m),
+    counted `quiet`, where it was `stale`. Only beside `complete_1m` (the pack stays `proven`)."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
     wm = tf in WM_TFS
@@ -1039,6 +1118,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     if quiet is None and complete is None and (tf in GATED_TFS or tf == "D"):
         from api.services import ffseed_intraday
         quiet = ffseed_intraday.quiet_day(asof)
+        if tf == "D":
+            # (2026-12-19, FFSEED_DAILY_QUIET, dry by default) the vendor's own daily proves the no-trade sessions the
+            # 15m cannot: a daily that ends after the 15m (ffseed_daily_quiet)
+            from api.services import ffseed_daily_quiet
+            quiet = ffseed_daily_quiet.extend(quiet, asof)
     stats["quiet"] = 0
     if thin is None and complete is None and tf in GATED_TFS:
         from api.services import ffseed_intraday
@@ -1114,8 +1198,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             t_read += time.perf_counter() - _r0
             if tal is not None and sym in tally:
                 tal["read_s"] += time.perf_counter() - _r0
-        # rows before 1970 are not on the device (see clip_pre_epoch): the symbol is packed from 1970 on, as PARTIAL
-        bars, clipped = clip_pre_epoch(bars, tf)
+        # rows before 1800 are not on the device (see clip_before_floor): the symbol is packed from then on, as PARTIAL
+        bars, clipped = clip_before_floor(bars, tf, V1_FLOOR_ISO if v1 else PACK_FLOOR_ISO)
         if clipped:
             whole = False
             stats["clipped"] = stats.get("clipped", 0) + 1
@@ -1142,6 +1226,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             last_ymd = session_ymd_of(bars[-1], tf)
             q_ymd = int(q.strftime("%Y%m%d")) if q is not None else None
             is_quiet = q_ymd is not None and q_ymd < asof_ymd and (last_ymd == q_ymd if tf == "D" else last_ymd <= q_ymd)
+            if not is_quiet and tf == "1" and quiet_1m is not None and complete_1m is not None:
+                try:
+                    is_quiet = bool(quiet_1m(sym, int(bars[-1]["t"])))
+                except Exception:  # noqa: BLE001 - unknown is not quiet
+                    is_quiet = False
             if not is_quiet and gate is not None and thin is not None:
                 try:
                     is_quiet = bool(thin(sym))       # proven complete by the gate above (A THIN DAY)
@@ -1152,7 +1241,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             if not is_quiet:
                 stats["stale"] += 1
                 continue
-        if (tf == "1" and complete_1m is not None and last_bucket is not None and int(bars[-1]["t"]) != last_bucket):
+        if (tf == "1" and complete_1m is not None and last_bucket is not None and int(bars[-1]["t"]) != last_bucket
+                and not is_quiet):
             try:
                 ok_1m = bool(complete_1m(sym))
             except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
@@ -1530,10 +1620,11 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     if sp is not None:
         manifest["splits"] = sp
     # the 1m proof (ffseed_onemin THE PROOF): with the default proofs only, as `quiet` in build_tf
-    one_min = None
+    one_min = one_min_quiet = None
     if complete is None:
         from api.services import ffseed_onemin
         one_min = ffseed_onemin.known_complete(asof)
+        one_min_quiet = ffseed_onemin.known_quiet(asof)    # (2026-12-20) A QUIET SESSION'S 1m
     refused: Dict[str, dict] = {}
     packed: set = set()                 # every symbol a 5m / 15m / 30m / 60m pack of this build holds (see `absent`)
     basis: Dict[str, set] = {}          # (2026-12-15) symbol -> the intraday timeframes it was left out of as `basis`
@@ -1577,8 +1668,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                                                     "wm_recent": par.Const(wm_list)}, False)
             continue
         kw_tf = {"comp": comp, "read": read, "complete": complete,
-                 "complete_1m": par.OneMin(asof, one_min) if tf == "1" and one_min is not None else None}
-        claim = tf in GATED_TFS                # the `absent` claim covers these timeframes and no other
+                 "complete_1m": par.OneMin(asof, one_min) if tf == "1" and one_min is not None else None,
+                 "quiet_1m": par.OneMinQuiet(asof, one_min_quiet) if tf == "1" and one_min_quiet is not None else None}
+        claim = tf in absent_tfs()             # the `absent` claim covers these timeframes and no other
         specs[tf] = ((tf, live(symbols, tf), asof, bid), kw_tf, claim)
         if ext_syms:
             specs[f"{EXT_DIR}/{tf}"] = ((tf, live(ext_syms, tf), asof, bid),
@@ -1624,11 +1716,17 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                     refuse_wm(tf, why, wst)
                     continue
                 entry = manifest_entry(tf, bid, data, wst)
+                v2e, data, entry = _dual(pool, tf, data, wst, entry, bid)
                 if on_pack:
                     on_pack(tf, data, entry)
+                    if v2e:
+                        on_pack(tf, v2e[0], v2e[1])
                 else:
                     packs[tf] = data
+                    if v2e:
+                        packs[f"{V2_DIR}/{tf}"] = v2e[0]
                 manifest["tfs"][tf] = entry            # named only once it is built AND handed over
+                _name_v2(manifest, "tfs", tf, v2e)
                 log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s (left out as underived: %d %s)", tf,
                          wst["symbols"], wst["bars"], len(data), time.time() - t0, wst.get("secs"), wst["underived"],
                          wst["underived_why"])
@@ -1661,14 +1759,21 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             log.warning("[ffseed] tf=%s REFUSED, not published (%s): the other timeframes build on and "
                         "devices keep the build they hold for it", tf, why)
             continue
-        entry = manifest["tfs"][tf] = manifest_entry(tf, bid, data, stats)
+        entry = manifest_entry(tf, bid, data, stats)
+        v2e, data, entry = _dual(pool, tf, data, stats, entry, bid)
+        manifest["tfs"][tf] = entry
         log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s", tf, stats["symbols"],
                  stats["bars"], len(data), time.time() - t0, stats.get("secs"))
         t1 = time.time()
         if on_pack:
             on_pack(tf, data, entry)
+            if v2e:
+                on_pack(tf, v2e[0], v2e[1])
         else:
             packs[tf] = data
+            if v2e:
+                packs[f"{V2_DIR}/{tf}"] = v2e[0]
+        _name_v2(manifest, "tfs", tf, v2e)
         if on_pack:
             log.info("[ffseed] tf=%s handed over (upload, delta) in %.1fs", tf, time.time() - t1)
         # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
@@ -1680,14 +1785,43 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 packed |= xadd
             _note_basis(basis, tf, xstats)
             if xstats["symbols"] > 0:
-                xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
+                xe = ext_entry(tf, bid, xdata, xstats)
+                xv2, xdata, xe = _dual(pool, f"{EXT_DIR}/{tf}", xdata, xstats, xe, bid, ext=True)
+                manifest.setdefault("ext", {})[tf] = xe
                 log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s%s", tf, xstats["symbols"],
                          xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"),
                          f" (store-only: {xstats['tally']})" if xstats.get("tally") else "")
                 if on_ext:
                     on_ext(tf, xdata, xe)
+                    if xv2:
+                        on_ext(tf, xv2[0], xv2[1])
                 else:
                     packs[f"{EXT_DIR}/{tf}"] = xdata
+                    if xv2:
+                        packs[f"{V2_DIR}/{EXT_DIR}/{tf}"] = xv2[0]
+                _name_v2(manifest, "ext", tf, xv2)
+
+
+def _dual(pool, key: str, data: bytes, stats: dict, entry: dict, bid: str, ext: bool = False):
+    """DUAL-PUBLISH (see V2_DIR): `(v2, data, entry)` for the pack `key` built as `data` (version 2). With FFSEED_V1 on and
+    a `t_base` in it: v2 = (data, its entry at the v2 key) and `data` / `entry` the version 1 copy (`PackPool.v1_of`), else
+    v2 None and `data` / `entry` as they came."""
+    tf = key.split("/")[-1]
+    if tf not in fmt.DATE_TFS or not dual_v1_enabled():
+        return None, data, entry
+    got = pool.v1_of(key, data, stats)
+    if got is None:
+        return None, data, entry
+    d1, s1 = got
+    e1 = (ext_entry if ext else manifest_entry)(tf, bid, d1, s1)
+    log.info("[ffseed] tf=%s%s version 1 copy: %d bytes (version 2: %d), %d series clipped at 1970", tf,
+             " ext" if ext else "", len(d1), len(data), len(fmt.read_trailer(data).get("t_base") or {}))
+    return (data, v2_entry(entry)), d1, e1
+
+
+def _name_v2(manifest: dict, side: str, tf: str, v2e) -> None:
+    if v2e:
+        manifest.setdefault(V2_DIR, {}).setdefault(side, {})[tf] = v2e[1]
 
 
 def _once(fn: Callable[[], Optional[dict]]) -> Callable[[], Optional[dict]]:
@@ -1765,8 +1899,8 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
     # ABSENT (2026-12-06): the symbols of this build's universe PROVEN to have no intraday bars
     # (`ffseed_intraday.proved_absent`), so a device can say "no data" for one at once instead of waiting on the
     # network. After every pack: a symbol a main or ext pack of this build holds AT ONE OF THE CLAIM'S TIMEFRAMES
-    # (5m / 15m / 30m / 60m) is never named. One held only by the D, W, M or 1m pack stays: most symbols with no
-    # intraday bars do have daily bars, and the claim says nothing about those timeframes. The field is OMITTED, never
+    # (5m / 15m / 30m / 60m, and 1m since 2026-12-20: `absent_tfs`) is never named. One held only by the D, W or M pack
+    # stays: most symbols with no intraday bars do have daily bars, and the claim says nothing about those timeframes. The field is OMITTED, never
     # empty in its place, when the proof cannot be read or the feature is off.
     try:
         if absent is None:
@@ -1774,7 +1908,7 @@ def _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, deli
             absent = ffseed_intraday.proved_absent
         gone = absent(asof, sorted(set(symbols) | set(ext_syms)))
         if gone is not None:
-            manifest["absent"] = {"asof": asof.isoformat(), "tfs": list(GATED_TFS),
+            manifest["absent"] = {"asof": asof.isoformat(), "tfs": list(absent_tfs()),
                                   "symbols": sorted({str(s).upper() for s in gone if s} - packed)}
     except Exception:  # noqa: BLE001 - no proof, no claim: the build is published without the field
         log.exception("[ffseed] the absent list could not be read (published without it)")
@@ -1862,10 +1996,13 @@ def publish(built: dict) -> dict:
         raise SeedBuildError("R2 not configured")
     m = built["manifest"]
     for tf, data in built["packs"].items():
+        names = m
+        if tf.startswith(V2_DIR + "/"):               # DUAL-PUBLISH: the version 2 copy (V2_DIR)
+            names, tf = m[V2_DIR], tf.split("/", 1)[1]
         if tf.startswith(EXT_DIR + "/"):
-            _upload_pack(m["ext"][tf.split("/", 1)[1]], data)
+            _upload_pack(names["ext"][tf.split("/", 1)[1]], data)
         else:
-            _upload_pack(m["tfs"][tf], data)
+            _upload_pack(names["tfs"][tf], data)
     return _publish_manifest(m)
 
 
@@ -1902,13 +2039,15 @@ def _base_pack(base_entry: dict, base_build: str, tf: str) -> Optional[bytes]:
     manifest's are ever used."""
     from api.services import data_sync
     want = base_entry.get("sha256")
-    try:
-        with open(_cache_path(base_build, tf), "rb") as f:
-            data = f.read()
-        if hashlib.sha256(data).hexdigest() == want:
-            return data
-    except OSError:
-        pass
+    # (DUAL-PUBLISH) the version 2 copy is kept as `v2-<tf>`: whichever the entry names, its sha256 says
+    for name in (tf, f"{V2_DIR}-{tf}"):
+        try:
+            with open(_cache_path(base_build, name), "rb") as f:
+                data = f.read()
+            if hashlib.sha256(data).hexdigest() == want:
+                return data
+        except OSError:
+            pass
     data = data_sync.get_bytes(base_entry["key"])
     if data is not None and hashlib.sha256(data).hexdigest() == want:
         return data
@@ -2067,19 +2206,23 @@ def build_and_publish(**kw) -> dict:
 
     def on_pack(tf, data, entry):
         _upload_pack(entry, data)
-        cands = bases_for(tf)
+        v2 = is_v2_entry(entry)
+        # DUAL-PUBLISH: a version 2 pack diffs against the version 2 copy of each base (its `v2` entry), or that base's
+        # own entry where it has none (the first dual build: what devices hold is version 1; codec / delta refuse a keep
+        # or merge across a time base change, so a device holding the other version falls back to the full pack)
+        cands = [v2_view(b) for b in bases_for(tf)] if v2 else bases_for(tf)
         for i, base_m in enumerate(cands):
             if attach_delta(tf, data, entry, base_m, asof.isoformat(),
                             lambda key, blob: data_sync.put_bytes(key, blob, CONTENT_TYPE)) is not None:
                 break
             if i + 1 < len(cands):
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
-        _cache_pack(entry["key"].split("/")[1], tf, data)
+        _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-{tf}" if v2 else tf, data)
 
     def on_ext(tf, data, entry):
         _upload_pack(entry, data)
-        if tf == "D" and wm_exceptions_enabled():
-            _cache_pack(entry["key"].split("/")[1], "ext-D", data)      # for the W / M exceptions below
+        if tf == "D" and wm_exceptions_enabled():               # for the W / M exceptions below
+            _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-ext-D" if is_v2_entry(entry) else "ext-D", data)
 
     built = build(on_pack=on_pack, on_ext=on_ext, asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
@@ -2460,8 +2603,16 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import bars_regrain
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
+    from api.services import bars_d_basis_repair
+    bars_d_basis_repair.before_build(asof)    # (BARS_D_BASIS_REPAIR, dry) the reviewed dailies on the vendor's basis
+    from api.services import wm_basis_repair
+    wm_basis_repair.before_build(asof)    # (BARS_WM_BASIS_REPAIR / BARS_REGRAIN_HELD, dry) old W / M on the vendor's basis
+    from api.services import bars_daily_settle
+    bars_daily_settle.before_build(asof)    # (BARS_DAILY_SETTLE, dry) the sessions before today at the vendor's daily bar
     from api.services import intraday_precision_heal
     intraday_precision_heal.before_build(asof)    # (BARS_PRECISION_HEAL_INTRADAY, off) the 2-decimal rows at the vendor's 4
+    from api.services import bars_junk_remove
+    bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
     from api.services import ffseed_intraday as intraday
@@ -2483,6 +2634,10 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     else:
         log.warning("[ffseed] FFSEED_INTRADAY_BACKFILL=0: nothing proves 5m/15m/30m/60m complete, "
                     "those timeframes will be refused")
+    from api.services import ffseed_daily_catchup
+    ffseed_daily_catchup.before_build(asof)    # (FFSEED_DAILY_CATCHUP) dailies the D pack would call stale: asked once
+    from api.services import ffseed_daily_quiet
+    ffseed_daily_quiet.before_build(asof)    # (FFSEED_DAILY_QUIET, dry) the vendor's daily proves the D pack's quiet names
     from api.services import ffseed_parallel
     with ffseed_parallel.nightly_packs():
         m = build_and_publish(asof=asof)
@@ -2610,15 +2765,16 @@ def wm_step(now: Optional[datetime] = None) -> bool:
             or "D" not in m["tfs"] or (m["tfs"].get("W") or {}).get("exceptions")):
         return False
 
-    def dailies():
-        for entry, name in ((m["tfs"]["D"], "D"), ((m.get("ext") or {}).get("D"), "ext-D")):
+    def dailies(mm: dict = m):
+        for entry, name in ((mm["tfs"]["D"], "D"), ((mm.get("ext") or {}).get("D"), "ext-D")):
             data = _base_pack(entry, m["build"], name) if entry else None
             if data is not None:
                 yield data
     from api.services import ffseed_wm_exceptions
     _building.set()                    # (the history pre-warm waits for this too)
     try:
-        return "W" in ffseed_wm_exceptions.after_publish(m, dailies)["tfs"]
+        # DUAL-PUBLISH: the version 2 D packs (the manifest's `v2` entries, where it names any) beside the version 1 ones
+        return "W" in ffseed_wm_exceptions.after_publish(m, dailies, lambda: dailies(v2_view(m)))["tfs"]
     finally:
         _building.clear()
 

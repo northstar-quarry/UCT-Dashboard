@@ -36,6 +36,9 @@ DECLARED = {
     "api/services/definition_conversation.py": ("native", 1),
     # (2026-12-12) a JavaScript scan's UCT data reads (`ScanData`): a bare read tree, never a Pine document
     "api/services/screener/scan_script.py": ("native", 2),
+    # (2026-12-20) a script's weekly or monthly read below a day, on the symbol's daily bars (`weeks_on_days`): a bare
+    # read tree (`read_tree`), never a Pine document
+    "api/services/script_server_lane.py": ("native", 1),
     # (2026-12-12, fix lane G) the door's self-check: a JavaScript indicator's own `bar.tf('D')` read (a bare bar field on the daily
     # bars, `script_server_lane.read_tree`), never a Pine document
     "api/services/door_self_verify.py": ("native", 1),

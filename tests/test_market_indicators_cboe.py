@@ -142,7 +142,7 @@ def test_the_refresh_is_actually_wired_into_boot():
     import api.main as main
     src = inspect.getsource(main)
     i = src.index("_market_indicator_jobs")
-    block = src[i:i + 900]
+    block = src[i:i + 1300]   # 900 until the bg-lane turn lines (2026-12-20) moved the refresh down
     assert "cboe_store" in block and ".refresh()" in block
     assert "threading.Thread(target=_market_indicator_jobs" in src
     assert ".start()" in src[src.index("threading.Thread(target=_market_indicator_jobs"):][:300]

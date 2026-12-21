@@ -85,7 +85,12 @@ class PerfRequest(BaseModel):
 
 
 class FlaggedSync(BaseModel):
-    symbols: list[str]
+    # ⛔ THE SERVER IS THE AUTHORITY (P0 2026-12). A page now sends only the CHANGES it made
+    # (`add`/`remove`) and gets the account's full set back. `symbols` is the retired whole-set
+    # form, kept for a tab still running an older bundle; see the route.
+    symbols: Optional[list[str]] = None
+    add: list[str] = []
+    remove: list[str] = []
 
 
 class FlaggedShare(BaseModel):
@@ -114,6 +119,19 @@ def get_flagged(user: dict = Depends(get_current_user)):
 
 @router.post("/api/watchlists/flagged/sync")
 def sync_flagged(body: FlaggedSync, user: dict = Depends(get_current_user)):
+    if body.symbols is None:
+        return watchlist_service.apply_flagged_ops(user["id"], body.add, body.remove)
+    # Legacy whole-set form (a tab on a pre-fix bundle). Its first post on every page load was
+    # that browser's copy, so a NEW DEVICE's empty list erased the account's flags. An empty
+    # replace over a non-empty server set is the exact shape of that loss: refuse it. (A real
+    # "clear all" from such a tab fails closed until it reloads onto the delta protocol.)
+    if not body.symbols:
+        current = watchlist_service.get_or_create_flagged_list(user["id"])
+        if current.get("items"):
+            raise HTTPException(
+                status_code=409,
+                detail="Refusing to replace the account's flags with an empty list. Reload the page.",
+            )
     return watchlist_service.sync_flagged_items(user["id"], body.symbols)
 
 

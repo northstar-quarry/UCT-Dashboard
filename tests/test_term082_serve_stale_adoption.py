@@ -253,8 +253,11 @@ def test_snapshot_partial_recompute_is_never_remembered_as_last_good(snap, clock
     slot_value, _age = snapshot_router._SNAPSHOT_STALE.peek("snapshot")
     assert _qqq(slot_value) == last_good, "a partial rebuild became the fallback"
 
-    body, resp = _get_snapshot_route()                      # the partial, served
-    assert _tier(resp) == "mem" and body["etfs"]["SPY"]["price"] == "—"
+    body, resp = _get_snapshot_route()                      # the partial, served...
+    assert _tier(resp) == "mem" and _qqq(body) == "502.00", "the legs that resolved stay the fresh ones"
+    # ...with its failed leg borrowed from last-good, marked stale, never "—" (lane K, D20: VIX "—" until reload)
+    assert body["etfs"]["SPY"]["price"] == last_good and body["etfs"]["SPY"].get("stale") is True
+    assert cache.get("snapshot")["etfs"]["SPY"]["price"] == "—", "the fill is per response; the cache is untouched"
 
     clock.advance(massive.SNAPSHOT_TTL_PARTIAL + 1)         # short TTL lapsed
     body, resp = _get_snapshot_route()
@@ -484,3 +487,11 @@ def test_server_timing_matches_the_bars_shape():
     st = serve_stale_mod.server_timing("snapshot", "stale-swr", 1.5, 20.0)
     assert st == 'snapshot;desc="stale-swr";dur=1.5, stale-age;dur=20000'
     assert serve_stale_mod.server_timing("movers", "mem", 0.5) == 'movers;desc="mem";dur=0.5'
+
+
+def test_snapshot_partial_with_no_last_good_is_served_as_is(snap, clock):
+    """Lane K: the fill only borrows from a last-good within its max age; a cold pod's partial is still served."""
+    snap.partial = True
+    body, _ = _get_snapshot_route()
+    assert body["etfs"]["SPY"]["price"] == "—" and "stale" not in body["etfs"]["SPY"]
+    assert _qqq(body) != "—"

@@ -22,8 +22,6 @@
   padding: 10px 12px;
   font-weight: 600;
   font-size: 11px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border);
   z-index: 1;

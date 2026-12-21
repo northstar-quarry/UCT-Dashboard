@@ -130,3 +130,9 @@
     min-width: var(--tap-min, 44px);
   }
 }
+
+/* iOS app program (2026-12-19): the touch tab bar (components/mobile/AppTabBar) owns the bottom edge, so a floating
+   control clears --m-float-base (= the bar, or the home indicator where no bar shows; styles/mobileTokens.css). */
+@media (max-width: 1024px) {
+  .bar { bottom: calc(12px + var(--m-float-base)); }
+}

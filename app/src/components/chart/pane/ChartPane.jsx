@@ -38,6 +38,7 @@ import { trimTimeframes } from './headerFit'
 import useChartSurfaceSettings from './useChartSurfaceSettings'
 import { paneLookProps } from './paneLook'
 import { headerColors } from './headerDefaultColors'
+import { chartTypeCanvasEntry, chartHeaderStyleVars } from './headerChrome'
 import ChartSettingsModal from '../ChartSettingsModal'
 import AttachedPineDisclosures from './AttachedPineDisclosures'
 // W9-T13b: the strategy report panel, DARK behind VITE_PINE_STRATEGY_BROKER_ENABLED (read inside)
@@ -98,7 +99,7 @@ import { resolveShowExtended, resolveShowOvernight, sessionToggleWrite } from '.
 import { flipRatio, parseRatio } from '../../../lib/ratioSymbol'
 import { ratioRoundTheClock } from '../../../lib/cryptoPairs'
 import { sessionClampApplies } from '../../../data/barStore/extendedSession'
-import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
+import { clampHeaderScale, uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { modifyDefinition } from './modifyDoor'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
@@ -244,12 +245,9 @@ const SHIFT_F = chordById('SHIFT_F')
  *                          useChartSurfaceSettings: stored=null with no onStore
  *                          means this surface IS the user's one chart — it reads
  *                          the first /charts chart widget's settings (falling
- *                          back to the chart_settings seed) and, because that
- *                          read now outranks the global pref, renders NO
- *                          settings gear (editing here would write a
- *                          lower-priority layer that visibly does nothing —
- *                          settings stay editable on /charts, where they're
- *                          edited anyway); passing onStore isolates this surface
+ *                          back to the chart_settings seed) and WRITES there
+ *                          too (mainChartWriter.js): an edit on any surface is
+ *                          the main chart's edit; passing onStore isolates this surface
  *   chartsTheme            'default' | 'sunrise'
  *   stockChartProps        per-surface StockChart passthrough (crosshair bus,
  *                          hotkey arbitration, priceLines, markers, …)
@@ -278,6 +276,13 @@ const SHIFT_F = chordById('SHIFT_F')
  */
 /** How long the header may keep the last DRAWN symbol after a new one is committed and not yet drawn (ChartPane). */
 export const SHOWN_FALLBACK_MS = 1500
+
+// ⭐⭐ (owner 2026-12-19) A chart pane off /charts draws its header in the board chart's own header scope: the
+// `.widgetIntegrated` rules (ChartsWorkspace.module.css) for the inks, sizes and zoom, without the board widget's frame
+// (`.paneHeadScope`). On the board the widget's frame is that scope already, so no wrapper.
+function OwnHeadScope({ on, className, style, children }) {
+  return on ? <div className={className} style={style} data-chart-head-scope="">{children}</div> : children
+}
 
 function ChartPane({
   sym: hostSym,
@@ -321,19 +326,15 @@ function ChartPane({
   onResetWatermark = null,
   watermarkCustomized = false,
 }, ref) {
-  const compact = density === 'compact'
+  // ⭐⭐ (owner 2026-12-19: every chart location has the main chart's header) "compact" no longer sheds by itself: the
+  // pane draws the main chart's ONE-ROW header and the row's fit ladder sheds what does not fit, as on /charts. The prop
+  // is kept for its hosts (it names their intent: a small pane), and `compact` stays false so every gate below reads as
+  // the full pane's.
+  const compact = false
   // mini renders ONLY the timeframe bar + the chart — no identity row, no meta
   // row, no session toggle, no market clock, no settings gear. For ~320px-tall
   // popups where the full shell leaves no room for candles.
   const mini = density === 'mini'
-  // stored=null with no onStore is "this surface IS the user's one chart" (see
-  // useChartSurfaceSettings + the density/stored doc above): its read now
-  // resolves from the /charts workspace, so a settings write here would land
-  // on a lower-priority layer and appear to do nothing. Hide the gear rather
-  // than offer an edit that silently no-ops. A workspace widget/tab ALWAYS
-  // passes onStore (even before its first edit, when stored is still null),
-  // so this must key off both, not `stored` alone.
-  const isOwnChartSurface = stored === null && !onStore
 
   // ⛔⛔ (2026-12-06) A BREADTH ALIAS IS FETCHED BY ITS CANONICAL ID. A host may hold a conventional A/D ticker (`USAD`,
   // `NSAD`, a saved layout, a quick Enter in search): a bare word the edge sends to the stock-bars tier, which answers
@@ -746,12 +747,25 @@ function ChartPane({
   // tfCodes still wins.
   const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon) ? breadthTfSet : null)
   // The /charts integrated header is ONE row at every width (owner 11-14).
-  const oneRowMode = !!slots?.identityDragClass && !mini && showTfBar
+  // ⭐⭐ (owner 2026-12-19) AND SO IS EVERY OTHER CHART PANE'S (a ticker popup, Options Flow, Dark Pool, the Journal, the
+  // hub ...): the same row, in its own `.widgetIntegrated` header scope (`ownHeadScope`, below), at the same zoom.
+  // mini keeps only its timeframe bar.
+  // (a pane without a timeframe bar, e.g. the Terminal's description chart, still draws the same title row and look)
+  const ownHeadScope = !slots?.identityDragClass && !mini
+  const oneRowMode = !mini && showTfBar
   // Header size (owner 12-01): on the board the header is drawn zoomed by the chart's scale text size
   // (ChartsWorkspace.module.css --uhd-z), so every header fit below is keyed on the width in HEADER units: a bigger
   // header at the same pane width is a narrower row and re-fits (sheds timeframes / abbreviates) instead of overlapping.
+  const headScale = clampHeaderScale((canvasCs?.textSize ?? 11) / 11)
   const fitWidth = paneWidth == null ? null
-    : slots?.identityDragClass ? Math.round(paneWidth / uctHeaderZoom((canvasCs?.textSize ?? 11) / 11)) : paneWidth
+    : oneRowMode ? Math.round(paneWidth / uctHeaderZoom(headScale)) : paneWidth
+  // The header scope's paint off /charts: the chart canvas's chrome (WidgetHost sets these on a board widget's frame) and
+  // the header scale, so the row is drawn exactly as the board's chart header is.
+  const ownHeadStyle = useMemo(() => (ownHeadScope ? {
+    // (the canvas the chart DRAWS: canvasCs, the blob over the seed)
+    ...(chartHeaderStyleVars(chartTypeCanvasEntry(canvasCs, resolvedTheme)) || {}),
+    '--uhd-s': String(headScale),
+  } : null), [ownHeadScope, canvasCs, resolvedTheme, headScale])
   const visibleTfs = (() => {
     if (Array.isArray(effTfCodes)) return effTfCodes.map(c => [c, tfLabel(c)])
     const fav = Array.isArray(hdr.timeframes) ? hdr.timeframes : []
@@ -979,7 +993,7 @@ function ChartPane({
   // A click on a stat opens HeaderStatMenu: rename, value / label color, shaded box, size, remove, "+ Add a stat…",
   // "Header settings…". Every write goes through `patchHeader` into the SAME keys Chart Settings → Header & legend
   // edits (statLabels, colors, statStyle, fields). Only where this pane's settings are editable (the gear's rule).
-  const statsEditable = !mini && !compact && !isOwnChartSurface && !isEcon
+  const statsEditable = !mini && !compact && !isEcon
   const [statMenu, setStatMenu] = useState(null)   // { key, el }
   const closeStatMenu = useCallback(() => setStatMenu(null), [])
   const onStatClick = useCallback((key, el) => setStatMenu((m) => (m && m.key === key ? null : { key, el })), [])
@@ -1023,11 +1037,11 @@ function ChartPane({
     if (Object.keys(patch).length) patchHeader(patch)
   }, [statMenuKey, hdr, patchHeader])
   // ⭐ UCT Agent (C1-127): read through refs by the imperative handle, so the Agent's door never goes stale:
-  // is the dialog open NOW (the read-back), and does this pane show the gear at all (not mini, not the own-chart surface)
+  // is the dialog open NOW (the read-back), and does this pane show the gear at all (not mini)
   const settingsOpenRef = useRef(false)
   settingsOpenRef.current = settingsOpen
   const settingsDoorRef = useRef(false)
-  settingsDoorRef.current = !mini && !isOwnChartSurface
+  settingsDoorRef.current = !mini
   // ⭐ A1.2 — the indicator Undo stack this pane's chart shares (StockChart toasts from it).
   // ONLY the Chart Settings modal's own edits are recorded here (and template applies, via
   // `applySettingsRecorded`); `applySettings` stays unrecorded. The Agent writes through
@@ -1769,8 +1783,8 @@ function ChartPane({
   // Owner 11-14: ONE row at every width (the ladder above fits it), never a second row.
   const oneRowHeader = oneRowMode
   const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
-    ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
-    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev,
+    ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev }
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev,
         ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
   // (2026-11-30, zero shifts) `symbolActionsSlot`: the host reserves the ▾'s place whether or not the symbol has actions
@@ -1848,14 +1862,11 @@ function ChartPane({
           </button>
         )}
         {slots?.tfBarRight}
-        {/* Chart settings gear — omitted for mini (no room, no chrome) and
-            for a surface that IS the user's one chart (stored=null, no
-            onStore): its settings read now resolves from the /charts
-            workspace, so an edit made HERE would write the global
-            chart_settings pref — a layer that read now outranks — and
-            appear to silently do nothing. Settings stay editable on
-            /charts, where they're edited anyway. */}
-        {!mini && !isOwnChartSurface && !integratedHeader && (
+        {/* Chart settings gear — omitted for mini (no room, no chrome). On a
+            surface that IS the member's one chart (stored=null, no onStore) an
+            edit writes the MAIN /charts chart (mainChartWriter.js), so the gear
+            is the same door as on /charts (owner 2026-12-19). */}
+        {!mini && !oneRowMode && (
           <button
             type="button"
             className={styles.chartSettingsBtn}
@@ -1889,6 +1900,7 @@ function ChartPane({
           toggle + clock onto a second line. mini omits it entirely — there is
           no room for it in a ~320px-tall pane. */}
       {!mini && (
+        <OwnHeadScope on={ownHeadScope} className={`${styles.widgetIntegrated} ${styles.paneHeadScope}`} style={ownHeadStyle}>
         <ChartIdentityRow
           rootRef={identityRef}
           searchRef={searchRef}
@@ -1926,11 +1938,11 @@ function ChartPane({
           middleSlot={oneRowHeader ? tfBarEl : null}
           afterNameSlot={ratioFlipEl ? <>{ratioFlipEl}{symbolMenuEl}</> : symbolMenuEl}
           showClock={!compact && !rowHideClock && !isPair}
-          rightSlot={integratedHeader
+          rightSlot={oneRowMode
             ? (
               <>
                 {/* Integrated /charts header: the settings gear sits with the window buttons. */}
-                {!mini && !isOwnChartSurface && (
+                {!mini && (
                   <button
                     type="button"
                     className={styles.chartSettingsBtn}
@@ -1948,8 +1960,10 @@ function ChartPane({
             : slots?.headerRight}
           leftSlot={slots?.headerLeft ?? null}
           dragHandleClass={slots?.identityDragClass ?? null}
+          integratedHeaderLook={ownHeadScope}
           styles={styles}
         />
+        </OwnHeadScope>
       )}
       {!oneRowHeader && tfBarEl}
       <div

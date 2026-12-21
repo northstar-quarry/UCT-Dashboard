@@ -151,8 +151,8 @@ describe('H the holds', () => {
 
   it('H3 a preference write in flight holds the reload, and stops holding once answered', async () => {
     vi.resetModules()
-    let answer
-    vi.stubGlobal('fetch', vi.fn(() => new Promise((r) => { answer = r })))
+    const answers = []
+    vi.stubGlobal('fetch', vi.fn((url, init) => new Promise((r) => { answers.push({ method: init?.method || 'GET', r }) })))
     const prefs = await import('../hooks/usePreferences')
     const { renderHook } = await import('@testing-library/react')
     expect(prefs.preferenceWritesOpen()).toBe(null)
@@ -160,8 +160,13 @@ describe('H the holds', () => {
     let p
     await vi.waitFor(() => { expect(typeof result.current.setPref).toBe('function') })
     p = result.current.setPref('charts_workspace_layout', '{"widgets":[]}')
+    // (Lane O2) the write waits for the member's first read: it holds the reload from the start
     await vi.waitFor(() => { expect(prefs.preferenceWritesOpen()).toBe('a setting being saved') })
-    answer({ ok: true, status: 200, json: async () => ({ version: 2 }) })
+    await vi.waitFor(() => { expect(answers.some((a) => a.method === 'GET')).toBe(true) })
+    answers.find((a) => a.method === 'GET').r({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}) })
+    await vi.waitFor(() => { expect(answers.some((a) => a.method === 'POST')).toBe(true) })
+    expect(prefs.preferenceWritesOpen()).toBe('a setting being saved')
+    answers.find((a) => a.method === 'POST').r({ ok: true, status: 200, json: async () => ({ version: 2 }) })
     await p
     await vi.waitFor(() => { expect(prefs.preferenceWritesOpen()).toBe(null) })
   })

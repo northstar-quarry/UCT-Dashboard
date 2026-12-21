@@ -110,3 +110,69 @@ test.each([true, false])('Trader Archive: no menu row (archive on: %s)', (on) =>
   expect(screen.getByText('Model Book')).toBeInTheDocument()   // control: the section rendered
   expect(screen.queryByText('Trader Archive')).toBeNull()
 })
+
+// QA pass 1 (2026-12-20): with no upload the avatar route answers a transparent placeholder (never an error), so the
+// old onError swap never fired and the menu showed an empty circle. The initial is always drawn, visible, and the
+// photo sits on it (absolutely positioned), so a real photo covers it and a placeholder shows it.
+describe('the identity circle', () => {
+  test('the initial is drawn and visible even while the photo element is present', () => {
+    renderSheet()
+    const ini = document.querySelector('[class*="avatarInitials"]')
+    expect(ini.textContent).toBe('P')
+    expect(ini.style.display).not.toBe('none')
+    expect(document.querySelector('img[src="/api/auth/avatar/1"]')).not.toBeNull()
+  })
+
+  test('the photo is laid over the initial, not beside it', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const css = readFileSync(join(process.cwd(), 'src/components/mobile/MoreSheet.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.avatar \{\s*position: relative;/)
+    expect(css).toMatch(/\.avatarImg \{ position: absolute; inset: 0;/)
+  })
+})
+
+// QA pass 1 (2026-12-20): the phone/tablet menu is the app's only directory, so every page the desktop rail opens
+// has a door in it (Catalysts History and Portfolio Risk were desktop-only). By destination, not label.
+test('every desktop rail destination is in the menu', async () => {
+  const { NAV_ITEMS } = await import('../NavBar')
+  const { NAV_SECTIONS } = await import('./MoreSheet')
+  const menu = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.to)))
+  const missing = NAV_ITEMS.map((i) => i.to).filter((to) => !menu.has(to))
+  expect(missing).toEqual([])
+  renderSheet()
+  expect(screen.getByText('Catalysts History')).toBeInTheDocument()
+  expect(screen.getByText('Portfolio Risk')).toBeInTheDocument()
+})
+
+// QA pass 2 (2026-12-21), owner decision 3: in the phone apps (billing mode 'none') a locked row says
+// "Not included in your current plan" and goes nowhere: no upgrade link, no call to action. The web keeps its copy.
+describe('locked rows where the client may not sell', () => {
+  afterEach(() => { delete window.uctNative })
+  const inApp = () => { window.uctNative = { platform: 'ios', bridgeVersion: 3, capabilities: [], billingMode: 'none' } }
+
+  test('the phone app: neutral copy, aria-disabled, and a tap does not navigate', () => {
+    inApp()
+    mockPlan = 'free'
+    const onClose = vi.fn()
+    renderSheet({ onClose })
+    const wire = screen.getByRole('button', { name: 'Morning Wire — Not included in your current plan' })
+    expect(wire).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(wire)
+    expect(onClose).not.toHaveBeenCalled()
+    const settings = screen.getByRole('button', { name: 'Settings — Not included in your current plan' })
+    fireEvent.click(settings)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /unlock with pro/i })).toBeNull()
+  })
+
+  test('the website keeps "unlock with Pro" and the upgrade route', () => {
+    mockPlan = 'free'
+    const onClose = vi.fn()
+    renderSheet({ onClose })
+    const wire = screen.getByRole('button', { name: 'Morning Wire — unlock with Pro' })
+    expect(wire).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(wire)
+    expect(onClose).toHaveBeenCalled()
+  })
+})

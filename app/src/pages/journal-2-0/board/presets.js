@@ -50,6 +50,16 @@ export const PRESETS = Object.freeze([
       W('open-book', 0, 16, 12, 10),
       W('today-note', 0, 26, 6, 6), W('goals', 6, 26, 6, 6),
     ] },
+  // The market and the trading side by side: the Breadth page's heat map and the Charts board's market widgets above
+  // how you trade in each kind of market. One board ties the three sections together.
+  { id: 'market', name: 'Market and my trading', blurb: 'The tape you traded in: breadth, the regime and the indexes, beside how you do in each kind of market.',
+    widgets: [
+      W('market-breadth', 0, 0, 12, 6),
+      W('market-context', 0, 6, 4, 7), W('market-indexes', 4, 6, 4, 7), W('regime-net', 8, 6, 4, 7),
+      W('open-risk', 0, 13, 4, 3), W('open-pnl', 4, 13, 4, 3), W('net-pnl', 8, 13, 4, 3),
+      W('regime-win-rate', 0, 16, 6, 6), W('regime-expectancy', 6, 16, 6, 6),
+      W('daily-pnl', 0, 22, 12, 6),
+    ] },
   { id: 'market-hours', name: 'During the session', session: 'market', blurb: 'What you have on and what it risks, with your rules beside it.',
     widgets: [
       W('open-risk', 0, 0, 4, 3), W('open-pnl', 4, 0, 4, 3), W('days-open', 8, 0, 4, 3),

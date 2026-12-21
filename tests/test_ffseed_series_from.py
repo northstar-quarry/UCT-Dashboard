@@ -86,7 +86,7 @@ def test_F3_a_read_that_stopped_before_the_stores_end_or_a_clipped_copy_names_no
                                series_from=lambda s, t, n: 1)
     assert "series_from" not in fmt.read_trailer(data) and st["series_from"] == 0 and st["symbols"] == 1
     monkeypatch.setattr(ffseed, "seed_window_all", lambda *a, **k: (rows[-40:], True))
-    monkeypatch.setattr(ffseed, "clip_pre_epoch", lambda bars, tf: (bars, True))
+    monkeypatch.setattr(ffseed, "clip_before_floor", lambda bars, tf, *floor: (bars, True))
     data, st = ffseed.build_tf("5", ["THIN"], ASOF, "B1", depth=300, read=_fake_read(_table()), complete=_ALL,
                                series_from=lambda s, t, n: 1)
     assert "series_from" not in fmt.read_trailer(data) and st["series_from"] == 0 and st["symbols"] == 1

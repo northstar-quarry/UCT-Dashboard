@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useVideoTranscript } from '../../hooks/useVideoTranscript'
 import { getCurrentTime } from './videoStore'
 import styles from './TranscriptPanel.module.css'
+import { saveFileOrSay } from '../../lib/saveFile'
 
 const fmt = (sec) => {
   const s = Math.max(0, Math.floor(sec || 0))
@@ -83,11 +84,7 @@ export default function TranscriptPanel({ videoId, hasTranscript, onSeek, getTim
   }
   const downloadAll = () => {
     const blob = new Blob([plain()], { type: 'text/plain' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'transcript.txt'
-    a.click()
-    URL.revokeObjectURL(a.href)
+    saveFileOrSay(blob, 'transcript.txt')
   }
 
   if (!hasTranscript) return null

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { prefersReducedMotion, fullIntroDue, markFullIntroPlayed } from './introStorage'
+import { isMobileApp } from '../../lib/nativeBridge'
 import { isCompactHeaderRoute } from '../../pages/journal-2-0/lib/compactHeaderRoute'
 import useFocusTrap from '../mobile/useFocusTrap'
 import UTMark from '../brand/UTMark'
@@ -90,6 +91,11 @@ export default function IntroAnimation() {
     // sign-up pages have their own mark) waits here, and the intro plays as they sign in, which also keeps an expired
     // session from spending the week's film on the log-in page.
     if (!user) return
+    // ⭐ iOS app program (owner decision 2026-12-19, "intro never at app launch"): inside the iPhone/Android app the
+    // native launch screen covers boot and the app opens straight to content, on every launch and every time iOS
+    // reloads the web view. Mobile web keeps the film at most once a week per device (introStorage.js), and the
+    // 0.6 s fade only on a Notebook load.
+    if (isMobileApp()) { setPhase('done'); return }
     if (!fullIntroDue()) {
       // Fix round 1 (review Minor 12): the 0.6 s fade is the phone Notebook mockup's (M9), so it plays on a load of the
       // Notebook only; any other page between two films opens straight to the app, as it did. Read from the address

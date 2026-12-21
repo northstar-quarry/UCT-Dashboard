@@ -1,9 +1,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useContext } from 'react'
 import { AuthContext } from '../context/AuthContext'
 import { readSuccessBody } from '../lib/responseBody'
-import { FLAGGED_STORAGE_KEY as STORAGE_KEY, FLAGGED_SYNC_EVENT as SYNC_EVENT, readFlagged as read, writeFlagged as write } from './flaggedStore'
+import {
+  FLAGGED_STORAGE_KEY as STORAGE_KEY, FLAGGED_SYNC_EVENT as SYNC_EVENT, readFlagged as read, writeFlagged as write,
+  takeFlagOps, ackFlagOps, applyServerFlagged, adoptLegacyCache, hasPendingFlagOps,
+} from './flaggedStore'
 
 const DEBOUNCE_MS = 300
+const RETRY_MS = 15000
 
 // Module-level dedupe — every useFlagged instance shares these. Without them
 // a page with N TickerPopups (e.g. breadth drill-list with 60+ rows) fired
@@ -11,7 +15,63 @@ const DEBOUNCE_MS = 300
 // past Chrome's parallel-stream cap and producing ERR_INSUFFICIENT_RESOURCES
 // for unrelated requests on the page.
 let _flaggedGetInflight = null   // shared Promise for /api/watchlists/flagged
-let _initialSyncSent = false     // initial syncToServer fires at most once per page
+let _hydratedFor = null          // the user id this page has reconciled with the server
+let _syncUser = null             // whose account the outbox drains into (set by the mounted hook)
+let _flushTimer = null
+let _flushInflight = null
+let _flushAgain = false
+
+// ⛔ SERVER IS THE AUTHORITY (P0 2026-12: a fresh device's empty copy ERASED the account's flags on sign-in).
+// The page never posts its whole set. It posts the outbox (adds/removes this device made), and the server's answer
+// — the account's full set after those ops — becomes the cache with any still-unsent ops laid over it. An empty
+// outbox still asks: that is how a new device LEARNS the account's flags. See flaggedStore.js.
+function flushFlagOps() {
+  if (!_syncUser) return Promise.resolve(null)
+  if (_flushInflight) { _flushAgain = true; return _flushInflight }
+  const userId = _syncUser.id
+  const { add, remove, sent } = takeFlagOps()
+  _flushInflight = fetch('/api/watchlists/flagged/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ add, remove }),
+  })
+    .then((r) => (r.ok ? readSuccessBody(r) : { ok: false, status: r.status }))
+    .catch((error) => ({ ok: false, error }))
+    .then((res) => {
+      _flushInflight = null
+      // A different account signed in while this was in flight: its answer is not this cache's.
+      if (!_syncUser || _syncUser.id !== userId) return res
+      if (res.ok && res.body && Array.isArray(res.body.items)) {
+        ackFlagOps(sent)
+        applyServerFlagged(res.body.items.map((i) => i?.sym).filter(Boolean), userId)
+        _hydratedFor = userId
+        if (_flushAgain || hasPendingFlagOps()) { _flushAgain = false; scheduleFlush() }
+      } else {
+        // Offline or refused: the ops stay in the outbox (localStorage) and go with the next attempt.
+        _flushAgain = false
+        clearTimeout(_flushTimer)
+        _flushTimer = setTimeout(flushFlagOps, RETRY_MS)
+      }
+      return res
+    })
+  return _flushInflight
+}
+
+function scheduleFlush(ms = DEBOUNCE_MS) {
+  clearTimeout(_flushTimer)
+  _flushTimer = setTimeout(() => { flushFlagOps() }, ms)
+}
+
+// Test seam: a fresh page.
+export function __resetFlaggedSyncForTests() {
+  clearTimeout(_flushTimer)
+  _flaggedGetInflight = null
+  _hydratedFor = null
+  _syncUser = null
+  _flushTimer = null
+  _flushInflight = null
+  _flushAgain = false
+}
 
 export function useFlagged() {
   const [flagged, setFlagged] = useState(read)
@@ -23,7 +83,6 @@ export function useFlagged() {
   // app this is always inside the provider, so behaviour is unchanged.
   const ctx = useContext(AuthContext)
   const user = ctx?.user
-  const timerRef = useRef(null)
   const mountedRef = useRef(true)
 
   // Stay in sync across components on the same page — and across TABS.
@@ -36,7 +95,11 @@ export function useFlagged() {
   // `storage` event (which fires only in the OTHER tabs) closes it properly
   // instead of leaving half the UI fresh and half stale.
   useEffect(() => {
-    const sync = () => setFlagged(read())
+    const sync = () => {
+      setFlagged(read())
+      // A write from outside this hook (the Agent's host) queued ops too: drain them the same way.
+      if (_syncUser && hasPendingFlagOps()) scheduleFlush()
+    }
     const onStorage = (e) => { if (!e.key || e.key === STORAGE_KEY) sync() }
     window.addEventListener(SYNC_EVENT, sync)
     window.addEventListener('storage', onStorage)
@@ -52,18 +115,10 @@ export function useFlagged() {
     return () => { mountedRef.current = false }
   }, [])
 
-  // Debounced server sync
+  // Debounced server sync: drains the outbox the store's write just filled.
   const syncToServer = useCallback(() => {
     if (!user) return
-    clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(() => {
-      const symbols = read()
-      fetch('/api/watchlists/flagged/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbols }),
-      }).catch(() => {})  // fire-and-forget
-    }, DEBOUNCE_MS)
+    scheduleFlush()
   }, [user])
 
   // On mount (when logged in): fetch server state + initial sync. Both calls
@@ -72,6 +127,7 @@ export function useFlagged() {
   // ONE network request per page.
   useEffect(() => {
     if (!user) return
+    _syncUser = user
     if (!_flaggedGetInflight) {
       // TERM-033: a TAGGED outcome. It used to be `.then(r => r.json()).catch(() => null)`,
       // which also parsed a non-OK answer's error body as the list's metadata. The flagged
@@ -97,11 +153,12 @@ export function useFlagged() {
         setFlaggedName(data.name)
       }
     })
-    if (!_initialSyncSent) {
-      _initialSyncSent = true
-      syncToServer()
+    // First load for this account on this page: reconcile with the server ONCE (never a whole-set push).
+    if (_hydratedFor !== user.id) {
+      adoptLegacyCache(user.id)
+      flushFlagOps()
     }
-  }, [user, syncToServer])
+  }, [user])
 
   const toggle = useCallback((sym) => {
     const prev = read()

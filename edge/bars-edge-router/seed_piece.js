@@ -68,7 +68,11 @@ export function parsePiecePath(rest) {
 export function readTrailerBytes(bytes, tf) {
   let tr;
   try { tr = JSON.parse(new TextDecoder().decode(bytes)); } catch (_e) { return null; }
-  if (!tr || tr.v !== 1 || tr.kind !== "ffseed" || String(tr.tf) !== tf || tr.tunit !== TUNIT[tf]) return null;
+  // version 2 (2026-12-19) = version 1 + `t_base` (a D symbol from before 1970, stored at a time base): its other symbols serve
+  // as before, and a symbol it names is never served (entryOf), since a piece carries no base and a client would read its
+  // stored times as true ones
+  if (!tr || (tr.v !== 1 && tr.v !== 2) || tr.kind !== "ffseed" || String(tr.tf) !== tf || tr.tunit !== TUNIT[tf]) return null;
+  if ((tr.v === 2) !== Object.prototype.hasOwnProperty.call(tr, "t_base")) return null;
   if (!Array.isArray(tr.fields) || tr.fields.join(",") !== FIELDS.join(",")) return null;
   if (!tr.symbols || typeof tr.symbols !== "object") return null;
   if (tr.comp !== "gzip" && tr.comp !== "raw") return null;
@@ -141,6 +145,7 @@ export function symbolFactsOf(tr, sym) {
 
 /** A symbol's trailer entry as an object, or null. */
 export function entryOf(tr, sym) {
+  if (tr && tr.t_base && Object.prototype.hasOwnProperty.call(tr.t_base, sym)) return null;   // stored at a time base: not a piece
   const row = tr && tr.symbols ? tr.symbols[sym] : null;
   if (!Array.isArray(row) || row.length !== FIELDS.length || !row.every((x) => Number.isSafeInteger(x) && x >= 0)) return null;
   const e = Object.fromEntries(FIELDS.map((k, i) => [k, row[i]]));
@@ -172,14 +177,15 @@ export function pieceCacheKey(key, enc, e) { return `/s/v1/${key}/${enc}/${e.len
 
 /** The `SeedPiece` entrypoint: one ranged R2 read, kept only when it validates. Never routed. */
 export async function serveSeedPiece(request, env) {
-  const m = /^\/s\/v1\/(\d{8}T\d{4}Z)\/((?:ext\/)?(?:1|5|15|30|60|D))\.ffs\/(s-[A-Z0-9_]{1,200})\/(\d+)\/(\d+)\/(\d+)$/.exec(new URL(request.url).pathname);
+  // (2026-12-19, DUAL-PUBLISH) `v2/D` / `v2/ext/D`: the format version 2 copy of the daily pack (seed.js parseSeedPath)
+  const m = /^\/s\/v1\/(\d{8}T\d{4}Z)\/((?:v2\/(?=(?:ext\/)?D\.))?(?:ext\/)?(?:1|5|15|30|60|D))\.ffs\/(s-[A-Z0-9_]{1,200})\/(\d+)\/(\d+)\/(\d+)$/.exec(new URL(request.url).pathname);
   const no = (s) => new Response(null, { status: s, headers: { "cache-control": "no-store" } });
   if (!m) return no(404);
   const bucket = env && (env.SEED || env.HISTORY);
   if (!bucket) return no(503);
   const prefix = typeof env.SEED_PREFIX === "string" ? env.SEED_PREFIX : "ffseed/";
   const key = `${m[1]}/${m[2]}.ffs`;
-  const tr = await loadTrailer(bucket, prefix + key, m[2].replace(/^ext\//, ""));
+  const tr = await loadTrailer(bucket, prefix + key, m[2].replace(/^(?:v2\/)?(?:ext\/)?/, ""));
   const sym = decodeSymbol(m[3]);
   const e = tr && sym ? entryOf(tr, sym) : null;
   if (!e || e.off !== Number(m[4]) || e.len !== Number(m[5]) || e.crc !== Number(m[6])) return no(409);

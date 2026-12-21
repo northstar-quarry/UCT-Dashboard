@@ -5,6 +5,7 @@ import CompareSymbolSearch from '../../components/CompareSymbolSearch'
 import RsBadge from '../../components/RsBadge'
 import RatingBadges from './RatingBadges'
 import UIcon from '../../components/ui/UIcon'
+import NativeShareButton from '../../components/NativeShareButton'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import { formatCurrency, formatPercent } from '../../lib/presentation/presentationPrimitives'
 import styles from './ResearchPage.module.css'
@@ -93,6 +94,9 @@ export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChang
         <RsBadge sym={sym} />
       </div>
       <FilingWatchAction sym={sym} />
+      {/* the iOS app only (renders nothing in a browser or the desktop app) */}
+      <NativeShareButton title={meta?.name ? `${sym} · ${meta.name}` : sym} path={`/research/${encodeURIComponent(sym || '')}`}
+        testId="research-share" />
       <div className={styles.hdrPx}>
         {live?.price != null && (
           <div className={styles.hdrPxBig}>

@@ -1,6 +1,8 @@
 // app/src/components/StockChart.jsx — TradingView Lightweight Charts v5 wrapper
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
+import { saveFileOrSay } from '../lib/saveFile'
+import { openExternal } from '../lib/openExternal'
 import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
@@ -65,6 +67,7 @@ import {
 import {
   usePriceAlertRows, activeAlertLevels, alertPriceLines, syncAlertPriceLines,
 } from './chart/priceAlertLines'
+import { useAlertSpotlight, spotlightFor, mountSpotlightLine, includeLevelInAutoscale, spotlightOffScreen } from '../lib/alertSpotlight'
 import {
   useMyTradeFills, buildMyTradeMarkers, sameMyTrades, withMyTradeMarkers, EMPTY_MY_TRADES,
 } from './chart/myTradeMarkers'
@@ -80,7 +83,11 @@ import {
 // added to `LEGEND_MODES` without a label here renders as `undefined` in the
 // right-click menu rather than silently not being offered at all.
 const LEGEND_MODE_MENU_LABELS = { always: 'Always', hold: 'Hold to peek', off: 'Off' }
-import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W } from './chart/watermarkPrimitive'
+import { LONG_PRESS_MS } from './mobile/useLongPress'
+import MoreDoor from './mobile/MoreDoor'
+import { readAngleSnap, saveAngleSnap } from './chart/angleSnap'
+import { haptic } from '../lib/nativeBridge'
+import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
 import { clusterDarkPoolPrints } from './chart/darkPoolCluster'
 import { useChartTickerMeta, useChartTickerIpo } from './chart/restedReaders'
 import useStrategyHistoryWindow from '../hooks/useStrategyHistoryWindow'
@@ -313,6 +320,7 @@ import { useIsPaid } from '../context/AuthContext'
 import useHistoryUserId from './chart/useHistoryUserId'
 import IndicatorUndoToast from './chart/IndicatorUndoToast'
 import { recordIndicatorChange, indicatorHistoryKey as historyKeyFor } from './chart/indicatorHistoryStore'
+import { noteDateFrame } from './chart/dateFrameDiag'
 import { applyShareIndicators, liveInstanceList } from './chart/indicatorPreservation'
 import { claimShareState } from '../lib/chartDeepLink'
 import SharedIndicatorsPrompt from './chart/SharedIndicatorsPrompt'
@@ -4301,8 +4309,10 @@ function StockChartBody({
   watermarkAnchor = null,    // saved PIXEL anchor for that position ({ax,dx,ay,dy}) — pins the box's corner inset so a resize / a side panel opening can't slide the mark off the edge. Wins over the x/y fraction.
   onWatermarkAnchor = null,  // (anchor) => persist an anchor derived for a position saved before anchors existed (fires once)
   watermarkPad = null,       // px inset used for BOTH the left/right gutter and the top when corner-pinned (Setup Library — even top-left gap). null = default (14px sides, flush top).
+  watermarkFixed = false,    // the x/y props are a SURFACE'S fixed placement (Model Book lessons), not a hand-dragged mark: the box stays inside the pane at its gutter, so a member's large watermark can't hang off the edge (12-20).
   watermarkCenterX = null,   // px from the pane's left edge — when set, pins the watermark's horizontal CENTER here on every chart (no edge clamp) so it stays tucked in the top-left corner and never drifts by name width or pane width (Setup Library)
   watermarkPadTop = null,    // px top inset, independent of the side gutter (watermarkPad). Charts workspace uses this to drop the mark below the floating drawing toolbar. Falls back to watermarkPad when null.
+  watermarkCompact = false,  // the phone chart shell: symbol + timeframe only, small, ≤ 6% opacity, top-left in the top margin, not draggable (COMPACT_WATERMARK)
   watermarkBrandMark = false, // UCT pseudo-tickers (breadth / theme indexes): the watermark "Logo" field uses the UCT compass brand mark, not a company-logo lookup on the synthetic symbol.
   showBrandMark = false,     // OFF by default (owner 11-16: "get rid of the little UCT compass"). The small compass mark pinned bottom-left over the date axis. The Discord render (ChartRender) turns it off: its header already carries the mark, and on a weekly chart this one sat on top of the first date label.
   onWatermarkCommit = null,  // (pos:{x,y}) => void — when set, a watermark drag persists HERE (per-example) instead of writing the global chart_settings (Setup Library)
@@ -5970,7 +5980,7 @@ function StockChartBody({
     containerRef,
     controllerRef: wmCtrlRef,
     // In adjust mode the drag is UNLOCKED even on a surface that otherwise locks it.
-    locked: lockWatermark && !watermarkAdjusting,
+    locked: watermarkCompact || (lockWatermark && !watermarkAdjusting),
     getActiveTool: () => activeToolRef.current,
     onCommit: ({ x, y, anchor }) => {
       // Adjust mode: hold the spot pending (Confirm persists it, Cancel discards).
@@ -5989,7 +5999,8 @@ function StockChartBody({
   // per-chart position) — when so, DROP the hard-centering so the x-fraction can
   // move the mark HORIZONTALLY (otherwise x is pinned to the plot centre).
   const wmCustomRef = useRef(false)
-  wmCustomRef.current = watermarkAdjusting || wmPending != null || watermarkX != null
+  const wmCustom = watermarkAdjusting || wmPending != null || (watermarkX != null && !watermarkFixed)
+  wmCustomRef.current = wmCustom
   // The pixel anchor in force for that placement (pending drag wins over the saved
   // one), read by updateChart — which runs outside React's render scope.
   const wmAnchorRef = useRef(null)
@@ -6022,12 +6033,16 @@ function StockChartBody({
   useEffect(() => {
     const c = wmCtrlRef.current
     if (!c || !chartReady) return
-    const custom = watermarkAdjusting || wmPending != null || watermarkX != null
+    if (watermarkCompact) {
+      try { c.setOptions({ x: 0, y: 0, align: 'left', custom: false, hardCenterXPx: null }) } catch { /* noop */ }
+      return
+    }
+    const custom = wmCustom
     const align = cs.watermark?.align || 'center'
     let hardCenterXPx = null
     // Hard-center whenever there's no custom drag position — alignment is text-only
     // and never changes the block's placement.
-    if (!custom && centerWatermarkOnPlot) {
+    if (!custom && !watermarkFixed && centerWatermarkOnPlot) {
       try {
         const chart = chartRef.current
         const tw = chart?.timeScale?.().width() || 0
@@ -6047,11 +6062,11 @@ function StockChartBody({
         ...(wmAnchor ? { anchor: wmAnchor } : {}),
       })
     } catch { /* noop */ }
-  }, [chartReady, watermarkAdjusting, wmPending, watermarkX, watermarkY, watermarkAnchor, cs.watermark?.align, cs.watermark.x, cs.watermark.y, centerWatermarkOnPlot])
+  }, [chartReady, wmCustom, watermarkFixed, wmPending, watermarkX, watermarkY, watermarkAnchor, cs.watermark?.align, cs.watermark.x, cs.watermark.y, centerWatermarkOnPlot, watermarkCompact])
   useWatermarkAnchorMigration({ chartReady, watermarkAdjusting, watermarkX, watermarkAnchor, onWatermarkAnchor, wmCtrlRef })
   // Load the company logo when the watermark's "Logo" field is on (default off).
   // Same-origin PNG proxy (/api/ticker-logo) → drawing it can't taint the canvas.
-  const wmLogoEnabled = cs.watermark.visible && !hideWatermark && cs.watermark.lines?.logo === true && !_econId && !_ratioId
+  const wmLogoEnabled = cs.watermark.visible && !hideWatermark && !watermarkCompact && cs.watermark.lines?.logo === true && !_econId && !_ratioId
   // ⭐ (metadata islands, 2026-11-20) THE IMAGE GOES STRAIGHT TO THE PRIMITIVE. It was `useState`, so each logo
   // landing (and each reset) re-ran this whole chart's render for one badge; the primitive is all that draws it.
   useEffect(() => {
@@ -7683,6 +7698,9 @@ function StockChartBody({
   }, [cs.drawingDefaults.color])
   const [drawWidth, setDrawWidth] = useState(cs.drawingDefaults.width)
   const [magnet, setMagnet] = useState(false)  // snap drawings to nearest O/H/L/C
+  // The drawing bar's 45° snap (touch has no Shift key; a keyboard holds Shift). Remembered on this device.
+  const [angleSnap, setAngleSnapState] = useState(readAngleSnap)
+  const setAngleSnap = useCallback((on) => { setAngleSnapState(!!on); saveAngleSnap(!!on) }, [])
   const [selectedId, setSelectedId] = useState(null)
   // the date replay's ← / → read it at key time: a selected drawing owns the arrows (it is nudged instead)
   const selectedIdRef = useRef(selectedId)
@@ -11186,12 +11204,8 @@ function StockChartBody({
               const canvas = chart.takeScreenshot()
               canvas.toBlob((blob) => {
                 if (!blob) return
-                const url = URL.createObjectURL(blob)
-                const a = document.createElement('a')
-                a.href = url
-                a.download = `${sym || 'chart'}_${resolvedTf || ''}.png`
-                document.body.appendChild(a); a.click(); a.remove()
-                setTimeout(() => URL.revokeObjectURL(url), 1000)
+                // the one download door: the iOS app's share sheet, an anchor download elsewhere
+                saveFileOrSay(blob, `${sym || 'chart'}_${resolvedTf || ''}.png`)
               })
             } catch { /* screenshot unsupported */ }
           }
@@ -11347,8 +11361,34 @@ function StockChartBody({
         } catch { /* disposed */ }
       }
     }
+    // ⭐ Lane Y5 (X9): a DOUBLE-TAP on the axis is the same reset on touch. iOS WebKit does not reliably turn two
+    // taps into `dblclick`, so two short, still taps on the axis within 350 ms and 24 px call the same handler (it
+    // is idempotent, so an engine that ALSO sends dblclick resets once in effect). A tap that travelled (an axis drag)
+    // is never a tap. Y4 owns the alert auto-fit; this is only the member's "fit it back" gesture.
+    let tapDown = null
+    let lastTap = null
+    const onTapDown = (e) => { tapDown = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY } }
+    const onTapUp = (e) => {
+      if (e.pointerType === 'mouse' || !tapDown) return
+      const still = Math.abs(e.clientX - tapDown.x) < 10 && Math.abs(e.clientY - tapDown.y) < 10
+      tapDown = null
+      if (!still) { lastTap = null; return }
+      const now = performance.now()
+      const prev = lastTap
+      lastTap = { t: now, x: e.clientX, y: e.clientY }
+      if (prev && now - prev.t < 350 && Math.abs(prev.x - e.clientX) < 24 && Math.abs(prev.y - e.clientY) < 24) {
+        lastTap = null
+        onDbl(e)
+      }
+    }
     el.addEventListener('dblclick', onDbl)
-    return () => el.removeEventListener('dblclick', onDbl)
+    el.addEventListener('pointerdown', onTapDown, true)
+    el.addEventListener('pointerup', onTapUp, true)
+    return () => {
+      el.removeEventListener('dblclick', onDbl)
+      el.removeEventListener('pointerdown', onTapDown, true)
+      el.removeEventListener('pointerup', onTapUp, true)
+    }
   }, [chartReady, mainPriceScale])
 
   // Detect a manual PRICE-axis drag/pinch → latch the resulting vertical range so
@@ -12715,7 +12755,18 @@ function StockChartBody({
   // restate read the re-based range back (the previous view's right offset on the new axis) and queued that offset AFTER
   // this range: lightweight-charts applies both at its next draw, in order, so the switch's first frame kept the
   // anchor's width at the OLD margin, and the re-assert moved it two frames later (StockChart.viewDatePaint.test).
-  const applyAnchorFrame = (chart, setFrame = null) => {
+  // 🔬 (2026-12-19, class D of the date sweeps) each date-box framing decision, to the page's date-window log (dateFrameDiag)
+  const _noteFrame = (where, outcome, extra = null) => {
+    if (!(anchorWidth > 0) || !anchorDate) return
+    noteDateFrame(() => {
+      const c = anchorCfgRef.current
+      const b = __heavy.committed.filteredBars   // (after a commit: the committed copy)
+      const n = Array.isArray(b) ? b.length : 0
+      return { sym, tf: String(resolvedTf), anchor: `${anchorDate}|${anchorWidth}`, where, outcome, rows: n, first: n ? b[0].t : null, last: n ? b[n - 1].t : null,
+        anchorIdx: c.anchorIdx, earliest: !!c.anchorEarliest, moved: !!userViewMovedRef.current, ...(extra || {}) }
+    })
+  }
+  const applyAnchorFrame = (chart, setFrame = null, where = 'update') => {
     const c = anchorCfgRef.current
     if (!chart || c.anchorIdx < 0) return false
     // (owner, 2026-11-27) the date box's anchor: the day's last bar AT the right edge (+0.5 bar, Go to date's own
@@ -12732,7 +12783,8 @@ function StockChartBody({
     // window's end, 34-75 ms before the chart's draw (chart/windowedChart.js replaceFor). A window that holds the frame
     // already (this pass cut it there: the render window decision above) is left alone.
     if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to) } catch { /* the window's own */ } }
-    try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { return false }
+    try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { _noteFrame(where, 'threw'); return false }
+    _noteFrame(where, 'framed', { from, to })
     scheduleAnchorReassert()
     return true
   }
@@ -12759,7 +12811,7 @@ function StockChartBody({
     const chart = chartRef.current
     // Bars not in yet: leave prevAnchorRef UNadvanced so this retries on the commit
     // that brings them (filteredBars is a dep) instead of dropping the transition.
-    if (!chart || !__heavy.filteredBars || __heavy.filteredBars.length === 0) return
+    if (!chart || !__heavy.filteredBars || __heavy.filteredBars.length === 0) { _noteFrame('anchor', 'no-bars'); return }
     prevAnchorRef.current = _anchorKey
     prevAnchorSeriesRef.current = series
     if (anchorDate) {
@@ -12769,12 +12821,12 @@ function StockChartBody({
       // false` in updateChart). Controller ruling 2026-08-11: an anchorDate change is
       // navigation, so this re-arm is correct under the RULE — keep it.
       // Inert if the anchor names no loaded bar.
-      if (anchorIdx < 0) return
+      if (anchorIdx < 0) { _noteFrame('anchor', 'no-anchor-bar'); return }
       // (owner, 2026-11-27) an anchor read off THIS chart's own view after the member moved it is where the member put
       // it: kept (re-framing would snap the right edge to the day's last bar, up to a session on intraday)
-      if (anchorFromView && userViewMovedRef.current) return
+      if (anchorFromView && userViewMovedRef.current) { _noteFrame('anchor', 'kept'); return }
       userViewMovedRef.current = false
-      if (applyAnchorFrame(chart)) reReportAtAnchor()
+      if (applyAnchorFrame(chart, null, 'anchor')) reReportAtAnchor()
       return
     }
     if (!prev) return   // never anchored → nothing to restore
@@ -12809,7 +12861,7 @@ function StockChartBody({
   // shows the answer with no render of this body. `withWatermark`: also re-hand the watermark its lines (updateChart
   // sets them with the rest of the watermark's options).
   const _watermarkLinesOf = (watermarkMeta) => ((cs.watermark.visible && !hideWatermark && !hideBaseRef.current)
-    ? composeWatermarkLines(watermark ?? sym, watermarkMeta, cs.watermark.lines, tfWatermarkLabel(resolvedTf))
+    ? composeWatermarkLines(watermark ?? sym, watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf))
     : [])
   const _drawMeta = (view, fresh, withWatermark) => {
     if (withWatermark && wmCtrlRef.current) {
@@ -13690,7 +13742,7 @@ function StockChartBody({
     }
     {
       const wmLines = (cs.watermark.visible && !hideWatermark && !hideBaseRef.current)
-        ? composeWatermarkLines(watermark ?? sym, _metaNowRef.current().watermarkMeta, cs.watermark.lines, tfWatermarkLabel(resolvedTf))
+        ? composeWatermarkLines(watermark ?? sym, _metaNowRef.current().watermarkMeta, watermarkCompact ? COMPACT_WATERMARK.fields : cs.watermark.lines, tfWatermarkLabel(resolvedTf))
         : []
       // centerWatermarkOnPlot: pin the horizontal center to the middle of the
       // WHOLE widget — the candle plot PLUS the right price-axis gutter — measured
@@ -13736,8 +13788,21 @@ function StockChartBody({
         logoImg: wmLogoRef.current,
         logoScale: watermarkBrandMark ? 1.35 : 1,
         ...(watermarkPad != null ? { padX: watermarkPad, padTop: watermarkPadTop ?? watermarkPad } : {}),
-        hardCenterXPx: wmCustomRef.current ? null : _wmCenterX,
+        hardCenterXPx: (wmCustomRef.current || watermarkFixed) ? null : _wmCenterX,
       })
+      // The phone shell's mark (COMPACT_WATERMARK) overrides the member's look and placement on top of the above.
+      if (watermarkCompact) {
+        wmCtrlRef.current.setOptions({
+          fields: COMPACT_WATERMARK.fields,
+          boxW: COMPACT_WATERMARK.boxW,
+          opacity: compactWatermarkOpacity(watermarkOpacity ?? cs.watermark.opacity),
+          sizeScale: COMPACT_WATERMARK.sizeScale,
+          weight: COMPACT_WATERMARK.weight,
+          x: 0, y: 0, align: 'left', custom: false, hardCenterXPx: null,
+          logoEnabled: false,
+          padX: COMPACT_WATERMARK.padX, padTop: COMPACT_WATERMARK.padTop,
+        })
+      }
     }
 
     // ── Extended-hours shading (custom v5 pane primitive, behind series) ──
@@ -16203,6 +16268,8 @@ function StockChartBody({
       const preLastIdx = oldBarCount - 1
       const prePad = oldRange.to - preLastIdx      // empty bars right of the last bar, BEFORE the update
       const preWidth = oldRange.to - oldRange.from
+      // 🔬 (dateFrameDiag) a date-box anchor this pass does not frame (the member's view owns it, or no bar is named)
+      if (!anchorOwnsFrame()) _noteFrame('update', 'not-owned')
       if (anchorOwnsFrame() && applyAnchorFrame(chart, _setFrame)) {
         // ANCHOR WINS over both settling guards, and this is the SINGLE place that
         // enforces it against them. A TF flip / keepPresent symbol switch arms
@@ -16457,7 +16524,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
@@ -17044,6 +17111,25 @@ function StockChartBody({
     try { forgetAppliedData(s); s.setData(__heavy._big.fadedVolData) } catch { /* range can be out of bounds mid-load */ }
   }, [fadedVolData, candleFrameFade, chartReady, updateChart])
 
+  // The candle series' ONE autoscale provider (it was written out three times, below, identically). In order:
+  //   1. a manual price-axis drag wins (the member's own vertical range survives setData's re-fit);
+  //   2. a focus-zoom glide's interpolated range (Model Book);
+  //   3. the chart's default fit, widened to include the alert a notification opened this chart on (Lane Y4,
+  //      2026-12-20: `spotLevelRef`, alertSpotlight.js `includeLevelInAutoscale`), so its line is never off-screen.
+  // Reads refs only, so one identity serves every install.
+  const spotLevelRef = useRef(null)
+  const candleAutoscaleProvider = useCallback((orig) => {
+    const pm = priceManualRef.current ? priceManualRangeRef.current : null
+    if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
+      return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
+    }
+    const r = focusPriceRangeRef.current
+    if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
+      return { priceRange: { minValue: r.lo, maxValue: r.hi } }
+    }
+    return includeLevelInAutoscale(orig ? orig() : null, spotLevelRef.current)
+  }, [])
+
   // Install the candle autoscale provider as soon as the chart is ready — on
   // EVERY chart, not just glide-capable (Setup Library) ones.
   //
@@ -17064,19 +17150,7 @@ function StockChartBody({
     if (!series || focusProviderInstalledRef.current) return
     try {
       series.applyOptions({
-        autoscaleInfoProvider: (orig) => {
-          // Manual price-scale pin wins — preserve the user's dragged vertical
-          // range across setData()'s re-autofit (the live-hours "keeps shrinking").
-          const pm = priceManualRef.current ? priceManualRangeRef.current : null
-          if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
-            return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
-          }
-          const r = focusPriceRangeRef.current
-          if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
-            return { priceRange: { minValue: r.lo, maxValue: r.hi } }
-          }
-          return orig ? orig() : null
-        },
+        autoscaleInfoProvider: candleAutoscaleProvider,
       })
       focusProviderInstalledRef.current = true
     } catch { /* provider optional */ }
@@ -17215,17 +17289,7 @@ function StockChartBody({
       if (series && !focusProviderInstalledRef.current) {
         try {
           series.applyOptions({
-            autoscaleInfoProvider: (orig) => {
-              const pm = priceManualRef.current ? priceManualRangeRef.current : null
-              if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
-                return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
-              }
-              const r = focusPriceRangeRef.current
-              if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
-                return { priceRange: { minValue: r.lo, maxValue: r.hi } }
-              }
-              return orig ? orig() : null
-            },
+            autoscaleInfoProvider: candleAutoscaleProvider,
           })
           focusProviderInstalledRef.current = true
         } catch { /* provider optional */ }
@@ -17376,17 +17440,7 @@ function StockChartBody({
     if (series && !focusProviderInstalledRef.current) {
       try {
         series.applyOptions({
-          autoscaleInfoProvider: (orig) => {
-            const pm = priceManualRef.current ? priceManualRangeRef.current : null
-            if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
-              return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
-            }
-            const r = focusPriceRangeRef.current
-            if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
-              return { priceRange: { minValue: r.lo, maxValue: r.hi } }
-            }
-            return orig ? orig() : null
-          },
+          autoscaleInfoProvider: candleAutoscaleProvider,
         })
         focusProviderInstalledRef.current = true
       } catch { /* provider optional */ }
@@ -20247,6 +20301,8 @@ function StockChartBody({
     }
   }, [showRangeSelector, showVolLegend, verticalLegend, paneLegendKeys, pinPaneLegend, pinPriceChrome, pinPriceTable, pinEndLabel, chartReady])
 
+  // The ⋯ door's opener (set by the effect below while the chart has a menu to open; null otherwise).
+  const chartMenuDoorRef = useRef(null)
   useEffect(() => {
     const el = containerRef.current
     const chart = chartRef.current
@@ -20471,10 +20527,17 @@ function StockChartBody({
       }
     }
 
-    // Desktop: native right-click fires immediately.
-    const onContextMenu = (e) => openMenuAt(e.clientX, e.clientY, e)
+    // Desktop: native right-click fires immediately. Android Chrome ALSO sends a contextmenu for a held touch:
+    // after our press fired it is swallowed, and before our timer it opens the menu now (once).
+    let lpFiredAt = -Infinity
+    const onContextMenu = (e) => {
+      const now = performance.now()
+      if (now - lpFiredAt < 1500) { e.preventDefault(); return }
+      if (lpTimer) { clearLp(); lpFiredAt = now; haptic('light') }
+      openMenuAt(e.clientX, e.clientY, e)
+    }
 
-    // Touch: long-press (≥450ms, no significant movement) opens the same menu.
+    // Touch: long-press (LONG_PRESS_MS = 500 ms, no significant movement) opens the same menu (touch-menu).
     // Skipped while a drawing/position tool is armed so a long-press never
     // collides with placing/dragging a drawing. Mirrors useLongPress + the
     // TickerActions long-press pattern.
@@ -20491,14 +20554,29 @@ function StockChartBody({
         lpTimer = null
         if (activeToolRef.current) return              // tool armed mid-press
         try { navigator.vibrate?.(10) } catch { /* noop */ }
+        haptic('light')                                // the iOS/Android app's haptic engine (bridge)
+        lpFiredAt = performance.now()
         openMenuAt(cx, cy, null)
-      }, 450)
+      }, LONG_PRESS_MS)
     }
     const onPointerMove = (e) => {
       if (!lpTimer) return
       if (Math.abs(e.clientX - lpStart.x) > 10 || Math.abs(e.clientY - lpStart.y) > 10) clearLp()
     }
 
+    // The chart's visible ⋯ door (touch only, MoreDoor below the plot element): the SAME openMenuAt, at a point just
+    // inside the price pane's top-right corner beside the door, so it reads the main pane (never the price axis).
+    chartMenuDoorRef.current = (btn) => {
+      const rect = el.getBoundingClientRect()
+      let aw = 0
+      try { aw = (mainPriceScale()?.width?.()) ?? chart.priceScale('right').width() } catch { aw = 0 }
+      const b = btn?.getBoundingClientRect?.()
+      const x = Math.min(b ? b.left - 8 : rect.right, rect.right - (aw || 0) - 8)
+      const y = Math.min(b ? b.bottom + 4 : rect.top + 48, rect.bottom - 8)
+      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null)
+    }
+
+    // touch-menu: the long-press above (onPointerDown) opens the same menu on touch
     el.addEventListener('contextmenu', onContextMenu)
     el.addEventListener('pointerdown', onPointerDown)
     el.addEventListener('pointermove', onPointerMove)
@@ -20511,6 +20589,7 @@ function StockChartBody({
       el.removeEventListener('pointerup', clearLp)
       el.removeEventListener('pointercancel', clearLp)
       clearLp()
+      chartMenuDoorRef.current = null
     }
   }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections])
 
@@ -20629,7 +20708,8 @@ function StockChartBody({
         return String(m.time) === String(param.time)
       })
       if (matching?._newsData?.url) {
-        window.open(matching._newsData.url, '_blank', 'noopener,noreferrer')
+        // In the phone app the shell opens it (a script's window.open does nothing in a WKWebView); elsewhere a new tab.
+        openExternal(matching._newsData.url)
       }
     }
     chart.subscribeClick(handler)
@@ -20729,6 +20809,27 @@ function StockChartBody({
   useEffect(() => {
     syncAlertPriceLines(alertLinesRef.current, candleSeriesRef.current, alertLineOpts)
   }, [alertLineOpts, chartReady])
+
+  // ⭐ X1 / D3 (owner, 2026-12-20): the alert a notification opened this chart on (`/charts?sym=…&alert=<id>`,
+  // alertSpotlight.js) — a gold line at its level that pulses for 2 s, then holds while its card is open. A VIEW: it
+  // draws on whichever chart shows that symbol, independent of the Price alerts setting, and nothing is saved.
+  const _spot = spotlightFor(useAlertSpotlight(), sym)
+  useEffect(() => mountSpotlightLine(candleSeriesRef.current, _spot), [_spot, chartReady, chartGen])
+  // Lane Y4 (2026-12-20): an alert whose level is OFF the visible price range is fitted into view. The default
+  // fit includes the level while the spotlight holds (`candleAutoscaleProvider`); a manual axis drag would keep it
+  // out, so a level off-screen releases that drag (the member asked to see this alert) and the scale re-fits.
+  // Nothing persists: the spotlight ends and the next fit is the member's own again.
+  spotLevelRef.current = _spot ? _spot.price : null
+  useEffect(() => {
+    if (!_spot || !chartReady) return
+    const series = candleSeriesRef.current
+    if (!series || !spotlightOffScreen(series, _spot.price)) return
+    try {
+      priceManualRef.current = false
+      priceManualRangeRef.current = null
+      mainPriceScale()?.applyOptions({ autoScale: true })
+    } catch { /* series gone */ }
+  }, [_spot, chartReady, chartGen])
 
   // Chart Settings → My trades: new fills, a new bar range, a symbol switch or the switch itself re-hands the ONE markers
   // controller the whole list (the chart's markers + these) — without re-running updateChart. No controller yet: the
@@ -22929,6 +23030,11 @@ function StockChartBody({
                 : themeColors.background),
         }}
       />
+      {/* Touch: the visible door to the chart's menu (a hold on the plot is invisible). Hidden on a mouse desktop. */}
+      {!(showFatalError || showNoData || showWarmingTimedOut || selectedRangeEmpty) && (
+        <MoreDoor className={styles.chartMoreDoor} label={`${sym} chart`}
+          onOpen={(e) => chartMenuDoorRef.current?.(e.currentTarget)} />
+      )}
       {/* The "Pre"/"Post" word above the orange ext price label, on the price scale.
           Positioned by the rAF effect (sessionExtChipRef); hidden until measured. */}
       {sessionExtChipOn && !showFatalError && (
@@ -24738,6 +24844,7 @@ function StockChartBody({
             lineStyle={cs.drawingDefaults?.style || 'solid'}
             fontSize={cs.drawingDefaults?.fontSize ?? 13}
             magnet={magnet}
+            angleSnap={angleSnap}
             drawings={cs.hideDrawings || drawingGap ? NO_DRAWINGS : drawings}
             addDrawing={addDrawing}
             updateDrawing={updateDrawing}
@@ -24779,6 +24886,8 @@ function StockChartBody({
               canRedo={canRedo}
               magnet={magnet}
               setMagnet={setMagnet}
+              angleSnap={angleSnap}
+              setAngleSnap={setAngleSnap}
               repeatMode={repeatMode}
               setRepeatMode={handleSetRepeatMode}
             />

@@ -29,6 +29,19 @@ import { CHART_SWATCHES } from './chartSwatches'
 
 /** ⭐⭐ The OPACITY (0-1) a colour carries — `#RRGGBBAA`'s last byte, `rgba()`'s
  *  fourth number — or 1 when it carries none. */
+/** ⭐ (2026-12-20) THE SWATCH OF A SEE-THROUGH COLOUR SHOWS ITS HUE. The left half is the colour solid, the right half
+ *  the colour as it is, over a checkerboard, so a 10 % cyan reads as cyan and as faint at once.
+ *  ⚰️ Painted as it is on the dark panel, a fill colour at 10 % read as a black square (P17x capability-M030).
+ *  An opaque colour is its plain background, exactly as before. */
+export function swatchBackground(value) {
+  const css = safeCssColour(value)
+  const a = opacityOfColour(value)
+  const solid = a < 1 ? opaqueOf(value) : null
+  if (!solid || !css) return { background: css }
+  return { background: `linear-gradient(90deg, ${solid} 0 50%, ${css} 50% 100%), `
+    + 'repeating-conic-gradient(#8a8f98 0 25%, #d1d4dc 0 50%) 0 0 / 8px 8px' }
+}
+
 function opacityOfColour(value) {
   if (typeof value !== 'string') return 1
   const v = value.trim()
@@ -131,7 +144,7 @@ export default function ColorPicker({ value, onChange, label, disabled = false, 
         className={styles.swatch}
         // `disabled` is a real one: a swatch that opens a picker whose choice is
         // then ignored is worse than no swatch. `title` carries the reason.
-        style={{ background: safeCssColour(value), ...(disabled ? { opacity: 0.4, cursor: 'not-allowed' } : null) }}
+        style={{ ...swatchBackground(value), ...(disabled ? { opacity: 0.4, cursor: 'not-allowed' } : null) }}
         disabled={disabled}
         onClick={() => { if (!disabled) setOpen(!open) }}
         title={title || value}

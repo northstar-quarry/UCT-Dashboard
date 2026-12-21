@@ -386,6 +386,12 @@
   .row {
     min-height: var(--tap-min);
   }
+  /* iOS app program (2026-12-19): the expand chevron was a 14x21 px target on a phone (mobile UX audit, 13 targets
+     under 32 px on /uct-20). Its hit area grows to the touch floor with a pseudo-element; the drawn chevron and the
+     row's layout do not move. Folded into this block: the phone-fit rail allows exactly two screen rules after the
+     container tiers. */
+  .caret { position: relative; }
+  .caret::after { content: ''; position: absolute; left: 50%; top: 50%; width: var(--tap-min); height: var(--tap-min); transform: translate(-50%, -50%); }
 }
 
 /* Inside a UCT Terminal panel the shell insets the body (--panel-inset); the page's own

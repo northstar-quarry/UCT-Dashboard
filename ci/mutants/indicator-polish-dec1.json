@@ -78,8 +78,8 @@
    "id": "PD2",
    "mutant": "the daily-read supply does not see a script's reads (no daily bars asked for or handed)",
    "file": "app/src/components/chart/engine/dailyReadSupply.js",
-   "from": "  if (c.kind === 'script') return [...scriptReadTrees(def), ...scriptDataReadsOf(def).map(dailyDataTree)]",
-   "to": "  if (c.kind === 'script') return []",
+   "from": "    return [...scriptReadTrees(def), ...scriptDataReadsOf(def).map(dailyDataTree), ...htf]",
+   "to": "    return []",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
    "expectRed": "the daily bars a script needs are asked for"
   },

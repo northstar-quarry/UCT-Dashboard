@@ -27,8 +27,9 @@ import ChartPane from './ChartPane'
 beforeEach(() => { mockPrefs = {}; stockChartSpy.mockClear() })
 
 const pill = () => ({
-  regular: screen.getByRole('button', { name: 'Regular Hours' }),
-  extended: screen.getByRole('button', { name: 'Extended Hours' }),
+  // (2026-12-19) the main chart's one-row header: the short RTH | EXT switch on every pane
+  regular: screen.getByRole('button', { name: 'RTH' }),
+  extended: screen.getByRole('button', { name: 'EXT' }),
 })
 const active = (btn) => /sessionBtnActive/.test(btn.className)
 

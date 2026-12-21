@@ -18,6 +18,7 @@ import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
 import Checkbox from '../../components/ui/Checkbox'
 import { AgentDockButton } from '../../agent/AgentProvider'
+import { saveUrl } from '../../lib/saveFile'
 
 const AUDIENCE = [
   ['mine', 'My Stocks', 'star-fill'], ['watchlist', 'Watchlist'], ['positions', 'Positions'],
@@ -374,12 +375,7 @@ export default function CalendarHeader({
       const url = token
         ? `/api/calendar/export.ics?scope=mine&token=${token}`
         : '/api/calendar/export.ics?scope=all'
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'uct-earnings.ics'
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
+      await saveUrl(url, 'uct-earnings.ics')   // lib/saveFile.js: the share sheet in the iOS app
     } catch (_) { /* silent */ }
     setDownloading(false)
     setPanelOpen(false)

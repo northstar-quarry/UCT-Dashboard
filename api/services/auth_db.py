@@ -775,6 +775,41 @@ def execute_with_retry(sql: str, params: tuple = (), tries: int = 2, backoff: fl
             conn.close()
 
 
+def ensure_session_evictions(conn) -> None:
+    """Lane X12: why the device guard (session_guard) signed a session out, keyed by sha256 of its token (the table
+    never holds a usable credential). Written by session_guard.note_evicted, read by session_eviction_of. Here, not in
+    session_guard, so the auth read path (and every service that imports it, bars-api included) never imports the guard."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS session_evictions ("
+        " token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, reason TEXT NOT NULL,"
+        " by_class TEXT, at TEXT NOT NULL DEFAULT (datetime('now')))")
+
+
+def session_token_hash(token: str) -> str:
+    import hashlib
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
+
+
+def session_eviction_of(token):
+    """{reason, by} for a session the device guard ended, else None. One indexed read, only on a FAILED sign-in check
+    that carried a cookie; the note stays until it ages out (30 days), so every request of that device says the same.
+    Never raises (no table yet = no note)."""
+    if not token:
+        return None
+    try:
+        conn = get_connection()
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        row = conn.execute("SELECT reason, by_class FROM session_evictions WHERE token_hash = ?",
+                           (session_token_hash(token),)).fetchone()
+        return {"reason": row[0], "by": row[1]} if row else None
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        conn.close()
+
+
 def init_db():
     conn = get_connection()
     try:
@@ -799,6 +834,30 @@ def init_db():
                 "ALTER TABLE password_resets ADD COLUMN purpose TEXT NOT NULL DEFAULT 'reset'"
             )
             conn.commit()
+
+        # iOS PR-7b: self-serve deletion columns on deletion_requests (status, scheduled_for, ...).
+        from api.services import account_deletion as _account_deletion
+        _account_deletion.ensure_columns(conn)
+        # Lane X12 (2026-12-20): why a session was signed out by the device guard, read when that device asks
+        try:
+            ensure_session_evictions(conn)
+        except Exception as _e:  # noqa: BLE001
+            print(f"[auth] session_evictions schema skipped: {_e}")
+
+        # Lane X2 (2026-12-20): the member's change counter and its triggers (api/services/member_sync.py). Never
+        # costs a boot: a failure leaves the probe without changes to report, every write as it was.
+        try:
+            from api.services import member_sync as _member_sync
+            _member_sync.ensure_schema(conn)
+        except Exception as _e:  # noqa: BLE001
+            print(f"[auth] member_sync schema skipped: {_e}")
+
+        # Lane X13 (2026-12-20): the member's server drafts, one row per device (api/services/member_drafts.py).
+        try:
+            from api.services import member_drafts as _member_drafts
+            _member_drafts.ensure_schema(conn)
+        except Exception as _e:  # noqa: BLE001
+            print(f"[auth] member_drafts schema skipped: {_e}")
 
         # Migration: add email_verified column if missing
         cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
@@ -856,6 +915,12 @@ def init_db():
             conn.execute("ALTER TABLE sessions ADD COLUMN last_seen_at TIMESTAMP")
             conn.commit()
             print("[auth] Migrated: added last_seen_at column to sessions")
+        if "device_credential_id" not in sess_cols:
+            # iOS app PR-10: the phone app's device credential this session came from
+            # (api/services/device_login.py), so signing it out revokes the credential too.
+            conn.execute("ALTER TABLE sessions ADD COLUMN device_credential_id TEXT")
+            conn.commit()
+            print("[auth] Migrated: added device_credential_id column to sessions")
 
         # Migration: add is_flagged_list column to watchlists if missing
         wl_cols = [row[1] for row in conn.execute("PRAGMA table_info(watchlists)").fetchall()]

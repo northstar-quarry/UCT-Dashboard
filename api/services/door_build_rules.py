@@ -481,6 +481,15 @@ ONLY_IN["formula"] += (FORMULA_SEED_RULE,)
 #: rule is here for the formula lane only (the JavaScript contract states it as rule 21, the Pine lane in rule 3)
 ONLY_IN["formula"] += (FORMULA_LATEST_EVENT_RULE, FORMULA_FROM_HIGH_RULE, FORMULA_GUIDE_LINE_RULE,
                        FORMULA_DIVERGENCE_RULE, EVERY_CONDITION_RULE)
+#: ⭐ (2026-12-20, P5564 grades alerts-D006/D007, every arm) an alert-only ask was built as a 0/1 line in a pane of its own:
+#: flat zero across the visible bars, a +/-0.05 axis, nothing on the candles; "want a marker too?" was offered instead
+FORMULA_ALERT_MARK_RULE = (
+    "AN ALERT ON A YES/NO CONDITION IS SEEN ON THE CANDLES. When the indicator is that condition and nothing else the "
+    "member asked to see, build it with placement \"price\" and set_marker on the yes/no output (an up shape below the "
+    "bar for a bullish or oversold condition, a down shape above it for a bearish one), with request_alert on the same "
+    "output: never a 0/1 line in a pane of its own. Plot the numbers it compares (the RSI, the average) only when the "
+    "member asks to see them.")
+ONLY_IN["formula"] += (FORMULA_ALERT_MARK_RULE,)
 #: ⭐⭐ (2026-12-10, recreate-from-a-picture run, round 2) THE SHAPES TRADERS EXPECT, for the two lanes that draw boxes and
 #: line segments (a formula draws neither): gap and order-block boxes end where filled, a channel draws both lines,
 #: zones stop at a break. `picture_parts.shape_findings` catches the commonest miss in a picture build.

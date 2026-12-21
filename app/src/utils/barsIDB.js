@@ -1076,6 +1076,30 @@ export async function idbCountPresent(keys) {
   })
 }
 
+/** The delta entries whose series this browser holds (`${sym}_${tf}` is a key of the store), in order. A delta entry for
+ *  a series not held is skipped by `idbApplyDelta` anyway (`!cur`), but only after a readwrite transaction per 25 of
+ *  them: a LIGHT browser (lib/lightPacks.js) holds a few hundred of the delta's ~39,000 series, so it spent ~12 minutes
+ *  of readwrite batches skipping the rest (measured in the iOS app's WebKit emulation, 2026-12-20: ~55 entries a
+ *  second) and downloaded the ~14 MB delta again on every launch until it finished.
+ *  ⛔ ONE getAllKeys(), NOT A count() PER ENTRY. WebKit pays per IndexedDB REQUEST (its store lives in another process):
+ *  measured in the same emulation, count() of 5,000 keys took 76 s, and a readonly transaction that long holds every
+ *  readwrite on the store (the chart's own writes, the breadth pack) behind it. getAllKeys of the light store (301 keys)
+ *  took 11 ms. Light browsers only: a desktop profile can hold a history lake (idbCountPresent never walks for that).
+ *  Rejects when the store cannot be read (the caller then applies the whole delta, as before). */
+export async function idbHeldOf(entries) {
+  const list = Array.isArray(entries) ? entries : []
+  if (!list.length) return []
+  const db = await _open()
+  const keys = await new Promise((resolve, reject) => {
+    let req
+    try { req = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys() } catch (e) { reject(e); return }
+    req.onsuccess = () => resolve(req.result || [])
+    req.onerror = () => reject(req.error)
+  })
+  const held = new Set(keys)
+  return list.filter((e) => e?.sym && e?.tf && held.has(_key(e.sym, e.tf)))
+}
+
 export async function idbImportPack(entries, { batchSize = 250, yieldBetween = false, replaceIfNewer = false } = {}) {
   if (!entries?.length) return { written: 0, skipped: 0, aborted: false }
   let db

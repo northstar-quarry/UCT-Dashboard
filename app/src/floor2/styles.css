@@ -205,6 +205,8 @@
 .floorx .avatar { flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: var(--bg); letter-spacing: .3px; }
 .floorx .author { display: inline-flex; align-items: center; gap: 6px; }
 .floorx .author .name { color: var(--text-bright); font-weight: 600; }
+/* A deleted member's kept post (owner ruling 2026-12-19): muted, not a person. */
+.floorx .author .name.former { color: #8a8780; font-weight: 500; font-style: italic; }
 .floorx .mentor-tag { font-size: 9px; font-weight: 800; letter-spacing: .6px; color: var(--ut-gold-bright); background: var(--ut-gold-dim); border: 1px solid var(--ut-gold-glow); padding: 1px 6px; border-radius: var(--radius-sm); text-transform: uppercase; }
 .floorx .dot-sep { color: var(--fx-faint); }
 
@@ -492,4 +494,12 @@
   .floorx .fx-h-center { flex-basis: 100%; order: 3; }
   .floorx .fx-h-center .search-wrap { max-width: none; }
   .floorx .detail .post-title, .floorx .post-title { font-size: 18px; }
+}
+
+/* iOS app program (2026-12-19, mobile UX audit problem 9): on touch the sort tabs (29 px) and the vote arrows
+   (30x26 px; 15 targets under 32 px on /community) reach the 44 px floor. Touch widths only. */
+@media (max-width: 1024px) {
+  .floorx .fx-tab { min-height: var(--tap-min); font-size: 13px; }
+  .floorx .vote-btn { width: var(--tap-min); height: var(--tap-min); }
+  .floorx .c-vote button { width: 36px; height: 36px; }
 }

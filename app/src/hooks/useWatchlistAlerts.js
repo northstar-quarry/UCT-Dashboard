@@ -8,8 +8,8 @@ const fetcher = url => fetch(url).then(r => r.ok ? r.json() : [])
 // chart menus, TickerActions) reads '/api/watchlist-alerts'. A create/delete from ANY
 // caller must refresh EVERY watchlist-alerts cache — otherwise the Alerts widget won't
 // show a chart-menu-created alert until a manual refresh. Revalidate by key prefix.
-const ALERTS_WIDGET_KEY = '/api/watchlist-alerts?active_only=false'
-const revalidateAllAlerts = () =>
+export const ALERTS_WIDGET_KEY = '/api/watchlist-alerts?active_only=false'
+export const revalidateAllAlerts = () =>
   globalMutate(k => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
 
 /**

@@ -157,6 +157,11 @@
   border-radius: var(--radius-xl); padding: 22px 24px; display: flex; flex-direction: column; gap: 12px;
 }
 .ackText { color: var(--text); font-size: 12.5px; line-height: 1.65; margin: 0; }
+.ackText a { color: var(--ut-gold); }
+.ackStandardsTitle { color: var(--ut-gold); font-size: 13px; font-weight: 700; margin: 4px 0 0; }
+/* A phone (and the iOS app) must reach the button: the card scrolls inside the safe area. */
+.ackCard { max-height: calc(100dvh - 40px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
+.ackCard .composerSubmit { min-height: var(--tap-min, 44px); }
 .modBtn {
   background: none; border: 1px solid var(--ut-gold-glow); color: var(--ut-gold);
   border-radius: var(--radius-md); font-size: 11px; padding: 3px 8px; cursor: pointer; min-height: 28px;
@@ -570,4 +575,15 @@
   color: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+/* TOUCH TIER (<=1024px), QA pass 2 (2026-12-21): the agreement's inline "Terms" link was a 36x15 target. A 44 px hit
+   area centred on its 20.6 px line (12.5px x 1.65) reaches 11.7 px below the line, inside the card's 12 px gap, so it
+   never covers the "I agree" button; what is drawn does not move. */
+@media (max-width: 1024px) {
+  .ackText a { position: relative; }
+  .ackText a::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: max(100%, var(--tap-min)); height: var(--tap-min); transform: translate(-50%, -50%);
+  }
 }

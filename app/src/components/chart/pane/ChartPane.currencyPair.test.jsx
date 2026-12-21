@@ -55,7 +55,8 @@ const draw = (props) => render(
   </SWRConfig>,
 )
 const chart = () => stockChartSpy.mock.calls.at(-1)[0]
-const sessionSwitch = () => screen.queryByRole('button', { name: 'Regular Hours' })
+// (2026-12-19) every pane's header is the main chart's one row: its session switch is the short RTH | EXT form
+const sessionSwitch = () => screen.queryByRole('button', { name: 'RTH' })
 
 test('a non-pair shaped like one (SOLUSD the server does not list) is drawn like any other symbol', async () => {
   routes['/api/crypto/pairs?symbol=SOLUSD'] = { source: 'FMP', pairs: [] }
@@ -150,7 +151,8 @@ test('before a price arrives, and when none does, the header names the source an
   expect(note.getAttribute('title')).toContain('Source: FMP.')
 })
 
-test('a compact pane is still a pair chart but does not read the quote', async () => {
+// (2026-12-19) a compact pane draws the main chart's full header (fitted by the row's ladder), so it reads the quote too
+test('a compact pane is still a pair chart and reads its quote for the header, as a full pane does', async () => {
   routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = QUOTE
   draw({ sym: 'BTCUSD', density: 'compact' })
@@ -158,5 +160,5 @@ test('a compact pane is still a pair chart but does not read the quote', async (
   await new Promise((r) => setTimeout(r, 30))
   expect(chart().tf).toBe('60')
   expect(chart().liveUpdates).toBe(false)
-  expect(crypto()).toEqual(['/api/crypto/pairs?symbol=BTCUSD'])
+  await waitFor(() => expect(crypto()).toEqual(['/api/crypto/pairs?symbol=BTCUSD', '/api/crypto/quote/BTCUSD']))
 })

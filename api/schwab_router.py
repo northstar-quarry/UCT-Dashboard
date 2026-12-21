@@ -198,7 +198,12 @@ async def market_summary():
 # What a failed narrative call is charged per SDK attempt. `web_search` is capped at max_uses=3 (2026-11-10),
 # so the searches are a true bound: 3 searches of about 10K result tokens plus the prompt's 4K.
 _NARRATIVE_SDK_ATTEMPTS = 3         # this client keeps the SDK default of 2 retries
-_NARRATIVE_MAX_TOKENS = 250
+# ⛔ 1024, NOT 250 (2026-12-19, lane K). Sonnet 5.5 cannot turn thinking off (`between_tools` is the floor), and on
+# a web-search turn the lead-in + thinking spend the budget BEFORE the answer: an in-pod probe stopped at
+# `max_tokens` with no answer at 250, so every member saw "Market summary unavailable." after a ~6 s billed call
+# (and paid it again a minute later: a placeholder is never kept). Successful turns used 433-463 output tokens.
+# Output is billed as used, so the ceiling costs nothing on a good turn. Rail: tests/test_market_narrative_answer.py.
+_NARRATIVE_MAX_TOKENS = 1024
 _NARRATIVE_MODEL = os.environ.get("SCHWAB_NARRATIVE_MODEL", llm_models.SONNET)
 _NARRATIVE_WORST_SEARCHES = 3
 _NARRATIVE_WORST_INPUT_TOKENS = 34_000
@@ -298,6 +303,10 @@ def market_narrative(_auth: dict = Depends(require_flow_user)):
                 text = ". ".join(s for s in sentences if any(w in s for w in ["S&P", "Nasdaq", "Dow", "market", "stock", "fell", "rose", "gained", "dropped", "declined"]))
         if not _looks_like_market_summary(text):
             text = ""          # a lead-in, a refusal or chatter is never cached as the answer
+        if not text:
+            # name WHY the member gets the placeholder (2026-12-19: a silent `max_tokens` stop served it for days)
+            logger.warning("[market-narrative] no answer (stop_reason=%s); serving the placeholder",
+                           getattr(response, "stop_reason", None))
         if text:
             cache.set(cache_key, text, ttl=1800)
         return {"narrative": text if text else "Market summary unavailable."}

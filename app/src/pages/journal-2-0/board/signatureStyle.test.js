@@ -14,7 +14,8 @@ const laterCapitals = name => String(name).split(/[\s,:()/-]+/).slice(1).filter(
 const css = readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ selector: m[1].trim(), body: m[2] }))
 const GOLD = /--ut-gold|#c9a84c/i
-const MARKS_STATE = /\[aria-(selected|pressed|checked|current)='?(true|page)'?\]|:focus-visible/
+// [data-in-use]: the in-use dot (docs/uct-signature-style.md 2b), e.g. a widget in the settings rail that has its own settings.
+const MARKS_STATE = /\[aria-(selected|pressed|checked|current)='?(true|page)'?\]|:focus-visible|\[data-in-use\]/
 // gold in a rule any of whose selectors is a resting element (not current, chosen or focused)
 const isDecoration = r => GOLD.test(r.body) && !r.selector.split(',').every(sel => MARKS_STATE.test(sel))
 
@@ -92,7 +93,8 @@ describe('UCT Signature on the Journal pieces inside a board', () => {
   })
 
   it('a piece reads plain words: the board switches capitals-only labels off', () => {
-    const part = rules.find(r => r.selector === '.part *')
+    // (a market widget, the Charts board's own, is left out: it keeps the Charts look exactly)
+    const part = rules.find(r => r.selector === '.part:not([data-market]) *')
     expect(part?.body).toMatch(/text-transform:\s*none\s*!important/)
     expect(rules.find(r => r.selector === '.part :global(.btn-primary)')?.body).not.toMatch(GOLD)
   })

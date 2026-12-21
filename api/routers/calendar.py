@@ -2038,6 +2038,19 @@ def cached_report_session(sym: str, ds: str) -> str | None:
 _MONTH_CACHE_TTL = 1800  # 30 minutes
 
 
+_MONTH_WEEK_WORKERS = 3
+
+
+def _read_month_weeks(mondays: list) -> list:
+    """`_get_or_build_range_week` for each Monday, side by side, results in the same order (D11)."""
+    if len(mondays) <= 1:
+        return [_get_or_build_range_week(m) for m in mondays]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(_MONTH_WEEK_WORKERS, len(mondays)),
+                            thread_name_prefix="cal-month") as pool:
+        return list(pool.map(_get_or_build_range_week, mondays))
+
+
 @router.get("/api/calendar/month")
 def get_month_calendar(year: int = 0, month: int = 0):
     """Return full-month earnings bucketed by date.
@@ -2082,9 +2095,17 @@ def get_month_calendar(year: int = 0, month: int = 0):
 
     days: dict[str, dict] = {}
     degraded = False   # any week missing/empty from a provider failure?
+    mondays = []
     monday = _monday_of(first)
     while monday <= last:
-        wk = _get_or_build_range_week(monday)
+        mondays.append(monday)
+        monday += timedelta(days=7)
+    # App defect D11 (2026-12-19): the 5-6 week builds ran ONE AFTER ANOTHER, so a cold month took ~25 s (measured on
+    # prod) and the client's 30 s section deadline turned a slow read into "earnings couldn't be read". The weeks are
+    # independent and `_get_or_build_range_week` already holds a per-week build lock, so they are read side by side
+    # (bounded, so one month never opens more than _MONTH_WEEK_WORKERS provider calls at once). Order is kept.
+    weeks = _read_month_weeks(mondays)
+    for monday, wk in zip(mondays, weeks):
         # 2026-09-03 range_empty follow-up: "range_error" is the honest
         # failure signal now — a plain "range_empty" week is a genuinely
         # confirmed-quiet week, not a degraded one (see _build_range_week).
@@ -2099,7 +2120,6 @@ def get_month_calendar(year: int = 0, month: int = 0):
                     bucket[timing].append({**e, "timing": timing})
             if bucket["bmo"] or bucket["amc"] or bucket["tbd"]:
                 days[ds] = bucket
-        monday += timedelta(days=7)
 
     # `degraded` is said to the client (quality pass 2026-10-05): a week a provider failed to
     # answer contributes no reporters, and a grid with holes in it read as a quiet month.
@@ -2118,6 +2138,48 @@ def get_month_calendar(year: int = 0, month: int = 0):
 # of silently pinning everyone to a stale week.
 _WEEKLY_STALE_MAX_AGE = 30 * 60          # 30 min = 3x _CACHE_TTL
 _WEEKLY_STALE = ServeStale("calendar_weekly", max_age_seconds=_WEEKLY_STALE_MAX_AGE)
+
+
+# ⭐ THE LAST GOOD WEEK SURVIVES A DEPLOY (lane Q, 2026-12-20). `_WEEKLY_STALE` is a module dict, so every boot
+# started it empty and the first `/api/calendar` (and `/api/calendar/wire`, which reads it through the wire
+# detector) after a deploy paid the whole provider build plus the 30 s TBD-session resolver budget on the request
+# path: 5-40 s in round 0 of every post-deploy run measured on production. Each good build is now also written to
+# the SHARED cache under `_WEEKLY_CARRY_KEY` with the slot's own bound as its TTL, so `cache_snapshot` carries it
+# with exactly the life it has left; a boot re-seeds the slot from it with its ORIGINAL build time (the same rule
+# as TERM-070's narrative carry): a deploy never extends a week's servable life, a week from another Monday is
+# never seeded, and past the bound the old synchronous build still runs. CALENDAR_WEEKLY_CARRY=0 = before.
+_WEEKLY_CARRY_KEY = "calendar_weekly_carry"
+
+
+def _weekly_carry_enabled() -> bool:
+    return os.environ.get("CALENDAR_WEEKLY_CARRY", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _carry_weekly(payload: dict) -> None:
+    if not _weekly_carry_enabled():
+        return
+    try:
+        cache.set(_WEEKLY_CARRY_KEY, {"payload": payload, "built_at": time.time()}, ttl=_WEEKLY_STALE_MAX_AGE)
+    except Exception:  # noqa: BLE001 - the week is already served from memory
+        _logger.debug("Calendar: could not carry the week", exc_info=True)
+
+
+def _seed_weekly_from_carry() -> None:
+    """An empty `"current"` slot is re-seeded from the carried week, aged from its real build."""
+    if not _weekly_carry_enabled():
+        return
+    value, _age = _WEEKLY_STALE.peek("current")
+    if value is not None:
+        return
+    carried = cache.get(_WEEKLY_CARRY_KEY)
+    if not isinstance(carried, dict):
+        return
+    payload, built_at = carried.get("payload"), carried.get("built_at")
+    if not isinstance(payload, dict) or not isinstance(built_at, (int, float)):
+        return
+    if payload.get("week_start") != _week_dates()[0].isoformat() or not _weekly_payload_is_good(payload):
+        return
+    _WEEKLY_STALE.remember("current", payload, at=float(built_at))
 
 
 def _weekly_payload_is_good(payload: dict | None) -> bool:
@@ -2277,6 +2339,7 @@ def _get_calendar_payload(week: str | None = None):
     # behind the user: `_CACHE_TTL` is a HARD clock, so without this the first
     # click after each 10-minute lapse eats the whole 4.5-8s provider rebuild
     # (measured on prod — see tests/test_calendar_load_latency.py).
+    _seed_weekly_from_carry()
     return _WEEKLY_STALE.serve(
         "current",
         fresh=lambda: cache.get("calendar_weekly"),
@@ -2558,6 +2621,7 @@ def _build_current_week() -> dict:
         cache.set("calendar_weekly", result, _CACHE_DEGRADED_TTL)
     if good:
         _persist_week(week_dates[0], result)
+        _carry_weekly(result)
     return result
 
 

@@ -282,6 +282,7 @@ def test_an_edit_that_drops_settings_says_so():
     after = "indicator({ inputs: {}, outputs: { r: {} }, compute(bar) { return { r: bar.close > 70 ? 1 : 0 } } })"
     line = reply_claims.dropped_settings_line(before, after)
     assert line.startswith("Settings removed by this change: `Upper`, `lo`.")
+    assert "fixed" not in line and line.endswith("Ask if you want any of them back.")   # (2026-12-20) never says frozen
     assert line in sc.with_kept_line("Done.", {"source": before}, after)
     assert reply_claims.dropped_settings_line(before, before) == ""
     pine_before = 'len = input.int(14, title="Length")\nplot(ta.rsi(close, len))'
@@ -311,3 +312,62 @@ def test_a_setting_that_shifts_an_output_is_not_called_inert():
   compute(bar) { return { a: bar.close, lag: bar.close } },
 })"""
     assert door_lints.inert_settings("js", src) == ["dead"]
+
+
+def test_a_cut_claim_takes_the_clause_that_leans_on_it():
+    """(2026-12-20, set N N044) "... lists each trade's size, risk and open P/L, with that P/L in R." lost its table claim
+    and kept "That P/L in R.": a piece joined by ", with" goes with the piece it leans on; one after "; " stands alone."""
+    s = "A table in the top right lists each trade's size, risk and open P/L, with that P/L in R."
+    assert reply_claims.cut_claims("Entry is grey. " + s + " Settings: x.", [{"sentence": s, "start": 2}]) == "Entry is grey. Settings: x."
+    s2 = "It plots RSI; a table lists the size, with that P/L in R."
+    assert reply_claims.cut_claims(s2, [{"sentence": s2, "start": s2.find("table")}]) == "It plots RSI."
+
+
+def test_a_formula_number_is_never_said_to_be_fixed():
+    """(2026-12-20, set N N473/N086) "the 4% and 5% thresholds are fixed in the formula" over a formula whose 4 and 5 are
+    settings in the panel: said as settings. A formula with a running value keeps its words (its coefficients ARE fixed)."""
+    said = "Your size is a setting; the 4% and 5% thresholds are fixed in the formula."
+    ops = [{"op": "add_output", "expr": "(close - low) / low * 100 > 4"}]
+    assert reply_claims.formula_fixed_corrected(said, "formula", ops) == "Your size is a setting; the 4% and 5% thresholds are settings."
+    assert reply_claims.formula_fixed_corrected("The one-cent offset is fixed in the formula.", "formula", ops) == \
+        "The one-cent offset is a setting."
+    assert reply_claims.formula_fixed_corrected(said, "formula", [{"op": "add_output", "expr": "accum(1, 0, close)"}]) == said
+    assert reply_claims.formula_fixed_corrected(said, "js", "indicator({})") == said
+
+
+def test_a_piece_cut_mid_clause_or_inside_brackets_is_never_called_missing():
+    """(2026-12-20, set N: N381 "Not added yet: lower is tighter)." and N629 "Not added yet: show a panel that.")
+    a bracket is one piece with its words, and a clause cut at "also" / "and" is never listed, nor its other half."""
+    ask = ("Pane with a tightness score (recent range against longer volatility, lower is tighter) and lines at 10, 25 and 50, "
+           "and the background green, yellow or red by how many of IWM, SOXX, SPY and ONEQ have the 10 EMA above the 21 EMA")
+    src = "indicator({ name: 'Tightness', outputs: { score: {} }, compute(bar) { /* lines at 10 25 50; background */ } })"
+    assert not any("tighter" in p or ")" in p or "(" in p for p in output_budget.unbuilt_parts(ask, src))
+    ask2 = ("Classify each daily bar into one of five cycle stages (falling, basing, early rise, rising, overstretched) based "
+            "on the 10 EMA and 20 EMA, mark what moved it from one stage to the next, tint the background per stage, and show "
+            "a panel that also gives QQQ's stage, keltner channel, ichimoku cloud, supertrend and pivot points")
+    src2 = "indicator({ name: 'Cycle', outputs: { stage: {} }, compute(bar) { /* classify ema stage background tint mark moved */ } })"
+    parts = output_budget.unbuilt_parts(ask2, src2)
+    assert not any(p.endswith(" that") or "gives" in p for p in parts)
+    assert "keltner channel" in parts and "supertrend" in parts            # a whole missing part is still listed
+
+
+def test_two_decimals_over_an_optional_format_is_said_as_up_to_two():
+    """(2026-12-20, drives DV5502 + HL1220: pine_edit-D003/D004) "labels show the close to two decimals" over
+    `str.tostring(close, '#.##')`, where a round close reads "340"."""
+    src = "label.new(bar_index, high, str.tostring(close, '#.##'))"
+    assert reply_claims.decimals_said_truly("Each label shows the close to two decimals.", src) == (
+        "Each label shows the close with up to two decimals (a round price reads 340).")
+    assert reply_claims.decimals_said_truly("Prices show to 2 decimal places.", src).endswith("with up to two decimals (a round price reads 340).")
+    # ⛔ CONTROL: fixed decimals, mintick, a count it does not use, a reply already saying "up to", no format: unchanged
+    for said, code in (("Each label shows the close to two decimals.", "str.tostring(close, '#.00')"),
+                       ("Each label shows the close to two decimals.", "str.tostring(close, format.mintick)"),
+                       ("Each label shows the close to three decimals.", src),
+                       ("Each label shows the close with up to two decimals.", src),
+                       ("Each label shows the close to two decimals.", "plot(close)"),
+                       # a script that formats one number with '#.##' and another with '#.00': which one is meant is unknown
+                       ("Each label shows the close to two decimals.", src + "\nlabel.new(bar_index, low, str.tostring(low, '#.00'))")):
+        assert reply_claims.decimals_said_truly(said, code) == said
+    # wired into the reply pass every built answer goes through
+    import inspect
+    from api.services import definition_conversation as dc
+    assert "reply_claims.decimals_said_truly(said, source)" in inspect.getsource(dc)

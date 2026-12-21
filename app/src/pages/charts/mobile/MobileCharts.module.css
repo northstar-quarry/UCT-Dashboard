@@ -37,13 +37,20 @@
 }
 
 .sidePanel {
-  flex: 0 0 clamp(300px, 36vw, 400px);
+  flex: 0 0 clamp(320px, 42vw, 460px);
   min-height: 0;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--border);
   background: var(--bg);
 }
+/* App defect N1 (2026-12-20): the docked panel mounts the desktop widget (Watchlist / Scanner / Themes), authored at
+   desktop density: ~10-12 px rows, column widths in px. On the tablet shell (an iPad, a touch tablet) it reads at the
+   touch tier's type scale instead: the whole widget is magnified 1.2x, so the 12.5 px symbol is 15 px, an 11.5 px
+   header 14 px, and every px column width grows with its text (scaling the font alone would overflow those columns).
+   The panel is wider to keep the same columns in view. The tablet shell exists only at <= 1024 px; desktop unchanged. */
+.sidePanel .screenBody { zoom: 1.2; }
+.sidePanel .panelTitle { font-size: 16px; }
 
 .panelTitle {
   flex: 1 1 auto;

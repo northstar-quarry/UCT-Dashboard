@@ -29,6 +29,8 @@
 // and the context created before the click. Dev builds print a timing breakdown (console.debug,
 // plus the library's own console.time stages via `debug`).
 
+import { saveFileOrSay } from '../../lib/saveFile'
+
 export const SHOT_MIN_SCALE = 2
 export const SHOT_MAX_EDGE = 8000
 // 1×1 transparent PNG: a cross-origin image that cannot be read (a company logo without CORS) is
@@ -250,14 +252,5 @@ export async function copyPng(blob) {
 
 /** Save a blob as a file through a temporary object-URL anchor. */
 export function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.rel = 'noopener'
-  a.style.display = 'none'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 4000)
+  return saveFileOrSay(blob, filename)   // the iOS app's share sheet, or the anchor download (lib/saveFile.js)
 }

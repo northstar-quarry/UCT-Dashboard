@@ -47,16 +47,19 @@ test('shows the annual $2,000 headline and reveals $200 monthly on toggle', () =
   expect(screen.getByText('$200')).toBeInTheDocument()
 })
 
-test('states the 7-day trial terms plainly', () => {
-  renderPricing()
-  expect(screen.getAllByText(/7-day full-access trial/i).length).toBeGreaterThan(0)
-  expect(screen.getAllByText(/\$0 today/i).length).toBeGreaterThan(0)
+test('offers no free trial anywhere on the page (owner decision 2026-12-19)', () => {
+  const { container } = renderPricing()
+  expect(container.textContent).not.toMatch(/free trial|\$0 today|7-day/i)
+  expect(screen.getAllByText(/Full access the moment you subscribe/i).length).toBeGreaterThan(0)
+  const subscribe = screen.getAllByRole('link', { name: /^Subscribe$/ })
+  expect(subscribe.length).toBeGreaterThan(0)
+  subscribe.forEach((l) => expect(l).toHaveAttribute('href', '/signup'))
 })
 
 test('states one-click cancel, published refunds, and data export', () => {
   renderPricing()
   expect(screen.getAllByText(/Cancel in one click/i).length).toBeGreaterThan(0)
-  expect(screen.getByText(/Not charged until the trial ends/i)).toBeInTheDocument()
+  expect(screen.getByText(/access runs to the end of the period you paid for/i)).toBeInTheDocument()
   expect(screen.getByText(/Your data exports completely, always/i)).toBeInTheDocument()
 })
 
@@ -88,27 +91,28 @@ test('paid user sees the "You\'re in" state, not a checkout button', () => {
   expect(screen.queryByRole('button', { name: /Subscribe/i })).toBeNull()
 })
 
-test('trial user sees days-left + a trial-first CTA', () => {
-  mockAuth = { user: { role: 'member' }, plan: 'free', trial: { active: true, days_left: 7 }, subscription: null, annualAvailable: true, startCheckout: vi.fn() }
+test('a member still inside a legacy trial window sees days-left + the plain Subscribe CTA', () => {
+  mockAuth = { user: { role: 'member' }, plan: 'free', trial: { active: true, days_left: 3 }, subscription: null, annualAvailable: true, startCheckout: vi.fn() }
   renderPricing()
-  expect(screen.getByText(/7 days left/i)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /Start free trial/i })).toBeInTheDocument()
+  expect(screen.getByText(/3 days left/i)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Subscribe — \$2,000\/yr/i })).toBeInTheDocument()
 })
 
-test('never-subscribed logged-in user gets the trial-first CTA and it starts checkout', () => {
+test('never-subscribed logged-in user gets the plain Subscribe CTA and it starts checkout', () => {
   const startCheckout = vi.fn()
   mockAuth = { user: { role: 'member' }, plan: 'free', trial: null, subscription: null, annualAvailable: true, startCheckout }
   renderPricing()
-  const btn = screen.getByRole('button', { name: /Start free trial — then \$2,000\/yr/i })
+  const btn = screen.getByRole('button', { name: /^Subscribe — \$2,000\/yr billed annually/i })
   fireEvent.click(btn)
   expect(startCheckout).toHaveBeenCalledWith('annual')
+  expect(screen.queryByText(/free trial/i)).toBeNull()
 })
 
-test('ex-subscriber sees a plain Subscribe CTA — no second trial implied', () => {
+test('ex-subscriber sees the same plain Subscribe CTA', () => {
   mockAuth = { user: { role: 'member' }, plan: 'free', trial: null, subscription: { status: 'canceled', current_period_end: null }, annualAvailable: true, startCheckout: vi.fn() }
   renderPricing()
   expect(screen.getByRole('button', { name: /^Subscribe — /i })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: /Start free trial/i })).toBeNull()
+  expect(screen.queryByRole('button', { name: /free trial/i })).toBeNull()
 })
 
 test('contains no emoji', () => {

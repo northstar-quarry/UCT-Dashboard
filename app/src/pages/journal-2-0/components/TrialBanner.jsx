@@ -14,6 +14,7 @@
  */
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../../context/AuthContext'
+import { useBillingMode } from '../../../lib/billingMode'
 import UIcon from '../../../components/ui/UIcon'
 import styles from './TrialBanner.module.css'
 
@@ -26,6 +27,9 @@ function convertDate(iso) {
 
 export default function TrialBanner() {
   const { trial, subscription } = useAuth()
+  // a trial banner is a purchase prompt: never inside the phone app (lib/billingMode.js)
+  const sellsHere = useBillingMode() === 'web'
+  if (!sellsHere) return null
 
   if (subscription?.status === 'trialing') {
     const when = convertDate(subscription.current_period_end)

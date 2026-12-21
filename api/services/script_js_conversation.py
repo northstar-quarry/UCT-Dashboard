@@ -1084,6 +1084,67 @@ def _number_defaults(source: Any) -> Dict[str, float]:
     return out
 
 
+#: words that make an edit about how the build LOOKS (a colour name is `reply_voice.names_a_colour`)
+_LOOK_WORD = re.compile(r"#[0-9a-f]{3,8}\b|\b(?:colou?r\w*|shade\w*|tint\w*|hue|palette|theme|bright\w*|dark\w*|light\w*|"
+                        r"pale\w*|bold\w*|vivid|muted|dim\w*|contrast|visible|stand\w* out|pop|fad\w+|transparen\w+|"
+                        r"opac\w+|neutral|style\w*|looks?)\b", re.I)
+
+
+def _colour_settings(source: str) -> List[Dict[str, Any]]:
+    """Every colour setting of the program, in order: its key, its label (lower case) and where its default's text is."""
+    out: List[Dict[str, Any]] = []
+    m = re.search(r"\binputs\s*:\s*\{", source)
+    if not m:
+        return out
+    base = m.end()
+    body = _block(source, m.end() - 1)
+    i = 0
+    for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+        if e.start() < i:
+            continue
+        inner = _block(body, e.end() - 1)
+        i = e.end() + len(inner)
+        if not re.search(r"""\btype\s*:\s*['"]color['"]""", inner):
+            continue
+        d = re.search(r"""\bdefault\s*:\s*(['"])(#[0-9a-fA-F]{3,8})\1""", inner)
+        label = re.search(r"""\blabel\s*:\s*(['"])((?:(?!\1).){1,80})\1""", inner)
+        if d:
+            at = base + e.end() + d.start(2)
+            out.append({"key": e.group(1), "label": label.group(2).strip().lower() if label else "",
+                        "value": d.group(2), "at": at})
+    return out
+
+
+def kept_colour_settings(prior_source: Any, source: Any, message: Any) -> Any:
+    """⭐⭐ (2026-12-19, dev ask M033 again: "make rising mean higher than 3 days ago" came back as a whole new script whose
+    'Downtrend colour' had moved from the member's red to another red, which the candle-colour check then turned orange)
+    AN EDIT THAT NAMES NO COLOUR KEEPS THE COLOUR SETTINGS THE MEMBER HAS. A colour setting the new script still carries
+    (the same key, or the same label) gets the working script's default back when the member's words say nothing about
+    how the build looks. A setting that is new, or one the words could be about, is left as written. Never raises."""
+    try:
+        if not isinstance(prior_source, str) or not isinstance(source, str) or not isinstance(message, str):
+            return source
+        from api.services import reply_voice
+        if reply_voice.names_a_colour(message) or _LOOK_WORD.search(message):
+            return source
+        before = _colour_settings(prior_source)
+        by_key = {c["key"]: c["value"] for c in before}
+        by_label = {c["label"]: c["value"] for c in before if c["label"]}
+        out = source
+        for c in reversed(_colour_settings(source)):          # last first: an earlier offset stays true
+            was = by_key.get(c["key"]) or by_label.get(c["label"])
+            if was and was.lower() != c["value"].lower():
+                out = out[:c["at"]] + was + out[c["at"] + len(c["value"]):]
+        return out
+    except Exception:                                   # noqa: BLE001 -- the script as written
+        return source
+
+
+def colour_settings_kept_on() -> bool:
+    """The switch for `kept_colour_settings` (``DOOR_EDIT_KEEPS_COLOUR_SETTINGS``; off: 0/false/off/no)."""
+    return os.environ.get("DOOR_EDIT_KEEPS_COLOUR_SETTINGS", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 def _names_in(source: str) -> List[str]:
     """The names a member reads: the indicator's name and every label (an output's, a setting's)."""
     return [m.group(2) for m in re.finditer(r"""\b(?:name|label)\s*:\s*(['"`])((?:(?!\1).){1,80})\1""", source)]
@@ -1344,7 +1405,9 @@ def reads_problem(source: str) -> Optional[str]:
     if bad:
         return f"timeframes lists {', '.join(bad)}; a script reads {' or '.join(cc['scriptTimeframes'])} only"
     used = {s.strip().upper() for s in _SYMBOL_CALL_RX.findall(source or "")}
-    undeclared = sorted(used - set(symbols))
+    # a ported Deepvue program reads its requirements by their names (`bar.symbol('benchmark')`), declared in its header
+    from api.services import script_server_lane as ssl
+    undeclared = sorted(used - set(symbols) - set(ssl.dv_aliases(source)))
     if undeclared:
         return f"bar.symbol reads {', '.join(undeclared[:5])} without listing it in symbols: [...]"
     # ⭐⭐ (2026-12-10, picture round 4) a timeframe READ must be declared too: the sandbox stops the run on its first
@@ -1352,7 +1415,10 @@ def reads_problem(source: str) -> Optional[str]:
     tfs = set(declared_timeframes(source))
     read = {t.strip().upper() for t in _TF_CALL_RX.findall(source or "")} | {
         t.strip().upper() for t in _SYMBOL_TF_RX.findall(source or "")}
-    unlisted = sorted(read - tfs)
+    # ⭐⭐ (2026-12-19) a ported Deepvue program reads its requirements by their names (`bar.tf('daily')`), each declared
+    # with its timeframe in the port's header (`script_server_lane.dv_aliases`)
+    from api.services import script_server_lane as ssl
+    unlisted = sorted(read - tfs - set(ssl.dv_aliases(source)))
     if unlisted:
         return (f"it reads the timeframe {', '.join(unlisted[:5])} without listing it in timeframes: [...] (every code "
                 f"read with bar.tf or bar.symbol(t, src, tf) must be there)")
@@ -1654,14 +1720,16 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         # `bar.intrabars('D', src)` declares 'D' on a chart above daily (the contract's own rule 23). This check, older than
         # intrabars, sent the build back as "not above this chart", and the repair threw: nothing was built.
         inside = own > _TF_MINUTES["D"] and bool(_INTRABARS_D.search(source))
-        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) <= own
+        # ⭐⭐ (2026-12-19) the chart's OWN timeframe is read on its own bars (`script_server_lane.own_timeframe_read`):
+        # only a LOWER one is sent back
+        low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) < own
                and not (inside and str(t).strip().upper() == "D")]
         if not low:
             return None
         cc = dconv.cross_context()
         ok = [t for t in cc["scriptTimeframes"] if (_tf_minutes(t) or 0) > own]
-        return (f"timeframes lists {', '.join(low)}, which is not above this chart's own timeframe "
-                f"({str(chart.get('tf')).upper()}): a script reads only higher ones"
+        return (f"timeframes lists {', '.join(low)}, which is below this chart's own timeframe "
+                f"({str(chart.get('tf')).upper()}): a script reads only this one or higher ones"
                 + (f" ({' or '.join(ok)})" if ok else "") + ", so read the chart's own bars for it instead, or the "
                 "nearest higher one, and say in `reply` which timeframe each part uses")
     except Exception:                              # noqa: BLE001 -- the build goes on to its other checks
@@ -1765,6 +1833,104 @@ def shape_problem(source: Any) -> Optional[str]:
     return reads_problem(source)
 
 
+def _declared_name(source: str) -> str:
+    """The program's own `name: '...'`, as written (`_program_name` lower-cases it for matching)."""
+    m = re.search(r"\bname\s*:\s*(['\"`])((?:(?!\1).){1,120})\1", source)
+    return re.sub(r"\s+", " ", m.group(2)).strip() if m else ""
+
+
+def pasted_prior(message: str) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-19) a pasted UCT program as the working program (`definition_conversation.carried_script`'s shape), for
+    a paste that comes with an instruction, or one the first look refuses (the writer then repairs THAT program)."""
+    source = code_paste.js_of(message)
+    return {"lane": "js", "source": source, "name": _declared_name(source) or "Pasted indicator"}
+
+
+def pasted_js_turn(message: str, *, revision: int, contract_id: str,
+                   trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-19, owner's ATR% cloud) A MEMBER WHO PASTES A UCT JAVASCRIPT PROGRAM GETS THAT PROGRAM, as written,
+    with NO model call, when it passes the lane's first look (`shape_problem`, `program_check`): the way pasted Pine is
+    answered (`script_conversation.pasted_pine_turn`). It used to be read as Deepvue code and rewritten by the writer,
+    so a program copied out of a build came back changed. The chart's own sandbox checks it like any answer, and a
+    refusal comes back for a repair in the ordinary way. None when it does not pass: the writer repairs it as an edit."""
+    source = code_paste.js_of(message)
+    if not source.strip() or len(source) > MAX_SOURCE_CHARS or shape_problem(source) is not None:
+        return None
+    if program_check(source)[0] is not None:
+        return None
+    trace = trace if trace is not None else {}
+    name = (_declared_name(source) or "Pasted indicator")[:NAME_MAX_CHARS]
+    trace["js"] = {"round": 0, "pasted": True, "chars": len(source)}
+    said = code_paste.JS_PASTE_REPLY
+    return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+            "script": {"name": name, "source": source, "data": declared_data(source), "round": 0},
+            "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": said},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+def deepvue_instructed(message: Any) -> bool:
+    """Does a pasted Deepvue program come with the member's own instruction? ``code_paste.instructed`` reads the text before
+    the code as the member's words, but a Deepvue program often opens with its own comments or helper functions (8 of the
+    63 community scripts: a header comment, a ``const`` helper). Text that is comments, or that compiles as JavaScript
+    with the program, is the program; only words that do not compile are an instruction."""
+    if not code_paste.instructed(message):
+        return False
+    lead = code_paste.instruction_of(message)
+    bare = re.sub(r"/\*[\s\S]*?\*/|(?<![:\\])//[^\n]*", "", lead).strip()
+    if not bare:
+        return False
+    from api.services import script_server_lane as ssl
+    if not ssl.available():
+        return True
+    import quickjs
+    try:
+        quickjs.Context().eval("(function () {\n" + code_paste.js_of(message) + "\n})")
+    except Exception:  # noqa: BLE001 -- words that do not compile are the member's
+        return True
+    return False
+
+
+#: the first-look problems that stop a Deepvue port from opening as written (it goes to the writer's port instead)
+DV_PORT_BLOCKING = ("the program does not compile", "the program stops with an error", "an output breaks")
+
+
+def pasted_deepvue_turn(message: str, *, revision: int, contract_id: str,
+                        trace: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """⭐⭐⭐ (2026-12-19, plan T1/T2: "see it exactly as it was") A PASTED DEEPVUE PROGRAM RUNS AS ITS AUTHOR WROTE IT, with
+    NO model call: the Deepvue layer's port (`script_server_lane.port_deepvue`) keeps the program verbatim behind a header
+    read off its own definition, and the lane's first look (`shape_problem`, `program_check`) runs it here as the chart
+    will. Anything with no counterpart yet is named in the reply. None when the port or its first look fails: the writer
+    then ports it by hand (`code_paste.DEEPVUE_JS_TASK`), as before."""
+    from api.services import script_server_lane as ssl
+    src = code_paste.js_of(message)
+    if not ssl.available() or not ssl.is_deepvue_program(src):
+        return None
+    try:
+        ported = ssl.port_deepvue(src)
+    except Exception:  # noqa: BLE001 -- a program the layer cannot read goes to the writer's port, as before
+        return None
+    source = ported["source"]
+    if len(source) > MAX_SOURCE_CHARS or shape_problem(source) is not None:
+        return None
+    # only an ERROR stops it here: the program is its author's, as written, and an output with no number on the check's
+    # 160 smooth bars (a swing rule that needs five swings, a premarket high on daily bars) is its data, not a fault
+    problem = program_check(source)[0]
+    if problem is not None and problem.startswith(DV_PORT_BLOCKING):
+        return None
+    trace = trace if trace is not None else {}
+    name = (_declared_name(source) or "Deepvue indicator")[:NAME_MAX_CHARS]
+    trace["js"] = {"round": 0, "pasted": True, "deepvue_port": True, "chars": len(src), "notes": len(ported["notes"])}
+    said = code_paste.dv_port_reply(ported["notes"])
+    return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+            "script": {"name": name, "source": source, "data": declared_data(source), "round": 0},
+            "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [], "disposition": "answer",
+                         "reply": said},
+            "answered_by": "door", "not_understood": [], "unavailable": [],
+            "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
 def js_simulation_facts(message: Any) -> str:
     """⭐⭐ (2026-12-05, value oracle IM070_t3) a backtest or trade-rule request written in JavaScript simulates its trades
     by THE simulation rule the Pine lane is given (`strategy_authoring.SIMULATION_RULES`), never one from memory."""
@@ -1790,6 +1956,16 @@ def _request_text(message: str, chart: Any) -> str:
                 + ("Then make every change the member asks for in <member_request>. " if asked else "")
                 + f"Write the indicator with the {TOOL_NAME} tool."
                 + cookbook.facts(message, "js"))
+    # ⭐⭐ (2026-12-19, owner's ATR% cloud) a pasted DEEPVUE indicator is PORTED, its code carried as DATA
+    # (`code_paste.DEEPVUE_JS_TASK`). It used to arrive as the member's whole request with no task, and the writer
+    # rebuilt it from its idea in its own colours and styles.
+    if code_paste.kind_of(message) == code_paste.DEEPVUE:
+        asked = code_paste.instruction_of(message) if code_paste.instructed(message) else ""
+        said = f"<member_request>{dc.escape_json(asked)}</member_request>" if asked else ""
+        src = message[len(code_paste.instruction_of(message)):].strip() if asked else message
+        return (f"{said}<uct_import_source>{dc.escape_json(src)}</uct_import_source>{on} {code_paste.DEEPVUE_JS_TASK} "
+                + ("Then make every change the member asks for in <member_request>. " if asked else "")
+                + f"Write the indicator with the {TOOL_NAME} tool.")
     notes = dconv.data_turn_notes(chart, message)
     reads = notes.get("data_reads_inside") or []
     where = notes.get("data_reads_where")
@@ -1845,22 +2021,78 @@ AFTER_PINE_NOTE = (
     "alternative here as a JavaScript indicator and say what it measures instead.")
 
 
+#: ⭐⭐ (2026-12-19, dev asks M034, M036) A QUESTION ABOUT THE WORKING BUILD IS ANSWERED FROM ITS RUN. "What is it right
+#: now?" went to an answer that could not read the build's output, so the member got no number (M034); an answer
+#: described behaviour the script does not have and never said its newest signal was months old (M036). The working
+#: program is run once on the chart's held bars (`door_self_verify.verify_js`: no network, its own ceiling) and the
+#: run's facts ride beside the request. DOOR_QUESTION_RUN_FACTS=off turns it off.
+RUN_FACTS_ENV = "DOOR_QUESTION_RUN_FACTS"
+RUN_FACTS_NOTE = ("These are the working build's real numbers on the member's chart data as UCT holds it. When the member "
+                  "asks what it reads now, or when something last happened, answer from them, and say the date of the bar "
+                  "the number is from: the member's live chart can hold a newer bar, where the number will have moved.")
+_QUESTION_LEAD = re.compile(r"^(?:what|why|when|where|how|which|is|are|does|do|did|can|could|should|will|would|explain|"
+                            r"tell\s+me)\b", re.I)
+_EDIT_LEAD = re.compile(r"^(?:make|change|add|remove|set|use|switch|turn|put|move|rename|delete|drop|replace|increase|"
+                        r"decrease|raise|lower|(?:how|what)\s+(?:about|if))\b", re.I)
+#: "can you make it red?" is an edit and "can you explain why" a question: the courtesy is read past
+_COURTESY_LEAD = re.compile(r"^(?:(?:please|pls|ok(?:ay)?|hey|hi|so|and|also)[\s,]+|(?:can|could|would|will)\s+(?:you|u|we|i)\s+"
+                            r"(?:please\s+)?|do\s+(?:it|that|this|the\s+same)\b)", re.I)
+
+
+def run_facts_on() -> bool:
+    return (os.environ.get(RUN_FACTS_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def question_about_build(message: Any, prior: Any) -> bool:
+    """Does the member ASK about the working JavaScript build (and not ask for a change to it)? True only with a working
+    program in hand, for words that end in "?" or open as a question, and never for words that open with an edit's
+    verb ("make", "change", "add"...) or as a suggestion ("how about", "what if"), a courtesy before it read past.
+    Never raises."""
+    if not isinstance(prior, Mapping) or not isinstance(prior.get("source"), str) or not prior["source"].strip():
+        return False
+    text = message.strip() if isinstance(message, str) else ""
+    asked = text
+    for _ in range(3):
+        cut = _COURTESY_LEAD.sub("", asked, count=1).lstrip()
+        if cut == asked:
+            break
+        asked = cut
+    if not asked or _EDIT_LEAD.match(asked):
+        return False
+    return bool(text.endswith("?") or _QUESTION_LEAD.match(asked))
+
+
+def run_facts_block(message: Any, prior: Any, chart: Any) -> str:
+    """The working build's run facts for a question about it (`question_about_build`), as the block `_messages` puts
+    beside the request; "" for any other turn, with the switch off, or when the run did not happen. One run, on held
+    bars only. Never raises."""
+    try:
+        if not run_facts_on() or not question_about_build(message, prior):
+            return ""
+        verdict = door_self_verify.verify_js(prior["source"], message, chart)
+        said = door_self_verify.run_facts_text(verdict.facts) if getattr(verdict, "ran", False) else ""
+        return f"\n\n<run_facts>\n{said}\n</run_facts> {RUN_FACTS_NOTE}" if said else ""
+    except Exception:                                  # noqa: BLE001 -- a question is still answered without them
+        return ""
+
+
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               handoff: bool = False, core_only: bool = False, after_pine: bool = False,
-              picture: Optional[Mapping[str, str]] = None) -> List[dict]:
+              picture: Optional[Mapping[str, str]] = None, run_facts: str = "") -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     _NAMED.set(named_text(message, turns, prior, kept, refused, picture))   # (2026-12-16) what the rule gates read
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+    out[0]["content"] += run_facts or ""   # ⭐⭐ (2026-12-19, dev asks M034, M036) a question: the working build's run
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
     # program, and a pasted Pine script is converted, never matched
     # ⭐⭐ (2026-12-16, capability set K32: offered in the system text beside three retrieved hand-written programs, the
     # backtest, gap and event-stats tools were used 0 times in 14 asks that named them) A NAMED TOOL RIDES BESIDE THE
     # REQUEST, with its own program IN PLACE OF the retrieved ones (which show the job done by hand)
     tools = gated_tools_text(_NAMED.get())[0]
-    if not prior and code_paste.kind_of(message) != code_paste.PINE and not tools:
+    if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
     out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
@@ -2230,11 +2462,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
+        # ⭐⭐ (2026-12-19, dev asks M034, M036) a question about the working build is answered from its run
+        run_facts = "" if refused or picture else run_facts_block(message, prior, chart)
+        if run_facts:
+            trace["js"]["run_facts"] = True
         messages = _messages(message, chart, refused, turns, prior, kept,
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                              core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
                              after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
-                             picture=picture)
+                             picture=picture, run_facts=run_facts)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -2298,6 +2534,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), REPLY_FIDELITY_GATE) if x)
                 said = said or door_reply(source)
             from api.services import script_conversation as _sc
+            offer = reply_voice.closing_offer(said)    # (2026-12-20) kept last, after every door line below
             # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
             drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source")))   # an edit: only what is new
             legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source)
@@ -2345,6 +2582,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
+            said = reply_voice.offer_last(said, offer)
             from api.services import reply_says_once
             once = reply_says_once.once(said, message, turns)
             if once != said:
@@ -2497,6 +2735,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 messages = _with_repair(messages, tool_use_id, answer, YES_NO_REPAIR)
                 continue
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
+            if prior and isinstance(source, str) and colour_settings_kept_on():
+                held = kept_colour_settings(prior.get("source"), source, message)
+                if held != source:
+                    trace["js"]["colours_kept"] = True
+                    source = answer["source"] = held
             listed = with_listed_reads(source)
             if listed != source:
                 trace["js"]["listed_reads"] = True

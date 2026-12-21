@@ -15,6 +15,7 @@ from api.services.log_redaction import install as _install_log_redaction
 _install_log_redaction()
 # The default JSON answer is encoded by orjson, not jsonable_encoder on the event loop (api/services/fast_json_response.py).
 from api.services import fast_json_response as _fast_json_response
+from api.services import public_page_head  # the served <head> of /help, /privacy, /terms (spa_index_response)
 _fast_json_response.install()
 
 # ⛔ The front-door service runs this same image. If its own start command is ever not
@@ -190,6 +191,7 @@ from api.routers import inbound_alerts as inbound_alerts_router
 from api.routers import trade_exchange_news as trade_exchange_news_router
 from api.routers import alerts as alerts_router
 from api.routers import flow_alert_receipt as flow_alert_receipt_router
+from api.routers import well_known as well_known_router
 from api.routers import journal_two as journal_two_router
 # Wave 6 (controller wiring). notebook_insights MUST be mounted BEFORE
 # journal_two: it serves /api/j2/notes/tasks and /api/j2/notes/{id}/unlinked-mentions,
@@ -376,6 +378,8 @@ from api.routers import market_calendar as market_calendar_router
 from api.routers import single_stock_etfs as single_stock_etfs_router
 from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
+from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
+from api.routers import member_places as member_places_router  # Lane Y4: last places, "Pick up where you left off" (D5)
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
 # calls and the /admin/landing-analytics page had no backend at all.
@@ -1374,6 +1378,7 @@ def _start_breadth_series_warm_background(delay_seconds: int = 5) -> None:
         log = logging.getLogger(__name__)
         try:
             from api.services import boot_pace
+            boot_pace.hold_for_members("breadth-series")   # lane Q 2026-12-20: after the first members (positioning follows here)
             boot_pace.wait_quiet("breadth-series", 15)   # start into a quiet event loop (2026-12-08)
             from api.routers.breadth_monitor import warm_series_deep
             log.info("[breadth-series-warm] %s", warm_series_deep())
@@ -1434,6 +1439,68 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
             log.exception("[research-warm] failed")
 
     threading.Thread(target=_delayed, daemon=True, name="research-panel-warmer").start()
+
+
+# Cheapest first (2026-12-20, production boot log: etf-index 2.2 s, breadth-live 0.1 s; the positioning overview took
+# 39.3 s at 41-66% of the leader through the first round of member requests on a boot with no carried copy, so it
+# goes last; from the next boot on it is adopted from the volume in milliseconds).
+ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "positioning-overview")
+
+
+def _round0_warm_step(label: str):
+    """The callable behind one `ROUND0_WARM_STEPS` label (a test asserts every label resolves)."""
+    def _etf_index():
+        _etf_index_symbols_build()
+
+    def _positioning():
+        from api.services import positioning_service
+        positioning_service.warm()
+
+    def _breadth_live():
+        from api.services import breadth_live
+        breadth_live.warm()
+        breadth_live.compute_live()
+
+    def _breadth_260():
+        from api.routers.breadth_monitor import get_breadth_history
+        get_breadth_history(days=260)
+
+    return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning,
+            "breadth-live": _breadth_live, "breadth-260": _breadth_260}[label]
+
+
+def _round0_warm_enabled() -> bool:
+    return os.environ.get("BOOT_ROUND0_WARM", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _start_round0_warm_background(delay_seconds: float = 0.0) -> None:
+    """⚰️ WHY (lane Q, 2026-12-20, production post-deploy harness). The iOS app's first round of requests after a
+    web deploy lands at ~+23 s, and these reads were each still building there or in the next deploy's first round:
+    `/api/ticker-types/etf-index-symbols` 5.6-32.5 s, `/api/positioning/overview` 22.3-41.0 s, and
+    `/api/breadth-monitor/brief` 7.9-45.8 s (it reads the 260-day window and the live payload). The dashboard chain
+    starts at +20 s and reaches its breadth steps minutes later (behind screener-meta, scatter and sizzle), and it
+    never built the 260-day window or the live payload at all. This thread builds those four at once, one at a time,
+    from the start of the lifespan, so a first reader finds them built or joins the build already running (each is
+    single-flighted). Best effort, each step on its own. `BOOT_ROUND0_WARM=0` = not started."""
+    import threading
+
+    if not _round0_warm_enabled():
+        return
+
+    def _run():
+        import time
+        if delay_seconds:
+            time.sleep(delay_seconds)
+        log = logging.getLogger(__name__)
+        for label in ROUND0_WARM_STEPS:
+            t0 = time.monotonic()
+            try:
+                _round0_warm_step(label)()
+                log.info("[round0-warm] %s ok in %.1fs", label, time.monotonic() - t0)
+            except Exception:
+                log.exception("[round0-warm] %s failed", label)
+
+    threading.Thread(target=_run, daemon=True, name="round0-warmer").start()
 
 
 def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
@@ -1935,6 +2002,11 @@ def _start_scanner_warm_background(delay_seconds: int = 30) -> None:
     def _delayed():
         import time
         time.sleep(delay_seconds)
+        try:
+            from api.services import boot_pace as _bp
+            _bp.hold_for_members("scanner-warmer")   # lane Q 2026-12-20: off unless BOOT_HOLD_WARMERS
+        except Exception:  # noqa: BLE001
+            pass
         from api.services import scan_volume, scan_ipo, scan_gainers
         scans = [
             ("highest-volume-1y", scan_volume.get_highest_volume_1y),
@@ -4408,7 +4480,7 @@ def _ymd_to_iso(ymd) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 else s
 
 
-def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None) -> list[str]:
+def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None, cancel=None) -> list[str]:
     """Active set for the vision judge: the curated leader_universe (same active
     set the pattern scan prioritizes), falling back to the head of cap_universe.
     Kept small + curated so the Opus judge never runs the full ~3,700 universe.
@@ -4496,6 +4568,9 @@ def _resolve_active_set_for_patterns(*, diagnostics: dict | None = None) -> list
         return _fail_open("no_session_floor")
     kept, dropped, no_bars = [], [], []
     for u in out:
+        # `cancel` (a threading.Event): the boot log line's 3 s budget ran out, stop reading (lane Q 2026-12-20)
+        if cancel is not None and cancel.is_set():
+            return _fail_open("cancelled")
         try:
             last = bars_sqlite.get_last_ts(u, "D")
         except Exception:
@@ -4540,10 +4615,14 @@ def _bounded_active_set_count(timeout_s: float) -> str:
     'unresolved(<reason>)'. Never blocks longer than timeout_s; never raises."""
     import threading
     box: dict = {}
+    # ⚰️ 2026-12-20 (lane Q): on timeout the count only stopped being WAITED for; its thread went on reading the last
+    # daily bar of every symbol for ~40 s, at up to 60% of the leader's CPU in the minute members reconnect after a
+    # deploy, for a number nobody would print. Now the timeout also stops the reading.
+    stop = threading.Event()
 
     def _run():
         try:
-            box["n"] = len(_resolve_active_set_for_patterns())
+            box["n"] = len(_resolve_active_set_for_patterns(cancel=stop))
         except Exception as e:  # noqa: BLE001
             box["err"] = type(e).__name__
 
@@ -4551,6 +4630,7 @@ def _bounded_active_set_count(timeout_s: float) -> str:
     t.start()
     t.join(timeout_s)
     if t.is_alive():
+        stop.set()
         return "unresolved(timeout)"
     if "err" in box:
         return f"unresolved({box['err']})"
@@ -5266,6 +5346,12 @@ async def lifespan(app: FastAPI):
         bg_lane.activate(_BOOT_T0)
         from api.services import boot_pace as _boot_pace
         _boot_pace.activate(_BOOT_T0)   # boot warmers one at a time in the first minutes (2026-11-30)
+        # Lane Q 2026-12-20: three warmers live in modules bars-api runs too, so the web fills their start hook
+        # here instead of them importing boot_pace. Each waits on the member hold (off unless BOOT_HOLD_WARMERS).
+        from api.services import bars_reconciliation as _brec, breadth_symbols as _bsy, ticker_search_index as _tsx
+        _brec._before_start = lambda: _boot_pace.hold_for_members("bars-reconciliation")
+        _bsy._before_start = lambda: _boot_pace.hold_for_members("breadth-bars-warm")
+        _tsx._before_start = lambda: _boot_pace.hold_for_members("ticker-search-liquidity")
         print(f"[startup] background lane: {'ON' if bg_lane.enabled() else 'OFF'} "
               f"(settle {bg_lane.settle_s():.0f}s, duty {bg_lane.duty():.2f})")
     except Exception as e:
@@ -6074,6 +6160,8 @@ async def lifespan(app: FastAPI):
             _start_dashboard_warm_background()
         if not _light_skip("breadth-series-warmer"):
             _start_breadth_series_warm_background()
+        if not _light_skip("round0-warmer"):
+            _start_round0_warm_background()
         if not _light_skip("research-panel-warmer"):
             _start_research_panel_warm_background()
         if not _light_skip("chart-renderer-warmer"):
@@ -7444,9 +7532,14 @@ async def lifespan(app: FastAPI):
     if (os.environ.get("MARKET_INDICATORS_BOOT_JOBS", "1") != "0"
             and not _light_skip("market-indicator-jobs")):
         def _market_indicator_jobs():
+            _restored = [False]   # each pass = bg-lane turns after a restore (series.boot_lane_turn, 2026-12-20)
+            def _mi_turn(name):
+                from api.services.market_indicators import series as _msl
+                return _msl.boot_lane_turn(name, _restored[0])
             try:  # restore the last snapshot, then wait out the post-deploy window (series.py)
                 from api.services.market_indicators import series as _ms0
                 _r0 = _ms0.restore_availability()
+                _restored[0] = bool(_r0)
                 time.sleep(_ms0.boot_delay_s(_r0))
                 from api.services import boot_pace as _bp0
                 _bp0.wait_quiet("market-indicators")   # start into a quiet event loop (2026-12-08)
@@ -7456,7 +7549,8 @@ async def lifespan(app: FastAPI):
                 if os.environ.get("MARKET_INDICATORS_CBOE_REFRESH", "1") != "0":
                     try:
                         from api.services.market_indicators import cboe_store as _cs
-                        res = _cs.refresh()
+                        with _mi_turn("market-indicators-cboe"):
+                            res = _cs.refresh()
                         print(f"[startup] cboe refresh: ingested={res['ingested']} "
                               f"errors={res['errors']}")
                     except Exception as e:
@@ -7467,7 +7561,8 @@ async def lifespan(app: FastAPI):
                 # must never be the one who computes it.
                 try:
                     from api.services.market_indicators import series as _mseries
-                    _mseries.warm_availability()
+                    with _mi_turn("market-indicators-availability"):
+                        _mseries.warm_availability()
                 except Exception as e:
                     print(f"[startup] market-indicator availability warm failed: {e}")
                 time.sleep(int(os.environ.get("CBOE_REFRESH_SECS", "86400")))
@@ -10792,7 +10887,10 @@ async def lifespan(app: FastAPI):
                     ).fetchall()
                 finally:
                     conn.close()
+                from api.services import ai_consent as _ai_consent
                 for r in rows:
+                    if not _ai_consent.has_consent(r["user_id"]):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                        continue
                     try:
                         consolidate_memory(r["user_id"])
                     except Exception as e:
@@ -10908,9 +11006,12 @@ async def lifespan(app: FastAPI):
                         "SELECT id, user_id FROM j2_accounts WHERE compass_enabled = 1",
                     ).fetchall()
                     print(f"[scheduler] Compass EOD batch: {len(rows)} eligible accounts on {today_iso}")
+                    from api.services import ai_consent as _ai_consent
                     for row in rows:
                         account_id = row["id"]
                         user_id = row["user_id"]
+                        if not _ai_consent.has_consent(user_id):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                            continue
                         try:
                             result = _coach.generate_eod_recap(
                                 user_id=user_id, account_id=account_id, day=today_iso,
@@ -12017,6 +12118,25 @@ async def lifespan(app: FastAPI):
                 print("[startup] account tombstone sweep registered (every 6h, first in 10 min)")
         except Exception as e:
             print(f"[startup] account tombstone sweep registration failed (non-fatal): {e}")
+        # iOS PR-7b: the self-serve deletion executor (every 15 min, one at a time). Registered
+        # always: with ACCOUNT_SELF_DELETE_ENABLED off no row is ever 'scheduled', so a tick is one
+        # SELECT that finds nothing; a request made while it was on still completes after a
+        # switch-off, because the member was told the date.
+        try:
+            from api.services import account_deletion as _account_deletion
+            _account_deletion.register_jobs(_scheduler)
+            print("[startup] account deletion executor registered (every 15 min)")
+        except Exception as e:
+            print(f"[startup] account deletion executor registration failed (non-fatal): {e}")
+        # Community reports (iOS app program PR-5, App Store Guideline 1.2): members are told a
+        # moderator reviews every report within 24 hours. Hourly, an open report older than
+        # 20 hours pings the ops channel ONCE (claimed per report, so a restart never re-pings).
+        try:
+            from api.services import ugc_reports
+            if ugc_reports.register_jobs(_scheduler):
+                print("[startup] community report 24h reminder registered (hourly)")
+        except Exception as e:
+            print(f"[startup] community report reminder registration failed (non-fatal): {e}")
         # Wave 6 (controller wiring, lane F) — Notebook task reminders: one
         # in-app bell per member per ET day for tasks due today/overdue. The
         # registrar wires all three jobs itself (07:00 ET, a 09:00 ET second
@@ -12104,6 +12224,21 @@ async def lifespan(app: FastAPI):
                     _desktop_events.alert_tick()
                 except Exception as _e:  # noqa: BLE001
                     print(f"[desktop-event] alert tick failed: {_e}")
+                # iOS app lane E (2026-12): two DARK checks ride this hourly tick instead of adding leader jobs
+                # (docs/web-scheduled-jobs.txt ceiling). Each is gated inside on its own flag and its own clock:
+                # the weekly browser / desktop / iOS scorecard (CLIENT_SCORECARD_ENABLED, Mondays from 08:00 ET,
+                # once per ISO week) and the App Review demo-account check (APP_REVIEW_CHECK_ENABLED, from 06:00
+                # ET until it passes once that day; a failure alerts OPS once a day).
+                try:
+                    from api.services import client_scorecard as _client_scorecard
+                    _client_scorecard.weekly_tick()
+                except Exception as _e:  # noqa: BLE001
+                    print(f"[scorecard] tick failed: {_e}")
+                try:
+                    from api.services import app_review_check as _app_review_check
+                    _app_review_check.daily_tick()
+                except Exception as _e:  # noqa: BLE001
+                    print(f"[app-review-check] tick failed: {_e}")
             _scheduler.add_job(_desktop_events_tick,
                                trigger=CronTrigger(minute=23, timezone=_ET),
                                id="desktop_events_alerts", max_instances=1, coalesce=True,
@@ -12406,6 +12541,12 @@ app.include_router(_open_reads_gate.router)   # GET /api/admin/open-reads-gate (
 # Cache-Control to `private` so an edge cache cannot replay it anonymously).
 app.add_middleware(_open_reads_gate.PrivateCacheForGatedReads)
 app.add_middleware(MaintenanceMiddleware)
+# ⛔ AI CONSENT (App Store 5.1.2(i)): a member with no yes on file gets 428 `ai_consent_required` from every
+# route that sends member content to Anthropic/OpenAI/Perplexity, before the route runs. Fails closed.
+# Added BEFORE the Compass paywall so the paywall (outer) answers an unpaid member first.
+# The rule, the census and the routes: api/services/ai_consent.py; rails: tests/test_ai_consent.py.
+from api.middleware.ai_consent_gate import AIConsentGate as _AIConsentGate  # noqa: E402
+app.add_middleware(_AIConsentGate)
 app.add_middleware(CompassPaywallMiddleware)
 # 🔴 THE FAIL-CLOSED ADMIN GATE. `api/middleware/admin_guard.py` shipped
 # complete, fails closed, and carried 8 passing tests — and this line did not
@@ -13073,6 +13214,8 @@ def _wire_enabled() -> bool:
 app.include_router(insider_router.router)
 app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
+app.include_router(ai_consent_router.router)
+app.include_router(member_places_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)
@@ -13100,6 +13243,10 @@ app.include_router(alerts_router.router)
 # does its own paid check in-handler. Recorded in
 # api/auth_surface_read_baseline.json as kind=inline.
 app.include_router(flow_alert_receipt_router.router)
+# /.well-known/apple-app-site-association + /.well-known/assetlinks.json (iOS/Android
+# app links + password autofill). 404 until APPLE_TEAM_ID / ANDROID_* are set. Must be
+# included far above `spa_fallback`, which would answer both with index.html.
+app.include_router(well_known_router.router)
 # Wave 6 (controller wiring) -- ORDER IS LOAD-BEARING: notebook_insights before
 # journal_two, or /api/j2/notes/tasks is answered as a note called "tasks"
 # (lane F's report; rail tests/test_main_router_order.py).
@@ -13107,6 +13254,10 @@ app.include_router(notebook_insights_router.router)
 app.include_router(client_errors_router.router)
 # Desktop plan 5.1: the desktop shell's enum-only telemetry door (session optional) + admin read.
 app.include_router(desktop_events_router.router)
+# Imported here, not with the routers at the top, so it shifts no line number above it (the web jobs
+# census keys an id-less job by its line).
+from api.routers import app_config as app_config_router  # noqa: E402
+app.include_router(app_config_router.router)  # phone app minimum version (lane E, 2026-12)
 app.include_router(perf_beacon_router.router)
 # Speed and reliability plan item 1: admin read of the per-request and thread-pool timing record.
 app.include_router(request_timing_router.router)
@@ -13205,6 +13356,8 @@ app.include_router(notebook_personal_api_router.router)
 # H1 / I1 / I3 (2026-11-29): the member's own data series (upload, web link, refresh, list, delete).
 from api.routers import member_series as member_series_router  # noqa: E402
 app.include_router(member_series_router.router)
+from api.routers import member_drafts as member_drafts_router  # noqa: E402
+app.include_router(member_drafts_router.router)  # Lane X13 /api/me/drafts -- server drafts per device; kill switch MEMBER_DRAFTS_ENABLED
 app.include_router(notebook_inbound_email_router.router)
 app.include_router(community_router.router)
 app.include_router(dashboard_signposts_router.router)
@@ -13383,6 +13536,10 @@ from api.routers import filing_blackline as filing_blackline_router  # noqa: E40
 app.include_router(filing_blackline_router.router)
 from api.routers import web_push as web_push_router  # noqa: E402  (BRK-04, dark)
 app.include_router(web_push_router.router)
+from api.routers import app_push as app_push_router  # noqa: E402  (iOS app PR-8, dark)
+app.include_router(app_push_router.router)
+from api.routers import device_login as device_login_router  # noqa: E402  (iOS app PR-10, dark)
+app.include_router(device_login_router.router)
 from api.routers import data_exports as data_exports_router  # noqa: E402  (FT-041/042/043, dark)
 app.include_router(data_exports_router.router)
 from api.routers import skill_file as skill_file_router  # noqa: E402  (TERM-061/BRK-06/FT-040, T-16: public skill file + whitelist)
@@ -14713,43 +14870,73 @@ async def _ticker_types_generation():
         return {"ok": False, "error": str(e), "generation": None}
 
 
+def _etf_index_symbols_build() -> dict:
+    """One read of the ETF/INDEX classification, into the process's held payload (runs off the event loop)."""
+    # ⛔ ONE READ for the rows AND their identity. Fetching them separately
+    # allows: generation G observed -> sync runs -> rows of G+1 downloaded ->
+    # replica stamped G. A replica that believes it holds G while holding G+1
+    # is worse than one that knows it is stale, because the mismatch rail can
+    # no longer see it. `etf_index_snapshot` derives the digest from the very
+    # rows it returns.
+    import time
+    from api.ticker_types import etf_index_snapshot
+    snap = etf_index_snapshot()
+    payload = {
+        "ok": True,
+        "symbols": snap["symbols"],
+        "count": snap["count"],
+        "last_synced": snap["last_synced"],
+        "generation": snap["generation"],
+    }
+    _ETF_INDEX_SYMBOLS_CACHE["payload"] = payload
+    _ETF_INDEX_SYMBOLS_CACHE["cached_at"] = time.time()
+    return payload
+
+
+_ETF_INDEX_SYMBOLS_REFRESH = {"running": False}
+_ETF_INDEX_SYMBOLS_TTL = 300
+
+
+def _etf_index_symbols_refresh_bg() -> None:
+    """One background re-read at a time; a failure keeps the held payload."""
+    import threading
+    if _ETF_INDEX_SYMBOLS_REFRESH["running"]:
+        return
+    _ETF_INDEX_SYMBOLS_REFRESH["running"] = True
+
+    def _run():
+        try:
+            _etf_index_symbols_build()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+        finally:
+            _ETF_INDEX_SYMBOLS_REFRESH["running"] = False
+    threading.Thread(target=_run, name="etf-index-symbols-refresh", daemon=True).start()
+
+
 @app.get("/api/ticker-types/etf-index-symbols", dependencies=_OPEN_READS)
-def _ticker_types_etf_index_symbols():  # plain def: runs off the loop (stall 2026-09-30 08:08 ET, 5.0s on etf_index_snapshot)
+async def _ticker_types_etf_index_symbols():
     """Return every ticker classified as ETF or INDEX (bulk).
 
-    Cached in-process for 5 minutes to avoid hitting SQLite on every page
-    load. Cache invalidates on sync/backfill or via ?fresh=1.
+    ⭐ SERVED FROM THE PROCESS'S HELD PAYLOAD, ON THE EVENT LOOP (2026-12-19, lane K). The 5-minute cache used to
+    expire on a hard clock, so the next reader paid a SQLite read on the threadpool; on a fresh, IO-stalled pod
+    that read took 35.5 s (web-front HTTP log 05:05:03Z, the App Review capture) and Options Flow's TOP 10 waits
+    for this answer (`etfGeneration`). Now: a held payload is answered at once, and one past its 5 minutes starts
+    ONE background re-read; only a process that never built it reads on the request (off the loop, as before:
+    stall 2026-09-30 08:08 ET, 5.0s on etf_index_snapshot). The classification changes on a daily sync, and the
+    payload carries its own `generation`, so a few minutes' lag is visible to every consumer that compares it.
     """
-    import sqlite3, time
+    import time
+    from fastapi.concurrency import run_in_threadpool
     from fastapi.responses import JSONResponse
     try:
-        # In-process cache: 5min TTL
-        now = time.time()
-        cached = _ETF_INDEX_SYMBOLS_CACHE.get("payload")
-        cached_at = _ETF_INDEX_SYMBOLS_CACHE.get("cached_at") or 0
-        if cached is not None and (now - cached_at) < 300:
-            resp = JSONResponse(cached)
-            resp.headers["Cache-Control"] = "public, max-age=300"
-            return resp
-
-        # ⛔ ONE READ for the rows AND their identity. Fetching them separately
-        # allows: generation G observed -> sync runs -> rows of G+1 downloaded ->
-        # replica stamped G. A replica that believes it holds G while holding G+1
-        # is worse than one that knows it is stale, because the mismatch rail can
-        # no longer see it. `etf_index_snapshot` derives the digest from the very
-        # rows it returns.
-        from api.ticker_types import etf_index_snapshot
-        snap = etf_index_snapshot()
-        payload = {
-            "ok": True,
-            "symbols": snap["symbols"],
-            "count": snap["count"],
-            "last_synced": snap["last_synced"],
-            "generation": snap["generation"],
-        }
-        _ETF_INDEX_SYMBOLS_CACHE["payload"] = payload
-        _ETF_INDEX_SYMBOLS_CACHE["cached_at"] = now
-        resp = JSONResponse(payload)
+        held = _ETF_INDEX_SYMBOLS_CACHE.get("payload")
+        if held is None:
+            held = await run_in_threadpool(_etf_index_symbols_build)
+        elif time.time() - (_ETF_INDEX_SYMBOLS_CACHE.get("cached_at") or 0) >= _ETF_INDEX_SYMBOLS_TTL:
+            _etf_index_symbols_refresh_bg()
+        resp = JSONResponse(held)
         resp.headers["Cache-Control"] = "public, max-age=300"
         return resp
     except Exception as e:
@@ -15689,7 +15876,9 @@ def spa_index_response(full_path: str):
         headers["Link"] = hints
     if is_public_note_path(full_path):
         headers.update(PUBLIC_NOTE_HEADERS)
-    return FileResponse(os.path.join(DIST, "index.html"), headers=headers)
+    # /help, /privacy, /terms get their own title/description in the SERVED html (crawlers, link
+    # previews, App Store review); every other path is the file untouched. api/services/public_page_head.py
+    return public_page_head.shell_response(os.path.join(DIST, "index.html"), full_path, headers)
 
 
 # ── Public landing page: /live-trading-room ─────────────────────────────────
@@ -15790,6 +15979,16 @@ if os.path.exists(DIST):
     # Root-level public/ files are NOT covered by the /assets mount, so each
     # needs an explicit route or the SPA catch-all serves index.html instead —
     # the OG card silently never renders and crawlers get HTML for robots/sitemap.
+    # iOS home-screen icon (Safari "Add to Home Screen", and the iOS app's link previews).
+    # 180x180 PNG; without this route the SPA catch-all hands iOS index.html.
+    @app.get("/apple-touch-icon.png", include_in_schema=False)
+    def _serve_apple_touch_icon():
+        return FileResponse(
+            os.path.join(DIST, "apple-touch-icon.png"),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/og-image.png", include_in_schema=False)
     def _serve_og_image():
         return FileResponse(

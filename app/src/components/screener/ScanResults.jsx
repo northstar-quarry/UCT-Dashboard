@@ -96,6 +96,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import UIcon from '../ui/UIcon'
 import CoverageLine from '../provenance/CoverageLine'
 import ChartPane from '../chart/pane/ChartPane'
+import useChartSurfaceSettings from '../chart/pane/useChartSurfaceSettings'
 import { astHash } from '../chart/engine/ast/parse'
 import { semanticIdentity, semanticsOf } from '../chart/engine/definitionSemantics'
 import { sentenceFor } from '../chart/engine/ast/sentence'
@@ -266,6 +267,18 @@ export function ScanResultRow({ ticker, definition, onChart, tier = null }) {
  * @param {object|null} props.payload an answer set the CALLER already holds
  *        (W4a's on-demand run). Non-null means this surface fetches nothing.
  */
+
+/** The scan's chart: the member's MAIN chart settings, live, with the scan's formula(s) over them; after a
+ *  member's edit in this panel, the panel's own copy (`edited`). Never written to the main chart. */
+function ScanChartPane({ sym, tf, scanDefIds, edited, onStore }) {
+  const { cs: mainCs } = useChartSurfaceSettings()
+  const settings = useMemo(
+    () => edited || scanDefIds.reduce((cs, id) => addInstance(cs, id, engineRegistry), mainCs),
+    [edited, scanDefIds, mainCs],
+  )
+  return <ChartPane sym={sym} tf={tf} density="compact" stored={settings} onStore={onStore} />
+}
+
 export default function ScanResults({ definition, asOf, tf = 'D', payload: given = null }) {
   // ⭐⭐ THE RESULT IDENTITY, NOT THE BARE TREE HASH (owner decision A): the sweep
   // files a semantics-2 definition's hits under `<hash>~s2`, so asking with
@@ -287,7 +300,12 @@ export default function ScanResults({ definition, asOf, tf = 'D', payload: given
   // resolves the member's /charts widget settings, and adding a scan's formula
   // to those would put an instance on the member's real chart from a panel they
   // opened to look at a list.
-  const [settings, setSettings] = useState(null)
+  // (owner 2026-12-19: every chart carries the member's main-chart settings and indicators) The panel draws
+  // the MAIN chart's settings, live, with the scan's formula(s) added over them; nothing is written back
+  // to the main chart. A member's edit in this panel becomes the panel's own copy (`edited`) from then on.
+  // (ScanChartPane derives it, so the list itself reads no preferences until a chart opens.)
+  const [scanDefIds, setScanDefIds] = useState([])
+  const [edited, setEdited] = useState(null)
 
   useEffect(() => {
     // ⭐ W4a — A PAYLOAD HANDED IN IS THE ANSWER SET, so nothing is fetched and
@@ -365,7 +383,8 @@ export default function ScanResults({ definition, asOf, tf = 'D', payload: given
     // and the indicator library use. A hand-built instance object is a second
     // shape of instance, and `normalizeInstances` reports that by making the
     // series disappear on the next paint.
-    setSettings((prev) => addInstance(prev || {}, live.id, engineRegistry))
+    setScanDefIds((ids) => [...ids, live.id])
+    setEdited((e) => (e ? addInstance(e, live.id, engineRegistry) : e))
     setCharted({ ticker, definition: live, defHash: hash })
   }, [])
 
@@ -696,13 +715,7 @@ export default function ScanResults({ definition, asOf, tf = 'D', payload: given
               This screen&rsquo;s condition could not be read back from its own tree.
             </p>
           )}
-          <ChartPane
-            sym={charted.ticker}
-            tf={tf}
-            density="compact"
-            stored={settings}
-            onStore={setSettings}
-          />
+          <ScanChartPane sym={charted.ticker} tf={tf} scanDefIds={scanDefIds} edited={edited} onStore={setEdited} />
         </div>
       )}
     </div>

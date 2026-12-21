@@ -700,7 +700,9 @@ def scrub_check_internals(text: Any) -> Any:
 _HIDDEN_WORDS = re.compile(r"\b(?:transparent|invisible|hidden)\b", re.I)
 
 #: ⭐⭐ (2026-12-13, state_machine-D006: a follow-up edit turned four editable thresholds into fixed numbers, unsaid)
-DROPPED_SETTINGS_LINE = "Settings removed by this change: {names}. Their values are now fixed in the script; ask and they come back as settings."
+#: (2026-12-20, headline HL1220 state_machine-D003, edit_followup-D003) never "their values are now fixed in the script":
+#: a setting is dropped with its rule as often as it is frozen, and the line read false under a reply saying the rule went
+DROPPED_SETTINGS_LINE = "Settings removed by this change: {names}. Ask if you want any of them back."
 _PINE_INPUT_NAME = re.compile(r"^\s*(?:(?:var|int|float|bool|string|color)\s+)*(\w+)\s*=\s*input(?:\.\w+)?\s*\(", re.M)
 
 
@@ -735,6 +737,38 @@ def dropped_settings_line(prior_source: Any, source: Any) -> str:
         return ""
     gone = [name for key, name in before.items() if key not in after and name not in after.values()]
     return DROPPED_SETTINGS_LINE.format(names=", ".join(f"`{n}`" for n in gone[:6])) if gone else ""
+#: ⭐ (2026-12-20, drives DV5502 + HL1220: pine_edit-D003/D004, three grader notes) "labels show the close to two decimals"
+#: over `str.tostring(close, '#.##')`: a `#` decimal is dropped when it is zero, so a round close reads "340", not "340.00".
+_OPTIONAL_DECIMALS = re.compile(r"""['"]#[#,]*\.(#+)['"]""")
+_FIXED_DECIMALS = re.compile(r"""['"][#0,]*\.0+['"]|format\.mintick""")
+_DECIMALS_SAID = re.compile(r"\b(?:to|with|at|in)\s+(two|2|three|3|one|1)\s+decimal(?:\s+places|s)\b", re.I)
+_NUM_WORD = {"one": 1, "two": 2, "three": 3, "1": 1, "2": 2, "3": 3}
+
+
+def decimals_said_truly(reply: Any, source: Any) -> Any:
+    """The reply with "to two decimals" said as "with up to two decimals (a round price reads 340)" where the script
+    formats its numbers with optional `#` decimals of that count and nowhere with fixed ones. Never raises."""
+    if not isinstance(reply, str) or not reply or not isinstance(source, str):
+        return reply
+    try:
+        code = re.sub(r"//[^\n]*", "", source)
+        if _FIXED_DECIMALS.search(code):
+            return reply
+        counts = {len(m.group(1)) for m in _OPTIONAL_DECIMALS.finditer(code)}
+        if not counts:
+            return reply
+
+        def said(m: "re.Match[str]") -> str:
+            n = _NUM_WORD[m.group(1).lower()]
+            if n not in counts or re.search(r"\bup(?:\s+to)?\s*$", reply[:m.start()], re.I):
+                return m.group(0)
+            word = {1: "one decimal", 2: "two decimals", 3: "three decimals"}[n]
+            return f"with up to {word} (a round price reads 340)"
+        return _DECIMALS_SAID.sub(said, reply)
+    except Exception:                                  # noqa: BLE001
+        return reply
+
+
 #: A purpose the model gives a hidden plot: "so the script can be used in alerts", "there for alerts".
 _ALERT_PURPOSE = re.compile(
     r",?\s*(?:(?:so|in\s+order)\s+(?:that\s+)?(?:the\s+script|the\s+indicator|it|this|they|you)\s+can\s+"
@@ -937,6 +971,7 @@ DOOR_LINE = re.compile(
     r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
     r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b|"
     r"It\s+is\s+calculated\s+on\s+up\s+to\s+the\s+newest\b|"            # (2026-12-19) `SPAN_LINE`, below
+    r"UCT\s+holds\s+[^.]*,\s+so\s+(?:that|those)\s+\w+\s+can\s+be\s+added\b|"   # (2026-12-19, dev ask M024) `data_catalogue.CHOICE_LINE`
     r"It\s+draws\s+from\s+the\s+latest\s+earnings\s+report\s+only\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
 
 
@@ -1090,6 +1125,12 @@ def cut_claims(text: Any, claims: List[Mapping[str, Any]]) -> Any:
             spans.append((sep, piece, at, at + len(piece)))
             at += len(piece)
         hit = {i for i, (_, _, a, b) in enumerate(spans) for c in found if a <= int(c.get("start", -1)) < b}
+        # ⭐⭐ (2026-12-20, set N N044: "... lists each trade's size, risk and open P/L, with that P/L in R." left "That P/L
+        # in R.") a piece joined by ", with / and / so / while / plus" leans on the piece before it: when that one goes,
+        # it goes too. Only "; " starts a clause that stands alone.
+        for i in range(1, len(spans)):
+            if i - 1 in hit and not spans[i][0].startswith(";"):
+                hit.add(i)
         rest = [(sep, piece) for i, (sep, piece, _, _) in enumerate(spans) if i not in hit and piece.strip()]
         if not rest or len(rest) == len(spans) or not all(_balanced(piece) for _, piece in rest):
             continue                                       # the claim is the sentence (or holds it together): it goes
@@ -1263,6 +1304,28 @@ def settings_claims(reply: Any, lane: str, built: Any) -> List[Dict[str, Any]]:
     except Exception:                                   # noqa: BLE001
         return []
     return out
+
+
+#: ⭐⭐ (2026-12-20, set N N086/N473: "the 4% and 5% thresholds are fixed in the formula" over a formula whose 4 and 5 are
+#: both settings in the member's panel) a formula's numbers ARE its settings; only a running value's coefficients (inside
+#: an accum) are written as plain numbers. Said of a formula with no running value, "fixed" is false: it says "settings".
+_FIXED_IN = re.compile(r"\b(is|are)\s+((?:both\s+|all\s+)?)(?:fixed|hard-?coded|set)\s+in\s+the\s+(?:formula|code)\b"
+                       r"(?:\s*\(not\s+(?:a\s+)?settings?\))?", re.I)
+
+
+def formula_fixed_corrected(reply: Any, lane: Any, built: Any) -> Any:
+    """``reply`` with "is/are fixed in the formula" said as "is a setting/are settings" when the build is a formula with
+    no running value (`_FIXED_IN`). Anything else, and a formula with an accum, is returned as it came. Never raises."""
+    try:
+        if lane != "formula" or not isinstance(reply, str) or not _FIXED_IN.search(reply):
+            return reply
+        text = built if isinstance(built, str) else json.dumps(built, default=str)
+        if re.search(r"accum", text, re.I):
+            return reply
+        return _FIXED_IN.sub(lambda m: (f"{m.group(1)} {m.group(2)}" + ("a setting" if m.group(1).lower() == "is"
+                                                                         else "settings")), reply)
+    except Exception:                                   # noqa: BLE001
+        return reply
 
 
 def settings_fixed(text: Any, claims: List[Mapping[str, Any]]) -> Any:

@@ -3,11 +3,15 @@
 // chosen chip carries the gold ✓ (spec 2b: gold marks what is chosen). Prefs alert_sound / alert_sound_type, unchanged.
 import { useEffect, useRef, useState } from 'react'
 import { CheckRow } from './SettingsKit'
+import { useHasCoarsePointer } from '../../hooks/useBreakpoint'
+import { isMobileApp } from '../../lib/nativeBridge'
 import { ALERT_SOUNDS, previewSound } from '../../utils/alertSound'
 import styles from './SoundPicker.module.css'
 
 export default function SoundPicker({ enabled, value, onPick, onToggle }) {
   const [playing, setPlaying] = useState(null)
+  // A finger taps (app defect D9): "Click" only where there is a mouse.
+  const verb = useHasCoarsePointer() || isMobileApp() ? 'Tap' : 'Click'
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
   const chosen = value || 'chime'
@@ -24,7 +28,7 @@ export default function SoundPicker({ enabled, value, onPick, onToggle }) {
         checked={enabled}
         onChange={onToggle}
         label="Alert sound"
-        hint={enabled ? 'Plays when a price alert fires. Click a tone below to hear it and use it.' : 'Off: alerts arrive silently.'}
+        hint={enabled ? `Plays when a price alert fires. ${verb} a tone below to hear it and use it.` : 'Off: alerts arrive silently.'}
       />
       <div className={styles.chips} role="radiogroup" aria-label="Alert tone" data-off={String(!enabled)}>
         {ALERT_SOUNDS.map((s) => {

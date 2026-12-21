@@ -101,7 +101,7 @@
 .groupLabel {
   padding: 4px 12px 2px;
   font-size: 11px;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--text-muted);
 }

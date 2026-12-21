@@ -409,7 +409,11 @@ def run_for_all_enabled_accounts() -> dict[str, int]:
         rows = conn.execute(
             "SELECT id, user_id FROM j2_accounts WHERE compass_enabled = 1",
         ).fetchall()
+        from api.services import ai_consent as _ai_consent
         for r in rows:
+            if not _ai_consent.has_consent(r["user_id"]):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                skipped += 1
+                continue
             try:
                 result = send_digest_for_account(
                     user_id=r["user_id"], account_id=r["id"], conn=conn,
