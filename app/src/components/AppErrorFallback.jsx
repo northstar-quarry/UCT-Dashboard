@@ -35,7 +35,8 @@ export default function AppErrorFallback({ error, inShell = false }) {
       justifyContent: 'center',
       // inShell: inside Layout's <main>, under the top bar and above the tab bar, so it never covers them
       minHeight: inShell ? '60vh' : '100vh',
-      background: '#0e0f0d',
+      // inShell: the page's own background shows through (no darker box ending at 60vh)
+      background: inShell ? 'transparent' : '#0e0f0d',
       color: '#e5e1d3',
       fontFamily: 'Inter, system-ui, sans-serif',
       padding: '24px',
