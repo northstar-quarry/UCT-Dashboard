@@ -2631,6 +2631,9 @@ def js_daily_supply(sym: str, tf: str) -> Any:
         def read(key: str) -> Dict[str, Any]:
             # (2026-12-13) a daily read k days back (``|D|<field>|<k>``) is the formula lane's ``tf(field[k], 'D')``
             k = ssl.parse_read_key(key)
+            if k and k.get("raw"):
+                # (2026-12-20, SEC-06) the daily bars' own arrays (``daily.series``, ``daily.index``)
+                return {"v": ssl.daily_raw_column(k["field"], frame["bars"], [dict(b) for b in rows], tf, frame["newestFinal"])}
             tree = trees.get(key) or (ssl.read_tree(k["sym"], k["tf"], k["field"], k["back"], k.get("inside") is True)
                                       if k and k["base"] in trees else None)
             if tree is None:

@@ -231,6 +231,39 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     return {"base": f"{sym}|{tf}|{field}", "sym": sym, "tf": tf, "field": field, "back": back}
 
 
+def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]], chart_tf: Any,
+                     newest_final: bool) -> List[Any]:
+    """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer, for every server lane that holds the daily bars (the alert
+    lane, the door's self-check): each field one value per DAILY bar (``time`` in ms, ``_ms``), ``index`` per chart bar
+    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin)."""
+    from api.services import ast_interpret
+    if field == "index":
+        at, _stale = ast_interpret.daily_read_placement(list(frame_bars), list(chart_bars), chart_tf, newest_final, inside=True)
+        return [j if isinstance(j, int) and j >= 0 else -1 for j in at]
+    short = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}.get(field)
+    out: List[Any] = []
+    for r in frame_bars:
+        x = _ms(r.get("t")) if field == "time" else r.get(short)
+        out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
+    return out
+
+
+def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
+                  chart_tf: Any, newest_final: bool) -> List[Any]:
+    """⭐⭐ (2026-12-20) a WEEKLY or MONTHLY read below a day, computed on the symbol's DAILY bars (the official closes, every
+    week they hold) and placed on the day each chart bar is inside: a daily chart shows the last COMPLETED week on each
+    day, so each bar shows the last completed week (``scriptColumns.js::weeksOnDays``, the twin)."""
+    from api.services import ast_interpret
+    rows = [dict(b) for b in frame_bars]
+    col = ast_interpret.interpret(read_tree("", code, field, back), rows, opts={"tf": "D"})
+    at, _stale = ast_interpret.daily_read_placement(rows, list(chart_bars), chart_tf, newest_final, inside=True)
+    out: List[Any] = []
+    for j in at:
+        v = col[j] if isinstance(j, int) and 0 <= j < len(col) else None
+        out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
+    return out
+
+
 _SOURCE_PARTS = {"hl2": ["high", "low"], "hlc3": ["high", "low", "close"], "ohlc4": ["open", "high", "low", "close"]}
 
 
