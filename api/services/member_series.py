@@ -620,7 +620,7 @@ def _clean_host(host: Any) -> str:
         h = (urlsplit(h).hostname or "")
     if not HOST_RE.match(h):
         raise MemberSeriesError(400, "Name the vendor's web address the key is for, for example "
-                                     "financialmodelingprep.com.")
+                                     "api.vendor.com.")      # (a placeholder: an FMP host here reads as an FMP call)
     return h
 
 

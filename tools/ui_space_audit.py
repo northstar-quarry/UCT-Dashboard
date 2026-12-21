@@ -17,7 +17,7 @@ the screen), at several screen sizes, and for every widget:
 Also opens the board's own top-bar menus (Add widget, Tools, Layouts, Density).
 
 READ-ONLY BY CONSTRUCTION: the board is pinned IN THE BROWSER (the two reads the page lays itself
-out from are answered with a synthetic layout), and every non-GET to /api is aborted except sign-in.
+out from are answered with a synthetic layout), and every non-GET to /api is aborted (it signs in outside the browser).
 Signs in as the synthetic member (BENCH_EMAIL / BENCH_PASSWORD, user environment).
 
   python tools/ui_space_audit.py                       # against the local dev server (:5199)
@@ -168,7 +168,7 @@ SELF_CHECK_JS = r"""
 async def guard(route):
     req = route.request
     u = urlparse(req.url)
-    if u.path.startswith("/api/") and req.method not in ("GET", "HEAD", "OPTIONS") and not u.path.startswith("/api/auth/login"):
+    if u.path.startswith("/api/") and req.method not in ("GET", "HEAD", "OPTIONS"):  # sign-in is outside the browser
         return await route.abort()
     return await route.continue_()
 
@@ -176,10 +176,29 @@ async def guard(route):
 async def run(args):
     from playwright.async_api import async_playwright
 
-    email, password = os.environ.get("BENCH_EMAIL"), os.environ.get("BENCH_PASSWORD")
-    if not (email and password):
+    # ONE sign-in for the whole run, through tools/synthetic_session.py, which signs it OUT when the run ends however
+    # it ends (2026-12-21: every browser context signed in by itself and none signed out). Its cookie is
+    # handed to each context below.
+    try:
+        from tools import synthetic_session as S  # noqa: PLC0415 -- package import
+    except ImportError:
+        import synthetic_session as S  # noqa: PLC0415 -- script import (tools/ on sys.path)
+    if not S.has_credentials("bench"):
         print("INCONCLUSIVE: BENCH_EMAIL / BENCH_PASSWORD not set")
         return 2
+    import http.cookiejar  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    try:
+        signed = S.sign_in_urllib(opener, args.base, "bench")
+    except Exception as e:  # noqa: BLE001 -- a refusal or no server: inconclusive, never a pass
+        print(f"INCONCLUSIVE: sign-in failed ({type(e).__name__})")
+        return 2
+    if not signed.ok:
+        print(f"INCONCLUSIVE: sign-in answered {signed.status}")
+        return 2
+    session_cookies = [{"name": c.name, "value": c.value, "url": args.base} for c in jar if c.value]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     # Two boards: the same widgets top-first and bottom-first, so every widget is measured both high
@@ -220,10 +239,7 @@ async def run(args):
                 return await guard(route)
 
             await pg.route("**/*", pin)
-            r = await pg.request.post(args.base + "/api/auth/login", data={"email": email, "password": password})
-            if r.status != 200:
-                print(f"INCONCLUSIVE: sign-in answered {r.status}")
-                return 2
+            await ctx.add_cookies(session_cookies)
             await pg.goto(args.base + "/charts", wait_until="domcontentloaded")
             try:
                 await pg.wait_for_selector(".uct-frame", timeout=40000)

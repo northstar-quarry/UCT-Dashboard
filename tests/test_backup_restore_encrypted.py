@@ -212,7 +212,9 @@ SNOW = dt.datetime(2026, 10, 22, 7, 5, tzinfo=dt.timezone.utc)
 def _store_db(tmp: Path) -> Path:
     p = tmp / "community.db"
     c = sqlite3.connect(str(p))
-    c.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, body TEXT)")
+    # posts carries author_id like the real community_store table: a restore of community.db replays the account
+    # deletions over it (account_tombstones.STORE_REPLAYS, 7d86dc9c2d), which reads that column.
+    c.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, author_id TEXT NOT NULL DEFAULT 'm1', body TEXT)")
     c.executemany("INSERT INTO posts (body) VALUES (?)", [(f"p{i}",) for i in range(12)])
     c.commit()
     c.close()
@@ -305,8 +307,13 @@ def test_store_restore_cli_file_and_real_restore_with_private_key_flag(tmp_path,
                     "--private-key", str(pk)]) == sr.PASS
     target = tmp_path / "live" / "community.db"
     target.parent.mkdir()
-    # --restore with a local .enc file: the manifest beside it is found by name.
-    assert sr.main(["--restore", str(enc_db), "--to", str(target), "--private-key", str(pk)]) == sr.PASS
+    # --restore with a local .enc file: the manifest beside it is found by name. community.db is a member store, which
+    # is never restored without replaying the account deletions (account_tombstones.STORE_REPLAYS): with no off-site
+    # store here, the documented local source is named (an id no post belongs to, so every row stays).
+    tombstones = tmp_path / "tombstones.json"
+    tombstones.write_text('{"no-such-member": "2026-12-01T00:00:00Z"}', encoding="utf-8")
+    assert sr.main(["--restore", str(enc_db), "--to", str(target), "--private-key", str(pk),
+                    "--tombstones-file", str(tombstones)]) == sr.PASS
     c = sqlite3.connect(str(target))
     try:
         assert c.execute("SELECT COUNT(*) FROM posts").fetchone()[0] == 12

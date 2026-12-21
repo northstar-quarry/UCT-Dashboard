@@ -4,10 +4,12 @@
 // ⛔ Every download in app/src goes through here: `saveFile.rail.test.js` fails on a new
 // `download=` / `.download =` anywhere else (its allowlist may only shrink).
 import { hasNativeCapability, saveFileNative } from './nativeBridge'
+import { showAppToast } from './appToast'
 
 /** The shell carries the file in memory as base64 and refuses past 20 MB (uct-ios bridge, 
  *  saveFile): the site refuses first, in words. */
 export const NATIVE_MAX_BYTES = 20 * 1024 * 1024
+export const COULD_NOT_SAVE = 'Could not save the file. Try again.'
 export const TOO_BIG = 'This file is too large to save in the app. Open UCT in Safari to download it.'
 
 const CHUNK = 0x8000
@@ -76,10 +78,11 @@ export async function saveUrl(url, filename) {
   return 'download'
 }
 
-/** saveFile for callers with nowhere to show an error: the too-large sentence becomes an alert. */
+/** saveFile for callers with nowhere to show an error: the sentence goes to the page's toast (lib/appToast.js), never
+ *  a native alert() (the app shells forbid it) and never the caught exception's own text. */
 export function saveFileOrSay(blob, filename) {
   return saveFile(blob, filename).catch((e) => {
-    try { window.alert(e?.message || TOO_BIG) } catch { /* no window */ }
+    showAppToast(e?.message === TOO_BIG ? TOO_BIG : COULD_NOT_SAVE)
     return 'refused'
   })
 }

@@ -563,11 +563,24 @@ def test_held_bytes_are_fastapis_own_bytes_per_object_and_bounded(monkeypatch):
     app.get("/plain/{i}")(lambda i: answers[int(i)])
     app.get("/held/{i}")(lambda i: hb.response(answers[int(i)]))
     client = TestClient(app)
-    hb.remember(answers[0])
-    for i in range(len(answers)):
-        plain, held = client.get(f"/plain/{i}"), client.get(f"/held/{i}")
-        assert held.content == plain.content and held.headers["content-type"] == plain.headers["content-type"]
-        assert held.headers["content-length"] == plain.headers["content-length"]
+    # Both encoders a process can answer with: FastAPI's own, and orjson once api.main has installed
+    # fast_json_response (2026-12-21: held bytes followed only the first, so `1e-07` against the route's `1e-7`,
+    # red only in company with a test that imports api.main).
+    from api.services import fast_json_response as fj
+    was = fj.installed()
+    try:
+        for orjson_path in (False, True):
+            fj.install(force=True) if orjson_path else fj.uninstall()
+            assert fj.installed() is orjson_path
+            hb.reset_for_tests()
+            hb.remember(answers[0])
+            for i in range(len(answers)):
+                plain, held = client.get(f"/plain/{i}"), client.get(f"/held/{i}")
+                assert held.content == plain.content and held.headers["content-type"] == plain.headers["content-type"]
+                assert held.headers["content-length"] == plain.headers["content-length"]
+            assert (b'"tiny":1e-7' if orjson_path else b'"tiny":1e-07') in client.get("/held/0").content
+    finally:
+        fj.install(force=True) if was else fj.uninstall()
     assert hb.held(answers[0]) is not None and hb.held(dict(answers[0])) is None   # this very object only
     hb.forget(answers[0])
     assert hb.held(answers[0]) is None

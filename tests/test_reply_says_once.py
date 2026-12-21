@@ -42,6 +42,29 @@ def test_control_a_no_change_answer_that_does_not_say_so_still_gets_ucts_line():
                            f"{sc.UNCHANGED_LINE} Want the fill to darken?")
 
 
+# ── (2026-12-21, rig M028) "Nothing in the script needed to change. Nothing in the script changed." ─────────────────
+
+M028_NEEDED = ("The levels are already settings: open the indicator's settings and change Overbought level (70) and "
+               "Oversold level (30). Nothing in the script needed to change. Want markers when RSI crosses back above 30?")
+M028_NEEDS = ("Open the indicator's settings and set Overbought level (now 70) and Oversold level (now 30). The two dashed "
+              "guide lines move to whatever you type, so nothing in the script needs to change. Want the RSI line red?")
+
+
+@pytest.mark.parametrize("said", [M028_NEEDED, M028_NEEDS,
+                                  M028_NEEDED.replace("in the script", "in the indicator"),
+                                  M028_NEEDED.replace("needed to change", "needed changing")])
+def test_m028_nothing_in_the_script_needed_to_change_is_not_followed_by_ucts_line(said):
+    assert _noop(said) == said
+    assert sc.UNCHANGED_LINE not in _noop(said)
+
+
+def test_control_m028_a_reply_that_names_the_script_but_not_that_nothing_changed_still_gets_ucts_line():
+    said = ("The levels are already settings in the script: open the indicator's settings and change them. "
+            "Want markers when RSI crosses back above 30?")
+    assert _noop(said) == ("The levels are already settings in the script: open the indicator's settings and change "
+                           f"them. {sc.UNCHANGED_LINE} Want markers when RSI crosses back above 30?")
+
+
 def test_switch_off_the_no_change_answer_is_as_it_was(monkeypatch):
     monkeypatch.setenv(once.ENV, "off")
     assert _noop(K030) == K030.replace("Nothing else changed.", f"Nothing else changed. {sc.UNCHANGED_LINE}")

@@ -18,6 +18,49 @@ from api.services.scan_volume import _now_et, _snap_lookup, _etf_symbols
 from api.services.scan_ipo import _common_stock_symbols
 
 _TTL = 300           # results cache (s) — the range is fixed; only live price/vol drift
+
+# ── ONE whole-market snapshot serves the builds that run close together (lane Q, 2026-12-21) ──
+# `massive.get_full_market_snapshot()` holds nothing: every call is a whole-market provider read
+# (~13k tickers) and a Python parse (0.4-0.5 s of CPU on an idle pod, seconds inside the web
+# leader's busy minutes). A build read it TWICE (a "prewarm" whose comment said it "lands in its
+# own cache", which it never did, then again in `_assemble`), and the preset loop builds seven
+# ranges a pass, every PERIOD_PRESET_WARM_S, so one pass read the whole market fourteen times for
+# seven copies of the same two columns (price, volume). Measured in the pod log 2026-12-21: the
+# seven builds of one pass 2-4 s each when calm, 13-45 s each inside the post-deploy storm (one
+# 103 s pass at +720-822 s). Now a snapshot is kept for PERIOD_SNAPSHOT_REUSE_S and shared by
+# every build in that span (single flight: a second builder waits for the read already running).
+# The answers already show those columns up to _TTL + _PERIOD_STALE_S old, so 45 s adds nothing a
+# member can see. 0 = read the provider on every call, as before. Only a NON-EMPTY snapshot is
+# kept, and only for the client object that produced it (a different client, as in a test that
+# swaps `_get_client`, reads afresh).
+_SNAP_REUSE_ENV = "PERIOD_SNAPSHOT_REUSE_S"
+_SNAP_REUSE_DEFAULT_S = 45.0
+_snap_lock = threading.Lock()
+_snap_held: dict = {"client": None, "at": 0.0, "snap": None}
+
+
+def _snap_reuse_s() -> float:
+    try:
+        v = float(os.environ.get(_SNAP_REUSE_ENV, "") or _SNAP_REUSE_DEFAULT_S)
+    except ValueError:
+        return _SNAP_REUSE_DEFAULT_S
+    return max(0.0, v)
+
+
+def _snapshot() -> dict:
+    """The whole-market snapshot, shared by builds within PERIOD_SNAPSHOT_REUSE_S. {} on error."""
+    client = massive._get_client()
+    keep = _snap_reuse_s()
+    if keep <= 0:
+        return client.get_full_market_snapshot() or {}
+    with _snap_lock:                      # single flight: the second builder waits for the first read
+        held = _snap_held
+        if held["client"] is client and _time.monotonic() - held["at"] < keep:   # only a non-empty one is ever held
+            return held["snap"]
+        snap = client.get_full_market_snapshot() or {}
+        if snap:
+            _snap_held.update(client=client, at=_time.monotonic(), snap=snap)
+        return snap
 _GROUP_STEPS = 9     # snap a target date back over a holiday/weekend up to this many days (covers year-end gaps)
 
 # Ticker-reuse map (recycled-symbol detection) shared across ALL period ranges. Computed
@@ -215,7 +258,7 @@ def _assemble(start_closes: dict, end_closes: dict, sd: date, ed: date, partial:
         return {"status": "computing", "results": [], "count": 0, "as_of": None}
     etfs = _etf_symbols()
     try:
-        snap = massive._get_client().get_full_market_snapshot()
+        snap = _snapshot()
     except Exception:
         snap = {}
     # Partial (bars.db) path: drop RECYCLED tickers whose CURRENT listing began after the
@@ -573,14 +616,14 @@ def _build_period_change(ck: str, start_ymd: int, end_ymd: int) -> None:
     """The build behind get_period_change, run on its background thread. Caches the answer
     under `ck`; when the provider holds neither date it starts the bars.db fallback (its own
     background thread) and caches nothing, so the caller keeps reading "computing"."""
-    # Fetch BOTH whole-market dates AND prewarm the full-market snapshot CONCURRENTLY — these
-    # three ~8,000-ticker calls were sequential (the 30-40s wait). Snapshot lands in its own
-    # cache so _assemble reads it instantly; grouped-daily is now cached per date too.
+    # Fetch BOTH whole-market dates AND the full-market snapshot CONCURRENTLY — these three
+    # ~8,000-ticker calls were sequential (the 30-40s wait). The snapshot is held by `_snapshot`
+    # (PERIOD_SNAPSHOT_REUSE_S), so _assemble reads the same one; grouped-daily is cached per date.
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="period-fetch") as _ex:
         _fs = _ex.submit(_grouped_near, _to_date(start_ymd))
         _fe = _ex.submit(_grouped_near, _to_date(end_ymd))
-        _ex.submit(lambda: massive._get_client().get_full_market_snapshot())  # prewarm cache
+        _ex.submit(_snapshot)  # read alongside the two dates; _assemble then reuses it (_snapshot)
         start_closes, sd = _fs.result()
         end_closes, ed = _fe.result()
     if start_closes and end_closes:
@@ -738,6 +781,27 @@ def preset_ranges(today: date) -> dict:
     }
 
 
+# ── ... on the background lane (lane Q, 2026-12-21) ──────────────────────────────────────
+# The loop's passes are boot-relative (_PRESET_WARM_DELAY_S, then every _PRESET_WARM_S plus the
+# pass), so a deploy's third pass lands at about +710-850 s: inside the post-deploy storm every run
+# measured on 2026-12-21 (13:35 CT: the pass at +768-852 s; 14:45 CT: +711-815 s, 103 s for the seven
+# builds, beside both 503s). Each range build is now one item of `bg_lane`: after its settle, one item
+# at a time, at most a fifth of the wall clock (`api/services/bg_lane.py`). No request waits on the
+# loop: `get_period_change` serves the last answer at once and builds on its own thread, and the
+# restored copies (`restore_presets`) are served well past the lane's settle. "0" / "off" / "false" =
+# the loop builds unpaced, as before. A no-op wherever the lane is not active (every process but web).
+_PRESETS_LANE_ENV = "PERIOD_PRESETS_IN_LANE"
+_PRESETS_LANE_NAME = "period-presets"
+
+
+def _preset_turn():
+    from contextlib import nullcontext
+    if (os.environ.get(_PRESETS_LANE_ENV) or "1").strip().lower() in ("0", "off", "false", "no"):
+        return nullcontext()
+    from api.services import bg_lane
+    return bg_lane.turn(_PRESETS_LANE_NAME)
+
+
 def warm_presets(today: date = None) -> dict:
     """Build today's seven one-click ranges, one at a time, ON THE CALLER'S THREAD. Shares the
     single-flight with get_period_change, so a range a member is already building is waited
@@ -754,14 +818,19 @@ def warm_presets(today: date = None) -> dict:
                 if ck in _partial_inflight:
                     said[key] = "the deep-history fallback is working on it"
                     continue
-            with _period_inflight_lock:
-                done = _period_inflight.get(ck)
-                mine = done is None
+            # The build runs on the background lane (PERIOD_PRESETS_IN_LANE). ⛔ The range is registered as in flight
+            # only once the turn is HELD: registered first, a member asking for a range with nothing held would read
+            # "computing" for as long as the lane kept the loop waiting (up to its settle, +600 s after a deploy),
+            # instead of starting a build of their own. A build someone else started is waited for OUTSIDE the lane.
+            with _preset_turn():
+                with _period_inflight_lock:
+                    done = _period_inflight.get(ck)
+                    mine = done is None
+                    if mine:
+                        done = _period_inflight[ck] = threading.Event()
                 if mine:
-                    done = _period_inflight[ck] = threading.Event()
-            if mine:
-                _period_build_bg(ck, s, end, done)
-            else:
+                    _period_build_bg(ck, s, end, done)
+            if not mine:
                 done.wait(_PRESET_BUILD_WAIT_S)
             said[key] = (_period_last.get(ck) or {}).get("outcome") or "no record"
             if said[key] == "ok":

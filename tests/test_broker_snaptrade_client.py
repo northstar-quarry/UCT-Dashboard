@@ -109,6 +109,58 @@ async def test_login_redirect_uri():
 
 
 @pytest.mark.asyncio
+async def test_every_portal_link_asks_for_a_read_only_connection():
+    """Brokerage linking is read-only (Privacy Policy, Google Play Financial features declaration, App
+    Store label): the wrapper always sends connectionType 'read', whatever the caller passes or omits."""
+    seen: list[dict] = []
+
+    def login(**kw):
+        seen.append(kw)
+        return _Resp({"redirectURI": "https://app.snaptrade.com/x"})
+
+    sc.configure(_FakeSDK(authentication=_Group(login_snap_trade_user=login)))
+    await sc.login_redirect_uri("u", "s")
+    await sc.login_redirect_uri("u", "s", custom_redirect="https://uct/return", reconnect="auth-1")
+    await sc.login_redirect_uri("u", "s", broker="SANDBOX", connection_type="read")
+    assert [kw.get("connection_type") for kw in seen] == ["read", "read", "read"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ["trade", "trade-if-available", "TRADE", "", None])
+async def test_a_trading_connection_is_refused_before_snaptrade_is_called(asked):
+    called: list[dict] = []
+    sc.configure(_FakeSDK(authentication=_Group(
+        login_snap_trade_user=lambda **kw: called.append(kw) or _Resp({"redirectURI": "https://app.snaptrade.com/x"}))))
+    with pytest.raises(sc.SnapError, match="read-only"):
+        await sc.login_redirect_uri("u", "s", connection_type=asked)
+    assert called == []
+
+
+def test_no_code_path_can_place_an_order_or_move_money():
+    """The wrapper is the only module that talks to SnapTrade, and it calls no trading endpoint. A new
+    call to one fails here by name (the SDK's trading group and its order methods)."""
+    import ast
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parent.parent
+    banned = {"trading", "place_order", "place_force_order", "place_bracket_order", "place_mleg_order",
+              "place_simple_order", "place_crypto_order", "replace_order", "cancel_order",
+              "cancel_user_account_order", "cancel_crypto_order", "get_order_impact", "preview_simple_order",
+              "preview_crypto_order", "get_crypto_market_order_preview"}
+    found = []
+    files = list((root / "api" / "services" / "journal_two" / "broker").glob("*.py")) + [
+        root / "api" / "routers" / "broker_sync.py", root / "tools" / "snaptrade_smoke_test.py",
+        root / "tools" / "snaptrade_trade_detection.py"]
+    assert len(files) > 5
+    for path in files:
+        if path.name.startswith("test_"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute) and node.attr in banned:
+                found.append(f"{path.name}:{node.lineno} .{node.attr}")
+    assert found == [], found
+
+
+@pytest.mark.asyncio
 async def test_list_accounts_and_activities_envelope():
     sdk = _FakeSDK(account_information=_Group(
         list_user_accounts=lambda **kw: _Resp([{"id": "a1"}, {"id": "a2"}]),
