@@ -21,7 +21,7 @@
 import { joinsPriceScaleOf, ownScaleOf } from './placement.js'
 import { columnErrors } from './astColumns.js'
 import { runtimeObjectsOf } from './runtime/runtimeObjects.js'
-import { LABEL_ANCHOR } from './objectCanvas.js'
+import { LABEL_ANCHOR, LABEL_GEOMETRY, labelSizeWord } from './objectCanvas.js'
 
 export const FINDING = Object.freeze({
   CLIPPED: 'scale:clipped',
@@ -48,9 +48,12 @@ const MIN_RUN = 10            // bars: a shorter gap is a gap, not a stretch
 const RUN_SHARE = 0.25        // of the view
 const HISTORY_SHIFT = 0.2     // of the bars dropped from the start for the scroll-back comparison
 const HISTORY_TAIL = 0.1      // of the bars compared at the newest end
-const HISTORY_TOL = 1e-6      // relative
-const LABEL_H = 16            // px, a label's body
-const CHAR_W = 6.5            // px per character, the label font
+const HISTORY_TOL = 1e-4      // relative: under a pixel at a tight zoom. A smoothing that remembers its seed (Wilder RMA, ATR) drifts
+                              // by ~1e-5 as history loads, as on every charting platform; a real scroll-back step is far larger
+const OVERLAP_SHARE = 0.25     // of the smaller label, both ways
+const CHAR_EM = 0.6           // a character's width, in the label font's size (the chart's own label geometry gives the rest)
+// a label with no body (no colour, `transparent`, or alpha 00) shows its text only: its height is its lines, not a body
+const bodiless = (c) => !c || c === 'transparent' || /^#[0-9a-f]{6}00$/i.test(String(c)) || /^#[0-9a-f]{3}0$/i.test(String(c))
 
 /** The series a member sees: the definition's drawn plots, minus those switched off by a setting at these inputs. */
 function shownPlots(def, inputs) {
@@ -110,10 +113,12 @@ function labelBoxes(cols, v, range) {
     // the chart moves labels standing above / below a bar apart itself (spreadLabels): only the others can collide
     if (anchor.dy !== 0 && pr.color) continue
     const lines = String(pr.text).split('\n')
-    const w = Math.max(...lines.map((l) => l.length)) * CHAR_W + 8
-    const h = LABEL_H * lines.length
-    const cx = (x - v.from) * barW + (Number(pr.offsetX) || 0) + anchor.dx * (w / 2)
-    const cy = toY(pr.y) + (Number(pr.offsetY) || 0)
+    const g = LABEL_GEOMETRY[labelSizeWord(pr.size)]
+    const bare = bodiless(pr.color)
+    const w = Math.max(...lines.map((l) => l.length)) * g.px * CHAR_EM + (bare ? 0 : g.padW)
+    const h = (bare ? g.pitch : g.bodyH) + (lines.length - 1) * g.pitch
+    const cx = (x - v.from) * barW + (Number(pr.offset_x) || 0) + anchor.dx * (w / 2)
+    const cy = toY(pr.y) + (Number(pr.offset_y) || 0)
     out.push({ text: String(pr.text), x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2 })
   }
   return out
@@ -191,12 +196,25 @@ export function chartAcceptance(def, bars, views, o = {}) {
       }
     }
     if (range) {
-      const boxes = labelBoxes(cols, { ...v, height: v.height || 600 }, range)
+      // the price pane's scale as the chart draws it: the candles, widened by every shown series that joins the autoscale
+      // (placement.joinsPriceScaleOf), so a label beside such a line is placed where the member sees it
+      const scale = [range[0], range[1]]
+      if (onPricePane(def) && joinsPriceScaleOf(def)) {
+        for (const p of plots) {
+          const col = cols[p.key]
+          if (!col) continue
+          for (let i = v.from; i <= v.to; i += 1) { const x = num(col[i]); if (x !== null) { scale[0] = Math.min(scale[0], x); scale[1] = Math.max(scale[1], x) } }
+        }
+      }
+      const boxes = labelBoxes(cols, { ...v, height: v.height || 600 }, scale)
       let pairs = 0; const seen = []
       for (let i = 0; i < boxes.length; i += 1) {
         for (let j = i + 1; j < boxes.length; j += 1) {
           const a = boxes[i]; const b = boxes[j]
-          if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) { pairs += 1; if (seen.length < 3) seen.push(`"${a.text}" / "${b.text}"`) }
+          // on top of each other = each covers a real share (OVERLAP_SHARE) of the smaller one: lines that only touch, as a
+          // stack of text rows a line apart does, still read
+          const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0); const oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)
+          if (ox > OVERLAP_SHARE * Math.min(a.x1 - a.x0, b.x1 - b.x0) && oy > OVERLAP_SHARE * Math.min(a.y1 - a.y0, b.y1 - b.y0)) { pairs += 1; if (seen.length < 3) seen.push(`"${a.text}" / "${b.text}"`) }
         }
       }
       if (pairs) out.push({ code: FINDING.OVERLAP, count: pairs, detail: `${pairs} label pair(s) print on top of each other: ${seen.join(', ')}` })

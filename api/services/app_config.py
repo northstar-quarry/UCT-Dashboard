@@ -12,10 +12,16 @@ Read by:
     `uctNative.appVersion` and offers the update through the `app-update` bridge capability)
 
 Knobs (docs/feature_flags.json `knobs`), read per request so a Railway change needs no deploy:
-  APP_MIN_VERSION_IOS, APP_MIN_VERSION_ANDROID  `1.2.3`; unset or malformed = no minimum (every
-      version supported). Malformed never blocks: a typo must not lock every member out of the app.
-  APP_STORE_URL_IOS, APP_STORE_URL_ANDROID      the store page the update prompt opens; unset =
-      the defaults below (https only; anything else falls back to the default).
+  APP_MIN_VERSION_IOS, APP_MIN_VERSION_ANDROID, APP_MIN_VERSION_DESKTOP  `1.2.3`; unset or malformed =
+      no minimum (every version supported). Malformed never blocks: a typo must not lock every member out.
+  APP_STORE_URL_IOS, APP_STORE_URL_ANDROID, APP_STORE_URL_DESKTOP  the page the update prompt opens; unset =
+      the defaults below (https only; anything else falls back to the default). Desktop: the installer page
+      (the update feed's latest release), used only when the app has not downloaded the update itself yet.
+
+The desktop app (Windows, Electron) reads the same block: the page compares `min_version.desktop` with the
+shell's own version (components/PhoneAppUpdate.jsx, which covers every installed shell, old ones included), and
+the shell itself reads `/api/app/config` at launch to fetch the update at once when it is below the floor
+(uct-desktop src/main/updates.ts checkMinShell).
 
 ⛔ RAISING A MINIMUM LOCKS OUT EVERY MEMBER ON AN OLDER BUILD until they update. Raise it only after
 the new build is live in the store for that platform (App Store review can take days), and say why in
@@ -26,12 +32,14 @@ from __future__ import annotations
 import os
 import re
 
-PLATFORMS = ("ios", "android")
+PLATFORMS = ("ios", "android", "desktop")
 _VERSION = re.compile(r"(\d{1,4})\.(\d{1,4})\.(\d{1,4})")
 DEFAULT_STORE_URL = {
     # The App Store id is known only once the app record exists (owner step); the search URL works today.
     "ios": "https://apps.apple.com/us/search?term=UCT%20Intelligence",
     "android": "https://play.google.com/store/apps/details?id=com.uctintelligence.app",
+    # the desktop app's update feed (uct-desktop src/main/updates.ts STABLE_INSTALLER_URL): the newest installer
+    "desktop": "https://github.com/unchartedterritory5995-cyber/uct-desktop-releases/releases/latest",
 }
 
 
@@ -47,7 +55,12 @@ def min_version(platform: str) -> str | None:
     if platform not in PLATFORMS:
         return None
     # literal names, so the knob ledger's AST scan sees each one read (tests/test_flag_ledger_knobs.py)
-    raw = os.environ.get("APP_MIN_VERSION_IOS", "") if platform == "ios" else os.environ.get("APP_MIN_VERSION_ANDROID", "")
+    if platform == "ios":
+        raw = os.environ.get("APP_MIN_VERSION_IOS", "")
+    elif platform == "android":
+        raw = os.environ.get("APP_MIN_VERSION_ANDROID", "")
+    else:
+        raw = os.environ.get("APP_MIN_VERSION_DESKTOP", "")
     v = parse_version(raw)
     return ".".join(map(str, v)) if v else None
 
@@ -55,7 +68,12 @@ def min_version(platform: str) -> str | None:
 def store_url(platform: str) -> str:
     if platform not in PLATFORMS:
         return ""
-    raw = (os.environ.get("APP_STORE_URL_IOS") if platform == "ios" else os.environ.get("APP_STORE_URL_ANDROID")) or ""
+    if platform == "ios":
+        raw = os.environ.get("APP_STORE_URL_IOS") or ""
+    elif platform == "android":
+        raw = os.environ.get("APP_STORE_URL_ANDROID") or ""
+    else:
+        raw = os.environ.get("APP_STORE_URL_DESKTOP") or ""
     raw = raw.strip()
     return raw if raw.startswith("https://") and len(raw) < 300 else DEFAULT_STORE_URL[platform]
 

@@ -27,7 +27,9 @@ import UIcon from './ui/UIcon'
 import { renderInlineMarkdown, stripMarkdown } from '../lib/inlineMarkdown'
 import styles from './AlertBell.module.css'
 import { sectionFetcher } from './research/sections/sectionFetch'
-import { setAppBadge } from '../lib/nativeBridge'
+import { hasNativeCapability, setAppBadge } from '../lib/nativeBridge'
+import { showDesktopNotification } from '../lib/desktopBridge'
+import useAlertVoice, { pollWhileHidden } from '../hooks/useAlertVoice'
 import { QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActionsEntry'
 
 // `credentials: 'same-origin'` is the browser default, stated explicitly
@@ -113,10 +115,16 @@ export default function AlertBell() {
   // a null key means SWR does not fetch at all while signed out, and a
   // different member gets a different cache entry rather than inheriting the
   // previous one's rows.
+  // The desktop app (0.1.22+, capability `alert-notify`) shows alert notifications itself and keeps running in the tray,
+  // so ONE of its tabs (the Web Locks "voice", hooks/useAlertVoice.js) keeps reading the bell while the desk is hidden
+  // or minimized: without it SWR stops every poll while hidden (lib/deskVisibility.js) and an alert waited for the
+  // member to come back. Phones get the same alerts by push (api/services/app_push.py); a browser by Web Push.
+  const shellNotifies = hasNativeCapability('alert-notify')
+  const voice = useAlertVoice(shellNotifies && !!userId)
   const { data: alerts, mutate } = useSWR(
     userId ? ['/api/alerts?limit=20', userId] : null,
     ([url]) => fetcher(url),
-    { refreshInterval: 60000 },
+    { refreshInterval: 60000, refreshWhenHidden: pollWhileHidden(shellNotifies, voice) },
   )
   // Same identity key discipline as the feed above: no poll while signed out,
   // and one member's delivery failures never sit in another's cache entry.
@@ -191,11 +199,27 @@ export default function AlertBell() {
     prevIdsRef.current = currentIds
 
     if (newAlerts.length > 0) {
+      const batch = newAlerts.slice(0, 3)
+      if (shellNotifies) {
+        // The desktop shell shows each alert once, whichever tab asks first, and a click brings the app forward (from
+        // the tray too) and routes THIS page (onNativeRoute). The chime follows the notification: a tab whose alerts
+        // the shell had already shown stays quiet, so several open tabs never ring the same alert twice.
+        void Promise.all(batch.map((a) => {
+          const path = safeInternalPath(a.data?.research_url, window.location.origin)
+          const n = { title: stripMarkdown(a.title), body: stripMarkdown(a.message), tag: a.id != null ? `uct-alert-${a.id}` : undefined }
+          return showDesktopNotification({ ...n, path: path ? hubLinkHere(path, hereRef.current) : null }).then((shown) => {
+            if (shown === null) showBrowserNotification(n.title, n.body, undefined, { tag: n.tag, onClick: path ? () => navigate(hubLinkHere(path, hereRef.current)) : undefined })
+            return shown
+          })
+        })).then((shown) => { if (soundEnabled && shown.some((x) => x !== false)) playAlertSound(soundKey) })
+        return
+      }
+
       // Play sound (if enabled)
       if (soundEnabled) playAlertSound(soundKey)
 
       // Show browser notification for each new alert (max 3)
-      newAlerts.slice(0, 3).forEach(a => {
+      batch.forEach(a => {
         // Click-through: in-app router navigate (never a hard reload, which
         // would close pop-outs). No usable URL => focus only.
         const path = safeInternalPath(a.data?.research_url, window.location.origin)
@@ -207,7 +231,8 @@ export default function AlertBell() {
     }
   }, [items, userId])
 
-  // The phone app's icon badge IS this count (owner decision D4, 2026-12-20): APNs puts it there with each alert
+  // The phone app's icon badge IS this count (owner decision D4, 2026-12-20; the desktop app's taskbar badge too, from
+  // 0.1.22, kept current while hidden by the voice tab's poll above): APNs puts it there with each alert
   // (api/services/app_push.py, the same 20-row window), and the bell keeps it current, so reading the alerts here
   // (one, or "Mark all read") clears it. Only from a real answer (`alerts` loaded), never from the empty first render;
   // only when it changed (the effect's deps). A no-op in a browser and on Android (no badge capability: the launcher dot).

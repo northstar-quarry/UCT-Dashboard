@@ -12,6 +12,11 @@ const FEATURE_METHODS = {
   'site-events': ['reportEvent'],
   'app-update': ['getAppUpdate', 'onAppUpdate', 'restartToUpdate'],
   'disk-space': ['getDiskSpace'],
+  // 0.1.22: the taskbar's unread-alert badge, alert notifications through the shell, and in-app routing of a path the
+  // app was asked to open (a clicked notification, a Jump List task). Older shells lack them: every call degrades.
+  'badge': ['setBadge'],
+  'alert-notify': ['showNotification'],
+  'quick-actions': ['onOpenPath'],
 }
 
 const noop = () => {}
@@ -131,4 +136,46 @@ export async function getDesktopInfo() {
   } catch {
     return null
   }
+}
+
+// --- 0.1.22: badge, alert notifications, opened paths -------------------------------------------------------------
+
+/** The unread alert count on the taskbar button (0 clears it). A no-op outside a shell with `badge`. */
+export function setDesktopBadge(count) {
+  if (!hasDesktopFeature('badge')) return
+  const n = Math.min(9999, Math.max(0, Math.floor(Number(count)) || 0))
+  try { getBridge().setBadge(n) } catch { /* the badge is decoration */ }
+}
+
+// Only a same-origin app path crosses: '/x...', never '//host', a backslash, or a control character.
+// eslint-disable-next-line no-control-regex -- refusing control characters IS the point
+const asPath = (p) => (typeof p === 'string' && p.length <= 512 && /^\/(?!\/)/.test(p) && !/[\\\u0000-\u001f]/.test(p) ? p : null)
+
+/**
+ * An alert notification shown by the desktop shell: { title, body, path, tag }. A click brings the app forward (from
+ * the tray too) and routes this page to `path`. The shell shows each `tag` once, whichever tab asks first, so every tab
+ * may ask. Resolves true when it was shown now, false when the shell had already shown that tag, and null when the
+ * shell cannot (outside the app, an older shell, any failure): the caller then uses the Notification API itself.
+ */
+export async function showDesktopNotification({ title, body, path, tag } = {}) {
+  if (!hasDesktopFeature('alert-notify')) return null
+  try {
+    const shown = await getBridge().showNotification({
+      title: String(title ?? '').slice(0, 200),
+      body: String(body ?? '').slice(0, 500),
+      path: asPath(path),
+      tag: typeof tag === 'string' && tag ? tag.slice(0, 80) : null,
+    })
+    return typeof shown === 'boolean' ? shown : null
+  } catch {
+    return null
+  }
+}
+
+/** Called with { path } when the shell asks this page to open a path (a notification click, a Jump List task). */
+export function onDesktopOpenPath(cb) {
+  return subscribe('quick-actions', (b) => b.onOpenPath((e) => {
+    const path = asPath(e && typeof e === 'object' ? e.path : e)
+    if (path) cb({ path })
+  }))
 }

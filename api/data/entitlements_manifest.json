@@ -321,6 +321,7 @@
         "api/routers/wisdom_archive.py",
         "api/routers/wisdom_publish.py",
         "api/services/ai_search_briefings.py",
+        "api/services/app_extensions.py",
         "api/services/journal_two/earnings_followup.py",
         "api/services/journal_two/inbound_email.py",
         "api/services/list_alerts.py",

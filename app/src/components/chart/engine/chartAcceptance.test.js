@@ -71,6 +71,15 @@ describe('the chart acceptance check', () => {
     expect(codes(run(spread, acceptanceViews(BARS)[0])).filter((c) => c.startsWith(FINDING.OVERLAP))).toEqual([])
   })
 
+  it('label:overlap reads the chart\'s own label geometry: text-only lines stacked a text step apart are clean (Deepvue 23)', async () => {
+    const stack = (gap) => def(`indicator({ pane: 'price', outputs: { c: {} }, compute(bar) { if (bar.isLast) { bar.label('p', bar.index, bar.high, '$208.93', { style: 'none', color: '#00000000', size: 9, offsetY: ${-2 * gap} }); bar.label('q', bar.index, bar.high, '-11.0%', { style: 'none', color: '#00000000', size: 9, offsetY: ${-gap} }) } return { c: null } } })`)
+    const v = acceptanceViews(BARS)[0]
+    expect(codes(run(await stack(16), v)).filter((c) => c.startsWith(FINDING.OVERLAP))).toEqual([])
+    expect(codes(run(await stack(4), v)).filter((c) => c.startsWith(FINDING.OVERLAP))).toEqual([FINDING.OVERLAP])
+    // touching rows (one pixel into each other, as a tight stack of text lines reads) are not on top of each other
+    expect(codes(run(await stack(11), v)).filter((c) => c.startsWith(FINDING.OVERLAP))).toEqual([])
+  })
+
   it('paint:slow: a compute over the first-paint budget is named with its time', async () => {
     const d = await def("indicator({ pane: 'own', outputs: { m: {} }, compute(bar) { return { m: bar.close } } })")
     let t = 0

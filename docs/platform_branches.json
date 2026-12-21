@@ -2,9 +2,9 @@
   "_doc": "Every platform-name branch in app/src (isDesktopApp / hasDesktopFeature / isMobileApp / isNativeApp / nativePlatform / uctDesktop / data-native / a platform userAgent test) that existed when tests/test_platform_branch_parity.py landed (2026-12-20), counted per file and classified: correct (the apps deliberately differ, and why), capability-candidate (should key on a capability or a layout tier), drift (a bug). The count is exact. A NEW branch is annotated in the code instead: `parity:exempt <why the other apps do not get this>` or `parity:counterpart <where they get it>`. Runbook: docs/runbooks/one-change-everywhere.md.",
   "files": {
     "app/src/App.jsx": {
-      "count": 2,
+      "count": 1,
       "class": "correct",
-      "why": "Mounts DesktopBridgeSync (desktop quit/visibility/update toast) and PhoneAppUpdate (phone min-version prompt): each app's own update path, paired."
+      "why": "Mounts DesktopBridgeSync (desktop quit/visibility/update toast). PhoneAppUpdate (the min-version prompt) is mounted in EVERY app shell since 2026-12-21 (annotated parity:counterpart): phones the store, desktop restart/download."
     },
     "app/src/components/AppUpdateToast.jsx": {
       "count": 1,
