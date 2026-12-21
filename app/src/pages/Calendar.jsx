@@ -10,7 +10,7 @@ import IndexEventsBand from './calendar/depth/IndexEventsBand'
 import OrderExplain, { useBoostOff } from './calendar/depth/OrderExplain'
 import { useSearchParams, useLocation } from 'react-router-dom'
 import ErrorBoundary from '../components/ErrorBoundary'
-import { usePanelFreshness, panelAsOf } from '../components/terminal/terminalPanel'
+import { usePanelFreshness, panelAsOf, useInTerminalPanel } from '../components/terminal/terminalPanel'
 import EarningsResearchModal from '../components/research/EarningsResearchModal'
 import useEarningsModalRoute, { resolveFeedEntry, normalizeSym } from './calendar/useEarningsModalRoute'
 import useSettledSym from '../hooks/useSettledSym'
@@ -141,6 +141,9 @@ export default function Calendar({ mine = false } = {}) {
   usePanelFreshness(data && !error && data.source !== 'error' && data.source !== 'range_error'
     ? panelAsOf('EarningsWhispers, Finviz and Finnhub (earnings dates)', data.as_of)
     : null)
+  // In a Terminal board panel the page takes `pageInPanel`: a NARROW panel (a phone) lets the whole calendar flow in
+  // the panel's own scroller instead of squeezing its body scroller under the stacked header (Calendar.module.css).
+  const pageClass = useInTerminalPanel() ? `${styles.page} ${styles.pageInPanel}` : styles.page
   const { data: mySets } = useCalendarMySets()
   // Calendar depth (Lane R): each surface behind its own server flag, read `=== true`
   // (calendarDepthFlags.js). Read through the context directly, null-safe: a page
@@ -861,7 +864,7 @@ export default function Calendar({ mine = false } = {}) {
   // says so and offers the way back instead of a Retry that can never succeed.
   if (data && data.source === 'out_of_range' && !error) {
     return (
-      <div className={styles.page}>
+      <div className={pageClass}>
         {headerEl}
         <div className={styles.error} data-testid="week-out-of-range">
           That week is outside the calendar&apos;s data window, which covers 52 weeks either side
@@ -874,7 +877,7 @@ export default function Calendar({ mine = false } = {}) {
 
   if (error || (data && (data.source === 'error' || data.source === 'range_error'))) {
     return (
-      <div className={styles.page}>
+      <div className={pageClass}>
         {headerEl}
         <div className={styles.error} role="alert">
           Couldn&apos;t load that week.{' '}
@@ -886,7 +889,7 @@ export default function Calendar({ mine = false } = {}) {
 
   if (!data) {
     return (
-      <div className={styles.page}>
+      <div className={pageClass}>
         {headerEl}
         <div className={styles.skeletonWrap} role="status" aria-label="Loading this week's calendar">
           {[0, 1, 2].map(i => (
@@ -902,7 +905,7 @@ export default function Calendar({ mine = false } = {}) {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={pageClass}>
       {headerEl}
 
       <div className={styles.body}>
