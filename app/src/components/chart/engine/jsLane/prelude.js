@@ -1289,6 +1289,33 @@ function __extremeScan(a, len, j, up) {
   for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; if (m === null || (up ? v > m : v < m)) m = v; }
   return m;
 }
+// ⭐ (2026-12-21) percentrank over a long window, without walking it on every bar: the finished bars' values in the window,
+// kept sorted (each bar adds the newest and drops the oldest, by binary search and the engine's own splice), and the count
+// at or below this bar's value read by one more search. The window is the 'len' bars BEFORE this one, all finished, so a
+// value set later on this bar is not in it. A window that begins at bar 0 is kept apart from any fixed length (it only
+// grows). Asked out of order, or should a dropped value not be found, it walks.
+var __rankMemo = Object.create(null);
+function __lowerBound(s, x) { var lo = 0, hi = s.length; while (lo < hi) { var mid = (lo + hi) >> 1; if (s[mid] < x) lo = mid + 1; else hi = mid; } return lo; }
+function __upperBound(s, x) { var lo = 0, hi = s.length; while (lo < hi) { var mid = (lo + hi) >> 1; if (s[mid] <= x) lo = mid + 1; else hi = mid; } return lo; }
+function __rankScan(a, len, j, cur) {
+  var n = 0;
+  for (var k = j - len; k < j; k++) { var v = a[k]; if (typeof v === "number" && isFinite(v) && v <= cur) n++; }
+  return 100 * n / len;
+}
+function __rankSliding(a, src, len, j, cur) {
+  var lo = j - len, hi = j - 1, key = src + "|" + (lo === 0 ? "all" : len), m = __rankMemo[key];
+  if (!m || m.a !== a || m.hi > hi || m.lo > lo || hi - m.hi > len) m = __rankMemo[key] = { a: a, lo: lo, hi: lo - 1, s: [] };
+  var s = m.s, v;
+  while (m.hi < hi) { v = a[++m.hi]; if (typeof v === "number" && isFinite(v)) s.splice(__lowerBound(s, v), 0, v); }
+  while (m.lo < lo) {
+    v = a[m.lo++];
+    if (typeof v !== "number" || !isFinite(v)) continue;
+    var at = __lowerBound(s, v);
+    if (s[at] !== v) { delete __rankMemo[key]; return null; }
+    s.splice(at, 1);
+  }
+  return 100 * __upperBound(s, cur) / len;
+}
 // ⭐ (2026-12-21) highest / lowest over a long window, without walking it on every bar: the finished bars' extremes in a
 // queue kept per series and length (a later bar that beats an earlier one retires it; a value equal to the front stays
 // behind it, so the front is the FIRST extreme, as the walk returns). This bar's value is read when asked (a program may
@@ -2141,8 +2168,12 @@ var __lib = (function () {
   function percentrank(src, len) {
     len = whole(len, "percentrank", 1);
     var cur = __at(src, __i); if (cur === null || __i - len < 0) return null;
-    var n = 0; for (var k = 1; k <= len; k++) { var v = __at(src, __i - k); if (v !== null && v <= cur) n++; }
-    return 100 * n / len;
+    // (2026-12-21) the bars read straight from the series (a read through __at per bar of the window was most of a program's
+    // time: Deepvue #179, two 100-bar ranks, 5 s on 18,747 5m bars); a number is the same on every bar, so every bar counts
+    if (typeof src === "number") return 100;
+    var a = __src(src);
+    if (len > 16) { var r = __rankSliding(a, src, len, __i, cur); if (r !== null) return r; }
+    return __rankScan(a, len, __i, cur);
   }
   function sorted(src, len) { var w = __window(src, len, __i); return w ? w.sort(function (a, b) { return a - b; }) : null; }
   // ── TradingView's ta.percentile_linear_interpolation (p from 0 to 100) and ta.median
