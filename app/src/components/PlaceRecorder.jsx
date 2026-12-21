@@ -32,7 +32,10 @@ function send(place, { keepalive = false } = {}) {
   }).then((r) => (r.ok ? r.json() : null)).then((j) => {
     if (j && j.reason === 'off') stopPlaceRecording()
     return j
-  }).catch(() => null)
+  }).catch(() => {
+    // A write nobody waits on: a place that did not reach the server is simply not offered on the other devices,
+    // and the next place is sent as usual. Nothing reads this result as an answer.
+  })
 }
 
 // The recorder's state lives in one object the effects own (`st`): what is on screen, the pending debounce, the last
