@@ -1456,6 +1456,8 @@ def get_breadth_brief(date: str = Query(default=""), cp: str = Query(default="")
     if not writer.served_to(_user):
         raise HTTPException(status_code=404, detail="Not Found")
     try:
+        if not date and not cp:
+            return latest_brief()
         snap = _brief_snapshot(date or None)
         if cp:
             got = writer.version(snap.get("date") or "", cp)
@@ -1468,6 +1470,72 @@ def get_breadth_brief(date: str = Query(default=""), cp: str = Query(default="")
         raise
     except Exception as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+
+# ⚡ The latest brief, shared (2026-12-21, production market hours). Every `GET /api/breadth-monitor/brief` rebuilt the
+# whole snapshot (260 daily rows, the live read, every universe's intraday path and prior close, 400 SPY and QQQ
+# bars) and composed it: p50 0.9 s, p95 7.5 s, max 31.5 s at 10:55-11:10 ET and 19.4 s in a deploy's first round.
+# The answer for the default request (no `date`, no `cp`) is the same for every member, so it is made once and shared:
+# served as is for BREADTH_BRIEF_SERVE_TTL_S (default 30 s); after that, for up to BRIEF_STALE_S more, the held copy
+# is served while ONE background thread makes the next. Older than that (or none yet), the request makes it, one at a
+# time. 0 = every request builds its own (before 2026-12-21). The answer is read-only (`may_write=False`).
+BRIEF_STALE_S = 120.0
+_brief_slot: dict = {"at": 0.0, "val": None}
+_brief_build_lock = threading.Lock()
+_brief_bg = {"running": False}
+
+
+def _brief_serve_ttl_s() -> float:
+    try:
+        return max(0.0, min(600.0, float(os.environ.get("BREADTH_BRIEF_SERVE_TTL_S", "30"))))
+    except (TypeError, ValueError):
+        return 30.0
+
+
+def _build_latest_brief() -> dict:
+    from api.services import breadth_brief_writer as writer
+    val = writer.current(_brief_snapshot(None), may_write=False)
+    # a brief made before the history loaded (a booting store) is served but never held for others
+    if (val or {}).get("note") != "history not loaded":
+        _brief_slot["val"], _brief_slot["at"] = val, time.monotonic()
+    return val
+
+
+def _refresh_latest_brief_bg() -> None:
+    try:
+        with _brief_build_lock:
+            _build_latest_brief()
+    except Exception:
+        pass
+    finally:
+        _brief_bg["running"] = False
+
+
+def latest_brief() -> dict:
+    """The default brief (no date, no checkpoint), shared by every member; see the note above."""
+    ttl = _brief_serve_ttl_s()
+    if ttl <= 0:
+        from api.services import breadth_brief_writer as writer
+        return writer.current(_brief_snapshot(None), may_write=False)
+    val, age = _brief_slot["val"], time.monotonic() - _brief_slot["at"]
+    if val is not None and age < ttl:
+        return val
+    if val is not None and age < ttl + BRIEF_STALE_S:
+        if not _brief_bg["running"]:
+            _brief_bg["running"] = True
+            threading.Thread(target=_refresh_latest_brief_bg, daemon=True, name="breadth-brief-refresh").start()
+        return val
+    with _brief_build_lock:
+        val, age = _brief_slot["val"], time.monotonic() - _brief_slot["at"]
+        if val is not None and age < ttl:                   # made by the request this one waited for
+            return val
+        return _build_latest_brief()
+
+
+def reset_latest_brief() -> None:
+    """Tests: forget the shared brief."""
+    _brief_slot["val"], _brief_slot["at"] = None, 0.0
+    _brief_bg["running"] = False
 
 
 def brief_scheduler_tick() -> dict:

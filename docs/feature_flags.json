@@ -4877,6 +4877,19 @@
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-21 (production /api/health bg_lane stats): the boot pass ran as ONE lane item of 115.2 s (+610 to +726 s), so the lane's one-item-then-pause bound could not bound it. Rails: tests/test_breadth_self_heal.py (mutation-proved), tests/test_bg_lane.py."
     },
+    "BREADTH_BRIEF_SERVE_TTL_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/routers/breadth_monitor.py::_brief_serve_ttl_s, read at each default GET /api/breadth-monitor/brief",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 30 (the default brief, no date and no checkpoint, is made once and shared for 30 s; for 120 s more the held copy is served while one background thread makes the next); 0 = every request builds its own (before 2026-12-21); clamped to 0..600",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production market hours): every request rebuilt the snapshot and composed the brief: p50 0.9 s, p95 7.5 s, max 31.5 s at 10:55-11:10 ET; 19.4 s in a deploy's first round. Also made by the round0-warmer (BOOT_ROUND0_WARM). Rails: tests/test_breadth_brief_snapshot.py (mutation-proved), tests/test_round0_warm_carries.py."
+    },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ticker_search_index.py::_skip_vendor_marked, read at each index build",

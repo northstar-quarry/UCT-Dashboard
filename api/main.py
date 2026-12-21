@@ -1447,7 +1447,10 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
 # "rs-rankings-body" (2026-12-21, first market-hours deploy): the rankings come back from the cache snapshot
 # (`register_extra`) but their JSON bytes are held per process and were first made at boot+660 s (`WARM_BOOT_DELAY_S`),
 # so round 0 made them inside a member's request (12.5 s at +29 s). Made here they cost ~1.5 s, off the request path.
-ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "rs-rankings-body", "positioning-overview")
+# "breadth-brief" (2026-12-21): the shared latest brief (`breadth_monitor.latest_brief`), 19.4 s in round 0 of the
+# first market-hours deploy; made here right after the 260-day window it reads.
+ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "breadth-brief", "rs-rankings-body",
+                     "positioning-overview")
 
 
 def _round0_warm_step(label: str):
@@ -1472,7 +1475,14 @@ def _round0_warm_step(label: str):
         from api.routers.rs_ranking import warm_body
         warm_body()
 
+    def _breadth_brief():
+        from api.routers.breadth_monitor import latest_brief
+        from api.services import breadth_brief_writer as writer
+        if writer.enabled_for() != "off":
+            latest_brief()
+
     return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning, "rs-rankings-body": _rs_body,
+            "breadth-brief": _breadth_brief,
             "breadth-live": _breadth_live, "breadth-260": _breadth_260}[label]
 
 
