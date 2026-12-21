@@ -18,6 +18,25 @@ from starlette.responses import JSONResponse
 from api.routers import breadth_monitor as rm
 
 
+@pytest.fixture(autouse=True)
+def _starlettes_own_json_path():
+    """⛔ ORDER-INDEPENDENCE. Importing `api.main` (any earlier test in the process that builds the app) runs
+    `fast_json_response.install()`, which swaps `JSONResponse.render` and FastAPI's `serialize_response` for the
+    orjson path PROCESS-WIDE. Every rail here reasons about Starlette's own render and FastAPI's generic encoder
+    path, so with the swap in place two of them went red only when such a test ran first (inspect read `_render`,
+    and the control route never reached `jsonable_encoder`). Each test here runs on the stock path; the swap is
+    put back afterwards exactly as it was found."""
+    from starlette.responses import JSONResponse
+    from api.services import fast_json_response as fj
+    was_installed = JSONResponse.render is fj._render
+    fj.uninstall()
+    try:
+        yield
+    finally:
+        if was_installed:
+            fj.install(force=True)
+
+
 # ── the body is the same bytes, and that is structural ────────────────────────
 
 def _payload():
