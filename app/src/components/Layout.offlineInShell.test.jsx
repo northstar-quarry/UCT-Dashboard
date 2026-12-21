@@ -68,5 +68,7 @@ test('offline, a page that cannot load shows "You are offline" INSIDE the shell:
   expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   // the in-shell copy never claims the whole viewport, so it cannot push the tab bar off screen
   expect(screen.getByText('You are offline').parentElement.style.minHeight).toBe('60vh')
+  // and it draws no darker box of its own (it ended at 60vh above the tab bar)
+  expect(screen.getByText('You are offline').parentElement.style.background).toBe('transparent')
   expect(onLine).toHaveBeenCalled()
 })
