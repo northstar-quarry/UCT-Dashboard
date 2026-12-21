@@ -128,11 +128,16 @@ The publisher now also keeps the day SYMBOL-MAJOR (`SnapWriter`) and, every MINU
 row in 256 shards a device can ask for a few at a time (8.5 MB for the day today.bin holds in 44).
 ⛔ NONE OF IT ON THE ENCODE THREAD: a frame's upload and head never wait for it. `encode_pending` only hands the
 frame's bytes (and a copy of the daily rows sent as of it) to the SNAPSHOT WORKER, a thread of its own that takes them
-in order: the frame's records into the writer (read from the frame's own bytes, 10-35 ms), then the join (~0.2 s)
-and the compression (~0.7 s). The snapshot is uploaded and NAMED BY THE NEXT HEAD written after it is in the queue
-(`snap`: {v, seq, name, hdr, chain, shards, bytes}), never before, so a head names a snapshot a second or two older
-than itself. Written ONCE under a new name (the newest SNAP_KEEP / SNAP_KEEP_MIN minutes stay, older ones are deleted,
-best effort).
+in order: the frame's records into the writer (read from the frame's own bytes, 10-35 ms), then the join (~0.2 s),
+the compression (~0.7 s) AND THE PUT. ⛔ The snapshot never rides the frames' upload queue (review of #5764: that queue
+is serial and retries its head for ever, so one snapshot put that failed held every frame and head behind it; and a
+queue that overflowed in an outage dropped a snapshot a later head still named). The worker writes it to R2 itself
+and only a put that RETURNED TRUE is handed on: the next head written after that names it (`snap`: {v, seq, name,
+hdr, chain, shards, bytes}), so a head names a snapshot a second or two older than itself, and never one that is not
+in the bucket. A put that fails or raises is counted (`snap_put_errors`) and that snapshot is simply not named: the
+head keeps the one before, the next frame writes the next. Written ONCE under a new name (the newest SNAP_KEEP /
+SNAP_KEEP_MIN minutes stay, older ones are deleted, best effort: `snap_delete_errors`; the bucket's own expiry takes
+what is left). One log line every SNAP_LOG_EVERY snapshots says what the worker spent (`[minute-frames] snapshot`).
 ⛔ A snapshot is the day through its `seq` as today.bin holds it, or it is not named: after a restart, or a repair
 (which rewrites frames inside the day), the writer is rebuilt from the day's frames by that worker (~5 s for a day at
 14:30), and until it holds every frame again the head names none (`snap`: null) and devices read today.bin as
@@ -191,8 +196,18 @@ def _with_daily() -> bool:
 
 
 def _snapshot_on() -> bool:
-    """MINUTE_FRAMES_SNAPSHOT (default ON): the day snapshot a device reads in part (see the header)."""
-    return _flag("MINUTE_FRAMES_SNAPSHOT", "1")
+    """MINUTE_FRAMES_SNAPSHOT (default ON): the day snapshot a device reads in part (see the header).
+    (Read by its literal name, as MINUTE_FRAMES_SNAP_EVERY below: docs/feature_flags.json `knobs` holds both to
+    the code by an AST scan, which sees only a literal.)"""
+    return os.environ.get("MINUTE_FRAMES_SNAPSHOT", "1").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _snap_every_env() -> int:
+    """MINUTE_FRAMES_SNAP_EVERY: a snapshot every this many frames (unset or unreadable: SNAP_EVERY)."""
+    try:
+        return int(float(os.environ.get("MINUTE_FRAMES_SNAP_EVERY", "") or SNAP_EVERY))
+    except ValueError:
+        return SNAP_EVERY
 
 
 #: a snapshot is written every this many frames (MINUTE_FRAMES_SNAP_EVERY). ONE: a device then reads at most the one
@@ -203,6 +218,9 @@ SNAP_EVERY = 1
 #: read a head a while ago, or is still reading its shards on a slow line, still finds its own)
 SNAP_KEEP = 3
 SNAP_KEEP_MIN = 15
+#: one log line every this many snapshots written (and the first): what the worker spent on the newest, and the
+#: counts since the process began (`[minute-frames] snapshot ...`)
+SNAP_LOG_EVERY = 30
 
 
 def _repair_on() -> bool:
@@ -405,7 +423,7 @@ class Publisher:
         # MINUTE_FRAMES_SNAPSHOT). `snap_spawn(fn)` runs the rebuild and the compression off this thread (default:
         # inline, as the tests drive it); `delete(key)` removes a snapshot older than the newest SNAP_KEEP.
         self.snapshot = bool(snapshot)
-        self.snap_every = max(1, int(_env_float("MINUTE_FRAMES_SNAP_EVERY", SNAP_EVERY) if snap_every is None else snap_every))
+        self.snap_every = max(1, int(_snap_every_env() if snap_every is None else snap_every))
         self._snap_spawn = snap_spawn or (lambda fn: fn())
         self.delete = delete
         self.deletes: list = []                    # keys to delete once every queued upload is written
@@ -416,7 +434,7 @@ class Publisher:
         self._snap_q: collections.deque = collections.deque()   # the worker's jobs, in order: a rebuild, then frames
         self._snap_working = False                 # the worker runs
         self._snap_force = False                   # written with the next frame (a rebuild just ended)
-        self._snap_done: Optional[tuple] = None    # (gen, body, meta): compressed, queued by the next encode
+        self._snap_done: Optional[tuple] = None    # (gen, key, name, meta): WRITTEN to R2, named by the next encode
         # the snapshots left in the bucket: SNAP_KEEP of them, and never less than SNAP_KEEP_MIN minutes' worth
         self.snap_keep = max(SNAP_KEEP, -(-SNAP_KEEP_MIN // self.snap_every))
         self.snap_meta: Optional[dict] = None      # head.json's `snap`: the newest one in the upload queue
@@ -875,7 +893,8 @@ class Publisher:
     def _snap_work(self) -> None:
         """THE SNAPSHOT WORKER (its own thread in production): the day's frames into the writer (a rebuild), then each
         frame as it was encoded, in order, so the writer is exactly the day through the frame it just took; and, when
-        one is due, the snapshot through that frame, joined and compressed here (`_snap_publish` queues it)."""
+        one is due, the snapshot through that frame, joined, compressed and WRITTEN TO R2 here (`_snap_publish`
+        then has the heads name it)."""
         while True:
             with self._snap_lock:
                 if not self._snap_q:
@@ -913,31 +932,58 @@ class Publisher:
                 parts = writer.parts(daily)
                 t1 = time.perf_counter()
                 body, meta = msnap.assemble(parts)
-                self.stats["snap_join_ms"] = round((t1 - t0) * 1000, 1)
-                self.stats["snap_gzip_ms"] = round((time.perf_counter() - t1) * 1000, 1)
+                t2 = time.perf_counter()
                 with self._snap_lock:
-                    if gen == self._snap_gen:
-                        self._snap_done = (gen, body, meta)
+                    if gen != self._snap_gen:
+                        continue                         # (the day changed while it was built: not written at all)
+                # ⛔ written HERE, never through the frames' upload queue (see the header), and handed on only once
+                # the put has answered True
+                name = msnap.snap_name(meta["seq"], self._now())
+                key = snap_key(parts["day"], name, self.prefix)
+                ok = False
+                try:
+                    ok = bool(self.put(key, body, "application/octet-stream"))
+                except Exception as e:  # noqa: BLE001 - R2's failure is this snapshot's, never the day's
+                    if self.stats.get("snap_put_errors", 0) % 20 == 0:
+                        _log.warning("[minute-frames] snapshot put %s failed: %s", key, e)
+                t3 = time.perf_counter()
+                self.stats["snap_join_ms"] = round((t1 - t0) * 1000, 1)
+                self.stats["snap_gzip_ms"] = round((t2 - t1) * 1000, 1)
+                self.stats["snap_put_ms"] = round((t3 - t2) * 1000, 1)
+                if not ok:
+                    self.stats["snap_put_errors"] = self.stats.get("snap_put_errors", 0) + 1
+                    self._snap_force = True              # (the next frame writes the next one, whatever the cadence)
+                    continue
+                with self._snap_lock:
+                    named = gen == self._snap_gen
+                    if named:
+                        self._snap_done = (gen, key, name, meta)
                         self._snap_force = False
+                if not named:
+                    self.deletes.append(key)             # (the day changed during the put: written, never named)
             except Exception as e:  # noqa: BLE001 - never the frames' problem
                 self._snap_off(gen, f"{job[0]}: {e}")
 
     def _snap_publish(self) -> bool:
-        """ENCODE THREAD: queue the snapshot that finished compressing; from here every head names it."""
+        """ENCODE THREAD: the snapshot the worker WROTE to R2 is the one every head names from here; the ones past
+        the newest `snap_keep` are queued for deletion."""
         with self._snap_lock:
             done, self._snap_done = self._snap_done, None
             if not done or done[0] != self._snap_gen or self.day is None:
                 return False
-        _gen, body, meta = done
-        name = msnap.snap_name(meta["seq"], self._now())
-        key = snap_key(self.day, name, self.prefix)
-        self.uploads.append((key, body, "application/octet-stream"))
+        _gen, key, name, meta = done
         self.snap_meta = {**meta, "name": name}
         self._snap_keys.append(key)
         while len(self._snap_keys) > self.snap_keep:
             self.deletes.append(self._snap_keys.pop(0))
-        self.stats["snapshots"] = self.stats.get("snapshots", 0) + 1
-        self.stats["snap_bytes"] = len(body)
+        n = self.stats["snapshots"] = self.stats.get("snapshots", 0) + 1
+        self.stats["snap_bytes"] = meta["bytes"]
+        if n == 1 or n % SNAP_LOG_EVERY == 0:
+            st = self.stats
+            _log.info("[minute-frames] snapshot n=%d seq=%s bytes=%d add_ms=%s join_ms=%s gzip_ms=%s put_ms=%s "
+                      "queued=%d put_errors=%d delete_errors=%d", n, meta["seq"], meta["bytes"], st.get("snap_add_ms"),
+                      st.get("snap_join_ms"), st.get("snap_gzip_ms"), st.get("snap_put_ms"), len(self._snap_q),
+                      st.get("snap_put_errors", 0), st.get("snap_delete_errors", 0))
         return True
 
     # ── the hole repair (encode thread; the fetch runs in a child process) ──────────
@@ -1146,9 +1192,10 @@ class Publisher:
         while self.deletes and not self.uploads:
             key = self.deletes.pop(0)
             try:
-                if self.delete is not None:
-                    self.delete(key)
+                gone = self.delete is None or self.delete(key) is not False
             except Exception:  # noqa: BLE001 - the bucket's own expiry takes it
+                gone = False
+            if not gone:
                 self.stats["snap_delete_errors"] = self.stats.get("snap_delete_errors", 0) + 1
         return done
 
@@ -1166,7 +1213,8 @@ class Publisher:
                 "snapshot": {"on": self.snapshot, "ready": self._snap_ready, "working": self._snap_working,
                              "seq": (self.snap_meta or {}).get("seq"), "name": (self.snap_meta or {}).get("name"),
                              "bytes": (self.snap_meta or {}).get("bytes"), "every": self.snap_every,
-                             "queued": len(self._snap_q)},
+                             "queued": len(self._snap_q), "put_errors": self.stats.get("snap_put_errors", 0),
+                             "delete_errors": self.stats.get("snap_delete_errors", 0)},
                 "am_first_lag_ms": dict(zip([f"<={e}" for e in FIRST_LAG_EDGES_MS] + [f">{FIRST_LAG_EDGES_MS[-1]}"],
                                             self.first_lag)),
                 **self.stats}

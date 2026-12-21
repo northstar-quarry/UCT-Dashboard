@@ -12,6 +12,13 @@
      again; the one it then writes is the day as today.bin holds it (the repaired frames included)
   S5 a snapshot that cannot be built costs the snapshot, never a frame: frames, today.bin and heads go on
   S6 the newest SNAP_KEEP stay; an older one is deleted only after everything queued is written
+  S9 (review of #5764) a snapshot NEVER rides the frames' upload queue: its put runs on the snapshot worker, and
+     only a put that answered True is named. A put that fails or raises costs that snapshot alone (frames and heads
+     go on, the head keeps the one before); an outage that overflows the queue drops no snapshot a head names
+  S10 the worker on a real thread while the day changes under it (a reset during add_frame, during the compression,
+     during the put): nothing of the older state is named, the new writer is whole, nothing is turned off
+  S11 a snapshot through a frame that says the daily feed went quiet carries no daily row; across a day roll each
+     day's snapshots are its own
   S7 off (the default of a bare Publisher): nothing is written, heads say `snap: null`
   S8 the fixtures the browser is pinned to are what this code writes today
 """
@@ -443,12 +450,13 @@ def test_s6_older_snapshots_are_deleted_only_after_everything_queued_is_written(
         pub.on_am("AAPL", rep._am(m + k, 10.0 + k))
         rep._run_to(pub, clock, (m + k + 1) * 60 + 5)
     snaps = [k for k in r2.log if "snap-" in k]
-    assert len(snaps) == 6                                          # (the 7th is compressed, queued by the next encode)
-    assert [g[0] for g in gone] == snaps[:len(snaps) - mfp.SNAP_KEEP] and all(q == [] for _k, q in gone)
-    assert rep._head(r2)["snap"]["name"] in snaps[-1]
-    # while an upload is stuck (R2 refuses), nothing is deleted: the snapshot a head still names stays
+    assert len(snaps) == 7                                          # (the 7th is written; the next encode names it)
+    assert [g[0] for g in gone] == snaps[:3] and all(q == [] for _k, q in gone)
+    assert rep._head(r2)["snap"]["name"] in snaps[-2]
+    # while an upload is stuck (R2 refuses the frames), nothing is deleted: the snapshot a head still names stays
     n_gone = len(gone)
-    real_put, pub.put = pub.put, lambda *a: False
+    real_put = pub.put
+    pub.put = lambda key, body, ctype: real_put(key, body, ctype) if "snap-" in key else False
     clock["ms"] = (m + 8) * 60000
     pub.on_am("AAPL", rep._am(m + 7, 17.0))
     rep._run_to(pub, clock, (m + 8) * 60 + 5)
@@ -456,13 +464,18 @@ def test_s6_older_snapshots_are_deleted_only_after_everything_queued_is_written(
     pub.put = real_put
     pub.flush_uploads()
     assert pub.uploads == [] and pub.deletes == [] and len(gone) == n_gone + 1
-    # a delete that raises is counted, never retried, never in a frame's way
+    # a delete that raises, or answers False, is counted, never retried, never in a frame's way
     pub.delete = lambda key: (_ for _ in ()).throw(OSError("r2"))
     for k in range(8, 10):
         clock["ms"] = (m + k + 1) * 60000
         pub.on_am("AAPL", rep._am(m + k, 10.0 + k))
         rep._run_to(pub, clock, (m + k + 1) * 60 + 5)
     assert pub.stats["snap_delete_errors"] == 2 and pub.deletes == [] and rep._head(r2)["seq"] == rep.S0 + 9
+    pub.delete = lambda key: False
+    clock["ms"] = (m + 11) * 60000
+    pub.on_am("AAPL", rep._am(m + 10, 20.0))
+    rep._run_to(pub, clock, (m + 11) * 60 + 5)
+    assert pub.stats["snap_delete_errors"] == 3 and pub.status()["snapshot"]["delete_errors"] == 3
 
 
 # ── S7 ───────────────────────────────────────────────────────────────────────────
@@ -497,3 +510,255 @@ def test_s8_fixtures_are_what_the_writer_and_the_publisher_write_today():
 
     stale = [n for n, data in built.items() if not (fx.FIXTURE_DIR / n).exists() or on_disk(n) != data]
     assert not stale, f"fixtures out of date (UPDATE_MINUTE_FRAME_FIXTURES=1 regenerates): {stale}"
+
+
+# ── S9 (review of #5764, F1-F3) ──────────────────────────────────────────────────
+
+def _drive(pub, clock, m, k, px=None):
+    clock["ms"] = (m + k + 1) * 60000
+    pub.on_am("AAPL", rep._am(m + k, 10.0 + k if px is None else px))
+    rep._run_to(pub, clock, (m + k + 1) * 60 + 5)
+
+
+def _spy_heads(r2):
+    """Every head written from here on must name no snapshot, or one that is IN the bucket at that moment."""
+    bad, heads = [], []
+    real = r2.put
+
+    def put(key, body, ctype):
+        if key.endswith("head.json"):
+            h = json.loads(body)
+            heads.append(h)
+            if h.get("snap") is not None and f"live1m/{rep.DAY}/{h['snap']['name']}" not in r2.objects:
+                bad.append((h["seq"], h["snap"]["name"]))
+        return real(key, body, ctype)
+    return put, bad, heads
+
+
+@pytest.mark.parametrize("how", ["answers False", "raises"])
+def test_s9_a_snapshot_put_that_fails_costs_that_snapshot_and_no_frame(how):
+    r2, clock = rep.R2(), {"ms": 0}
+    put, bad, heads = _spy_heads(r2)
+    state = {"down": False}
+
+    def flaky(key, body, ctype):
+        if state["down"] and "snap-" in key:
+            if how == "raises":
+                raise OSError("r2: slow down")
+            return False
+        return put(key, body, ctype)
+    pub = mfp.Publisher(put=flaky, get=r2.get, live=lambda: True, grace_s=5, roll_every=5, epoch=42, with_av=False,
+                        now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True)
+    m = fx._unix(rep.DAY, 9, 50) // 60
+    for k in range(3):
+        _drive(pub, clock, m, k)
+    good = rep._head(r2)["snap"]
+    assert good["seq"] == rep.S0 + 1
+    state["down"] = True
+    for k in range(3, 9):
+        _drive(pub, clock, m, k)
+        assert not [u for u in pub.uploads if "snap-" in u[0]]              # never in the frames' queue
+        assert pub.uploads == []                                             # ...which is empty: nothing waits behind it
+    # six minutes of failing snapshot puts: every frame and head went out; the head names the last one WRITTEN
+    # (the one through 09:52, whose put answered before the outage)
+    head = rep._head(r2)
+    assert head["seq"] == rep.S0 + 8 and head["snap"]["seq"] == rep.S0 + 2
+    assert f"live1m/{rep.DAY}/{head['snap']['name']}" in r2.objects
+    assert [f"live1m/{rep.DAY}/{mf.hhmm_of_seq(rep.S0 + k)}.bin" in r2.objects for k in range(9)] == [True] * 9
+    assert pub.stats["snap_put_errors"] == 6 and pub.status()["snapshot"]["put_errors"] == 6
+    assert pub._snap is not None and "snap_off" not in pub.stats           # a failed put never turns it off
+    state["down"] = False
+    for k in range(9, 11):
+        _drive(pub, clock, m, k)
+    assert rep._head(r2)["snap"]["seq"] == rep.S0 + 9                       # written again, named again
+    assert bad == [] and any(h["snap"] for h in heads)
+
+
+def test_s9_at_a_slower_cadence_a_put_that_failed_is_made_up_with_the_next_frame():
+    r2, clock = rep.R2(), {"ms": 0}
+    state = {"down": False}
+    pub = mfp.Publisher(put=lambda key, body, ctype: False if state["down"] and "snap-" in key else r2.put(key, body, ctype),
+                        get=r2.get, live=lambda: True, grace_s=5, roll_every=5, epoch=42, with_av=False,
+                        now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True, snap_every=5)
+    m = fx._unix(rep.DAY, 9, 50) // 60
+    for k in range(4):
+        _drive(pub, clock, m, k)
+    state["down"] = True
+    _drive(pub, clock, m, 4)                                                # 09:54, the cadence's frame: its put fails
+    state["down"] = False
+    assert pub.stats["snap_put_errors"] == 1 and not [k for k in r2.log if "snap-" in k]
+    for k in range(5, 7):
+        _drive(pub, clock, m, k)
+    # not five frames later: with the very next frame (09:55), once
+    assert [int(k.split("snap-")[1][:4]) for k in r2.log if "snap-" in k] == [rep.S0 + 5]
+    assert rep._head(r2)["snap"]["seq"] == rep.S0 + 5
+
+
+def test_s9_an_outage_that_overflows_the_queue_drops_no_snapshot_a_head_names():
+    r2, clock = rep.R2(), {"ms": 0}
+    put, bad, heads = _spy_heads(r2)
+    state = {"down": False}
+    pub = mfp.Publisher(put=lambda *a: False if state["down"] else put(*a), get=r2.get, live=lambda: True, grace_s=5,
+                        roll_every=5, epoch=42, with_av=False, now_ms=lambda: clock["ms"], prefix="live1m/", snapshot=True)
+    m = fx._unix(rep.DAY, 9, 50) // 60
+    for k in range(3):
+        _drive(pub, clock, m, k)
+    state["down"] = True                                                    # R2 down for everything
+    k = 3
+    while pub.stats["uploads_dropped"] < 40:
+        _drive(pub, clock, m, k, 10.0 + k % 7)
+        assert not [u for u in pub.uploads if "snap-" in u[0]]
+        k += 1
+    assert k > 60 and pub.stats["snap_put_errors"] == k - 3                 # (a long outage: none was written)
+    state["down"] = False
+    pub.flush_uploads()                                                     # the queue that survived goes out
+    for j in range(k, k + 3):
+        _drive(pub, clock, m, j, 11.0)
+    assert bad == [], bad                                                   # no head named a snapshot not in the bucket
+    assert rep._head(r2)["snap"]["seq"] == rep.S0 + k + 1
+
+
+# ── S10: the worker on a real thread ─────────────────────────────────────────────
+
+def _threaded(r2, clock, **kw):
+    import threading
+    threads = []
+
+    def spawn(fn):
+        t = threading.Thread(target=fn, daemon=True)
+        threads.append(t)
+        t.start()
+    pub = rep._pub(r2, clock, 42, snapshot=True, snap_spawn=spawn, **kw)
+
+    def idle(timeout=20.0):
+        import time
+        end = time.time() + timeout
+        while time.time() < end:
+            with pub._snap_lock:
+                if not pub._snap_working and not pub._snap_q:
+                    return True
+            time.sleep(0.005)
+        return False
+    return pub, idle
+
+
+@pytest.mark.parametrize("where", ["add_frame", "assemble", "put"])
+def test_s10_the_day_changes_while_the_worker_is_inside(where, monkeypatch):
+    import threading
+    r2, clock = rep.R2(), {"ms": 0}
+    pub, idle = _threaded(r2, clock)
+    m = fx._unix(rep.DAY, 9, 50) // 60
+    for k in range(2):
+        _drive(pub, clock, m, k)
+        assert idle()
+    pub.encode_pending()
+    pub.flush_uploads()
+    named_before = rep._head(r2)["snap"]["name"]
+    inside, go = threading.Event(), threading.Event()
+    armed = {"on": True}
+
+    def gate():
+        if armed["on"]:
+            armed["on"] = False
+            inside.set()
+            assert go.wait(20)
+    if where == "add_frame":
+        real_add = ms.SnapWriter.add_frame
+        monkeypatch.setattr(ms.SnapWriter, "add_frame", lambda self, raw: (gate(), real_add(self, raw))[1])
+    elif where == "assemble":
+        real_asm = ms.assemble
+        monkeypatch.setattr(ms, "assemble", lambda parts, **kw: (gate(), real_asm(parts, **kw))[1])
+    else:
+        real_put = pub.put
+        pub.put = lambda key, body, ctype: (gate() if "snap-" in key else None, real_put(key, body, ctype))[1]
+    old_writer, old_gen = pub._snap, pub._snap_gen
+    _drive(pub, clock, m, 2)                                                # 09:52: the worker stops inside `where`
+    assert inside.wait(20)
+    frames = [mf.maybe_gunzip(r2.objects[f"live1m/{rep.DAY}/{hhmm}.bin"]) for hhmm in ("0950", "0951", "0952")]
+    pub._snap_reset(frames)                                                 # the day changes under it (a repair)
+    assert pub._snap is not old_writer and pub._snap_gen == old_gen + 1
+    go.set()
+    assert idle()
+    # the new writer is the day it was given, whole; nothing of the older state is named; nothing was turned off
+    assert pub._snap_ready and [f[0] for f in pub._snap.frames] == [rep.S0, rep.S0 + 1, rep.S0 + 2]
+    assert pub._snap_done is None and pub.snap_meta is None and "snap_off" not in pub.stats
+    stale = [k for k in r2.log if "snap-" in k and named_before not in k and f"snap-{rep.S0 + 2:04d}-" in k]
+    if where == "put":
+        assert len(stale) == 1 and pub.deletes == stale                     # written during the reset: never named, deleted
+    else:
+        assert stale == []                                                  # not even written
+    _drive(pub, clock, m, 3)                                                # the next frame: a snapshot of the new state
+    assert idle()
+    pub.encode_pending()
+    pub.flush_uploads()
+    snap = rep._head(r2)["snap"]
+    d = ms.decode_snapshot(r2.objects[f"live1m/{rep.DAY}/{snap['name']}"])
+    assert snap["seq"] == rep.S0 + 3 and [f["seq"] for f in d["frames"]] == [rep.S0 + k for k in range(4)]
+
+
+# ── S11 ──────────────────────────────────────────────────────────────────────────
+
+def test_s11_a_snapshot_through_a_frame_that_says_the_daily_feed_went_quiet_carries_no_daily_row():
+    r2, clock = rep.R2(), {"ms": 0}
+    feed = {"rows": {"AAPL": (10.0, 11.0, 9.0, 10.5, 1000.0), "MSFT": (20.0, 21.0, 19.0, 20.5, 500.0)}}
+    pub = rep._pub(r2, clock, 42, snapshot=True, daily=lambda d: feed["rows"])
+    m = fx._unix(rep.DAY, 9, 50) // 60
+
+    def newest():
+        pub.encode_pending()
+        pub.flush_uploads()
+        snap = rep._head(r2)["snap"]
+        return snap, ms.decode_snapshot(r2.objects[f"live1m/{rep.DAY}/{snap['name']}"])
+    for k in range(2):
+        _drive(pub, clock, m, k)
+    snap, d = newest()
+    assert {s: v["daily"] for s, v in d["symbols"].items() if v["daily"]} == feed["rows"] and snap["seq"] == rep.S0 + 1
+    live_rows, feed["rows"] = feed["rows"], mfp.DAILY_STALE                 # the feed stops reporting
+    _drive(pub, clock, m, 2)
+    snap, d = newest()
+    assert snap["seq"] == rep.S0 + 2 and d["frames"][-1]["flags"] & mf.FLAG_DAILY_STALE
+    assert not [s for s, v in d["symbols"].items() if v["daily"]]            # none: a device must not trust any
+    assert [r[1] for r in d["symbols"]["AAPL"]["rows"]] == [m, m + 1, m + 2]   # (its minutes are all there)
+    feed["rows"] = {**live_rows, "AAPL": (10.0, 12.0, 9.0, 11.5, 2000.0)}    # ...and reports again: every row once more
+    _drive(pub, clock, m, 3)
+    snap, d = newest()
+    assert d["frames"][-1]["flags"] & mf.FLAG_DAILY and not d["frames"][-1]["flags"] & mf.FLAG_DAILY_STALE
+    assert {s: v["daily"] for s, v in d["symbols"].items() if v["daily"]} == feed["rows"]
+
+
+def test_s11_across_a_day_roll_each_days_snapshots_are_its_own():
+    r2, clock = rep.R2(), {"ms": 0}
+    jobs = []
+    pub = rep._pub(r2, clock, 42, snapshot=True, snap_spawn=jobs.append)
+    day2, day2i = "2026-11-19", 20261119
+
+    def run():
+        while jobs:
+            jobs.pop(0)()
+        pub.encode_pending()
+        pub.flush_uploads()
+    m1 = fx._unix(rep.DAY, 19, 58) // 60
+    for k in range(2):                                                      # 19:58, 19:59: the day's last frames
+        clock["ms"] = (m1 + k + 1) * 60000
+        pub.on_am("AAPL", rep._am(m1 + k, 10.0 + k))
+        rep._run_to(pub, clock, (m1 + k + 1) * 60 + 5)
+        if k == 0:
+            run()
+    # the last frame's snapshot is still in the worker's queue when the next day begins
+    assert [j[0] for j in pub._snap_q] == ["frame"] and rep._head(r2)["snap"]["seq"] == 958
+    m2 = fx._unix(day2, 4, 0) // 60
+    clock["ms"] = (m2 + 1) * 60000
+    pub.on_am("AAPL", rep._am(m2, 30.0))
+    rep._run_to(pub, clock, (m2 + 1) * 60 + 5)                              # 04:00 of the next day
+    assert pub.day == day2i and [j[3] for j in pub._snap_q] == [0]          # yesterday's queued work is gone
+    run()
+    head2 = json.loads(r2.objects[f"live1m/{day2}/head.json"])
+    d2 = ms.decode_snapshot(r2.objects[f"live1m/{day2}/{head2['snap']['name']}"])
+    assert (d2["day"], d2["seq"], [f["seq"] for f in d2["frames"]]) == (day2i, 0, [0])
+    assert [r[1] for r in d2["symbols"]["AAPL"]["rows"]] == [m2]            # no row of yesterday
+    # yesterday's head still names yesterday's snapshot (through 19:58: the last one written before the roll)
+    head1 = rep._head(r2)
+    assert head1["seq"] == 959 and head1["snap"]["seq"] == 958
+    assert not [k for k in r2.log if f"live1m/{rep.DAY}/snap-0959-" in k]
+    assert not [k for k in r2.log if f"live1m/{day2}/snap-095" in k]
+

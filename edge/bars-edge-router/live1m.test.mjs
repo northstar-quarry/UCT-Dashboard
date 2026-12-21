@@ -13,8 +13,8 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 
 import worker from "./worker.js";
-import { parseLive1mPath, handleLive1m, parseParts, LIVE1M_PREFIX, EDGE_KEY_PATH, HEAD_EDGE_TTL, TODAY_EDGE_TTL,
-  SNAP_TYPE, SNAP_PARTS_MAX, SNAP_PART_MAX_BYTES } from "./live1m.js";
+import { parseLive1mPath, handleLive1m, parseParts, coalesceParts, LIVE1M_PREFIX, EDGE_KEY_PATH, HEAD_EDGE_TTL, TODAY_EDGE_TTL,
+  SNAP_TYPE, SNAP_PARTS_MAX, SNAP_PART_MAX_BYTES, SNAP_PARTS_MAX_BYTES, SNAP_R2_READS_AT_ONCE } from "./live1m.js";
 import { HIST_PREFIX } from "./history.js";
 import { decodeFrame, frameRows, todayFrames } from "../../app/src/lib/minuteFrames/codec.js";
 import { snapMeta, snapHeader, headerMatches, inflateSection, decodeChain, decodeShard, shardOf } from "../../app/src/lib/minuteFrames/snapshot.js";
@@ -412,8 +412,12 @@ test("⭐ ?parts=: the chain and the shards a device's charts need in ONE reques
 test("?parts= is a list of whole ranges or nothing: a bad list is 400 before R2, a short range 416, a missing object 404", async () => {
   assert.deepEqual(parseParts("0:10,20:5"), [[0, 10], [20, 5]]);
   const many = Array.from({ length: SNAP_PARTS_MAX + 1 }, (_x, i) => `${i}:1`).join(",");
+  // (review of #5764) the whole answer is capped at 4 MB: five ranges of the largest size allowed are one too many
+  assert.equal(SNAP_PARTS_MAX_BYTES, 4 * 1024 * 1024);
+  assert.equal(parseParts(Array.from({ length: 4 }, (_x, i) => `${i * SNAP_PART_MAX_BYTES}:${SNAP_PART_MAX_BYTES}`).join(",")).length, 4);
   const bad = ["", "0", "0:0", "0-10", "a:1", "0:1,", ",0:1", "0:1;2:3", "-1:5", "0:1.5", `0:${SNAP_PART_MAX_BYTES + 1}`, many,
-    Array.from({ length: 5 }, () => `0:${SNAP_PART_MAX_BYTES}`).join(","), "0:99999999999"];
+    Array.from({ length: 5 }, (_x, i) => `${i * SNAP_PART_MAX_BYTES}:${SNAP_PART_MAX_BYTES}`).join(","),
+    `0:${SNAP_PART_MAX_BYTES},${SNAP_PART_MAX_BYTES}:${SNAP_PART_MAX_BYTES},9000000:${SNAP_PART_MAX_BYTES},9900000:${SNAP_PART_MAX_BYTES},0:1`, "0:99999999999"];
   for (const q of bad) assert.equal(parseParts(q), null, q);
   assert.equal(parseParts(Array.from({ length: SNAP_PARTS_MAX }, (_x, i) => `${i}:1`).join(",")).length, SNAP_PARTS_MAX);
   const env = { CHART_EDGE_SECRET: SECRET, LIVE1M: snapBucket() };
@@ -430,6 +434,39 @@ test("?parts= is a list of whole ranges or nothing: a bad list is 400 before R2,
   // a minute file takes no parts (the query is not part of what it is)
   const plainEnv = { CHART_EDGE_SECRET: SECRET, LIVE1M: bucket() };
   assert.equal((await ask(P("0930.bin") + "?parts=0:4", { env: plainEnv })).res.headers.get("content-encoding"), "gzip");
+});
+
+test("(review of #5764) ranges that touch are ONE R2 read, at most 6 reads are in flight, and the answer is in the order asked", async () => {
+  const meta = snapMeta({ snap: SNAP_CASE.snap });
+  const key = `live1m/${SNAP_DAY}/${meta.name}`;
+  // a run of 20 shards asked backwards (one read), the header + chain (it touches shard 0: the same read), and 9
+  // shards apart from them and from each other (a read each)
+  const run = Array.from({ length: 20 }, (_x, i) => 19 - i);
+  const apart = [30, 40, 50, 60, 70, 80, 90, 100, 110];
+  const parts = [...run.map((k) => [meta.offs[k], meta.lens[k]]), [0, meta.hdr + meta.chain], ...apart.map((k) => [meta.offs[k], meta.lens[k]])];
+  assert.deepEqual(coalesceParts([[10, 5], [0, 10], [15, 1], [30, 2]]), [
+    { offset: 0, length: 16, pieces: [[1, 0, 10], [0, 10, 5], [2, 15, 1]] }, { offset: 30, length: 2, pieces: [[3, 0, 2]] }]);
+  assert.deepEqual(coalesceParts([[0, 10], [5, 10]]).length, 2);            // (overlapping, not touching: two reads)
+  const b = snapBucket();
+  const inner = b.get.bind(b);
+  let now = 0, most = 0;
+  b.get = async (k, opts) => {
+    now++; most = Math.max(most, now);
+    await new Promise((r) => setTimeout(r, 2));
+    try { return await inner(k, opts); } finally { now--; }
+  };
+  const r = (await ask(`${SP(meta.name)}?parts=${parts.map(([o, n]) => `${o}:${n}`).join(",")}`, { env: { CHART_EDGE_SECRET: SECRET, LIVE1M: b } })).res;
+  assert.equal(r.status, 200);
+  const body = new Uint8Array(await r.arrayBuffer());
+  const want = Buffer.concat(parts.map(([o, n]) => Buffer.from(SNAP.subarray(o, o + n))));
+  assert.ok(Buffer.from(body).equals(want), "the bytes of every range, in the order asked");
+  assert.equal(b.asked.length, 1 + apart.length);                          // 30 ranges, 10 R2 reads
+  assert.ok(b.asked.includes(`${key}@0:${meta.offs[20]}`), "the header, the chain and shards 0-19 are one read");
+  assert.equal(most, SNAP_R2_READS_AT_ONCE);
+  assert.ok(most <= 6);
+  // a read R2 answers short refuses the whole ask, coalesced or not
+  const short = (await ask(`${SP(meta.name)}?parts=${SNAP.length - 20}:10,${SNAP.length - 10}:20`, { env: { CHART_EDGE_SECRET: SECRET, LIVE1M: snapBucket() } })).res;
+  assert.equal(short.status, 416);
 });
 
 test("LIVE1M_PREFIX overrides the object prefix", async () => {
