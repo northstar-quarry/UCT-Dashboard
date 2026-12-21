@@ -417,11 +417,20 @@ def declared_pane(source: Any) -> Optional[str]:
     return m.group(1) if m else None
 
 
+def _statements(reply: Any) -> str:
+    """⭐ (2026-12-21, rig M028) the reply without its questions: an offer ("Want markers on the candles when RSI
+    crosses back above 30?") says where a NEXT change would draw, never where this program draws, so it is no claim
+    `with_pane_note` corrects (it put "It draws in its own pane below the price chart" after a reply that had just said so)."""
+    text = reply if isinstance(reply, str) else ""
+    return " ".join(m.group(0) for m in _SENTENCE.finditer(text) if not m.group(0).rstrip().endswith("?"))
+
+
 def with_pane_note(reply: str, source: Any) -> str:
-    """The reply, with `PANE_OWN_NOTE` added when the program draws in its own pane and the reply says it draws on the
-    price chart (the sandbox draws EVERY drawing in the indicator's one pane: `script_lane_contract.md`)."""
+    """The reply, with `PANE_OWN_NOTE` added when the program draws in its own pane and the reply says (in a statement,
+    not an offer) it draws on the price chart (the sandbox draws EVERY drawing in the indicator's one pane:
+    `script_lane_contract.md`)."""
     if (declared_pane(source) == "own" and "price" not in panes_used(source)
-            and _PRICE_PANE_CLAIM.search(reply or "") and PANE_OWN_NOTE not in (reply or "")):
+            and _PRICE_PANE_CLAIM.search(_statements(reply)) and PANE_OWN_NOTE not in (reply or "")):
         return f"{reply} {PANE_OWN_NOTE}".strip()
     return reply
 
