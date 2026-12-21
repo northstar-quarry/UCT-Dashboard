@@ -247,15 +247,23 @@ export function __setRowPrepSchedulerForTests(fn, press = undefined) {
   if (press !== undefined) _pressSchedule = typeof press === 'function' ? press : _nextTask
 }
 const _stands = () => _prep.center != null && typedNextFor(_prep.center) === _prep.sym
+// ⭐⭐ (2026-12-21, linked8 row clicks 0% <=60 ms: on every click the queue had run 2-3 of the 8 charts, the click drew the
+// other 5-6 as normal switches in its own task, 78-504 ms) A ROW A STILL MOUSE STAGES (`prompt`: Watchlists' still rest on a
+// big board) RUNS ITS QUEUE AT ONCE, ONE CHART PER TASK, as a press's does (PRESS_PREP_WINDOW_MS on the press scheduler): the
+// input-quiet scheduler waited a paint, then input quiet, before EACH chart, so a pointer that pressed 60 ms after it arrived
+// found at most one chart prepared. Each step is still a task of its own (a press or click waiting goes first), #5217's busy
+// rule still holds each one, and a measured slow device keeps the input-quiet steps (`_pressing`).
 /** Stage `sym` as the row being prepared for the charts on `center` (call BEFORE publishing its name). A new row drops the
- *  queue of the last one; `sym` null ends the staging. */
-export function stageRowPrep(center, sym) {
+ *  queue of the last one; `sym` null ends the staging. `prompt`: the queue runs at once, one chart per task (a still mouse
+ *  on a big board's row), not after a paint and input quiet each. */
+export function stageRowPrep(center, sym, { prompt = false } = {}) {
   const c = _up(center), s = _up(sym)
   if (c && s && _prep.center === c && _prep.sym === s) return false
   cancelRowPrep()
   if (!c || !s || c === s) return false
   _prep.center = c; _prep.sym = s
   _prepStats.stages += 1
+  if (prompt) _pressUntil = _now() + PRESS_PREP_WINDOW_MS
   return true
 }
 /** The row staged for the charts on `center` while its name still stands, else null. */
@@ -344,3 +352,5 @@ export function pressStepFits(now = _now()) {
 }
 /** (rails, the rig) the staged preparation: { center, sym, queued } now. */
 export function rowPrepState() { return { center: _prep.center, sym: _prep.sym, queued: _prep.q.size } }
+/** (rails) Do the staged preparation's steps run on the press scheduler now (a press's window, or a `prompt` staging)? */
+export function rowPrepPrompt() { return _pressing() }
