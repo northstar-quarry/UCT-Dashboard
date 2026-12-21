@@ -36,9 +36,10 @@ export function barDayText(t) {
   return new Intl.DateTimeFormat('en-US', { timeZone: iso !== null ? 'UTC' : 'America/New_York', year: 'numeric', month: 'short', day: 'numeric' }).format(ms)
 }
 
-export function scriptWindowSentence(t, count) {
+export function scriptWindowSentence(t, count, fitted = false) {
   const day = barDayText(t)
   return `This JavaScript indicator is calculated from ${day || 'a later bar'}: the newest ${count.toLocaleString('en-US')} bars on this chart. `
+    + (fitted ? 'Its code looks back over every earlier bar on each bar, so the whole history is more work than an indicator may do. ' : '')
     + 'Nothing is drawn before that, and a running total or count starts there.'
 }
 
@@ -54,12 +55,12 @@ function shifted(payload, by) {
 const _widened = new WeakMap()     // a run's columns -> the last chart they were put back on
 /** A run's answer over `win` (the newest bars of `bars`) put back on `bars`: each value on the candle it was computed for,
  *  nothing before the window, drawings moved by the same count. An answer with no column (computing, refused) is itself. */
-export function onChartBars(cols, win, bars) {
+export function onChartBars(cols, win, bars, fitted = false) {
   const by = bars.length - win.length
   const drawn = runtimeObjectsOf(cols)
   if (by <= 0 || (!Object.keys(cols).length && !drawn)) return cols
   const hit = _widened.get(cols)
-  if (hit && hit.by === by && hit.first === win[0]) return hit.out
+  if (hit && hit.by === by && hit.first === win[0] && hit.fitted === fitted) return hit.out
   let out = {}
   for (const [k, col] of Object.entries(cols)) {
     const wide = new Float64Array(bars.length).fill(NaN)
@@ -70,8 +71,8 @@ export function onChartBars(cols, win, bars) {
   if (Object.keys(errs).length) out = withColumnErrors(out, { ...errs })
   if (drawn) withRuntimeObjects(out, shifted(drawn, by))
   withOtherSymbolReport(out, otherSymbolReport(cols))     // (2026-12-13) a read that had no data is still said
-  Object.defineProperty(out, NOTE_KEY, { value: { code: SCRIPT_WINDOW_CODE, reason: scriptWindowSentence(win[0].t, win.length) }, enumerable: false })
-  _widened.set(cols, { by, first: win[0], out })
+  Object.defineProperty(out, NOTE_KEY, { value: { code: SCRIPT_WINDOW_CODE, reason: scriptWindowSentence(win[0].t, win.length, fitted) }, enumerable: false })
+  _widened.set(cols, { by, first: win[0], out, fitted })
   return out
 }
 
