@@ -352,3 +352,5 @@ export function pressStepFits(now = _now()) {
 }
 /** (rails, the rig) the staged preparation: { center, sym, queued } now. */
 export function rowPrepState() { return { center: _prep.center, sym: _prep.sym, queued: _prep.q.size } }
+/** (rails) Do the staged preparation's steps run on the press scheduler now (a press's window, or a `prompt` staging)? */
+export function rowPrepPrompt() { return _pressing() }
