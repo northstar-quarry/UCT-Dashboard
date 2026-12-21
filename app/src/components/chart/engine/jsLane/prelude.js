@@ -583,6 +583,10 @@ function deepvue(dvOf, h) {
   var drawn = [], drawAt = -1, drawN = 0;
   // a UTC day's calendar parts, kept for the last two days asked (this bar's and the bar before's)
   var calA = null, calB = null;
+  var paramsFor = null, paramsOf = null;
+  var NO_PALETTE = {};
+  // a colour as a palette key or as itself
+  var colourIn = function (pv, c) { return typeof c !== "string" ? null : (Object.prototype.hasOwnProperty.call(pv, c) ? pv[c] : c); };
   // (2026-12-21) what is the same on every bar of a run, made once
   var cur = { bar: null, live: null, tf0: null, sym0: null, tables: null };   // the bar being computed, for 'once'
   var accessorFor = function (name, alias, src, args, base) {
@@ -746,7 +750,7 @@ function deepvue(dvOf, h) {
     var dvp = program();
     if (typeof dvp.resolve !== "function") return reqs;
     // (2026-12-21) the settings are the same on every bar of a run: compared value by value, never serialised per bar
-    if (liveKey && sameParams(liveKey, p)) return liveVal;
+    if (liveKey && (liveKey === p || sameParams(liveKey, p))) return liveVal;
     liveKey = p;
     var got = null;
     try { got = __dvReqsOf(dvp.resolve(p)); } catch (e) { got = null; }
@@ -755,12 +759,18 @@ function deepvue(dvOf, h) {
   };
   var def = { name: h.name, pane: h.pane, inputs: h.inputs || {}, outputs: h.outputs,
     compute: function (bar) {
-      var p = {}, k;
-      for (k in consts) p[k] = consts[k];
-      for (k in def.inputs) {
-        var v = bar.input[k];
-        p[k] = values[k] && Object.prototype.hasOwnProperty.call(values[k], v) ? values[k][v] : v;
+      // (2026-12-21) the settings are one object for the whole run: resolved once, and each bar has its own copy of them (a
+      // program that writes to bar.params changes only that bar's, as before)
+      if (paramsFor !== bar.input) {
+        var q = {}, k;
+        for (k in consts) q[k] = consts[k];
+        for (k in def.inputs) {
+          var v = bar.input[k];
+          q[k] = values[k] && Object.prototype.hasOwnProperty.call(values[k], v) ? values[k][v] : v;
+        }
+        paramsFor = bar.input; paramsOf = q;
       }
+      var p = Object.assign({}, paramsOf);
       var tf0 = bar.tf;
       var vb = Object.create(bar), own = {};
       own.params = p;
@@ -801,7 +811,7 @@ function deepvue(dvOf, h) {
       own.isintraday = res.isintraday; own.isdaily = res.isdaily; own.isweekly = res.isweekly; own.ismonthly = res.ismonthly; own.isdwm = res.isdwm;
       var dw = drawingsOf(bar);
       own.label = dw.label; own.line = dw.line; own.box = dw.box;
-      cur.live = liveReqs(p); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
+      cur.live = liveReqs(paramsOf); cur.bar = bar; cur.tf0 = tf0; cur.sym0 = bar.symbol;
       own.tf = once.tf;
       // bar.symbol(alias) is the same accessor as bar.tf(alias) in Deepvue
       own.symbol = once.symbol;
@@ -872,8 +882,7 @@ function deepvue(dvOf, h) {
       // markers: Deepvue's number (or true) shows one, null hides it; at an absolute location the number is its price.
       // <key>_color colours a line, step, histogram or marker on this bar; a barcolor is a colour or a palette key
       for (var ok2 in def.outputs) {
-        var od2 = def.outputs[ok2], pv = palettes[ok2] || {}, col = r[ok2 + "_color"];
-        var colourOf = function (c) { return typeof c !== "string" ? null : (Object.prototype.hasOwnProperty.call(pv, c) ? pv[c] : c); };
+        var od2 = def.outputs[ok2], pv = palettes[ok2] || NO_PALETTE, col = r[ok2 + "_color"];
         if (od2.type === "marker" && r[ok2] !== undefined) {
           var mv = r[ok2];
           r[ok2] = markers[ok2] && markers[ok2].absolute ? (typeof mv === "number" && isFinite(mv) ? mv : null)
@@ -881,11 +890,11 @@ function deepvue(dvOf, h) {
         }
         if (od2.type === "barcolor") {
           var bv = r[ok2];
-          r[ok2] = typeof bv === "string" ? colourOf(bv) : (bv === null || bv === false || bv === undefined ? (col !== undefined && col !== null ? colourOf(col) : bv) : bv);
+          r[ok2] = typeof bv === "string" ? colourIn(pv, bv) : (bv === null || bv === false || bv === undefined ? (col !== undefined && col !== null ? colourIn(pv, col) : bv) : bv);
           continue;
         }
         if (od2.barColor && col !== undefined && col !== null && r[ok2] !== null && r[ok2] !== undefined && typeof r[ok2] !== "object") {
-          var cc = colourOf(col);
+          var cc = colourIn(pv, col);
           if (cc) r[ok2] = { value: r[ok2], color: cc };
         }
       }
@@ -3458,9 +3467,12 @@ function __run(IN) {
   var out = {};
   var typeOf = {};
   var atOf = {};                 // (M3) the value markers, decided once
+  var whoOf = {}, putEarly = [], putLate = [];   // (2026-12-21) each output's name in a refusal, and which pass fills it
   for (var k = 0; k < keys.length; k++) {
     var kk = keys[k], odk = __def.outputs[kk] || {}, tk = String(odk.type || "line");
     typeOf[kk] = tk;
+    whoOf[kk] = "outputs." + kk;
+    if (tk !== "hline") (tk === "fill" ? putLate : putEarly).push(kk);
     if (tk === "hline") continue;
     out[kk] = new Array(n);
     if (odk.barColor === true || tk === "candles" || tk === "fill") out[kk + "__color"] = new Array(n);
@@ -3573,8 +3585,9 @@ function __run(IN) {
     var r = __def.compute(bar);
     if (__readsPending) throw new Error("UCT-READS-PENDING: the host is computing this run's reads");
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
-    for (var k2 = 0; k2 < keys.length; k2++) __put(keys[k2], r ? r[keys[k2]] : undefined, false);
-    for (var k4 = 0; k4 < keys.length; k4++) __put(keys[k4], r ? r[keys[k4]] : undefined, true);
+    // (2026-12-21) each pass walks only the outputs it fills (lines and the rest, then fills): every output went through both
+    for (var k2 = 0; k2 < putEarly.length; k2++) __put(putEarly[k2], r ? r[putEarly[k2]] : undefined, false);
+    for (var k4 = 0; k4 < putLate.length; k4++) __put(putLate[k4], r ? r[putLate[k4]] : undefined, true);
   }
   __parts.flush();               // 'bar.rows': each table drawn once, from its newest call
   __running = false;
@@ -3687,7 +3700,7 @@ function __run(IN) {
   for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
   // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs
   function __put(key, val, late) {
-    var od = __def.outputs[key] || {}, t = typeOf[key], who = "outputs." + key;
+    var od = __def.outputs[key] || {}, t = typeOf[key], who = whoOf[key];
     if (t === "hline" || (t === "fill") !== late) return;
     if (t === "candles") {
       var cs = val && typeof val === "object" ? val : null;
