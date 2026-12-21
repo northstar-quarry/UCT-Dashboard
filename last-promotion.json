@@ -1,8 +1,8 @@
 {
-  "promoted_sha": "633bf2c3720b103e0d44e6be1fd7719c5ce63502",
-  "master_sha": "633bf2c3720b103e0d44e6be1fd7719c5ce63502",
-  "gate_run_id": "50800076337",
+  "promoted_sha": "ae8583ca98cb5147ebf1791274f13c3d2b058ba9",
+  "master_sha": "ae8583ca98cb5147ebf1791274f13c3d2b058ba9",
+  "gate_run_id": "50812042522",
   "range_scan_state": "EXECUTED",
   "range_scan_verdict": "CLEAN",
-  "ts": "2026-12-21T12:52:30.236934Z"
+  "ts": "2026-12-21T13:50:26.508205Z"
 }
