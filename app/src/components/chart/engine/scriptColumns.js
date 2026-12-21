@@ -373,12 +373,48 @@ function errorColumns(def, code, message) {
  */
 export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const all = Array.isArray(bars) ? bars : []
-  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : pageBars())
-  if (win === all) return windowColumns(def, all, inputs, ctx, computeFor)
-  // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
-  // are computed on those bars too, which no longer start at the symbol's first bar.
-  const cols = windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false }, computeFor)
-  return onChartBars(cols, win, all)
+  const most = workerClient() ? SCRIPT_MAX_BARS : pageBars()
+  // (a page run is synchronous: a stop that fits a shorter history is run again at once, at most FIT_TRIES times)
+  for (let pass = 0; ; pass += 1) {
+    const fit = fitted.get(fitKeyOf(def, inputs, ctx))
+    const cap = fit ? Math.min(most, fit.bars) : most
+    const win = scriptWindowOf(all, cap)
+    const cols = win === all ? windowColumns(def, all, inputs, ctx, computeFor)
+      // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
+      // are computed on those bars too, which no longer start at the symbol's first bar.
+      : onChartBars(windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false }, computeFor), win, all, !!fit && cap < most)
+    const again = fitted.get(fitKeyOf(def, inputs, ctx))
+    if (pass >= FIT_TRIES || !again || again === fit) return cols
+  }
+}
+
+// ⭐⭐ (2026-12-21) A PROGRAM WHOSE WORK GROWS WITH THE SQUARE OF THE HISTORY FITS A SHORTER ONE, never refused outright.
+// Deepvue's own scripts loop over every earlier bar on every bar ("highest volume since IPO": P2P Volume, Volume Pro): at
+// 4,000 five-minute bars they draw, and at the 12,000 to 30,000 a backfilled intraday chart holds the work limit
+// (linear in the bars: `scriptLimits.js`) stopped them, "not drawn". Deepvue loads less intraday history, and the scripts
+// say they compare against the bars loaded. A stopped run names the bar it had reached; its work being c*i a bar, the
+// history that fits is reached^2 / bars (a share under it), and the run is asked again on that many newest bars. Stopped by
+// the clock instead (a page run's 4 s), the bars it reached are the bars that fit in that time. A loop that never ends
+// reaches about as far on any history, so its refit is smaller each time and ends under FIT_MIN: refused, as before.
+const FIT_SHARE = 0.85
+const FIT_MIN = 500
+const FIT_TRIES = 2
+const fitted = new Map()             // fitKeyOf -> { bars, tries }
+function fitKeyOf(def, inputs, ctx) {
+  const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
+  return `${def && def.id}|${hashText(source)}|${ctx && ctx.tf}|${JSON.stringify(inputs || {})}`
+}
+/** A run stopped on its work: the shorter history it fits, remembered for this script on this timeframe. True when one was. */
+function fitAfterStop(def, inputs, ctx, n, error) {
+  const work = error && error.code === 'script:work-limit'
+  if (!error || (!work && error.code !== 'script:deadline') || !Number.isInteger(error.reached) || error.reached <= 0) return false
+  const k = fitKeyOf(def, inputs, ctx)
+  const prev = fitted.get(k)
+  const tries = (prev ? prev.tries : 0) + 1
+  const bars = Math.floor(FIT_SHARE * (work ? error.reached * error.reached / n : error.reached))
+  if (tries > FIT_TRIES || bars < FIT_MIN || bars >= n) return false
+  fitted.set(k, { bars, tries })
+  return true
 }
 
 function windowColumns(def, bars, inputs, ctx, computeFor) {
@@ -426,7 +462,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
       read: reads.supply ? reads.supply.read : null }).then((a) => {
       // a newer run of this pane took its place, or the worker is gone: the key is asked again (then on the page)
       if (a.superseded || a.unavailable) memo.delete(key)
-      else { entry.state = 'done'; if (a.error) entry.error = a.error; else landed(a); if (entry.columns) rememberPicture(pane, list, entry.columns) }
+      else { entry.state = 'done'; if (a.error) { entry.error = a.error; fitAfterStop(def, inputs, ctx, list.length, a.error) } else landed(a); if (entry.columns) rememberPicture(pane, list, entry.columns) }
       if (!a.superseded) notifyColumnsLanded()
     })
     return pendingPicture(pane, list)
@@ -435,8 +471,9 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     try {
       landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) }))
     } catch (e) {
-      entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message }
+      entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message, ...(Number.isInteger(e.reached) ? { reached: e.reached } : {}) }
         : { code: 'script:runtime', message: String((e && e.message) || e) }
+      fitAfterStop(def, inputs, ctx, list.length, entry.error)
     }
     entry.state = 'done'
   }
@@ -481,7 +518,7 @@ export function scriptRunPendingOf(def, cols) {
 }
 
 /** For tests: forget every memoised run (the loaded sandbox is kept). */
-export function resetScriptColumns() { memo.clear(); pictures.clear() }
+export function resetScriptColumns() { memo.clear(); pictures.clear(); fitted.clear() }
 /** For tests and the warm path: load the sandbox now, so the next ask runs synchronously. */
 export async function warmScriptLane() {
   if (!_install) throw new Error('the script sandbox is not installed (jsLane/install.js)')

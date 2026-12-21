@@ -580,6 +580,12 @@ function deepvue(dvOf, h) {
     drawn.push(id);
     return id;
   };
+  // (2026-12-21) a drawing a program names itself (a table: Deepvue's "summary") makes room the same way: the oldest of the
+  // unnamed ones gives way. Volume Pro's HVE labels filled the cap and its table was refused with the whole run
+  var roomFor = function (id) {
+    if (typeof id === "string" && __objs.has(id)) return;
+    while (drawn.length && __caps && __objs.size >= __caps.maxDrawings) __lib0.remove(drawn.shift());
+  };
   var __lib0 = null;
   var styleOf = function (st) {
     var k = typeof st === "string" ? st.replace(/^label_/, "") : null;
@@ -766,7 +772,7 @@ function deepvue(dvOf, h) {
       // own properties, never assignments: bar's own readers (session, time, ...) are getters with no setter
       for (var ok in own) Object.defineProperty(vb, ok, { value: own[ok], writable: true, enumerable: true, configurable: true });
       var r = program().compute(vb);
-      pendingTables.forEach(function (t) { __dvTable(bar, t.id, t.position, t.cells, t.opts); });
+      pendingTables.forEach(function (t) { roomFor(t.id); __dvTable(bar, t.id, t.position, t.cells, t.opts); });
       if (!r || typeof r !== "object") return r;
       // a declared table output: Deepvue's declarative form returns its cells ({ column, row, text, ...style })
       for (var tk in tables) {
