@@ -11,6 +11,9 @@
 //   F3 a STALE device copy under the lake is still refused, and the typed tail still asks the server for it
 //   F4 CONTROL: the same rows from the lake alone (no device rows): behind the clock, as before (and the typed tail asks)
 //   F5 CONTROL: the extended view of the same key (the device copy holds the regular session only): behind, as before
+//   F6 (red first) a stale PUSHED bar the entry keeps over the device's complete row of that bucket (the stream's part of
+//      it): the joined entry is never displayable on the stamp (the clock judges it, the typed tail asks); or the row is
+//      the device's. F6b CONTROL: without the pushed bar the row is the device's and the entry displayable
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -36,11 +39,11 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
-async function make({ device: withDevice = true } = {}) {
-  const cur = { through: et(11, 1) }
-  const device = { peek: () => null, read: vi.fn(() => { const c = { rows: thin(), through: cur.through, savedAt: cur.through * 1000 }; return new Promise((res) => setTimeout(() => res(c), 10)) }) }
+async function make({ device: withDevice = true, at = et(11, 1, 30), through = et(11, 1) } = {}) {
+  const cur = { through, rows: thin() }
+  const device = { peek: () => null, read: vi.fn(() => { const c = { rows: cur.rows, through: cur.through, savedAt: cur.through * 1000 }; return new Promise((res) => setTimeout(() => res(c), 10)) }) }
   const io = { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} }
-  vi.setSystemTime(et(11, 1, 30) * 1000)
+  vi.setSystemTime(at * 1000)
   const request = vi.fn(() => new Promise(() => {}))
   const store = createBarStore({ request, device: withDevice ? device : null, io, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: null })
@@ -104,4 +107,46 @@ describe('a quiet name\'s device rows under another copy\'s name are judged by t
     expect(b.pf.peekDisplayable('QUIET', '5', { showExtended: true })).toBe(false)
     b.store.dispose()
   })
+
+  // ⛔ (2026-12-21) THE STAMP VOUCHES FOR THE DEVICE'S ROWS ONLY. The name traded once today, at 10:20. This page saw that
+  // bucket's first seconds from the stream (a pushed frame; no final: the subscription ended) and the device then moved
+  // forward with the complete bar. Where the entry keeps the stream's part of the bucket over the device's complete row
+  // (reducer `_wins`: a pushed row's rev beats a copy's), the stamp says nothing of that candle: the joined entry is
+  // judged by the clock, as it was before this rule, and the server's answer puts the candle right. EITHER holds, never
+  // neither: the 10:20 row is the device's, or the entry is not displayable on the stamp.
+  for (const [name, pushed] of [['F6 a stale PUSHED bar over the device\'s row, the lake joined: never painted on the stamp', true], ['F6b CONTROL: the same with no pushed bar: the device\'s row, displayable', false]]) {
+    it(name, async () => {
+      const T = et(10, 20), whole = { t: T, o: 50, h: 50.9, l: 49.7, c: 50.6, v: 400 }
+      const b = await make({ at: et(10, 19, 30), through: et(10, 19) })
+      vi.setSystemTime(et(10, 20, 20) * 1000)
+      if (pushed) {
+        b.store.registry.dispatch(b.key, { type: ACTION.PUSH_BAR, key: b.key, event: { sym: 'QUIET', t: T, o: 50, h: 50.2, l: 49.9, c: 50.1, v: 100, rev: et(10, 20, 20) * 1000 } })
+        expect(b.store.peek(b.key).developing, 'NON-VACUITY: the frame was taken').toMatchObject({ t: T, src: 'push' })
+      }
+      vi.setSystemTime(et(11, 1, 30) * 1000)
+      b.cur.through = et(11, 1); b.cur.rows = [...thin(), whole]
+      b.pf.deviceWarm('QUIET', '5')
+      await vi.advanceTimersByTimeAsync(30)
+      lake(b)
+      const s = b.store.peek(b.key)
+      expect(s, 'NON-VACUITY: the device moved forward, the lake joined its rows').toMatchObject({ source: 'lake', deviceRows: true, deviceThrough: et(11, 1) })
+      expect(b.pf.deviceVerdict('QUIET', '5').reason).toBe('held:lake')
+      const row = s.bars.find((r) => r.t === T)
+      expect(row, 'NON-VACUITY: the 10:20 bucket is held closed').toBeTruthy()
+      const devices = ['o', 'h', 'l', 'c', 'v'].every((k) => row[k] === whole[k])
+      const shown = b.pf.peekDisplayable('QUIET', '5', { showExtended: false })
+      if (!pushed) expect([devices, shown]).toEqual([true, true])
+      else {
+        expect(devices || shown === false, 'the stream\'s part of a bucket is never painted on the device\'s stamp').toBe(true)
+        if (!devices) {
+          // judged by the clock (8 buckets behind): the typed tail asks the server, whose answer puts the candle right
+          b.request.mockClear()
+          b.pf.tailAhead('QUIET', '5', { showExtended: false })
+          await vi.advanceTimersByTimeAsync(5)
+          expect(b.request, 'judged by the clock: behind, asked').toHaveBeenCalled()
+        }
+      }
+      b.store.dispose()
+    })
+  }
 })
