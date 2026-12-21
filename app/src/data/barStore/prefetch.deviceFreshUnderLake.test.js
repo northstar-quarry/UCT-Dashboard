@@ -13,7 +13,8 @@
 //   F5 CONTROL: the extended view of the same key (the device copy holds the regular session only): behind, as before
 //   F6 (red first) a stale PUSHED bar the entry keeps over the device's complete row of that bucket (the stream's part of
 //      it): the joined entry is never displayable on the stamp (the clock judges it, the typed tail asks); or the row is
-//      the device's. F6b CONTROL: without the pushed bar the row is the device's and the entry displayable
+//      the device's. F6t (red first) the same for a bar a TICK opened. F6b CONTROL: with no live bar the row is the
+//      device's and the entry displayable
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -114,15 +115,19 @@ describe('a quiet name\'s device rows under another copy\'s name are judged by t
   // (reducer `_wins`: a pushed row's rev beats a copy's), the stamp says nothing of that candle: the joined entry is
   // judged by the clock, as it was before this rule, and the server's answer puts the candle right. EITHER holds, never
   // neither: the 10:20 row is the device's, or the entry is not displayable on the stamp.
-  for (const [name, pushed] of [['F6 a stale PUSHED bar over the device\'s row, the lake joined: never painted on the stamp', true], ['F6b CONTROL: the same with no pushed bar: the device\'s row, displayable', false]]) {
+  for (const [name, live] of [
+    ['F6 a stale PUSHED bar over the device\'s row, the lake joined: never painted on the stamp', 'push'],
+    ['F6t a stale TICK-opened bar over the device\'s row, the lake joined: never painted on the stamp', 'tick'],
+    ['F6b CONTROL: the same with no live bar: the device\'s row, displayable', null],
+  ]) {
     it(name, async () => {
       const T = et(10, 20), whole = { t: T, o: 50, h: 50.9, l: 49.7, c: 50.6, v: 400 }
       const b = await make({ at: et(10, 19, 30), through: et(10, 19) })
       vi.setSystemTime(et(10, 20, 20) * 1000)
-      if (pushed) {
-        b.store.registry.dispatch(b.key, { type: ACTION.PUSH_BAR, key: b.key, event: { sym: 'QUIET', t: T, o: 50, h: 50.2, l: 49.9, c: 50.1, v: 100, rev: et(10, 20, 20) * 1000 } })
-        expect(b.store.peek(b.key).developing, 'NON-VACUITY: the frame was taken').toMatchObject({ t: T, src: 'push' })
-      }
+      const pushed = live != null
+      if (live === 'push') b.store.registry.dispatch(b.key, { type: ACTION.PUSH_BAR, key: b.key, event: { sym: 'QUIET', t: T, o: 50, h: 50.2, l: 49.9, c: 50.1, v: 100, rev: et(10, 20, 20) * 1000 } })
+      if (live === 'tick') b.store.registry.dispatch(b.key, { type: ACTION.TICK_FALLBACK, key: b.key, event: { sym: 'QUIET', price: thin().at(-1).c, ts: et(10, 20, 20) * 1000 } })
+      if (pushed) expect(b.store.peek(b.key).developing, 'NON-VACUITY: the live bar was opened').toMatchObject({ t: T, src: live })
       vi.setSystemTime(et(11, 1, 30) * 1000)
       b.cur.through = et(11, 1); b.cur.rows = [...thin(), whole]
       b.pf.deviceWarm('QUIET', '5')
