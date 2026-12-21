@@ -1594,6 +1594,23 @@ function _supersededFrom(state, from, to, keepOlder, ctx) {
   for (const [a, c] of state.sealedSpans || []) if (a < from) spans = addSpan(spans, a, Math.min(c, from))
   return Object.freeze({ ...state, ...kept, sealedSpans: spans, localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < from ? state.localHoleFrom : null })
 }
+/**
+ * (`_applyLocal`, a device copy landing) IS THE PUSHED FORMING BAR `dev` BEHIND THE COPY, so that the copy's own row of its
+ * bucket stands in its place? Both of:
+ *   older   the stream wrote it before the moment the copy is complete to (its `rev`: the broadcaster's millisecond clock,
+ *           api/services/bar_broadcaster.py; the copy's `through`, a minute's end). Every trade it holds was then made
+ *           before that minute ended, so the copy's minutes hold it too. A `rev` that is not a time proves nothing: older.
+ *   held    the copy holds that bucket: its closed row (`rows`) or its forming row (`devIn`). A copy with no row of the
+ *           bucket (a regular-hours copy under a pre-market bar, a minute not published yet) takes nothing away.
+ * A copy with no stamp judges nothing.
+ */
+function _pushedBehind(dev, p, rows, devIn) {
+  const through = numOrNull(p.through)
+  if (through == null || revOf(dev.rev) >= through * 1000) return false
+  if (devIn && devIn.t === dev.t) return true
+  for (let i = rows.length - 1; i >= 0 && rows[i].t >= dev.t; i--) if (rows[i].t === dev.t) return true
+  return false
+}
 function applyLocal(state, action, ctx, source) {
   const out = _applyLocal(state, action, ctx, source)
   if (out === state) return state
@@ -1862,6 +1879,14 @@ function _applyLocal(state, action, ctx, source) {
   // is never dropped here: a push re-sources the bar it touches (PUSH), and a TICK keeps it LOCAL but marks it `ticked`
   // (applyTick), a live observation, the same distinction applyRest makes (review of #2549, P2-L1).
   if (source === 'device' && dev && dev.src === DEV_SRC.LOCAL && !dev.ticked) dev = null
+  // ⛔ (2026-12-21, review of #5761) ...AND A PUSHED BAR THE STREAM LEFT BEHIND YIELDS TO THE DEVICE'S ROW OF ITS BUCKET
+  // (`_pushedBehind`). A row ahead of the selection rides the stream for a while and then leaves it; its last pushed bar
+  // stayed the entry's forming bar, and nothing judged its age again. The device's newer forming row of that bucket was
+  // discarded for it (a 60m bar could paint most of an hour old), and past the roll it was closed INTO the rows with its
+  // millisecond `rev`, where it beat the device's complete row of the bucket (`_wins`: the copy's rows carry none): the
+  // chart drew a closed bar built from part of its bucket. A pushed bar written at or after the moment the copy is
+  // complete to is still the newer word and stays, as ever.
+  else if (source === 'device' && dev && dev.src === DEV_SRC.PUSH && _pushedBehind(dev, p, rows, devIn)) dev = null
   let st = { ...working, bars, sealedSpans: spans }
   if (devIn && (!dev || devIn.t > dev.t)) {
     if (dev) { ({ bars } = closeDeveloping(st, bars)); st = { ...st, bars } }
