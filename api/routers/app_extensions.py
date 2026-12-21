@@ -39,13 +39,14 @@ def _principal(scope: str):
     """Bearer (the extension token) -> {user, token_id}. Never the cookie: these doors are for code
     that runs outside the WebView, and a browser page has no reason to knock on them."""
 
-    def dependency(authorization: Optional[str] = Header(None)) -> dict:
+    # Named for api/auth_surface_check.GUARD_NAMES (matched by __name__): this IS the gate.
+    def require_app_extension_token(authorization: Optional[str] = Header(None)) -> dict:
         try:
             return svc.resolve(_bearer(authorization), scope)
         except svc.ExtensionError as e:
             raise HTTPException(status_code=e.status, detail=e.reason, headers=_NO_STORE) from e
 
-    return dependency
+    return require_app_extension_token
 
 
 class TokenBody(BaseModel):
