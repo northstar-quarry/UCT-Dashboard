@@ -149,9 +149,22 @@ def test_a_restarted_process_serves_today_s_sets_without_building_on_the_reader(
     assert ds.pending_deal_symbols() == {"P1", "HAND"}                # restored + today's hand list
     assert ds.completed_deal_symbols() == {"C1"}
     assert len(builds) == 1, "the reader built instead of serving the carried sets"
-    assert spawned == [1], "a restored set must start the background refresh at once"
+    assert spawned == [], "a set restored inside its life must not refresh at boot"
+    clock["t"] += 150                                                 # past the set's own 100 s ttl
+    assert ds.pending_deal_symbols() == {"P1", "HAND"} and spawned == [1]
     ds._refresh_sets()
     assert ds.pending_deal_symbols() == {"P2"}
+
+
+def test_a_restored_set_already_past_its_life_refreshes_at_once(_world, _volume, monkeypatch):
+    clock, builds = _world
+    spawned = []
+    monkeypatch.setattr(ds, "_spawn_sets_refresh", lambda: spawned.append(1))
+    ds.pending_deal_symbols()
+    _new_process(monkeypatch)
+    clock["t"] += 150                                                 # the restart came after the ttl
+    assert ds.pending_deal_symbols() == {"P1", "HAND"}
+    assert spawned == [1] and len(builds) == 1
 
 
 def test_another_day_s_copy_is_never_served(_world, _volume, monkeypatch):

@@ -1441,7 +1441,10 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
     threading.Thread(target=_delayed, daemon=True, name="research-panel-warmer").start()
 
 
-ROUND0_WARM_STEPS = ("etf-index-symbols", "positioning-overview", "breadth-live", "breadth-260")
+# Cheapest first (2026-12-20, production boot log: etf-index 2.2 s, breadth-live 0.1 s; the positioning overview took
+# 39.3 s at 41-66% of the leader through the first round of member requests on a boot with no carried copy, so it
+# goes last; from the next boot on it is adopted from the volume in milliseconds).
+ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "positioning-overview")
 
 
 def _round0_warm_step(label: str):
