@@ -38,7 +38,7 @@ import threading
 import time
 import zoneinfo
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from api.services import bars_window, held_only
 
@@ -788,6 +788,101 @@ def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
             if spec.get("type") != "background" and len(col) >= MIN_RANGE_VALUES and not _fired(col):
                 out.append(Finding("never-fires", key, f"`{_label(key, spec)}` never fired"))
     return out
+
+
+#: ⭐⭐ (2026-12-21, rig capability-N041 "a mark for days that trade over 9 million shares" on AAPL, 5 notes before and 5
+#: after the ONSET_RULE reword of #5635) THE MEMBER'S OWN LEVEL CAN HOLD ON EVERY BAR. Every AAPL day trades over 9 million
+#: shares, so a right build marked every bar; `fires-every-bar` went back as a repair, and the only change that kept the
+#: member's 9 million was to mark the first day of each run: a cross that never fired on AAPL (shipped as "never fired")
+#: or fired once on the window's first bar. A mark on every bar is then a TRUE reading of the member's own number: it is
+#: said as advice (`LEVEL_EVERY_BAR`), never repaired. Held only when all three are shown: the build compares a bar field
+#: with a setting whose default is a number the member wrote, the bars are past that number on nearly every bar, and the
+#: run made again with that setting moved past every bar stops the mark (the mark follows the member's level, not a fault).
+LEVEL_EVERY_BAR = "level-every-bar"
+_MEMBER_NUMBER_RX = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(million|mln|mil|m|billion|bn|b|thousand|k)?"
+                               r"\b(?!\s*%|\.\d)", re.I)
+_NUMBER_SCALE = {"million": 1e6, "mln": 1e6, "mil": 1e6, "m": 1e6, "billion": 1e9, "bn": 1e9, "b": 1e9,
+                 "thousand": 1e3, "k": 1e3}
+#: a comparison of a bar's own field with a setting: `bar.volume > bar.input.bigVol`, or written the other way round
+_BAR_FIELD = r"bar\s*\.\s*(open|high|low|close|volume)\b"
+_SETTING = r"bar\s*\.\s*input\s*\.\s*(\w+)"
+_FIELD_VS_SETTING_RX = re.compile(_BAR_FIELD + r"\s*(>=?|<=?)\s*" + _SETTING)
+_SETTING_VS_FIELD_RX = re.compile(_SETTING + r"\s*(>=?|<=?)\s*" + _BAR_FIELD)
+_ROW_FIELD = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}
+_FLIPPED = {">": "<", ">=": "<=", "<": ">", "<=": ">="}
+#: the share of its fired bars a mark may keep once its level is moved past every bar, and still be the level's mark
+LEVEL_MOVED_KEEPS = 0.02
+
+
+def member_numbers(*texts: Any) -> List[float]:
+    """The numbers the member wrote ("9 million", "9M", "9,000,000", "50"), never a percentage."""
+    out: List[float] = []
+    for text in texts:
+        for num, unit in _MEMBER_NUMBER_RX.findall(text if isinstance(text, str) else ""):
+            try:
+                out.append(float(num.replace(",", "")) * _NUMBER_SCALE.get(unit.lower(), 1.0))
+            except ValueError:
+                continue
+    return out
+
+
+def _past(value: float, op: str, level: float) -> bool:
+    return {">": value > level, ">=": value >= level, "<": value < level, "<=": value <= level}[op]
+
+
+def member_level_every_bar(source: Any, meta: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
+                           numbers: Sequence[float]) -> List[Tuple[str, str, str, float, float]]:
+    """Each comparison of a bar field with a setting whose default is a number the member wrote, that the bars are past
+    on nearly every bar: ``(field, op, setting, level, a value of the setting past every bar)``."""
+    inputs = meta.get("inputs") if isinstance(meta, Mapping) else None
+    if not isinstance(source, str) or not numbers or not isinstance(inputs, Mapping) or len(bars) < EVERY_BAR_MIN:
+        return []
+    found = [(f, op, k) for f, op, k in _FIELD_VS_SETTING_RX.findall(source)]
+    found += [(f, _FLIPPED[op], k) for k, op, f in _SETTING_VS_FIELD_RX.findall(source)]
+    out: List[Tuple[str, str, str, float, float]] = []
+    for field_, op, key in found:
+        spec = inputs.get(key)
+        level = spec.get("default") if isinstance(spec, Mapping) else None
+        if (not isinstance(level, (int, float)) or isinstance(level, bool) or not math.isfinite(level)
+                or not any(math.isclose(level, n, rel_tol=1e-6) for n in numbers)):
+            continue
+        vals = _finite([b.get(_ROW_FIELD[field_]) for b in bars])
+        if len(vals) < EVERY_BAR_MIN or sum(1 for x in vals if _past(x, op, level)) < EVERY_BAR_SHARE * len(vals):
+            continue
+        moved = max(vals) * 2 + 1 if op.startswith(">") else min(vals) - abs(min(vals)) - 1
+        out.append((field_, op, key, float(level), moved))
+    return out
+
+
+def held_member_level(findings: List[Finding], source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any],
+                      bars: Sequence[Mapping[str, Any]], numbers: Sequence[float],
+                      run: Callable[[Dict[str, Any]], Any]) -> Tuple[List[Finding], List[Finding]]:
+    """(the findings, advice): a `fires-every-bar` whose mark is the member's own level holding on nearly every bar of
+    this chart (`member_level_every_bar`; ``run(inputs) -> the run`` proves the mark follows that level) is advice
+    (`LEVEL_EVERY_BAR`), never a repair. Never raises: no proof, the findings as they were."""
+    every = [f for f in findings if f.code == "fires-every-bar"]
+    levels = member_level_every_bar(source, meta, bars, numbers) if every else []
+    if not levels:
+        return findings, []
+    outs = _outputs(meta)
+    held: Dict[str, Tuple[str, str, float, int]] = {}
+    for field_, op, key, level, moved in levels:
+        try:
+            columns2 = (run({key: moved}) or {}).get("columns") or {}
+        except Exception:                              # noqa: BLE001 -- the moved run is evidence, never a new fault
+            continue
+        for f in every:
+            fired = len(_fired(columns.get(f.key)))
+            if f.key not in held and fired and len(_fired(columns2.get(f.key))) <= LEVEL_MOVED_KEEPS * fired:
+                held[f.key] = (field_, op, level, fired)
+    advice: List[Finding] = []
+    for k, (field_, op, level, fired) in held.items():
+        side = "over" if op.startswith(">") else "under"
+        advice.append(Finding(LEVEL_EVERY_BAR, k,
+                              f"`{_label(k, outs.get(k, {}))}` marks {fired} bars, nearly every bar, because this chart's "
+                              f"{field_} is {side} the {plain_number(level)} you named on nearly every bar; a level "
+                              f"further {'up' if side == 'over' else 'down'} would mark fewer"))
+    return [f for f in findings if not (f.code == "fires-every-bar" and f.key in held)], advice
 
 
 def check_crowded(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
@@ -1984,7 +2079,8 @@ MEMBER_FACTS: Dict[str, Any] = {
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         # advice: the look the member may choose to change
-        "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE)},
+        "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE,
+        LEVEL_EVERY_BAR)},
 }
 #: said in place of a fact that still reads like a note to the assistant
 NOT_AS_EXPECTED = "one part of it did not come out as expected"
@@ -2647,9 +2743,11 @@ def run_facts_text(facts: Any) -> str:
         return ""
 
 
-def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
-    """`_verify_js`, with the build's lint findings (`with_lints`)."""
-    return with_lints(_bounded(_verify_js, source, message, chart, bars), "js", source, message)
+def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
+              earlier: Sequence[Any] = ()) -> Verdict:
+    """`_verify_js`, with the build's lint findings (`with_lints`). ``earlier``: the member's earlier words in this
+    conversation, where a number they named may live (`held_member_level`)."""
+    return with_lints(_bounded(_verify_js, source, message, chart, bars, earlier), "js", source, message)
 
 
 def js_daily_supply(sym: str, tf: str) -> Any:
@@ -2972,7 +3070,8 @@ def unread(v: "Verdict", empty: set) -> None:
         v.facts = {**{k: x for k, x in v.facts.items() if k != "quiet"}, "events": [], "unread": sorted(empty)}
 
 
-def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
+def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None,
+               earlier: Sequence[Any] = ()) -> Verdict:
     """Run a JavaScript build on the chart's own bars and check it. ``Verdict(ran=False)`` when it cannot run here.
     NEVER raises."""
     started = time.monotonic()
@@ -3111,6 +3210,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         if reach:
             v.facts = {**v.facts, "unseen": reach["unseen"], "seen_states": reach["seen"]}
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
+        # ⭐⭐ (2026-12-21) a mark on every bar that is the member's own level holding on every bar: advice, not a repair
+        v.findings, held_level = held_member_level(v.findings, source, meta, cols, rows,
+                                                   member_numbers(message, *(earlier or ())),
+                                                   lambda on: ssl.run(source, rows, inputs=on, **given))
+        v.advice = held_level + v.advice
         unread(v, empty)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn

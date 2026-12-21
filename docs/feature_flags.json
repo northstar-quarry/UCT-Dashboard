@@ -4795,7 +4795,7 @@
       ],
       "default": "unset = on (each good current-week build is also written to the shared cache as calendar_weekly_carry with a 30 min TTL, carried by cache_snapshot; a pod whose stale slot is empty re-seeds it from that copy with its original build time, same Monday and good weeks only); 0 = the behaviour before 2026-12-20",
       "owner": "iOS app program (lane Q, post-deploy speed)",
-      "note": "Lane Q 2026-12-20: _WEEKLY_STALE is a module dict, so every boot started empty and the first /api/calendar and /api/calendar/wire after a deploy paid the provider build plus the 30 s TBD-session resolver on the request path (5-40 s in round 0 of every post-deploy run measured on production). Rails: tests/test_calendar_weekly_carry.py."
+      "note": "Lane Q 2026-12-20: _WEEKLY_STALE is a module dict, so every boot started empty and the first /api/calendar and /api/calendar/wire after a deploy paid the provider build plus the 30 s TBD-session resolver on the request path (5-40 s in round 0 of every post-deploy run measured on production). Rails: tests/test_calendar_weekly_carry.py. 2026-12-21: moved from the shared cache (a 1,000-entry LRU that evicted the carry before the deploy: /api/calendar 26.5 s in round 0) to DATA_DIR/calendar_weekly_carry.json."
     },
     "DEAL_STATUS_SETS_CARRY": {
       "repo": "uct-dashboard",
@@ -4821,7 +4821,7 @@
       "where": [
         "web"
       ],
-      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) and the 260-day breadth window, one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
+      "default": "unset = on (a 'round0-warmer' thread builds etf-index-symbols, the positioning overview, the live breadth payload (breadth_live.warm + compute_live) the 260-day breadth window and the rs-rankings JSON body, the shared breadth brief and the deep breadth analogues (2026-12-21), one at a time, from the start of the lifespan); 0 = not started (the behaviour before 2026-12-20)",
       "note": "Lane Q 2026-12-20 (production post-deploy harness): in round 0 (+23 s) and the next deploys' first rounds, etf-index-symbols 5.6-32.5 s, positioning overview 22.3-41.0 s, breadth brief 7.9-45.8 s. The dashboard chain starts at +20 s and reaches its breadth steps minutes later; it never built the 260-day window or the live payload. Rails: tests/test_round0_warm_carries.py."
     },
     "POSITIONING_OVERVIEW_CARRY": {
@@ -4863,6 +4863,45 @@
       "default": "unset = 120 (a carried overview already past its 10 min life is served for up to 120 s after it is adopted before its background refresh starts); 0 = refresh at once (the behaviour of #5672); clamped to 0..900",
       "owner": "iOS app program (lane Q, post-deploy speed)",
       "note": "Lane Q 2026-12-21 (first market-hours deploy, production boot log): the adopted copy was stale, so its refresh thread ran at 40-78% of the leader from boot+11 s to +31 s, inside the first round of member requests. Rails: tests/test_round0_warm_carries.py (mutation-proved)."
+    },
+    "BREADTH_HEAL_PER_DAY_TURNS": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/breadth_self_heal.py::_per_day_turns_enabled, read at each heal_lane_pass",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (the web breadth heal passes, boot / auto / loop, take one background-lane turn per session, with the lane's pause between sessions); 0 = one turn around the whole pass (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production /api/health bg_lane stats): the boot pass ran as ONE lane item of 115.2 s (+610 to +726 s), so the lane's one-item-then-pause bound could not bound it. Rails: tests/test_breadth_self_heal.py (mutation-proved), tests/test_bg_lane.py."
+    },
+    "BREADTH_BRIEF_SERVE_TTL_S": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/routers/breadth_monitor.py::_brief_serve_ttl_s, read at each default GET /api/breadth-monitor/brief",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 30 (the default brief, no date and no checkpoint, is made once and shared for 30 s; for 120 s more the held copy is served while one background thread makes the next); 0 = every request builds its own (before 2026-12-21); clamped to 0..600",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production market hours): every request rebuilt the snapshot and composed the brief: p50 0.9 s, p95 7.5 s, max 31.5 s at 10:55-11:10 ET; 19.4 s in a deploy's first round. Also made by the round0-warmer (BOOT_ROUND0_WARM). Rails: tests/test_breadth_brief_snapshot.py (mutation-proved), tests/test_round0_warm_carries.py."
+    },
+    "BREADTH_DIV_OK_CARRY": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-21",
+      "read_at": "api/services/breadth_self_heal.py::_div_carry_enabled, read at each divergence check and each recorded agreement",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = on (a day whose stored row agreed with the bars recompute is recorded on the volume, DATA_DIR/breadth_div_ok.json, as {date: sha256 of that row}; a new process skips the recompute only when the row it reads now has the same hash; missing, unreadable or different = recompute as before); 0 = the agreement is remembered in-process only (before 2026-12-21)",
+      "owner": "iOS app program (lane Q, post-deploy speed)",
+      "note": "Lane Q 2026-12-21 (production /api/health bg_lane stats, after #5721): every new web process re-ran the bars recompute for the newest days; the auto heal took 6 lane items and 200 s busy from +622 to +952 s after boot, the post-deploy slow-round window. Rails: tests/test_breadth_self_heal.py (mutation-proved 4 ways)."
     },
     "TICKER_SEARCH_SKIP_VENDOR_MARKED": {
       "repo": "uct-dashboard",

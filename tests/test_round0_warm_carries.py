@@ -218,7 +218,8 @@ def test_every_round0_step_resolves_and_runs_in_order_each_on_its_own(monkeypatc
     m._start_round0_warm_background()
     assert started == ["round0-warmer"]
     assert ran == list(m.ROUND0_WARM_STEPS)
-    assert {"etf-index-symbols", "positioning-overview", "breadth-live", "breadth-260"} == set(ran)
+    assert {"etf-index-symbols", "positioning-overview", "breadth-live", "breadth-260", "rs-rankings-body",
+            "breadth-brief", "breadth-analogues"} == set(ran)
 
 
 def test_knob_off_does_not_start_the_thread(monkeypatch):
@@ -260,3 +261,42 @@ def test_a_stale_adopted_copy_waits_out_the_boot_window_before_refreshing(pos, m
     assert ps.overview()["generated_at"] == "b1"
     _wait_refresh(2, builds)
     assert len(builds) == 2
+
+
+def test_the_rs_rankings_body_is_made_at_boot(monkeypatch):
+    """2026-12-21 first market-hours deploy: the bytes were first made at +660 s, so round 0 made them (12.5 s)."""
+    import api.main as m
+    from api.routers import rs_ranking
+    called = []
+    monkeypatch.setattr(rs_ranking, "warm_body", lambda: called.append(1) or "made")
+    m._round0_warm_step("rs-rankings-body")()
+    assert called == [1]
+    assert m.ROUND0_WARM_STEPS.index("rs-rankings-body") < m.ROUND0_WARM_STEPS.index("positioning-overview")
+
+
+def test_the_breadth_brief_is_made_at_boot_unless_the_summary_is_off(monkeypatch):
+    """2026-12-21 first market-hours deploy: the brief took 19.4 s in round 0."""
+    import api.main as m
+    from api.routers import breadth_monitor
+    from api.services import breadth_brief_writer as writer
+    called = []
+    monkeypatch.setattr(breadth_monitor, "latest_brief", lambda: called.append(1) or {})
+    monkeypatch.setattr(writer, "enabled_for", lambda *a, **k: "on")
+    m._round0_warm_step("breadth-brief")()
+    assert called == [1]
+    monkeypatch.setattr(writer, "enabled_for", lambda *a, **k: "off")
+    m._round0_warm_step("breadth-brief")()
+    assert called == [1]
+    assert m.ROUND0_WARM_STEPS.index("breadth-260") < m.ROUND0_WARM_STEPS.index("breadth-brief")
+
+
+def test_the_breadth_analogues_are_matched_at_boot(monkeypatch):
+    """2026-12-21 first market-hours deploy: the deep analogue match took 12.2 s in round 0."""
+    import api.main as m
+    from api.services import breadth_analogues
+    called = []
+    monkeypatch.setattr(breadth_analogues, "find_deep_analogues", lambda top_n=5, live_row=None: called.append(top_n) or {})
+    m._round0_warm_step("breadth-analogues")()
+    assert called == [5]
+    assert m.ROUND0_WARM_STEPS.index("breadth-analogues") < m.ROUND0_WARM_STEPS.index("positioning-overview")
+

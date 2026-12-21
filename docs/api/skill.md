@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (855)
+## Member session reads (858)
 
 ### Limits
 
@@ -183,6 +183,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/analyst-actions` | paid | research | date, full=0, limit |
 | GET | `/api/analyst/{sym}` | paid | research | {sym}, debug=0 |
 | GET | `/api/app/device-login` | member | auth |  |
+| GET | `/api/app/push/available` | member | auth |  |
 | GET | `/api/app/push/config` | paid | auth |  |
 | GET | `/api/app/push/prefs` | paid | auth |  |
 | GET | `/api/artifact-versions/status` | member | member-workspace |  |
@@ -638,6 +639,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/market-indicators` | paid | market-analytics |  |
 | GET | `/api/market-indicators/search` | paid | market-analytics | q, limit=40 |
 | GET | `/api/market-indicators/{series_id:path}` | paid | market-analytics | {series_id} |
+| GET | `/api/me/drafts` | member | member-workspace | kind |
+| GET | `/api/me/drafts/{kind}/{key}` | member | member-workspace | {kind}, {key} |
 | GET | `/api/me/places` | member | member-workspace | device_id |
 | GET | `/api/me/places/settings` | member | member-workspace |  |
 | GET | `/api/member-series` | member | member-workspace |  |

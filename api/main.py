@@ -1444,7 +1444,15 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
 # Cheapest first (2026-12-20, production boot log: etf-index 2.2 s, breadth-live 0.1 s; the positioning overview took
 # 39.3 s at 41-66% of the leader through the first round of member requests on a boot with no carried copy, so it
 # goes last; from the next boot on it is adopted from the volume in milliseconds).
-ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "positioning-overview")
+# "rs-rankings-body" (2026-12-21, first market-hours deploy): the rankings come back from the cache snapshot
+# (`register_extra`) but their JSON bytes are held per process and were first made at boot+660 s (`WARM_BOOT_DELAY_S`),
+# so round 0 made them inside a member's request (12.5 s at +29 s). Made here they cost ~1.5 s, off the request path.
+# "breadth-brief" (2026-12-21): the shared latest brief (`breadth_monitor.latest_brief`), 19.4 s in round 0 of the
+# first market-hours deploy; made here right after the 260-day window it reads.
+# "breadth-analogues" (2026-12-21): the deep analogue match (2008+ history, held 6 h per process and dropped only by the
+# EOD push) is rebuilt by every new process; 12.2 s in round 0 of the first market-hours deploy.
+ROUND0_WARM_STEPS = ("etf-index-symbols", "breadth-live", "breadth-260", "breadth-brief", "rs-rankings-body",
+                     "breadth-analogues", "positioning-overview")
 
 
 def _round0_warm_step(label: str):
@@ -1465,7 +1473,22 @@ def _round0_warm_step(label: str):
         from api.routers.breadth_monitor import get_breadth_history
         get_breadth_history(days=260)
 
-    return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning,
+    def _rs_body():
+        from api.routers.rs_ranking import warm_body
+        warm_body()
+
+    def _breadth_analogues():
+        from api.services.breadth_analogues import find_deep_analogues
+        find_deep_analogues(top_n=5)                     # the route's default (`top_n=5`, no `date`)
+
+    def _breadth_brief():
+        from api.routers.breadth_monitor import latest_brief
+        from api.services import breadth_brief_writer as writer
+        if writer.enabled_for() != "off":
+            latest_brief()
+
+    return {"etf-index-symbols": _etf_index, "positioning-overview": _positioning, "rs-rankings-body": _rs_body,
+            "breadth-brief": _breadth_brief, "breadth-analogues": _breadth_analogues,
             "breadth-live": _breadth_live, "breadth-260": _breadth_260}[label]
 
 
@@ -7608,9 +7631,8 @@ async def lifespan(app: FastAPI):
                 while True:
                     time.sleep(interval)
                     try:
-                        from api.services import bg_lane    # a background repair: one lane turn
-                        with bg_lane.turn("breadth-self-heal-loop"):
-                            res = breadth_self_heal.heal_recent(10)
+                        # A background repair: one lane turn per session (heal_lane_pass).
+                        res = breadth_self_heal.heal_lane_pass("breadth-self-heal-loop", 10)
                         healed = res.get("healed") or []
                         if healed:
                             print(f"[breadth-heal] loop healed {len(healed)}: "
