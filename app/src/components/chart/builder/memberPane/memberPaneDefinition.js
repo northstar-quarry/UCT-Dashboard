@@ -745,9 +745,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     if (runtimePaneEnabled()) {
       const routed = runtimeRouteOf(t)
       if (routed || runtimeFallbackOf(t)) {
-        return runtimeLaneDefinition({
+        return withDrawingForm(runtimeLaneDefinition({
           source, id, name, t, hostReason: gate.reason, hostGuard: gate.guard, routed, no,
-        })
+        }), { source, id, name, t, enumInputs })
       }
     }
     return no(gate.reason, gate.guard, t)
@@ -2129,6 +2129,53 @@ function routeByCost({ host, source, id, name, t, no }) {
   // (`engine/ordinaryForm.js`), built once, here. It is never stored.
   if (run.ok) return { ...run, costRoute: { moved: true, cost, ordinary: host.definition } }
   return { ...run, costRoute: { moved: false, cost, code: run.guard, why: run.reason } }
+}
+
+// ─── ⭐⭐ (2026-12-21) A PLOT THAT READS A DRAWING BACK, ON A CHART THAT DOES NOT START AT THE LISTING ────────────────
+//
+// `plot(label.get_y(array.last(marks)))` beside a `var` array of labels: the host lane holds every drawing of the script
+// (its object program is clean) and refuses the one plot (`pine:drawing`: a drawing answers with no number there), so the
+// script is saved as a run from the listing. On a chart whose bars do not reach the listing that run is refused whole
+// (`runtime:history-start`), and the labels the host lane draws on that very chart went with it.
+// So the answer carries what such a chart draws (`drawingForm`): the host document of the script WITHOUT those plots, its
+// drawings as the host lane draws them anywhere, and each plot named as not drawn. It is never stored; the chart picks
+// per chart (`engine/ordinaryForm.js`), exactly as it does for a costly script's ordinary form.
+// ⛔ ONLY WHEN (fail closed, else the answer is unchanged): the run is a listing run; the host lane's every refusal is
+// that plot refusal and every output is such a plot (a script with another row, a paint or an alert keeps its answer);
+// its object program holds every drawing step it attempted, and at least one; and the host door then draws it.
+const DRAWING_READ_GUARD = 'pine:drawing'
+/** The sentence a chart off the listing says of one withheld plot (`doorVerifyDrawings.WITHHELD_PART` reads it). */
+export function drawingFormWithheldNote(o) {
+  const title = o && typeof o.title === 'string' && o.title ? ` "${o.title.replace(/[`.]/g, '')}"` : ''
+  const at = o && Number.isInteger(o.line) ? ` (line ${o.line})` : ''
+  return `\`plot\`${title}${at} is not drawn on this chart: its value is read back from the script's drawings bar by bar, `
+    + "which only a run from the symbol's first bar can do, and this chart's bars do not start there. The drawings themselves are drawn."
+}
+function withDrawingForm(run, { source, id, name, t, enumInputs }) {
+  try {
+    const doc = run && run.ok === true ? run.definition : null
+    if (!doc || !doc.compute || doc.compute.kind !== 'runtime' || !doc.meta || doc.meta.runtimeHistory !== 'listing') return run
+    const outs = Array.isArray(t && t.outputs) ? t.outputs : []
+    const readsDrawing = (r) => !!r && r.guard === DRAWING_READ_GUARD
+    if (!outs.length || !outs.every((o) => o && o.kind === 'plot' && readsDrawing(o.refusal))) return run
+    const refusals = [...(Array.isArray(t.refusals) ? t.refusals : []), ...(t.refusal ? [t.refusal] : [])]
+    if (!refusals.length || !refusals.every(readsDrawing)) return run
+    if (((t.presentation && t.presentation.paints) || []).length) return run
+    const ops = t.objects && Array.isArray(t.objects.ops) ? t.objects.ops.length : 0
+    const diag = t.objectDiagnostics || {}
+    if (!(ops > 0) || !(diag.attemptedOps > 0) || diag.droppedOps !== 0 || paneObjectsGate(t).loss.verdict !== 'clean') return run
+    // the translation as the host lane answers the same script without those plots (a clean objects-only program:
+    // `paneGate`): `drawingForm.test.js` holds it to the door's own answer for that script, key for key
+    const drawn = memberPaneDefinitionWithin({ source, id, name, enumInputs, routeHostPartial: false,
+      translation: { ...t, ok: true, refusal: null, refusals: [], outputs: [], selected: -1 } })
+    const form = drawn && drawn.ok === true ? drawn.definition : null
+    if (!form || !form.compute || form.compute.kind !== 'ast' || !(form.objects && Array.isArray(form.objects.ops) && form.objects.ops.length)) return run
+    const withheld = outs.map((o) => ({ title: typeof o.title === 'string' ? o.title : null, line: Number.isInteger(o.line) ? o.line : null }))
+    const notes = outs.map((o) => ({ name: 'Not drawn on this chart', note: drawingFormWithheldNote(o) }))
+    return { ...run, drawingForm: { ordinary: { ...form, meta: { ...form.meta, disclosures: [...((form.meta && form.meta.disclosures) || []), ...notes] } }, withheld } }
+  } catch {
+    return run
+  }
 }
 
 /** Does the cost route move the host document onto this runtime answer? `{ok}`, or `{ok: false, code, why}` for the
