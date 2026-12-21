@@ -1932,10 +1932,12 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
         elif parts and bars and facts.get("tf"):
             # (where every one of them lies further back than the chart first shows, the member sees none of them)
             first = FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
-            away = bool(first) and any(e["count"] for e in said) and all(e.get("back", 0) >= first for e in said if e["count"])
+            # (an alert draws nothing (`unmarked`): there is nothing on the chart to scroll back to for it)
+            marked = [e for e in said if e["count"] and not e.get("unmarked")]
+            away = bool(first) and bool(marked) and all(e.get("back", 0) >= first for e in marked)
             # ⭐⭐ (2026-12-19, dev ask L016) ...unless every one of them recurs each session (`EACH_SESSION_SHARE`)
-            away = away and not all(e.get("each_session") for e in said if e["count"])
-            see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in said) == 1 else "them") if away else ""
+            away = away and not all(e.get("each_session") for e in marked)
+            see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in marked) == 1 else "them") if away else ""
             out.append(_checked_on(facts) + "; ".join(parts) + see + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
             # ⭐⭐ (2026-12-16) a build that only draws: where its newest drawing is, said only when the chart first shows none
@@ -2501,17 +2503,40 @@ def each_session(fired: Sequence[int], bars: Sequence[Mapping[str, Any]]) -> boo
     return days >= EACH_SESSION_MIN and sessions_in([bars[i] for i in fired if 0 <= i < len(bars)]) >= EACH_SESSION_SHARE * days
 
 
+def _said_on(on: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[str]:
+    """The day an event last fired, as the check line says it: "4 Dec", with the year when it is not the newest bar's
+    (2026-12-12: "20 Dec" of last year read as this month). One place for a marker and an alert (ci mutant CL-3)."""
+    last = _day(on) if on else None
+    if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
+        last = f"{last} {on.year}"
+    return last
+
+
+def _alert_event(alerts: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """⭐ (2026-12-20, set m M028 / set d alerts-D004: 50 grade notes "neither the self-check nor the oracle reports the alert
+    firing") THE BARS A SCRIPT'S `bar.alert(...)` WAS CALLED ON, as one more event: "`Alert` fired 12 times, most recently
+    4 Dec". ``alerts`` is the run's ``{bar index: [messages]}`` (`script_server_lane.run`); None when it holds none."""
+    if not isinstance(alerts, Mapping):
+        return None
+    fired = sorted(i for i, said in alerts.items() if isinstance(i, int) and 0 <= i < len(bars) and said)
+    if not fired:
+        return None
+    last = _said_on(bar_date(bars[fired[-1]].get("t")), bars)
+    # ⭐ (2026-12-21, rig P5663mx6: 5 of 6 grades "tells the member to scroll back on the chart to see an alert that draws
+    # nothing") an alert puts nothing on the chart, so `unmarked` keeps it out of the "scroll back ... to see" clause
+    return {"key": "__alert", "label": "Alert", "count": len(fired), "on": len(fired), "last": last, "unmarked": True,
+            **({"back": len(bars) - 1 - fired[-1]} if last else {})}
+
+
 def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any],
-           columns: Mapping[str, Any], lookahead_checked: bool) -> Dict[str, Any]:
+           columns: Mapping[str, Any], lookahead_checked: bool, alerts: Any = None) -> Dict[str, Any]:
     outs = _outputs(meta)
     events = []
     for key, spec in outs.items():
         if spec.get("type") in EVENT_TYPES and not spec.get("hidden"):
             fired = _fired(columns.get(key))
             on = bar_date(bars[fired[-1]].get("t")) if fired and fired[-1] < len(bars) else None
-            last = _day(on) if on else None
-            if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
-                last = f"{last} {on.year}"                     # (2026-12-12) "20 Dec" of last year read as this month
+            last = _said_on(on, bars)
             # ⭐⭐ (2026-12-16, dev ask L016: "`Last hour` fired 180 times" over about 15 shaded sessions) a shading is on
             # for a stretch of bars: it is counted by its stretches, and `on` keeps its bars (`STATE_SHARE`)
             count = _stretches(fired) if spec.get("type") == "background" else len(fired)
@@ -2520,6 +2545,9 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
             # ⭐⭐ (2026-12-19, dev ask L016) an intraday signal that fires in nearly every session read (`EACH_SESSION_SHARE`)
             if last and str(tf).upper() not in ("D", "W", "M") and each_session(fired, bars):
                 events[-1]["each_session"] = True
+    said = _alert_event(alerts, bars)
+    if said:
+        events.append(said)
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
     return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
             "to": str(bar_date(bars[-1].get("t")) or ""), "events": events, "lines": lines,
@@ -3045,7 +3073,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         if work is not None:
             v.findings.append(work)
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
-        v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None), "results": result_rows(full.get("drawings")),
+        v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None, full.get("alerts")), "results": result_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}
         v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
         v.record = run_record(meta, cols, full.get("drawings"))
@@ -3060,7 +3088,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     full2 = ssl.run(source, longer, **supply(longer))
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"))
-                    v.facts = {**_facts(sym, tf, longer, meta2, cols2, False),
+                    v.facts = {**_facts(sym, tf, longer, meta2, cols2, False, full2.get("alerts")),
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
