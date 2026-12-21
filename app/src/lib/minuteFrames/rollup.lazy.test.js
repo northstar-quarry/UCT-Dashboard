@@ -7,6 +7,8 @@
 //   Z2 a symbol is applied once, when it is asked for, and only it; the others stay queued until drained
 //   Z3 ensure finds a symbol by the reader's spelling ('BRK-B' for the feed's 'BRK.B', any case)
 //   Z4 a new day drops what is queued; drained, rows are applied as they come again
+//   Z6 a timeframe kept for some symbols only is settled at the symbol's first row, as one frame at a time does, not when
+//      its queue is applied
 //   Z5 a queue that fails half way: every timeframe of that symbol is marked stale (never vouched for again), the error thrown
 import { describe, it, expect } from 'vitest'
 import { createMinuteRollup } from './rollup'
@@ -199,5 +201,16 @@ describe('what is applied, and when', () => {
     expect([...s.staled].filter((k) => k.startsWith('AAA|')).map((k) => k.split('|')[1]).sort()).toEqual(['1', '15', '30', '5', '60', '60e', 'D'])
     expect([...s.staled].some((k) => k.startsWith('BBB|'))).toBe(false)
     expect(ro.queued()).toBe(1)
+  })
+
+  it('Z6 a symbol\'s timeframes are settled at its first row, not when its queue is applied', () => {
+    const keeps = new Set(['AAA'])
+    const s = sinkOf()
+    const ro = createMinuteRollup({ sink: s, tfs: TFS, only: { '60e': (sym) => keeps.has(sym) } })
+    ro.lazy()
+    ro.applyMinute('AAA', T, 10, 11, 9, 10.5, 100)
+    keeps.delete('AAA')                                  // (the list changes before the queue is applied)
+    ro.ensure('AAA')
+    expect([...s.bars.keys()].filter((k) => k.startsWith('AAA|60e|')).length).toBe(1)
   })
 })
