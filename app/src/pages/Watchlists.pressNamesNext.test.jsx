@@ -26,6 +26,9 @@
  *   R2 ...a move of ROW_HOVER_STILL_PX or more starts the still rest again (a smaller one does not), and a pointer that keeps
  *      moving is named by the plain rest, ROW_HOVER_REST_MS from entering
  *   R3 ...its draw is rendered in its task and timed (the budget's sample); CONTROL: a fast page's rest is neither
+ *   R4 (2026-12-20, linked8 row clicks: 2-3 of 8 charts prepared by the click) A BIG BOARD (more than PRESS_RENDER_MAX_CHARTS)
+ *      stages a still row at ROW_HOVER_STILL_MS on a fast page too; CONTROL: a board of 3 waits the plain rest, and a pointer
+ *      moving across the row stages nothing before it
  *   C1 (the rig's profiles: the press's after-paint pre-render ran inside the click's window) a click that comes before the
  *      press's pre-render ran drops it, while the switch is still held (the centre not yet moved); CONTROL: a press alone
  *      names its row
@@ -563,6 +566,40 @@ describe('a slow device names a resting row sooner (pressBoard.slowPressDevice, 
     const s = bv.pressRenderStats().samples
     expect(s.length, 'the slow rest is a sample of the budget').toBe(bv.PRESS_RENDER_SAMPLES)
     expect(s[s.length - 1]).toBeGreaterThanOrEqual(hoisted.drawMs)
+  })
+
+  it('R4 a big board stages a still row at ROW_HOVER_STILL_MS on a fast page; CONTROL: a board of 3 waits the plain rest, and a moving pointer stages nothing early', async () => {
+    const { ROW_HOVER_REST_MS, ROW_HOVER_STILL_MS, ROW_HOVER_STILL_PX } = await import('./Watchlists')
+    const offs = []
+    const charts = (n) => { for (let i = 0; i < n; i++) offs.push(pb.registerPressChart(() => 'D0')) }
+    try {
+      const view = await mount()
+      measured(30)
+      expect(pb.slowPressDevice(), 'a fast page').toBe(false)
+      charts(pb.PRESS_RENDER_MAX_CHARTS)
+      act(() => { enter(row(view.container, 'D2')) })
+      tick(ROW_HOVER_STILL_MS + 5)
+      expect(hoisted.named, 'CONTROL: a board of 3 waits the plain rest').toEqual([])
+      tick(ROW_HOVER_REST_MS)
+      expect(hoisted.named).toEqual([['D0', 'D2']])
+      hoisted.named.length = 0
+      charts(5)   // a board of 8
+      act(() => { enter(row(view.container, 'D3')) })
+      tick(ROW_HOVER_STILL_MS - 5)
+      expect(hoisted.named, 'not before the still rest').toEqual([])
+      tick(10)
+      expect(hoisted.named, 'a big board stages the still row before the plain rest').toEqual([['D0', 'D3']])
+      expect(pb.stagedRowFor('D0')).toBe('D3')
+      expect(hoisted.steps, 'the rest draws nothing in its own task').toBe(0)
+      hoisted.named.length = 0
+      const b = row(view.container, 'D6')
+      act(() => { enter(b, 10) })
+      let t = 0, x = 10
+      while (t + 10 < ROW_HOVER_REST_MS) { tick(10); t += 10; x += ROW_HOVER_STILL_PX * 2; act(() => { move(b, x) }) }
+      expect(hoisted.named, 'a pointer moving across the row stages nothing early').toEqual([])
+      tick(ROW_HOVER_REST_MS - t + 1)
+      expect(hoisted.named, 'the plain rest stands behind the still one').toEqual([['D0', 'D6']])
+    } finally { for (const off of offs) off() }
   })
 })
 
