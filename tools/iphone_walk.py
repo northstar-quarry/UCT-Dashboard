@@ -644,7 +644,7 @@ def main():
                 lx, ly = box['x'] + box['width'] * 0.55, box['y'] + box['height'] / 2
                 # ⚠️ NOT a CDP touch: headless Chromium holds a motionless
                 # dispatchTouchEvent press in tap-vs-scroll disambiguation and
-                # flushes pointerdown only AT RELEASE — the 450ms timer starts
+                # flushes pointerdown only AT RELEASE — the 500ms timer starts
                 # and dies in the same instant, so a held CDP press can never
                 # fire (a 2px nudge stays inside browser slop; a real move
                 # cancels by tolerance). Real browsers deliver pointerdown

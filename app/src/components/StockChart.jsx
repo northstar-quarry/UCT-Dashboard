@@ -83,6 +83,8 @@ import {
 // added to `LEGEND_MODES` without a label here renders as `undefined` in the
 // right-click menu rather than silently not being offered at all.
 const LEGEND_MODE_MENU_LABELS = { always: 'Always', hold: 'Hold to peek', off: 'Off' }
+import { LONG_PRESS_MS } from './mobile/useLongPress'
+import { haptic } from '../lib/nativeBridge'
 import { createWatermarkPrimitive, composeWatermarkLines, DEFAULT_BOX_W, COMPACT_WATERMARK, compactWatermarkOpacity } from './chart/watermarkPrimitive'
 import { clusterDarkPoolPrints } from './chart/darkPoolCluster'
 import { useChartTickerMeta, useChartTickerIpo } from './chart/restedReaders'
@@ -20464,10 +20466,17 @@ function StockChartBody({
       }
     }
 
-    // Desktop: native right-click fires immediately.
-    const onContextMenu = (e) => openMenuAt(e.clientX, e.clientY, e)
+    // Desktop: native right-click fires immediately. Android Chrome ALSO sends a contextmenu for a held touch:
+    // after our press fired it is swallowed, and before our timer it opens the menu now (once).
+    let lpFiredAt = -Infinity
+    const onContextMenu = (e) => {
+      const now = performance.now()
+      if (now - lpFiredAt < 1500) { e.preventDefault(); return }
+      if (lpTimer) { clearLp(); lpFiredAt = now; haptic('light') }
+      openMenuAt(e.clientX, e.clientY, e)
+    }
 
-    // Touch: long-press (≥450ms, no significant movement) opens the same menu.
+    // Touch: long-press (LONG_PRESS_MS = 500 ms, no significant movement) opens the same menu (touch-menu).
     // Skipped while a drawing/position tool is armed so a long-press never
     // collides with placing/dragging a drawing. Mirrors useLongPress + the
     // TickerActions long-press pattern.
@@ -20484,14 +20493,17 @@ function StockChartBody({
         lpTimer = null
         if (activeToolRef.current) return              // tool armed mid-press
         try { navigator.vibrate?.(10) } catch { /* noop */ }
+        haptic('light')                                // the iOS/Android app's haptic engine (bridge)
+        lpFiredAt = performance.now()
         openMenuAt(cx, cy, null)
-      }, 450)
+      }, LONG_PRESS_MS)
     }
     const onPointerMove = (e) => {
       if (!lpTimer) return
       if (Math.abs(e.clientX - lpStart.x) > 10 || Math.abs(e.clientY - lpStart.y) > 10) clearLp()
     }
 
+    // touch-menu: the long-press above (onPointerDown) opens the same menu on touch
     el.addEventListener('contextmenu', onContextMenu)
     el.addEventListener('pointerdown', onPointerDown)
     el.addEventListener('pointermove', onPointerMove)

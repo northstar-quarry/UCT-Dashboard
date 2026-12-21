@@ -65,10 +65,10 @@ EXIT_OK, EXIT_STEP_FAILED, EXIT_REFUSED = 0, 1, 3
 DEFAULT_ACTION_TIMEOUT_MS = 10000
 ACTION_PACE_MS = 450        # a beat after each action, so a viewer can follow the pointer
 TOUR_STEP_MS = 1800         # how long each tour card stays up before Next
-# A long press holds the pointer down this long: past `useLongPress`'s 450 ms (the phone's
-# way to open a chip's readout), with room for a slow frame.
+# A long press holds the pointer down this long: past `useLongPress`'s 500 ms (`LONG_PRESS_MS` there, the
+# iOS/Android menu timing; the phone's way to open a chip's readout), with room for a slow frame.
 LONG_PRESS_MS = 600
-LONG_PRESS_MIN_MS = 450
+LONG_PRESS_MIN_MS = 500
 MIN_CUE_MS = 1500
 CAPTION_MAX_CHARS = 130
 CAPTION_WRAP = 44           # characters per caption line in the .srt

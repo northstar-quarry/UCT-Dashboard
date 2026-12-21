@@ -265,6 +265,7 @@ export default function LegendRow({
     'data-guide': 'chart.chip',
     title: note ? `${ctlName} — click for options\n${note}` : `${ctlName} — click for options`,
     onClick: fire,
+    // touch-menu: a TAP (onClick: fire) opens the same menu on touch
     onContextMenu: fire,
     onKeyDown: (e) => {
       if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return
