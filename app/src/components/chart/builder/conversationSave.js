@@ -20,7 +20,7 @@
 // when the door that owns it said no.
 
 import { prepareSave } from './authoring/authoringState'
-import { draftDefId } from './BuilderSheet'
+import { draftDefId } from './documentParts'
 import { saveUserDefinition } from '../../../hooks/useUserDefinitions'
 import { createIndicatorAlert } from '../../../hooks/useIndicatorAlerts'
 import * as engineRegistry from '../engine/nativeRegistry'

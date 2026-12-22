@@ -32,6 +32,7 @@ import ConfirmModal from '../ConfirmModal'
 import HeroImagePicker from './HeroImagePicker'
 import NoteVideoHero, { getNoteVideoTime } from './NoteVideoHero'
 import { NoteRailLeft, NoteRailRight, seekNoteVideo } from './NoteVideoRails'
+import { warmTickerPopup } from './TickerPopupDoor'
 import TranscriptPanel from '../../../../components/video/TranscriptPanel'
 import { useDeskVideoByYoutube } from '../../../../hooks/useDeskVideoByYoutube'
 import { useVideoInsights } from '../../../../hooks/useVideoInsights'
@@ -255,6 +256,8 @@ const warmSourceSheets = () => whenIdle(() => {
   sourceSheetLoaders.documentPreview().catch(() => {})
   sourceSheetLoaders.capturedSource().catch(() => {})
 })
+// The Desk video rail's ticker popup (TickerPopupDoor.jsx), so its first press works offline too.
+const warmTickerPopupWhenIdle = () => whenIdle(warmTickerPopup)
 // The canvas's link-from-a-thesis offer, shown on the note the member picked:
 // "Add a link to <plan> at the end of this note?" -- nothing is written until
 // the member presses Add (an editor transaction on THIS note's own autosave).
@@ -1311,6 +1314,7 @@ export default function NoteEditorPage({
   useEffect(warmWidgetPaletteWhenIdle, [])
   useEffect(warmSourceSheets, [])
   useEffect(warmEditorToolsWhenIdle, [])
+  useEffect(warmTickerPopupWhenIdle, [])
   // Wave 5: the text colour + highlight picker, toggled from the toolbar row.
   const [colorOpen, setColorOpen] = useState(false)
   const colorToggleRef = useRef(null)

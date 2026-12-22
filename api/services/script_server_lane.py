@@ -242,9 +242,9 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
         # (2026-12-13) a helper on a higher timeframe: allowed wherever that timeframe's own read is
         return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "helper": True}
     if len(parts) == 4 and parts[3] == READ_RAW:
-        if sym or tf != "D" or field not in RAW_FIELDS:
+        if tf != "D" or field not in RAW_FIELDS:
             return None
-        return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": 0, "raw": True}
+        return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": 0, "raw": True}
     if len(parts) == 4 and parts[3] == READ_INSIDE:
         # (2026-12-20) the day the bar is inside: a daily read (any symbol), or (2026-12-21) a weekly or monthly read of the
         # chart's own symbol, the period the bar is inside (``scriptReads.js::parseReadKey``)
@@ -264,17 +264,22 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
 
 
 def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]], chart_tf: Any,
-                     newest_final: bool) -> List[Any]:
+                     newest_final: bool, sym_bars: Optional[List[Mapping[str, Any]]] = None) -> List[Any]:
     """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer, for every server lane that holds the daily bars (the alert
     lane, the door's self-check): each field one value per DAILY bar (``time`` in ms, ``_ms``), ``index`` per chart bar
-    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin)."""
+    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin). (2026-12-22) ``sym_bars``: another
+    symbol's daily bars, the arrays then ITS rows and ``index`` its row of that day, -1 on a day it did not trade."""
     from api.services import ast_interpret
     if field == "index":
         at, _stale = ast_interpret.daily_read_placement(list(frame_bars), list(chart_bars), chart_tf, newest_final, inside=True)
+        if sym_bars is not None:
+            row_on = {ast_interpret._iso_day(r.get("t")): j for j, r in enumerate(sym_bars)}
+            return [row_on.get(ast_interpret._iso_day(frame_bars[j].get("t")), -1) if isinstance(j, int) and j >= 0 else -1
+                    for j in at]
         return [j if isinstance(j, int) and j >= 0 else -1 for j in at]
     short = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}.get(field)
     out: List[Any] = []
-    for r in frame_bars:
+    for r in (frame_bars if sym_bars is None else sym_bars):
         x = _ms(r.get("t")) if field == "time" else r.get(short)
         out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
     return out
@@ -615,29 +620,87 @@ def dv_aliases(source: Any) -> List[str]:
     return names
 
 
+#: ⭐⭐ (2026-12-22) the table a port was made with, in its own header line (``deepvueReads.js::portReadsOf``, the twin)
+_DV_READS_RX = re.compile(r"^var __dvH = \{[^\n]*? reads: (\{[^{}\n]*\}) \};$", re.M)
+
+
+def port_reads(definition: Mapping[str, Any]) -> Dict[str, str]:
+    """``{Deepvue spelling: UCT data read}`` of a ported Deepvue program (``ADV-NYSE`` -> ``NYSE:ADV``); ``{}`` for any
+    other document."""
+    source = (definition.get("compute") or {}).get("source")
+    m = _DV_READS_RX.search(source) if isinstance(source, str) and "indicator(deepvue(" in source else None
+    try:
+        return dict(json.loads(m.group(1))) if m else {}
+    except ValueError:
+        return {}
+
+
+def uct_read_of(table: Mapping[str, str], value: Any) -> Optional[str]:
+    """The UCT read ``value`` names in ``table`` (a Deepvue spelling, or a read's own id), or None."""
+    t = value.strip().upper() if isinstance(value, str) else ""
+    return table.get(t) or (t if t in table.values() else None)
+
+
+def data_field_key(read_id: str, field: str) -> str:
+    """The key a run is handed one field of a data read under (``deepvueReads.js::dataFieldKey``)."""
+    return read_id if field == "close" else f"{read_id}|{field}"
+
+
+def breadth_note(ids: Sequence[str]) -> Optional[str]:
+    """What the member reads of a port's breadth reads (``deepvueReads.js::breadthNote``, the twin), or None for none."""
+    from api.services import data_registry
+    table = data_registry.deepvue_reads()
+    read = [i for i in dict.fromkeys(ids or []) if i in table["reads"].values()]
+    if not read:
+        return None
+    listed = list(dict.fromkeys(table["listed"][i.split(":")[0]] for i in read))
+    return table["note"].replace("{reads}", ", ".join(read)).replace("{listed}", " and ".join(listed))
+
+
+def _named_defaults(body: str, table: Mapping[str, str]) -> str:
+    """The program with each symbol setting's breadth default (``default: 'ADV-NYSE'``) written as the read it is,
+    ``default: ("NYSE:ADV")``. In brackets because it is no ticker: the lane's readers of a program's text take a quoted
+    default of a symbol setting for another symbol's bars (``script_js_conversation.symbol_setting_defaults``)."""
+    from api.services import script_js_conversation as sjs
+
+    def setting(m: "re.Match[str]") -> str:
+        def default(d: "re.Match[str]") -> str:
+            read = uct_read_of(table, d.group(1))
+            return f"default: ({json.dumps(read)})" if read else d.group(0)
+        return sjs._DEFAULT_RX.sub(default, m.group(0), count=1)
+    return sjs._SYMBOL_SETTING_RX.sub(setting, body)
+
+
 def port_deepvue(source: str) -> Dict[str, Any]:
     """⭐⭐⭐ (2026-12-19) A Deepvue program as a UCT program that runs IT, with no model: ``{"source", "notes"}``. The
     program is kept verbatim (its container becomes ``globalThis.__dvDef``, a global, so a container set inside a
     wrapping function, or named again by the program, is the same one) behind one ``indicator(deepvue(...))`` call
     whose header (``__dvHeaderText``, computed in the sandbox from the program's own definition) declares its name, pane,
-    timeframes, symbols, settings and outputs. ``notes`` name what has no counterpart yet. Raises ``ScriptRefused``."""
+    timeframes, symbols, settings and outputs. ``notes`` name what has no counterpart yet. Raises ``ScriptRefused``.
+    ⭐⭐ (2026-12-22) Market breadth it names as a symbol (``ADV-NYSE``) is the UCT data read that serves it
+    (``deepvueReads.json``): declared in ``data``, its setting's default spelled as that read, and said in ``notes`` first."""
     import quickjs
     if not is_deepvue_program(source):
         raise ScriptRefused(GUARD_RUN, "this is not one Deepvue program (one globalThis.indicator = {...})")
     m = _DV_CONTAINER_RX.search(source)
     body = _DV_SELF_RX.sub("globalThis.__dvDef", source[:m.start()] + "globalThis.__dvDef =" + source[m.end():])
+    from api.services import data_registry
+    table = data_registry.deepvue_reads()
+    body = _named_defaults(body, table["reads"])
     ctx = quickjs.Context()
     ctx.set_memory_limit(MEMORY_BYTES)
     ctx.set_time_limit(TIME_LIMIT_S)
     try:
         ctx.eval(prelude())
+        ctx.eval(f"__dvReads = {json.dumps(table['reads'])};")
         ctx.eval(body)
         got = json.loads(ctx.eval("__dvHeaderText(globalThis.__dvDef)"))
     except quickjs.JSException as exc:
         raise ScriptRefused(GUARD_RUN, f"the Deepvue program could not be read: {str(exc)[:240]}") from exc
     ported = (DV_PORT_BANNER + "var __dvH = " + got["text"] + ";\n\n" + body.rstrip() + "\n\n"
               + "indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));\n")
-    return {"source": ported, "notes": [str(n) for n in got.get("notes") or []]}
+    said = breadth_note(got.get("data") or [])
+    return {"source": ported, "notes": ([said, table["intraday"]] if said else []) + [str(n) for n in got.get("notes") or []]}
 
 
 def chart_ticker(sym: Any) -> str:
@@ -651,6 +714,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         raw_drawings: bool = False, ticker: Optional[str] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
+    ``"dropped"`` (2026-12-22): ``{kind: how many}``, the drawings missing because newer ones of their kind took their place.
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
     reads this run supplies and the reader of one (``read_key``). The ``quickjs`` binding cannot call into Python while a
     time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
@@ -763,6 +827,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
               if str(k).isdigit() and isinstance(said, list)}
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
             "trades": book if isinstance(book, dict) else None,
+            # (2026-12-22) by kind, the drawings missing because the newest `maxDrawings` of that kind took their place
+            # (`jsRun.js`'s own field, the same prelude): {} when none
+            "dropped": {str(k): int(v) for k, v in (parsed.get("dropped") or {}).items()},
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),

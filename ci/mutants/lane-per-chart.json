@@ -141,7 +141,7 @@
    "id": "F16",
    "mutant": "the self-check runs the saved document on an intraday chart",
    "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
-   "from": "    const def = definitionOnChart(pane, chartReachesListing(where.tf))\n    if (!def) return { ok: false, skip: 'pine-refused' }",
+   "from": "    const def = definitionOnChart(pane, chartReachesListing(where))\n    if (!def) return { ok: false, skip: 'pine-refused' }",
    "to": "    const def = definitionOnChart(pane, true)\n    if (!def) return { ok: false, skip: 'pine-refused' }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/doorVerify/doorVerifyDrawings.listing.test.js",
    "expectRed": "on a 5-minute chart the check reads what the chart draws there"

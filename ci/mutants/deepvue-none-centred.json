@@ -1,0 +1,10 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A ported Deepvue label of style none, one line of text, is centred on its point (2026-12-22, Deepvue 140 and 591). Every other none label ends at its point, as it did.",
+  "mutants": [
+    {"id": "NC-1", "mutant": "a ported label of style none stands over its point again (the shipped defect: 140's S1 above its line)", "file": "app/src/components/chart/engine/objectCanvas.js", "from": "lb.style === 'none' && !(state.ported && lines === 1)", "to": "lb.style === 'none'", "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueLabelSide.test.js", "expectRed": "failed"},
+    {"id": "NC-2", "mutant": "the chart's own scripts' and Pine's none labels move too", "file": "app/src/components/chart/engine/objectCanvas.js", "from": "lb.style === 'none' && !(state.ported && lines === 1)", "to": "lb.style === 'none' && lines !== 1", "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueLabelSide.test.js", "expectRed": "failed"},
+    {"id": "NC-3", "mutant": "a ported one of two lines moves too, with no picture to say so", "file": "app/src/components/chart/engine/objectCanvas.js", "from": "lb.style === 'none' && !(state.ported && lines === 1)", "to": "lb.style === 'none' && !state.ported", "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueLabelSide.test.js", "expectRed": "failed"},
+    {"id": "NC-4", "mutant": "the pane's edges are measured from where it no longer stands", "file": "app/src/components/chart/engine/objectCanvas.js", "from": "(endsAtPoint(state, lb, rows + 1) ? g.noneTop", "to": "(lb.style === 'none' ? g.noneTop", "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDeepvueLabelSide.test.js", "expectRed": "failed"}
+  ]
+}

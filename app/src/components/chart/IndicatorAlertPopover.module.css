@@ -210,6 +210,13 @@
   color: var(--loss, #f55);
 }
 
+/* An alert whose chart indicator was removed. It still fires, so it takes the row's own muted text and no colour of
+   its own: red here means CANNOT fire, amber means not firing right now. A real sentence, so it wraps. */
+.stillWatching {
+  white-space: normal;
+  line-height: 1.35;
+}
+
 /* ⭐ The lifecycle line: `state='needs_attention'`/`'error'` + the sweep's own
    `state_detail`. AMBER, not the red above, and the difference is a claim: the
    red one can NEVER fire, this one is not firing right now and the sentence

@@ -4,29 +4,18 @@
  * the W1 switch on); text in a `code` mark or a code block is left alone. A click dispatches TICKER_CARD_EVENT on
  * the editor's own DOM, saying which pointer clicked (`via`); the card (components/notebook/widgets/TickerCardPopover.jsx)
  * is a lazy chunk, and it decides: a mouse click places the caret, a touch tap opens, a desktop hover opens.
- * ⛔ First-open bytes: keep this file to the regex, the decoration builder and the click.
+ * ⛔ First-open bytes: keep this file to the decoration builder and the click. The `$SYM` matcher is `tickerRanges.js`:
+ * the tips and the tours gate read it on every page, and importing it from here put the editor in the entry chunk.
  */
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { widgetsWaveOn } from './notebookWidgetsFlags'
+import { findTickerRanges } from './tickerRanges'
 
 export const TICKER_CARD_EVENT = 'uct:ticker-card'
 export const tickerChipKey = new PluginKey('tickerChip')
 const key = tickerChipKey
-
-/** Every `$SYM` in `text`. A sentence's closing period is not part of the symbol.
- *  ⛔ No lookbehind (iOS 16 is the floor, and it throws there): the "not after a word char or `$`" rule is a
- *  consumed prefix, `^` or one such char, and the `$` is found inside the match (the prefix is never a `$`). */
-export function findTickerRanges(text) {
-  const out = []
-  for (const m of String(text || '').matchAll(/(?:^|[^\w$])\$([A-Z][A-Z.]{0,5})(?![\w$])/g)) {
-    const symbol = m[1].replace(/\.+$/, '')
-    const from = m.index + m[0].indexOf('$')
-    out.push({ from, to: from + 1 + symbol.length, symbol })
-  }
-  return out
-}
 
 // The chips of every textblock overlapping [from, to); returns the blocks' spans so the caller can drop old ones.
 function scan(doc, from, to) {

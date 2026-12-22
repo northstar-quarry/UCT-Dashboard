@@ -191,11 +191,12 @@ describe('a Deepvue program walks the daily bars on an intraday chart (SEC-06)',
     expect(vals(cols.idx)[7]).toBe(DAILY.length - 2)
   })
 
-  it('its keys are the chart symbol\'s daily read only', () => {
+  it('its keys are daily reads only (another symbol\'s too, 2026-12-22)', () => {
     expect(parseReadKey('|D|close|raw')).toMatchObject({ base: '|D|close', tf: 'D', field: 'close', raw: true })
     expect(parseReadKey('|D|index|raw')).toMatchObject({ field: 'index', raw: true })
     expect(parseReadKey('|D|time|raw')).toMatchObject({ field: 'time', raw: true })
-    for (const bad of ['|W|close|raw', 'SPY|D|close|raw', '|D|sma(close,5)|raw', '|D|bogus|raw']) expect(parseReadKey(bad)).toBe(null)
+    expect(parseReadKey('SPY|D|close|raw')).toMatchObject({ base: 'SPY|D|close', sym: 'SPY', field: 'close', raw: true })
+    for (const bad of ['|W|close|raw', 'SPY|W|close|raw', '|D|sma(close,5)|raw', '|D|bogus|raw']) expect(parseReadKey(bad)).toBe(null)
   })
 })
 

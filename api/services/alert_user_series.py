@@ -481,6 +481,8 @@ def script_document_at(definition: Mapping[str, Any], params: Optional[Mapping])
     if not specs:
         return definition
     symbols, timeframes = (list(x) for x in ssl.script_reads(definition))
+    data = [str(d) for d in (definition.get("compute") or {}).get("data") or []]
+    table = ssl.port_reads(definition)       # (2026-12-22) a ported Deepvue program's market breadth is a data read
     values = script_inputs_for(definition, params)
     added = False
     for spec in specs:
@@ -489,12 +491,15 @@ def script_document_at(definition: Mapping[str, Any], params: Optional[Mapping])
             continue
         v = v.strip().upper()
         target = symbols if spec["scriptRead"] == "symbol" else timeframes
+        if spec["scriptRead"] == "symbol" and ssl.uct_read_of(table, v):
+            v, target = ssl.uct_read_of(table, v), data
         if v not in target:
             target.append(v)
             added = True
     if not added:
         return definition
-    compute = dict(definition.get("compute") or {}, symbols=symbols, timeframes=timeframes)
+    compute = dict(definition.get("compute") or {}, symbols=symbols, timeframes=timeframes,
+                   **({"data": data} if table else {}))
     return dict(definition, compute=compute)
 
 
@@ -1852,14 +1857,18 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     """⭐⭐ (2026-12-01) THE SCRIPT'S DECLARED UCT DATA READS (``compute.data``, ``bar.data(id)``), EACH THE FORMULA
     LANE'S OWN VALUE FUNCTION over ``sym(<id>, close)``: the server's data supply places it point in time on the alert's
     bars exactly as a formula plot's read. A read that lane refuses refuses the script at admission, by its own gate."""
+    from api.services import data_registry, script_server_lane as ssl
     out: dict = {}
-    for did in [str(d) for d in (definition.get("compute") or {}).get("data") or []]:
+    breadth = set(ssl.port_reads(definition).values())           # (2026-12-22) a ported program reads its other prices too
+    asked = [(str(d), f) for d in (definition.get("compute") or {}).get("data") or []
+             for f in (data_registry.deepvue_reads()["fields"] if str(d) in breadth else ["close"])]
+    for did, field in asked:
         synth = {"id": def_id, "name": did, "version": 1, "meta": {"semantics": 2},
                  "plots": [{"key": "v", "style": "line"}],
                  "compute": {"kind": "ast", "fn": f"script-data:{did}", "source": did,
-                             "ast": {"type": "sym", "value": did, "args": [{"type": "series", "name": "close"}]}}}
+                             "ast": {"type": "sym", "value": did, "args": [{"type": "series", "name": field}]}}}
         try:
-            out[did] = _make_value_fn(f"{def_id}[{did}]", "v", synth)
+            out[ssl.data_field_key(did, field)] = _make_value_fn(f"{def_id}[{did}]", "v", synth)
         except AdmissionRefused as exc:
             raise AdmissionRefused(exc.gate, f"{def_id!r} reads {did}: {exc}") from exc
     return out
@@ -1949,10 +1958,13 @@ def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: lis
                 "on a chart below a day, and this run holds no daily bars beside its own"}
     # ⛔ (2026-12-21) never the forming day: the walk is ONE array for every bar, so today's row in it would be the day as
     # of the newest bar on every bar of today (look-ahead); a day-so-far per bar (``running_rows``) cannot be one array
-    frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
+    # (2026-12-22) ``QQQ|D|<field>|raw``: another symbol's finished daily bars, by its own rows
+    other = k.get("sym") or ""
+    frame, why = alert_daily_supply.frame_for(sym, [other] if other else [], [], list(bars or []))
     if why is not None:
         return {"guard": why[0], "message": why[1]}
-    return {"v": ssl.daily_raw_column(k["field"], frame["bars"], list(bars or []), tf, frame.get("newestFinal") is True)}
+    return {"v": ssl.daily_raw_column(k["field"], frame["bars"], list(bars or []), tf, frame.get("newestFinal") is True,
+                                      frame["symbols"][other] if other else None)}
 
 
 def _weeks_on_days_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> Optional[dict]:
@@ -2100,9 +2112,12 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
         if why is not None:
             return [None] * len(rows)
         reads = read_fns if at is definition else _reads_at(at)
+        # (2026-12-22) a setting of a ported program may name a data read the stored document does not declare
+        own = data_fns if (at.get("compute") or {}).get("data") == (definition.get("compute") or {}).get("data") \
+            else _script_data_fns(def_id, at)
         try:
             r = ssl.run(source, rows, script_inputs_for(definition, params), _script_reads_supply(at, reads, rows, tf, sym),
-                        _script_data_supply(data_fns, rows, tf, sym) if data is None else data, ticker=ticker or sym)
+                        _script_data_supply(own, rows, tf, sym) if data is None else data, ticker=ticker or sym)
         except ssl.ScriptRefused as exc:
             if exc.guard != ssl.GUARD_DEADLINE:
                 raise
