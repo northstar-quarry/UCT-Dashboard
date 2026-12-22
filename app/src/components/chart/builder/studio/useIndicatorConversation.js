@@ -28,6 +28,7 @@
 // same orchestration inline. This hook is the shape it should converge on; it is
 // a new file so Track A's files stay untouched while that track is live.
 
+import { withOnChart } from '../authoring/onChart'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
@@ -201,7 +202,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     try {
       const out = await modelTurn(before, () => stateRef.current, words,
         // ⭐ a new indicator keeps the assistant's name only where the derived one is unreadable
-        { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
+        { snippets, gateCtx: withOnChart(gateCtx, chartOf), converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName, keepCreateLabel: keepAssistantLabel,
           ...(script ? { script } : {}),
           ...(asNew ? { asNew: true } : {}),
           ...(picture ? { image: picture } : {}),
@@ -241,7 +242,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     setBusy(true)
     try {
       const out = await modelTurn(base, () => (stateRef.current === cur ? base : stateRef.current), choice.message,
-        { snippets, gateCtx, converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName,
+        { snippets, gateCtx: withOnChart(gateCtx, chartOf), converse: converseTracked, signal: ctl ? ctl.signal : null, keepCreateName: keepAssistantName,
           keepCreateLabel: keepAssistantLabel, ...(choice.readings ? { readings: choice.readings } : {}),
           ...(typeof chartOf === 'function' ? { chartOf } : {}) })
       return take(withStillFinishing(out && out.changed && out.state && stateRef.current === cur ? { ...out, state: stackFlipOn(out.state, cur) } : out))

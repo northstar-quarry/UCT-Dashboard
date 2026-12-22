@@ -219,6 +219,8 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
     chart: {
       ...(typeof gateCtx.symbol === 'string' && gateCtx.symbol ? { sym: gateCtx.symbol.slice(0, 24) } : {}),
       ...(typeof gateCtx.tf === 'string' && gateCtx.tf ? { tf: gateCtx.tf.slice(0, 24) } : {}),
+      // (2026-12-19) the built-in indicators the member's chart is drawing now, by name (`onChart.onChartNames`)
+      ...(Array.isArray(gateCtx.onChart) && gateCtx.onChart.length ? { on: gateCtx.onChart.slice(0, 12).map((s) => String(s).slice(0, 40)) } : {}),
     },
   }
   // ⭐ COST TELEMETRY ONLY — the conversation's opaque identity is its authoring

@@ -2143,6 +2143,48 @@ CHART_SYMBOL_LINE = ("That is only where the indicator is opened now: an indicat
                      "this symbol (\"plot this ETF's earnings\") decline, and say so.")
 
 
+#: ⭐⭐ (2026-12-19, ten grader notes: J011, K001, K005, L011, M022, M024, M027, M032 "the build draws its own 200-day line
+#: exactly over the page's SMA 200") THE DOOR KNOWS WHAT THE CHART ALREADY DRAWS. The request said the symbol and the
+#: timeframe and nothing else, so a build that used a 50- or 200-day average drew it again on top of the chart's own, in
+#: another colour, and the reply never said the two were one line. The window names the indicators the chart is drawing
+#: (`converseClient.converseBody`, `chart.on`: names only, untrusted, bounded here) and the script writer is told.
+#: DOOR_ON_CHART=off turns the sentence off.
+ON_CHART_MAX = 12
+ON_CHART_NAME_MAX = 40
+_ON_CHART_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ()%.,/+&'-]{0,39}$")
+ON_CHART_RULE = ("Do not draw one of these again as a line of your own unless the member asks for that line: use its value "
+                 "in the logic and say in the reply that it is the line already on their chart. If they do ask for one "
+                 "the chart already draws, draw it and say the chart already shows the same line.")
+
+
+def on_chart_names(raw: Any) -> List[str]:
+    """The names of what the member's chart already draws, as the window sent them: at most `ON_CHART_MAX` plain names
+    of at most `ON_CHART_NAME_MAX` characters, no two alike. Anything else is dropped. Never raises ([])."""
+    out: List[str] = []
+    try:
+        for x in raw if isinstance(raw, (list, tuple)) else ():
+            name = re.sub(r"\s+", " ", x).strip() if isinstance(x, str) else ""
+            if name and _ON_CHART_NAME.match(name) and name not in out:
+                out.append(name)
+            if len(out) >= ON_CHART_MAX:
+                break
+    except Exception:                              # noqa: BLE001
+        return []
+    return out
+
+
+def on_chart_line(chart: Any) -> str:
+    """" The member's chart already draws: SMA 50, SMA 200. <ON_CHART_RULE>" (a leading space), or "" when the window
+    named nothing or the switch is off."""
+    try:
+        if os.environ.get("DOOR_ON_CHART", "on").strip().lower() in ("0", "off", "false", "no"):
+            return ""
+        names = on_chart_names(chart.get("on")) if isinstance(chart, Mapping) else []
+        return f" The member's chart already draws: {', '.join(names)}. {ON_CHART_RULE}" if names else ""
+    except Exception:                              # noqa: BLE001
+        return ""
+
+
 def chart_symbol_line(chart: Any) -> str:
     """" The member's chart shows <SYM> on the <TF> timeframe. <CHART_SYMBOL_LINE>" for a chart that names its symbol, ""
     otherwise (a leading space, so a lane appends it to its request as it is)."""

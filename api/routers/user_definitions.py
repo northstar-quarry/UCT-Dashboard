@@ -807,7 +807,10 @@ def _converse_turn(body: ConverseIn, user: dict) -> dict:
     # the hourly window above, the per-turn call and op caps, the size caps and
     # the global member budget -- is the same for everyone.
     chart = body.chart if isinstance(body.chart, dict) else {}
+    on_chart = definition_conversation.on_chart_names(chart.get("on"))
     chart = {k: chart[k][:24] for k in ("sym", "tf") if isinstance(chart.get(k), str)}
+    if on_chart:
+        chart["on"] = on_chart               # (2026-12-19) the lines the member's chart already draws, by name
     import time as _time
     _started = _time.monotonic()
     # ⭐⭐ (2026-12-10) a house gallery entry opened from the library gets its KNOWN-GOOD build, not a fresh model sample
