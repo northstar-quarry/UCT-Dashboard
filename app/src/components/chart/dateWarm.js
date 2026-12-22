@@ -17,9 +17,15 @@ import { isIntradayTf } from '../../data/barStore/types'
 import { getBarStore } from '../../data/barStore'
 import { viewKeyFor } from '../../data/barStore/prefetch'
 import { etDateLabel } from './barTime'
+import { draftYears, parseDate } from './dateText'
 
 /** The list rows warmed beside the front symbol (ahead[0] and behind[0] of scanNeighborsFor's order). */
 export const DATE_WARM_NEIGHBORS = 2
+/** The first year a draft is warmed ahead for (`ahead`): the history lake's floor is 2003-09 (barStore/historyFeed.js). */
+export const DATE_AHEAD_FIRST_YEAR = 2003
+/** A day long past: asked of the date box only for the span Go would frame at ANY past date (ChartWidget `onDateDraft`
+ *  gives `ahead` the rows of that view; pages/charts/widgets/dateBoxNav `anchorFor`: the member's span, whatever the day). */
+export const DATE_AHEAD_SPAN_AT = Date.UTC(2004, 0, 2)
 
 const _touchTier = () => {
   try { return typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 1024px)')?.matches } catch { return false }
@@ -41,15 +47,79 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
    *  carries is raced against the server's `to=` read at once (network `_windowRace`, no head start), the first whole answer
    *  lands. A cold lake answered SLOWER than the origin (12-18: lake 185-400 ms, origin 125-175), and a warm waited on it
    *  first, with no ceiling. */
-  const _readAhead = (s, key, ac, depth) => {
+  // ⚡ (2026-12-22) `front`: the FRONT symbol's own window, the one Go draws ~200 ms on. Its lake pieces are asked as a
+  // waiting chart's (`wanted`: at once, not among the eight background places beside the rows' primes; network
+  // `_windowReadOne`). The rows beside it keep their turn.
+  const _readAhead = (s, key, ac, depth, front = false) => {
     try {
       if (!s?.ensure) return
-      const p = s.ensure(key, { priority: 'background', warm: true, race: true, ...(depth > 0 ? { depth } : {}), ...(ac ? { signal: ac.signal } : {}) })
+      const p = s.ensure(key, { priority: 'background', warm: true, race: true, ...(front ? { wanted: true } : {}), ...(depth > 0 ? { depth } : {}), ...(ac ? { signal: ac.signal } : {}) })
       if (p && typeof p.catch === 'function') p.catch(() => {})
     } catch { /* a warm only */ }
   }
   const stop = () => { if (cur) { try { cur.ac?.abort() } catch { /* aborted */ } cur = null } }
+  let pre = null   // { chart, ac, asked }: the draft whose year is not whole yet (`ahead`): one edit of one chart
+  const stopAhead = () => { if (pre) { try { pre.ac?.abort() } catch { /* aborted */ } pre = null } }
+  const _iso = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10)
   return {
+    /**
+     * ⭐ (2026-12-22, the date sweeps 12-20/12-21: 68 of 113 late date jumps waited on rows that were not on the page at
+     * Enter) THE DRAFT BEFORE ITS YEAR IS WHOLE. `draft` below starts when the year is whole, ~205 ms before Enter, and a
+     * lake piece the edge's data center had never read takes longer than that to its first byte (100-640 ms; ~20 ms
+     * once the edge holds it). The year is typed LAST: every date the draft can still become names the window the front
+     * chart would read there, and the EDGE is asked to hold those windows' pieces (the store facade's
+     * `lakeEdgeWarmWindows`: HEADs, no body, each piece once a page). Nothing is read into the store and no origin is
+     * asked: the read-ahead of the whole date does that, as before, and finds the edge warm.
+     * What the draft says so far (dateText `draftYears`), each year of the lake's span, the newest first:
+     *   - the month and the day: the window ending that day (the likeliest pieces, up to the feed's cap);
+     *   - the month only: the window ending the month's last day;
+     *   - not even the month ("0", "1"): the window ending each month's last day.
+     *   Before the day is whole the ask is ALL OR NOTHING (`whole`): a draft still too open to name few pieces asks none
+     *   (a 15-60m series is a piece a year, so its every piece is asked at the first key; a 1m series waits for the month).
+     *   The day typed then adds only the pieces the month's last day did not name (a window early in a month reaches into
+     *   the piece before it).
+     *   - The pane's own symbol and timeframe only (intraday; the windows Go can draw), nothing on the touch tier.
+     *   - A further key refines: the same ask again is nothing new, and nothing in flight is given up for it (the pieces
+     *     of the narrower draft are among those of the wider one). The year typed whole: the HEADs already out run on.
+     *   - Another chart (symbol, timeframe, session), a text that is no draft, or the edit ended ('') gives the asks up.
+     * @param {string} text the box's masked draft
+     * @param {{sym: string, tf: string, showExtended?: boolean, depth?: number}} ctx `depth`: the rows the view Go gives draws
+     * @returns {string[]} the windows whose pieces were asked for (none when nothing was due)
+     */
+    ahead(text, { sym, tf: paneTf = null, showExtended = false, depth = 0 } = {}) {
+      if (!enabled || !sym || paneTf == null || !isIntradayTf(String(paneTf)) || touch()) { stopAhead(); return [] }
+      if (parseDate(text, { whole: true }) != null) return []
+      const today = etDateLabel(Math.floor(now() / 1000))
+      const part = draftYears(text, { from: DATE_AHEAD_FIRST_YEAR, to: Number(today.slice(0, 4)) })
+      if (!part) { stopAhead(); return [] }
+      const front = String(sym).toUpperCase()
+      const chart = `${front}|${paneTf}|${showExtended ? 1 : 0}`
+      if (pre && pre.chart !== chart) stopAhead()
+      const sig = `${part.month ?? ''}/${part.day ?? ''}`
+      if (pre?.asked.has(sig)) return []
+      const s = store()
+      if (!s?.lakeEdgeWarmWindows) return []
+      const months = part.month != null ? [part.month] : [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+      const keys = []
+      for (const y of part.years) {
+        for (const m of months) {
+          // (day 0 of the next month is this month's last day)
+          const iso = part.day != null ? _iso(y, m, part.day) : _iso(y, m + 1, 0)
+          if (iso >= today) continue
+          const window = viewWindowOfDate(iso, String(paneTf))
+          const key = window ? viewKeyFor(front, String(paneTf), { showExtended, window }) : null
+          if (key) keys.push(key)
+        }
+      }
+      if (!keys.length) return []
+      if (!pre) pre = { chart, ac: typeof AbortController !== 'undefined' ? new AbortController() : null, asked: new Set() }
+      pre.asked.add(sig)
+      try {
+        const p = s.lakeEdgeWarmWindows(keys, { ...(depth > 0 ? { bars: depth } : {}), ...(part.day == null ? { whole: true } : {}), ...(pre.ac ? { signal: pre.ac.signal } : {}) })
+        if (p && typeof p.catch === 'function') p.catch(() => {})
+      } catch { /* a warm only */ }
+      return keys
+    },
     /**
      * The date box's draft parsed (`ms`: UTC midnight of a whole date, null while it is not one).
      * @param {number|null} ms the draft's date (chart/dateText parseDate(text, {whole: true}): the date Enter goes to)
@@ -96,12 +166,12 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           if (!key) continue
           keys.push(key)
           try { s?.primeLake?.(key, ac ? { signal: ac.signal } : undefined) } catch { /* a warm only */ }
-          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth)
+          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth, sy === syms[0])
         }
       }
       return keys
     },
-    /** Give the warm in flight up (a text that is no date any more). */
-    cancel: stop,
+    /** Give the warm in flight up (a text that is no date any more), and the asks `ahead` has not sent. */
+    cancel: () => { stop(); stopAhead() },
   }
 }

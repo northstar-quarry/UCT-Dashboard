@@ -890,6 +890,13 @@ class TestDeltaDailyYfFallback:
         ]
         monkeypatch.setattr(_bf, "_fetch_daily_yf", lambda t, timeout=20.0: yf_bars)
         monkeypatch.setattr(_bf, "_expected_latest_session_yyyymmdd", lambda *a, **k: 20260612)
+        # Since 2026-12-20 (daily_tail_proof, BARS_YF_TAIL_PROOF on by default) an OLDER session after Massive's newest
+        # bar takes Yahoo's row only once Massive's grouped daily of it is known: here published and lacking FJET (the
+        # vendor's own answer, read in the background in production), and FJET a live ticker. The newest session
+        # (06-12, not yet published) keeps Yahoo's row as before. No vendor read is started.
+        from api.services import daily_tail_proof as _tp
+        monkeypatch.setattr(_tp, "grouped", lambda ymd, **k: {} if ymd < 20260612 else None)
+        monkeypatch.setattr(_tp, "identity", lambda sym, **k: {"state": "active"})
 
         out = _bf._delta_daily("FJET", last_ts)
         dates = [b["t"] for b in out]
