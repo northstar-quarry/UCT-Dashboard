@@ -23,6 +23,21 @@ that connection reaches them, and an account deletion left every row behind:
     research jobs and their scheduled briefings (`api/services/ai_search_member.py`, `ai_search_deep.py`,
     `ai_search_briefings.py`). ⭐ This store IS backed up (`store_backup.STORES`), so a restored copy re-runs this
     same purge for every tombstoned member (`account_tombstones.STORE_REPLAYS["ai_search_member"]`).
+  * (Lane X, 2026-12-21: the census ledger's last "UNPURGED member data" entries, and the stores the census
+    could not see because their member column is not spelled `user_id`.) `workspace_docs.db` -- every saved
+    version of the member's chart workspaces and of their screens, layouts and watchlists, with the stores'
+    prune, parse-failure, write-back and key-guard rows; `charts_layouts.db` -- their saved chart layouts and
+    the share links they minted; `theme_sets.db` -- their saved theme sets; `wire_feedback.db` -- their votes
+    and notes on Morning Wire segments; `education.db` -- their progress and notes on education videos;
+    `patterns.db` and `pattern_vision.db` -- their ratings and notes on chart patterns; `hub_reports.db` --
+    the reports they filed from the hub; `client_errors.db` -- browser error reports tagged with their id;
+    `flow_explain.db` -- their per-day count of flow explanations; the custom breadth metrics they wrote
+    (`metric.owner`, in the metrics store and in the older copy inside the minute store);
+    `indicator_demand.db` -- what they asked the indicator builder for, kept under a keyed hash of their id;
+    and `ai_search_log.db` -- the questions they asked AI Search and the answers, kept under a keyed hash of
+    their id that changes every day (so the purge computes that day's hash for every day the log holds).
+    Each is DELETED: none is a security, abuse or financial record. The stores `store_backup.STORES` backs up
+    (`BACKED_UP`) replay this purge on a restored copy.
 Naming any of these in `account_purge._DIRECT_USER_TABLES` would have matched nothing on auth.db
 and read as covered -- the trap `user_definitions_erasure.py` and `alert_erasure.py` closed.
 
@@ -139,6 +154,94 @@ AI_SEARCH_MEMBER_JOINS = (
     ("ais_turns", "thread_id", "ais_threads"),
 )
 
+# ── Lane X, 2026-12-21: the stores the census ledger still named UNPURGED, and the ones it could not see ──
+
+#: workspace_docs.db -- every saved version of the member's chart workspaces (`workspace_doc_store.py`) and of
+#: their screens, layouts and watchlists (`artifact_versions.py`, the same file), with each store's own logs.
+WORKSPACE_DOCS_TABLES = (
+    "workspace_doc_versions",
+    "workspace_doc_prune_log",
+    "workspace_key_guard",
+    "workspace_parse_failures",
+    "workspace_writebacks",
+    "artifact_versions",
+    "artifact_version_prune_log",
+)
+#: charts_layouts.db -- the member's saved chart layouts and the share links they minted (a link stops working).
+#: The prebuilt layouts every member sees are `user_id = 0` rows and never match a member's id (`_never_global`).
+CHARTS_LAYOUTS_TABLES = (
+    "chart_layout_shares",
+    "charts_layouts",
+)
+#: theme_sets.db -- the member's saved theme sets.
+THEME_SETS_TABLES = (
+    "theme_sets",
+)
+#: wire_feedback.db -- the member's vote and note on each Morning Wire segment (with the segment text they rated).
+WIRE_FEEDBACK_TABLES = (
+    "wire_feedback",
+)
+#: education.db -- the member's progress through, and notes on, the education videos. The videos stay.
+EDUCATION_TABLES = (
+    "edu_video_notes",
+    "edu_video_progress",
+)
+#: patterns.db -- the member's rating and note on a detected chart pattern (`pattern_engine/pattern_db.py`).
+PATTERNS_TABLES = (
+    "pattern_feedback",
+)
+#: pattern_vision.db -- (table, column holding the member's id): the member's rating and note on a judged
+#: pattern (`pattern_vision/store.py`; the column is `by_user`). Deleted.
+PATTERN_VISION_KEYED = (
+    ("pattern_feedback", "by_user"),
+)
+#: pattern_vision.db -- (table, column holding an admin's id): teaching examples, gold-set corrections and
+#: preview verdicts an admin recorded. The row stays (it is the shared bank), the id is cleared.
+PATTERN_VISION_ANONYMISED = (
+    ("pattern_exemplars", "by_user"),
+    ("gold_review_corrections", "by_user"),
+    ("rare_preview_verdicts", "by_user"),
+)
+#: hub_reports.db -- the reports the member filed from the hub (their id, email, note and the payload).
+HUB_REPORTS_TABLES = (
+    "hub_reports",
+)
+#: client_errors.db -- browser error reports tagged with the member's id (page, message, stack, user agent).
+#: Diagnostics, not a security record: deleted, not anonymised. Rows also age out after 14 days.
+CLIENT_ERRORS_TABLES = (
+    "client_errors",
+)
+#: flow_explain.db -- the member's per-day count of flow explanations (a usage counter).
+FLOW_EXPLAIN_TABLES = (
+    "flow_explain_user_requests",
+)
+#: The custom breadth metrics a member wrote (`breadth_custom.py`): (table, column holding the member's id).
+#: The live copy is the metrics store; the minute store keeps the table an older build used.
+BREADTH_CUSTOM_METRICS_KEYED = (
+    ("metric", "owner"),
+)
+BREADTH_CUSTOM_MINUTES_KEYED = (
+    ("metric", "owner"),
+)
+#: indicator_demand.db -- (table, column, the function that makes the member's key): what the member asked the
+#: indicator builder for, under `indicator_demand.member_key(user_id)`, a keyed hash of their id.
+#: `learning_items` holds no key (a request text and counts) and stays.
+INDICATOR_DEMAND_HASHED = (
+    ("demand_rows", "member_key", "indicator_demand.member_key"),
+    ("trouble_events", "member_key", "indicator_demand.member_key"),
+    ("edit_events", "member_key", "indicator_demand.member_key"),
+    ("learning_members", "member_key", "indicator_demand.member_key"),
+)
+#: ai_search_log.db -- (table, column, how the member's rows are found): the questions the member asked AI
+#: Search and the answers, under `ai_search_log._user_bucket(user_id, day)`, a keyed hash that changes every ET
+#: day. The purge computes it for every day the log holds (`_purge_ai_search_log`), deletes those rows, the
+#: thumbs on those answers, and the member's daily usage counters.
+AI_SEARCH_LOG_HASHED = (
+    ("ai_search_feedback", "answer_id", "ai_search_log._user_bucket, through ai_search_log.answer_id"),
+    ("ai_search_log", "user_bucket", "ai_search_log._user_bucket"),
+    ("ai_search_usage", "bucket", "ai_search_log._user_bucket"),
+)
+
 #: study.db -- (table, column holding a reviewer's id) on the shared bank: the row stays, the id is
 #: cleared.
 STUDY_ANONYMISED = (
@@ -227,6 +330,186 @@ def _ai_search_member_lock() -> ContextManager:
     return contextlib.nullcontext()
 
 
+def _workspace_docs_path() -> str:
+    from api.services import workspace_doc_store
+    return workspace_doc_store._DB_PATH
+
+
+def _workspace_docs_connect(path: str) -> sqlite3.Connection:
+    from api.services import workspace_doc_store
+    return workspace_doc_store._connect()
+
+
+def _workspace_docs_lock() -> ContextManager:
+    from api.services import workspace_doc_store
+    return workspace_doc_store._WRITE_LOCK
+
+
+def _charts_layouts_path() -> str:
+    from api.services import charts_layout_service
+    return charts_layout_service._DB_PATH
+
+
+def _charts_layouts_connect(path: str) -> sqlite3.Connection:
+    from api.services import charts_layout_service
+    return charts_layout_service._connect()
+
+
+def _charts_layouts_lock() -> ContextManager:
+    from api.services import charts_layout_service
+    return charts_layout_service._WRITE_LOCK
+
+
+def _theme_sets_path() -> str:
+    from api.services import theme_sets
+    return theme_sets._db_path()
+
+
+def _theme_sets_connect(path: str) -> sqlite3.Connection:
+    from api.services import theme_sets
+    return theme_sets._conn()
+
+
+def _theme_sets_lock() -> ContextManager:
+    from api.services import theme_sets
+    return theme_sets._WRITE_LOCK
+
+
+def _wire_feedback_path() -> str:
+    from api.services import wire_feedback_store
+    return wire_feedback_store._DB_PATH
+
+
+def _wire_feedback_connect(path: str) -> sqlite3.Connection:
+    from api.services import wire_feedback_store
+    return wire_feedback_store._connect()
+
+
+def _wire_feedback_lock() -> ContextManager:
+    from api.services import wire_feedback_store
+    return wire_feedback_store._WRITE_LOCK
+
+
+def _education_path() -> str:
+    from api.services import education_service
+    return education_service._DB_PATH
+
+
+def _education_connect(path: str) -> sqlite3.Connection:
+    from api.services import education_service
+    return education_service._connect()
+
+
+def _education_lock() -> ContextManager:
+    from api.services import education_service
+    return education_service._WRITE_LOCK
+
+
+def _patterns_path() -> str:
+    from api.services.pattern_engine import pattern_db
+    return pattern_db._db_path()
+
+
+def _patterns_connect(path: str) -> sqlite3.Connection:
+    from api.services.pattern_engine import pattern_db
+    return pattern_db._connect(path)
+
+
+def _pattern_vision_path() -> str:
+    # ⛔ Not `store.get_db_path()`: with no override and no /data it CREATES ./data. The same answer, read only.
+    explicit = os.environ.get("PATTERN_VISION_DB_PATH")
+    if explicit:
+        return explicit
+    return "/data/pattern_vision.db" if os.path.isdir("/data") else "./data/pattern_vision.db"
+
+
+def _pattern_vision_connect(path: str) -> sqlite3.Connection:
+    from api.services.pattern_vision import store
+    return store.connect()
+
+
+def _pattern_vision_lock() -> ContextManager:
+    from api.services.pattern_vision import store
+    return store._WRITE_LOCK
+
+
+def _hub_reports_path() -> str:
+    from api.services import hub_reports
+    return hub_reports.db_path()
+
+
+def _hub_reports_connect(path: str) -> sqlite3.Connection:
+    from api.services import hub_reports
+    return hub_reports._connect()
+
+
+def _client_errors_path() -> str:
+    from api.services import client_errors
+    return client_errors.db_path()
+
+
+def _client_errors_connect(path: str) -> sqlite3.Connection:
+    from api.services import client_errors
+    return client_errors._connect()
+
+
+def _flow_explain_path() -> str:
+    from api import flow_explain
+    return flow_explain._db_path()
+
+
+def _flow_explain_connect(path: str) -> sqlite3.Connection:
+    from api import flow_explain
+    return flow_explain._connect()
+
+
+def _flow_explain_lock() -> ContextManager:
+    from api import flow_explain
+    return flow_explain._WRITE_LOCK
+
+
+def _breadth_metrics_path() -> str:
+    from api.services import breadth_custom
+    return breadth_custom._metrics_db_path()
+
+
+def _breadth_minutes_path() -> str:
+    from api.services import breadth_custom
+    return breadth_custom._db_path()
+
+
+def _plain_connect(path: str) -> sqlite3.Connection:
+    """A plain WAL-tolerant connection for a store whose own opener does more than open (breadth_custom's
+    repairs and one-time migration): the purge only deletes by an indexed key."""
+    conn = sqlite3.connect(path, timeout=10)
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def _indicator_demand_path() -> str:
+    from api.services import indicator_demand
+    return indicator_demand.db_path()
+
+
+def _indicator_demand_connect(path: str) -> sqlite3.Connection:
+    from api.services import indicator_demand
+    return indicator_demand.connect()
+
+
+def _ai_search_log_path() -> str:
+    from api.services import ai_search_log
+    return ai_search_log._db_path()
+
+
+def _ai_search_log_connect(path: str) -> sqlite3.Connection:
+    from api.services import ai_search_log
+    return ai_search_log._connect()
+
+
+def _no_lock() -> ContextManager:
+    return contextlib.nullcontext()
+
+
 STORES: tuple[Store, ...] = (
     Store("chart_iq_feedback", "chart_iq_feedback.db", CHART_IQ_FEEDBACK_TABLES, (),
           _chart_iq_path, _chart_iq_connect, _chart_iq_lock),
@@ -238,10 +521,68 @@ STORES: tuple[Store, ...] = (
           _member_series_path, _member_series_connect, _member_series_lock),
     Store("ai_search_member", "ai_search_member.db", AI_SEARCH_MEMBER_TABLES, AI_SEARCH_MEMBER_JOINS,
           _ai_search_member_path, _ai_search_member_connect, _ai_search_member_lock),
+    # Lane X, 2026-12-21. The name is the one `store_backup.STORES` uses where the store is backed up.
+    Store("workspace_docs", "workspace_docs.db", WORKSPACE_DOCS_TABLES, (),
+          _workspace_docs_path, _workspace_docs_connect, _workspace_docs_lock),
+    Store("charts_layouts", "charts_layouts.db", CHARTS_LAYOUTS_TABLES, (),
+          _charts_layouts_path, _charts_layouts_connect, _charts_layouts_lock),
+    Store("theme_sets", "theme_sets.db", THEME_SETS_TABLES, (),
+          _theme_sets_path, _theme_sets_connect, _theme_sets_lock),
+    Store("wire_feedback", "wire_feedback.db", WIRE_FEEDBACK_TABLES, (),
+          _wire_feedback_path, _wire_feedback_connect, _wire_feedback_lock),
+    Store("education", "education.db", EDUCATION_TABLES, (),
+          _education_path, _education_connect, _education_lock),
+    Store("patterns", "patterns.db", PATTERNS_TABLES, (),
+          _patterns_path, _patterns_connect, _no_lock),
+    Store("pattern_vision", "pattern_vision.db", (), (),
+          _pattern_vision_path, _pattern_vision_connect, _pattern_vision_lock),
+    Store("hub_reports", "hub_reports.db", HUB_REPORTS_TABLES, (),
+          _hub_reports_path, _hub_reports_connect, _no_lock),
+    Store("client_errors", "client_errors.db", CLIENT_ERRORS_TABLES, (),
+          _client_errors_path, _client_errors_connect, _no_lock),
+    Store("flow_explain", "flow_explain.db", FLOW_EXPLAIN_TABLES, (),
+          _flow_explain_path, _flow_explain_connect, _flow_explain_lock),
+    Store("breadth_custom_metrics", "breadth_custom_metrics.db", (), (),
+          _breadth_metrics_path, _plain_connect, _no_lock),
+    Store("breadth_custom_minutes", "breadth_custom.db", (), (),
+          _breadth_minutes_path, _plain_connect, _no_lock),
+    # ⛔ No lock held around `indicator_demand.connect()`: on its first use in a process it takes the
+    # module's own `_LOCK` to build the schema, and that lock is not re-entrant. WAL and its busy timeout.
+    Store("indicator_demand", "indicator_demand.db", (), (),
+          _indicator_demand_path, _indicator_demand_connect, _no_lock),
+    Store("ai_search_log", "ai_search_log.db", (), (),
+          _ai_search_log_path, _ai_search_log_connect, _no_lock),
 )
 BY_NAME = {s.name: s for s in STORES}
 #: store name -> its (table, column) pairs to clear.
-ANONYMISED = {"uct_agent": UCT_AGENT_ANONYMISED, "study": STUDY_ANONYMISED}
+ANONYMISED = {"uct_agent": UCT_AGENT_ANONYMISED, "study": STUDY_ANONYMISED,
+              "pattern_vision": PATTERN_VISION_ANONYMISED}
+#: store name -> its (table, column) pairs DELETED where the column holds the member's id under another name.
+KEYED = {"pattern_vision": PATTERN_VISION_KEYED,
+         "breadth_custom_metrics": BREADTH_CUSTOM_METRICS_KEYED,
+         "breadth_custom_minutes": BREADTH_CUSTOM_MINUTES_KEYED}
+#: store name -> its (table, column, key function) triples DELETED where the column holds a key DERIVED from
+#: the member's id. ai_search_log's key also takes the day, so it has its own pass (`_purge_ai_search_log`).
+HASHED = {"indicator_demand": INDICATOR_DEMAND_HASHED, "ai_search_log": AI_SEARCH_LOG_HASHED}
+
+
+def _demand_member_key(user_id: str) -> str:
+    from api.services import indicator_demand
+    return indicator_demand.member_key(user_id)
+
+
+#: The ONE function each derived key is computed by: the store's own, never re-implemented here.
+KEY_FUNCTIONS = {"indicator_demand.member_key": _demand_member_key}
+
+
+def _never_global(user_id: str) -> bool:
+    """False for an id SQLite would read as the number 0. `charts_layouts.user_id` has INTEGER affinity and the
+    prebuilt layouts every member sees are its `user_id = 0` rows: a member's id is a UUID and never matches
+    them, and an id that could is refused before any store is touched."""
+    try:
+        return float(str(user_id).strip()) != 0.0
+    except ValueError:
+        return True
 
 #: What a frozen leaderboard calls a member with no display name (`study_store.leaderboard`).
 FROZEN_BOARD_NAME = "Member"
@@ -304,10 +645,103 @@ def _scrub_frozen_boards(user_id: str, conn: sqlite3.Connection, errors: list[st
         return 0
 
 
+def _delete_where(store: Store, table: str, col: str, value: str, conn: sqlite3.Connection,
+                  errors: list[str]) -> int:
+    try:
+        cur = conn.execute(f'DELETE FROM "{table}" WHERE "{col}" = ?', (value,))
+        return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+    except sqlite3.Error as e:
+        if "no such table" not in str(e).lower():
+            errors.append(f"{store.db} {table}.{col}: {e}")
+            log.warning("member store delete failed on %s.%s.%s: %s", store.db, table, col, e)
+        return 0
+
+
+def _purge_keyed(store: Store, user_id: str, conn: sqlite3.Connection, errors: list[str]) -> dict[str, int]:
+    """`KEYED` and `HASHED`: the member's rows under another column name, or under a key derived from their id.
+    A key that cannot be computed is an error in the report, never a silent skip."""
+    out: dict[str, int] = {}
+    for table, col in KEYED.get(store.name, ()):
+        out[table] = out.get(table, 0) + _delete_where(store, table, col, user_id, conn, errors)
+    if store.name == "ai_search_log":
+        return _purge_ai_search_log(store, user_id, conn, errors)
+    for table, col, via in HASHED.get(store.name, ()):
+        out.setdefault(table, 0)
+        try:
+            key = KEY_FUNCTIONS[via](user_id)
+        except Exception as e:  # noqa: BLE001 -- reported; the other tables still run
+            errors.append(f"{store.db} {table}.{col}: {via}: {type(e).__name__}: {e}")
+            continue
+        out[table] += _delete_where(store, table, col, key, conn, errors)
+    return out
+
+
+def _purge_ai_search_log(store: Store, user_id: str, conn: sqlite3.Connection,
+                         errors: list[str]) -> dict[str, int]:
+    """ai_search_log.db: the member's key is `_user_bucket(user_id, day)`, different every ET day, so it is
+    computed for every day the log or the usage ledger holds. Their questions and answers go, the thumbs on
+    those answers, and their daily usage counters. The shared usage row (`__global__`) is nobody's and stays."""
+    out = {t: 0 for t, _c, _v in AI_SEARCH_LOG_HASHED}
+    try:
+        from api.services import ai_search_log
+        days: set[str] = set()
+        for sql in ("SELECT DISTINCT day_et FROM ai_search_log", "SELECT DISTINCT day_et FROM ai_search_usage"):
+            try:
+                days.update(r[0] for r in conn.execute(sql).fetchall() if r[0])
+            except sqlite3.Error as e:
+                if "no such table" not in str(e).lower() and "no such column" not in str(e).lower():
+                    raise
+        for day in sorted(days):
+            bucket = ai_search_log._user_bucket(user_id, day)
+            if not bucket:
+                continue
+            for table, sql in (
+                ("ai_search_feedback", "DELETE FROM ai_search_feedback WHERE answer_id IN (SELECT answer_id FROM "
+                                       "ai_search_log WHERE day_et = ? AND user_bucket = ? AND answer_id IS NOT NULL)"),
+                ("ai_search_log", "DELETE FROM ai_search_log WHERE day_et = ? AND user_bucket = ?"),
+                ("ai_search_usage", "DELETE FROM ai_search_usage WHERE day_et = ? AND bucket = ?"),
+            ):
+                try:
+                    cur = conn.execute(sql, (day, bucket))
+                    out[table] += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+                except sqlite3.Error as e:
+                    if "no such table" not in str(e).lower():
+                        raise
+    except Exception as e:  # noqa: BLE001 -- reported, never raised into the deletion
+        errors.append(f"{store.db}: {type(e).__name__}: {e}")
+        log.warning("ai search log purge failed for %s: %s", user_id, e)
+    return out
+
+
+def _covered(store: Store) -> dict[str, int]:
+    """Every table the store's purge deletes from, at 0."""
+    return {t: 0 for t in (*(j[0] for j in store.joins), *store.tables,
+                           *(k[0] for k in KEYED.get(store.name, ())),
+                           *(h[0] for h in HASHED.get(store.name, ())))}
+
+
+def purge_store_on(store: Store, user_id: str, conn: sqlite3.Connection) -> dict[str, Any]:
+    """The DATABASE half for one member on one store's connection: the keyed and derived-key deletes, the
+    cleared ids, then `alert_erasure.purge_store_rows` (the joins and `user_id` deletes, and the ONE commit for
+    all of it). What the live deletion runs and what a restored copy replays."""
+    pre: list[str] = []
+    renamed = _scrub_frozen_boards(user_id, conn, pre) if store.name == "study" else 0
+    anonymised = _anonymise(store, user_id, conn, pre)
+    keyed = _purge_keyed(store, user_id, conn, pre)
+    rep = purge_store_rows(store, user_id, conn)      # deletes, then ONE commit for all of it
+    deleted = _covered(store)
+    for counts in (keyed, rep["rows_deleted"]):
+        for table, n in counts.items():
+            deleted[table] = deleted.get(table, 0) + n
+    errors = pre + rep["errors"]
+    return {"ok": not errors, "rows_deleted": deleted, "rows_anonymised": anonymised,
+            "boards_renamed": renamed, "errors": errors}
+
+
 def _purge_live_store(store: Store, user_id: str) -> dict[str, Any]:
     """One store, through its own connection under its own lock. An absent file is reported
     `absent` and NOT created."""
-    empty = {t: 0 for t in (*(j[0] for j in store.joins), *store.tables)}
+    empty = _covered(store)
     unchanged = {t: 0 for t, _c in ANONYMISED.get(store.name, ())}
     try:
         path = store.path()
@@ -317,13 +751,7 @@ def _purge_live_store(store: Store, user_id: str) -> dict[str, Any]:
         with store.lock():
             conn = store.connect(path)
             try:
-                pre: list[str] = []
-                renamed = _scrub_frozen_boards(user_id, conn, pre) if store.name == "study" else 0
-                anonymised = _anonymise(store, user_id, conn, pre)
-                rep = purge_store_rows(store, user_id, conn)      # deletes, then ONE commit for all of it
-                rep["errors"] = pre + rep["errors"]
-                rep["ok"] = not rep["errors"]
-                return {**rep, "rows_anonymised": anonymised, "boards_renamed": renamed}
+                return purge_store_on(store, user_id, conn)
             finally:
                 conn.close()
     except Exception as e:  # noqa: BLE001 -- one store never aborts the others; reported
@@ -340,6 +768,9 @@ def purge_user(user_id: str) -> dict[str, Any]:
     if not user_id:
         return {"ok": False, "rows_deleted": {}, "rows_anonymised": {}, "stores": {}, "errors": ["no user id"]}
     uid = str(user_id)
+    if not _never_global(uid):
+        return {"ok": False, "rows_deleted": {}, "rows_anonymised": {}, "stores": {},
+                "errors": [f"refused: {uid!r} reads as the number 0, the id of the shared rows"]}
     stores: dict[str, Any] = {}
     errors: list[str] = []
     deleted: dict[str, int] = {}
@@ -348,8 +779,11 @@ def purge_user(user_id: str) -> dict[str, Any]:
         rep = _purge_live_store(store, uid)
         stores[store.db] = rep
         errors.extend(rep["errors"])
-        deleted.update(rep["rows_deleted"])
-        anonymised.update(rep["rows_anonymised"])
+        # Summed: a table NAME can live in two stores (`pattern_feedback`, `metric`).
+        for table, n in rep["rows_deleted"].items():
+            deleted[table] = deleted.get(table, 0) + n
+        for table, n in rep["rows_anonymised"].items():
+            anonymised[table] = anonymised.get(table, 0) + n
     return {"ok": not errors, "rows_deleted": deleted, "rows_anonymised": anonymised,
             "stores": stores, "errors": errors}
 
@@ -357,22 +791,41 @@ def purge_user(user_id: str) -> dict[str, Any]:
 # ── a restored copy of a BACKED-UP store (only ai_search_member today) ─────────────────────────
 
 #: The stores here that `store_backup.STORES` backs up: a restore of one replays the purge.
-BACKED_UP = ("ai_search_member",)
+BACKED_UP = ("ai_search_member", "workspace_docs", "charts_layouts", "theme_sets", "wire_feedback",
+             "education", "breadth_custom_metrics")
+
+
+def _member_columns(store: Store) -> list[tuple[str, str]]:
+    """(table, the column that holds the member's id) for every table the store deletes by that id."""
+    return [*((t, "user_id") for t in store.tables), *KEYED.get(store.name, ())]
+
+
+def still_present_on(store: Store, conn: sqlite3.Connection, user_ids) -> list[str]:
+    """The ids that still own a row in any of the store's member tables (`user_id` or a keyed column)."""
+    out = set()
+    for uid in user_ids:
+        for table, col in _member_columns(store):
+            try:
+                if conn.execute(f'SELECT 1 FROM "{table}" WHERE "{col}" = ? LIMIT 1', (uid,)).fetchone():
+                    out.add(uid)
+                    break
+            except sqlite3.Error:
+                continue                                  # a table this copy never had
+    return sorted(out)
 
 
 def replay_on_store(name: str):
     """`account_tombstones.STORE_REPLAYS`'s shape for one store: `(conn, user_ids) -> {replayed, errors,
     rows_deleted, authors_scrubbed, still_present}`, the SAME `purge_store_rows` the live deletion runs, for every
     tombstoned id (the file has no `users` table). Idempotent; a restore refuses on `errors` or `still_present`."""
-    from api.services.alert_erasure import still_present
     store = BY_NAME[name]
 
     def replay(conn: sqlite3.Connection, user_ids, *, verify_authors: bool = True) -> dict[str, Any]:
-        ids = sorted({str(u) for u in user_ids if u})
+        ids = sorted({str(u) for u in user_ids if u and _never_global(str(u))})
         replayed, errors, deleted = [], [], 0
         for uid in ids:
             try:
-                rep = purge_store_rows(store, uid, conn)
+                rep = purge_store_on(store, uid, conn)
             except Exception as e:  # noqa: BLE001 -- reported; still_present says what it means
                 errors.append(f"{uid}: {type(e).__name__}: {e}")
                 continue
@@ -380,10 +833,32 @@ def replay_on_store(name: str):
             deleted += sum(rep["rows_deleted"].values())
             replayed.append(uid)
         return {"replayed": replayed, "errors": errors, "rows_deleted": deleted,
-                "authors_scrubbed": 0, "still_present": still_present(store, conn, ids)}
+                "authors_scrubbed": 0, "still_present": still_present_on(store, conn, ids)}
 
     replay.__name__ = f"replay_on_{name}_db"
     return replay
+
+
+@contextlib.contextmanager
+def live_connection(name: str):
+    """The LIVE store's own connection, under its own write lock (`tombstone_sweep._live_stores`). Yields None
+    when the file does not exist: the store was never created on this pod, so it holds nobody, and opening it
+    would CREATE it."""
+    store = BY_NAME[name]
+    path = store.path()
+    if not path or not os.path.exists(path):
+        yield None
+        return
+    with store.lock():
+        conn = store.connect(path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+
+def live_path(name: str) -> str:
+    return BY_NAME[name].path()
 
 
 def members_on_store(name: str):
@@ -392,13 +867,14 @@ def members_on_store(name: str):
 
     def members(conn: sqlite3.Connection) -> list[str]:
         out: set[str] = set()
-        for table in store.tables:
+        for table, col in _member_columns(store):
             try:
                 out.update(r[0] for r in conn.execute(
-                    f"SELECT DISTINCT user_id FROM {table} WHERE user_id IS NOT NULL"))
+                    f'SELECT DISTINCT "{col}" FROM "{table}" WHERE "{col}" IS NOT NULL'))
             except sqlite3.Error:
                 continue
-        return sorted(str(u) for u in out)
+        # 0 is the shared rows' id (charts_layouts' prebuilt layouts), never a member.
+        return sorted(str(u) for u in out if _never_global(str(u)))
 
     members.__name__ = f"members_on_{name}_db"
     return members

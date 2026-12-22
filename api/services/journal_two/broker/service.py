@@ -367,9 +367,16 @@ def _purge_imported(user_id: str, conn) -> dict[str, int]:
 
 def purge_on_account_deletion(user_id: str, conn) -> dict[str, Any]:
     """GDPR/CCPA cascade: remove all broker rows (encrypted secret + data) for
-    a user being deleted, and best-effort revoke at SnapTrade. Synchronous and
-    safe to call inside an account-deletion transaction; the SnapTrade revoke
-    never blocks or raises (the local purge is the compliance-critical part).
+    a user being deleted, and revoke at SnapTrade. Synchronous and safe to call
+    inside an account-deletion transaction; the SnapTrade revoke never blocks or
+    raises.
+
+    ⛔ The revoke is DURABLE (Lane X, 2026-12-21): the SnapTrade user id is queued
+    in `j2_broker_pending_revokes` BEFORE the local rows that name it are deleted,
+    in the same transaction, so a revoke that fails here (SnapTrade down, rate
+    limited, not configured) is sent again every 30 minutes until SnapTrade's own
+    user list no longer holds the member (`pending_revokes.run_due`). Before this
+    a failed call was logged and never retried.
 
     `conn` is the caller's open connection (the deletion transaction)."""
     import asyncio
@@ -387,6 +394,15 @@ def purge_on_account_deletion(user_id: str, conn) -> dict[str, Any]:
         snap_uid = row["snaptrade_user_id"] if row else None
     except sqlite3.OperationalError:
         snap_uid = None  # table absent on very old DBs
+
+    queued = False
+    if snap_uid:
+        try:
+            from api.services.journal_two.broker import pending_revokes
+            queued = bool(pending_revokes.enqueue_for_user(conn, user_id))
+        except Exception as e:  # noqa: BLE001 -- reported; the local purge still runs
+            errors.append(f"queue revoke: {e}")
+            log.warning("could not queue the SnapTrade revoke for %s: %s", user_id, e)
 
     # Local purge (always — the encrypted secret + financial data). Only a
     # missing-table error is benign; any other failure means data may remain,
@@ -410,9 +426,20 @@ def purge_on_account_deletion(user_id: str, conn) -> dict[str, Any]:
             revoked = True
         except Exception as e:  # noqa: BLE001
             errors.append(f"revoke: {e}")
-            log.warning("SnapTrade revoke failed for deleted user %s: %s", user_id, e)
+            log.warning("SnapTrade revoke failed for deleted user %s (queued=%s, will retry): %s",
+                        user_id, queued, e)
+    if queued:
+        try:
+            from api.services.journal_two.broker import pending_revokes
+            if revoked:
+                pending_revokes.mark_accepted(conn, snap_uid)
+            # ⛔ COMMITTED HERE, with the local deletes above: the queue row must not be lost to a
+            # later rollback of the caller's connection (the cascade rolls back on a failure).
+            conn.commit()
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"queue revoke: {e}")
 
-    return {"purged": not errors, "revoked": revoked, "errors": errors,
+    return {"purged": not errors, "revoked": revoked, "queued": queued, "errors": errors,
             "snaptradeUserId": snap_uid}
 
 

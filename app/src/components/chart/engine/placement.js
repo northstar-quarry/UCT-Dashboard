@@ -87,6 +87,7 @@ import { IND_TOKENS } from '../designTokens'
 import { paneMode, NO_STACK_MAIN_MARGINS } from './paneLayout'
 import { parsePaneOfTarget } from './sourceRef'
 import { readoutConditionOpen } from './readoutSchema'
+import { boundedPaneRange } from './boundedPane'
 
 /**
  * Each preset's canvas colour. Taken from `designTokens.IND_TOKENS[p].surface`,
@@ -890,9 +891,12 @@ export function resolvePlacement(instance, def, ctx) {
   // inert metadata. The provider widens rather than clips.
   const fixed = (scale && Number.isFinite(scale.min) && Number.isFinite(scale.max) && scale.max > scale.min)
     ? { min: scale.min, max: scale.max }
-    : null
+    // ⭐ (2026-12-21) a Pine script's or a JavaScript indicator's pane that its guide lines, or its own maths, say is read
+    // on 0 to 100 and that declares no range: that range, held only while its values in view lie inside it
+    // (`boundedPane.js`, `within: true`, `pool.boundedRangeProvider`)
+    : boundedPaneRange(def, instance)
   const range = fixed
-    ? { autoScale: true, minimum: scale.min, maximum: scale.max }
+    ? { autoScale: true, minimum: fixed.min, maximum: fixed.max }
     : { autoScale: true }
 
   // ── FLIP C: its own REAL PANE ───────────────────────────────────────────────
@@ -965,7 +969,7 @@ export function resolvePlacement(instance, def, ctx) {
       // straight to `applyOptions`, and a caller that mutated it would poison
       // every later resolve.
       // a formula's whole declared range sits just inside its pane: the wider band labelled an RSI's axis 120
-      scaleOptions: { borderVisible: false, scaleMargins: { ...(fixed && def.compute && RANGE_BAND_KINDS.has(def.compute.kind) ? RANGE_BAND : PANE_BAND) }, ...range },
+      scaleOptions: { borderVisible: false, scaleMargins: { ...(fixed && fixed.within === true ? RANGE_BAND : fixed && def.compute && RANGE_BAND_KINDS.has(def.compute.kind) ? RANGE_BAND : PANE_BAND) }, ...range },
       autoscale: 'default',
       ...(fixed ? { autoscaleRange: fixed } : {}),
       // ⭐ THE PANE'S OWN AXIS CARRIES THE INDICATOR'S LAST VALUE, in a tag, in the

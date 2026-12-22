@@ -470,6 +470,23 @@ def shutdown_event():
     return _shutdown.get("event") if _shutdown.get("loop") is loop else None
 
 
+#: ⭐ A LONG-POLL ENDS AT THE SIGNAL (2026-12-21). A request that WAITS for work to appear (the breadth runner's held
+#: queue / drill-queue reads, up to 25 s each, one of each always open; a member's older-day drill, up to 20 s) asks
+#: `long_poll_should_end()` on every look and answers its "nothing yet" at once from the shutdown signal on. Before
+#: this, the runner's held read kept the leader's hand-off port to its full cap at nearly every deploy (23:18Z:
+#: "held 15.8s (cap)", drill-queue cancelled at 15 s, the pod exited 18.6 s after SIGTERM; 10-13 s on other days), and
+#: `web` has a volume, so the new container starts only after the old one exits: every second here is a second of the
+#: member-facing gap. "0" lets a long-poll wait out its own deadline again.
+LONG_POLL_ENV = "WEB_LONG_POLL_ENDS_AT_SIGNAL"
+
+
+def long_poll_should_end() -> bool:
+    """True from this process's first SIGTERM/SIGINT on (unless LONG_POLL_ENV is "0"). Cheap: a list check."""
+    if not _signalled:
+        return False
+    return (os.environ.get(LONG_POLL_ENV) or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
 def _note_shutdown_signals() -> None:
     """Note the instant of the first SIGTERM/SIGINT this process gets, so the hand-off hold is measured from the
     signal, not from the (later) lifespan shutdown. Wraps the handler uvicorn installed (`Server.capture_signals`,
