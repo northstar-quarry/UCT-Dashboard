@@ -46,8 +46,6 @@ export const TYPED_LOCAL_SETTLE_MS = 80
 /** (2026-12-17) How long, once its own read landed, a decided name waits for its linked charts' reads (createTypedLocal
  *  `linkedRead`) before it is told without them. */
 export const TYPED_LINKED_WAIT_MS = 100
-/** (2026-12-22) How long an undecided top's store read waits for its copy to reach the device's cache (createTypedLocal). */
-export const TYPED_CACHE_WAIT_MS = 50
 const _TICKER_RE = /^[A-Z0-9][A-Z0-9.^-]{0,11}$/i
 
 /** The completions told for `query` (same rules as the candidate pool: nothing for a one-letter prefix unless the
@@ -346,27 +344,8 @@ export function createTypedLocal({ deviceWarm, deviceWarmBackground = null, devi
             try { Promise.resolve(deviceAhead(top, t, aheadOpts)).catch(() => {}) } catch { /* a warm only */ }
           }
         }
-        const store = () => { try { return Promise.resolve(deviceWarm(top, tf, opts)) } catch { return Promise.resolve(false) } }
-        // ⚡ (2026-12-22, typed switches on the slow-device rig at 3x CPU: between a ticker's last key and the handling of its
-        // device read, ~32 ms went to the store's work for the names typed THROUGH, each prefix's top: its saved copy read
-        // from IndexedDB, its rows built and a store entry made, and their garbage, all queued in front of the name the
-        // member stopped on) AN UNDECIDED TOP'S STORE ENTRY IS MADE ONLY WHILE ITS TEXT IS STILL THE NEWEST. Its copy is read
-        // now, as before, but into the device's cache (one worker message, no rows built); the store's own read (the hydrate
-        // and the entry) leaves from that copy's landing, or TYPED_CACHE_WAIT_MS after the key when the worker is slower, and
-        // only if no newer text came meanwhile: on a quiet page that is the keystroke's own task or the next one, as before;
-        // on a busy one a prefix typed through costs its cached copy and nothing else. Enter's own read finds that copy.
-        // A decided top is read straight into the store, as before (nothing is typed after it).
         let read
-        if (!decided && typeof deviceAhead === 'function') {
-          read = new Promise((resolve) => {
-            let gone = false
-            const go = () => { if (gone) return; gone = true; if (wait != null) { try { timers.clear(wait) } catch { /* gone */ } } resolve(cur === mine ? store() : false) }
-            const wait = timers.set(go, TYPED_CACHE_WAIT_MS)
-            let cached
-            try { cached = Promise.resolve(deviceAhead(top, tf, aheadOpts)) } catch { cached = Promise.resolve(false) }
-            cached.then(go, go)
-          })
-        } else read = store()
+        try { read = Promise.resolve(deviceWarm(top, tf, opts)) } catch { read = Promise.resolve(false) }
         // ⭐ (2026-12-17) A DECIDED NAME WAITS FOR ITS LINKED CHARTS' READS (`linkedRead`, the host's: every chart's copy of it),
         // TYPED_LINKED_WAIT_MS at most once its own landed: told before them, it re-targeted every layer in the task of its own
         // read, and a linked layer whose copy came a task later drew it only after Enter (the group then took the normal switch:
