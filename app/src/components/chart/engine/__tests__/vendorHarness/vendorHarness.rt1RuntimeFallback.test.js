@@ -101,7 +101,7 @@ describe('RT1 — routing: flag off is the door it always was', () => {
     expect(drawn.length).toBe(cap.study.plots.length) // non-vacuity: all three compared
   })
 
-  it('⭐ a script the runtime lane declines reads the HOST refusal verbatim, guard included', () => {
+  it('⭐ a script the runtime lane declines keeps the HOST refusal and guard, and reads what stops it bar by bar', () => {
     const cap = capture(ADX)
     vi.stubEnv(FLAG, '')
     const off = memberPaneDefinition({ source: cap.source.text, id: DEF_ID })
@@ -115,7 +115,9 @@ describe('RT1 — routing: flag off is the door it always was', () => {
     vi.stubEnv(FLAG, '1')
     const onB = memberPaneDefinition({ source: src, id: DEF_ID })
     expect(onB.ok).toBe(false)
-    expect(onB.reason).toBe(offB.reason)
+    // ⭐ ENGINE 130 — the sentence names what stops it bar by bar (`decisiveReason.js`); the host's own is kept beside it
+    expect(onB.hostReason).toBe(offB.reason)
+    expect(onB.reason).toContain('varip')
     expect(onB.guard).toBe(offB.guard)
     expect(onB.runtimeDeclined && onB.runtimeDeclined.code).toBe('runtime:varip')
     expect(off.reason).toBeTruthy()
