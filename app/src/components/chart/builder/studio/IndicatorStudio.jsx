@@ -13,7 +13,8 @@
 //               `.studioStacked`).
 //   START (B)   goal tiles in trader words, each a guided first step; plain example ideas; the Formula /
 //               Import / Library / Screenshot doors behind one small "More ways" menu. The same box takes a
-//               pasted TradingView script, which opens in the script importer.
+//               pasted script, which is answered here in the conversation like any message (2026-12-21); the
+//               script importer stays one press away, on the answer and under "More ways".
 //   RESULT (A)  one card: the name, a one-line plain meaning, "fired N times in the last year" computed on THIS
 //               chart (`fireCount.js`), what it does not do as a short list, and clear actions: Add to chart,
 //               Save to My Indicators, View code, Copy.
@@ -50,11 +51,15 @@ import useIndicatorConversation from './useIndicatorConversation'
 import { claimPreview, releasePreview, installPreview, removePreview } from './previewChannel'
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
+import { escapeLeaves, replyAnnouncement, returnFocusTo, chipName } from './dockKeys'
+import { menuKeyDown, focusFirstRow } from '../../menuKeys'
 import ReportIssueButton from './ReportIssueButton'
 import DockInsight from './DockInsight'
 import { insightLane } from './insightLane'
 import NotWhatIMeantButton from './NotWhatIMeantButton'
 import SavedVersionsList from './SavedVersionsList'
+import BenchChoice from './BenchChoice'
+import { ASK_NEW, ASK_DISCARD, startedOverNote } from './benchWords'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
@@ -78,15 +83,20 @@ async function rememberReading(memory) {
     return r.ok
   } catch { return false }
 }
-import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
+import { GOALS, EXAMPLE_IDEAS } from './goals'
+import WaitLine from './WaitLine'
+import { useTurnClock } from './useTurnClock'
 import MicButton from './MicButton'
-import { PICTURE_ACCEPT, readPicture } from '../authoring/picturePick'
+import { PICTURE_ACCEPT, takePicture, pastedPictureFile, dragHoldsFile, droppedFile } from '../authoring/picturePick'
+import PictureTray from './PictureTray'
 import CodeView, { codeLines } from './CodeView'
 import { readSplitWidth, writeSplitWidth, clampSplit, SPLIT_STEP, SPLIT_MIN, SPLIT_MAX, sheetHeight, sheetRoom, nextSnap, snapNear, SNAP_WORDS } from './studioLayout'
 import useHistoryUserId from '../../useHistoryUserId'
 import StudioSettingsWindow, { looksOf } from './StudioSettingsWindow'
 import { setInstanceVisibility } from '../../engine/instanceControls'
 import CopyCode from '../CopyCode'
+import StartRange from './StartRange'
+import { PASTE_SCRIPT_HINT } from './rangeExamples'
 import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
@@ -126,28 +136,6 @@ function useFloatRect(anchorRef, active) {
     return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true) }
   }, [anchorRef, active])
   return rect
-}
-
-/** ⭐ THE WAIT (audit: "a seconds counter and nothing else"): the steps it is doing, one after another. */
-export function ThinkingSteps({ onStop }) {
-  const [at, setAt] = useState(0)
-  useEffect(() => {
-    const timers = THINKING_AT_MS.slice(1).map((ms, i) => setTimeout(() => setAt(i + 1), ms))
-    return () => timers.forEach(clearTimeout)
-  }, [])
-  return (
-    <div className={styles.thinking} data-testid="create-indicator-working" role="status" aria-live="polite">
-      <ol className={styles.steps}>
-        {THINKING_STEPS.map((s, i) => (
-          <li key={s} className={i < at ? styles.stepDone : i === at ? styles.stepNow : styles.stepNext}
-            data-testid="create-indicator-step" data-state={i < at ? 'done' : i === at ? 'now' : 'next'}>
-            <span className={styles.stepDot} aria-hidden="true" />{s}
-          </li>
-        ))}
-      </ol>
-      <button type="button" className={styles.linkBtn} data-testid="create-indicator-stop" onClick={() => onStop && onStop()}>Stop</button>
-    </div>
-  )
 }
 
 const meaningOf = (said) => saidParts(said).meaning
@@ -240,8 +228,9 @@ function ReadingRows({ groups, press = null, openChipId = null, busy = false }) 
               <button key={c.id} type="button" data-chip-id={c.id} disabled={busy} aria-expanded={openChipId === c.id}
                 className={`${styles.chip} ${styles.chipTap} ${styles.chipFlip} ${openChipId === c.id ? styles.chipOpen : ''}`}
                 data-testid="create-indicator-reading" data-kind={c.kind} data-reading={c.reading.id} data-pressable="true"
+                aria-label={chipName('reading', c.text)}
                 title="How I read your ask: tap to see the other readings" onClick={(e) => press(e, c.id)}>
-                <span className={styles.goldDot} aria-label="Has other readings" />
+                <span className={styles.goldDot} aria-hidden="true" />
                 {c.text}
               </button>
             ) : (
@@ -298,9 +287,10 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
                   <button type="button" data-chip-id={c.id} disabled={busy}
                     className={`${styles.chip} ${styles.chipTap} ${c.kind === 'flip' ? styles.chipFlip : ''} ${openChipId === c.id ? styles.chipOpen : ''}`}
                     data-testid="create-indicator-chip" data-kind={c.kind} aria-expanded={openChipId === c.id}
+                    aria-label={chipName(c.kind, c.text, c.name)}
                     title={c.kind === 'flip' ? 'A choice I made for you: tap to see the other readings' : `Change ${c.name || c.text}`}
                     onClick={(e) => press(e, c.id)}>
-                    {c.kind === 'flip' && <span className={styles.goldDot} aria-label="Chosen for you" />}
+                    {c.kind === 'flip' && <span className={styles.goldDot} aria-hidden="true" />}
                     {c.text}
                   </button>
                 )}
@@ -322,12 +312,12 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
 /** ⭐⭐ (2026-12-10) the words a picture sent with none of its own carries to the door */
 export const PICTURE_ONLY_WORDS = 'Recreate the indicator in this picture.'
 
-export default function IndicatorStudio({
+function StudioBody({
   onClose, settings = null, onChange = null, sym = null, tf = null, anchorRef = null, onOpenScript = null,
   onPreview, onOpenBuilder = null, onOpenLibrary = null, converse = converseTurn,
   dockHost = null, onDocked = null, sessionKey = null, editRow = null, onEditFormula = null,
   seed = null, sendSeed = false, previewChartRef = null, readHistory = undefined, engineChart = null,
-  onOpenDraftInEditor = null,
+  onOpenDraftInEditor = null, startedOver = null, onStartOver = null,
 }) {
   const chartRef = useRef(engineChart)
   useEffect(() => { chartRef.current = engineChart }, [engineChart])
@@ -353,6 +343,8 @@ export default function IndicatorStudio({
   const conv = useIndicatorConversation({ sym, tf, converse, sessionKey, open, builtIns, chartOf, ...(readHistory ? { readHistory } : {}) })
   const { state, transcript, rb, busy, saving, previewDefinition } = conv
   const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
+  // the wait: what is usual here for this kind of turn, and each answered turn's time kept for the next (`waitWords.js`)
+  const waitClock = useTurnClock(busy, transcript)
   // ⭐⭐ (2026-12-10) A PICTURE OF A CHART FOR THE NEXT TURN (`picturePick.js`), sent through the same conversation as the
   // words: the door reads it beside them and every lane can answer it, scripts with boxes, labels and tables included.
   // "From a screenshot" opens this picker (it once opened the separate picture reader, which offers formulas only).
@@ -360,20 +352,55 @@ export default function IndicatorStudio({
   const pictureRef = useRef(null)
   const pictureInputRef = useRef(null)
   const [pictureNote, setPictureNote] = useState('')
-  const setPicture = useCallback((p) => { pictureRef.current = p; setPictureState(p) }, [])
-  const pickPicture = useCallback(async (e) => {
+  const setPicture = useCallback((p) => { pictureRef.current = p; setPictureState(p); if (!p) setPictureNote('') }, [])
+  // (2026-12-21) one way in for the picker, a paste and a drop: a file the door cannot read is not attached, the
+  // sentence says why (`picturePick.takePicture`), and a picture already attached stays as it was
+  const takeFile = useCallback(async (file) => {
+    if (!file) return
+    const got = await takePicture(file)
+    if (got.picture) setPicture(got.picture)
+    setPictureNote(got.problem)
+  }, [setPicture])
+  const pickPicture = useCallback((e) => {
     const file = e.target.files && e.target.files[0]
     e.target.value = ''
-    if (!file) return
-    const got = await readPicture(file)
-    setPicture(got)
-    setPictureNote(got ? '' : 'That file could not be read as a picture.')
-  }, [setPicture])
+    return takeFile(file)
+  }, [takeFile])
+  const pastePicture = useCallback((e) => {
+    const file = pastedPictureFile(e.clipboardData)
+    if (!file) return                               // pasted words (or nothing of ours): the box takes them as always
+    e.preventDefault()
+    takeFile(file)
+  }, [takeFile])
+  const [pictureDrop, setPictureDrop] = useState(false)
+  const overPicture = useCallback((e) => {
+    if (!dragHoldsFile(e.dataTransfer)) return
+    e.preventDefault()                              // the dock takes the file: the browser never opens it in the tab
+    setPictureDrop(true)
+  }, [])
+  const dropPicture = useCallback((e) => {
+    if (!dragHoldsFile(e.dataTransfer)) return
+    e.preventDefault()
+    setPictureDrop(false)
+    takeFile(droppedFile(e.dataTransfer))
+  }, [takeFile])
   // ⭐ (review of #3762, H1 / L11) a script is the working artifact: the member can start a new indicator instead, and
   // is told up front when changing a script by asking is closed to this account
   const scriptLaneOpen = useScriptLaneOpen(!!(conv.workingScript && onOpenScript))
   const laneClosedNote = !!conv.workingScript && scriptLaneOpen === false
+  // (2026-12-21, member-experience audit item 13) A PASTED SCRIPT STAYS IN THE CONVERSATION. It was taken out of the
+  // box and opened in the script importer, a second window with its own words, before the door ever saw it; the door
+  // opens a bare paste as written with no model call, and a paste that comes with an instruction ("why does this never
+  // fire? fix it") is an edit of it, which the importer could not do. ⛔ Only an account the door has said cannot take
+  // a script by asking (the lane read is `false`, never merely unread) still goes to the importer, as before.
+  const pasteLane = useScriptLaneOpen(!editMode && !!onOpenScript && looksLikeScript(message))
+  const pasteLaneRef = useRef(pasteLane)
+  pasteLaneRef.current = pasteLane
+  // the start screen's "A script you have": the box says what to do with it
+  const [pasteHint, setPasteHint] = useState(false)
   const canStartNew = !!conv.workingScript && !editMode && !busy && !saving
+  // ...and with a formula build on the bench, where every message changes that build (asked first: `benchWords.js`)
+  const canStartNewOverDraft = !!state.working && !editMode && !busy && !saving && !!onStartOver
   const floating = !dockHost
   const rect = useFloatRect(anchorRef, floating)
 
@@ -696,6 +723,9 @@ export default function IndicatorStudio({
 
   // ─── FOCUS (the 2026-10-06 contract): the box takes focus on open and after a turn ───
   const panelRef = useRef(null)
+  // (2026-12-21) what had focus when the dock opened takes it back when the dock closes and focus is left nowhere
+  const [opener] = useState(() => (typeof document !== 'undefined' && document.activeElement !== document.body ? document.activeElement : null))
+  useEffect(() => () => { setTimeout(() => returnFocusTo(opener), 0) }, [opener])
   const focusComposer = useCallback((allowFrom) => {
     const input = inputRef.current
     if (!input || input.disabled || typeof document === 'undefined') return
@@ -749,8 +779,8 @@ export default function IndicatorStudio({
     const picked = pictureRef.current
     const words = String(text ?? message).trim() || (picked ? PICTURE_ONLY_WORDS : '')
     if (!words || busy || saving) return
-    // a pasted TradingView script opens in the script importer, where it is checked, previewed and saved
-    if (!picked && !editMode && looksLikeScript(words) && onOpenScript) { setMessage(''); openScript(words); return }
+    // a pasted script is sent like any message; the importer takes it only where the door cannot (`pasteLane`)
+    if (!picked && !editMode && looksLikeScript(words) && onOpenScript && pasteLaneRef.current === false) { setMessage(''); openScript(words); return }
     const ask = state.working && !picked ? tryAskOf(words, conv.settings) : null
     if (ask) { setMessage(''); setVariantAsk((prev) => ({ ...ask, text: words, seq: ((prev && prev.seq) || 0) + 1 })); return }
     setMessage('')
@@ -822,6 +852,32 @@ export default function IndicatorStudio({
       title: items.every((i) => i.ok) ? 'Saved to My Indicators' : res.receipt.title } : null
     onClose?.({ saved: res, receipt })
   }, [conv, clearPreview, onClose])
+
+  // (2026-12-21, member-experience audit item 22) THE DRAFT ON THE BENCH IS ASKED ABOUT, NEVER LOST SILENTLY
+  // (`benchWords.js`): starting a new indicator over a formula build, and Discard once something is built.
+  const [benchAsk, setBenchAsk] = useState(null)
+  const benchName = plainText(rb.name || (conv.workingScript && conv.workingScript.name) || '')
+  const hasBench = !editMode && (!!state.working || !!conv.workingScript)
+  const canAddBench = conv.canSave && !!onChange
+  const answerBench = useCallback(async (answer) => {
+    const ask = benchAsk
+    if (answer === 'keep' || !ask) { setBenchAsk(null); return }
+    if (ask === ASK_DISCARD) { setBenchAsk(null); cancel(); return }
+    if (answer === 'discard') {
+      conv.discard()
+      clearPreview()
+      onStartOver?.(startedOverNote('discard', { name: benchName }))
+      return
+    }
+    // kept through the one save door, as Add to chart and Save to My Indicators are; a save that did not happen says so
+    // in the conversation and nothing is started over
+    const res = await conv.save(answer === 'add'
+      ? { settings: settingsRef.current, onChange: withVisibility(onChange), beforeAttach: clearPreview }
+      : { settings: null, onChange: null, beforeAttach: clearPreview })
+    if (!res.ok) { setBenchAsk(null); return }
+    const receipt = answer === 'add' ? res.receipt : null
+    onStartOver?.(startedOverNote(answer, { name: benchName, receipt }))
+  }, [benchAsk, cancel, conv, clearPreview, onStartOver, benchName, withVisibility, onChange])
 
   /** ⭐ (2026-12-02) SAVE AS NEW (editing a saved indicator): the one being edited stays as it is; this is stored as a
    *  new indicator and added to the chart beside it. */
@@ -941,6 +997,17 @@ export default function IndicatorStudio({
   }, 'It could not be saved just now, so nothing changed. Try again in a moment.')), [saving, oneSave, open, clearPreview, onChange, conv, onClose])
 
   const [moreOpen, setMoreOpen] = useState(false)
+  // (2026-12-21) "More ways" is a menu: it opens with focus on its first row, the arrow keys move between rows
+  // (`menuKeys.js`), and Escape or a press anywhere else closes it
+  const moreBtnRef = useRef(null)
+  const moreMenuRef = useRef(null)
+  useEffect(() => {
+    if (!moreOpen) return undefined
+    focusFirstRow(moreMenuRef.current)
+    const away = (e) => { if (!(e.target && e.target.closest && e.target.closest('[data-studio-more]'))) setMoreOpen(false) }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [moreOpen])
   // ⭐ (2026-12-02) CHAT and CODE: two views of the one working indicator
   const [view, setView] = useState('chat')
   useEffect(() => { if (!state.working) setView('chat') }, [state.working])
@@ -1063,6 +1130,7 @@ export default function IndicatorStudio({
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}{more}
+          {d.changed && <p className={styles.replyNote} data-testid="create-indicator-what-changed">{d.changed}</p>}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
@@ -1119,6 +1187,7 @@ export default function IndicatorStudio({
       return (
         <div className={styles.reply}>
           {lead && <p className={styles.replyText} data-testid={t.said ? 'create-indicator-said' : undefined}>{lead}</p>}{more}
+          {d.changed && <p className={styles.replyNote} data-testid="create-indicator-what-changed">{d.changed}</p>}
           {flipNote && current && t.revision > flipNote.revision && fire && Number.isInteger(flipNote.from) && (
             <p className={styles.replyNote} data-testid="create-indicator-flip-done">
               Done. {fire.count.toLocaleString('en-US')} {fire.count === 1 ? 'arrow' : 'arrows'} in the last year instead of {flipNote.from.toLocaleString('en-US')}.
@@ -1233,16 +1302,20 @@ export default function IndicatorStudio({
               <button key={ex} type="button" className={styles.idea} disabled={busy} data-testid="create-indicator-example" onClick={() => submit(ex)}>{ex}</button>
             ))}
           </div>
+          <StartRange disabled={busy} onAsk={submit}
+            onPaste={() => { setPasteHint(true); inputRef.current?.focus() }}
+            onPicture={() => pictureInputRef.current?.click()} />
         </>
       )}
     </div>
   ) : null
 
   const moreWays = (onOpenBuilder || onOpenLibrary) && !editMode ? (
-    <div className={styles.more}>
-      <button type="button" className={styles.linkBtn} aria-expanded={moreOpen} data-testid="create-indicator-more" onClick={() => setMoreOpen((v) => !v)}>More ways</button>
+    <div className={styles.more} data-studio-more="">
+      <button ref={moreBtnRef} type="button" className={styles.linkBtn} aria-haspopup="menu" aria-expanded={moreOpen} data-testid="create-indicator-more" onClick={() => setMoreOpen((v) => !v)}>More ways</button>
       {moreOpen && (
-        <div className={styles.moreMenu} role="menu" data-testid="create-indicator-doors">
+        <div ref={moreMenuRef} className={styles.moreMenu} role="menu" aria-label="More ways to make an indicator" data-testid="create-indicator-doors"
+          onKeyDown={(e) => menuKeyDown(e, { onClose: (why) => { setMoreOpen(false); if (why === 'escape') moreBtnRef.current?.focus() } })}>
           {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('formula'))}>Write a formula</button>}
           {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('pine'))}>Import a TradingView script</button>}
           {onOpenLibrary && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(onOpenLibrary)}>Browse the library</button>}
@@ -1267,6 +1340,20 @@ export default function IndicatorStudio({
   // (2026-12-21) a message over the limit is held here, with the count under the box saying by how much: it was sent
   // whole and refused by the server, after the wait
   const tooLong = !!(messageLengthNote(message) || {}).over
+  // (2026-12-21) ESCAPE CLOSES THE DOCK, as its close button does (the draft is kept; an edit with unsaved changes is
+  // asked about first, and a second Escape answers "Keep editing"). `dockKeys.escapeLeaves` says when it must not.
+  const onPanelKey = (e) => {
+    e.stopPropagation()
+    if (!escapeLeaves(e)) return
+    e.preventDefault()
+    if (confirmLeave) setConfirmLeave(null)
+    else askOrClose()
+  }
+  // (2026-12-21) the one reply a screen reader is told about: the newest, once it has arrived
+  const newestReply = [...transcript].reverse().find((t) => t && t.role === 'uct') || null
+  const announced = newestReply && transcript[transcript.length - 1] === newestReply
+    ? replyAnnouncement(dockText(newestReply, { current: newestReply === buildEntry, words: memberWordsOf(newestReply) }), { kind: newestReply.kind, busy })
+    : ''
   const sheetPx = stacked ? (dragH ?? sheetHeight(snap, hostSize)) : null
   const columnStyle = floating ? { top: rect.top, left: rect.left, height: rect.height } : (stacked ? { height: sheetPx } : undefined)
   const peekLine = busy ? 'Working on it…'
@@ -1277,12 +1364,15 @@ export default function IndicatorStudio({
       className={floating ? `${styles.column} ${styles.columnFloat}` : (stacked ? `${styles.column} ${styles.columnSheet}` : styles.column)}
       ref={panelRef}
       style={columnStyle}
-      onKeyDown={keepKeysInPanel} onKeyUp={keepKeysInPanel} onKeyPress={keepKeysInPanel}
+      onKeyDown={onPanelKey} onKeyUp={keepKeysInPanel} onKeyPress={keepKeysInPanel}
       role="dialog" aria-modal="false" aria-label={title}
       data-testid="create-indicator" data-studio-part="column"
       data-mode={editMode ? 'edit' : 'create'} data-def-id={state.defId || ''} data-dirty={conv.dirty ? 'true' : 'false'}
       data-lineage={state.lineage} data-revision={state.revision}
       data-snap={stacked ? (dragH !== null ? 'drag' : snap) : undefined} data-view={view}
+      data-picture-drop={pictureDrop && !blocked ? 'true' : undefined}
+      onDragOver={blocked ? undefined : overPicture} onDrop={blocked ? undefined : dropPicture}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPictureDrop(false) }}
     >
       {stacked && (
         <button type="button" className={styles.grabber} data-testid="create-indicator-sheet-grabber" data-snap={snap}
@@ -1337,6 +1427,9 @@ export default function IndicatorStudio({
         </div>
       )}
 
+      <BenchChoice ask={benchAsk} busy={busy || saving} onAnswer={answerBench}
+        bench={{ name: benchName, canAdd: canAddBench, canSave: conv.canSave, needsTick: conv.needsAck.length > 0 && !conv.acked }} />
+
       {view === 'code' && state.working ? (
         <div className={styles.body} role="tabpanel" id="studio-view-panel" aria-labelledby="studio-tab-code">
           <CodeView def={state.working} revision={state.revision} checkCode={conv.checkCode} applyCode={conv.applyCode}
@@ -1344,6 +1437,7 @@ export default function IndicatorStudio({
         </div>
       ) : (
       <div className={styles.body} {...(state.working ? { role: 'tabpanel', id: 'studio-view-panel', 'aria-labelledby': 'studio-tab-chat' } : {})}>
+        {startedOver && !started && <div className={styles.notice} role="status" data-testid="create-indicator-started-over">{startedOver}</div>}
         {start}
         {editMode && blocked && (
           <div className={styles.notice} role="note" data-testid="create-indicator-not-editable" data-code={editability.code}>
@@ -1366,7 +1460,7 @@ export default function IndicatorStudio({
         )}
 
         {transcript.length > 0 && (
-          <ol className={styles.log} data-testid="create-indicator-log" aria-live="polite">
+          <ol className={styles.log} data-testid="create-indicator-log" aria-label="Conversation">
             {transcript.map((t, ti) => (t.role === 'member'
               ? <li key={t.id} className={styles.member} data-role="member">{t.text}{t.picture ? <span className={styles.replyNote} style={{ display: 'block' }} data-testid="create-indicator-member-picture">Picture attached: {t.picture}</span> : null}</li>
               : (
@@ -1412,13 +1506,16 @@ export default function IndicatorStudio({
             )))}
           </div>
         )}
-        {busy && <ThinkingSteps onStop={conv.stop} />}
+        {busy && <WaitLine onStop={conv.stop} typical={waitClock.typical} kind={waitClock.kind || 'words'} />}
         {!busy && reportsCfg && reportsCfg.reportsEnabled && hasSomethingToSend(transcript) && (
           <button type="button" className={styles.sendLink} data-testid="create-indicator-send-to-uct" onClick={() => setSendOpen(true)}>Something not right? Send this conversation to UCT</button>
         )}
         <div ref={logEndRef} />
       </div>
       )}
+      {/* (2026-12-21) the newest reply, said once: the list above is not a live region (it read out the member's own
+          words and every count that changed in an older reply) */}
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="create-indicator-announce">{announced}</p>
 
       {historyOpen && historyAvailable && (
         <div className={styles.history} role="region" data-testid="create-indicator-history"
@@ -1464,26 +1561,28 @@ export default function IndicatorStudio({
             title="Your next message starts a new indicator instead of changing this script">Start a new indicator</button>
         </p>
       )}
+      {canStartNewOverDraft && (
+        <p className={styles.replyNote} data-testid="create-indicator-start-new-row">
+          <button type="button" className={styles.linkBtn} data-testid="create-indicator-start-new" aria-haspopup="dialog"
+            title="Start another indicator. You are asked what to do with this one first" onClick={() => setBenchAsk(ASK_NEW)}>Start a new indicator</button>
+        </p>
+      )}
       {!(view === 'code' && state.working) && <div className={styles.composer}>
         <textarea ref={inputRef} className={styles.input} rows={1} value={message} disabled={saving || blocked}
-          placeholder={editMode ? STUDIO_HINT.edit : (state.working ? STUDIO_HINT.working : STUDIO_HINT.fresh)}
+          placeholder={editMode ? STUDIO_HINT.edit : (state.working ? STUDIO_HINT.working : (pasteHint && !started ? PASTE_SCRIPT_HINT : STUDIO_HINT.fresh))}
           aria-label="Message the UCT Agent" data-testid="create-indicator-input"
           onFocus={() => { if (stacked && snap === 'peek') setSnap('half') }}
-          onChange={(e) => setMessage(e.target.value)}
+          onChange={(e) => setMessage(e.target.value)} onPaste={pastePicture}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!tooLong) submit() } }} />
         <MicButton value={message} onChange={setMessage} disabled={busy || saving || blocked} />
         <input ref={pictureInputRef} type="file" accept={PICTURE_ACCEPT} hidden data-testid="create-indicator-picture-input" onChange={pickPicture} />
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-attach-picture" disabled={busy || saving || blocked}
-          title="Attach a picture of a chart: the UCT Agent builds what it shows" onClick={() => pictureInputRef.current?.click()}>
+          title="Attach a picture of a chart: the UCT Agent builds what it shows. You can also paste one into the box or drop it here." onClick={() => pictureInputRef.current?.click()}>
           {picture ? 'Change picture' : 'Picture'}</button>
         <button type="button" className={styles.send} data-testid="create-indicator-send"
           disabled={busy || saving || blocked || tooLong || !(message.trim() || picture)} onClick={() => submit()}>Send</button>
       </div>}
-      {!(view === 'code' && state.working) && (picture || pictureNote) && (
-        <p className={styles.replyNote} style={{ padding: '0 14px' }} data-testid="create-indicator-picture" role="status">
-          {picture ? <>Picture: {picture.name} <button type="button" className={styles.linkBtn} data-testid="create-indicator-picture-remove" onClick={() => setPicture(null)}>Remove</button>. Every number read from it is listed as an assumption you can change.</> : pictureNote}
-        </p>
-      )}
+      {!(view === 'code' && state.working) && <PictureTray picture={picture} note={pictureNote} onRemove={() => setPicture(null)} />}
       {view !== 'code' && <MessageLength message={message} testId="create-indicator-length" style={{ padding: '0 14px' }} />}
       {/* (2026-12-21) a long conversation: what is still being read, said once it is no longer all of it */}
       {view !== 'code' && memoryNote(transcript.length) && (
@@ -1496,7 +1595,7 @@ export default function IndicatorStudio({
           <button type="button" className={styles.linkBtn} data-testid="create-indicator-history-toggle" aria-expanded={historyOpen}
             disabled={busy || saving || (!conv.canUndo && !hasSavedVersions)} onClick={() => setHistoryOpen((v) => !v)}>History</button>
         )}
-        <button type="button" className={styles.linkBtn} data-testid="create-indicator-cancel" onClick={editMode ? askOrCancel : cancel}
+        <button type="button" className={styles.linkBtn} data-testid="create-indicator-cancel" onClick={editMode ? askOrCancel : (hasBench ? () => setBenchAsk(ASK_DISCARD) : cancel)}
           title={started ? 'Throw this draft away and close' : 'Close'}>{editMode ? (conv.dirty ? 'Discard' : 'Cancel') : (started ? 'Discard' : 'Cancel')}</button>
       </div>
     </aside>
@@ -1528,6 +1627,18 @@ export default function IndicatorStudio({
   )
   if (typeof document === 'undefined') return tree
   return createPortal(tree, dockHost || document.body)
+}
+
+/**
+ * (2026-12-21) THE STUDIO, AND A NEW INDICATOR STARTED INSIDE IT. "Start a new indicator" over a draft ends that
+ * conversation (kept or thrown away, as the member answered: `benchWords.js`) and begins another in the same dock: the
+ * body is mounted again, with no seed and nothing opened, and told what became of the last one.
+ */
+export default function IndicatorStudio(props) {
+  const [round, setRound] = useState({ n: 0, note: null })
+  const startOver = useCallback((note) => setRound((r) => ({ n: r.n + 1, note: note || null })), [])
+  const fresh = round.n ? { seed: null, sendSeed: false, editRow: null } : null
+  return <StudioBody key={round.n} {...props} {...fresh} startedOver={round.note} onStartOver={startOver} />
 }
 
 function lastMemberWords(transcript) {
