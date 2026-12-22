@@ -25,6 +25,25 @@ SHAPE
 
 DARK by default: INTRADAYPACK_ENABLED=1 to build. Strictly additive on the client
     (any miss falls through to the existing warm-server fetch), so no regression.
+
+⛔⛔ A CLOSED SESSION IS NOT A FINISHED ONE (2026-12-22, `_gate`, `_should_build_now`). The worker's prewarm asks for
+    a symbol's intraday series ONCE per session (`bars_prewarm._boot_can_skip`: "a symbol warmed at 09:35 stays
+    skippable all day"), so its newest stored rows are the buckets AS THEY STOOD at that one visit: measured on the
+    pack published 2026-12-22 04:12Z (version 2026-12-21), UBER's 60m 12-21 09:30 bucket held 1,734,257 shares and the
+    series ended there (the hour at ~09:47 ET), JPM's 12:30 bucket 257,563 of 534,948, MRK's 09:30 417,174 of
+    793,480. Nothing rewrites those rows until the seed's night pass (`ffseed_intraday.complete_session`, after the
+    extended close) asks the vendor for the whole session again: UBER's 60m was rewritten at 03:39Z. Before this, the
+    pack called the session complete at 16:30 ET (`_last_complete_session_ymd`) and packed those rows as closed bars
+    at 16:55 ET; the rebuilds after the pass kept the same `version` (today's date), and a device that holds a version
+    never reads it again (barsPackClient: `localV === version`) while the edge keeps its shards `immutable`, so the
+    frozen bars stayed on devices and repainted when /api/bars answered.
+    NOW: (1) a series' NEWEST stored session is packed only when the night pass PROVED that series for the target
+    session (`ffseed_intraday_proof.known_complete`: proven, and not written since) or the store already holds a LATER
+    session of it (the tail heal re-reads the whole session of the stored tail: `bars_fetch._delta_intraday`);
+    otherwise its rows stop at the session before (counted `unproven`; the client asks the network for it, as it does
+    for today). (2) A new session is built once its night pass has published (`ffseed._read_marker`), or, when no
+    pass comes, once the next morning is reached (`FALLBACK_HOUR_ET`): never at 16:30 ET on the session's own rows.
+    (3) `version` is the SESSION's date, so one session's pack never shares a version with another's.
 """
 import gzip
 import hashlib
@@ -36,7 +55,7 @@ import logging
 from datetime import datetime, date as _date
 
 from api.services.barspack import (
-    _ET, _int_env, _et_today, _universe, _shard_of, _sanitized_bars, _columnar,
+    _ET, _int_env, _universe, _shard_of, _sanitized_bars, _columnar,
     _last_complete_session_ymd, BarsPackError,
 )
 
@@ -73,10 +92,61 @@ _SESSION_MARKER_FILE = ".last_intradaypack_session"
 # session's partial bars (build-during-RTH), we still have ~depth CLOSED bars. Roughly
 # one full session (RTH+ext) per tf.
 _SESSION_PAD = {"1": 500, "5": 130, "15": 45, "30": 24, "60": 16}
+#: (2026-12-22) with no night pass published for the target session, a build waits until this hour (ET) of a later
+#: calendar day: the pass runs in the session's quiet gap (it ends at the next session's 04:00 ET extended open), so by
+#: then none is coming. Such a build still packs only proven newest sessions (`_gate`).
+FALLBACK_HOUR_ET = _int_env("INTRADAYPACK_FALLBACK_HOUR_ET", 6)
 
 
 def _depth(tf: str) -> int:
     return _DEPTHS.get(tf, 240)
+
+
+def _session_date(session_ymd: int) -> _date:
+    s = int(session_ymd)
+    return _date(s // 10000, s // 100 % 100, s % 100)
+
+
+def _session_proof(session_ymd: int):
+    """`(symbol, timeframe) -> bool`: the seed's night pass proved this series complete for the session and it has not
+    been written since (`ffseed_intraday_proof.known_complete`, the proof the seed packs by; 1m: `ffseed_onemin`'s).
+    Anything it cannot read answers False."""
+    d = _session_date(session_ymd)
+    try:
+        from api.services.ffseed_intraday_proof import PROOF_TFS, known_complete
+        intraday = known_complete(d)
+    except Exception:  # noqa: BLE001 - no proof readable: nothing is proven
+        return lambda sym, tf: False
+    one = []
+
+    def proven(sym: str, tf: str) -> bool:
+        try:
+            if str(tf) in PROOF_TFS:
+                return bool(intraday(sym, tf))
+            if str(tf) == "1":
+                if not one:
+                    from api.services import ffseed_onemin
+                    one.append(ffseed_onemin.known_complete(d))
+                return bool(one[0](sym))
+        except Exception:  # noqa: BLE001 - unknown is not proven
+            return False
+        return False
+
+    return proven
+
+
+def _gate(bars: list, newest_stored: int, sym: str, tf: str, proven) -> tuple:
+    """(rows to pack, rows held back) of one series' rows `bars` (ascending, every one at or before the target session).
+    Its newest session is kept only when the store holds a LATER session of the series (`newest_stored`: that session
+    was read again whole, `bars_fetch._delta_intraday`) or `proven(sym, tf)`; otherwise the rows of that session are
+    held back, the rest kept. A series with nothing newer than that is the one visit the prewarm made of it."""
+    if not bars:
+        return bars, 0
+    top = _bar_session_ymd(bars[-1])
+    if int(newest_stored) > top or proven(sym, tf):
+        return bars, 0
+    kept = [b for b in bars if _bar_session_ymd(b) < top]
+    return kept, len(bars) - len(kept)
 
 
 def _bar_session_ymd(bar: dict) -> int:
@@ -150,10 +220,11 @@ def _coverage_ratio(sample: int = 150) -> float:
 
 # ── Build ────────────────────────────────────────────────────────────────────
 def build(num_shards: int = NUM_SHARDS, tickers: list[str] | None = None,
-          date: str | None = None) -> dict:
+          date: str | None = None, proven=None) -> dict:
     """Build the intraday pack IN MEMORY (no network). Returns
-    {"manifest": {...}, "shards": {key: gz_bytes}}. Raises BarsPackError below floor."""
-    date = date or _et_today()
+    {"manifest": {...}, "shards": {key: gz_bytes}}. Raises BarsPackError below floor.
+    `proven`: `(symbol, timeframe) -> bool` for the target session (default: the night pass's proof, `_session_proof`);
+    a series' newest session is packed only through it or a later stored session (`_gate`)."""
     tickers = tickers or _universe()
 
     # The last CLOSED session (weekday < 16:00 ET → yesterday; else today). We pack only
@@ -163,6 +234,13 @@ def build(num_shards: int = NUM_SHARDS, tickers: list[str] | None = None,
     last_complete = _last_complete_session_ymd()
     if last_complete is None:
         raise BarsPackError("intraday pack: no complete session available — refusing to build")
+    # (2026-12-22) ONE VERSION PER SESSION: the session's own date, never the build day's (a pack built after midnight
+    # ET named the next day's version, the one that day's own session would publish under: same URLs, other bars)
+    date = date or _session_date(last_complete).isoformat()
+    if proven is None:
+        proven = _session_proof(last_complete)
+    unproven = {tf: 0 for tf in _TFS}
+    unproven_series = {tf: 0 for tf in _TFS}
 
     by_shard: dict[int, list[str]] = {}
     for t in tickers:
@@ -188,7 +266,13 @@ def build(num_shards: int = NUM_SHARDS, tickers: list[str] | None = None,
                 # Over-fetch, DROP the current still-open session's partial bars, then trim
                 # back to the target depth so the pack ends at the last CLOSED bar.
                 raw = _sanitized_bars(sym, tf, _depth(tf) + _SESSION_PAD.get(tf, 130))
-                bars = [b for b in raw if _bar_session_ymd(b) <= last_complete][-_depth(tf):] if raw else []
+                bars = [b for b in raw if _bar_session_ymd(b) <= last_complete] if raw else []
+                # ⛔ the newest session of a series only when it is FINAL (`_gate`): proven, or read again whole since
+                bars, held = _gate(bars, _bar_session_ymd(raw[-1]) if raw else 0, sym, tf, proven)
+                if held:
+                    unproven[tf] += held
+                    unproven_series[tf] += 1
+                bars = bars[-_depth(tf):]
                 if bars:
                     entry[tf] = _columnar(bars)
                     dentry[tf] = _columnar(bars[-_DELTA_TAIL:])
@@ -238,6 +322,10 @@ def build(num_shards: int = NUM_SHARDS, tickers: list[str] | None = None,
         "sample": sorted(presence)[:PRESENCE_SAMPLE],
         "bar_count": total_bars,
         "newest_session": newest_session,   # YYYYMMDD of the newest intraday session packed
+        # (2026-12-22) the session this pack was built for (the marker's), and the rows held back because the series'
+        # newest session was not proven final (`_gate`): {tf: rows}, {tf: series}
+        "session": last_complete,
+        "unproven": {"rows": unproven, "series": unproven_series},
         "shards": manifest_shards,
         "delta": {"name": delta_key, "bytes": len(delta_gz), "tail": _DELTA_TAIL,
                   "tickers": len(delta_tickers)},
@@ -299,6 +387,27 @@ def build_and_upload(tickers: list[str] | None = None) -> dict:
 
 
 # ── Trigger + loop ───────────────────────────────────────────────────────────
+def _pass_published(session_ymd: int) -> bool:
+    """The seed's nightly build for the session has published (`ffseed._read_marker`): its intraday completion pass,
+    which runs before the packs, is over, and its proof ledger is the session's."""
+    try:
+        from api.services import ffseed
+        return int(ffseed._read_marker() or 0) >= int(session_ymd)
+    except Exception:  # noqa: BLE001 - unreadable: not published
+        return False
+
+
+def _fallback_due(session_ymd: int, now: datetime) -> bool:
+    """No pass published: build anyway from FALLBACK_HOUR_ET (ET) of the calendar day after the session, or any time on
+    a later day (the pass's quiet gap is over by then)."""
+    try:
+        nxt = int(_date.fromordinal(_session_date(session_ymd).toordinal() + 1).strftime("%Y%m%d"))
+        day = int(now.strftime("%Y%m%d"))
+        return day > nxt or (day == nxt and now.hour >= FALLBACK_HOUR_ET)
+    except Exception:  # noqa: BLE001 - unknown: wait for the pass
+        return False
+
+
 def _should_build_now(now: datetime | None = None) -> bool:
     """Rebuild post-close whenever a newer CLOSED session exists than the last
     published intraday pack, and keep rebuilding same-session while 5m coverage
@@ -315,7 +424,9 @@ def _should_build_now(now: datetime | None = None) -> bool:
         return False
     m_sess, m_ratio = _read_marker()
     if sess > m_sess:
-        return True
+        # ⛔ (2026-12-22) NOT ON THE SESSION'S OWN ROWS: they are the prewarm's one visit until the seed's night pass
+        # has read the session again whole. Built once that pass has published, or (no pass coming) the next morning.
+        return _pass_published(sess) or _fallback_due(sess, now)
     if sess == m_sess and m_ratio < _COMPREHENSIVE_RATIO:
         return _coverage_ratio() >= m_ratio + _COVERAGE_IMPROVE_MIN
     return False
@@ -329,10 +440,13 @@ def _loop() -> None:
             if data_sync.credentials_ok() and _should_build_now():
                 m = build_and_upload()
                 cov = _coverage_ratio()
-                _write_marker(m.get("newest_session") or 0, cov)
+                # the session the pack was BUILT FOR, not its newest packed one: a pack whose newest sessions were held
+                # back (`_gate`) is still that session's pack, never rebuilt every loop under the same version
+                _write_marker(m.get("session") or m.get("newest_session") or 0, cov)
                 log.info("[intradaypack] published %s (session %s, coverage %.0f%%): "
-                         "%d tickers, %d bars, %d shards", m["version"], m.get("newest_session"),
-                         cov * 100, m["ticker_count"], m["bar_count"], len(m["shards"]))
+                         "%d tickers, %d bars, %d shards; newest session held back (unproven) %s",
+                         m["version"], m.get("newest_session"), cov * 100, m["ticker_count"], m["bar_count"],
+                         len(m["shards"]), (m.get("unproven") or {}).get("series"))
         except BarsPackError as e:
             log.warning("[intradaypack] not published: %s", e)
         except Exception:
