@@ -96,7 +96,7 @@ import { toRenderState } from './objectRenderState'
 import { createPortedUnderlay } from './portedUnderlay.js'
 import { drawingHosts } from './objectPriceMap.js'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, fitsFarDrawings, drawingsRangeWithRoom, priceRangeHeld, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -4351,8 +4351,31 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       && (pl.style === 'line' || pl.style === 'stepline' || pl.style === 'step' || pl.style === 'area')).map((pl) => pl.key))
     return held.filter((b) => b.instanceId === id && drawn.has(b.plotKey)).map((b) => b.key)
   }
+  /** (2026-12-22, dev ask N757) The scripts written for this chart share one room beside the candles
+   *  (`drawingAnchor.drawingsRangeWithRoom`): which of their drawings are in the scale is remembered here, so one at the
+   *  limit does not come and go with each tick or frame. Another symbol or timeframe starts afresh. */
+  const inScale = new Map()
+  let inScaleOf = ''
+  let candlesNow = () => null
+  const roomyRange = (scaleId, view, candles) => {
+    const own = attempt(candlesNow).value || null
+    if (own && priceRangeHeld(own)) return null
+    const mates = [...priceFits].filter(([, b]) => b.shown && b.scaleId === scaleId)
+    let base = candles
+    let lines = null
+    for (const [, b] of mates) {
+      if (!b.roomy) { base = rangesTogether(base, b.rangeOf()); continue }
+      lines = rangesTogether(lines, b.linesOf(view, candles))
+    }
+    const { top = 0, bottom = 0 } = attempt(() => mates[0][1].series.priceScale().options().scaleMargins).value || {}
+    const pictures = mates.filter(([, b]) => b.roomy).map(([id, b]) => ({ id, state: b.stateOf() }))
+    return rangesTogether(lines, drawingsRangeWithRoom(pictures, view.from, view.to, candles, rangesTogether(base, lines), 1 - top - bottom, inScale))
+  }
   function syncPriceFits(ctx, instances, bars, adjustTime) {
     const keep = new Set()
+    const of = `${(ctx.symbol && ctx.symbol.ticker) || ctx.symbol || ''}|${ctx.tf || ''}`
+    if (of !== inScaleOf) { inScaleOf = of; inScale.clear() }
+    candlesNow = () => (typeof ctx.priceSeries === 'function' ? ctx.priceSeries() : null)
     const price = ctx.paneLayout && ctx.paneLayout.priceIndex > 0 ? ctx.paneLayout.priceIndex : 0
     for (const inst of instances) {
       const id = inst && inst.instanceId
@@ -4371,17 +4394,20 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (!placed || placed.paneIndex !== price) continue
       let a = had
       if (!a) {
-        a = { series: null, times: '', shown: true, range: '', bars: [] }
+        a = { series: null, times: '', shown: true, range: '', bars: [], roomy: false, scaleId: placed.scaleId }
         const ts = chart.timeScale()
+        a.stateOf = () => { const L = objectLayers.get(id); return L && typeof L.state === 'function' ? L.state() : null }
+        a.linesOf = (view, candles) => {
+          const cols = (a.lineKeys || []).map((k) => (pointMemo.get(k) || {}).column).filter(Boolean)
+          return cols.length
+            ? linesRangeNearPrice(cols, view.from, view.to, candles, NEAR_PRICE_REACH, { whole: a.whole === true }) : null
+        }
         a.rangeOf = () => {
-          const L = objectLayers.get(id)
           const view = attempt(() => ts.getVisibleLogicalRange()).value
           if (!view) return null
           const candles = candlesInView(a.bars, view.from, view.to)
-          const drawn = L && typeof L.state === 'function' ? drawingsRangeNearPrice(L.state(), view.from, view.to, candles) : null
-          const cols = (a.lineKeys || []).map((k) => (pointMemo.get(k) || {}).column).filter(Boolean)
-          return rangesTogether(drawn, cols.length
-            ? linesRangeNearPrice(cols, view.from, view.to, candles, NEAR_PRICE_REACH, { whole: a.whole === true }) : null)
+          if (a.roomy) return candles ? roomyRange(a.scaleId, view, candles) : null
+          return rangesTogether(drawingsRangeNearPrice(a.stateOf(), view.from, view.to, candles), a.linesOf(view, candles))
         }
         const made = attempt(() => chart.addSeries(LWC.LineSeries, anchorOptions(a.rangeOf, placed.scaleId), placed.paneIndex))
         if (!made.ok || !made.value) continue
@@ -4392,6 +4418,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       a.bars = bars
       a.lineKeys = lineKeys
       a.whole = fitsWholeLines(def)            // a Deepvue port fits every line, as Deepvue does
+      a.roomy = fitsFarDrawings(def)           // a script written for this chart: its far drawings join too, with a limit
+      a.scaleId = placed.scaleId
       const times = bars.length ? `${bars.length}|${adjustTime(bars[0].t)}|${adjustTime(bars[bars.length - 1].t)}` : ''
       if (times !== a.times) {
         a.times = times

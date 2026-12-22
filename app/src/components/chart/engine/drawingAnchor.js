@@ -69,7 +69,7 @@ export const NEAR_PRICE_PCT = 0.03
  * @returns {{min:number,max:number}|null} the part of the drawings near price, or null when none is
  */
 export function drawingsRangeNearPrice(state, from, to, candles, reach = NEAR_PRICE_REACH) {
-  if (!state || !candles || !(Number.isFinite(from) && Number.isFinite(to) && to > from)) return null
+  if (!candles) return null
   if (!(Number.isFinite(candles.min) && Number.isFinite(candles.max) && candles.max > candles.min)) return null
   const room = (candles.max - candles.min) * reach
   const lo = candles.min - room
@@ -84,38 +84,112 @@ export function drawingsRangeNearPrice(state, from, to, candles, reach = NEAR_PR
     if (Math.min(ya, yb) > candles.max + touch || Math.max(ya, yb) < candles.min - touch) return
     for (const y of [ya, yb]) { const c = Math.min(hi, Math.max(lo, y)); if (c < min) min = c; if (c > max) max = c }
   }
+  eachPartInView(state, from, to, band)
+  return min <= max ? { min, max } : null
+}
+
+/** Each straight part of a picture that is in view, as `band(value, value, drawing, kind)`: a line, box or path cut to the
+ *  bars in view (by bar position), and a label's own point. What stands on another chart's price is not in it. */
+function eachPartInView(state, from, to, band) {
+  if (!state || !(Number.isFinite(from) && Number.isFinite(to) && to > from)) return
   const bar = (b) => (Number.isInteger(b) ? b : null)
   // one straight piece from (ba, ya) to (bb, yb), cut to the bars in view
-  const piece = (ba, ya, bb, yb, left = false, right = false) => {
+  const piece = (o, kind, ba, ya, bb, yb, left = false, right = false) => {
     if (ba === null || bb === null) return
     if (ba > bb) { [ba, bb] = [bb, ba]; [ya, yb] = [yb, ya]; [left, right] = [right, left] }
     const at = (b) => (bb === ba ? ya : ya + ((b - ba) * (yb - ya)) / (bb - ba))
     const a = left ? from : Math.max(ba, from)
     const b = right ? to : Math.min(bb, to)
     if (a > b) return
-    if (bb === ba) { band(ya, yb); return }
-    band(at(a), at(b))
+    if (bb === ba) { band(ya, yb, o, kind); return }
+    band(at(a), at(b), o, kind)
   }
   const reach2 = (o, side) => o.extend === side || o.extend === 'both'
-  for (const o of state.lines || []) if (!o.overlay) piece(bar(o.bx1), o.y1, bar(o.bx2), o.y2, reach2(o, 'left'), reach2(o, 'right'))
+  for (const o of state.lines || []) if (!o.overlay) piece(o, 'line', bar(o.bx1), o.y1, bar(o.bx2), o.y2, reach2(o, 'left'), reach2(o, 'right'))
   for (const o of state.boxes || []) {
     if (o.overlay) continue
     const [bl, br] = [bar(o.bleft), bar(o.bright)]
     if (bl === null || br === null) continue
     const a = reach2(o, 'left') ? from : Math.max(Math.min(bl, br), from)
     const b = reach2(o, 'right') ? to : Math.min(Math.max(bl, br), to)
-    if (a <= b) band(o.top, o.bottom)
+    if (a <= b) band(o.top, o.bottom, o, 'box')
   }
   for (const o of state.labels || []) {
     if (o.overlay || o.y === null || bar(o.bx) === null) continue
-    if (o.bx >= from && o.bx <= to) band(o.y, o.y)
+    if (o.bx >= from && o.bx <= to) band(o.y, o.y, o, 'label')
   }
   for (const o of state.polylines || []) {
     if (o.overlay) continue
     const pts = o.points || []
-    for (let i = 1; i < pts.length; i += 1) piece(bar(pts[i - 1].bx), pts[i - 1].y, bar(pts[i].bx), pts[i].y)
+    for (let i = 1; i < pts.length; i += 1) piece(o, 'path', bar(pts[i - 1].bx), pts[i - 1].y, bar(pts[i].bx), pts[i].y)
   }
-  return min <= max ? { min, max } : null
+}
+
+// ⭐⭐ (2026-12-22, dev ask N757: a ladder of levels at 399 to 443 over a price axis that ended at 375, so the member saw
+// nothing at all) WHAT A SCRIPT WRITTEN FOR THIS CHART DRAWS ON THE PRICE CHART JOINS ITS SCALE, near price or not, and
+// THE CANDLES KEEP HALF OF THE PANE'S HEIGHT. The drawings nearest to price are taken first; one that would leave the
+// candles less is left out whole. Pine and Deepvue scripts keep the near-price rule above.
+export const CANDLES_KEEP = 0.5
+// ⛔ NO JUMPING AT THE LIMIT. A pan or a tick moves the candles' range a little each frame, and a drawing right at the
+// limit would come and go with it. So one that was left out comes back only when the candles would keep a little more.
+export const CANDLES_KEEP_TO_REJOIN = 0.55
+/** ...and of two drawings about as far from price, the one already shown is taken first (a part of the candles' range). */
+const SHOWN_FIRST = 0.05
+
+/** The script's own kind: written for this chart, in JavaScript. A Deepvue port and a Pine script are not. */
+export const fitsFarDrawings = (def) => fitsLinesNearPrice(def) && def.compute.kind === 'script' && !fitsWholeLines(def)
+
+/**
+ * @param pictures  `[{id, state}]`: each such script on the price chart and its render state. Together they share the room.
+ * @param candles   `{min, max}` of the candles in view
+ * @param base      what the scale holds already (`candles`, and the script lines that joined it)
+ * @param inner     the part of the pane's height the scale fits its range into (what its margins leave)
+ * @param was       a Map the caller keeps: drawing -> was it in the scale last time. Updated here.
+ * @returns {{min:number,max:number}|null} the range of the drawings that join, or null when none does
+ */
+export function drawingsRangeWithRoom(pictures, from, to, candles, base, inner, was = new Map()) {
+  if (!candles || !(candles.max > candles.min) || !(inner > 0)) return null
+  const span = candles.max - candles.min
+  const parts = new Map()
+  for (const { id, state } of pictures) {
+    eachPartInView(state, from, to, (ya, yb, o, kind) => {
+      if (!Number.isFinite(ya) || !Number.isFinite(yb)) return
+      const key = `${id}|${kind}|${o.id}`
+      const p = parts.get(key) || { key, min: Infinity, max: -Infinity }
+      p.min = Math.min(p.min, ya, yb)
+      p.max = Math.max(p.max, ya, yb)
+      parts.set(key, p)
+    })
+  }
+  for (const key of [...was.keys()]) if (!parts.has(key)) was.delete(key)      // off the screen, or gone: judged afresh
+  const past = (p) => Math.max(0, p.min - candles.max, candles.min - p.max)    // from the candles to its nearest value
+  const far = (p) => Math.max(0, p.max - candles.max, candles.min - p.min)     // ...and to its furthest
+  const list = [...parts.values()]
+  for (const p of list) { const head = was.get(p.key) === true ? span * SHOWN_FIRST : 0; p.near = past(p) - head; p.far = far(p) - head }
+  list.sort((a, b) => a.near - b.near || a.far - b.far)
+  let held = base || candles
+  let out = null
+  for (const p of list) {
+    const next = rangesTogether(held, p)
+    const grows = next.max > held.max || next.min < held.min
+    const keep = was.get(p.key) === false ? CANDLES_KEEP_TO_REJOIN : CANDLES_KEEP
+    const joins = !grows || (span * inner) / (next.max - next.min) >= keep
+    was.set(p.key, joins)
+    if (joins) { held = next; out = rangesTogether(out, { min: p.min, max: p.max }) }
+  }
+  return out
+}
+
+/** Is this price scale held by hand? The chart holds a member's own range through the candles' provider: asked with a
+ *  range nothing could widen, it answers with another one. */
+export function priceRangeHeld(candleSeries) {
+  let o = null
+  try { o = candleSeries && candleSeries.options() } catch { return false }
+  if (!o || typeof o.autoscaleInfoProvider !== 'function') return false
+  const all = { minValue: -1e15, maxValue: 1e15 }
+  let r = null
+  try { r = (o.autoscaleInfoProvider(() => ({ priceRange: { ...all } })) || {}).priceRange } catch { return false }
+  return !!r && (r.minValue !== all.minValue || r.maxValue !== all.maxValue)
 }
 
 /**
