@@ -104,12 +104,13 @@ describe('start screen (B)', () => {
     await act(async () => { fireEvent.click(ideas[0]) })
     expect(sent).toEqual(['Show me when it breaks out on big volume'])
   })
-  it('a pasted TradingView script goes to the script importer, not the assistant', async () => {
+  it('a pasted script is sent like any message: it stays in the conversation (`startAndPaste.test.jsx` holds the rest)', async () => {
     const onOpenScript = vi.fn()
-    const { converse } = mount({ onOpenScript })
+    const { sent } = mount({ onOpenScript })
     await say('//@version=5\nindicator("X", overlay=true)\nplot(ta.ema(close, 20))')
-    expect(onOpenScript).toHaveBeenCalledWith({ pine: expect.stringContaining('@version=5') })
-    expect(converse).not.toHaveBeenCalled()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('@version=5')
+    expect(onOpenScript).not.toHaveBeenCalled()
   })
 })
 
@@ -183,14 +184,15 @@ describe('refusals and failed builds always offer a next step', () => {
 })
 
 describe('while it thinks', () => {
-  it('shows the steps it is doing, never a seconds counter', async () => {
+  it('says the request left and is being worked on, never a seconds counter and never a made-up step', async () => {
     let release
     const converse = vi.fn(() => new Promise((r) => { release = r }))
     render(<IndicatorStudio settings={mergeChartSettings({})} onChange={() => {}} sym="AAPL" tf="D" onPreview={() => {}} onClose={() => {}} converse={converse} />)
     fireEvent.change(screen.getByTestId('create-indicator-input'), { target: { value: 'add a 20 ema' } })
     await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-send')) })
     const working = screen.getByTestId('create-indicator-working')
-    expect(screen.getAllByTestId('create-indicator-step').map((s) => s.textContent)[0]).toBe('Reading your idea')
+    expect(screen.getByTestId('create-indicator-wait-stage').textContent).toBe('Sent. The UCT Agent is working on it.')
+    expect(screen.queryByTestId('create-indicator-step')).toBeNull()
     expect(working.textContent).not.toMatch(/\d+s\b/)
     await act(async () => { release({ ok: false, gate: 'http:500', reason: '', notUnderstood: [], unavailable: [] }) })
   })

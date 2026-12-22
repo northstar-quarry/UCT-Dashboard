@@ -32,14 +32,3 @@ export const EXAMPLE_IDEAS = Object.freeze([
   'Mark pullbacks to the 21-day average that hold',
   'Is this stock stronger than the market right now?',
 ])
-
-/** The steps the thinking line walks through while a turn is in flight (rule: a progress feel, never a seconds counter). */
-export const THINKING_STEPS = Object.freeze([
-  'Reading your idea',
-  'Matching it to the chart’s data',
-  'Building the rule',
-  'Checking it on your chart',
-  'Drawing it',
-])
-/** When each step after the first starts (ms after the request left). The last one holds until the answer comes. */
-export const THINKING_AT_MS = Object.freeze([0, 1800, 4500, 9000, 14000])

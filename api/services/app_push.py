@@ -120,12 +120,29 @@ def dedupe_days() -> int:
 _ensured: set = set()
 
 
+#: Columns added after the tables first shipped (CREATE TABLE IF NOT EXISTS never adds one to an existing table).
+#:   bridge_version  lane N (2026-12-21): the `window.uctNative` bridge version the phone's binary carries, as
+#:                   `uctNative.push.getToken()` reports it at registration. NULL = an older binary that did not say.
+#:                   It decides ONE thing: whether an Android phone may be sent a notification with buttons
+#:                   (`app_alert_actions.device_draws_buttons`). An attribute of the app build, like `app_version`.
+_ADDED_COLUMNS = (("app_push_devices", "bridge_version", "INTEGER"),)
+
+
 def _conn():
     from api.services import auth_db
     conn = auth_db.get_connection()
     key = auth_db._DB_PATH
     if key not in _ensured:
         conn.executescript(_SCHEMA)
+        for table, column, decl in _ADDED_COLUMNS:
+            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            if column not in have:
+                try:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+                    conn.commit()
+                except Exception as e:  # another process added it between the read and the ALTER
+                    if "duplicate column" not in str(e).lower():
+                        raise
         _ensured.add(key)
     return conn
 
@@ -141,11 +158,23 @@ def normalize_token(token, platform: str = "ios") -> str:
     return tok if platform == "android" else tok.lower()
 
 
+def clean_bridge_version(value) -> Optional[int]:
+    """The shell's bridge version as a small positive int, or None (absent, junk, a bool)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= 9999 else None
+
+
 def register(user_id, token, *, platform: str, environment: str = "production",
-             bundle_id: str = "", app_version: Optional[str] = None) -> dict:
+             bundle_id: str = "", app_version: Optional[str] = None,
+             bridge_version: Optional[int] = None) -> dict:
     """Register (or move) one phone to `user_id`. A token is a DEVICE, so it belongs to whoever
     registered it last (a shared phone signed into a second account stops getting the first
-    account's alerts). Raises ValueError on anything malformed."""
+    account's alerts). Raises ValueError on anything malformed.
+
+    `bridge_version` is stored as given at EVERY registration, NULL included: a phone that
+    re-registers from an older binary (a restore, a downgrade) must stop being sent what only a
+    newer one can draw."""
     from api.services import apns
     uid = str(user_id or "").strip()
     if not uid:
@@ -180,16 +209,17 @@ def register(user_id, token, *, platform: str, environment: str = "production",
         ver = None
     now = int(time.time())
     h = token_hash(tok)
+    bridge = clean_bridge_version(bridge_version)
     with _conn() as conn:
         conn.execute(
             "INSERT INTO app_push_devices (token_hash, user_id, platform, token, environment, bundle_id, "
-            "app_version, created_at, last_registered_at) VALUES (?,?,?,?,?,?,?,?,?) "
+            "app_version, created_at, last_registered_at, bridge_version) VALUES (?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(token_hash) DO UPDATE SET user_id=excluded.user_id, platform=excluded.platform, "
             "environment=excluded.environment, bundle_id=excluded.bundle_id, app_version=excluded.app_version, "
-            "last_registered_at=excluded.last_registered_at, "
+            "last_registered_at=excluded.last_registered_at, bridge_version=excluded.bridge_version, "
             "created_at=CASE WHEN app_push_devices.user_id=excluded.user_id THEN app_push_devices.created_at "
             "ELSE excluded.created_at END",
-            (h, uid, platform, tok, environment, bundle_id, ver, now, now))
+            (h, uid, platform, tok, environment, bundle_id, ver, now, now, bridge))
         conn.execute(
             "DELETE FROM app_push_devices WHERE user_id=? AND token_hash NOT IN ("
             " SELECT token_hash FROM app_push_devices WHERE user_id=?"
@@ -218,7 +248,7 @@ def list_devices(user_id) -> list[dict]:
     with _conn() as conn:
         rows = conn.execute(
             "SELECT token_hash, platform, token, environment, bundle_id, app_version, created_at, "
-            "last_registered_at, last_sent_at, last_status, last_reason FROM app_push_devices "
+            "last_registered_at, last_sent_at, last_status, last_reason, bridge_version FROM app_push_devices "
             "WHERE user_id=? ORDER BY last_registered_at DESC", (str(user_id),)).fetchall()
     return [dict(r) for r in rows]
 
@@ -384,11 +414,17 @@ def unread_alert_count(user_id) -> Optional[int]:
 
 def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category=None,
                  cfg=_UNSET, fcm_cfg=_UNSET, devices: Optional[list] = None,
-                 now: Optional[datetime] = None) -> dict:
+                 now: Optional[datetime] = None, actions: Optional[dict] = None) -> dict:
     """Send one notification to every phone of one member: iOS rows through APNs (`cfg`), Android
     rows through FCM (`fcm_cfg`). Either config left out is read here; passed as None, that
-    platform is not configured. Runs on the executor. Never raises."""
-    from api.services import apns, fcm
+    platform is not configured. Runs on the executor. Never raises.
+
+    `actions` (lane N, `app_alert_actions.describe`): the notification's buttons. They are added
+    AFTER every decision about whether this member is notified at all (devices, the category
+    switch, quiet hours, Time Sensitive), so they can never widen who hears what. iPhone: always
+    (an app that does not know the category ignores it). Android: only a phone whose registration
+    says its binary draws them, because they need a data-only message an older binary cannot show."""
+    from api.services import app_alert_actions, apns, fcm
     out = {"sent": 0, "pruned": 0, "failed": 0, "skipped": None}
     cat = category_of(category)
     try:
@@ -416,8 +452,8 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
         # iPhone: the icon badge = the unread bell alerts, counted AFTER the alert being sent was added
         # (watchlist_alert_service.deliver_alert_payload writes the bell first, pushes last).
         badge = unread_alert_count(user_id) if (cfg is not None and badge_enabled()) else None
-        payload = apns.build_payload(title, body, url=url, category=cat, interruption_level=level, badge=badge) \
-            if cfg is not None else None
+        payload = apns.build_payload(title, body, url=url, category=cat, interruption_level=level, badge=badge,
+                                     actions=actions) if cfg is not None else None
         expiration = int(time.time()) + meta["ttl"]
         # Android: HIGH for everything a member would want at once (FCM may deprioritise an app whose
         # HIGH messages show nothing; ours always show), NORMAL for the low-priority categories.
@@ -432,8 +468,10 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
             if d["platform"] == "android":
                 if fcm_cfg is None or d["bundle_id"] != fcm_cfg["package"]:
                     continue
-                msg = fcm.build_message(d["token"], title, body, url=url, category=cat, tag=tag,
-                                        ttl_seconds=meta["ttl"], high_priority=fcm_high)
+                msg = fcm.build_message(
+                    d["token"], title, body, url=url, category=cat, tag=tag, ttl_seconds=meta["ttl"],
+                    high_priority=fcm_high,
+                    actions=actions if (actions and app_alert_actions.device_draws_buttons(d)) else None)
                 status, reason = fcm.send(fcm_cfg, msg)
                 pruned = reason in fcm.PRUNE_REASONS
                 host = "fcm.googleapis.com"
@@ -474,15 +512,17 @@ def _get_executor() -> ThreadPoolExecutor:
         return _executor
 
 
-def _job(user_id, title, body, url, tag, category, cfg, fcm_cfg=None) -> None:
+def _job(user_id, title, body, url, tag, category, cfg, fcm_cfg=None, actions=None) -> None:
     try:
-        send_to_user(user_id, title, body, url=url, tag=tag, category=category, cfg=cfg, fcm_cfg=fcm_cfg)
+        send_to_user(user_id, title, body, url=url, tag=tag, category=category, cfg=cfg, fcm_cfg=fcm_cfg,
+                     actions=actions)
     except Exception as e:
         _logger.warning("app push: job failed (%s)", type(e).__name__)
 
 
 def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
-             tag: Optional[str] = None, category: Optional[str] = None) -> bool:
+             tag: Optional[str] = None, category: Optional[str] = None,
+             actions: Optional[dict] = None) -> bool:
     """The app-only channel: queue one notification for every phone of `user_id` and return.
     Off => False before anything is read; inert => False with one log line; else True = queued."""
     try:
@@ -491,7 +531,7 @@ def dispatch(user_id, title: str, body: str, url: Optional[str] = None,
         cfg, fcm_cfg = senders()
         if cfg is None and fcm_cfg is None:
             return False
-        _get_executor().submit(_job, user_id, title, body, url, tag, category, cfg, fcm_cfg)
+        _get_executor().submit(_job, user_id, title, body, url, tag, category, cfg, fcm_cfg, actions)
         return True
     except Exception as e:
         _logger.warning("app push: dispatch failed (%s)", type(e).__name__)

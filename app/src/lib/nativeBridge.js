@@ -35,6 +35,9 @@ const NATIVE_FEATURE_METHODS = {
   'quick-actions': ['quickActions.setRecent'],
   'widgets': ['widgets.reload'],
   'share-target': [],
+  // bridge v6 (uct-ios lane N): an alert notification has View chart / Dismiss / Snooze 1 hour buttons, drawn and
+  // handled natively. No methods: the page only needs to know the app has them (hasNativeCapability).
+  'notification-actions': [],
 }
 
 const noop = () => {}
