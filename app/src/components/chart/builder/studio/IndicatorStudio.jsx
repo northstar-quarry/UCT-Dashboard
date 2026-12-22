@@ -48,6 +48,8 @@ import useIndicatorConversation from './useIndicatorConversation'
 import { claimPreview, releasePreview, installPreview, removePreview } from './previewChannel'
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
+import { escapeLeaves, replyAnnouncement, returnFocusTo, chipName } from './dockKeys'
+import { menuKeyDown, focusFirstRow } from '../../menuKeys'
 import ReportIssueButton from './ReportIssueButton'
 import DockInsight from './DockInsight'
 import { insightLane } from './insightLane'
@@ -238,8 +240,9 @@ function ReadingRows({ groups, press = null, openChipId = null, busy = false }) 
               <button key={c.id} type="button" data-chip-id={c.id} disabled={busy} aria-expanded={openChipId === c.id}
                 className={`${styles.chip} ${styles.chipTap} ${styles.chipFlip} ${openChipId === c.id ? styles.chipOpen : ''}`}
                 data-testid="create-indicator-reading" data-kind={c.kind} data-reading={c.reading.id} data-pressable="true"
+                aria-label={chipName('reading', c.text)}
                 title="How I read your ask: tap to see the other readings" onClick={(e) => press(e, c.id)}>
-                <span className={styles.goldDot} aria-label="Has other readings" />
+                <span className={styles.goldDot} aria-hidden="true" />
                 {c.text}
               </button>
             ) : (
@@ -296,9 +299,10 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
                   <button type="button" data-chip-id={c.id} disabled={busy}
                     className={`${styles.chip} ${styles.chipTap} ${c.kind === 'flip' ? styles.chipFlip : ''} ${openChipId === c.id ? styles.chipOpen : ''}`}
                     data-testid="create-indicator-chip" data-kind={c.kind} aria-expanded={openChipId === c.id}
+                    aria-label={chipName(c.kind, c.text, c.name)}
                     title={c.kind === 'flip' ? 'A choice I made for you: tap to see the other readings' : `Change ${c.name || c.text}`}
                     onClick={(e) => press(e, c.id)}>
-                    {c.kind === 'flip' && <span className={styles.goldDot} aria-label="Chosen for you" />}
+                    {c.kind === 'flip' && <span className={styles.goldDot} aria-hidden="true" />}
                     {c.text}
                   </button>
                 )}
@@ -694,6 +698,9 @@ export default function IndicatorStudio({
 
   // ─── FOCUS (the 2026-10-06 contract): the box takes focus on open and after a turn ───
   const panelRef = useRef(null)
+  // (2026-12-21) what had focus when the dock opened takes it back when the dock closes and focus is left nowhere
+  const [opener] = useState(() => (typeof document !== 'undefined' && document.activeElement !== document.body ? document.activeElement : null))
+  useEffect(() => () => { setTimeout(() => returnFocusTo(opener), 0) }, [opener])
   const focusComposer = useCallback((allowFrom) => {
     const input = inputRef.current
     if (!input || input.disabled || typeof document === 'undefined') return
@@ -939,6 +946,17 @@ export default function IndicatorStudio({
   }, 'It could not be saved just now, so nothing changed. Try again in a moment.')), [saving, oneSave, open, clearPreview, onChange, conv, onClose])
 
   const [moreOpen, setMoreOpen] = useState(false)
+  // (2026-12-21) "More ways" is a menu: it opens with focus on its first row, the arrow keys move between rows
+  // (`menuKeys.js`), and Escape or a press anywhere else closes it
+  const moreBtnRef = useRef(null)
+  const moreMenuRef = useRef(null)
+  useEffect(() => {
+    if (!moreOpen) return undefined
+    focusFirstRow(moreMenuRef.current)
+    const away = (e) => { if (!(e.target && e.target.closest && e.target.closest('[data-studio-more]'))) setMoreOpen(false) }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [moreOpen])
   // ⭐ (2026-12-02) CHAT and CODE: two views of the one working indicator
   const [view, setView] = useState('chat')
   useEffect(() => { if (!state.working) setView('chat') }, [state.working])
@@ -1237,10 +1255,11 @@ export default function IndicatorStudio({
   ) : null
 
   const moreWays = (onOpenBuilder || onOpenLibrary) && !editMode ? (
-    <div className={styles.more}>
-      <button type="button" className={styles.linkBtn} aria-expanded={moreOpen} data-testid="create-indicator-more" onClick={() => setMoreOpen((v) => !v)}>More ways</button>
+    <div className={styles.more} data-studio-more="">
+      <button ref={moreBtnRef} type="button" className={styles.linkBtn} aria-haspopup="menu" aria-expanded={moreOpen} data-testid="create-indicator-more" onClick={() => setMoreOpen((v) => !v)}>More ways</button>
       {moreOpen && (
-        <div className={styles.moreMenu} role="menu" data-testid="create-indicator-doors">
+        <div ref={moreMenuRef} className={styles.moreMenu} role="menu" aria-label="More ways to make an indicator" data-testid="create-indicator-doors"
+          onKeyDown={(e) => menuKeyDown(e, { onClose: (why) => { setMoreOpen(false); if (why === 'escape') moreBtnRef.current?.focus() } })}>
           {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('formula'))}>Write a formula</button>}
           {onOpenBuilder && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(() => onOpenBuilder('pine'))}>Import a TradingView script</button>}
           {onOpenLibrary && <button type="button" role="menuitem" className={styles.moreItem} onClick={() => openDoor(onOpenLibrary)}>Browse the library</button>}
@@ -1262,6 +1281,20 @@ export default function IndicatorStudio({
     </div>
   )
 
+  // (2026-12-21) ESCAPE CLOSES THE DOCK, as its close button does (the draft is kept; an edit with unsaved changes is
+  // asked about first, and a second Escape answers "Keep editing"). `dockKeys.escapeLeaves` says when it must not.
+  const onPanelKey = (e) => {
+    e.stopPropagation()
+    if (!escapeLeaves(e)) return
+    e.preventDefault()
+    if (confirmLeave) setConfirmLeave(null)
+    else askOrClose()
+  }
+  // (2026-12-21) the one reply a screen reader is told about: the newest, once it has arrived
+  const newestReply = [...transcript].reverse().find((t) => t && t.role === 'uct') || null
+  const announced = newestReply && transcript[transcript.length - 1] === newestReply
+    ? replyAnnouncement(dockText(newestReply, { current: newestReply === buildEntry, words: memberWordsOf(newestReply) }), { kind: newestReply.kind, busy })
+    : ''
   const sheetPx = stacked ? (dragH ?? sheetHeight(snap, hostSize)) : null
   const columnStyle = floating ? { top: rect.top, left: rect.left, height: rect.height } : (stacked ? { height: sheetPx } : undefined)
   const peekLine = busy ? 'Working on it…'
@@ -1272,7 +1305,7 @@ export default function IndicatorStudio({
       className={floating ? `${styles.column} ${styles.columnFloat}` : (stacked ? `${styles.column} ${styles.columnSheet}` : styles.column)}
       ref={panelRef}
       style={columnStyle}
-      onKeyDown={keepKeysInPanel} onKeyUp={keepKeysInPanel} onKeyPress={keepKeysInPanel}
+      onKeyDown={onPanelKey} onKeyUp={keepKeysInPanel} onKeyPress={keepKeysInPanel}
       role="dialog" aria-modal="false" aria-label={title}
       data-testid="create-indicator" data-studio-part="column"
       data-mode={editMode ? 'edit' : 'create'} data-def-id={state.defId || ''} data-dirty={conv.dirty ? 'true' : 'false'}
@@ -1361,7 +1394,7 @@ export default function IndicatorStudio({
         )}
 
         {transcript.length > 0 && (
-          <ol className={styles.log} data-testid="create-indicator-log" aria-live="polite">
+          <ol className={styles.log} data-testid="create-indicator-log" aria-label="Conversation">
             {transcript.map((t, ti) => (t.role === 'member'
               ? <li key={t.id} className={styles.member} data-role="member">{t.text}{t.picture ? <span className={styles.replyNote} style={{ display: 'block' }} data-testid="create-indicator-member-picture">Picture attached: {t.picture}</span> : null}</li>
               : (
@@ -1414,6 +1447,9 @@ export default function IndicatorStudio({
         <div ref={logEndRef} />
       </div>
       )}
+      {/* (2026-12-21) the newest reply, said once: the list above is not a live region (it read out the member's own
+          words and every count that changed in an older reply) */}
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="create-indicator-announce">{announced}</p>
 
       {historyOpen && historyAvailable && (
         <div className={styles.history} role="region" data-testid="create-indicator-history"

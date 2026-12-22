@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, item 21 (the studio and the inspector's menu): a menu is worked with the arrow keys, Escape closes the dock but never with typed words in the box, one line reads out the newest reply, a gold-dot chip's meaning is in the button's own name, and focus goes back to what opened the dock.",
+ "mutants": [
+  {
+   "id": "KS-1",
+   "mutant": "the Down arrow does not wrap from the last row to the first",
+   "file": "app/src/components/chart/menuKeys.js",
+   "from": "  if (key === 'ArrowDown') return at < 0 ? 0 : (at + 1) % count",
+   "to": "  if (key === 'ArrowDown') return at < 0 ? 0 : Math.min(at + 1, count - 1)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/menuKeys.test.js",
+   "expectRed": "ArrowDown from row 2 of 3 goes to row 0"
+  },
+  {
+   "id": "KS-2",
+   "mutant": "a disabled row is a stop for the arrow keys",
+   "file": "app/src/components/chart/menuKeys.js",
+   "from": "const ROWS = '[role=\"menuitem\"]:not(:disabled):not([aria-disabled=\"true\"])'",
+   "to": "const ROWS = '[role=\"menuitem\"]'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/menuKeys.test.js",
+   "expectRed": "never a stop"
+  },
+  {
+   "id": "KS-3",
+   "mutant": "Escape closes the dock with a typed, unsent message in the box",
+   "file": "app/src/components/chart/builder/studio/dockKeys.js",
+   "from": "  return String(el.value || '').trim() === ''",
+   "to": "  return true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockKeys.test.js src/components/chart/builder/studio/IndicatorStudio.keyboard.test.jsx",
+   "expectRed": "never thrown away by a key"
+  },
+  {
+   "id": "KS-4",
+   "mutant": "the dock has no Escape again",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "    if (!escapeLeaves(e)) return\n",
+   "to": "    if (e) return\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.keyboard.test.jsx",
+   "expectRed": "from the empty message box"
+  },
+  {
+   "id": "KS-5",
+   "mutant": "the whole conversation list is a live region again",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "data-testid=\"create-indicator-log\" aria-label=\"Conversation\">",
+   "to": "data-testid=\"create-indicator-log\" aria-live=\"polite\">",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.keyboard.test.jsx",
+   "expectRed": "the conversation list itself is not a live region"
+  },
+  {
+   "id": "KS-6",
+   "mutant": "a reply is read out while the turn is still running",
+   "file": "app/src/components/chart/builder/studio/dockKeys.js",
+   "from": "  if (busy || !shown) return ''",
+   "to": "  if (!shown) return ''",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockKeys.test.js",
+   "expectRed": "a turn is still running"
+  },
+  {
+   "id": "KS-7",
+   "mutant": "\"More ways\" opens with focus left on its button (the arrows have no row to start from)",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "    focusFirstRow(moreMenuRef.current)\n",
+   "to": "    void moreMenuRef.current\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/IndicatorStudio.keyboard.test.jsx",
+   "expectRed": "opens on its first row"
+  },
+  {
+   "id": "KS-8",
+   "mutant": "a gold-dot chip's name does not say it was chosen for the member",
+   "file": "app/src/components/chart/builder/studio/dockKeys.js",
+   "from": "  if (kind === 'flip') return `Chosen for you: ${words}. Press to see the other choices.`",
+   "to": "  if (kind === 'flip') return words",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockKeys.test.js src/components/chart/builder/studio/IndicatorStudio.keyboard.test.jsx",
+   "expectRed": "chosen for the member"
+  },
+  {
+   "id": "KS-9",
+   "mutant": "focus is pulled back to the opener even from a window the close opened",
+   "file": "app/src/components/chart/builder/studio/dockKeys.js",
+   "from": "  if (active && active !== doc.body && active.isConnected !== false) return false",
+   "to": "  if (active && active === opener) return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/dockKeys.test.js",
+   "expectRed": "never away from a window the close opened"
+  },
+  {
+   "id": "KS-10",
+   "mutant": "the inspector's More actions menu opens with focus left on its button",
+   "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+   "from": "    focusFirstRow(moreRef.current?.querySelector('[role=\"menu\"]'))",
+   "to": "    void moreRef.current",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/ChartSettingsIndicators.moreMenuKeys.test.jsx",
+   "expectRed": "opens with focus on a row"
+  }
+ ]
+}
