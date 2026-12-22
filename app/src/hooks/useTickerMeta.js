@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import useSWR, { preload, mutate } from 'swr'
 import { tickerMetaKey } from './tickerMetaKey'
+import { TICKER_META_PREFIX, TICKER_META_TTL_MS } from '../lib/persistence/tickerCaches'
 
 // Frozen so the shared fallback can never be mutated by a consumer.
 const NULLS = Object.freeze({
@@ -16,8 +17,10 @@ const NULLS = Object.freeze({
 // paints synchronously on the very first frame for any previously-seen ticker.
 // SWR still revalidates in the background (revalidateIfStale) so a changed
 // theme/taxonomy edit is picked up within the session.
-const LS_PREFIX = 'tmeta:'
-const LS_TTL = 7 * 24 * 60 * 60 * 1000 // 7 days
+// ⚠️ BOUNDED: the boot prune (lib/persistence/tickerCachePrune.js) deletes expired entries and keeps the newest
+// TICKER_CACHE_CAP; a full store evicts them first (lib/persistence/safeStorage.js). Names + TTL: tickerCaches.js.
+const LS_PREFIX = TICKER_META_PREFIX
+const LS_TTL = TICKER_META_TTL_MS // 7 days
 
 function lsGet(sym) {
   try {

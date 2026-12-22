@@ -12,6 +12,11 @@
 // An op is cleared only by an ack for THAT op (same seq): a newer op on the same symbol made while the send was in
 // flight survives the older ack (clearing on an ack for older words is how offline systems lose the newest ones).
 
+import { safeSetItem } from '../lib/persistence/safeStorage'
+
+// ⛔ EVERY WRITE GOES THROUGH safeSetItem (2026-12-22). A full localStorage (the per-ticker caches filled it) made each
+// setItem here throw: a toggle was silently lost before it reached the outbox, and applyServerFlagged threw inside
+// the sync's .then. safeSetItem evicts caches (never member data) to make room, and never throws.
 export const FLAGGED_STORAGE_KEY = 'uct_flagged'
 export const FLAGGED_SYNC_EVENT = 'uct:flagged-changed'
 // The outbox: { seq, ops: { SYM: { op: 'add' | 'remove', seq } } }. One op per symbol: the LAST intent wins.
@@ -35,7 +40,7 @@ export function readFlagged() {
 }
 
 function writeCache(arr) {
-  localStorage.setItem(FLAGGED_STORAGE_KEY, JSON.stringify(arr))
+  safeSetItem(FLAGGED_STORAGE_KEY, JSON.stringify(arr))
   window.dispatchEvent(new Event(FLAGGED_SYNC_EVENT))
 }
 
@@ -46,8 +51,8 @@ export function readPending() {
 }
 
 function writePending(p) {
-  if (!Object.keys(p.ops).length) localStorage.removeItem(FLAGGED_PENDING_KEY)
-  else localStorage.setItem(FLAGGED_PENDING_KEY, JSON.stringify(p))
+  if (!Object.keys(p.ops).length) { try { localStorage.removeItem(FLAGGED_PENDING_KEY) } catch { /* blocked */ } }
+  else safeSetItem(FLAGGED_PENDING_KEY, JSON.stringify(p))
 }
 
 function recordOps(adds, removes) {
@@ -118,7 +123,7 @@ export function applyServerFlagged(serverSyms, ownerId) {
     if (want.has(k) && !seen.has(k)) { out.push(k); seen.add(k) }
   }
   for (const k of want) if (!seen.has(k)) { out.push(k); seen.add(k) }
-  if (ownerId != null) localStorage.setItem(FLAGGED_OWNER_KEY, String(ownerId))
+  if (ownerId != null) safeSetItem(FLAGGED_OWNER_KEY, String(ownerId))
   const prev = readFlagged()
   if (prev.length !== out.length || prev.some((s, i) => s !== out[i])) writeCache(out)
 }
@@ -140,7 +145,7 @@ export function adoptLegacyCache(userId) {
   const { ops } = readPending()
   recordOps(cached.map(norm).filter((s) => s && !ops[s]), [])
   // Mark it now: the adds are in the outbox, which survives a failed send, so a retry never re-adopts.
-  if (userId != null) localStorage.setItem(FLAGGED_OWNER_KEY, String(userId))
+  if (userId != null) safeSetItem(FLAGGED_OWNER_KEY, String(userId))
 }
 
 export function flaggedOwner() {
@@ -154,9 +159,9 @@ export function snapshotFlagState() {
 
 export function restoreFlagState(snap) {
   if (!snap) return
-  if (snap.pending == null) localStorage.removeItem(FLAGGED_PENDING_KEY)
-  else localStorage.setItem(FLAGGED_PENDING_KEY, snap.pending)
-  if (snap.cache == null) localStorage.removeItem(FLAGGED_STORAGE_KEY)
-  else localStorage.setItem(FLAGGED_STORAGE_KEY, snap.cache)
+  if (snap.pending == null) { try { localStorage.removeItem(FLAGGED_PENDING_KEY) } catch { /* blocked */ } }
+  else safeSetItem(FLAGGED_PENDING_KEY, snap.pending)
+  if (snap.cache == null) { try { localStorage.removeItem(FLAGGED_STORAGE_KEY) } catch { /* blocked */ } }
+  else safeSetItem(FLAGGED_STORAGE_KEY, snap.cache)
   window.dispatchEvent(new Event(FLAGGED_SYNC_EVENT))
 }
