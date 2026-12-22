@@ -122,6 +122,35 @@
 // asked again that minute; EARLY_MISSES_OFF in a row (an edge or a publisher without it) and it is not asked again until a
 // head names it again. A caller's own `pollDelayMs`, tailOnly, and a head without `early_ms`: nothing of this runs.
 //
+// ⭐ ...ASKED FOR WHEN IT CAN BE OUT, AND AGAIN UNTIL IT IS (2026-12-21, perf/minute-roll-proof). It was asked ONCE, 3.2-3.7 s
+// after the minute (`early_ms` + 0.7 s + jitter), and three misses in a row stopped it FOR THE DAY. Measured on production
+// 12-21 (R2's own write times of the day's 792 early files): the file is out 2.9 s after the minute at the median (2.7-3.6 s
+// for nine in ten, 5.4 s at worst), so the single ask came ~0.5 s after a file that was there and, in a slow patch, before
+// one that was not. 11:24-11:29 ET the files were out 4.3-5.0 s after their minutes: a device open then counted three
+// misses and asked for no early file again that day (the rig, run v2s-l0b-P3: `early.off` true after three), so every
+// closed minute reached it ~7 s after the boundary instead of ~3.5 s, until a reload. Now:
+//   • the first ask goes EARLY_MARGIN_MS (+ up to EARLY_JITTER_MS) after the earliest the file can be built: the head's
+//     `early_min_ms` (the publisher builds it when the minute's burst of bars is in, from then on:
+//     minute_frame_publisher.py THE BURST), else `early_ms`;
+//   • a file not there is asked again every EARLY_RETRY_MS (the edge never caches a 404: live1m.js), at most EARLY_TRIES_MAX
+//     times a minute, and not once the frame is due within STEP_MIN_MS + a retry (the frame's own read comes then);
+//   • a minute whose early file never came counts one miss. EARLY_MISSES_OFF of them in a row and it PAUSES for
+//     EARLY_PAUSE_MS, never for the day; the first minute after a pause is asked once, at the old time (`early_ms` +
+//     PUBLISH_MARGIN_MS): there, asking is as before; not there (an edge or a publisher without it), it pauses again, so
+//     a route that does not exist costs one request every EARLY_PAUSE_MS;
+//   • ...and the first ask FOLLOWS WHERE THE FILE WAS LAST FOUND (review of #5783, C5): the file of a minute that leaves at
+//     the publisher's deadline is out ~2.9 s in, and an ask timed from the earliest it CAN be out (~2.0 s) was three or
+//     four certain 404s every such minute. The next minute's first ask goes EARLY_ADAPT_BACK_MS before the lag the last
+//     file was found at (`early.outLag`), never before the earliest it can be built, never after the old time: one or two
+//     asks a minute once it has seen one, and it walks back down a step a minute when the files come sooner again.
+// What is applied, and the frame, are unchanged: the same bytes through the same check, once a minute.
+//
+// ⭐ A FRAME NOT OUT YET IS ASKED AGAIN SOONER (2026-12-21). In the regular session the frame is out 5.9 s after its minute at
+// the median (5.4-7.1 s for nine in ten; R2's write times, 12-21: its encode shares the publisher's process with the feed
+// reader), and the first read comes at 5.7-6.2 s: about every second one missed, and the next read was a whole second
+// later (FIRST_RETRY_MS 1000), then two. Now TIMED_RETRIES_MS (0.4, 0.6, 1.0 s), then `retryMs` doubling as before: the
+// same LATE_TRIES asks a minute, the first three closer together.
+//
 // ⭐ EACH CATCH-UP IS TIMED, IN PHASES (2026-12-08, diagnostics only: a mid-session open missed 60 ms on its first ~33 s of
 // switches with the device copy refused not-fresh, and nobody knew WHERE that time goes). `status().catchUps` holds the
 // newest CATCHUP_LOG catch-ups that had work to do (a step that found the device current is not one), each:
@@ -166,10 +195,22 @@ export const RETRY_MS = 2000
 /** Timed by the head (see the header): the grace plus this (the publisher's build, encode and upload), plus jitter. */
 export const PUBLISH_MARGIN_MS = 700
 export const TIMED_JITTER_MS = 500
-/** Timed by the head: the FIRST ask again for a file not there yet (later ones: `retryMs`). */
-export const FIRST_RETRY_MS = 1000
-/** The early files not there in a row after which they are not asked for again until a head names them (see the header). */
+/** Timed by the head: the asks again for a file not there yet, in order (later ones: `retryMs`, doubling; see the header). */
+export const TIMED_RETRIES_MS = Object.freeze([400, 600, 1000])
+export const FIRST_RETRY_MS = TIMED_RETRIES_MS[0]
+/** The minutes in a row whose early file never came after which none is asked for EARLY_PAUSE_MS (see the header). */
 export const EARLY_MISSES_OFF = 3
+/** THE EARLY FILE'S READ (see the header): its first ask this long after the earliest it can be built (the publisher's
+ *  encode and upload: out 0.18-0.5 s after it was built for nine in ten, 12-21), plus up to EARLY_JITTER_MS. */
+export const EARLY_MARGIN_MS = 450
+export const EARLY_JITTER_MS = 150
+/** ...asked again this often while it is not there, at most EARLY_TRIES_MAX times a minute. */
+export const EARLY_RETRY_MS = 250
+export const EARLY_TRIES_MAX = 16
+/** ...and, EARLY_MISSES_OFF minutes in a row without one, not asked for this long. */
+export const EARLY_PAUSE_MS = 10 * 60_000
+/** ...its first ask this long BEFORE the lag (after its minute's end) the last one was found at (see the header). */
+export const EARLY_ADAPT_BACK_MS = 300
 /** A minute file that is due and not out: how many times it is asked again before the next minute's read (see the header). */
 export const LATE_TRIES = 6
 /** ...and the longest wait between two of them (ms). */
@@ -279,8 +320,13 @@ export function createMinuteFrameConsumer({
   let timed = false
   /** THE EARLY FILE (see the header): the publisher's `early_ms` a head named (0: none), and this consumer's use of it. */
   let earlyMs = 0
-  const early = { seq: null, misses: 0, off: false, applied: 0, rows: 0, lastAt: null }
-  let misses = 0            // asks in a row that found no file (or failed): the first again is FIRST_RETRY_MS when timed
+  /** ...and the earliest it can be built (the head's `early_min_ms`, else `earlyMs`): its first ask is timed from it. */
+  let earlyFromMs = 0
+  // `seq`: the minute being asked for; `tries`: its asks; `done`: applied or given up; `misses`: minutes in a row given up;
+  // `pausedUntil`: none is asked before this (`now`); `probe`: the next minute is asked once, at the old time (after a pause)
+  // `outLag`: how long after its minute's end the last file was found (null: none seen since the timing was learnt)
+  const early = { seq: null, tries: 0, done: false, misses: 0, pausedUntil: 0, probe: false, applied: 0, rows: 0, lastAt: null, asks: 0, outLag: null }
+  let misses = 0            // asks in a row that found no file (or failed): the first ones again are TIMED_RETRIES_MS when timed
   let day = null            // 'YYYY-MM-DD' being followed
   let lastSeq = null        // newest seq applied (null = none today)
   let timer = null
@@ -419,8 +465,7 @@ export function createMinuteFrameConsumer({
     earlyHeld = null
     earlyInGap.clear()
     lastHead = null
-    early.off = false
-    early.misses = 0
+    Object.assign(early, { misses: 0, pausedUntil: 0, probe: false, outLag: null })
     sink.reset?.({ day: d })
   }
 
@@ -529,8 +574,11 @@ export function createMinuteFrameConsumer({
     timed = true
     const e = head?.early_ms
     const ms = !tailOnly && Number.isFinite(e) && e > 0 && e < g ? e : 0
-    // (a head naming the same value again does not undo EARLY_MISSES_OFF: a new value, or a new day, does)
-    if (ms !== earlyMs) { earlyMs = ms; early.off = false; early.misses = 0 }
+    // (a head naming the same value again does not undo a pause: a new value, or a new day, does)
+    if (ms !== earlyMs) { earlyMs = ms; Object.assign(early, { misses: 0, pausedUntil: 0, probe: false, outLag: null }) }
+    // the earliest the publisher builds it (THE BURST: minute_frame_publisher.py), when the head names one below `early_ms`
+    const from = head?.early_min_ms
+    earlyFromMs = ms > 0 && Number.isFinite(from) && from > 0 && from < ms ? from : ms
   }
 
   /** The seq whose frame should exist by `ms` (its minute ended pollDelayMs ago), or -1. */
@@ -541,11 +589,19 @@ export function createMinuteFrameConsumer({
     return Math.min(s, SESSION_MINUTES - 1)
   }
 
-  /** Is an early file asked for now? (a head named one, and they have not stopped answering) */
-  const earlyOn = () => earlyMs > 0 && !early.off
-  /** The seq whose EARLY file should exist by `ms` (its minute ended `earlyMs` + the margin ago), or -1. */
+  /** Is an early file asked for now? (a head named one, and it is not paused: see the header) */
+  const earlyOn = () => earlyMs > 0 && !(now() < early.pausedUntil)
+  /** How long after a minute's end its early file is first asked for: the earliest it can be out; after a pause, the old
+   *  time (the one ask of a probe: see the header). */
+  const earlyLagMs = () => {
+    if (early.probe) return earlyMs + PUBLISH_MARGIN_MS
+    const first = earlyFromMs + EARLY_MARGIN_MS
+    // ...following where the last one was found (see the header): a step before it, inside [the earliest, the old time]
+    return early.outLag == null ? first : Math.max(first, Math.min(early.outLag - EARLY_ADAPT_BACK_MS, earlyMs + PUBLISH_MARGIN_MS))
+  }
+  /** The seq whose EARLY file is asked for by `ms` (its minute ended `earlyLagMs` ago), or -1. */
   function earlyDueSeq(ms) {
-    const s = etMinuteOfDay(Math.floor((ms - earlyMs - PUBLISH_MARGIN_MS) / 1000)) - SESSION_START_MIN - 1
+    const s = etMinuteOfDay(Math.floor((ms - earlyLagMs()) / 1000)) - SESSION_START_MIN - 1
     return s < SESSION_MINUTES ? s : -1
   }
 
@@ -731,22 +787,31 @@ export function createMinuteFrameConsumer({
     }
   }
 
-  /** THE EARLY FILE (see the header): the minute after the newest frame held, once, when its early file is due. Never
-   *  throws and never asks again: the frame is the minute's word, and it comes as before. */
+  /** THE EARLY FILE (see the header): the minute after the newest frame held, when its early file can be out; not there,
+   *  again (`earlyAgain`) until it is, the bound, or its frame's own read. Never throws: the frame is the minute's word,
+   *  and it comes as before. */
   async function stepEarly() {
     if (!earlyOn() || lastSeq == null) return { current: true }
     const seq = earlyDueSeq(now())
-    if (seq < 0 || seq !== lastSeq + 1 || early.seq === seq) return { current: true }
-    early.seq = seq
+    if (seq < 0 || seq !== lastSeq + 1) return { current: true }
+    if (early.seq !== seq) Object.assign(early, { seq, tries: 0, done: false })
+    if (early.done) return { current: true }
+    early.tries++
+    early.asks++
     let f = null
     try {
       f = decodeFrame(await getBytes(`${base}/${day}/${hhmmOfSeq(seq)}.early.bin`))
     } catch { f = null }
-    if (!f || !applyEarly(f, seq)) {
-      if (++early.misses >= EARLY_MISSES_OFF) early.off = true
+    if (f && applyEarly(f, seq)) {
+      // (`outLag`: this ask's time after the minute's end: an early file is asked for within its minute's next one)
+      Object.assign(early, { done: true, misses: 0, probe: false, outLag: now() % 60_000 })
       return { current: true }
     }
-    early.misses = 0
+    // not there (a 404, a failed or damaged read): again, unless this is a probe's one ask, the minute's asks are spent, or
+    // its frame is due within the step's own least wait (STEP_MIN_MS) of the next ask: the frame's read is not delayed
+    if (!f && !early.probe && early.tries < EARLY_TRIES_MAX && dueSeq(now() + EARLY_RETRY_MS + STEP_MIN_MS) < seq) return { current: true, earlyAgain: true }
+    early.done = true
+    if (early.probe || ++early.misses >= EARLY_MISSES_OFF) Object.assign(early, { misses: 0, probe: true, pausedUntil: now() + EARLY_PAUSE_MS, outLag: null })
     return { current: true }
   }
 
@@ -830,10 +895,15 @@ export function createMinuteFrameConsumer({
 
   function nextDelay(result) {
     const t = now()
+    if (result?.earlyAgain) return EARLY_RETRY_MS              // (its own bounds: stepEarly)
     if (result?.retry && tailOnly) return retryMs              // (its own bound: `tailRetries`)
     if (result?.retry && ++misses <= LATE_TRIES) {
-      const wait = result.wait && misses === 1 ? result.wait : misses === 1 && timed ? Math.min(FIRST_RETRY_MS, retryMs) : Math.min(retryMs * 2 ** Math.max(0, misses - 3), LATE_WAIT_MAX_MS)
-      return Math.min(wait + (misses > 2 ? Math.floor(random() * jitterMs) : 0), Math.max(STEP_MIN_MS, untilNextDue(t)))
+      // timed by the head: the first asks again close together (TIMED_RETRIES_MS), then `retryMs` doubling; else as before
+      const quick = timed ? TIMED_RETRIES_MS.length : 0
+      const wait = result.wait && misses === 1 ? result.wait
+        : misses <= quick ? Math.min(TIMED_RETRIES_MS[misses - 1], retryMs)
+          : Math.min(retryMs * 2 ** Math.max(0, misses - (timed ? quick + 1 : 3)), LATE_WAIT_MAX_MS)
+      return Math.min(wait + (misses > Math.max(2, quick) ? Math.floor(random() * jitterMs) : 0), Math.max(STEP_MIN_MS, untilNextDue(t)))
     }
     misses = 0
     const sec = Math.floor(t / 1000)
@@ -855,12 +925,15 @@ export function createMinuteFrameConsumer({
   /** ms from `t` until the next minute file is due (`pollDelayMs` after its minute ends), plus the jitter. */
   function untilNextDue(t) {
     let nextDue = (Math.floor((t - pollDelayMs) / 60_000) + 1) * 60_000 + pollDelayMs
+    let jitter = jitterMs
     if (earlyOn()) {
-      // ...or the next minute's EARLY file (see the header), when that is due first
-      const ed = earlyMs + PUBLISH_MARGIN_MS
-      nextDue = Math.min(nextDue, (Math.floor((t - ed) / 60_000) + 1) * 60_000 + ed)
+      // ...or the next minute's EARLY file (see the header), when that is due first: its own, smaller jitter (it is asked
+      // again when not there, so the spread is the retries'), but a probe's one ask keeps the frame's
+      const ed = earlyLagMs()
+      const e = (Math.floor((t - ed) / 60_000) + 1) * 60_000 + ed
+      if (e < nextDue) { nextDue = e; if (!early.probe) jitter = Math.min(jitterMs, EARLY_JITTER_MS) }
     }
-    return nextDue - t + Math.floor(random() * jitterMs)
+    return nextDue - t + Math.floor(random() * jitter)
   }
 
   /** How long until the next look while `isVisible` says no (see `recheckMs`). A time the caller names is taken as it
@@ -923,7 +996,7 @@ export function createMinuteFrameConsumer({
     },
     /** Apply one already-decoded frame (tests, or a frame the device got another way). */
     applyFrame: (f) => applyChecked(f),
-    status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, early: { ms: earlyMs, ...early }, ...st, gaps: st.gaps.map((g) => ({ ...g })),
+    status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, early: { ms: earlyMs, fromMs: earlyFromMs, ...early, off: now() < early.pausedUntil }, ...st, gaps: st.gaps.map((g) => ({ ...g })),
       patches: { fetched: pat.fetched, applied: pat.applied, symbols: pat.symbols, misses: pat.misses, off: pat.off, patching: pat.patching },
       rollup: rollup.stats(), catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
     _step: step,

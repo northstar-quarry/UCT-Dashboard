@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import zlib from 'node:zlib'
 import { crc32, hhmmOfSeq, decodeFrame, FLAG_INCOMPLETE } from './codec'
-import { createMinuteFrameConsumer, DEFAULT_BASE, PUBLISH_MARGIN_MS, TIMED_JITTER_MS, FIRST_RETRY_MS } from './consumer'
+import { createMinuteFrameConsumer, DEFAULT_BASE, PUBLISH_MARGIN_MS, TIMED_JITTER_MS, FIRST_RETRY_MS, TIMED_RETRIES_MS, RETRY_MS } from './consumer'
 import { createMemorySink } from './memorySink'
 
 const DAY = '2026-11-18'
@@ -303,18 +303,24 @@ describe('the read is timed by the grace the head names', () => {
     d.c.stop()
   })
 
-  it('a file not there yet is asked again once after FIRST_RETRY_MS, then every retryMs; found, the next minute', async () => {
+  it('a file not there yet is asked again after TIMED_RETRIES_MS (0.4, 0.6, 1.0 s), then every retryMs; found, the next minute', async () => {
+    // (2026-12-21: the frame is out 5.9 s after its minute at the median in the regular session, the first read comes at
+    // 5.7-6.2 s, and the next one was a whole second later, then two)
     const d = timedDevice({ grace_ms: 5000 })
     d.c.start()
     await d.t.fire()
     d.clock.ms = at(14, 1, 5) + 700                              // 14:01:05.7: 14:00's file is due, not out yet
+    expect(TIMED_RETRIES_MS).toEqual([400, 600, 1000])
+    expect(FIRST_RETRY_MS).toBe(TIMED_RETRIES_MS[0])
+    for (const wait of TIMED_RETRIES_MS) {
+      await d.t.fire()
+      expect(d.t.delays.at(-1)).toBe(wait)
+      d.clock.ms += wait
+    }
     await d.t.fire()
-    expect(d.t.delays.at(-1)).toBe(FIRST_RETRY_MS)
-    d.clock.ms += 1000
-    await d.t.fire()
-    expect(d.t.delays.at(-1)).toBe(2000)
+    expect(d.t.delays.at(-1), 'then retryMs, as before').toBe(RETRY_MS)
     d.state.through = 600
-    d.clock.ms += 2000                                          // 14:01:08.7
+    d.clock.ms = at(14, 1, 8) + 700                              // 14:01:08.7
     await d.t.fire()
     expect(d.c.status().lastSeq).toBe(600)
     expect(d.t.delays.at(-1)).toBe(51_300 + 5_700)                // 14:02:05.7
