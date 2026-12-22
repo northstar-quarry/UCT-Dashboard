@@ -22,7 +22,7 @@
 import { scriptOfDefinition } from './workingScript'
 import { modelOf, fidelityPlan, AuthoringError } from './model'
 import { ackRequiredText } from './repaintWarning'
-import { FAILURE_WORDS, HELPER } from './failureWords'
+import { FAILURE_WORDS, HELPER, plainCheckFailure } from './failureWords'
 
 const GENERIC = 'The UCT Agent proposed a change that does not fit this indicator, so nothing was applied. Try saying it another way.'
 
@@ -237,7 +237,12 @@ export function memberRefusal(gate, reason = '', extra = {}) {
   // person, with a way forward: `definition_conversation.member_voice`) is said as it is; any other is the generic line
   // ⭐ (2026-12-12) …and on the two gates of a script our checks refused ("I wrote a script for this, but it did not pass my
   // checks"), whose reason was replaced by the generic line. Named one by one: `model:no-tool` and its like stay generic
-  if ((/^(envelope|named):/.test(g) || SCRIPT_REFUSED_GATES.includes(g)) && /^(?:I|My) /.test(String(reason || ''))) return String(reason)
+  // ⭐⭐ (2026-12-21) …but a build OUR CHECKS refused is not voiced as a confession in the engine's terms: the plain outcome
+  // first, then what the check found (`failureWords.plainCheckFailure`); any other first-person sentence is said as it is
+  if ((/^(envelope|named):/.test(g) || SCRIPT_REFUSED_GATES.includes(g)) && /^(?:I|My) /.test(String(reason || ''))) {
+    const plain = plainCheckFailure(reason)
+    return plain ? plain.text : String(reason)
+  }
   if (/^(envelope|model|schema|converse):/.test(g)) return MODEL
   return reason || MODEL
 }

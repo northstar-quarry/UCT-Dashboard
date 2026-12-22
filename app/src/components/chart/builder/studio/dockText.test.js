@@ -18,7 +18,8 @@ const SENT = {
   'script-js': [{ kind: 'script-js', said: LONG, lines: [''], jsScript: { runs: true, companion: true } }, LONG],
   answer: [{ kind: 'answer', lines: [LONG] }, LONG],
   question: [{ kind: 'question', reply: 'Two readings fit.', questions: [{ text: 'The close or the high?' }] }, 'Two readings fit. The close or the high?'],
-  refusal: [{ kind: 'refusal', gate: 'envelope:one-sided-distance', lines: ['I tested both sides, so I changed nothing.'] }, 'I tested both sides, so I changed nothing.'],
+  // (2026-12-21) a build our checks refused is shown as the plain outcome, then what the check found (`failureWords.js`)
+  refusal: [{ kind: 'refusal', gate: 'envelope:one-sided-distance', lines: ['I tested both sides, so I changed nothing.'] }, 'That build did not pass UCT’s checks, so nothing on your chart changed. What the check found: it tested both sides.'],
   unsupported: [{ kind: 'unsupported', gate: 'unsupported:timeframe', lines: ['A formula can read the weekly or monthly timeframe, and no other.'] }, 'A formula can read the weekly or monthly timeframe, and no other.'],
   undo: [{ kind: 'undo', lines: ['Undid the last change: EMA 34 is back as it was.'] }, 'Undid the last change: EMA 34 is back as it was.'],
 }

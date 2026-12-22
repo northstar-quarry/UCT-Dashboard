@@ -1,12 +1,15 @@
 // ⭐⭐ (2026-12-21, member-experience audit item 8) WHAT A MEMBER READS WHEN A TURN FAILS, STATE BY STATE.
 // One table: each failure state → the sentence in the transcript (`memberWords.memberRefusal`) → the dock's reply and
 // its buttons (`studio/plainWords.friendlyRefusal`). Positives: a lost connection is named; no plan, no access and an
-// ended session offer no "Try again"; nor does a build the door says asking again will not help; the helper has one
-// name. Controls: an outage, a timeout, a limit and a refusal in the door's own words read as they did.
+// ended session offer no "Try again"; a build our checks refused is not voiced as a confession; the helper has one
+// name. Controls: an outage, a timeout, a limit and a decline in the door's own words read as they did.
+// The check-failure rule runs over the sentences the door sends (`doorRefusals.recorded.json`, a recorded copy;
+// `tests/test_member_failure_words_fixture.py` holds the door to the SHAPE the rule recognises).
 import { describe, it, expect } from 'vitest'
-import { FAILURE_WORDS, HELPER, accessState, retryCannotHelp } from './failureWords'
+import { FAILURE_WORDS, HELPER, accessState, plainCheckFailure } from './failureWords'
 import { memberRefusal, INTERNAL, TOOK_TOO_LONG } from './memberWords'
 import { friendlyRefusal } from '../studio/plainWords'
+import DOOR from './doorRefusals.recorded.json'
 
 const WORDS = 'show me when the close crosses above the 50 day average'
 const AGAIN = { label: 'Try again', message: WORDS }
@@ -20,8 +23,7 @@ function read(gate, reason = '') {
 }
 
 const CONFESSION = 'I tested the distance on both sides of the line, and you asked for one side only, so I changed nothing. Ask again: a second try can get it right.'
-const UNSERVED = 'I read UCT data that is not being served right now, so I changed nothing. Asking again will not help until it is served.'
-const BREADTH = "I read a breadth series UCT is not serving right now, so I changed nothing. Asking again will not help until it is served; a count of UCT's own universe can be built instead."
+const CHECKED = 'That build did not pass UCT’s checks, so nothing on your chart changed. What the check found: it tested the distance on both sides of the line, and you asked for one side only.'
 
 // state | gate | the door's reason | transcript line | dock text | dock buttons
 const TABLE = [
@@ -31,8 +33,16 @@ const TABLE = [
   ['no access', 'http:403', 'Admin access required', FAILURE_WORDS.noAccess, FAILURE_WORDS.noAccess, [LIBRARY]],
   ['signed out', 'http:401', 'Not authenticated', FAILURE_WORDS.signedOut, FAILURE_WORDS.signedOut,
     [{ label: 'Put my words back in the box', action: 'describe', words: WORDS }]],
-  ['data that is not being served: the door’s sentence whole, and no Try again', 'envelope:data-read-unserved', UNSERVED, UNSERVED, UNSERVED, [DESCRIBE]],
-  ['breadth that is not being served, with what can be built instead', 'envelope:data-read-breadth', BREADTH, BREADTH, BREADTH, [DESCRIBE]],
+  ['a build our checks refused', 'envelope:one-sided-distance', CONFESSION, CHECKED, CHECKED, [AGAIN, DESCRIBE]],
+  ['a build our checks refused, with the door’s guidance', 'envelope:days-choice-in-days', DOOR['envelope:days-choice-in-days'],
+    'That build did not pass UCT’s checks, so nothing on your chart changed. What the check found: it kept offering a version on this chart’s bars under the name of the days you asked for. On a daily chart this builds as asked.'.replace(/’s bars/, "'s bars"),
+    'That build did not pass UCT’s checks, so nothing on your chart changed. What the check found: it kept offering a version on this chart’s bars under the name of the days you asked for. On a daily chart this builds as asked.'.replace(/’s bars/, "'s bars"),
+    [AGAIN, DESCRIBE]],
+  ['data that is not being served: trying again cannot work', 'envelope:data-read-unserved', DOOR['envelope:data-read-unserved'],
+    FAILURE_WORDS.dataNotServed, FAILURE_WORDS.dataNotServed, [DESCRIBE]],
+  ['breadth that is not being served, with what can be built instead', 'envelope:data-read-breadth', DOOR['envelope:data-read-breadth'],
+    `${FAILURE_WORDS.dataNotServed} A count of UCT's own universe can be built instead.`,
+    `${FAILURE_WORDS.dataNotServed} A count of UCT's own universe can be built instead.`, [DESCRIBE]],
   // ── controls: these read as they did ──
   ['CONTROL an outage on our side', 'http:502', 'The UCT Agent could not answer (502).',
     'The UCT Agent is briefly unavailable. Try again in a moment.', FAILURE_WORDS.unavailable, [AGAIN, LIBRARY]],
@@ -44,8 +54,6 @@ const TABLE = [
   ['CONTROL today’s allowance is used up', 'cost:user', '',
     "You've used today's UCT Agent allowance. It renews each day — your indicators are unaffected, and you can still edit them in the Formula tab.",
     FAILURE_WORDS.allowance, [LIBRARY, { label: 'Write the formula yourself', action: 'formula' }]],
-  ['CONTROL a build our checks refused, in the door’s own words, can be asked again', 'envelope:one-sided-distance', CONFESSION, CONFESSION,
-    'I tested the distance on both sides of the line, and you asked for one side only, so I changed nothing.', [AGAIN, DESCRIBE]],
   ['CONTROL a script our checks refused, in the door’s own words', 'model:js-shape', 'I wrote a script for this, but it did not pass my checks, so nothing was added.',
     'I wrote a script for this, but it did not pass my checks, so nothing was added.',
     'I wrote a script for this, but it did not pass my checks, so nothing was added.', [AGAIN, DESCRIBE]],
@@ -82,17 +90,46 @@ describe('each failure state, to what the member reads', () => {
   })
 })
 
-describe('where the door says asking again will not help', () => {
-  it('only that sentence turns the Try again off', () => {
-    expect(retryCannotHelp(UNSERVED)).toBe(true)
-    expect(retryCannotHelp(BREADTH)).toBe(true)
-    for (const s of [CONFESSION, 'Ask again: a second try can get it right.', 'I ran out of time building that, so nothing changed.', '', null, undefined]) expect(retryCannotHelp(s)).toBe(false)
+describe('a build our own checks refused is not voiced as a confession', () => {
+  const confessions = Object.entries(DOOR).filter(([, s]) => /^(?:I|My)\b.*\bI changed nothing\b/.test(s.split(/(?<=[.!?])\s+/)[0]))
+
+  it('the record holds the door’s sentences (not vacuous)', () => {
+    expect(Object.keys(DOOR).length).toBeGreaterThanOrEqual(90)
+    expect(confessions.length).toBeGreaterThanOrEqual(70)
   })
-  it('the dock keeps the sentence that says so (it was cut off the reply)', () => {
-    expect(read('envelope:data-read-unserved', UNSERVED).text).toMatch(/Asking again will not help until it is served\.$/)
-    expect(read('envelope:data-read-breadth', BREADTH).text).toMatch(/can be built instead\.$/)
-    // CONTROL: the "Ask again" tail of an ordinary refusal is still dropped from the reply (the button says it)
-    expect(read('envelope:one-sided-distance', CONFESSION).text).not.toMatch(/Ask again/)
+
+  it.each(confessions)('%s', (gate, said) => {
+    const plain = plainCheckFailure(said)
+    expect(plain).not.toBeNull()
+    // no first person, no "I changed nothing", and the plain outcome comes first
+    expect(plain.text).not.toMatch(/\b(?:I|me|my|My)\b/)
+    expect(plain.text).not.toMatch(/changed nothing/)
+    const stuck = /Asking again will not help/.test(said)
+    expect(plain.retryHelps).toBe(!stuck)
+    expect(plain.text.startsWith(stuck ? FAILURE_WORDS.dataNotServed : `${FAILURE_WORDS.checkFailed} What the check found: it`)).toBe(true)
+    expect(plain.text).not.toMatch(/Ask again|a second try can get it right/)       // the button says that
+    expect(plain.text).toMatch(/[.!?]$/)
+    expect(plain.text).not.toMatch(/\.\.|\s{2,}|,\./)
+    // said once, and saying it again changes nothing
+    expect(plainCheckFailure(plain.text)).toBeNull()
+    // the member reads it in both places, with a button that can work (the gates whose sentence is shown: a `named:` or
+    // `converse:` gate has wording of its own)
+    if (!gate.startsWith('envelope:')) return
+    const r = read(gate, said)
+    expect(r.line).toBe(plain.text)
+    expect(r.text).toBe(plain.text)
+    expect(r.steps.map((s) => s.label).includes('Try again')).toBe(!stuck)
+    expect(r.steps.length).toBeGreaterThan(0)
+  })
+
+  it.each(Object.entries(DOOR).filter(([g, s]) => !confessions.some(([cg]) => cg === g) && s))(
+    'CONTROL %s is not such a sentence and is left to the existing wording', (_gate, said) => {
+      expect(plainCheckFailure(said)).toBeNull()
+    })
+
+  it('CONTROL: a first-person reply that is not a refused build is said as it is', () => {
+    for (const s of ['I can’t draw ES futures. UCT has price bars for US stocks and ETFs.', 'I ran out of time building that, so nothing changed.',
+      'I wrote a script for this, but it did not pass my checks, so nothing was added.', 'Built 2 lines.', '', null]) expect(plainCheckFailure(s)).toBeNull()
   })
 })
 
