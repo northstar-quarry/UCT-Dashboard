@@ -1377,6 +1377,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // the member is told why.
   const withheld = new Set()
   drawable.forEach((o, i) => {
+    // ⭐ (pine/show-last-drawn) the row draws its last N bars only (`pine.js::outputShowLast`)
+    if (o && Number.isInteger(o.showLast) && o.showLast >= 0 && rows[i]) rows[i].showLast = o.showLast
     const d = o && o.displace
     if (!Number.isInteger(d) || d >= 0) return
     rows[i].displace = d
@@ -3278,6 +3280,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
       // ⭐ WS-E — a leftward `offset`, drawn by the binder as a host row's is.
       ...(Number.isInteger(displace) && displace < 0 ? { displace } : {}),
+      // ⭐ (pine/show-last-drawn) `show_last = N`, from the host row as the host lane's rows carry it: a candle's is
+      // its own fact (`runtimeCandlePresentation`, withheld by name)
+      ...(!candle && o && Number.isInteger(o.showLast) && o.showLast >= 0 ? { showLast: o.showLast } : {}),
       // ⭐ e98 E3 — marked for `settleDisplaceInputs` (non-enumerable: never written as it stands)
       ...(displaceSetting ? { [DISPLACE_PENDING]: displaceSetting } : {}),
       // The host output this row draws — the vendor harness and the pane's

@@ -3102,6 +3102,12 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
       `(\`x[N]\`), never here — carrying it on the plot too would draw it twice as far.`,
     )
   }
+  // ⭐ (pine/show-last-drawn) `plots[].showLast`: HOW MANY of the newest bars are drawn (Pine `show_last = N`), never
+  // what a bar's value is. The binder blanks the drawing before the last N bars of the loaded series; the column keeps
+  // every bar. A paint's field of the same name is the precedent. Mirrored by `presentation_schema.py`.
+  if (plot.showLast !== undefined && !(Number.isInteger(plot.showLast) && plot.showLast >= 0)) {
+    errors.push(`${path}.showLast: expected a non-negative whole number of bars, got ${fmt(plot.showLast)}`)
+  }
   // ⭐⭐ e98 E3 — `plots[].displaceInput: {key, scale, add}`: a displacement the member's SETTING decides (Pine
   // `offset = <input>`), drawn at `scale * inputs[key] + add` bars either side by the one reader
   // (`binder.drawShiftOf`); the column is never shifted. `key` a declared `int` input, `scale` 1 or -1, `add` a whole
