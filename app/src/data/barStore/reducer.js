@@ -2625,7 +2625,8 @@ export function reduce(state, action, ctx = {}) {
   // (review of #5884, item 2) `word`: the answer's statement, the server's explicit negative (null) or no word at all
   // (undefined: the field absent, as from every dry server): seriesStart.js `seriesStartWord`
   const rest = action.type === ACTION.REST_FULL || action.type === ACTION.REST_DELTA
-  const word = rest ? seriesStartWord(action.payload) : undefined
+  // (review of #5884, M1) ...and a word from a term older than the page's highest (`ctx.seriesStartTerm`) is no word
+  const word = rest ? seriesStartWord(action.payload, ctx.seriesStartTerm || 0) : undefined
   if (action.type !== ACTION.SERIES_START && !word && !state.seriesStart && !ctx.seriesStart) return _reduce(state, action, ctx)
   return _reduceFromStart(state, action, ctx, rest, word)
 }
@@ -2696,7 +2697,12 @@ function _reduceFromStart(state, action, ctx, rest, word) {
  *  first row) and a hole that began among them. One snapshot. */
 function _startHeld(state, ss, ctx) {
   if (sameSeriesStart(state.seriesStart ?? null, ss)) return state
-  if (!ss) return finalize(state, { seriesStart: null }, ctx)
+  // ⛔ (review of #5949 r2, F4/F5) A START THAT MOVES EARLIER, OR GOES, MAKES THE "WHOLE FROM" CLAIMS WRONG: they named the old
+  // start (the server's `series_from` at `own`, the oldest row it served), so the entry would never ask for the days the
+  // statement now allows and the chart would stay SHORT. They go; the next answer, or the rows held, says them again.
+  const was = state.seriesStart
+  const widened = !!was && (!ss || ss.own < was.own || ss.from < was.from)
+  if (!ss) return finalize(state, { seriesStart: null, ...(widened ? { wholeFrom: null, serverFrom: null } : null) }, ctx)
   const k = _idx(state.bars, ss.own)
   const bars = k > 0 ? (k < state.bars.length ? Object.freeze(state.bars.slice(k)) : EMPTY_BARS) : state.bars
   const developing = state.developing && state.developing.t < ss.own ? null : state.developing
@@ -2707,8 +2713,8 @@ function _startHeld(state, ss, ctx) {
     : state.sealedSpans
   return finalize(state, {
     seriesStart: ss, bars, developing, sealedSpans: spans,
-    restFrom: lift(state.restFrom), serverFrom: lift(state.serverFrom),
-    wholeFrom: finite(state.wholeFrom) && state.wholeFrom < ss.from ? null : state.wholeFrom,
+    restFrom: lift(state.restFrom), serverFrom: widened ? null : lift(state.serverFrom),
+    wholeFrom: widened || (finite(state.wholeFrom) && state.wholeFrom < ss.from) ? null : state.wholeFrom,
     localHoleFrom: finite(state.localHoleFrom) && state.localHoleFrom < ss.own ? null : state.localHoleFrom,
     liveGapFrom: state.liveGapFrom, extGapFrom: state.extGapFrom,
   }, ctx)
@@ -2735,6 +2741,12 @@ function _copyUnder(action, ss) {
   return !!st && ss.from < ss.own && sameSeriesStart(seriesStart(st.own, st.from), ss)
 }
 
+/** (review of #5884, M3) Did the lake door judge these lake rows against THIS statement and find its index made under the
+ *  plan (`lakeFrom`, seriesStart.js `_proven`)? Only then are its rows between `from` and `own` taken: a read the wrapper
+ *  did not judge (the page's table had lost the symbol while the entry kept its statement, a read made before the
+ *  statement was noted) is floored at `own`, like every other source. */
+const _lakeProven = (p, ss) => !!p && p.lakeFrom === ss.from && p.lakeOwn === ss.own
+
 /** The raw rows `raw` without those keyed before `floor` (the SAME array when none is). */
 function _rowsFrom(raw, tf, floor) {
   const before = (r) => r != null && typeof r === 'object' && normT(r.t ?? r.time, tf) < floor
@@ -2752,7 +2764,7 @@ function _admitted(action, tf, ss) {
   const p = action.payload
   let next = action
   if (p && typeof p === 'object') {
-    const floor = _lakeRows(action) || _copyUnder(action, ss) ? ss.from : ss.own
+    const floor = (_lakeRows(action) && _lakeProven(p, ss)) || _copyUnder(action, ss) ? ss.from : ss.own
     const cut = {}
     if (Array.isArray(p.bars)) { const b = _rowsFrom(p.bars, tf, floor); if (b !== p.bars) cut.bars = b }
     if (Array.isArray(p.sealed_spans) && p.sealed_spans.some((sp) => Array.isArray(sp) && Number(sp[0]) < ss.own)) {
@@ -2766,7 +2778,7 @@ function _admitted(action, tf, ss) {
   const d = action.deeper
   const raw = d ? (d.json ? d.json.bars : d.bars) : null
   if (Array.isArray(raw)) {
-    const b = _rowsFrom(raw, tf, d.json ? ss.own : ss.from)
+    const b = _rowsFrom(raw, tf, d.json || !_lakeProven(d, ss) ? ss.own : ss.from)
     if (b !== raw) next = { ...next, deeper: d.json ? { ...d, json: { ...d.json, bars: b } } : { ...d, bars: b } }
   }
   return next
