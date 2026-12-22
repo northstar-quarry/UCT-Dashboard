@@ -24,6 +24,7 @@ import { ewShadowHook } from '../deviceStore/ewShadowFlag'
 import { createPersist } from './persist'
 import { createNetwork } from './network'
 import { createHistoryFeed, historyLakeEnabled, appHistoryFeed } from './historyFeed'
+import { withSeriesFloor } from './seriesStart'
 import { createLiveFeed } from './liveFeed'
 import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
@@ -76,7 +77,10 @@ export function createBarStore(o = {}) {
   const watched = new Map()
   const kept = new Map()      // (P2) key -> { n, stop }: the habitual next timeframes' keeps (keepKey)
   // the history lake (per-browser switch until its edge route is live; historyFeed.js)
-  const history = o.history !== undefined ? o.history : (historyLakeEnabled() ? createHistoryFeed() : null)
+  // (2026-12-22) ...behind the series-start floor: no lake row keyed before a reused ticker's stated start leaves the feed
+  // (seriesStart.js `withSeriesFloor`; a symbol with no statement reads the feed's own answer, untouched)
+  const history = withSeriesFloor(o.history !== undefined ? o.history : (historyLakeEnabled() ? createHistoryFeed() : null),
+    (sym) => registry.seriesStart?.(sym) ?? null)
   // `beforeAnswer` names `persist`, created below: it is called only when an answer lands, long after both exist.
   const network = o.network ?? createNetwork({
     beforeAnswer: (key, answer) => {

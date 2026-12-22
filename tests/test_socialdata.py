@@ -9,7 +9,7 @@ try:
 except ImportError:
     import socialdata as sd
 
-VERSION = "2026-12-21.2"                               # the same file ships in four repos: edit all four together
+VERSION = "2026-12-21.3"                               # the same file ships in four repos: edit all four together
 
 
 def raw(tid="1734810168053956719", text="$NVDA beats", user="DeItaone", **more):

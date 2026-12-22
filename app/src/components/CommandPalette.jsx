@@ -790,8 +790,12 @@ const CommandPalette = forwardRef(function CommandPalette(_props, ref) {
             aria-expanded={displayRows.length > 0}
             aria-controls={listboxId}
             aria-activedescendant={activeRowId}
+            // it also finds notes by title, so the member's own capitals stay; no autocorrect turning NVDA into a word (audit #9)
+            autoCapitalize="none"
+            autoCorrect="off"
             autoComplete="off"
             spellCheck={false}
+            enterKeyHint="search"
           />
           {(loading || notesLoading) && <span className={styles.searchSpinner} aria-hidden="true" />}
           <kbd className={styles.hintKey}>Esc</kbd>
