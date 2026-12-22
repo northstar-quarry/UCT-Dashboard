@@ -2369,8 +2369,8 @@ export function runtimeRunPendingOf(def, cols) {
   if (!def || !def.compute || !cols) return null
   if (def.compute.kind === 'script') return _scriptLane ? _scriptLane.pendingOf(def, cols) : null
   if (def.compute.kind === 'runtime') {
-    if (Object.keys(cols).length !== 0 || runtimeErrorStopOf(cols)) return null
-    if (Object.keys(columnErrors(cols) || {}).length) return null
+    // ⛔ own names, not keys: a script that only draws lands with no column, its picture beside them (non-enumerable)
+    if (Object.getOwnPropertyNames(cols).length !== 0) return null
     return { what: 'values', sentence: RUNTIME_COMPUTING_SENTENCE }
   }
   const half = runHalfOf(cols)
@@ -2651,11 +2651,16 @@ function closedBarsAnswer(def, bars, inputs, ctx, sentence) {
   return withOvernightTail(cols, bars.length, bars.length - 1, [], { code: RUNTIME_FORMING_GUARD, reason: sentence })
 }
 
+/** Where the reason of a runtime document with no outputs is kept (`reasonFor`). */
+const WHOLE_RUN_KEY = '__run'
+
 function runtimeColumnsOrReasons(def, bars, inputs, ctx) {
   let closedCut = null
   const keys = Object.keys((def.compute && def.compute.outputs) || {})
+  // ⛔ (2026-12-22, dev ask X074) a script that only DRAWS has no output to key a reason by, and its refusal was the bare
+  // `{}` of a run in flight: the strip said "still computing" for good. Its reason stands under a key no plot can have.
   const reasonFor = (guard, message) => withColumnErrors({},
-    Object.fromEntries(keys.map((k) => [k, { guard, message }])))
+    Object.fromEntries((keys.length ? keys : [WHOLE_RUN_KEY]).map((k) => [k, { guard, message }])))
   // ⭐⭐ WS-I (S6) — EVERY RUN RE-ASKS THE PER-MEMBER PERMISSION AND THE KILL LIST.
   // Once the lane is loaded nothing below consulted either again, so a switch-off
   // (or a kill) that reached this tab — the latch's one-way revocation, the lists'

@@ -20,7 +20,9 @@ import { runtimeErrorNotices, resetRuntimeErrorNotices } from '../../runtimeErro
 import AttachedPineDisclosures from '../../../pane/AttachedPineDisclosures'
 import { computeRuntimeColumns, setRuntimeRunner } from '../runtimeColumns'
 import { workerRunner, resetRuntimeAsync } from '../runtimeAsync'
-import { withRunHalfState } from '../runtimeObjects'
+import { withRunHalfState, runtimeObjectsOf } from '../runtimeObjects'
+import { __permitRuntimePaneForTests, __resetRuntimePanePermission } from '../../runtimePaneGate'
+import { runHere, RUN } from '../../../builder/runsHere'
 import { withColumnErrors } from '../../astColumns'
 // (engine 86 train, #2044 x #2045) the page's remembered time-budget stops, forgotten between cases
 import { resetRuntimeBudgetStops, retryRuntimeBudgetStops } from '../../runtimeBudgetStops'
@@ -192,6 +194,100 @@ describe('the strip while a runtime run computes (real binder, real strip)', () 
   it('⛔ a hidden instance computes nothing and says nothing', () => {
     binder.sync(ctxFor({}, true))
     expect(notes()).toEqual([])
+  })
+})
+
+// ⭐⭐ (2026-12-22, dev ask X074) A SCRIPT THAT ONLY DRAWS HAS NO OUTPUT TO KEY A REASON BY. Its refusal came back as the
+// bare `{}` of a run in flight, so the strip said "still computing" for good, and the member never read why.
+const SHELVES = `//@version=5
+indicator("Shelves", overlay=true, max_lines_count=50)
+type Shelf
+    float top
+    int bar
+    line ln
+var array<Shelf> shelves = array.new<Shelf>()
+if close > open and close[1] < open[1]
+    shelves.push(Shelf.new(high, bar_index, line.new(bar_index, high, bar_index + 5, high)))
+if shelves.size() > 5
+    Shelf gone = shelves.shift()
+    line.delete(gone.ln)
+`
+describe('a script with no plots, only drawings', () => {
+  const ID = 'u_rt_only_draws'
+  let fake; let binder; let w; let bars
+  beforeEach(() => {
+    vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
+    vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
+    resetRuntimeErrorNotices()
+    w = manualWorkers()
+    bars = makeBars().map((b) => ({ ...b }))
+    setRuntimeRunner(workerRunner(w.factory))
+    fake = createFakeChart()
+    binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
+    const built = memberPaneDefinition({ source: SHELVES, id: ID, name: 'Shelves' })
+    expect(built.ok, built.reason).toBe(true)
+    expect(built.lane).toBe('runtime')
+    expect(Object.keys(built.definition.compute.outputs || {})).toEqual([])
+    const { installed, errors } = registry.installUserDefinitions([built.definition])
+    expect(installed.length, errors.join(' | ')).toBe(1)
+  })
+  afterEach(() => {
+    binder.teardown(); registry.uninstallUserDefinition(ID); resetRuntimeErrorNotices(); resetRuntimeAsync()
+    setRuntimeRunner(null); resetRuntimeBudgetStops(); vi.unstubAllEnvs()
+  })
+  const ctx = (extra = {}) => ({ sym: 'RDDT', tf: 'D', newestBarIsForming: false, historyFromListing: true, ...extra })
+  const sync = (extra = {}) => binder.sync({
+    enabled: true, instances: [{ instanceId: 'i1', defId: ID, inputs: {}, hidden: false }], registry, bars, ...ctx(extra),
+    adjustTime: (t) => t, plan: { fresh: true }, applyData: (series, data) => { if (series && data) series.setData(data) },
+    resolvePlacement: (i) => ({ paneIndex: 0, scaleId: i.defId, scaleOptions: {} }) })
+  const notes = () => runtimeErrorNotices().map(([, s]) => s)
+  const ask = (extra) => registry.computeFor(registry.getDefinition(ID), bars, {}, ctx(extra))
+
+  it('⛔ refused by the worker: the reason replaces "still computing", and stays', () => {
+    sync({ historyFromListing: false })
+    expect(notes()[0]).toMatch(COMPUTING)
+    w.made[0].fail = { guard: 'runtime:history-start', message: 'the values it carries would start from a different bar' }
+    w.made[0].flush()
+    for (let k = 0; k < 2; k += 1) {
+      sync({ historyFromListing: false })
+      expect(notes()).toHaveLength(1)
+      expect(notes()[0]).toMatch(/^not drawn on this chart \(runtime:history-start\): the values it carries/)
+    }
+  })
+  it('⛔ refused before it runs (switched off for this member): said by name too', () => {
+    ask()
+    w.made[0].flush()
+    __resetRuntimePanePermission()
+    try {
+      const cols = ask()
+      expect(registry.runtimeRunStopOf(registry.getDefinition(ID), cols)).toMatchObject({ guard: 'runtime:switched-off' })
+      expect(registry.runtimeRunPendingOf(registry.getDefinition(ID), cols)).toBeNull()
+      expect(Object.keys(cols), 'no plot is made up to carry the reason').toEqual([])
+    } finally { __permitRuntimePaneForTests() }
+  })
+  it('⭐ a run that landed with its drawings is over, though it has no column', () => {
+    expect(registry.runtimeRunPendingOf(registry.getDefinition(ID), ask())).toMatchObject({ what: 'values' })
+    w.made[0].flush()
+    const cols = ask()
+    expect(runtimeObjectsOf(cols)).toBeTruthy()
+    expect(registry.runtimeRunPendingOf(registry.getDefinition(ID), cols)).toBeNull()
+    expect(registry.runtimeRunStopOf(registry.getDefinition(ID), cols)).toBeNull()
+    sync()
+    expect(notes()).toEqual([])
+  })
+  it('⭐ the check before it is added waits for the run, then says what it said', () => {
+    vi.stubEnv('VITE_PINE_MEMBER_PANE_ENABLED', '1')
+    const pane = memberPaneDefinition({ source: SHELVES, id: ID, name: 'Shelves' })
+    const run = (extra) => runHere(pane, { bars, ctx: ctx(extra) })
+    expect(run().state).toBe(RUN.PENDING)
+    w.made[0].flush()
+    expect(run().state).toBe(RUN.RAN)
+    expect(run({ historyFromListing: false }).state).toBe(RUN.PENDING)
+    w.made[0].fail = { guard: 'runtime:history-start', message: 'm' }
+    w.made[0].flush()
+    const said = run({ historyFromListing: false })
+    expect(said.state).toBe(RUN.STOPPED)
+    expect(said.stops[0].guard).toBe('runtime:history-start')
   })
 })
 
