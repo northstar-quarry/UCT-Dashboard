@@ -14321,6 +14321,30 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return lowerBlockValueIn(lines0, scope, sink, label, atTok, vstate)
     } finally { stmtHoistSink = prevSink }
   }
+  /** ⭐⭐ (2026-12-22) — AN ARM THAT RUNS ON EVERY RUN OF ITS FUNCTION HOLDS ITS OWN COMMITTED SERIES. `switch type` /
+   *  `if type == "HMA"` over a setting is chosen once for the whole run, so the series `ta.hma`, `ta.vwma` or
+   *  `ta.sma(a + b, n)` needs is declared in the arm's own list, on the line before the value. ⚰️ The drawing build
+   *  refused it (`runtime:history-expression`): every script with such a helper kept its lines and lost its labels,
+   *  boxes and tables. ⛔ An arm that runs on some bars only still has no sink (H9). */
+  const inArm = (body, lower) => {
+    // ⭐ an arm the PARAMETER picks (`if type == "HMA"`): a call that passes a setting compiles its own copy, where the
+    // arm runs on every call (`simpleSpecialisation`). `r4Guard` says so on the plot lane; the drawing build has no such
+    // guard, so the refusal of the series says it here.
+    if (objectsInRun && owner !== null && loopDepth === 0 && typeof r4RegionCulprit === 'string') {
+      const param = r4RegionCulprit
+      try { return lower() } catch (e) {
+        if (!(e instanceof RuntimeRefusal) || e.guard !== 'runtime:history-expression') throw e
+        note('runtime:conditional-history')
+        const err = new RuntimeRefusal('runtime:conditional-history', 'the history of a computed value inside a branch that '
+          + 'does not run on every bar — Pine keeps that history per call site, and this lane does not serve that shape yet', e)
+        throw Object.assign(err, { frameName: param, condParam: true, condWhat: 'the history of a computed value' })
+      }
+    }
+    if (owner === null || r4Level() > 0 || (objectsInRun && condDepth - rt5EveryBar > 0)) return lower()
+    const prev = stmtHoistSink
+    stmtHoistSink = body
+    try { return lower() } finally { stmtHoistSink = prev }
+  }
   const lowerBlockValueIn = (lines0, scope, sink, label, atTok, vstate) => {
     const lines = splitStatementCommas(lines0)
     if (!lines || !lines.length) {
@@ -14393,7 +14417,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const callNode = parseWholeExpression(ht)
       if (callNode && callNode.type === 'call') {
         tallyPaintLeaf(sink, callNode, scope)
-        const lowered = lowerExpr(callNode, scope, { multi: true, effect: true })
+        const lowered = inArm(body, () => lowerExpr(callNode, scope, { multi: true, effect: true }))
         const idx = fnByName.get(w)
         const rec = idx === undefined ? null : functions[idx]
         if (rec && rec.valueless) {
@@ -14415,12 +14439,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const node = parseWholeExpression(ht)
     if (sink.slots.length === 1) {
       tallyPaintLeaf(sink, node, scope)
-      body.push(assign(sink.slots[0], lowerExpr(node, scope)))
+      const value = inArm(body, () => lowerExpr(node, scope))
+      body.push(assign(sink.slots[0], value))
       return body
     }
     if (sink.paint) sink.paint.other += 1
-    const lowered = node && node.type === 'collection' ? lowerResult(node, scope)
-      : lowerExpr(node, scope, { multi: true })
+    const lowered = inArm(body, () => (node && node.type === 'collection' ? lowerResult(node, scope)
+      : lowerExpr(node, scope, { multi: true })))
     const gives = arityOfLowered(lowered)
     if (gives !== sink.slots.length) {
       throw new RuntimeRefusal('runtime:block-value',
@@ -15046,10 +15071,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // WS-C / R4: an arm counts as a conditional region unless every test up to
     // and including its own reads nothing per-bar (`invariantTest`).
     let allInv = true
+    // ⭐ the parameter the FIRST per-call test was blocked on is every later arm's too (`else if type == "HMA"`): the
+    // chain stops asking once one test is not invariant, so the drawing build's refusal is told it here (`inArm`).
+    let culprit = null
+    const sameCulprit = () => {
+      if (!objectsInRun || allInv) return
+      if (r4CulpritSeen === null) r4CulpritSeen = culprit
+      else culprit = r4CulpritSeen
+    }
     const lowered = arms.map((a) => {
       const t = parseWholeExpression(a.testToks)
       const test = lowerExpr(t, scope)
       allInv = allInv && invariantTest(t, scope)
+      sameCulprit()
       return { test, body: inR4Region(allInv, () => mkArm(a.from.sub, a.from.header[0])) }
     })
     let falseElse = false
@@ -15057,6 +15091,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       falseElse = refuseV6UnmatchedBool(mkArm, arms.flatMap((a) => armValueCands(a.from.sub)), locate(list[at].header[0]),
         'an `if` with no `else`', list[at].header[0])
     }
+    sameCulprit()
     let chain = finalElse ? inR4Region(allInv, () => mkArm(finalElse.sub, finalElse.header[0]))
       : (falseElse ? mkArm.falseFallback() : [])
     for (let j = lowered.length - 1; j >= 0; j -= 1) {
@@ -17992,7 +18027,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const arm = sw.arms.find((a) => a.label === swText)
           const armToks = arm ? arm.toks : sw.fallback
           // no arm and no default: a `switch` that matches nothing is `na`
-          result = armToks ? lowerResult(parseWholeExpression(armToks), fnScope) : naValue()
+          // ⭐ the arm is the body's own last line for this call site, so it takes the result's sink (`inArm`)
+          result = armToks
+            ? lowerFrameResult(parseWholeExpression(armToks), fnScope, (h) => { body = body.concat(h) }) : naValue()
           if (armToks) resultColour = holdsColour(parseWholeExpression(armToks), fnScope)
         } else if (!loopEndServed && endsInLoop(lines)
           // ⭐ R1 — A BODY THAT ENDS IN A VOID COLLECTION CALL (`array.set(…)`,
