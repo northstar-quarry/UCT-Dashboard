@@ -63,7 +63,7 @@ describe('the disclosure strip never prints a guard id', () => {
   it('the strategy-start case reads as the exact plain sentence', () => {
     setRuntimeErrorNotice('i2', startStop.sentence)
     const { getByTestId } = render(<AttachedPineDisclosures settings={settings} registry={registry} />)
-    const first = getByTestId('pine-attached-disclosures').querySelector('li').textContent
+    const first = getByTestId('pine-attached-disclosures').querySelector('li [data-note-full]').textContent
     expect(first).toBe(`My Strategy — not drawn on this chart: ${STRAT_WHY}`)
   })
 
@@ -74,7 +74,7 @@ describe('the disclosure strip never prints a guard id', () => {
       publishTradeMarkers('i1', { status: 'ok', markers: [] }, 'p1')
       publishTradeMarkers('i1', { status: 'refused', sentence: 'Another chart.' }, 'p2')
     })
-    const said = [...getByTestId('pine-attached-disclosures').querySelectorAll('li')].map((l) => l.textContent).filter((t) => /Trade markers|Another/.test(t))
+    const said = [...getByTestId('pine-attached-disclosures').querySelectorAll('li [data-note-full]')].map((l) => l.textContent).filter((t) => /Trade markers|Another/.test(t))
     expect(said).toEqual(['My Strategy — Trade markers are left off 3 bars: why.'])
     for (const s of domStrings(getByTestId('pine-attached-disclosures'))) expect(s).not.toMatch(GUARD_RE)
   })

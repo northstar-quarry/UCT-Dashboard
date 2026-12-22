@@ -212,7 +212,7 @@ describe('S3: after the statement, no source brings an earlier row back', () => 
     const s1 = reduce(s0, copy, CTX)
     expect(before(s1, OWN)).toBe(0)
     expect(s1.sealedSpans.every((sp) => sp[0] >= OWN)).toBe(true)
-    const s2 = reduce(s1, { type: ACTION.LAKE_HIT, key: K, payload: { sym: SYM, bars: [...STITCH, ...MID.slice(0, 2)] } }, CTX)
+    const s2 = reduce(s1, { type: ACTION.LAKE_HIT, key: K, payload: { sym: SYM, bars: [...STITCH, ...MID.slice(0, 2)], lakeFrom: FROM, lakeOwn: OWN } }, CTX)
     expect(before(s2, OWN), 'the lake\'s stitched rows enter under the copy\'s rows').toBe(STITCH.length)
   })
 })
@@ -223,7 +223,7 @@ describe('S4: a stitched symbol keeps exactly what the lake serves from `from`',
     const s1 = reduce(initialState(K, CTX), saved([...BEFORE, ...STITCH, ...MID, ...NEW]), CTX)
     const s2 = reduce(s1, { ...answer(NEW.slice(-40), { start: STITCHED, rev: H }), gen: s1.gen }, CTX)
     expect(before(s2, OWN), 'nothing says whose those rows were').toBe(0)
-    const s3 = reduce(s2, { type: ACTION.LAKE_HIT, key: K, payload: { sym: SYM, bars: [...BEFORE, ...STITCH, ...MID.slice(0, 2)] } }, CTX)
+    const s3 = reduce(s2, { type: ACTION.LAKE_HIT, key: K, payload: { sym: SYM, bars: [...BEFORE, ...STITCH, ...MID.slice(0, 2)], lakeFrom: FROM, lakeOwn: OWN } }, CTX)
     expect(ts(s3)).toEqual([...STITCH, ...MID, ...NEW].map((b) => b.t))
     expect(before(s3, FROM)).toBe(0)
     // a later answer leaves the lake's rows where they are
@@ -241,7 +241,7 @@ describe('S4: a stitched symbol keeps exactly what the lake serves from `from`',
       { type: ACTION.SCROLL_BACK, key: K, payload: { bars: [...STITCH, ...MID.slice(0, 1)] } },   // (not named the lake's)
     ]
     for (const a of others) expect(before(reduce(s0, { ...a, gen: s0.gen }, CTX), OWN), a.type).toBe(0)
-    const lakeWindow = reduce(s0, { type: ACTION.SCROLL_BACK, key: K, gen: s0.gen, lake: true, payload: { bars: [...BEFORE, ...STITCH, ...MID.slice(0, 1)] } }, CTX)
+    const lakeWindow = reduce(s0, { type: ACTION.SCROLL_BACK, key: K, gen: s0.gen, lake: true, payload: { bars: [...BEFORE, ...STITCH, ...MID.slice(0, 1)], lakeFrom: FROM, lakeOwn: OWN } }, CTX)
     expect(before(lakeWindow, OWN)).toBe(STITCH.length)
     expect(before(lakeWindow, FROM)).toBe(0)
   })
