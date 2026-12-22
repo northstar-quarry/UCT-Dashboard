@@ -94,6 +94,8 @@ import useEconomicCatalog from './engine/useEconomicCatalog'
 import UIcon from '../ui/UIcon'
 import Switch from '../ui/Switch'
 import DrawnThings from './DrawnThings'
+import { asDrawnLabel, declaredLineStyleWord, declaredLineWidthWord, declaredOpacityWord, declaredPositionWord,
+  declaredShapeWord, dotSizeOptions } from './engine/asDrawn'
 import { colourRows } from './drawnRows'
 import { coloursOfPlot, coloursSaid, computedColours, computedRevision, subscribeComputed, drawnColour, drawnDash, drawnHidden, drawnWidth, fillColoursOf, fillThing, paintsOf } from './engine/drawnColours'
 import { drawnSummary, guideName, sampleKind } from './engine/drawnEntries'
@@ -3493,7 +3495,7 @@ export default function ChartSettingsIndicators({
                 if (next !== settings) onChange?.({ ...next, preset: 'custom' })
               }}
             >
-              <option value="">As drawn</option>
+              <option value="">{asDrawnLabel(declaredLineStyleWord(plot))}</option>
               {LINE_STYLE_CHOICES.map((s) => (
                 <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>
               ))}
@@ -3527,7 +3529,7 @@ export default function ChartSettingsIndicators({
       )
       // ⭐ visual step 8 — the output's own Line width (line / step, where no setting owns
       // the width) and Opacity (any shape), the same per-output entry and "As drawn" rule.
-      const lookRow = (field, labelWord, value, options) => (
+      const lookRow = (field, labelWord, value, options, declaredWord = '') => (
         <div className={styles.insField} data-field={`__${field}__:${plot.key}`} data-measure="compact"
           key={`${field}-${plot.key}`}>
           <span className={styles.insFieldLabel}>{single ? labelWord : `${nameOf(plot)} ${labelWord.toLowerCase()}`}</span>
@@ -3543,17 +3545,17 @@ export default function ChartSettingsIndicators({
                 if (next !== settings) onChange?.({ ...next, preset: 'custom' })
               }}
             >
-              <option value="">As drawn</option>
+              <option value="">{asDrawnLabel(declaredWord)}</option>
               {options.map(([v, l]) => <option key={v} value={String(v)}>{l}</option>)}
             </select>
           </span>
         </div>
       )
       const widthRow = (style === 'line' || style === 'step') && plotLineWidthEditable(def, plot)
-        ? lookRow('lineWidth', 'Line width', plotLineWidthOverride(inst, plot), LINE_WIDTH_CHOICES.map((n) => [n, `${n}px`]))
+        ? lookRow('lineWidth', 'Line width', plotLineWidthOverride(inst, plot), LINE_WIDTH_CHOICES.map((n) => [n, `${n}px`]), declaredLineWidthWord(plot))
         : null
       const opacityRow = plotOpacityEditable(def, plot)
-        ? lookRow('opacity', 'Opacity', plotOpacityOverride(inst, plot), PLOT_OPACITY_CHOICES.map((o) => [o, `${Math.round(o * 100)}%`]))
+        ? lookRow('opacity', 'Opacity', plotOpacityOverride(inst, plot), PLOT_OPACITY_CHOICES.map((o) => [o, `${Math.round(o * 100)}%`]), declaredOpacityWord(plot))
         : null
       // ⭐ visual step 11 — the output shown or not, and its own decimals (axis, crosshair, chip)
       const shown = !plotHiddenByMember(inst, plot)
@@ -3694,6 +3696,8 @@ export default function ChartSettingsIndicators({
     }
     // ⭐ visual step 9 — EACH MARKER OUTPUT's own Shape and Location (every glyph the chart
     // draws), through `setInstancePlotLook`; "As drawn" keeps the author's.
+    // (2026-12-21, set m M032: a marker made small still read Size "Default") the no-choice option of each of these rows,
+    // and of the stroke, width, opacity and Size rows, names what its author declared (`engine/asDrawn.js`)
     const SHAPE_WORDS = { circle: 'Circle', square: 'Square', arrowUp: 'Arrow up', arrowDown: 'Arrow down',
       triangleUp: 'Triangle up', triangleDown: 'Triangle down', diamond: 'Diamond', cross: 'Cross', xcross: 'X',
       flag: 'Flag', labelUp: 'Label up', labelDown: 'Label down' }
@@ -3702,9 +3706,9 @@ export default function ChartSettingsIndicators({
     for (const plot of dots.filter((p) => plotMarkerEditable(def, p))) {
       const entry = (inst.presentation && inst.presentation.plots && inst.presentation.plots[plot.key]) || {}
       const nm = markTitles.get(plot.key) || plot.label || 'Marker'
-      for (const [field, word, choices, words] of [
-        ['markerShape', 'shape', MARKER_SHAPE_CHOICES, SHAPE_WORDS],
-        ['markerPosition', 'location', MARKER_POSITION_CHOICES, POSITION_WORDS],
+      for (const [field, word, choices, words, declaredWord] of [
+        ['markerShape', 'shape', MARKER_SHAPE_CHOICES, SHAPE_WORDS, declaredShapeWord(plot)],
+        ['markerPosition', 'location', MARKER_POSITION_CHOICES, POSITION_WORDS, declaredPositionWord(plot)],
       ]) {
         rows.push(
           <div className={styles.insField} data-field={`__${field}__:${plot.key}`} data-measure="medium" key={`${field}-${plot.key}`}>
@@ -3719,7 +3723,7 @@ export default function ChartSettingsIndicators({
                   if (next !== settings) onChange?.({ ...next, preset: 'custom' })
                 }}
               >
-                <option value="">As drawn</option>
+                <option value="">{asDrawnLabel(declaredWord)}</option>
                 {choices.map((c) => <option key={c} value={c}>{words[c]}</option>)}
               </select>
             </span>
@@ -3766,7 +3770,7 @@ export default function ChartSettingsIndicators({
               }}
             >
               {dotReading === DOT_SIZE_MIXED && <option value={DOT_SIZE_MIXED} disabled>Mixed</option>}
-              {DOT_SIZE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {dotSizeOptions(DOT_SIZE_OPTIONS, def, dots).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </span>
         </div>,
