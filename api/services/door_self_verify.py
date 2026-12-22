@@ -1498,7 +1498,8 @@ def js_drawing_families(source: Any) -> List[str]:
         return []
     code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
     seen: List[str] = []
-    for m in _JS_DRAW_RX.finditer(code):
+    from api.services import door_selfcheck_slots   # (2026-12-22, N044) `compute(b)` draws with `b.box(...)`
+    for m in (door_selfcheck_slots.draw_call_rx(code) or _JS_DRAW_RX).finditer(code):
         if _JS_FAMILIES[m.group(1)] not in seen:
             seen.append(_JS_FAMILIES[m.group(1)])
     return seen
@@ -2556,8 +2557,11 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
         return None
     if verdict.findings:
         return off_line(verdict.facts, verdict.findings)
+    from api.services import door_selfcheck_slots   # (2026-12-21) a build that waits on what the member types
     from api.services import door_selfcheck_followup as _fu   # (2026-12-21) the parts a follow-up added or altered
-    return " ".join(x for x in (verified_line(verdict.facts), _fu.changed_line(verdict.facts), advice_line(verdict)) if x) or None
+    found, look = (verified_line(verdict.facts), advice_line(verdict))
+    return " ".join(x for x in (found, _fu.changed_line(verdict.facts), door_selfcheck_slots.waits_line(verdict.facts), look)
+                    if x) or None
 
 
 # ------------------------------------------------------------------------------------------------------------- bars
@@ -3510,7 +3514,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         # (2026-12-11) a run on supplied reads is not re-run for look-ahead: a supplied read holds back its own newest
         # period (the alert lane's rule), so the shorter run's last bars differ for the READ's reason, not the script's
         supplied = bool(sjs.declared_data(source) or sjs.declared_symbols(source) or sjs.declared_timeframes(source))
-        if (first_s <= RERUN_SKIP_S and not supplied and not _LIVE_RX.search(source)
+        from api.services import door_selfcheck_slots as slots   # (2026-12-22) `compute(b)`: `b.isLast` is live too
+        if (first_s <= RERUN_SKIP_S and not supplied and not _LIVE_RX.search(slots.as_bar(source))
                 and len(rows) > 2 * LOOKAHEAD_CUT):
             try:
                 prefix = (ssl.run(source, rows[:-LOOKAHEAD_CUT], **supply(rows[:-LOOKAHEAD_CUT])) or {}).get("columns") or {}
@@ -3568,6 +3573,34 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                                    member_numbers(message, *(earlier or ())),
                                                    lambda on: ssl.run(source, rows, inputs=on, **given))
         v.advice = held_level + v.advice
+        # ⭐⭐ (2026-12-21, rig P5784 ask N044: a trade planner told "its lines, labels, boxes and tables draw nothing" on its
+        # empty slots, 3 of 3 in both arms) a silence that may wait on what the member types is run once more with a
+        # sample typed in (`door_selfcheck_slots.waiting_on_member`): a silence the sample ends is no finding, and the
+        # record is of the run that drew. No silence, or nothing that starts empty: no run.
+        # (2026-12-22, the second drive) the run declares every ticker the settings hold, and what it could not fill in
+        # or supply is said as not tested, never as "draws nothing"
+        sampled: Dict[str, Any] = {}
+        tried: Dict[str, Any] = {}
+
+        def with_sample(on: Dict[str, Any]) -> List[Finding]:
+            full3 = ssl.run(source, rows, inputs=on, **slots.with_chart_symbol(given, meta.get("inputs"), on, sym, rows))
+            sampled["run"] = full3
+            return js_checks(source, full3.get("meta") or {}, full3.get("columns") or {}, rows, intent_of(message),
+                             None, full3.get("drawings"))
+        v.findings, waits = slots.waiting_on_member(
+            v.findings, meta.get("inputs"), sym, rows, with_sample,
+            lambda on: slots.unsupplied_symbols(given, meta.get("inputs"), on, sym), tried)
+        if waits:
+            v.facts = {**v.facts, "waits_on": waits}
+        if tried.get("drew"):                          # the record is of the run that drew
+            meta3, cols3 = sampled["run"].get("meta") or {}, sampled["run"].get("columns") or {}
+            v.record = run_record(meta3, cols3, sampled["run"].get("drawings"))
+            if tried["drew"] == "as-is":               # the build as the member's chart runs it: its facts are that run's
+                v.facts = {**v.facts, "drawn": drawn_fact(sampled["run"].get("drawings"), rows)}
+                v.facts.update(last_values(meta3, cols3, rows))
+        if tried:
+            v.facts = {**v.facts, "sample_run": {"typed": dict(list((tried.get("typed") or {}).items())[:12]),
+                                                 "drew": tried.get("drew"), "not_tested": tried.get("not_tested")}}
         empty.update(unsupplied_data(full.get("meta"), given))   # (2026-12-21, N116) a declared read never supplied here
         unread(v, empty)
         # (2026-12-21, triage theme 4) an alert already past its trigger, and what each named condition did since the
