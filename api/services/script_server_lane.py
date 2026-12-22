@@ -651,6 +651,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         raw_drawings: bool = False, ticker: Optional[str] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
+    ``"dropped"`` (2026-12-22): ``{kind: how many}``, the drawings missing because newer ones of their kind took their place.
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
     reads this run supplies and the reader of one (``read_key``). The ``quickjs`` binding cannot call into Python while a
     time limit is set, so the reads are supplied in ROUNDS: a run records each read it asks for and does not hold yet,
@@ -763,6 +764,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
               if str(k).isdigit() and isinstance(said, list)}
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
             "trades": book if isinstance(book, dict) else None,
+            # (2026-12-22) by kind, the drawings missing because the newest `maxDrawings` of that kind took their place
+            # (`jsRun.js`'s own field, the same prelude): {} when none
+            "dropped": {str(k): int(v) for k, v in (parsed.get("dropped") or {}).items()},
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
