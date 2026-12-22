@@ -104,12 +104,13 @@ describe('start screen (B)', () => {
     await act(async () => { fireEvent.click(ideas[0]) })
     expect(sent).toEqual(['Show me when it breaks out on big volume'])
   })
-  it('a pasted TradingView script goes to the script importer, not the assistant', async () => {
+  it('a pasted script is sent like any message: it stays in the conversation (`startAndPaste.test.jsx` holds the rest)', async () => {
     const onOpenScript = vi.fn()
-    const { converse } = mount({ onOpenScript })
+    const { sent } = mount({ onOpenScript })
     await say('//@version=5\nindicator("X", overlay=true)\nplot(ta.ema(close, 20))')
-    expect(onOpenScript).toHaveBeenCalledWith({ pine: expect.stringContaining('@version=5') })
-    expect(converse).not.toHaveBeenCalled()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain('@version=5')
+    expect(onOpenScript).not.toHaveBeenCalled()
   })
 })
 

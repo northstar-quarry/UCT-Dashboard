@@ -13,7 +13,8 @@
 //               `.studioStacked`).
 //   START (B)   goal tiles in trader words, each a guided first step; plain example ideas; the Formula /
 //               Import / Library / Screenshot doors behind one small "More ways" menu. The same box takes a
-//               pasted TradingView script, which opens in the script importer.
+//               pasted script, which is answered here in the conversation like any message (2026-12-21); the
+//               script importer stays one press away, on the answer and under "More ways".
 //   RESULT (A)  one card: the name, a one-line plain meaning, "fired N times in the last year" computed on THIS
 //               chart (`fireCount.js`), what it does not do as a short list, and clear actions: Add to chart,
 //               Save to My Indicators, View code, Copy.
@@ -87,6 +88,8 @@ import useHistoryUserId from '../../useHistoryUserId'
 import StudioSettingsWindow, { looksOf } from './StudioSettingsWindow'
 import { setInstanceVisibility } from '../../engine/instanceControls'
 import CopyCode from '../CopyCode'
+import StartRange from './StartRange'
+import { PASTE_SCRIPT_HINT } from './rangeExamples'
 import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
@@ -353,6 +356,16 @@ export default function IndicatorStudio({
   // is told up front when changing a script by asking is closed to this account
   const scriptLaneOpen = useScriptLaneOpen(!!(conv.workingScript && onOpenScript))
   const laneClosedNote = !!conv.workingScript && scriptLaneOpen === false
+  // (2026-12-21, member-experience audit item 13) A PASTED SCRIPT STAYS IN THE CONVERSATION. It was taken out of the
+  // box and opened in the script importer, a second window with its own words, before the door ever saw it; the door
+  // opens a bare paste as written with no model call, and a paste that comes with an instruction ("why does this never
+  // fire? fix it") is an edit of it, which the importer could not do. ⛔ Only an account the door has said cannot take
+  // a script by asking (the lane read is `false`, never merely unread) still goes to the importer, as before.
+  const pasteLane = useScriptLaneOpen(!editMode && !!onOpenScript && looksLikeScript(message))
+  const pasteLaneRef = useRef(pasteLane)
+  pasteLaneRef.current = pasteLane
+  // the start screen's "A script you have": the box says what to do with it
+  const [pasteHint, setPasteHint] = useState(false)
   const canStartNew = !!conv.workingScript && !editMode && !busy && !saving
   const floating = !dockHost
   const rect = useFloatRect(anchorRef, floating)
@@ -729,8 +742,8 @@ export default function IndicatorStudio({
     const picked = pictureRef.current
     const words = String(text ?? message).trim() || (picked ? PICTURE_ONLY_WORDS : '')
     if (!words || busy || saving) return
-    // a pasted TradingView script opens in the script importer, where it is checked, previewed and saved
-    if (!picked && !editMode && looksLikeScript(words) && onOpenScript) { setMessage(''); openScript(words); return }
+    // a pasted script is sent like any message; the importer takes it only where the door cannot (`pasteLane`)
+    if (!picked && !editMode && looksLikeScript(words) && onOpenScript && pasteLaneRef.current === false) { setMessage(''); openScript(words); return }
     const ask = state.working && !picked ? tryAskOf(words, conv.settings) : null
     if (ask) { setMessage(''); setVariantAsk((prev) => ({ ...ask, text: words, seq: ((prev && prev.seq) || 0) + 1 })); return }
     setMessage('')
@@ -1213,6 +1226,9 @@ export default function IndicatorStudio({
               <button key={ex} type="button" className={styles.idea} disabled={busy} data-testid="create-indicator-example" onClick={() => submit(ex)}>{ex}</button>
             ))}
           </div>
+          <StartRange disabled={busy} onAsk={submit}
+            onPaste={() => { setPasteHint(true); inputRef.current?.focus() }}
+            onPicture={() => pictureInputRef.current?.click()} />
         </>
       )}
     </div>
@@ -1443,7 +1459,7 @@ export default function IndicatorStudio({
       )}
       {!(view === 'code' && state.working) && <div className={styles.composer}>
         <textarea ref={inputRef} className={styles.input} rows={1} value={message} disabled={saving || blocked}
-          placeholder={editMode ? STUDIO_HINT.edit : (state.working ? STUDIO_HINT.working : STUDIO_HINT.fresh)}
+          placeholder={editMode ? STUDIO_HINT.edit : (state.working ? STUDIO_HINT.working : (pasteHint && !started ? PASTE_SCRIPT_HINT : STUDIO_HINT.fresh))}
           aria-label="Message the UCT Agent" data-testid="create-indicator-input"
           onFocus={() => { if (stacked && snap === 'peek') setSnap('half') }}
           onChange={(e) => setMessage(e.target.value)}
