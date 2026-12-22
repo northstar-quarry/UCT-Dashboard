@@ -5,8 +5,6 @@
 // dialog, and the member sees WHICH indicator the question is about. One thing is open at a time; a rename or a delete
 // that did not happen says so in the row and leaves everything as it was.
 //
-// ⛔ "Delete" here removes the SAVED indicator. Taking one off this chart is "Remove" (the chip, the inspector).
-//
 // Every control stops its press from also adding the row to the chart.
 import { useEffect, useRef, useState } from 'react'
 
@@ -78,7 +76,7 @@ export default function YourIndicatorManage({ defId, name = '', actionClassName,
         title="Change this indicator’s name everywhere it is used"
         onClick={stop(() => { setDraft(name || ''); setProblem(null); setMode('rename') })}>{W.rename}</button>
       <button type="button" className={actionClassName} data-testid="your-indicator-delete"
-        title="Delete this saved indicator (to take it off this chart only, use Remove on the chart)"
+        title="Delete this saved indicator from Your indicators"
         onClick={stop(() => { setProblem(null); setMode('delete') })}>{W.delete}</button>
       {problemLine}
     </>

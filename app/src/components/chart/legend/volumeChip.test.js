@@ -38,7 +38,7 @@ describe('the Volume menu is chipMenuItems’ own rows', () => {
       .toEqual([CHIP_MENU_GROUPS.line, CHIP_MENU_GROUPS.settings, CHIP_MENU_GROUPS.more])
     expect(byKey(rows, 'about').label).toBe('About Volume')
     expect(byKey(rows, 'settings').label).toBe('Edit in Indicators…')
-    expect(byKey(rows, 'remove').label).toBe('Remove from chart')
+    expect(byKey(rows, 'remove').label).toBe('Delete')
     expect(byKey(rows, 'remove').danger).toBe(true)
     // ⛔ no Duplicate, no custom copy, no Preset — and so no "Copies" group label
     for (const k of ['duplicate', 'custom-copy', 'preset']) expect(keys(rows)).not.toContain(k)

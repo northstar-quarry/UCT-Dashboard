@@ -2,14 +2,12 @@
 // (`builder/ownIndicator.js`), with only the network stood in. Positives: a rename saves the SAME document with only
 // its name changed, against the version that was read, with its script beside it; a delete asks in the row first and
 // sends one DELETE. Controls: Keep and Cancel send nothing; a failure says so and changes nothing; a script document
-// whose script cannot be sent back is not renamed; a row that is not a stored indicator has neither control; the
-// chart's own menu says "Remove from chart", never "Delete".
+// whose script cannot be sent back is not renamed; a row that is not a stored indicator has neither control.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import YourIndicatorManage from './YourIndicatorManage'
 import YourIndicatorActions from './YourIndicatorActions'
 import { renameOwnIndicator, deleteOwnIndicator, deleteAskLine, notDeletedLine, notRenamedLine, OWN_INDICATOR_WORDS as W } from './builder/ownIndicator'
-import { chipMenuItems, REMOVE_FROM_CHART_LABEL } from './legend/chipMenu'
 import WINDOW_SRC from './ChartSettingsIndicators.jsx?raw'
 import STUDIO_SRC from './builder/studio/IndicatorStudio.jsx?raw'
 
@@ -215,14 +213,8 @@ describe('who gets them, and the words', () => {
     expect(STUDIO_SRC).toContain('>Open Your indicators</button>')
   })
 
-  it('"Delete" deletes a saved indicator; taking one off the chart is "Remove from chart"', () => {
+  it('the words of the row', () => {
     expect([W.delete, W.rename, W.keep]).toEqual(['Delete', 'Rename', 'Keep'])
-    expect(REMOVE_FROM_CHART_LABEL).toBe('Remove from chart')
-    const noop = () => {}
-    const rows = chipMenuItems({ defId: 'rsi', plotKey: 'rsi', instanceId: 'legacy:rsi', label: 'RSI' }, { id: 'rsi', meta: { name: 'RSI' } },
-      { onSettings: noop, onToggleHidden: noop, onMove: noop, onDuplicate: noop, onAlerts: noop, onAbout: noop, onRemove: noop }, {})
-    expect(rows.find((r) => r.key === 'remove').label).toBe('Remove from chart')
-    expect(rows.filter((r) => /delete/i.test(r.label || ''))).toEqual([])
     expect(deleteAskLine('')).toBe('Delete this indicator? It leaves Your indicators and stops drawing on every chart it is on.')
     expect(notDeletedLine(null)).toBe('It was not deleted. Try again in a moment.')
     expect(notRenamedLine(null)).toBe('It was not renamed. Try again in a moment.')

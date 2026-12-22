@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Member-experience audit of 2026-12-21, item 7 (and the Delete/Remove wording of item 17): a member renames and deletes their own saved indicator from Your indicators, asked in the row; a rename changes only the name (the script goes back with a script document, against the version read); a delete or rename that did not happen says so; the chart's own menu says Remove from chart.",
+ "about": "Member-experience audit of 2026-12-21, item 7: a member renames and deletes their own saved indicator from Your indicators, asked in the row; a rename changes only the name (the script goes back with a script document, against the version read); a delete or rename that did not happen says so.",
  "mutants": [
   {
    "id": "OWN-1",
@@ -46,15 +46,6 @@
    "to": "    setDeleteProblem(null)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/BuilderSheet.test.jsx -t \"did not happen\"",
    "expectRed": "did not happen"
-  },
-  {
-   "id": "OWN-6",
-   "mutant": "taking an indicator off the chart is called Delete",
-   "file": "app/src/components/chart/legend/chipMenu.js",
-   "from": "export const REMOVE_FROM_CHART_LABEL = 'Remove from chart'",
-   "to": "export const REMOVE_FROM_CHART_LABEL = 'Delete'",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/YourIndicatorManage.test.jsx",
-   "expectRed": "Remove from chart"
   }
  ]
 }

@@ -5,9 +5,6 @@
 // builder's start view, where a failed delete said nothing. The full-list refusal ("Delete one under Your indicators")
 // named a list that had no delete.
 //
-// WORDS. "Delete" removes the SAVED indicator (here). "Remove" takes one off THIS chart (the chip and the inspector).
-// The two are never swapped.
-//
 // RENAME is the stored document saved again as its next version with only `meta.name` changed, through the one save
 // door (`saveUserDefinition`), against the version that was read (`baseVersion`: a newer save elsewhere is refused, not
 // overwritten).
