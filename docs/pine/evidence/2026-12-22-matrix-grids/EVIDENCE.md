@@ -49,6 +49,9 @@ licence-held captures, which this machine does not have. On one that does:
 2. in the row: `"status": "conformant"`, `"admitted": true`
 3. `python tools/pine_coverage/stamp_admission.py collections:matrix`
 4. in `tests/test_pine_capability_admission.py`: the admitted list, `UNADMITTED_CAP`, and `test_C1_a_matrix_or_map_script_is_withheld`
+5. for the assistant: a line for `collections:matrix` in `pine_authoring.CAPABILITY_WORDS` with its value case
+   (`tools/value_record.py`; `tests/test_value_cases_capabilities.py` asks for both), then regenerate its reference
+   (`WRITE_ASSISTANT_PINE_REFERENCE=1`, `assistantPineReference.test.js`), which then lists every `matrix.*` name
 
 On the way: the gate counted our own `Grid Check` probes as community scripts. They are now named as ours
 (`rollout_gate.PINE_PROBE_PREFIXES`).
