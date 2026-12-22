@@ -92,6 +92,10 @@ test('one urgent device read at once (the top one); the others on the background
   expect(TYPED_LOCAL_SETTLE_MS).toBeLessThan(SETTLE)
   pane()
   chartSearch().onTypedLocal(['AMZN', 'AMD', 'AMAT'])
+  // (2026-12-22, ../typedLocal TS) an undecided top's copy goes to the device's cache at the key (urgent lane), and the
+  // store's own read leaves when it lands: the same task's microtasks here
+  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1], c[2]?.urgent === true])).toEqual([['AMZN', 'D', true]])
+  await flush()
   expect(deviceWarm.mock.calls.map((c) => [c[0], c[1], !!c[2]?.background])).toEqual([['AMZN', 'D', false]])
   await wait(SETTLE)
   // (review of #3723, A) the others go through prefetch.deviceWarm too (it hydrates first), on its background lane
@@ -431,11 +435,12 @@ test('PA1 the device lane reads the guess at this timeframe and the linked ones,
   chartSearch().onTypedLocal(['AMD'])
   await flush()
   // (2026-12-17, ../typedLocal TLK1) an undecided top is read at the linked timeframe, cache only: no guess, no other read
-  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]]), 'CONTROL: no guess told').toEqual([['AMD', '60']])
+  // (2026-12-22, ../typedLocal TS) ...and at its own, before the store's read of it
+  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]]), 'CONTROL: no guess told').toEqual([['AMD', '60'], ['AMD', 'D']])
   deviceAhead.mockClear()
   chartSearch().onTypedLocal(['AAP', 'AAPL'], { ahead: 'AAPL' })
   await flush()
-  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AAP', '60'], ['AAPL', 'D'], ['AAPL', '60']])
+  expect(deviceAhead.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AAP', '60'], ['AAP', 'D'], ['AAPL', 'D'], ['AAPL', '60']])
   expect(deviceWarm.mock.calls.map((c) => c[0]), "the store's own read of the guess").not.toContain('AAPL')
   await wait(SETTLE)
   expect(published.filter(([, t]) => t === 'AAPL'), 'a guess named').toEqual([])
