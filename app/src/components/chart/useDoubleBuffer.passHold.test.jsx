@@ -31,7 +31,7 @@ const { createBarStore } = await import('../../data/barStore/index')
 const { legacyBars } = await import('../../data/barStore/adapter')
 const { fakeStream, fakeCandle, fakePrices } = await import('../../data/barStore/testing/fakeFeeds')
 
-const SPLIT_MS = 400   // a hidden pass, begun to reported
+const SPLIT_MS = 350   // a hidden pass, begun to reported
 const STEP_MS = 300    // the store's rows change this often
 const T0 = Date.UTC(2026, 10, 2, 15, 0) / 1000   // a Monday
 const STEP = { 5: 300, W: 7 * 86400 }
@@ -71,6 +71,9 @@ function Widget({ sym }) {
 }
 const flushFrames = () => act(() => { for (const f of frames.splice(0)) f() })
 const tick = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+/** `ms` of the page's time in 10 ms tasks (React renders an update at the end of the act that made it: a long act would
+ *  move every render to its end). */
+const run = async (ms) => { for (let t = 0; t < ms; t += 10) await tick(10) }
 
 function boot(tf) {
   TF = tf
@@ -126,8 +129,8 @@ for (const tf of ['5', 'W']) {
       const h = await start(tf)
       const r0 = M.reports[1], b0 = M.began[1]
       // the store's rows move every STEP_MS, sooner than a pass takes: a new bar each time
-      for (let k = 3; k <= 5; k++) { act(() => { live('BBB', k) }); await tick(STEP_MS) }
-      // 900 ms in: two passes finished (0-400, 400-800), the third applying; the store one bar past the second
+      for (let k = 3; k <= 5; k++) { act(() => { live('BBB', k) }); await run(STEP_MS) }
+      // 900 ms in: two passes finished (~0-350, ~350-700), the third applying; the store one bar past the second
       expect(M.cancelled, 'a pass that had begun was cancelled').toBe(0)
       expect(M.reports[1] - r0, 'NON-VACUITY: the layer reported while its store moved').toBe(2)
       expect(M.began[1] - b0).toBe(3)
@@ -140,7 +143,7 @@ for (const tf of ['5', 'W']) {
       expect(last.front, 'the press flipped').toBe(1)
       // ...and what the shown layer's chart was handed is the store's rows of now, the very array
       flushFrames()
-      await tick(SPLIT_MS + 200)
+      await run(SPLIT_MS + 200)
       expect(now.length).toBe(6)
       expect(rowsOf('BBB')).toBe(now)
       expect(M.drawn[1], 'the shown chart drew the store\'s rows of now').toBe(now)
@@ -148,7 +151,7 @@ for (const tf of ['5', 'W']) {
 
     it('H2 CONTROL a closed bar the layer drew is restated: refused stale, the normal switch', async () => {
       const h = await start(tf)
-      for (let k = 3; k <= 5; k++) { act(() => { live('BBB', k) }); await tick(STEP_MS) }
+      for (let k = 3; k <= 5; k++) { act(() => { live('BBB', k) }); await run(STEP_MS) }
       // an older closed bucket the layer drew, one share of volume: what the store gives the key now
       const now = rowsOf('BBB').slice()
       now[1] = Object.freeze({ ...now[1], v: now[1].v + 1 })
