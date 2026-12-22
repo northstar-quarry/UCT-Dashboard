@@ -2515,6 +2515,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 verdicts[source] = door_self_verify.edit_keeps_colours(
                     door_self_verify.verify_js(source, message, chart, earlier=asked_before),
                     (prior or {}).get("source") if prior else None)
+                # (2026-12-21) on a follow-up, the parts this change added or altered are counted (`door_selfcheck_followup`)
+                from api.services import door_selfcheck_followup   # noqa: PLC0415 -- read where it is used
+                verdicts[source] = door_selfcheck_followup.with_changed_parts(
+                    verdicts[source], source, (prior or {}).get("source") if prior else None)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]

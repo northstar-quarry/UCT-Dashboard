@@ -2553,7 +2553,8 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
         return None
     if verdict.findings:
         return off_line(verdict.facts, verdict.findings)
-    return " ".join(x for x in (verified_line(verdict.facts), advice_line(verdict)) if x) or None
+    from api.services import door_selfcheck_followup as _fu   # (2026-12-21) the parts a follow-up added or altered
+    return " ".join(x for x in (verified_line(verdict.facts), _fu.changed_line(verdict.facts), advice_line(verdict)) if x) or None
 
 
 # ------------------------------------------------------------------------------------------------------------- bars
