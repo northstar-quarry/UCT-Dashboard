@@ -316,3 +316,46 @@ def test_mutation_control_raising_floor_creates_a_defect(monkeypatch):
     monkeypatch.setitem(pcm._FIELD_SPECS["ticker_name"], "floor", 0.999)
     d = pcm._evaluate_field("ticker_name", 0.95, 25, baseline=None, provider_moved=False)
     assert d is not None and d["kind"] == "floor_breach"
+
+
+# ── the floor is judged on pooled readings (2026-12-22: ~120 alerts in 48 h from sampling noise) ──
+def _cycle_with_name_rate(monkeypatch, pcm, k):
+    """One cycle where `k` of 25 names resolve; every other field healthy."""
+    syms = [f"T{i}" for i in range(25)]
+    healthy = {"observed": 1.0, "sample": 25, "missing": []}
+    monkeypatch.setattr(pcm, "_sample_tickers", lambda n: syms)
+    monkeypatch.setattr(pcm, "_intel_map", lambda s: {x: {"price_target": {"x": 1}, "consensus": {"y": 1},
+                                                          "beat_history": [1, 2, 3, 4]} for x in s})
+    monkeypatch.setattr(pcm, "_meta_map", lambda s: {x: {"name": "N" if i < k else None, "industry": "I"}
+                                                     for i, x in enumerate(s)})
+    for fn in ("_transcript_rate", "_analyst_actions_rate"):
+        monkeypatch.setattr(pcm, fn, lambda s: dict(healthy))
+    for fn in ("_calendar_hour_rate", "_calendar_forward_multisource_rate", "_enrichment_with_em_rate",
+               "_implied_fiscal_rate"):
+        monkeypatch.setattr(pcm, fn, lambda: dict(healthy))
+    monkeypatch.setattr(pcm, "_day_metrics_rate", lambda field: dict(healthy))
+    monkeypatch.setattr(pcm, "_denial_snapshot", lambda: {"finnhub": 0, "alphavantage": None})
+    return pcm.run_cycle()
+
+
+def test_a_rate_that_wobbles_around_its_floor_alerts_once_not_every_crossing(tmp_path, monkeypatch):
+    """The 14 production readings of 2026-12-22 (oldest first): 6 separate crossings of the 95% floor."""
+    pcm = _mod()
+    _isolate_db(monkeypatch, pcm, tmp_path)
+    alerts = []
+    monkeypatch.setattr(pcm, "_alert", lambda newly: alerts.append([d["field"] for d in newly]))
+    for k in (22, 24, 23, 23, 23, 22, 23, 25, 23, 22, 21, 25, 23, 24):
+        _cycle_with_name_rate(monkeypatch, pcm, k)
+    assert alerts == [["ticker_name"]]
+
+
+def test_one_low_reading_inside_a_healthy_run_is_not_an_alert_but_a_far_one_is(tmp_path, monkeypatch):
+    pcm = _mod()
+    _isolate_db(monkeypatch, pcm, tmp_path)
+    alerts = []
+    monkeypatch.setattr(pcm, "_alert", lambda newly: alerts.append([d["field"] for d in newly]))
+    for k in (25, 25, 25, 25, 23, 25):
+        _cycle_with_name_rate(monkeypatch, pcm, k)
+    assert alerts == []
+    _cycle_with_name_rate(monkeypatch, pcm, 18)          # 72%: a real partial outage, said on its first cycle
+    assert alerts == [["ticker_name"]]

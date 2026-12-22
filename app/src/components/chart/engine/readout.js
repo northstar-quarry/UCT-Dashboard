@@ -1169,7 +1169,7 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     if (!pushNameOnly(inst)) pushInstanceChips(inst)
     const mine = out.splice(start)
     const kept = mine.filter((c) => !(c.sparse === true && c.value == null))
-    out.push(...(kept.length ? kept : mine.slice(0, 1)).map((c) => { const o = { ...c }; delete o.sparse; return o }))
+    out.push(...titled(inst, kept.length ? kept : mine.slice(0, 1)).map((c) => { const o = { ...c }; delete o.sparse; return o }))
   }
   return withNamesakesApart(withInstanceSuffixes(out), get, instances)
 
@@ -1185,10 +1185,29 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     const def = get(inst.defId)
     const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
     if (!def || !String(def.id).startsWith('u_') || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false
-    const label = chipLabel(def, { key: NAME_ONLY_KEY }, inputs, legendName(inst))
-    out.push({ defId: def.id, plotKey: NAME_ONLY_KEY, instanceId: inst.instanceId, label, text: label, value: null,
-      decimals: DEFAULT_DECIMALS, compact: false, hidden: inst.hidden === true, ...(inst.hidden === true ? {} : { computed: true }) })
+    out.push(nameOnlyChip(inst, def, inputs))
     return true
+  }
+
+  function nameOnlyChip(inst, def, inputs) {
+    const label = chipLabel(def, { key: NAME_ONLY_KEY }, inputs, legendName(inst))
+    return { defId: def.id, plotKey: NAME_ONLY_KEY, instanceId: inst.instanceId, label, text: label, value: null,
+      decimals: DEFAULT_DECIMALS, compact: false, hidden: inst.hidden === true, ...(inst.hidden === true ? {} : { computed: true }) }
+  }
+
+  /** ⭐⭐ (2026-12-22, dev asks N189, stats_table-D005) A TITLE IS NOT A SWITCH. A script's hidden helper column (the number a
+   *  marker's text prints) wears the indicator's own name, and beside the named values the script does show it was the only
+   *  row of that name: the title stood struck through with a crossed eye over an indicator that was drawing, and a click on
+   *  that eye switched the indicator off. ⛔ Only where every row of that name is a hidden column, the indicator itself is on
+   *  and another of its rows shows: one plain title, above them. */
+  function titled(inst, chips) {
+    if (!inst || inst.hidden === true || !chips.some((c) => c.hidden !== true)) return chips
+    const def = get(inst.defId)
+    if (!def || !String(def.id).startsWith('u_')) return chips
+    const title = nameOnlyChip(inst, def, (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {})
+    const own = chips.filter((c) => c.label === title.label)
+    if (!own.length || own.some((c) => c.hidden !== true)) return chips
+    return [title, ...chips.filter((c) => !own.includes(c))]
   }
 
   function pushInstanceChips(inst) {

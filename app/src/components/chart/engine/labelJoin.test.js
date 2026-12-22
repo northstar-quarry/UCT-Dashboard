@@ -2,16 +2,16 @@
 // DRAWN ONLY ACROSS A GAP THE MOVE OPENED. A label moved down but still above its level had it drawn on the far side, away
 // from the label. Read off the canvas's own calls, with how far each label moves handed to the painter (`m.once`).
 import { describe, it, expect } from 'vitest'
-import { paintObjects, LABEL_GEOMETRY } from './objectCanvas'
+import { paintObjects, portedGeometry } from './objectCanvas'
 
 const X = 300; const Y = 300
-const G = LABEL_GEOMETRY.normal
+const G = portedGeometry('normal')
 const paint = (style, by, more = {}) => {
   const lb = { id: 1, x: 1, y: 1, bx: 0, text: 'Hi', style, color: '#333333', size: 'normal', ...more }
   const calls = []
   const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 20 }) : (...a) => { calls.push([k, ...a]) }),
     set: (_, k, v) => { calls.push([`=${String(k)}`, v]); return true } })
-  paintObjects(ctx, { labels: [lb], ...(by === null ? {} : { labelSpacing: true, ported: true }) },
+  paintObjects(ctx, { labels: [lb], ported: true, ...(by === null ? {} : { labelSpacing: true }) },
     { timeToX: () => X, priceToY: () => Y, width: 600, height: 600, once: () => (by ? new Map([[lb, by]]) : null) })
   const rects = calls.filter(([k]) => k === 'fillRect')
   const [, , top, , tall] = rects[0]
@@ -43,7 +43,7 @@ describe('the line that joins a moved label to its price', () => {
     expect(down.body[0]).toBeGreaterThan(0)
     expect(up.body[1]).toBeLessThan(0)
   })
-  it('a label that did not move makes the calls it made with no spacing at all (a Pine script\'s)', () => {
+  it('a label that did not move makes the calls it made with no spacing at all', () => {
     for (const style of [...ABOVE, ...BELOW, 'label_left', 'label_right', 'label_center']) {
       expect(paint(style, 0).calls, style).toEqual(paint(style, null).calls)
       expect(paint(style, 0).join, style).toEqual([])

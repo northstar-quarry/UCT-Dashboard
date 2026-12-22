@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, dev ask N757) What a script written for this chart draws far from price joins the price scale, and the candles keep half of the pane.",
+ "mutants": [
+  {
+   "id": "FD-1",
+   "mutant": "a drawing that would squash the candles counts",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "const joins = !grows || (span * inner) / (next.max - next.min) >= keep",
+   "to": "const joins = true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsFarFromPrice.test.js",
+   "expectRed": "is left out whole"
+  },
+  {
+   "id": "FD-2",
+   "mutant": "the scale's margins are counted as the candles' room",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "(span * inner) / (next.max",
+   "to": "span / (next.max",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsFarFromPrice.test.js",
+   "expectRed": "half of the PANE"
+  },
+  {
+   "id": "FD-3",
+   "mutant": "a drawing at the limit comes and goes with each tick",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "was.get(p.key) === false ? CANDLES_KEEP_TO_REJOIN : CANDLES_KEEP",
+   "to": "CANDLES_KEEP",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsFarFromPrice.test.js",
+   "expectRed": "does not bring the level in and out"
+  },
+  {
+   "id": "FD-4",
+   "mutant": "the furthest drawings are taken first",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "list.sort((a, b) => a.near - b.near || a.far - b.far)",
+   "to": "list.sort((a, b) => b.near - a.near || b.far - a.far)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsFarFromPrice.test.js",
+   "expectRed": "the nearest come first"
+  },
+  {
+   "id": "FD-5",
+   "mutant": "the one in the scale has no head start",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "const head = was.get(p.key) === true ? span * SHOWN_FIRST : 0",
+   "to": "const head = 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsFarFromPrice.test.js",
+   "expectRed": "stays when the other comes a hair nearer"
+  },
+  {
+   "id": "FD-6",
+   "mutant": "a drawing that left the screen is remembered as left out",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": "for (const key of [...was.keys()]) if (!parts.has(key)) was.delete(key)",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsFarFromPrice.test.js",
+   "expectRed": "is judged afresh"
+  },
+  {
+   "id": "FD-7",
+   "mutant": "a Deepvue port's far drawings join",
+   "file": "app/src/components/chart/engine/drawingAnchor.js",
+   "from": " && def.compute.kind === 'script' && !fitsWholeLines(def)",
+   "to": " && def.compute.kind === 'script'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/drawingsFarFromPrice.test.js",
+   "expectRed": "never a Deepvue port"
+  },
+  {
+   "id": "FD-8",
+   "mutant": "a scale the member set by hand is widened",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (own && priceRangeHeld(own)) return null",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingAnchor.test.js",
+   "expectRed": "set by hand is not widened"
+  },
+  {
+   "id": "FD-9",
+   "mutant": "a script's far level never reaches the scale",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "a.roomy = fitsFarDrawings(def)",
+   "to": "a.roomy = false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingAnchor.test.js",
+   "expectRed": "has its far level in the scale"
+  },
+  {
+   "id": "FD-10",
+   "mutant": "the margins the scale really has are not read",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "1 - top - bottom, inScale)",
+   "to": "1, inScale)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingAnchor.test.js",
+   "expectRed": "margins are not the candles"
+  },
+  {
+   "id": "FD-11",
+   "mutant": "another symbol keeps what the last one left out",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "if (of !== inScaleOf) { inScaleOf = of; inScale.clear() }",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingAnchor.test.js",
+   "expectRed": "another symbol starts afresh"
+  }
+ ]
+}
