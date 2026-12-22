@@ -125,7 +125,7 @@ import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from '
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle, plotHiddenByMember, plotColorOverride, plotLineWidthOverride,
   plotLineStyleOverride } from './presentation'
-import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gapRuns'
+import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor, carryAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -965,6 +965,17 @@ function lastOhlcClose(payload) {
   const bars = payload && Array.isArray(payload.bars) ? payload.bars : []
   for (let i = bars.length - 1; i >= 0; i--) if (bars[i] && Number.isFinite(bars[i].c)) return bars[i].c
   return undefined
+}
+
+/** A Deepvue port's LINE outputs carry their last drawn value in the legend (`gapRuns.carryAtFor`); every other plot,
+ *  a Deepvue marker included, and every other indicator reads the bar it is on, as before. */
+const CARRIED_STYLES = new Set(['line', 'stepline', 'step', 'area'])
+const carriesInLegend = (b) => !!b && !!b.plot && CARRIED_STYLES.has(b.plot.style) && fitsWholeLines(b.def)
+const carryAtMemo = new WeakMap()
+function carryAtOf(points) {
+  let f = carryAtMemo.get(points)
+  if (!f) { f = carryAtFor(points); carryAtMemo.set(points, f) }
+  return f
 }
 
 const valueAtMemo = new WeakMap()
@@ -3980,6 +3991,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ 2026-10-01 — a `sparse` plot is a gap-breaking line too (above), so a
         // blank bar answers NaN and its chip is dropped there.
         ...(gapBreak ? { valueAt: valueAtOf(points) } : {}),
+        // ⭐⭐ (2026-12-21) a Deepvue port's line: the legend's value at a bar it is not drawn on (`carryAtFor`)
+        ...(carriesInLegend(b) && !isOhlcPayload(columns.get(b.key)) ? { carryAt: carryAtOf(points) } : {}),
         ...(isOhlcPayload(columns.get(b.key)) ? { valueAt: ohlcValueAtOf(columns.get(b.key), adjustTime) } : {}),
         // The legend's OBSERVATION PERIOD for an economic passthrough (`Aug 2026`).
         ...(econObs.has(b.instanceId) ? { observationAt: observationAtOf(econObs.get(b.instanceId), bars, adjustTime) } : {}),
