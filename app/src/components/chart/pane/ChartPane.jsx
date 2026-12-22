@@ -102,6 +102,7 @@ import { ratioRoundTheClock } from '../../../lib/cryptoPairs'
 import { sessionClampApplies } from '../../../data/barStore/extendedSession'
 import { clampHeaderScale, uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { modifyDefinition } from './modifyDoor'
+import { noteRender } from '../../../lib/renderCause'
 
 // Letters only, no modifier combos. Period allowed for class-share tickers
 // (BRK.B). Digits are deliberately EXCLUDED — they are timeframe shortcuts,
@@ -343,6 +344,7 @@ function ChartPane({
   // on `US:NA`; the header still READS `USAD` (`display_symbol`). See `canonicalBreadthSymbol`.
   const breadth = useBreadthSymbols()
   const chartSym = canonicalBreadthSymbol(hostSym, breadth.get(hostSym))
+  noteRender('ChartPane', chartSym)   // the rig's render-cause probe: one comparison unless the rig armed the page (lib/renderCause.js)
 
   // ⭐⭐ THE HEADER FOLLOWS THE CANDLES (2026-11-27, owner on production: typing BL over REZI, the first frame showed the
   // header "BL" over REZI's chart and watermark). Everything this pane DISPLAYS about the symbol (the identity row, its
