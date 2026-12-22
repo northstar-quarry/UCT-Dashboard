@@ -193,6 +193,9 @@ function installed(registry, form) {
   return _installed.get(form)
 }
 
+/** The ordinary form, installed, where it is built and exists; else the document itself. */
+const formOr = (registry, form, def) => (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+
 // ─── HISTORY PARITY: THE RUN FIRST, WHERE THE CHART HOLDS TRADINGVIEW'S FIRST BAR (`tvRunWindow.js`) ─────────────────
 // There the saved document runs from TradingView's own first bar, so the run is the picture and the ordinary form is not
 // asked. ⛔ A CHANGE NEVER TAKES AWAY WHAT A MEMBER SEES: a document whose run stops there all the same (a size limit, a
@@ -210,7 +213,7 @@ function tvView(registry, start) {
     const def = registry.getDefinition(id)
     if (!isRunFromListing(def) || !stopped(def, inputs)) return def
     const form = ordinaryFormOf(def, inputs)
-    return (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+    return formOr(registry, form, def)
   }
   const view = {
     ...registry,
@@ -248,7 +251,7 @@ export function registryForChart(registry, ctx) {
     const formFor = (id, inputs) => {
       const def = real(id)
       const form = ordinaryFormOf(def, inputs)
-      return (form && form !== ORDINARY_PENDING && installed(registry, form)) || def
+      return formOr(registry, form, def)
     }
     view = {
       ...registry,
