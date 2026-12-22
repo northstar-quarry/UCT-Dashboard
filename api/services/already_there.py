@@ -15,10 +15,11 @@ Two things here, both read off the script the door holds:
     side" needs exactly two such settings; a script that still has the number written into its code (a guide line at
     70 beside a setting of 70) is not answered here, because there the member may be right that something is fixed.
     Anything this does not read goes to the writer as before.
-  * `same_program` / `without_change_claims`: an edit that came back as the SAME program (comments and spacing aside)
-    changed nothing, so its reply may not say it did: "You now have two settings" reads "You have two settings", and a
+  * `without_change_claims`: an edit that came back as the SAME script (`script_conversation.unchanged`) changed
+    nothing, so its reply may not say it did: "You now have two settings" reads "You have two settings", and a
     sentence that reports an act ("I added ...", "Changed the ...") goes. `script_conversation.unchanged_answer` then
-    says, once, that nothing in the script changed.
+    says, once, that nothing in the script changed. (A script back with only a comment different IS a change: a member
+    may ask for exactly that.)
 
 A colour that is already that colour and an output that is already drawn are NOT answered here: the same grades hold
 the opposite failure for those (a teal shade called "already green", guide lines "already there" that could not be
@@ -87,22 +88,22 @@ def asked_number(message: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _plain(source: str, keep_strings: bool = False) -> str:
-    """The JavaScript source with its comments blanked (and, unless kept, the text inside its strings)."""
+def _plain(source: str) -> str:
+    """The JavaScript source with its comments and the text inside its strings blanked, every character in place."""
     out: List[str] = []
     i, n, quote = 0, len(source), ""
     while i < n:
         ch = source[i]
         if quote:
             if ch == "\\" and i + 1 < n:
-                out.append(source[i:i + 2] if keep_strings else "  ")
+                out.append("  ")
                 i += 2
                 continue
             if ch == quote:
                 quote = ""
                 out.append(ch)
             else:
-                out.append(ch if keep_strings or ch == "\n" else " ")
+                out.append(ch if ch == "\n" else " ")
         elif ch in "'\"`":
             quote = ch
             out.append(ch)
@@ -235,21 +236,8 @@ def answer(message: Any, prior: Any) -> Optional[str]:
 
 # ------------------------------------------------------------- an edit that came back as the same program
 
-def same_program(prior: Any, new: Any) -> bool:
-    """Is ``new`` the JavaScript program ``prior`` with nothing but its comments and spacing different? (What a string
-    says is part of the program: a label, a message.)"""
-    try:
-        if not on() or not isinstance(prior, str) or not isinstance(new, str) or not prior.strip():
-            return False
-        a, b = (re.sub(r"\s+", "", _plain(x, keep_strings=True)) for x in (prior, new))
-        # spacing inside a string is the program's: compare the strings themselves as written
-        strings = lambda x: re.findall(r"(['\"`])((?:\\.|(?!\1).)*)\1", _plain(x, keep_strings=True), re.S)  # noqa: E731
-        return a == b and strings(prior) == strings(new)
-    except Exception:                                  # noqa: BLE001
-        return False
-
-
-_SENTENCE = re.compile(r"[^.!?]*(?:[.!?]+(?=\s|$)|$)", re.S)
+#: where one sentence ends and the next begins (a "?" inside a quotation ends nothing)
+_BREAK = re.compile(r"(?<=[.!?])\s+")
 #: a sentence that reports an act of changing ("I added ...", "I've split ...", "Changed the ...", "Done.")
 _REPORTS_AN_ACT = re.compile(
     r"^\W*(?:(?:i|we)(?:\s+have|['\u2019]ve)?(?:\s+(?:just|now|also))?\s+|now\s+)?"
@@ -271,13 +259,16 @@ def without_change_claims(reply: Any) -> Any:
     try:
         if not on() or not isinstance(reply, str) or not reply.strip():
             return reply
-        kept = []
-        for m in _SENTENCE.finditer(reply):
-            s = m.group(0)
-            if not s.strip() or _REPORTS_AN_ACT.match(s):
+        kept, touched = [], False
+        for s in _BREAK.split(reply.strip()):          # every character of the reply is in exactly one piece
+            if _REPORTS_AN_ACT.match(s):
+                touched = True
                 continue
-            s = _NOW_AFTER.sub(r"\1", _NOW_BEFORE.sub("", s))
-            kept.append(s.strip())
+            said = _NOW_AFTER.sub(r"\1", _NOW_BEFORE.sub("", s))
+            touched = touched or said != s
+            kept.append(said.strip())
+        if not touched:
+            return reply                               # as written, to the character
         out = " ".join(k for k in kept if k)
         return out[:1].upper() + out[1:] if out else ""
     except Exception:                                  # noqa: BLE001 -- as written

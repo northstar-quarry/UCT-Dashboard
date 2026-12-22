@@ -2864,9 +2864,6 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
-            # (2026-12-21) the working program back with only its comments or spacing different is the working program
-            if problem is None and prior and already_there.same_program(prior.get("source"), source):
-                source = prior.get("source")
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
                 reply = already_there.without_change_claims(reply)   # (2026-12-21) nothing changed: no "now", no "I added"

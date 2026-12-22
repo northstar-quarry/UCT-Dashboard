@@ -156,22 +156,6 @@ def test_CONTROL_the_same_words_about_a_script_that_needs_the_split_reach_the_wr
 
 # ------------------------------------------------------------------- an edit that came back as the same program
 
-def test_the_same_program_with_other_comments_and_spacing_is_the_same_program():
-    spaced = MOVES.replace("// a 4% day either way", "/* either way */").replace("const i = bar.input", "const i  =  bar.input")
-    assert at.same_program(MOVES, spaced) and at.same_program(MOVES, MOVES)
-
-
-@pytest.mark.parametrize("new", [
-    MOVES.replace("default: 4, min: 0.1, max: 100, label: 'Up day %'", "default: 5, min: 0.1, max: 100, label: 'Up day %'"),
-    MOVES.replace("'Up day %'", "'Up  day %'"),          # a label is the program's: its spacing too
-    MOVES.replace("c >= i.upPct", "c > i.upPct"),
-    MOVES.replace("'#26a69a'", "'#26A69A'"),
-    "",
-])
-def test_CONTROL_a_program_that_differs_in_anything_else_is_not_the_same(new):
-    assert not at.same_program(MOVES, new)
-
-
 def test_a_reply_for_an_edit_that_changed_nothing_claims_no_change():
     said = at.without_change_claims('You now have two settings, "Up day %" and "Down day %", both defaulting to 4. '
                                     "I've split the threshold in two. The down side is now its own setting. "
@@ -186,14 +170,16 @@ def test_a_reply_for_an_edit_that_changed_nothing_claims_no_change():
     "Which part should change?", "Both thresholds are already settings, so there was nothing to change.",
     "The RSI reading right now is above 70.", "It marks a day up 4% or more; change that in the settings.",
     "Nowhere in the script is the level fixed.", "",
+    # a question mark inside a quotation ends no sentence, and no word of the reply is lost around it
+    'It plots the range. This did not answer whether it repaints; ask "does it repaint?" on its own and it is answered.',
+    "It fires for now on every bar.  Two spaces and\na line break are the reply's own.",
 ])
 def test_CONTROL_a_reply_that_claims_no_change_is_left_as_written(said):
     assert at.without_change_claims(said) == said
 
 
 def test_an_unchanged_javascript_edit_does_not_tell_the_member_it_changed_something(conv, clean_env, model, lane):
-    same = MOVES.replace("// a 4% day either way", "// up or down")       # the writer only touched a comment
-    model([writes_js(same, reply='You now have two settings, "Up day %" and "Down day %". I added the down one.',
+    model([writes_js(MOVES, reply='You now have two settings, "Up day %" and "Down day %". I added the down one.',
                      name="4% days")])
     r = ask(conv, "tweak it", accepts=ACCEPTS_JS, script=js(MOVES))
     assert r["disposition"] == "answer" and "script" not in r
@@ -213,3 +199,10 @@ def test_an_unchanged_pine_edit_does_not_tell_the_member_it_changed_something(co
     r = ask(conv, "make the deviation a setting", script=CARRIED)
     assert r["disposition"] == "answer" and "script" not in r
     assert r["reply"] == "The deviation is a setting. " + sc.UNCHANGED_LINE
+
+
+def test_CONTROL_a_script_back_with_only_a_comment_different_is_a_change_and_ships(conv, clean_env, model, lane):
+    noted = MOVES.replace("// a 4% day either way", "// the day's move in percent, either way")
+    model([writes_js(noted, reply="I added a comment that says what the number is.", name="4% days")])
+    r = ask(conv, "change the comment on that line to say what the number is", accepts=ACCEPTS_JS, script=js(MOVES))
+    assert r["ok"] is True and r["script"]["source"] == noted and "I added a comment" in r["reply"]

@@ -51,14 +51,6 @@
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
   },
   {
-   "id": "AT-7",
-   "mutant": "a program back with only a comment moved ships as a changed script",
-   "file": "api/services/script_js_conversation.py",
-   "from": "            if problem is None and prior and already_there.same_program(prior.get(\"source\"), source):",
-   "to": "            if False:",
-   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_already_there.py"
-  },
-  {
    "id": "AT-8",
    "mutant": "a script of another lane is read as JavaScript",
    "file": "api/services/already_there.py",
