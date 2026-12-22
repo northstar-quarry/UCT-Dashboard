@@ -135,7 +135,8 @@ def test_the_dockerfile_builds_and_ships_the_bundle_beside_the_browser_bundle():
 
 # ------------------------------------------------------------------------------------------------------------ it runs
 
-SMA_PINE = '//@version=5\nindicator("SMA", overlay=true)\nplot(ta.sma(close, 10), title="SMA")\n'
+# (2026-12-21) the 10 the ask names is a setting: as a bare number it is also `hardcoded-asked`
+SMA_PINE = '//@version=5\nindicator("SMA", overlay=true)\nn = input.int(10, "Length")\nplot(ta.sma(close, n), title="SMA")\n'
 NEVER_PINE = ('//@version=5\nindicator("Never", overlay=true)\n'
               'plotshape(close > 1e9, title="Buy", style=shape.triangleup, location=location.belowbar)\n')
 

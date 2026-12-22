@@ -264,6 +264,10 @@ function installHermeticFetch() {
   }
 }
 
+// `?userdefsfile=`: what the file gave the chart, and why it gave nothing.
+const NO_FILE_DEFS = { docs: [], errors: [] }
+const fileDefsFailed = (name, why) => ({ docs: [], errors: [`userdefsfile ${name}: ${why}`] })
+
 export default function ChartRender() {
   const [sp] = useSearchParams()
   const sym = (sp.get('sym') || '').toUpperCase()
@@ -375,7 +379,19 @@ export default function ChartRender() {
   //            after that render — the "works on the second paint only" defect.
   //            React renders parents before children, so a memo here is ordered
   //            ahead of every lookup the chart makes.
-  const userDefsParam = useMemo(() => decodeUserDefsParam(sp.get('userdefs')), [sp])
+  // ⭐ (2026-12-21) `?userdefsfile=<name>` (with `?fixedbars=` only): the same documents read from
+  // `parityDefs/<name>.json` (an array of documents), so a long one (a Deepvue port is
+  // 7-50 KB) never rides the URL: ⚰️ in the URL, a 49 KB definition answered 431 (Request Header
+  // Fields Too Large) and the capture drew a blank page. Loaded WITH the bars (below), so they are
+  // installed in the very render that first hands the chart its bars. Its own folder, never
+  // `parityBars/`: every file there is read as a bar series.
+  // `{ docs, errors }`: a file that could not be read says so on `window.__userDefinitions.errors` (below), never
+  // the empty list a render that asked for no definitions publishes.
+  const [fileDefs, setFileDefs] = useState(NO_FILE_DEFS)
+  const userDefsParam = useMemo(() => {
+    const all = [...(decodeUserDefsParam(sp.get('userdefs')) || []), ...fileDefs.docs]
+    return all.length ? all : null
+  }, [sp, fileDefs])
   const userDefsInstall = useMemo(
     () => (userDefsParam ? installUserDefinitions(userDefsParam) : { installed: [], errors: [] }),
     [userDefsParam],
@@ -383,6 +399,8 @@ export default function ChartRender() {
   // Sanitised: this value indexes a dynamic import, so it may only ever name a
   // file, never traverse to one.
   const fixedBars = (sp.get('fixedbars') || '').replace(/[^A-Za-z0-9_-]/g, '')
+  // read by the fixed-bars effect below and nowhere else, so never without `?fixedbars=`; a name, never a path
+  const userDefsFile = (sp.get('userdefsfile') || '').replace(/[^A-Za-z0-9_-]/g, '')
   if (fixedBars) installHermeticFetch()
   // Candles + volume coloured by NET CHANGE (close vs previous close), not
   // close-vs-open. Owner, 2026-10-18 Sunday Scans: "I hate open vs close colors
@@ -594,16 +612,23 @@ export default function ChartRender() {
     if (!fixedBars) { setFixtureBars(null); setFixtureSettled(true); return undefined }
     let alive = true
     setFixtureSettled(false)
-    import(`./parityBars/${fixedBars}.json`)
-      .then((m) => {
+    const defsFile = userDefsFile
+      ? import(`./parityDefs/${userDefsFile}.json`).then((m) => {
+        const doc = m?.default ?? m
+        return Array.isArray(doc) ? { docs: doc, errors: [] } : fileDefsFailed(userDefsFile, 'it is not an array of documents')
+      }).catch((e) => fileDefsFailed(userDefsFile, e?.message || String(e)))
+      : Promise.resolve(NO_FILE_DEFS)
+    Promise.all([import(`./parityBars/${fixedBars}.json`), defsFile])
+      .then(([m, defs]) => {
         if (!alive) return
         const b = (m?.default?.bars || m?.bars)
+        setFileDefs(defs)
         setFixtureBars(Array.isArray(b) && b.length ? b : null)
         setFixtureSettled(true)
       })
       .catch(() => { if (alive) { setFixtureBars(null); setFixtureSettled(true) } })
     return () => { alive = false }
-  }, [fixedBars])
+  }, [fixedBars, userDefsFile])
 
   // Company / price / change, when the caller did not supply them.
   //
@@ -955,13 +980,13 @@ export default function ChartRender() {
       configurable: true,
       get: () => ({
         installed: userDefsInstall.installed.map((d) => d && d.id),
-        errors: userDefsInstall.errors,
+        errors: [...fileDefs.errors, ...userDefsInstall.errors],
       }),
     })
     return () => {
       try { delete window.__userDefinitions } catch { /* non-configurable */ }
     }
-  }, [fixedBars, userDefsInstall])
+  }, [fixedBars, fileDefs, userDefsInstall])
 
   if (refused) return <div style={{ color: '#e74c3c', padding: 20 }}>unauthorized</div>
   if (!sym) return <div style={{ color: '#888', padding: 20 }}>no symbol</div>

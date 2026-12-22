@@ -93,12 +93,15 @@ describe('0H Pine silent drops', () => {
   it('EXACT — indicator(timeframe="") is the chart\'s own timeframe', () => {
     expect(verdict('//@version=5\nindicator("p", timeframe="")\nplot(ta.sma(close, 10))')).toBe(OUTCOME.EXACT)
   })
-  it('DISCLOSED (presentation) — ASKED plot(show_last=10, trackprice=true); CLAIMED ok, nothing said; DID disclose both', () => {
+  // (pine/show-last-drawn) FLIPPED DELIBERATELY for one argument: a plot's `show_last` IS carried now (the row draws
+  // its last bars only, `engine/__tests__/showLastDrawn.test.js`), so there is no difference left to disclose for it.
+  // `trackprice` still is.
+  it('DISCLOSED (presentation) — ASKED plot(show_last=10, trackprice=true); DID carry the window and disclose the price line', () => {
     const r = inspectSource(H + 'plot(close, trackprice=true, show_last=10)')
     expect(r.ok).toBe(true)
     expect(r.outcome.verdict).toBe(OUTCOME.DISCLOSED)
     const text = r.outcome.presentation.map((n) => n.note).join(' ')
-    expect(text).toMatch(/show_last/)
+    expect(text).not.toMatch(/show_last/)
     expect(text).toMatch(/trackprice/)
     expect(r.outcome.semantic).toHaveLength(0)
   })

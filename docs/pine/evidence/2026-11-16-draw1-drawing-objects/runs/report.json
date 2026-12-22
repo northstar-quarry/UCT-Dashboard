@@ -3,17 +3,17 @@
   "capture": {
    "scripts": 1192,
    "admitted": 955,
-   "runtimeLane": 296,
+   "runtimeLane": 309,
    "hostLane": 388,
-   "refused": 271,
+   "refused": 258,
    "coreOnly": 67
   },
   "committed": {
    "scripts": 266,
    "admitted": 205,
-   "runtimeLane": 55,
-   "hostLane": 68,
-   "refused": 82,
+   "runtimeLane": 56,
+   "hostLane": 69,
+   "refused": 80,
    "coreOnly": 4
   },
   "reference": {
@@ -27,9 +27,9 @@
   "builtin": {
    "scripts": 142,
    "admitted": 119,
-   "runtimeLane": 30,
+   "runtimeLane": 31,
    "hostLane": 76,
-   "refused": 13,
+   "refused": 12,
    "coreOnly": 30
   }
  },
@@ -4512,7 +4512,7 @@
   },
   {
    "capture": "nonlinear-regression-zero-lag-moving-average-loxx-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -7948,7 +7948,7 @@
   },
   {
    "capture": "syminfo-mincontract-aapl-1d-2026-11-16",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -7957,7 +7957,7 @@
   },
   {
    "capture": "syminfo-mincontract-rddt-1d-2026-11-16",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -7966,7 +7966,7 @@
   },
   {
    "capture": "syminfo-mincontract-spy-1d-2026-11-16",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -7975,7 +7975,7 @@
   },
   {
    "capture": "syminfo-roster-aapl-1d-2026-09-30",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -7985,7 +7985,7 @@
   },
   {
    "capture": "syminfo-roster-bitstamp-btcusd-1d-2026-09-30",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -7995,7 +7995,7 @@
   },
   {
    "capture": "syminfo-roster-brk-b-1d-2026-09-30",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -8005,7 +8005,7 @@
   },
   {
    "capture": "syminfo-roster-f-1d-2026-09-30",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -8015,7 +8015,7 @@
   },
   {
    "capture": "syminfo-roster-spy-1d-2026-09-30",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -10103,7 +10103,7 @@
   },
   {
    "capture": "vw-cs1-palette-v1-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -10112,7 +10112,7 @@
   },
   {
    "capture": "vw-cs1-palette-v2-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -11380,7 +11380,7 @@
   },
   {
    "capture": "vw-input-time-forms-ms-spy-1d-2026-12-10",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -11389,7 +11389,7 @@
   },
   {
    "capture": "vw-input-time-forms-str-spy-1d-2026-12-10",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -15105,9 +15105,9 @@
   },
   {
    "key": "committed:atr-trailing-stoploss-strategy__oayb1wVXkZ",
-   "lane": null,
-   "guard": "pine:statement",
-   "declined": "runtime:expression-statement",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "if-block",
@@ -15144,7 +15144,7 @@
    "key": "committed:camarilla-screener__UsBJPF3MkA",
    "lane": null,
    "guard": null,
-   "declined": null,
+   "declined": "runtime:request",
    "caps": [
     "core",
     "fn-multi",
@@ -19880,7 +19880,7 @@
   },
   {
    "key": "builtin:chop-zone__Chop1Zone",
-   "lane": null,
+   "lane": "runtime",
    "guard": null,
    "declined": null,
    "caps": [
@@ -22814,7 +22814,7 @@
   },
   {
    "key": "committed:nonlinear-regression-zero-lag-moving-average-loxx__e5075eb888",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "compound-assign",

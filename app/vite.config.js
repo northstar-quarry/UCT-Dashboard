@@ -9,6 +9,8 @@ import { patchChartLibrary } from './scripts/chartLibraryPatch.mjs'
 // (`scripts/memberDoorWorkerPure.mjs`: two specifiers, from one file, nothing else).
 import { memberDoorWorkerPure } from './scripts/memberDoorWorkerPure.mjs'
 import { REACT_PROF_HOOK_SCRIPT } from './src/lib/reactProfHookScript.js'
+// The iOS 16.0 regex floor: the build fails when any chunk carries a lookbehind (Safari before 16.4 throws on one).
+import { oldSafariRegexFloor } from './scripts/oldSafariRegexFloor.mjs'
 
 /** Pre-launch metadata swap.
  *
@@ -190,13 +192,19 @@ function uctBuiltAt() {
 }
 
 export default defineConfig({
-  plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary(), uctBuiltAt(), ...(REACT_PROFILING ? [reactProfHook()] : [])],
+  plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary(), uctBuiltAt(), oldSafariRegexFloor(), ...(REACT_PROFILING ? [reactProfHook()] : [])],
   ...(REACT_PROFILING ? {
     resolve: { alias: [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] },
     esbuild: { keepNames: true },
   } : {}),
+  // ⭐⭐ (2026-12-21) QUICKJS IS NEVER PRE-BUNDLED. Pre-bundled into `node_modules/.vite/deps`, its emscripten module asks
+  // for its `.wasm` beside that bundle, where there is none, and the dev server answers with `index.html`: every
+  // JavaScript indicator on every DEV page (the headless `/r/chart` route included) stayed "UCT is running this script" for
+  // ever (`expected magic word 00 61 73 6d, found 3c 21 64 6f`). A production build serves the wasm as an asset and was
+  // never affected. (`engine/__tests__/quickjsNotPrebundled.test.js`; the picture: `tools/chart_parity_draws_cases.json`)
+  optimizeDeps: { exclude: ['quickjs-emscripten-core', '@jitl/quickjs-wasmfile-release-sync'] },
   worker: {
-    plugins: () => [memberDoorWorkerPure()],
+    plugins: () => [memberDoorWorkerPure(), oldSafariRegexFloor()],
     // ⭐ (2026-12-12) a worker is built as ONE file, and Rollup refuses to build one that holds an `import()`: QuickJS's own
     // package has them, in the JavaScript lane's worker (`engine/jsLane/jsWorker.js`). Inlined here; no other worker has one
     rollupOptions: { output: { inlineDynamicImports: true } },
@@ -402,6 +410,11 @@ export default defineConfig({
     // grades of real scripts, roughly 1x headroom against a 2x runner variance: the margin above, again.
     // Files that need more still say so with `vi.setConfig({ testTimeout })` (c26OtherSymbol: 60 s).
     testTimeout: 30000,
+    // ⭐ hookTimeout 10000 (default) -> 30000 on 2026-12-22, the same margin one layer over: suites that run under BOTH
+    // bar sources re-import the whole StockChart graph in a `beforeAll` per mode (testing/barStoreModes.js), and on
+    // GitHub's runners that import crossed 10 s: dailyFirstPaintAcceptance `BARSTORE=false` "Hook timed out in
+    // 10000ms" on #5454, #5915 and #5917 the same morning (a rerun passed). A hung hook still fails, in 30 s.
+    hookTimeout: 30000,
     server: {
       deps: {
         // Alias the broken @picovoice/porcupine-web package to our test stub

@@ -788,6 +788,14 @@ ACKNOWLEDGED_FRONTEND_GATES = {
     "app/src/pages/terminal/TerminalShell.boardTabs.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
     "app/src/pages/terminal/TerminalShell.starterBoards.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
     "app/src/pages/terminal/TerminalShell.stockBoards.test.jsx": "TEST: fakes `cohorts: ['terminal-next']` on a member",
+    # Found unacknowledged on 2026-12-22 (red on master since #5875, QA pass 4 L11): Settings' "What Create
+    # Indicator remembers" card stopped asking its route for every member (a 403 on each Settings visit).
+    "app/src/components/settings/IndicatorMemoryCard.jsx":
+        "A REQUEST SKIP, not a new door: asks /api/user-definitions/assistant-memory only for an admin or when "
+        "`cohorts` names `create-indicator` (the server's require_create_indicator_access); the switch empties "
+        "`cohorts`, so it closes with it, and the server still decides",
+    "app/src/components/settings/IndicatorMemoryCard.test.jsx":
+        "TEST: fakes `cohorts: ['create-indicator']` to drive the memory card's request skip",
 }
 
 

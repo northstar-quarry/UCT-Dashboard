@@ -44,6 +44,8 @@ import {
 import { NATIVE_TFS, tfLabel, isNativeTf } from './timeframes'
 import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE } from './alertFormWords'
 import UIcon from '../ui/UIcon'
+import { tabStays, focusBack } from './dialogKeys'
+import { stillWatchingWords } from './alertStillWatching'
 
 // Timeframes are NOT an indicator list — they are the bar sizes the evaluator
 // reads from `bars_sqlite`. But they are not a list to write down HERE either.
@@ -187,10 +189,17 @@ export default function IndicatorAlertPopover({
   // button flicker.
   const [submitError, setSubmitError] = useState(null)
   const firstFieldRef = useRef(null)
+  // (2026-12-21) A DIALOG IN MORE THAN NAME (`dialogKeys.js`): Tab stays inside it, Escape closes it, and when it
+  // closes focus goes back to what opened it (the bell, a legend chip, the save receipt), or to the bell when that
+  // is gone (a menu row that has closed).
+  const rootRef = useRef(null)
+  const [opener] = useState(() => (typeof document !== 'undefined' && document.activeElement !== document.body ? document.activeElement : null))
 
   useEffect(() => {
     firstFieldRef.current?.focus()
-  }, [])
+    const host = rootRef.current ? rootRef.current.parentElement : null
+    return () => { setTimeout(() => focusBack(opener, () => (host ? host.querySelector('button') : null)), 0) }
+  }, [opener])
 
   const byIndicator = useMemo(
     () => new Map(catalog.map((e) => [e.indicator, e])),
@@ -461,7 +470,13 @@ export default function IndicatorAlertPopover({
   }
 
   return (
-    <div className={styles.popover} role="dialog" aria-label="Indicator alerts" data-guide="chart.alertsPopover">
+    <div ref={rootRef} className={styles.popover} role="dialog" aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
+      data-guide="chart.alertsPopover" data-testid="indicator-alert-dialog"
+      onKeyDown={(e) => {
+        // Escape is this form's, not the chart's behind it (an open pick list takes its own Escape before the page sees it)
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose?.(); return }
+        tabStays(e, rootRef.current)
+      }}>
       <div className={styles.header}>
         <span className={styles.title}>
           Indicator Alerts
@@ -882,10 +897,11 @@ export default function IndicatorAlertPopover({
                         chart. The alert is NOT dead — it keeps evaluating from
                         the inputs it recorded — and saying so is the whole
                         point: an orphaned binding used to be invisible. */}
+                    {/* ⭐ (2026-12-22) ...and it is not styled as the red line above, nor is it the guide's
+                        "why an alert can't fire" target: this alert fires (`alertStillWatching.js`). */}
                     {a.instance_missing && (
-                      <span className={styles.cannotFire} data-guide="alert.cannotFire">
-                        The chart indicator this alert was armed from was removed
-                        — still watching {indLbl}
+                      <span className={styles.stillWatching} data-testid="alert-still-watching">
+                        {stillWatchingWords(indLbl)}
                       </span>
                     )}
                     {/* ⭐ THE SERVER'S OWN DIAGNOSIS, VERBATIM — through the ONE

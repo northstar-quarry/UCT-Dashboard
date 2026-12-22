@@ -270,7 +270,7 @@ export function tableSpecOfDefinition(def) {
 }
 
 const POSITION_WORDS = Object.freeze({
-  auto: 'corner that hides the fewest bars',
+  auto: 'corner that covers the least',
   top_left: 'top left', top_center: 'top centre', top_right: 'top right', middle_left: 'middle left',
   middle_center: 'centre', middle_right: 'middle right', bottom_left: 'bottom left',
   bottom_center: 'bottom centre', bottom_right: 'bottom right',

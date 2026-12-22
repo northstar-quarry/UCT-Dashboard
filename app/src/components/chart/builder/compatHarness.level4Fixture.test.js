@@ -14,13 +14,13 @@
 // below, not assumed.
 
 import { describe, it, expect } from 'vitest'
-import fs from 'node:fs'
 import path from 'node:path'
 
 import { buildDefinition } from './BuilderSheet.jsx'
 import { evaluateFormula } from './FormulaField.jsx'
 import { BUILDER_INPUT_SCOPE, BUILDER_INPUTS } from './builderInputs.js'
 import { validateUserDefinitions } from '../engine/nativeRegistry.js'
+import { holdJsonFile } from './testing/compatHarnessFixtureFile.js'
 import { treesHash } from '../engine/ast/trees.js'
 
 const ROOT = path.resolve(process.cwd(), '..')
@@ -137,8 +137,7 @@ describe('compat harness Lane 2, Level 4 — bands, fill, multiple guide levels'
     expect(guides[0].levels).toEqual([80, 70, 30, 20])
   })
 
-  it('writes the Section-3 compat_harness result for Level 4', () => {
-    fs.mkdirSync(rel(RESULTS_DIR), { recursive: true })
+  it('holds the committed Section-3 compat_harness result for Level 4', () => {
     const result = {
       id: 'visual_fixture/level4_bands_fill_multi_guides',
       lane: 'visual_fixture',
@@ -190,10 +189,7 @@ describe('compat harness Lane 2, Level 4 — bands, fill, multiple guide levels'
       evidence_artifact_paths: ['app/src/components/chart/engine/defSchema.js#validateBandEdges'],
       harness_version: 'compat-harness-v1',
     }
-    fs.writeFileSync(
-      path.join(rel(RESULTS_DIR), 'level4_bands_fill_multi_guides.json'),
-      JSON.stringify(result, null, 2) + '\n', 'utf8',
-    )
+    holdJsonFile(path.join(rel(RESULTS_DIR), 'level4_bands_fill_multi_guides.json'), result)
     expect(result.id).toBe('visual_fixture/level4_bands_fill_multi_guides')
   })
 })

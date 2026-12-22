@@ -123,12 +123,12 @@ describe('a Deepvue daily read on an intraday chart', () => {
 })
 
 describe('the inside read, rule by rule', () => {
-  it('its key is a daily read, of the chart\'s symbol or another; never a weekly or monthly one (Deepvue reads the last completed week)', () => {
+  it('its key is a daily read (any symbol), or a weekly or monthly read of the chart\'s own symbol', () => {
     expect(readKey('', 'D', 'sma(close,50)', 0, true)).toBe('|D|sma(close,50)|now')
     expect(parseReadKey('|D|sma(close,50)|now')).toMatchObject({ base: '|D|close', tf: 'D', back: 0, inside: true })
     expect(parseReadKey('|D|close|now')).toMatchObject({ base: '|D|close', inside: true })
-    expect(parseReadKey('|W|close|now')).toBe(null)
-    expect(parseReadKey('|M|ema(close,10)|now')).toBe(null)
+    expect(parseReadKey('|W|close|now')).toMatchObject({ base: '|W|close', tf: 'W', inside: true })
+    expect(parseReadKey('|M|ema(close,10)|now')).toMatchObject({ base: '|M|close', tf: 'M', inside: true })
     expect(parseReadKey('SPY|D|close|now')).toMatchObject({ base: 'SPY|D|close', sym: 'SPY', inside: true })
     expect(parseReadKey('SPY|W|close|now')).toBe(null)
     expect(parseReadKey('|60|close|now')).toBe(null)
@@ -191,11 +191,12 @@ describe('a Deepvue program walks the daily bars on an intraday chart (SEC-06)',
     expect(vals(cols.idx)[7]).toBe(DAILY.length - 2)
   })
 
-  it('its keys are the chart symbol\'s daily read only', () => {
+  it('its keys are daily reads only (another symbol\'s too, 2026-12-22)', () => {
     expect(parseReadKey('|D|close|raw')).toMatchObject({ base: '|D|close', tf: 'D', field: 'close', raw: true })
     expect(parseReadKey('|D|index|raw')).toMatchObject({ field: 'index', raw: true })
     expect(parseReadKey('|D|time|raw')).toMatchObject({ field: 'time', raw: true })
-    for (const bad of ['|W|close|raw', 'SPY|D|close|raw', '|D|sma(close,5)|raw', '|D|bogus|raw']) expect(parseReadKey(bad)).toBe(null)
+    expect(parseReadKey('SPY|D|close|raw')).toMatchObject({ base: 'SPY|D|close', sym: 'SPY', field: 'close', raw: true })
+    for (const bad of ['|W|close|raw', 'SPY|W|close|raw', '|D|sma(close,5)|raw', '|D|bogus|raw']) expect(parseReadKey(bad)).toBe(null)
   })
 })
 
@@ -203,7 +204,7 @@ describe('a Deepvue program walks the daily bars on an intraday chart (SEC-06)',
 // daily read is (SEC-15). An AMD 5 minute chart's bar.symbol('spy') at '1D', gaps 'raw', read SPY's SAME-DAY close:
 // 719.14 on Thu 12-17 10:35 AM (SPY's 12-17 close) and 727.39 on Fri 12-18 10:55 AM (the 12-18 close), while AMD's own
 // daily read on those bars was AMD's same-day close (507.18, 512.84). UCT read the LAST COMPLETED day there, one day behind.
-// (A weekly read is the other way: the last completed week, measured too; jsLaneWeeksOnDays.test.js.)
+// (A weekly or monthly read of the chart's symbol is the period the bar is inside too; jsLaneWeeksOnDays.test.js.)
 describe('another symbol\'s daily read in a Deepvue program, on an intraday chart', () => {
   const portOf = (name, header, resolve, compute, outs) => `var __dvH = { name: "${name}", pane: "own", ${header} };
 globalThis.__dvDef = { name: '${name}', panel: 'separate', params: {},

@@ -134,6 +134,42 @@ or of its own 15m decides nothing):
     whose native 15m and own 5m disagree on it (`absent_vendor_mixed`), another basis (`absent_basis`): kept as it is.
   `dry` flags and arbitrates (vendor reads included) and writes and publishes nothing for these bars; THE ABSENT LINE
   (`_log_absent`) and the largest cases (`ABSENT_CASES`) say what `1` would do.
+SUB-FLOOR ADOPT (2026-12-22, `PACK_RECONCILE_ADOPT` = 0 | dry (the default: counted) | 1, written only beside
+PACK_RECONCILE=1). WHY. A device paints its pack and repaints when /api/bars answers ANY other value (the client compares
+rows exactly, Object.is on o / h / l / c / v), and a prepared hidden layer is refused `stale`. Everything above acts only
+past the noise floor, so a bar whose four prices are the same at the store's grain and whose volume differs by less than
+max(FLOOR_SHARES, FLOOR_REL) was never flagged, never arbitrated and never installed (the one writer carries only the
+newest session and the days a build changed): it stayed different for as long as the pack reached back. The production
+parity of 2026-12-22 (tools/ffseed_intraday_parity.py, build 20261222T0422Z, 160 main tickers, pack vs /api/bars) found
+them the larger part of every difference: 60m 9,206 of 14,440 differing rows, 30m 6,868 of 7,829, 15m 531 of 1,173, 5m
+268 of 837 (a share or a few, both stores' 30m / 60m derived from different bases and roundings). The vendor cannot
+arbitrate them (it is below its own floor) and nothing is more right either way, so the decided authority holds: for a
+packed closed bar THE WORKER'S ROW IS THE ROW (docs/charts/one-writer.md section 2). For every such bar of a 5m / 15m /
+30m / 60m pack (any label; never the extended 60m, which bars-api resamples from its 15m and does not store, never 1m or
+D, which the one writer never writes either), whose stored row is not EXACTLY the pack's, bars-api writes the pack's bar
+over its row (`_adopt_write`: its OWN undo log FIRST, `pack_adopt_undo`, every row's pre- AND post-image; one `put_bars`
+per series and pack at the run's instant, past the one writer's yield gate; the (ticker, tf, ET day) marked in the one
+writer's `one_writer_authority` (INSERT OR IGNORE: an install's marker stands) so ONE_WRITER_YIELD=1 keeps the row from
+any bars-api re-deriver that would put back its own resample; the served caches cleared), at most `adopt_max()` rows a run
+(`capped` past it). Left as they are, counted: a high or low not the same price at the grain (`hl`: a wick, the
+arbitration's and the spike repair's, never adopted), a pack bar the write door would change (`off_grain`), a key an
+un-reverted split / basis repair wrote (`held`, `bars_regrain._held_keys`: BARS_REGRAIN_HELD's to settle), and a
+regular-session key of an extended-hours pack (`main_owned`: the main / ext pack of the same timeframe holds it, ONE
+pack per key, so the two never flip it night after night). Another basis, a flag, a missing or absent bar: never.
+`dry`: the same comparison, counted per pack (`adopt` in each pack's stats and the run's `adopt` line), nothing written.
+THE UNDO LOG IS ITS OWN (review of #5890, HIGH): the shared `reseal_changes` (CHANGES_MAX 3,000,000, never evicted: an
+operator's trim) holds the reseal's, the installs' and the arbitration's pre-images (504,102 rows on 2026-12-22), and a
+600,000-row night written BEFORE the same run's arbitration could have filled it and made `_correct_bars_api` and the
+next install raise UndoLogFull. `pack_adopt_undo` is adopt's alone: at most ADOPT_UNDO_MAX rows (`undo_full` past it:
+the rest is counted and waits), rows older than ADOPT_UNDO_KEEP_DAYS dropped at each run's start (a sub-floor value
+served for that many nights is the settled one, and its undo would find most keys moved anyway). Each night that
+writes is noted at its FIRST write (`_ADOPTED_FILE`, appended: a run a deploy kills mid-comparison is still on it).
+OFF: PACK_RECONCILE_ADOPT=0, then `undo_adopt(since)` on bars-api's leader: each adopted key whose stored row is STILL
+EXACTLY what adopt wrote (compare-and-set on the logged post-image; anything written since is `moved` and kept) gets its
+pre-image back, every night since `since` (default: all of them), killed attempts included; nothing else is touched (no
+other writer's rows, no seal lowered), the adopt markers of those days deleted; refused inside a trading day's
+09:25-16:05 ET. Set PACK_RECONCILE_ADOPT before the night's builds publish (~23:00 ET): the run marker carries it
+(`+adopt`), so a change after a pair was compared makes the pair compared again (its arbitration's vendor budget too).
 """
 from __future__ import annotations
 
@@ -264,6 +300,47 @@ ABSENT_REASON = "pack-reconcile-absent"
 DROP = "drop:"
 #: (BARS BARS-API LACKS) the absent cases a run logs line by line (the largest packed volume first)
 ABSENT_CASES = 50
+
+
+#: (SUB-FLOOR ADOPT) the one writer's marker `build` of an adopted day (`one_writer_authority`)
+ADOPT_BUILD = "adopt:"
+#: (SUB-FLOOR ADOPT) the rows one run writes at most (PACK_RECONCILE_ADOPT_MAX); past it, counted only (`capped`)
+ADOPT_MAX_DEFAULT = 600_000
+#: (SUB-FLOOR ADOPT) the timeframes a row is adopted in: the one writer's own (`one_writer.WRITE_TFS`)
+ADOPT_TFS = ("5", "15", "30", "60")
+#: (SUB-FLOOR ADOPT) the nights that wrote, each noted at its first write: {"nights": [{marker, at}]}
+_ADOPTED_FILE = "pack_reconcile_adopted.json"
+ADOPTED_NIGHTS_KEEP = 60
+#: (SUB-FLOOR ADOPT) adopt's OWN undo log: every adopted row's pre- and post-image
+ADOPT_UNDO_DDL = ("CREATE TABLE IF NOT EXISTS pack_adopt_undo (id INTEGER PRIMARY KEY AUTOINCREMENT, sym TEXT NOT NULL, "
+                  "tf TEXT NOT NULL, ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v REAL, po REAL, ph REAL, "
+                  "pl REAL, pc REAL, pv REAL, marker TEXT, at REAL NOT NULL)")
+ADOPT_UNDO_IDX = "CREATE INDEX IF NOT EXISTS pack_adopt_undo_key ON pack_adopt_undo (sym, tf, ts)"
+#: (SUB-FLOOR ADOPT) the rows adopt's undo log holds at most (PACK_RECONCILE_ADOPT_UNDO_MAX); past it nothing is written
+ADOPT_UNDO_MAX_DEFAULT = 2_000_000
+#: (SUB-FLOOR ADOPT) the days an adopted row's undo is kept
+ADOPT_UNDO_KEEP_DAYS = 30
+
+
+def adopt_mode() -> str:
+    """(2026-12-22) PACK_RECONCILE_ADOPT: "0" (nothing) | "dry" (the default: counted) | "1" (written, with
+    PACK_RECONCILE=1 only). Module doc, SUB-FLOOR ADOPT."""
+    m = os.environ.get("PACK_RECONCILE_ADOPT", "dry").strip().lower()
+    return m if m in ("0", "1") else "dry"
+
+
+def adopt_max() -> int:
+    try:
+        return max(0, int(os.environ.get("PACK_RECONCILE_ADOPT_MAX", ADOPT_MAX_DEFAULT)))
+    except ValueError:
+        return ADOPT_MAX_DEFAULT
+
+
+def adopt_undo_max() -> int:
+    try:
+        return max(0, int(os.environ.get("PACK_RECONCILE_ADOPT_UNDO_MAX", ADOPT_UNDO_MAX_DEFAULT)))
+    except ValueError:
+        return ADOPT_UNDO_MAX_DEFAULT
 
 
 #: the 8th field of a published row: the pack lacked this key; the worker may insert it (settle_share.apply_day)
@@ -431,6 +508,207 @@ def _verdict(pack: dict, mine: tuple, hl: bool = False) -> Optional[str]:
     return None
 
 
+def _on_grain(b: dict) -> bool:
+    """(SUB-FLOOR ADOPT) The pack's bar as the store's write door keeps it (`bars_sqlite._grained`): every price at
+    PRICE_DP decimals, whole shares. Another bar would be stored as another value than the device holds."""
+    try:
+        v = float(b.get("v") or 0)
+        return all(round(float(b[k]), 4) == float(b[k]) for k in "ohlc") and v == int(v)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _adoptable(b: dict, m: tuple) -> Optional[str]:
+    """(SUB-FLOOR ADOPT) What to do with pack bar `b` and this store's row `m` (ts, o, h, l, c, v) once `_verdict` said
+    None (under the noise floor, same basis): None when the row IS the bar exactly (what /api/bars serves is what the
+    device holds), "hl" when its high or low is not the same price at the grain (a wick: never adopted), "off_grain"
+    when the write door would store another value than the pack's (`_on_grain`), else "adopt"."""
+    try:
+        if all(float(b[k]) == float(m[i]) for k, i in (("o", 1), ("h", 2), ("l", 3), ("c", 4))) and \
+                float(b.get("v") or 0) == float(m[5] or 0):
+            return None
+    except (TypeError, ValueError):
+        return "off_grain"
+    if _hl_differs(b["h"], b["l"], m[2], m[3]):
+        return "hl"
+    return "adopt" if _on_grain(b) else "off_grain"
+
+
+def _adopt_undo_prepare(now: float) -> int:
+    """(SUB-FLOOR ADOPT) adopt's undo log made, its rows past ADOPT_UNDO_KEEP_DAYS dropped; the rows it holds."""
+    from api.services import bars_sqlite
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(ADOPT_UNDO_DDL)
+        c.execute(ADOPT_UNDO_IDX)
+        c.execute("DELETE FROM pack_adopt_undo WHERE at < ?", (float(now) - ADOPT_UNDO_KEEP_DAYS * 86400.0,))
+        c.commit()
+        return int(c.execute("SELECT COUNT(*) FROM pack_adopt_undo").fetchone()[0])
+
+
+def _note_night(marker: Optional[str], at: float) -> None:
+    """(SUB-FLOOR ADOPT) this night on `_ADOPTED_FILE`, once, at its first write (appended: every night and attempt)."""
+    got = _read_json(_ADOPTED_FILE).get("nights") or []
+    if not any(n.get("marker") == marker and n.get("at") == at for n in got):
+        got = (got + [{"marker": marker, "at": at}])[-ADOPTED_NIGHTS_KEEP:]
+        _write_json(_ADOPTED_FILE, {"nights": got})
+
+
+def _mark_adopted(c, sym: str, tf: str, keys: List[int], marker: Optional[str], at: float) -> None:
+    """(SUB-FLOOR ADOPT) the regular-session (ticker, tf, ET day) of `keys` held by the one writer's yield gate (an
+    install's own marker stands: INSERT OR IGNORE). Never raises."""
+    from api.services import one_writer
+    days = sorted({y for y in (one_writer._rth_ymd(int(k)) for k in keys) if y is not None})
+    if not days:
+        return
+    try:
+        c.execute(one_writer.AUTHORITY_DDL)
+        c.executemany("INSERT OR IGNORE INTO one_writer_authority (ticker, tf, ymd, build, at) VALUES (?, ?, ?, ?, ?)",
+                      [(sym, tf, y, ADOPT_BUILD + str(marker), float(at)) for y in days])
+    except Exception:  # noqa: BLE001 - the row is written all the same; only the gate does not keep it
+        log.warning("[pack-reconcile] could not mark %s %sm adopted days", sym, tf)
+
+
+def _adopt_write(sym: str, tf: str, held: Dict[int, tuple], rows: List[list], at: float,
+                 marker: Optional[str]) -> int:
+    """(SUB-FLOOR ADOPT) bars-api's rows of (sym, tf) at `rows`' keys made the pack's: the pre- and post-images in
+    `pack_adopt_undo` FIRST (committed), then ONE `put_bars` at `at` past the yield gate (`authority_bypass`; the derive
+    hook deferred: these rows ARE the rows), the days marked for the gate, the served caches cleared. The rows put."""
+    from api.services import bars_fetch, bars_sqlite, one_writer
+    S = str(sym).upper()
+    log_rows = [(S, str(tf), int(a[0]), *(held[int(a[0])][1:6]), *(float(x) for x in a[1:6]), marker, float(at))
+                for a in rows]
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.executemany("INSERT INTO pack_adopt_undo (sym, tf, ts, o, h, l, c, v, po, ph, pl, pc, pv, marker, at) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", log_rows)
+        _mark_adopted(c, S, str(tf), [int(a[0]) for a in rows], marker, at)
+        c.commit()
+    with one_writer.authority_bypass(), bars_fetch.derive_deferred():
+        n = int(bars_sqlite.put_bars(S, tf, [one_writer._bar(a) for a in rows], checked_at=at) or 0)
+    one_writer._invalidate(S, tf)
+    return n
+
+
+class _Adopter:
+    """(SUB-FLOOR ADOPT, `1`) Writes one series' adopted rows (`_adopt_write`), at most `left` rows a run and never past
+    adopt's own undo log's room (`undo_full`). Never raises: a failed series is counted (`failed`) and left as it is."""
+
+    def __init__(self, left: int, at: float, marker: Optional[str] = None, room: Optional[int] = None):
+        self.left, self.at, self.marker = int(left), float(at), marker
+        self.room = int(room) if room is not None else adopt_undo_max() - _adopt_undo_prepare(self.at)
+        self.stopped: Optional[str] = None
+        self.capped = self.failed = self.undo_full = 0
+        self.symbols: set = set()
+
+    def __call__(self, sym: str, tf: str, held: Dict[int, tuple], rows: List[list]) -> int:
+        if self.left <= 0:
+            self.capped += len(rows)
+            return 0
+        if len(rows) > self.left:
+            self.capped += len(rows) - self.left
+            rows = rows[:self.left]
+        if len(rows) > self.room:
+            self.undo_full += len(rows) - max(0, self.room)
+            rows = rows[:max(0, self.room)]
+            if self.stopped is None:
+                self.stopped = "undo-full"
+                log.error("[pack-reconcile] adopt stopped: its undo log holds %d rows (PACK_RECONCILE_ADOPT_UNDO_MAX)",
+                          adopt_undo_max())
+            if not rows:
+                return 0
+        try:
+            if not self.symbols:
+                _note_night(self.marker, self.at)
+            n = _adopt_write(sym, tf, held, rows, self.at, self.marker)
+        except Exception as e:  # noqa: BLE001 - this series stays as it is; the next run compares it again
+            self.failed += 1
+            log.warning("[pack-reconcile] adopting %s %sm failed: %s", sym, tf, type(e).__name__)
+            return 0
+        self.left -= len(rows)
+        self.room -= len(rows)
+        self.symbols.add(str(sym).upper())
+        return n
+
+
+def _adopt_summary(packs: List[dict], adopter: Optional[_Adopter], marker: Optional[str]) -> dict:
+    """(SUB-FLOOR ADOPT) The run's totals over its packs (`symbols`: symbol-packs) and one log line."""
+    tot = {"mode": adopt_mode(), "rows": 0, "symbols": 0, "written": 0, "hl": 0, "off_grain": 0, "held": 0,
+           "main_owned": 0}
+    for p in packs:
+        for k, v in (p.get("adopt") or {}).items():
+            tot[k] = tot.get(k, 0) + int(v or 0)
+    if adopter is not None:
+        tot.update(capped=adopter.capped, failed=adopter.failed, stopped=adopter.stopped, undo_full=adopter.undo_full,
+                   tickers_written=len(adopter.symbols))
+    log.warning("[pack-reconcile] adopt %s %s", marker, json.dumps(tot, sort_keys=True))
+    return tot
+
+
+def _in_session(now: Optional[datetime] = None) -> bool:
+    """A trading day's 09:25-16:05 ET (the one writer's busy window): no undo then."""
+    from api.services import one_writer
+    from api.services import rth_calendar as cal
+    now = now or datetime.now(_ET)
+    m = now.hour * 60 + now.minute
+    return cal.is_trading_day(now.date()) and one_writer.BUSY_FROM_MIN <= m < one_writer.BUSY_UNTIL_MIN
+
+
+def undo_adopt(since: float = 0.0, *, now: Optional[datetime] = None) -> dict:
+    """THE OFF SWITCH'S SECOND HALF (SUB-FLOOR ADOPT; module doc): after PACK_RECONCILE_ADOPT=0, every key adopted at
+    or after `since` (every night by default, killed attempts included) whose stored row is still EXACTLY the logged
+    post-image gets its pre-image back (one `put_bars` per series, past the yield gate; no seal lowered); a key written
+    since is `moved` and kept. Its undo rows and adopt markers go. bars-api's leader (Railway ssh): `python -c "from
+    api.services import pack_reconcile as p; print(p.undo_adopt())"`. Refused inside the session (`_in_session`).
+    {restored, series, moved} or {refused} / {error}."""
+    import sqlite3
+    from api.services import bars_fetch, bars_sqlite, one_writer
+    if _in_session(now):
+        return {"refused": "inside a trading day's 09:25-16:05 ET: run it after the close"}
+    c = bars_sqlite._conn()
+    try:
+        got = c.execute("SELECT id, sym, tf, ts, o, h, l, c, v, po, ph, pl, pc, pv FROM pack_adopt_undo WHERE at >= ? "
+                        "ORDER BY id", (float(since),)).fetchall()
+    except sqlite3.OperationalError:
+        got = []
+    if not got:
+        return {"error": "no adoption recorded"}
+    series: Dict[Tuple[str, str], Dict[int, list]] = {}
+    for r in got:                                       # per key: [first row (the pre-image), last row (post), ids]
+        k = series.setdefault((r[1], r[2]), {}).setdefault(int(r[3]), [r, r, []])
+        k[1] = r
+        k[2].append(int(r[0]))
+    res = {"restored": 0, "series": 0, "moved": 0}
+    for (sym, tf), keys in sorted(series.items()):
+        stored = _stored(c, sym, tf, min(keys), max(keys))
+        puts, ids, days = [], [], set()
+        for t, (first, last, kid) in sorted(keys.items()):
+            cur = stored.get(t)
+            if cur is None or any(float(cur[i]) != float(last[i + 8]) for i in range(1, 6)):
+                res["moved"] += 1                       # written since adopt: kept as it stands
+                continue
+            puts.append({"t": t, "o": first[4], "h": first[5], "l": first[6], "c": first[7], "v": first[8]})
+            ids.extend(kid)
+            days.add(one_writer._rth_ymd(t))
+        if puts:
+            with one_writer.authority_bypass(), bars_fetch.derive_deferred():
+                bars_sqlite.put_bars(sym, tf, puts, checked_at=time.time())
+            one_writer._invalidate(sym, tf)
+            res["restored"] += len(puts)
+            res["series"] += 1
+        with bars_sqlite._WRITE_LOCK:
+            w = bars_sqlite._conn()
+            w.executemany("DELETE FROM pack_adopt_undo WHERE id=?", [(i,) for i in ids])
+            try:
+                w.executemany("DELETE FROM one_writer_authority WHERE ticker=? AND tf=? AND ymd=? AND build LIKE ?",
+                              [(sym, tf, y, ADOPT_BUILD + "%") for y in days if y is not None])
+            except sqlite3.OperationalError:
+                pass
+            w.commit()
+    log.warning("[pack-reconcile] undo of the adoptions since %s: %s", since, json.dumps(res, sort_keys=True))
+    return res
+
+
 def _rth_key(t: int) -> bool:
     """A key of the regular session (the main / ext packs hold those only: `ffseed.is_rth_bar`, the same calendar)."""
     from api.services import rth_calendar as cal
@@ -468,7 +746,8 @@ def _sign(dv: int) -> str:
 
 
 def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watch=(),
-                 stop: Optional[Callable[[], Optional[str]]] = None, room: Optional[int] = None) -> dict:
+                 stop: Optional[Callable[[], Optional[str]]] = None, room: Optional[int] = None,
+                 adopt: Optional[Callable[[str, str, Dict[int, tuple], List[list]], int]] = None) -> dict:
     """One pack against this store. Appends each flagged bar to `out["flags"]` ({sym, pack, tf, t, packed, stored,
     dv, sign}) and each probe's facts to `out["probes"]`; returns the pack's counts. `label`: main | ext | eth | eth-ext
     (`is_eth`: eth 60 = the 15m resampled). `stop()`: a reason to stop now (the deadline, the quiet window), asked every symbol.
@@ -476,12 +755,16 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
     short of rows, not of trades. Over `breaker_pct()` of the compared bars flagged: an ERROR (`breaker`); the flags
     stay, every one past the noise floor (review HIGH, 4).
     (2026-12-18, FLAG CAP) `room`: the flags this pack may still add (None: no cap). A flag past it is never kept (a
-    missing / absent bar still counts toward its breaker); the pack stops there (`cut` "flags", `capped`)."""
+    missing / absent bar still counts toward its breaker); the pack stops there (`cut` "flags", `capped`).
+    (2026-12-22, SUB-FLOOR ADOPT) each pack of ADOPT_TFS but the extended 60m counts its bars under the floor whose row
+    is not exactly the pack's (`adopt` in its stats, unless PACK_RECONCILE_ADOPT=0); with `adopt` (`run` passes an
+    `_Adopter` on 1 / 1) each symbol's are written through it: the comparison's only write."""
     from api.services import bars_sqlite
     from api.services import ffseed_format as fmt
     c = conn or bars_sqlite._conn()
     tr = fmt.read_trailer(data)
     eth60 = is_eth(label) and tf == "60"
+    adopting = tf in ADOPT_TFS and not eth60 and adopt_mode() != "0"
     hl, missing = hl_on() and tf != "D", missing_on() and tf != "D"
     absent = absent_mode() != "0" and tf in COMPARE_TFS
     st = {"pack": label, "tf": tf, "symbols": 0, "bars": 0, "absent": 0, "basis": 0, "flagged": 0, "eth_partial": 0,
@@ -492,6 +775,8 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         st.update(missing=0, missing_breaker=False)
     if absent:
         st.update(absent_flagged=0, absent_outside=0, absent_breaker=False)
+    if adopting:
+        st["adopt"] = {"rows": 0, "symbols": 0, "written": 0, "hl": 0, "off_grain": 0, "held": 0, "main_owned": 0}
     lacking: List[dict] = []
     gaps: List[dict] = []
     n_lacking = n_gaps = 0
@@ -520,11 +805,20 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
         st["symbols"] += 1
         lo, hi = int(served[0]["t"]), int(served[-1]["t"])
         mine = _eth_hours(c, sym, lo, hi) if eth60 else _stored(c, sym, tf, lo, hi)
+        take: List[list] = []                           # (SUB-FLOOR ADOPT) this symbol's rows to make the pack's
         for b in served:
             st["bars"] += 1
             t = int(b["t"])
             m = mine.get(t)
             v = None if m is None else _verdict(b, m, hl)
+            if adopting and m is not None and v is None:
+                a = _adoptable(b, m)
+                if a == "adopt" and is_eth(label) and _rth_key(t):
+                    st["adopt"]["main_owned"] += 1      # ONE pack per key: the main / ext pack of this timeframe
+                elif a == "adopt":
+                    take.append([t, float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(float(b.get("v") or 0))])
+                elif a:
+                    st["adopt"][a] += 1
             if m is not None and v != "basis":
                 d0 = int(round(float(m[5] or 0))) - int(round(float(b.get("v") or 0)))
                 if d0:
@@ -563,6 +857,18 @@ def compare_pack(data: bytes, label: str, tf: str, out: dict, *, conn=None, watc
                     st["flagged_hl"] += 1
                 if keep():
                     out["flags"].append(f)
+        if take:
+            from api.services import bars_regrain
+            held_keys = bars_regrain._held_keys(c, sym, tf)  # an un-reverted split / basis repair's rows: never
+            if held_keys:
+                n0 = len(take)
+                take = [a for a in take if int(a[0]) not in held_keys]
+                st["adopt"]["held"] += n0 - len(take)
+        if take:
+            st["adopt"]["rows"] += len(take)
+            st["adopt"]["symbols"] += 1
+            if adopt is not None:
+                st["adopt"]["written"] += int(adopt(sym, tf, mine, take) or 0)
         if missing:
             # (BARS THE PACK LACKS) bars-api's rows inside this symbol's packed span that the pack does not hold
             packed = {int(b["t"]) for b in served}
@@ -1492,6 +1798,10 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
             return None
         watch = probes()
         refused = load_refused(get)
+        # (SUB-FLOOR ADOPT) written only on 1 / 1, at this run's instant, inside the comparison (a resumed comparison
+        # adopts nothing more: its first attempt wrote what it found)
+        adopter = (_Adopter(adopt_max(), float(now if now is not None else time.time()), marker)
+                   if m == "1" and adopt_mode() == "1" else None)
         compared, progress = _load_progress(marker)
         if compared is not None:                        # an earlier attempt of this marker finished the comparison
             acc, packs = compared["acc"], compared["packs"]
@@ -1515,7 +1825,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     continue
                 flags0 = len(acc["flags"])
                 room = fair_share(cap - len(acc["flags"]), sharing) if shares else None
-                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop, room=room)
+                st = compare_pack(data, label, tf, acc, watch=watch, stop=stop, room=room, adopt=adopter)
                 del data
                 if shares:
                     sharing -= 1
@@ -1545,6 +1855,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
                     _drop(_COMPARED_FILE)
                     log.warning("[pack-reconcile] comparison of %s not saved for a resume: %d flags (cap %d)", marker,
                                 len(acc["flags"]), RESUME_MAX_FLAGS)
+        adopted = _adopt_summary(packs, adopter, marker)
         # (2026-12-17, OWN LOOP) said BEFORE the arbitration, so a run a deploy kills there is still seen
         log.warning("[pack-reconcile] compared %s: %d flags, %d packs (%d cut), %s in %.0f s; arbitration resumes %d "
                     "symbols", marker, len(acc["flags"]), len(packs), sum(1 for p in packs if p.get("cut")),
@@ -1593,7 +1904,7 @@ def run(*, get: Optional[Callable[[str], Optional[bytes]]] = None, put: Optional
               "absent_outside": sum(int(p.get("absent_outside") or 0) for p in packs),
               "absent_breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("absent_breaker")],
               "dv_hist": {f"{p['pack']}:{p['tf']}": p.get("dv_hist") for p in packs if p.get("dv_hist")},
-              "breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("breaker")],
+              "breakers": [f"{p['pack']}:{p['tf']}" for p in packs if p.get("breaker")], "adopt": adopted,
               "bytes_raw": len(raw), "bytes_gz": len(body), "ms": round((time.monotonic() - t0) * 1000.0, 1),
               "cpu_s": round(time.thread_time() - cpu0, 2), "rss_peak_kb": _rss_peak_kb(),
               "window_checks": checks["window"], "stopped": stopped, "cut": bool(stopped), "uploaded": ok,
@@ -1684,7 +1995,8 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         main, eth = _manifests(get or data_sync.get_bytes)
         if main is None:
             return None
-        marker = f"{m}|{main.get('build')}|{(eth or {}).get('build')}"
+        # (SUB-FLOOR ADOPT) the switch is in the marker: turned on after a pair was compared, the pair is compared again
+        marker = f"{m}{'+adopt' if m == '1' and adopt_mode() == '1' else ''}|{main.get('build')}|{(eth or {}).get('build')}"
         prev = _read_json(_DONE_FILE)
         if prev.get("marker") == marker and not (prev.get("failed") and int(prev.get("failures") or 0) < RETRIES):
             return None

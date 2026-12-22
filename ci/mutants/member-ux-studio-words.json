@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, items 15 and 20 (copy only): going back has one verb and two named lists in the studio, with its rule said where the lists are; the studio's own labels use a trader's words (no stand-in, pane, reads, fired, Revert).",
+ "mutants": [
+  {
+   "id": "WD-1",
+   "mutant": "a list row goes back under a different name from the conversation's own button",
+   "file": "app/src/components/chart/builder/studio/studioWords.js",
+   "from": "export const GO_BACK = GO_BACK_TO_THIS",
+   "to": "export const GO_BACK = 'Go back'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/studioWords.test.jsx",
+   "expectRed": "going back has one verb"
+  },
+  {
+   "id": "WD-2",
+   "mutant": "an indicator saved once (nothing to go back to) offers Versions",
+   "file": "app/src/components/chart/builder/studio/studioWords.js",
+   "from": "  if (savedVersions > 1) return",
+   "to": "  if (savedVersions >= 1) return",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/studioWords.test.jsx",
+   "expectRed": "Earlier steps (3)"
+  },
+  {
+   "id": "WD-3",
+   "mutant": "the card says \"pane\" again",
+   "file": "app/src/components/chart/builder/studio/studioWords.js",
+   "from": "'In its own panel below the chart'",
+   "to": "'In its own pane'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/studioWords.test.jsx",
+   "expectRed": "without the word"
+  },
+  {
+   "id": "WD-4",
+   "mutant": "a count says the signal fired",
+   "file": "app/src/components/chart/builder/studio/fireCount.js",
+   "from": "  return `Happened ${fire.count === 1",
+   "to": "  return `Fired ${fire.count === 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/studioWords.test.jsx",
+   "expectRed": "never \"fired\""
+  },
+  {
+   "id": "WD-5",
+   "mutant": "the footer opens the same list under a second name (History)",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "{historyLabel({ savedVersions: hasSavedVersions ? open.version : 0, steps: stepCount, count: false })}",
+   "to": "{'History'}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/studioWords.test.jsx",
+   "expectRed": "under the same name"
+  },
+  {
+   "id": "WD-6",
+   "mutant": "the rule of going back is not said where the lists are",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "data-testid=\"create-indicator-history-rule\">{GO_BACK_RULE}</p>",
+   "to": "data-testid=\"create-indicator-history-rule\">{''}</p>",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/studioWords.test.jsx",
+   "expectRed": "under the same name"
+  },
+  {
+   "id": "WD-7",
+   "mutant": "a saved version is brought back under its own verb (Use this)",
+   "file": "app/src/components/chart/builder/studio/SavedVersionsList.jsx",
+   "from": "onClick={() => onUse(v.version)}>{GO_BACK}</button>}",
+   "to": "onClick={() => onUse(v.version)}>Use this</button>}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/studioWords.test.jsx",
+   "expectRed": "goes back with the same words as a step"
+  },
+  {
+   "id": "WD-8",
+   "mutant": "the choice popover says \"reads:\" again",
+   "file": "app/src/components/chart/builder/studio/studioWords.js",
+   "from": "(topic ? `${topic} is taken to mean:` : 'It is taken to mean:')",
+   "to": "(topic ? `${topic} reads:` : 'It reads:')",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/studioWords.test.jsx",
+   "expectRed": "taken to mean"
+  }
+ ]
+}

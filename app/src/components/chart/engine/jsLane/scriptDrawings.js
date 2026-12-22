@@ -65,6 +65,8 @@ export const SCRIPT_DRAWING_GUARDS = Object.freeze({
 
 /** The drawing note's key for drawings last written on the bar still forming. */
 export const SCRIPT_FORMING_NOTE_KEY = 'script:forming-drawings'
+/** The drawing note's key for drawings missing because newer ones of their kind took their place. */
+export const SCRIPT_DROPPED_NOTE_KEY = 'script:dropped-drawings'
 
 const FAMILY = Object.freeze({ label: 'label', box: 'box', line: 'line', table: 'table', linefill: 'linefill', polyline: 'polyline' })
 
@@ -216,6 +218,11 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     } else if (o.type === 'marker') {
       // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
       const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
+      // ⭐⭐ (2026-12-21, capability N535: a trade's result on its exit marker read "0", "0.17", "-0.54") a PERCENT output's
+      // value is written as one (`markerPrimitive.percentText`): with its % sign, and with its + or - where the output is
+      // a result (`format: 'signedPercent'`). An output only labelled as a percent counts (`withPercentOf`).
+      const shown = from.textFrom ? withPercentOf(meta.outputs[o.text]) : null
+      const textFormat = shown && shown.format === 'percent' ? { textFormat: shown.signed === true ? 'signedPct' : 'pct' } : {}
       // (2026-12-04, capability matrix B0060) the script's own shape, one the chart draws; else the arrow at the bar
       const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}
       // (2026-12-09, visual step 13) Pine's plotchar: the character as the marker's text, on a circle unless a shape is named
@@ -229,9 +236,12 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // (2026-12-16) a signal that names no size and carries no text is drawn at the caller's size (`jsScriptAnswer.MARKER_SIZE`)
       const size = Number.isFinite(o.size) ? { size: o.size }
         : Number.isFinite(marker.size) && !at.at && !char.text && !words.text && !from.textFrom ? { size: marker.size } : {}
+      // ⭐ (2026-12-22) a ported Deepvue program's size in pixels (`prelude.js`, `m.px`): drawn at Deepvue's scale
+      // (`markerPrimitive.dvSide`); a Pine or JavaScript size names a multiplier and never sets it
+      const px = Number.isFinite(o.px) && o.px > 0 ? { px: o.px } : {}
       // (2026-12-15) a marker coloured bar by bar (`barColor: true`): its colour column, as a line's (`binder` colours each glyph)
       const byBar = o.barColor === true ? packed(`${key}__color`) : {}
-      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...edgeOr(marker, o.position), ...shape, ...char, ...words, ...from, ...at, ...size } })
+      plots.push({ ...base, style: 'markers', ...byBar, marker: { ...edgeOr(marker, o.position), ...shape, ...char, ...words, ...from, ...textFormat, ...at, ...size, ...px } })
       if (at.at) plots.push(hidden(at.at, `${label} price`))
       if (o.barColor === true) plots.push(hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'value') {
@@ -308,12 +318,25 @@ export function formingDrawingsSentence(ids) {
     + `(${shown}${ids.length > 5 ? ', ...' : ''}); ${ids.length === 1 ? 'it' : 'they'} can move or disappear when that bar closes`
 }
 
+const KIND_WORDS = Object.freeze({ label: ['label', 'labels'], box: ['box', 'boxes'], line: ['line', 'lines'], table: ['table', 'tables'],
+  linefill: ['fill between lines', 'fills between lines'], polyline: ['path', 'paths'] })
+/** What the member reads when a run drew more of a kind than the chart keeps, or null: `dropped` is the run's own count by
+ *  kind (`jsRun.js`), `kept` how many of each kind stay (`drawingBounds.json`). */
+export function droppedDrawingsSentence(dropped, kept) {
+  const parts = Object.keys(KIND_WORDS).filter((k) => dropped && Number.isFinite(dropped[k]) && dropped[k] > 0)
+    .map((k) => `${dropped[k].toLocaleString('en-US')} older ${KIND_WORDS[k][dropped[k] === 1 ? 0 : 1]}`)
+  if (!parts.length) return null
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+  const one = parts.length === 1 && /^1 /.test(list)
+  return `${list} ${one ? 'is' : 'are'} not drawn: the chart keeps this indicator's newest ${kept} of each kind`
+}
+
 /**
  * The run's drawings as the object lane's payload (`runtime/runtimeObjects.js::runtimeObjectsOf` reads it), or null when
  * the script drew nothing. `forming` (true / false / null): is the chart's newest bar still forming (null: not known,
- * read as forming, never as closed).
+ * read as forming, never as closed). `dropped`, `kept`: what the run says is missing (`droppedDrawingsSentence`).
  */
-export function scriptObjectsPayload(drawings, { barCount, forming = null } = {}) {
+export function scriptObjectsPayload(drawings, { barCount, forming = null, dropped = null, kept = null } = {}) {
   const list = Array.isArray(drawings) ? drawings : []
   if (!list.length) return null
   const last = barCount - 1
@@ -330,7 +353,9 @@ export function scriptObjectsPayload(drawings, { barCount, forming = null } = {}
     if (forming !== false && d.at === last) formingIds.push(String(d.id))
   }
   if (!live.length) return null
-  const notes = formingIds.length ? { [SCRIPT_FORMING_NOTE_KEY]: formingDrawingsSentence(formingIds) } : null
+  const missing = droppedDrawingsSentence(dropped, kept)
+  const notes = formingIds.length || missing ? { ...(missing ? { [SCRIPT_DROPPED_NOTE_KEY]: missing } : {}),
+    ...(formingIds.length ? { [SCRIPT_FORMING_NOTE_KEY]: formingDrawingsSentence(formingIds) } : {}) } : null
   return { live, withheld: {}, reason: null, status: 'ok', pineVersion: null, formingIds,
     // ⭐ (2026-12-12) text with no colour of its own is drawn readable, never in Pine's default (`objectTextContrast.js`)
     readableText: true,

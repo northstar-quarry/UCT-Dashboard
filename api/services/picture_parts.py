@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from api.services import capped_call
 
@@ -605,16 +605,60 @@ def with_not_held(result: Any, plan: Any) -> Any:
 #: the reader's own gates) never refuses the turn. The turn is built from the member's words, and the reply says so.
 PICTURE_UNREAD_LINE = "UCT could not read the picture, so this is built from your words alone."
 
+#: ⭐ (2026-12-22) WHY, AND WHAT TO DO, by the picture reader's own gate (`definition_conversation.picture_of`). The line
+#: above said that the picture was not read and never why, so a member could only send the same file again. Each gate
+#: has a sentence that goes BEFORE the line (what was wrong with the picture) and one AFTER it (the step that helps);
+#: a gate with no entry here, and a turn whose gate is not known, gets the line alone, as before. The file rules are
+#: the reader's (`indicator_from_image.MEDIA_TYPES`, `MAX_IMAGE_BYTES`): read where they are said, never restated.
+_PICTURE_KIND_NAMES: Mapping[str, str] = {"image/png": "PNG", "image/jpeg": "JPEG", "image/gif": "GIF",
+                                           "image/webp": "WebP"}
 
-def with_picture_unread(result: Any) -> Any:
-    """The turn's answer with `PICTURE_UNREAD_LINE` added to its reply (and its envelope's), once. Never raises."""
+
+def _picture_kinds() -> str:
+    """The kinds of picture the reader takes, as a member reads them: "PNG, JPEG, GIF or WebP"."""
+    from api.services import indicator_from_image as vision
+    names = [_PICTURE_KIND_NAMES.get(t, t.split("/")[-1].upper()) for t in _PICTURE_KIND_NAMES if t in vision.MEDIA_TYPES]
+    names += sorted(t.split("/")[-1].upper() for t in vision.MEDIA_TYPES if t not in _PICTURE_KIND_NAMES)
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
+
+
+def _picture_ceiling() -> str:
+    """The reader's size ceiling in round megabytes: "5 MB"."""
+    from api.services import indicator_from_image as vision
+    return f"{vision.MAX_IMAGE_BYTES / (1024 * 1024):g} MB"
+
+
+def picture_unread_why(gate: Any) -> Tuple[str, str]:
+    """(the sentence before `PICTURE_UNREAD_LINE`, the sentence after it) for one of the reader's gates; ("", "")
+    for a gate with nothing more to say. Never raises."""
+    try:
+        if gate == "vision:disabled":
+            return ("Reading pictures is switched off at the moment.",
+                    "Describe what the picture shows in words and it can be built from those.")
+        if gate == "vision:image-too-large":
+            return (f"The picture is larger than {_picture_ceiling()}, the most that can be read.",
+                    "Crop it to the indicator, or save it smaller, then attach it again.")
+        if gate == "vision:image-type":
+            return (f"The file is not a {_picture_kinds()} picture, or its contents are not what its name says.",
+                    "Take a new screenshot and attach that.")
+        if gate == "vision:no-image":
+            return ("The picture arrived empty.", "Attach it again.")
+    except Exception:                              # noqa: BLE001
+        pass
+    return ("", "")
+
+
+def with_picture_unread(result: Any, gate: Any = None) -> Any:
+    """The turn's answer with `PICTURE_UNREAD_LINE` added to its reply (and its envelope's), once, with why the picture
+    was not read and the step that helps when ``gate`` (the reader's own) says (`picture_unread_why`). Never raises."""
     try:
         if not isinstance(result, Mapping):
             return result
         said = str(result.get("reply") or "")
         if PICTURE_UNREAD_LINE in said:
             return result
-        said = f"{said} {PICTURE_UNREAD_LINE}".strip()
+        why, step = picture_unread_why(gate)
+        said = " ".join(part for part in (said, why, PICTURE_UNREAD_LINE, step) if part).strip()
         env = result.get("envelope")
         return {**result, "reply": said, **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
     except Exception:                              # noqa: BLE001

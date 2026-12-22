@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "queue item 7 (2026-12-22): a JavaScript indicator keeps the newest 500 drawings OF EACH KIND (prelude.js::__oadd) instead of stopping at its 501st; a dropped line takes its fills, a drawing that comes back is not said to be missing, and both lanes answer `dropped` by kind.",
+ "mutants": [
+  {
+   "id": "KN-1",
+   "mutant": "the newest is dropped, not the oldest",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "var old = kept.keys().next().value; __odrop",
+   "to": "var old = Array.from(kept.keys()).pop(); __odrop",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "501 labels and a box"
+  },
+  {
+   "id": "KN-2",
+   "mutant": "one bound for all kinds together",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  while (kept.size >= __caps.maxDrawings) { var old",
+   "to": "  while (__objs.size >= __caps.maxDrawings) { if (!kept.size) kept = __kept(__objs.values().next().value.kind); var old",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "501 labels and a box"
+  },
+  {
+   "id": "KN-3",
+   "mutant": "a drawing that comes back is still said to be missing",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (__gone.size) __ofound(id);\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "one line too many"
+  },
+  {
+   "id": "KN-4",
+   "mutant": "a dropped line leaves its fills",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (o.fills) o.fills.forEach(function (fid) { var f = __objs.get(fid); if (f) __otake(fid, f); });",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "a dropped line takes its fills"
+  },
+  {
+   "id": "KN-5",
+   "mutant": "a fill on a dropped line stops the run",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "    if (a !== b && (lostA || lostB)",
+   "to": "    if (false && (lostA || lostB)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "a dropped line takes its fills"
+  },
+  {
+   "id": "KN-6",
+   "mutant": "a fill on a line never drawn is let through",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "(__gone.has(id1) ? __gone.get(id1).kind === \"line\" : __goneMore)",
+   "to": "true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "a fill on a line never drawn"
+  },
+  {
+   "id": "KN-7",
+   "mutant": "a removed drawing is still said to be missing",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "    if (lost) { if (lost.fills) lost.fills.forEach(__ofound); __ofound(id); was = was || true; }",
+   "to": "    if (lost) was = was || true;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "what the script removes itself"
+  },
+  {
+   "id": "KN-8",
+   "mutant": "a fill moved to other lines still goes with the ones it left",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (was && kind === \"linefill\") __ofillOff(id, was);",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "a fill moved to other lines"
+  },
+  {
+   "id": "KN-9",
+   "mutant": "the background worker drops the count",
+   "file": "app/src/components/chart/engine/jsLane/jsWorkerCore.js",
+   "from": "drawings: r.drawings, dropped: r.dropped }",
+   "to": "drawings: r.drawings }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "the background worker answers the same count"
+  }
+ ]
+}

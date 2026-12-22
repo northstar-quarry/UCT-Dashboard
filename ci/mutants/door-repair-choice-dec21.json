@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-21) one rule for the turn's one repair call: which finding gets it, and which build ships after it.",
+ "mutants": [
+  {
+   "id": "RC-1",
+   "mutant": "a self-check repair that comes back worse than the draft is shipped",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if (verify_repaired and fallback is not None and door_repair_choice.repair_is_worse(",
+   "to": "                if (False and fallback is not None and door_repair_choice.repair_is_worse(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_repair_choice.py",
+   "expectRed": "test_THE_TURN_a_repair_that_comes_back_worse_is_not_shipped"
+  },
+  {
+   "id": "RC-2",
+   "mutant": "an output that shows nothing weighs no more than one that shows too much",
+   "file": "api/services/door_repair_choice.py",
+   "from": "SHOWS_NOTHING_WEIGHT = 2",
+   "to": "SHOWS_NOTHING_WEIGHT = 1",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_repair_choice.py",
+   "expectRed": "test_what_the_member_cannot_see_weighs_more_than_what_shows_too_much"
+  },
+  {
+   "id": "RC-3",
+   "mutant": "the member's own level is not recognised when the setting is read through another name",
+   "file": "api/services/door_self_verify.py",
+   "from": "    source = door_repair_choice.settings_spelled_out(source)\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_repair_choice.py",
+   "expectRed": "test_THE_TURN_the_members_level_read_through_another_name_is_never_sent_back"
+  },
+  {
+   "id": "RC-4",
+   "mutant": "a cancel that arms again at once is repaired only inside the hint budget",
+   "file": "api/services/door_self_verify.py",
+   "from": "MUST_REPAIR = (\"trade-hand-kept\", \"state-rearms\")",
+   "to": "MUST_REPAIR = (\"trade-hand-kept\",)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_repair_choice.py",
+   "expectRed": "test_a_cancel_that_arms_again_at_once_is_repaired_whenever_a_call_fits"
+  },
+  {
+   "id": "RC-5",
+   "mutant": "a repair of the reply's wording leaves the draft's self-check findings unsaid",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    if drafted.findings:",
+   "to": "                    if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_repair_choice.py",
+   "expectRed": "test_THE_TURN_a_wording_repair_carries_the_drafts_self_check"
+  },
+  {
+   "id": "RC-6",
+   "mutant": "a repair no worse than its draft is thrown away",
+   "file": "api/services/door_repair_choice.py",
+   "from": "    return before > 0 and after > before",
+   "to": "    return before > 0 and after >= before",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_repair_choice.py",
+   "expectRed": "test_a_repair_is_worse_only_when_more_stands_against_it"
+  }
+ ]
+}

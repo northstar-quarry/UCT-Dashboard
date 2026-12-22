@@ -181,7 +181,9 @@ export function buildTable(tb, doc) {
         continue
       }
       // ⭐ Engine 52 — a v6 int `text_size` (points) on the words' scale (`textSizePx`)
-      const px = textSizePx((cell && cell.text_size !== undefined && cell.text_size !== null) ? cell.text_size : 'normal', 'boxTable')
+      // ⭐ (2026-12-22, Deepvue 134 at 10 and 22 at 11) a ported Deepvue table's number is its pixels (⚰️ 11 and 12 were drawn at 14)
+      const px = tb.ported && typeof cell.text_size === 'number' ? cell.text_size
+        : textSizePx((cell && cell.text_size !== undefined && cell.text_size !== null) ? cell.text_size : 'normal', 'boxTable')
       // ⭐⭐ THE AUTHOR'S `text_formatting`, AND IT IS TWO INDEPENDENT AXES.
       //
       // ⚰️ THERE WAS NO `fontWeight` IN THIS FILE AT ALL. Pine's

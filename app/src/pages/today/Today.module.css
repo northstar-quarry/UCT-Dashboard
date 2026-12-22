@@ -153,7 +153,13 @@
 .chg { font-variant-numeric: tabular-nums; font-size: 14px; min-width: 72px; text-align: right; color: var(--text-muted, #a9a59b); }
 .up { color: var(--m-up, var(--gain)); }
 .down { color: var(--m-down, var(--loss)); }
+/* A quote the stream reports stale is dimmed (top-tier audit #5): no flash, it simply reads as old until it ticks. */
+.row[data-stale] .px, .row[data-stale] .chg { opacity: 0.45; }
 .skeleton { height: 64px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
+/* The two cards at the top of Today hold about what they will draw: the Wire's date, five lines and a row of chips; the
+   alerts card's heading and three rows. A shorter or longer answer still moves the page a little, never a card's height. */
+.skeletonWire { height: 188px; }
+.skeletonAlerts { height: 132px; }
 .linkBtn { background: none; border: 0; padding: 0; color: var(--m-accent, var(--ut-gold)); font: inherit; cursor: pointer; }
 
 .sheetHint { margin: 0 0 8px; font-size: 14px; color: var(--text-muted, #a9a59b); }

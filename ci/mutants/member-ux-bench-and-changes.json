@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, items 22 and 23: a draft on the bench is asked about before a new indicator or Discard takes it (keep working, keep it then start new, or throw it away), never lost silently; and after a follow-up one line says what changed, read off the indicator before and after the turn (a setting's value, a setting added or removed, something drawn added or removed) and nothing else.",
+ "mutants": [
+  {
+   "id": "BC-1",
+   "mutant": "a number an edit only moved is reported as changed (settings paired by place before by name and value)",
+   "file": "app/src/components/chart/builder/studio/whatChanged.js",
+   "from": "  pair((x, y) => x.name === y.name && x.value === y.value)                    // not changed, wherever it sits now",
+   "to": "  pair((x, y) => x.id === y.id && x.name !== y.name)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchAndChanges.test.jsx",
+   "expectRed": "what a follow-up changed"
+  },
+  {
+   "id": "BC-2",
+   "mutant": "two different kinds of indicator are compared, so every setting reads as new",
+   "file": "app/src/components/chart/builder/studio/whatChanged.js",
+   "from": "  if (!b || !a || b.kind !== a.kind) return null",
+   "to": "  if (!b || !a) return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchAndChanges.test.jsx",
+   "expectRed": "two different kinds of indicator are not compared"
+  },
+  {
+   "id": "BC-3",
+   "mutant": "a settings field's own change carries the line too",
+   "file": "app/src/components/chart/builder/studio/whatChanged.js",
+   "from": "    if (e.kind === 'patched' && !e.bySetting && before && after) diff = whatChanged(before, after, { tf })",
+   "to": "    if (e.kind === 'patched' && before && after) diff = whatChanged(before, after, { tf })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchAndChanges.test.jsx",
+   "expectRed": "a change made by asking carries it"
+  },
+  {
+   "id": "BC-4",
+   "mutant": "the conversation never compares the turn (no line under any follow-up)",
+   "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+   "from": "      return take(withStillFinishing(withWhatChanged(out, { before: before.working, priorJs: priorProgram(prior, script, open && open.def), tf })))",
+   "to": "      return take(withStillFinishing(out))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchAndChanges.test.jsx",
+   "expectRed": "the reply is followed by what changed"
+  },
+  {
+   "id": "BC-5",
+   "mutant": "Discard throws a built draft away with no question",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "onClick={editMode ? askOrCancel : (hasBench ? () => setBenchAsk(ASK_DISCARD) : cancel)}",
+   "to": "onClick={editMode ? askOrCancel : cancel}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchAndChanges.test.jsx",
+   "expectRed": "with something built it asks"
+  },
+  {
+   "id": "BC-6",
+   "mutant": "a save that did not happen still starts a new indicator (the draft is lost)",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "    if (!res.ok) { setBenchAsk(null); return }",
+   "to": "    if (!res.ok) { setBenchAsk(null) }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchAndChanges.test.jsx",
+   "expectRed": "a save that does not happen starts nothing over"
+  },
+  {
+   "id": "BC-7",
+   "mutant": "keeping the draft is no longer the first answer when starting a new one",
+   "file": "app/src/components/chart/builder/studio/benchWords.js",
+   "from": "      { id: 'keep', label: 'Keep working on this one', keeps: true },\n      ...keepers,",
+   "to": "      ...keepers,\n      { id: 'keep', label: 'Keep working on this one', keeps: true },",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchAndChanges.test.jsx",
+   "expectRed": "keep working is first"
+  },
+  {
+   "id": "BC-8",
+   "mutant": "\"Add this one to my chart\" saves it without adding it to the chart",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "    const res = await conv.save(answer === 'add'\n",
+   "to": "    const res = await conv.save(answer === 'never'\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/benchAndChanges.test.jsx",
+   "expectRed": "saves it, adds it"
+  }
+ ]
+}

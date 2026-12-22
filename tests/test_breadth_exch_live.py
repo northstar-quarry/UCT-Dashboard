@@ -594,3 +594,26 @@ def test_the_committed_exception_file_is_pinned_and_names_exactly_two_sessions()
     for e in ex.values():
         assert (e["true_owner_vintage"], e["substitute_vintage"]) == ("p202609292209", "p202609302026")
         assert e["substitute_hashes"]["last_session"] == "2026-09-29"
+
+
+# ── US parity: a ratio the publication declared absent by rule (2026-12-03, refused from 12-05 on) ──
+def _parity_case():
+    v = (1.0, 2.0, 0.5, 1.5, "s")
+    vals = {("us", m): v for m in ("advancing", "ratio_5day", "ratio_10day", "unchanged")}
+    vals[("nyse", "ratio_5day")] = v
+    return v, vals, {("2026-12-03", "advancing"): v}
+
+
+def test_us_parity_accepts_only_what_the_publication_declared_absent():
+    _v, vals, rows = _parity_case()
+    got = lc.us_parity(vals, rows, "2026-12-03", ["ratio_10day", "ratio_5day"])
+    assert got == {"exact": 1, "mismatch": [], "missing": 0, "absent_by_rule": ["ratio_10day", "ratio_5day"]}
+    assert lc.us_parity(vals, rows, "2026-12-03", ["ratio_5day"])["missing"] == 1     # undeclared: refuses
+    assert lc.us_parity(vals, rows, "2026-12-03", None)["missing"] == 2
+
+
+def test_us_parity_never_excuses_another_metric_or_a_different_value():
+    v, vals, _rows = _parity_case()
+    assert lc.us_parity(vals, {}, "2026-12-03", ["advancing", "ratio_5day", "ratio_10day"])["missing"] == 1
+    other = {("2026-12-03", m): (9.0,) + v[1:] for m in ("advancing", "ratio_5day", "ratio_10day")}
+    assert len(lc.us_parity(vals, other, "2026-12-03", ["ratio_5day", "ratio_10day"])["mismatch"]) == 3

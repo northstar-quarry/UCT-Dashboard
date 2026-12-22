@@ -1,9 +1,30 @@
 {
  "_": "Phone performance budgets, enforced by tools/phone_perf_budgets.py in the WebKit lane (.github/workflows/mobile-webkit-audit.yml). EDITED BY HAND, only when a line is moved ON PURPOSE (raising one is the owner's call; say why in the commit). Bytes are GZIP JavaScript from the Vite manifest: entry = index.html's static closure, a route = its roots' static closure minus the entry. max_gz = floor(baseline_gz * 1.05). switch = the in-app route switch on WebKit at iPhone size, median of 3 rounds on a shared CI runner: a smoke with a wide line, never a speed proof.",
  "entry": {
-  "baseline_gz": 419675,
-  "max_gz": 440658,
-  "baseline_from": "master 87ae1217a7 (2026-12-19), Vite build, gzip level 9 per chunk; max = floor(baseline x 1.05)"
+  "baseline_gz": 346275,
+  "max_gz": 363588,
+  "baseline_from": "#5945 merged with master 6b47423d5 (2026-12-22), Vite build, gzip level 9 per chunk; max = floor(baseline x 1.05). The editor's 90 KB left the entry for /journal"
+ },
+ "always_mounted": {
+  "_": "The lazy chunks the app SHELL mounts on every page for a signed-in member (not the entry, not a route), measured on production 2026-12-22 as the chunks every page requested. STATIC closure of these roots minus the entry: what such a chunk lazy-loads later is on demand and not counted. Added after the voice layer carried the chart engine onto every page (759 KB compressed, #5818) with no budget line moving. Mounting a new always-on lazy chunk in App.jsx or Layout.jsx? Add its source path here.",
+  "roots": [
+   "src/components/voice/GlobalVoiceLayer.jsx",
+   "src/lib/barsPackClient.js",
+   "src/components/CommandPalette.jsx",
+   "src/lib/perfBeacon.js",
+   "src/lib/quotePush.js",
+   "src/lib/persistence/memberScope.js",
+   "src/components/MemberSync.jsx",
+   "src/components/UpdateReadyToast.jsx",
+   "src/lib/deployRetryFetch.js",
+   "src/components/DeletionBanner.jsx",
+   "src/components/DeskUsageReporter.jsx",
+   "src/components/PhoneAppUpdate.jsx",
+   "src/lib/recovery.js"
+  ],
+  "baseline_gz": 66396,
+  "max_gz": 69715,
+  "baseline_from": "lane-m/ios16-regex-floor on master 18606b28d2 (2026-12-22), Vite build, gzip level 9 per chunk; max = floor(baseline x 1.05)"
  },
  "routes": {
   "/dashboard": {
@@ -45,8 +66,8 @@
    "roots": [
     "src/pages/journal-2-0/JournalTwoRoot.jsx"
    ],
-   "baseline_gz": 972547,
-   "max_gz": 1021174
+   "baseline_gz": 1060900,
+   "max_gz": 1098244
   },
   "/community": {
    "roots": [

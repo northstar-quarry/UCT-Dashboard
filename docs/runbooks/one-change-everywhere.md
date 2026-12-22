@@ -153,7 +153,8 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | session-keeper | n/a: cookie in Electron profile | yes | yes | 30-day cookie |
 | widgets (Home Screen) | n/a: no Home Screen | yes | yes | Today page / PWA icon |
 | share-target | n/a: paste or the browser extension | yes | yes | PWA share_target |
-| notification-actions (View chart / Dismiss / Snooze 1 hour on an alert notification) | **GAP**: toasts carry no buttons yet (8c, item 6) | yes (bridge v6) | conditional: with FCM, like native-push | click opens the alert; bell has Mark read |
+| notification-actions (View chart / Dismiss / Snooze 1 hour on an alert notification) | yes (0.1.23): the toast draws the same buttons from the bell row's `actions`; the shell runs Dismiss / Snooze on the member's session (`POST /api/alerts/action`) | yes (bridge v6) | conditional: with FCM, like native-push | click opens the alert; bell has Mark read |
+| live-activity (the lock-screen watch: one ticker with price, change and distance to the alert level) | n/a: no Lock Screen surface on a PC | yes (bridge v7): a Live Activity, Lock Screen + Dynamic Island, iOS 16.2+ | yes (bridge v7): one silent ongoing notification, no foreground service | no control is drawn; the chart, the watchlist and the price alert itself |
 
 ### 8b. Shell-only features with no site involvement (not in any contract)
 
@@ -187,6 +188,10 @@ and "UCT desktop app" for an older shell through Electron's own marker).
 Open, not small: (2) Android push is built but dark: it needs the Firebase project (`google-services.json` in the Android build, `FCM_*` vars on `web`); (3) desktop has no
 alerts once QUIT (by design, like Slack / Discord desktop); (5) three `capability-candidate` branches in
 `docs/platform_branches.json` (orb tuck CSS and FloatingOrb keyed on the phone APP where the mobile browser has the
-same layout; SoundPicker's redundant `isMobileApp()`; webPush.js reading `window.uctDesktop` directly). (6) desktop alert
-notifications have no buttons (`notification-actions` is `gap` for desktop: Windows toast buttons through Electron's
-`toastXml`, calling the website's own cookie routes; phones got theirs in uct-ios lane N, 2026-12-21).
+same layout; SoundPicker's redundant `isMobileApp()`; webPush.js reading `window.uctDesktop` directly).
+
+Closed 2026-12-22 (Lane W, desktop 0.1.23 + this site): (6) desktop alert notifications have the phone apps' buttons
+(`notification-actions`, no method on any shell). `GET /api/alerts` serves each row's `actions`
+(`app_alert_actions.for_bell_row`, the same `describe` the pushes use), AlertBell hands them to the shell, and the shell
+draws Electron toast `actions` and POSTs Dismiss / Snooze to `POST /api/alerts/action` (the cookie twin of the phones'
+scoped `/api/app/alerts/action`; both call `perform`). An older shell drops `actions` and shows the toast as before.

@@ -14,13 +14,13 @@
 // GUARD (a real taxonomy label, not "nesting doesn't work").
 
 import { describe, it, expect } from 'vitest'
-import fs from 'node:fs'
 import path from 'node:path'
 
 import { buildDefinition } from './BuilderSheet.jsx'
 import { evaluateFormula } from './FormulaField.jsx'
 import { BUILDER_INPUT_SCOPE, BUILDER_INPUTS } from './builderInputs.js'
 import { validateUserDefinitions } from '../engine/nativeRegistry.js'
+import { holdJsonFile } from './testing/compatHarnessFixtureFile.js'
 
 const ROOT = path.resolve(process.cwd(), '..')
 const rel = (p) => path.join(ROOT, p)
@@ -82,8 +82,7 @@ describe('compat harness Lane 2, Level 5 — nested calculations + mixed outputs
     expect(doc.compute.scanPlot).toBe('signal')
   })
 
-  it('writes the Section-3 compat_harness result for Level 5', () => {
-    fs.mkdirSync(rel(RESULTS_DIR), { recursive: true })
+  it('holds the committed Section-3 compat_harness result for Level 5', () => {
     const discovery = [
       nestedOk
         ? 'sma(rsi(close,14), 3) EVALUATES -- one function\'s output can feed '
@@ -127,10 +126,7 @@ describe('compat harness Lane 2, Level 5 — nested calculations + mixed outputs
       evidence_artifact_paths: ['app/src/components/chart/engine/ast/interpret.js'],
       harness_version: 'compat-harness-v1',
     }
-    fs.writeFileSync(
-      path.join(rel(RESULTS_DIR), 'level5_nested_calcs_mixed_outputs.json'),
-      JSON.stringify(result, null, 2) + '\n', 'utf8',
-    )
+    holdJsonFile(path.join(rel(RESULTS_DIR), 'level5_nested_calcs_mixed_outputs.json'), result)
     expect(result.id).toBe('visual_fixture/level5_nested_calcs_mixed_outputs')
   })
 })

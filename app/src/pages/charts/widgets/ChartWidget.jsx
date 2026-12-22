@@ -54,7 +54,7 @@ import { groupChartEntry, noteGroupChartWhileShown } from '../../../components/c
 import { createDateBoxNav, anchorFromViewFor } from './dateBoxNav'
 import { afterPaint } from '../../../utils/afterPaint'
 import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
-import { createDateWarm } from '../../../components/chart/dateWarm'
+import { createDateWarm, DATE_AHEAD_SPAN_AT } from '../../../components/chart/dateWarm'
 import { restWarm } from './dateRest'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
@@ -379,6 +379,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     // (`depth`: the rows the view Go gives draws, its width and the lookback: chart/dateWarm)
     const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null
     dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf, depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0 })
+    // ⚡ (2026-12-22) ...and while it is still typed: the edge is asked to hold the pieces of every date the draft can
+    // still become (chart/dateWarm `ahead`: HEADs, no body), so the read-ahead above, which starts with the whole year,
+    // reads a warm edge. The same rows as Go's view (the member's span does not depend on the date: dateBoxNav anchorFor).
+    const span = dateNavRef.current?.anchorFor?.(DATE_AHEAD_SPAN_AT)?.width
+    dateWarm.ahead(text, { sym: c.sym, tf: c.tf, showExtended: !!paneExtRef.current, depth: span > 0 ? windowReadRows(rowsLeftOfDate(span), !!paneExtRef.current) : 0 })
   }, [dateWarm])
   // ⭐ (PR 1.3) the lists on this colour warm their next rows on the window this chart reads at the date (groupViewDate)
   // (review of #3020) per timeframe: the key family THIS chart reads (its fetch tf; the date only when that read is a

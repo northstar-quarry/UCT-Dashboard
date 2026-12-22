@@ -679,6 +679,10 @@ const AWAITING_A_DECISION = {
     + 'report); a no-op with no imports otherwise. Tooling.',
   'app/src/agent/ledger/__gen__/accountingShapes.js':
     'NOT AN ORPHAN — the generated accounting row shapes accountingShapes.test.js runs (design §5, criterion D). Tooling.',
+  'app/src/components/chart/engine/chartAcceptance.js':
+    'NOT AN ORPHAN — the chart acceptance check (plan Pillar 7b C4, 6a12cb17c1): a pure function the eval rig runs per view, '
+    + 'imported only by its own chartAcceptance.test.js and deepvueScorecard.measure.test.js (run by tools/deepvue_scorecard.py). '
+    + 'No vitest import, so not a test helper for testing/; measurement tooling until the rig or the chart calls it. Tooling.',
   'app/src/components/chart/engine/ast/censusCause.js':
     'NOT AN ORPHAN — the Pine census row\'s structured cause fields (causeOf, dropCausesOf), imported only by '
     + 'coverageMapDoorCensus.measure.test.js and its own censusCause.test.js; measurement tooling, never shipped. Tooling.',

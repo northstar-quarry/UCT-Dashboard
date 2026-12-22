@@ -3,7 +3,7 @@
 Held here, with no paid call (every model call is the scripted stub):
   * detection, by the shared cases the browser's mirror also reads, and on the shape of real pastes;
   * the cap is DERIVED from the engine's script limit (moving that limit moves the door), and plain chat keeps its
-    2,000 whatever the lane;
+    2,000 whatever the lane (a JavaScript paste opened as written: `tests/test_code_paste_one_line.py`);
   * a pasted Deepvue indicator is TRANSLATED by the script turn: its code rides as DATA, and the answer says, in UCT's
     words, that it was not checked against Deepvue's values;
   * pasted Pine that passes the first look is the member's own script, opened with NO model call;
@@ -83,11 +83,28 @@ def test_pasted_pine_is_the_members_own_script_with_no_model_call(conv, clean_en
 
 def test_pasted_code_over_its_cap_is_refused_in_the_members_words(conv, clean_env, model, lane):
     client = model([])
-    big = deepvue_paste(code_paste.import_max_chars() + 50)
+    # (2026-12-22) a JavaScript paste meets the JavaScript engine's limit; a Pine paste the script limit, as before
+    big = deepvue_paste(code_paste.js_max_chars() + 50)
     r = ask(conv, big)
     assert r["ok"] is False and r["gate"] == "converse:too-large" and client.calls == []
     # (the door counts the message as it reads it: stripped of the whitespace around it)
-    assert f"{len(big.strip()):,} characters; the limit for pasted code is {code_paste.import_max_chars():,}" in r["reason"]
+    assert f"{len(big.strip()):,} characters; the limit for pasted code is {code_paste.js_max_chars():,}" in r["reason"]
+    pine = PINE + "x = close\n" * (code_paste.import_max_chars() // 10)
+    assert code_paste.kind_of(pine) == code_paste.PINE and len(pine.strip()) > code_paste.import_max_chars()
+    r = ask(conv, pine)
+    assert r["ok"] is False and r["gate"] == "converse:too-large" and client.calls == []
+    assert f"{len(pine.strip()):,} characters; the limit for pasted code is {code_paste.import_max_chars():,}" in r["reason"]
+
+
+def test_a_paste_a_writer_would_be_handed_keeps_the_script_limit(conv, clean_env, model, lane):
+    """(2026-12-22) this paste comes with the member's words, so it would be TRANSLATED: over the script limit it is
+    refused in plain words, with no call, however much the JavaScript engine itself would run"""
+    client = model([])
+    big = "Change the line's colour to red.\n" + deepvue_paste(code_paste.import_max_chars() + 50)
+    assert code_paste.kind_of(big) == code_paste.DEEPVUE and code_paste.instructed(big) and len(big.strip()) < code_paste.js_max_chars()
+    r = ask(conv, big)
+    assert r["ok"] is False and r["gate"] == "converse:too-large" and client.calls == []
+    assert r["reason"].endswith(code_paste.too_long_to_rewrite(len(big.strip())))
 
 
 def test_plain_chat_keeps_its_limit(conv, clean_env, model, lane):

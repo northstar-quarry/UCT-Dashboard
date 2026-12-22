@@ -14,6 +14,7 @@ import { DATE_INPUT_PATTERN } from '../../engine/defSchema.js'
 import { chipName } from '../../engine/labelText.js'
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
 import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
+import { DEEPVUE_READS, DEEPVUE_SYMBOL_PATTERN, DEEPVUE_SYMBOL_MAX, DEEPVUE_SYMBOL_HINT, uctReadOf } from '../../engine/jsLane/deepvueReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
 import { panePartsOf, partDefinition } from '../../engine/paneParts.js'
 
@@ -71,6 +72,11 @@ export function storedInputOf(key, s) {
     ...(aw ? { activeWhen: aw } : {}) }
   if (s.type === 'symbol') {
     const v = typeof s.default === 'string' ? s.default.trim().toUpperCase() : ''
+    // ⭐⭐ (2026-12-22) a ported Deepvue program's symbol setting takes UCT's market breadth too, by the read's own name
+    if (s.uctReads === true && (uctReadOf(DEEPVUE_READS, v) || v === '' || new RegExp(CROSS.tickerPattern).test(v))) {
+      return { ...base, default: uctReadOf(DEEPVUE_READS, v) || v, pattern: DEEPVUE_SYMBOL_PATTERN, case: 'upper', maxLength: DEEPVUE_SYMBOL_MAX,
+        placeholder: 'SPY', hint: DEEPVUE_SYMBOL_HINT, scriptRead: 'symbol' }
+    }
     // ⭐ (2026-12-20) an EMPTY default is "not set yet" (a trade planner's eight ticker boxes): the box stays, for the member
     // to type into, and nothing is read until they do (`scriptDocumentAt` skips an empty value; the schema allows it).
     // ⚰️ Dropped here, the boxes never reached the panel and the build could never draw (P5564n capability-N044).
@@ -169,7 +175,9 @@ export async function checkJs(source, chart) {
   try {
     const Q = await loadSandbox()
     const bars = (chart && Array.isArray(chart.bars) ? chart.bars : []).slice(-5000)
-    const r = runScript(Q, source, { bars, data: {} })
+    // (2026-12-21) on the chart's own symbol, as the chart runs it (`bar.ticker`): the studio's chart or the box's
+    const ticker = chart && (typeof chart.symbol === 'string' ? chart.symbol : chart.ctx && chart.ctx.sym)
+    const r = runScript(Q, source, { bars, data: {}, ticker })
     const outs = Object.keys(r.meta.outputs || {})
     if (!outs.length) return { ok: false, error: 'the program declares no outputs' }
     // ⭐⭐ (2026-11-30, gap #1) a declaration the chart would refuse (over the fetch budget, a spelling the store cannot

@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A script's markers in its own pane (2026-12-22, binder.js::eventGlyphHosts, standsAtOwnPrice): they ride that pane's line and not the candles when the pane stands above price; a marker at a value frames its pane with its prices; a value only the legend shows is no line to stand on.",
+ "mutants": [
+  {
+   "id": "OP-1",
+   "mutant": "the chart's first pane is taken for the price pane",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "eventGlyphHosts(bind, settled, { priceIndex: _priceIdx })",
+   "to": "eventGlyphHosts(bind, settled)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "a marker rides its own pane's line, not the candles"
+  },
+  {
+   "id": "OP-2",
+   "mutant": "the stand asks for pane 0 again",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "eventGlyphHosts(bind, settled, { priceIndex })[i] : null",
+   "to": "eventGlyphHosts(bind, settled)[i] : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "in both functions"
+  },
+  {
+   "id": "OP-3",
+   "mutant": "a mark at a price rides the line beside it",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "    if (standsAtOwnPrice(b.plot, pl, priceIndex)) return null\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "beside a line that never reaches it"
+  },
+  {
+   "id": "OP-4",
+   "mutant": "a mark at a price keeps its yes/no as its y",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "const ownPrice = standsAtOwnPrice(b.plot, placementValue, _priceIdx) &&",
+   "to": "const ownPrice = false && standsAtOwnPrice(b.plot, placementValue, _priceIdx) &&",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "alone in the pane"
+  },
+  {
+   "id": "OP-5",
+   "mutant": "its series is split into runs",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "const gapBreak = breaks && !p.ownPrice",
+   "to": "const gapBreak = breaks",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "marks that come in stretches"
+  },
+  {
+   "id": "OP-6",
+   "mutant": "the legend reads the price as the output",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": ": p.ownPrice ? { valueAt: (t) =>",
+   "to": ": false ? { valueAt: (t) =>",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "its number in the legend is the one it was"
+  },
+  {
+   "id": "OP-7",
+   "mutant": "a bar with no mark loses its old legend reading",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "return Number.isFinite(v) ? v : undefined } }",
+   "to": "return v } }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "the legend reads what it read, on every bar"
+  },
+  {
+   "id": "OP-8",
+   "mutant": "an old mark's price is written on the axis",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "(ownPrice || newestBarEmpty(",
+   "to": "(newestBarEmpty(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "its number in the legend is the one it was"
+  },
+  {
+   "id": "OP-9",
+   "mutant": "the prices are not shifted with the marks",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "displacedColumn(columns.get(bindingKey(b.instanceId, b.plot.marker.at)), shift))\n",
+   "to": "columns.get(bindingKey(b.instanceId, b.plot.marker.at)))\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "drawn some bars to the side"
+  },
+  {
+   "id": "OP-10",
+   "mutant": "the series still holds the marks showLast took away",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "markPricePoints(points, lastBarsColumn(displacedColumn(columns.get(b.key), shift), showLastOf(b.plot)),",
+   "to": "markPricePoints(points, displacedColumn(columns.get(b.key), shift),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "drawn some bars to the side"
+  },
+  {
+   "id": "OP-11",
+   "mutant": "a live bar's rows are the ones made first",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "  if (m && m.column === column && m.at === at) return m.points\n  const points = rows.map((r, i) => (marksBar",
+   "to": "  if (markPriceMemo.first) return markPriceMemo.first\n  const points = markPriceMemo.first = rows.map((r, i) => (marksBar",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "a live bar"
+  },
+  {
+   "id": "OP-12",
+   "mutant": "moved between panes, it keeps the old pane's numbers",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": " || (b.from.ownPrice === true) !== p.ownPrice) {",
+   "to": ") {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "moved from the price pane to its own"
+  },
+  {
+   "id": "OP-13",
+   "mutant": "a legend-only value is a line to ride",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "      if (!GLYPH_HOST_POOLS.has(o.poolKey) || o.plot.readingOnly === true) continue\n      if (op",
+   "to": "      if (!GLYPH_HOST_POOLS.has(o.poolKey)) continue\n      if (op",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "alone with it"
+  },
+  {
+   "id": "OP-14",
+   "mutant": "a legend-only value is a value to stand on",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "    if (!GLYPH_HOST_POOLS.has(o.poolKey) || o.plot.readingOnly === true) continue\n    if (op",
+   "to": "    if (!GLYPH_HOST_POOLS.has(o.poolKey)) continue\n    if (op",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
+   "expectRed": "beside a drawn line"
+  }
+ ]
+}

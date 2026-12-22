@@ -9,6 +9,7 @@ import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
+import { createLegendInk } from './chart/engine/legendInk.js'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
@@ -92,7 +93,7 @@ import { clusterDarkPoolPrints } from './chart/darkPoolCluster'
 import { useChartTickerMeta, useChartTickerIpo } from './chart/restedReaders'
 import useStrategyHistoryWindow from '../hooks/useStrategyHistoryWindow'
 import { isStrategyWindowDefinition, strategyNeedsFullDailyHistory } from './chart/engine/strategyWindow'
-import { servedFromListingOf, listingReferenceDate, listingStartOf } from './chart/engine/listingSeed'
+import { servedFromListingOf, listingReferenceDate, listingStartOf, listingOutOfReachOf } from './chart/engine/listingSeed'
 import { definitionWithholdsOffListing, wantsListingDeepen, listingDeepenGate } from './chart/engine/listingDeepen'
 import useWatermarkDrag from '../hooks/useWatermarkDrag'
 import { panelFor, toolbarFor, commandBarFor, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
@@ -245,6 +246,7 @@ import { withPreviewInstance, stripPreview } from './chart/builder/studio/chartP
 import * as engineRegistry from './chart/engine/nativeRegistry'
 import { expandPaneParts, parsePartId, hiddenPanesOf } from './chart/engine/paneParts'
 import IndicatorChip from './chart/legend/IndicatorChip'
+import { phoneTapOpensMenu } from './chart/legend/phoneChipTap'
 // ⭐ THE LEGEND ROW FOR THE THINGS THAT ARE NOT ENGINE INSTANCES — the MA
 // overlays and the volume pane. They became removable with `chartDefaults`'s
 // overlay tombstone, so they get the eye / gear / ✕ the chips have always had.
@@ -340,6 +342,7 @@ import { captureFollow, applyFollow } from './chart/followNewest'
 import { conflationTimeScaleOptions } from './chart/conflationSwitch'
 import { barsHistorySplitEnabled } from '../utils/barsHistorySplit'
 import { LIVE_PERIOD_SECONDS } from '../lib/liveBarMerge'
+import { PERIOD_SECONDS, buildFutureWhitespace } from './chart/futureWhitespace'
 import { publishChartReadout } from '../lib/chartReadoutStore'
 import { shouldApplyRange, rangeFitsBars, rangeBarsEnd, viewMostlyBars } from '../pages/charts/grid/rangeGuard'
 // The engine's "nothing to draw" answer. Module-scope and frozen so a chart with
@@ -2006,7 +2009,7 @@ import { memPeek } from '../utils/barsMemCache'
 import { timingStart, timingMark, timingMarkPaint, timingMarkEmpty } from '../utils/intradayTiming'
 import { axisPinWidth } from './chart/axisWidth'
 import { makeLiveSane } from './chart/liveTickBaseline'
-import { isCurrentEnoughForPaint, dailyMissingSessionsForPaint, DAILY_PAINT_MAX_GAP, isHolidayISO, intradayBarCurrentness, isCurrentnessSettled } from '../utils/marketSession'
+import { isCurrentEnoughForPaint, dailyMissingSessionsForPaint, DAILY_PAINT_MAX_GAP, intradayBarCurrentness, isCurrentnessSettled } from '../utils/marketSession'
 import { tradingSessionTodayET } from './chart/tradingTodayMemo'   // isTradingSessionTodayET, one answer per minute
 import { tailRetriesExhausted, liveBadgeState } from '../utils/intradayTailPoll'
 import { parseTf, tfLabel } from './chart/timeframes'
@@ -2103,9 +2106,9 @@ import { useRestedSWR } from '../lib/symbolPace'
 import { useLegacyChartBars, compareBarsRequest } from './chart/useLegacyChartBars'
 import { resampleForSpec } from '../utils/resampleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, intradayDeepLoaded, ORIGIN_OLDER_READS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, ORIGIN_OLDER_READS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -3215,7 +3218,6 @@ function _etPeriodStartISO(tf) {
 
 // ─── Bar period computation (for real-time new candle creation) ──────────────
 
-const PERIOD_SECONDS = { '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600 }
 
 // computeBarTime: the shared chart/barTime.js one (imported above) — this file's
 // duplicate floored 60m to clock hours, off the server's session grid.
@@ -3246,50 +3248,6 @@ export function bucketSlot(tf, dateStr) {
   return s
 }
 
-// Build empty whitespace points extending the time axis past the last candle.
-// `lastLwcTime` is the LWC time of the newest bar (a number for intraday, a
-// 'YYYY-MM-DD' string for D/W/M — the SAME format the candle series uses, so the
-// slots align exactly). Generates at least `minCount` future slots; when
-// `targetSlot` is given (the upcoming-earnings day, string tfs only) it keeps
-// going until that slot is included so the marker has a real coordinate. Capped
-// so a far-out estimate can never balloon the series.
-function buildFutureWhitespace(lastLwcTime, tf, minCount, targetSlot = null) {
-  const HARD_CAP = 260
-  const out = []
-  if (typeof lastLwcTime === 'number') {
-    const step = PERIOD_SECONDS[tf] || 300
-    const n = Math.min(HARD_CAP, Math.max(1, minCount))
-    for (let i = 1; i <= n; i++) out.push({ time: lastLwcTime + i * step })
-    return out
-  }
-  const base = String(lastLwcTime).slice(0, 10)
-  const [y, m, d] = base.split('-').map(Number)
-  if (!y || !m || !d) return out
-  let cur = Date.UTC(y, m - 1, d)                          // UTC midnight of the last bar's day
-  const fmt = (ms) => new Date(ms).toISOString().slice(0, 10)
-  let made = 0, guard = 0
-  while (guard++ < HARD_CAP * 8) {
-    if (tf === 'M') {
-      const dt = new Date(cur)
-      cur = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 1)
-    } else if (tf === 'W') {
-      cur += 7 * 86400000                                  // +7 days from a Friday → next Friday (UTC, DST-proof)
-    } else {
-      cur += 86400000
-      const dow = new Date(cur).getUTCDay()
-      if (dow === 0 || dow === 6) continue                 // daily: business days only, to match the bars
-      if (isHolidayISO(fmt(cur))) continue                 // ...and skip NYSE full holidays (no bar exists on a
-                                                           // closed weekday like Labor Day → no phantom axis slot)
-    }
-    const slot = fmt(cur)
-    if (slot <= base) continue
-    out.push({ time: slot })
-    made++
-    if (made >= minCount && (!targetSlot || slot >= targetSlot)) break
-    if (out.length >= HARD_CAP) break
-  }
-  return out
-}
 
 // ─── Series type helpers ─────────────────────────────────────────────────────
 
@@ -4070,7 +4028,7 @@ function engineFactsSigOf(meta) {
   const t = meta.tickerMeta
   const i = meta.ipoInfo
   return [t?.exchange, t?.industry, t?.sector, t?.security_type,
-    i?.list_date, i?.first_trade_date, i?.first_trade_final, i?.pending].map((v) => (v == null ? '' : String(v))).join('\u0001')
+    i?.list_date, i?.first_trade_date, i?.first_trade_final, i?.history_from_first_trade, i?.pending].map((v) => (v == null ? '' : String(v))).join('\u0001')
 }
 
 /**
@@ -6379,6 +6337,18 @@ function StockChartBody({
   const volMaDataRef = useRef([])      // latest volMaData (avg-volume series) for the crosshair legend
   const volLegendRef = useRef(null)    // the volume pane's own readout — positioned live
   const legendRef = useRef(null)       // main OHLC/MA legend — captured into the PNG screenshot
+  // ⭐ (2026-12-22, flag-top) the ink drawn over this chart's panes, for a top row's flags (`engine/legendInk.js`): the
+  // legends, and the drawing toolbar where it sits on the pane (the single chart). One per chart, read again only when one
+  // of them changes.
+  const legendInkRef = useRef(null)
+  if (!legendInkRef.current) {
+    legendInkRef.current = createLegendInk(() => {
+      const host = containerRef.current && containerRef.current.parentElement
+      const tools = host ? [...host.querySelectorAll('[data-chrome="chart-tools"]')] : []
+      return [legendRef.current, ...paneLegendRefs.current.values(), ...tools]
+    })
+  }
+  useEffect(() => () => legendInkRef.current?.dispose(), [])
   // the legend element's ref callback: it takes the axis reserve as it mounts (`applyLegendAxisReserve`)
   const legendRefCb = useCallback((el) => { legendRef.current = el; applyLegendAxisReserve(el) }, [applyLegendAxisReserve])
   // Volume-pane height % last APPLIED via setStretchFactor. Gate re-applies on it
@@ -6441,6 +6411,8 @@ function StockChartBody({
   // (2026-11-30) the data each series was last handed by updateChart's `_applyData` (keyed by the series): what an
   // 'append' plan (a bucket roll) diffs against to write only the new rows (chart/renderPlan.appendSeriesOps)
   const appliedDataRef = useRef(new WeakMap())
+  // (2026-12-22) the series whose last setData the library refused: a pass with nothing new writes them again (`_applyData`)
+  const refusedDataRef = useRef(new WeakSet())
   // (the binder's own setData, outside `_applyData`: that series no longer holds what it was last handed here)
   // ⛔ (review of #3497, N1) and EVERY direct setData of a series `_applyData` also writes (the Model Book crossfade, the
   // setup highlight and the volume re-tint) calls it first: railed by r1StoreWriterCensus ("a direct set forgets").
@@ -8618,7 +8590,8 @@ function StockChartBody({
     chipHandlers && chipHandlers.onBodyTap ? { ...chipHandlers, onBodyTap: undefined } : chipHandlers
   ), [chipHandlers])
   const chipHandlersFor = (c) => (
-    chipReadoutHandlers !== chipHandlers && c && declaresReadout(engineRegistry.getDefinition(c.defId))
+    // (2026-12-21) ...and a chip of an indicator the member made: its menu is one tap away (`legend/phoneChipTap.js`)
+    chipReadoutHandlers !== chipHandlers && c && phoneTapOpensMenu(engineRegistry.getDefinition(c.defId), declaresReadout)
       ? chipReadoutHandlers
       : chipHandlers
   )
@@ -10848,10 +10821,20 @@ function StockChartBody({
   // (a function, so a landed earnings estimate between renders extends the axis too: `_onMetaLanded`)
   const _futureWsSigRef = useRef(null)   // what the future-axis series holds (`_applyFutureWs`)
   const _futureWsHeldRef = useRef(null)  // ...as times: { key: sym|tf|slot, next, last } (an append extends it)
+  // ⭐⭐ (2026-12-22, look-the-same (c)) A WRITE THAT FOUND NO CHART IS OWED, NOT DROPPED. The chart is made by the first
+  // `updateChart` pass that has bars, and the effect below that writes this axis is declared ABOVE it: on the commit where
+  // the bars land it ran first, found no chart and returned, nothing re-fired it, and the axis landed only if a metadata
+  // answer happened to re-call it later (1 run in 5 on /r/chart?fixedbars=, whose fixture lands after mount: the first
+  // frame flipped by one series). The pass that makes the chart pays the debt at its end, after its own series (the order
+  // a chart that existed first writes them in). Rail: `StockChart.futureAxisOwed.test.jsx`.
+  const _futureWsOwedRef = useRef(false)
   const _applyFutureWs = (events) => {
     const chart = chartRef.current
+    _futureWsOwedRef.current = !chart
     if (!chart) return
-    const clear = () => { _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
+    // (2026-12-22) a line that holds nothing (`_futureWsSigRef` null: never written, or cleared) is not cleared again: one
+    // library call per empty pass of a switch, and how many empty passes a switch makes is timing, not intent.
+    const clear = () => { if (_futureWsSigRef.current === null) return; _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
     // ⛔ (2026-11-29, master red StockChart.libraryWork: AAA D -> 30m, 7 -> 8 setData, after #3156) A TIMEFRAME HOLD KEEPS
     // THE OLD FRAME, AXIS INCLUDED. While a switch holds, the chart is handed no bars and updateChart keeps the previous
     // timeframe's series on screen; clearing the future-axis line there was one wasted FULL update (the time scale rebuilt)
@@ -10954,6 +10937,9 @@ function StockChartBody({
   // (`runtime:listing-unverified`). Absent everywhere else, so every other chart's context is unchanged.
   const listingUnserved = useMemo(() => listingUnservedFor(historyFromListing, __heavy.filteredBars, resolvedTf, ipoInfo),
     [historyFromListing, filteredBars, resolvedTf, ipoInfo?.list_date, ipoInfo?.first_trade_date])
+  // ⭐⭐ (2026-12-21) a DAILY chart known never to start at the listing (`listingSeed.listingOutOfReachOf`): a document
+  // that runs from the listing is then drawn by the form this chart can draw (`engine/ordinaryForm.js`), not refused.
+  const listingOutOfReach = !historyFromListing && listingOutOfReachOf({ tf: resolvedTf, ipo: ipoInfo })
   // ⭐ 2026-11-19 -- THE CHART AS THE ENGINE SEES IT, for a check made BESIDE the chart
   // (`chart/builder/runsHere.js`): the bars the binder computes on and the six facts of the compute
   // context it is handed below (`sym`, `symbol`, `tf`, `newestBarIsForming`, `historyFromListing`, and
@@ -12869,6 +12855,14 @@ function StockChartBody({
       { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride,
         plotWidthPx: plotWidthOf(chart, containerRef.current) })
     try { chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { /* mid-load */ }
+    // ⛔ (2026-12-22, the date sweep of 12-21 on production: 6 of 14 "Latest" presses on W/M charts moved a SECOND time
+    // 180-250 ms after the click: 52 bars across, then 125) THIS FRAME ENDS A SWITCH'S SETTLING GUARD, as every frame stated
+    // outright does (restoreView: the double buffer's mirror, UCT Agent's Undo). A timeframe press arms the guard with the
+    // OUTGOING view's width (a D chart's 125 bars) and only a later commit of the same bar count releases it; a date jump
+    // on D/W/M commits no rows (the anchor frame is this effect's), so the guard was still armed when the date was
+    // handed back, and the first commit after it (the present's revalidation) re-pinned that old width over the default
+    // this effect had just drawn: two pictures for one press. Later commits keep this frame (the bars-from-right remap).
+    pendingTfReframeRef.current = null
     reReportAtAnchor()
   }, [_anchorKey, anchorIdx, filteredBars, resolvedTf, dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride])  // eslint-disable-line react-hooks/exhaustive-deps -- anchorDate is in _anchorKey
 
@@ -13310,7 +13304,10 @@ function StockChartBody({
       // Nothing changed since the last paint — don't touch the series (see _noop).
       // A redundant setData here is what wiped the developing bar every tick in
       // extended hours; leaving the series as-is preserves the live-writer bar.
-      if (_noop) return true
+      // ⛔ (2026-12-22) ...unless the library REFUSED this series' last rows: it does not hold them, so "nothing changed" is
+      // not "drawn". It answered drawn, and the chart stayed as the refusal left it until its rows next changed (S10c, red once
+      // a second pass with the same rows followed the refused one). Written again instead.
+      if (_noop && !refusedDataRef.current.has(series)) return true
       if (!queued && _splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
         _splitQ.items.push([series, data])
         return true
@@ -13339,7 +13336,7 @@ function StockChartBody({
           return true
         } catch { /* fall through to full setData */ }
       }
-      try { series.setData(lwcSafeData(data)); _applied.set(series, data); return true } catch { _applied.delete(series); return false }
+      try { series.setData(lwcSafeData(data)); _applied.set(series, data); refusedDataRef.current.delete(series); return true } catch { _applied.delete(series); refusedDataRef.current.add(series); return false }
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
@@ -15364,6 +15361,8 @@ function StockChartBody({
         historyFromListing,
         // ⭐⭐ (2026-11-20) the listing FACT where it holds and is not served (W / M), for a true sentence
         ...(listingUnserved ? { listingStart: true } : {}),
+        // ⭐⭐ (2026-12-21) the listing known to be out of this daily chart's reach (see `listingOutOfReach` above)
+        ...(listingOutOfReach ? { listingOutOfReach: true } : {}),
         // ⭐⭐ W9-T11-F1 — the strategy window (see `strategyHistoryWindow` above). The binder hands it
         // to strategy documents only; every other document's ctx is unchanged.
         historyWindowBars: strategyHistoryWindow,
@@ -15386,6 +15385,7 @@ function StockChartBody({
         // injected it: every marker was planned, computed and never drawn on a live
         // chart (measured 10-09, sandbox — the unit tests use a fake).
         createSeriesMarkers,
+        legendInk: legendInkRef.current,
         // ⭐⭐ B1 — Pine `barcolor`: the binder hands the overrides here only when
         // they CHANGE; the candles are re-applied from their own remembered data
         // (one `update` of the last bar when only it changed). No React state.
@@ -16541,6 +16541,10 @@ function StockChartBody({
     prevBarsTfRef.current = resolvedTf   // …and of which timeframe (the same render's own tf)
     // Baseline for the next render plan — the bars this paint actually put on screen.
     prevPaintBarsRef.current = __heavy.committed.displayBars
+    // (the future axis a call before this chart existed could not write: `_futureWsOwedRef`). Only a pass WITH bars pays it:
+    // with none there is no axis to write, the call would only clear an empty line (one more library call per switch,
+    // StockChart.closeSkip / libraryWork / metaSettle / windowAnchor pin them), and the bars' own effect finds the chart.
+    if (_futureWsOwedRef.current && __heavy.committed.filteredBars?.length) { try { _applyFutureWsRef.current?.(_metaNowRef.current().earningsEvents) } catch { /* the next pass */ } }
     // ⚠️ `userDefsGeneration` IS A DEPENDENCY ON MODULE STATE, AND IT IS
     // REDUNDANT TODAY. This body resolves every instance through
     // `engineRegistry.getDefinition`, and a user's saved definition is installed
@@ -16551,7 +16555,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
@@ -21573,6 +21577,19 @@ function StockChartBody({
     if (!BARSTORE || !isIntraday) return false
     try { return storeLakePending(sym, resolvedTf, { showExtended }) && !storeLakeUnavailable(sym, resolvedTf, { showExtended }) } catch { return false }
   }
+  // ⭐ (2026-12-19, the sweep's Origin rows: 13 weekly + 2 daily presses moved nothing for 5 s) IS THE STORE'S HISTORY OF THIS
+  // CHART WHOLE, BY ANY OF THE STORE'S OWN PROOFS (rangeNav.wholeProof)? The press read only `historyComplete` (a sealed deep
+  // join); a weekly whose device copy IS the whole series never joins one (network skips the deep join on `deviceWhole`), and a
+  // full REST answer clears a D/W/M `wholeFrom`, so a young weekly (<= 600 rows) waited for the 6 s stall timer.
+  const _storeWholeNow = () => {
+    if (!BARSTORE) return false
+    try {
+      let dev = false
+      try { dev = getBarStore().persist?.deviceWhole?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true } catch { dev = false }
+      return wholeProof({ complete: storeHistoryComplete(sym, resolvedTf, { showExtended }),
+        wholeSeries: storeHoldsWholeSeries(sym, resolvedTf, { showExtended }), deviceWhole: dev })
+    } catch { return false }
+  }
   /**
    * ⭐⭐ (2026-12-10, review of #4567) ORIGIN ON AN INTRADAY BAR STORE CHART WHOSE HISTORY IS NOT PROVED WHOLE: shown once,
    * with every row it will show. The lake's load is bounded, so the first loaded bar is seldom the first bar there is:
@@ -21580,32 +21597,78 @@ function StockChartBody({
    * until the half left of that bar, and the averages' lookback behind it, are held, or there are none (a listing: the
    * blank is honest). The effect below frames it once those rows are drawn. The 6 s stall timer is the last resort.
    */
-  const startIntradayOrigin = () => {
-    const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
-    const rowsOf = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
-    // (from a past date: the rows on screen are that date's window, and the press has just handed the date back)
-    const stale = anchorCfgRef.current?.anchorWidth > 0 ? __heavy.committed.filteredBars : null
-    const nav = { kind: 'origin', intraday: true, ready: false, first: null, older: false, stale }
-    const ours = () => stallStillOurs(pendingNavRef.current, nav)
-    const due = _lakeDepthDue()
-    pendingNavRef.current = nav
-    setOriginLoading(true)
+  // ⚡ (2026-12-19, the sweep's Origin rows: 5m presses p50 185 ms, p90 416, every one of them the network's) THE DEPTH ONE
+  // ORIGIN PRESS NEEDS, read by one routine for the press and for its PREPARATION (the mouse resting on Origin, the pointer
+  // going down on it: prepareOrigin below): the lake's depth where it is still due, then older windows until `half` bars left
+  // of `st.first` and the averages' lookback behind them are held, or the store proves the history whole. `st.alive()`: still
+  // wanted. `st.first` is the first row held once the lake's depth is in (the bar the press will centre).
+  const _originRows = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
+  const _originDepthHeld = (first, half) => _storeWholeNow() || _originRows().findIndex((b) => b.t >= first) >= half + VIEW_LOOKBACK_ROWS
+  const _originDepth = async (st) => {
+    if (st.due) { try { await storeLakeForView(st.key, { showExtended }) } catch { /* as far as it got */ } }
+    if (st.first == null) st.first = _originRows()[0]?.t ?? null
+    for (let i = 0; i < ORIGIN_OLDER_READS && st.alive() && _histPrependOn && st.key && st.first != null; i++) {
+      if (_originDepthHeld(st.first, st.half)) break
+      let res = null
+      try { res = await getBarStore().scrollBack(st.key, { priority: 'urgent', session: showExtended ? 'eth' : 'rth' }) } catch { res = null }
+      if (res?.filling) await new Promise((resolve) => setTimeout(resolve, res.retryAfterMs || 3000))   // (the server still reads it: asked again)
+      else if (!(res?.added > 0)) break
+    }
+  }
+  const _originHalf = () => {
     let half = 100
     try { const r = chartRef.current?.timeScale().getVisibleLogicalRange(); if (r && r.to > r.from) half = Math.ceil((r.to - r.from) / 2) } catch { /* the default */ }
+    return half
+  }
+  /** The preparation of the next Origin press on this intraday bar store chart: { key, first, half, done, p }, or null. */
+  const originPrepRef = useRef(null)
+  const prepareOrigin = () => {
+    try {
+      if (!BARSTORE || !isIntraday || pendingNavRef.current || anchorCfgRef.current?.anchorWidth > 0 || _storeWholeNow()) return
+      const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
+      const was = originPrepRef.current
+      if (!key || (was && was.key === key)) return   // (one preparation per chart key until a press takes it)
+      const st = { key, due: _lakeDepthDue(), half: _originHalf(), first: null, done: false, p: null }
+      st.alive = () => originPrepRef.current === st
+      originPrepRef.current = st
+      st.p = _originDepth(st).catch(() => {}).then(() => { st.done = true })
+    } catch { /* a chart mid-teardown: the press reads as before */ }
+  }
+  // (a new chart key: a preparation of another's is never taken)
+  useEffect(() => { originPrepRef.current = null }, [sym, resolvedTf, showExtended])
+  /**
+   * ⭐⭐ (2026-12-10, review of #4567) ORIGIN ON AN INTRADAY BAR STORE CHART WHOSE HISTORY IS NOT PROVED WHOLE: shown once,
+   * with every row it will show. The lake's load is bounded, so the first loaded bar is seldom the first bar there is:
+   * centred at once, its blank left half was then filled in. So: the lake's depth where it is still due, then older bars
+   * until the half left of that bar, and the averages' lookback behind it, are held, or there are none (a listing: the
+   * blank is honest). The effect below frames it once those rows are drawn. The 6 s stall timer is the last resort.
+   * ⚡ (2026-12-19) A PREPARED PRESS (prepareOrigin: the same reads, begun on the pointer's rest or its press) takes them: done
+   * and drawn, it is framed in the click itself; else it waits for the preparation's reads, never asking them twice.
+   */
+  const startIntradayOrigin = () => {
+    const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
+    // (from a past date: the rows on screen are that date's window, and the press has just handed the date back)
+    const stale = anchorCfgRef.current?.anchorWidth > 0 ? __heavy.committed.filteredBars : null
+    let prep = originPrepRef.current
+    originPrepRef.current = null   // (taken: the next press prepares afresh, one screen deeper)
+    if (!prep || prep.key !== key || stale) prep = null
+    if (prep && prep.done && prep.first != null && _originDepthHeld(prep.first, prep.half)) {
+      // the preparation is in and DRAWN (its older rows are on the chart): framed now, in the click
+      const drawn = __heavy.committed.filteredBars
+      const older = _originRows()[0]?.t < prep.first
+      if (drawn?.length > 1 && (!older || _dateToMs(drawn[0].t) < _dateToMs(prep.first)) && centerFirstBar(older ? _dateToMs(prep.first) : null)) return
+    }
+    const nav = { kind: 'origin', intraday: true, ready: false, first: null, older: false, stale }
+    const ours = () => stallStillOurs(pendingNavRef.current, nav)
+    pendingNavRef.current = nav
+    setOriginLoading(true)
+    const st = { key, due: _lakeDepthDue(), half: prep ? prep.half : _originHalf(), first: null, alive: ours }
     const load = async () => {
-      if (due) { try { await storeLakeForView(key, { showExtended }) } catch { /* as far as it got */ } }
-      nav.first = rowsOf()[0]?.t ?? null
-      for (let i = 0; i < ORIGIN_OLDER_READS && ours() && _histPrependOn && key && nav.first != null; i++) {
-        let whole = false
-        try { whole = storeHistoryComplete(sym, resolvedTf, { showExtended }) } catch { whole = false }
-        if (whole || rowsOf().findIndex((b) => b.t >= nav.first) >= half + VIEW_LOOKBACK_ROWS) break
-        let res = null
-        try { res = await getBarStore().scrollBack(key, { priority: 'urgent', session: showExtended ? 'eth' : 'rth' }) } catch { res = null }
-        if (res?.filling) await new Promise((resolve) => setTimeout(resolve, res.retryAfterMs || 3000))   // (the server still reads it: asked again)
-        else if (!(res?.added > 0)) break
-      }
+      if (prep) { await prep.p; st.first = prep.first; st.due = false }
+      await _originDepth(st)
+      nav.first = st.first
       if (!ours()) return
-      nav.older = nav.first != null && rowsOf()[0]?.t < nav.first
+      nav.older = nav.first != null && _originRows()[0]?.t < nav.first
       nav.ready = true
       setOriginReady((n) => n + 1)
     }
@@ -21699,13 +21762,34 @@ function StockChartBody({
   // Nothing is fetched and nothing is framed here; a range whose history is not loaded prepares nothing.
   const prepareRange = (val) => {
     try {
-      if (val === 'origin' || pendingNavRef.current) return
+      if (val === 'origin') { prepareOriginRange(); return }
+      if (pendingNavRef.current) return
       const _bars = __heavy.committed.filteredBars
       if (!chartRef.current || !_bars || _bars.length < 2) return
       const lastIdx = _bars.length - 1
       const w = rangeWindow(_dateToMs(_bars[0].t), _dateToMs(_bars[lastIdx].t), lastIdx, val)
       if (w) chartRef.current.window?.ensureFrom?.(w.from, w.span)
     } catch { /* a chart mid-teardown: the press extends as before */ }
+  }
+  // ⚡ (2026-12-19) ...AND ORIGIN PREPARES ITS OWN: where the press will frame at once (the history proved whole as drawn, or the
+  // deep rows here), the render window takes in the first bar now, so the press only moves the view (the 5Y rule above);
+  // else (an intraday bar store chart not proved whole) the reads the press needs begin now (prepareOrigin). Nothing is framed.
+  const prepareOriginRange = () => {
+    if (pendingNavRef.current || anchorCfgRef.current?.anchorWidth > 0) return
+    const _bars = __heavy.committed.filteredBars
+    if (!chartRef.current || !_bars || _bars.length < 2) return
+    const _s0 = BARSTORE ? storePeekBars(sym, resolvedTf, { showExtended })?.[0] : null
+    const whole = _storeWholeNow() && wholeAsDrawn({ storeComplete: true, storeFirstMs: _s0 ? _dateToMs(_s0.t ?? _s0.time) : NaN, chartFirstMs: _dateToMs(_bars[0].t) })
+    const deep = isIntraday
+      ? intradayDeepLoaded({ store: BARSTORE, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _bars.length })
+      : (_bars.length > _fpBars && !isValidating)
+    if (whole || deep) {
+      const cur = chartRef.current.timeScale().getVisibleLogicalRange()
+      const W = (cur && Number.isFinite(cur.from) && Number.isFinite(cur.to) && cur.to > cur.from) ? (cur.to - cur.from) : 200
+      chartRef.current.window?.ensureFrom?.(-W / 2, W)
+      return
+    }
+    if (BARSTORE && isIntraday) prepareOrigin()
   }
   const rangeRestRef = useRef(0)
   const cancelRangeRest = () => { if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
@@ -21719,7 +21803,8 @@ function StockChartBody({
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
   const applyRange = (val, fromPending = false) => {
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
-    if (anchorCfgRef.current?.anchorWidth > 0) { try { onAnchorRelease?.() } catch { /* the host's */ } }
+    const _released = anchorCfgRef.current?.anchorWidth > 0
+    if (_released) { try { onAnchorRelease?.() } catch { /* the host's */ } }
     // ⭐⭐ (2026-11-29, the speed rig's range pass: 5Y pending on a young listing, Origin IGNORED, then 5Y's stall timer laid
     // a five-year frame over the member's later 1Y) A NEWER PRESS WINS: a different pending press is dropped here (it is
     // never applied later), a repeat of the same one changes nothing, and history the store has PROVED whole frames at
@@ -21731,7 +21816,7 @@ function StockChartBody({
       // proved whole AS DRAWN (rangeNav.wholeAsDrawn): the store's proof, and the chart's first row is the store's first
       let _complete = false
       try {
-        if (storeHistoryComplete(sym, resolvedTf, { showExtended })) {
+        if (_storeWholeNow()) {
           const _s0 = storePeekBars(sym, resolvedTf, { showExtended })?.[0]
           _complete = wholeAsDrawn({ storeComplete: true, storeFirstMs: _s0 ? _dateToMs(_s0.t ?? _s0.time) : NaN, chartFirstMs: _first })
         }
@@ -21787,6 +21872,11 @@ function StockChartBody({
         ? intradayDeepLoaded({ store: BARSTORE, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _loadedRows })
         : (_loadedRows > _fpBars && !isValidating && _loadedRows > 1))
       if (deepLoaded) {
+        // ⚡ (2026-12-19, the sweep's Origin rows: p50 67 ms where every other range press is 39) FRAMED IN THE CLICK. It waited
+        // for the next animation frame (since 2026-08-30, for no stated reason), and the library then drew on the frame after:
+        // a frame of the member's press spent waiting. Only a press that has just handed a date back waits: the rows on screen
+        // are still the date's until the present's commit.
+        if (!_released && centerFirstBar()) return
         pendingNavRef.current = { kind: 'origin' }
         requestAnimationFrame(() => { if (pendingNavRef.current && centerFirstBar()) pendingNavRef.current = null })
         return
@@ -25013,6 +25103,7 @@ function StockChartBody({
               onDownload={handleDownload}
               onCopy={handleCopyImage}
               onShare={handleCopyShareUrl}
+              phone={{ symbol: sym, tf: resolvedTf }}
               onClose={() => setScreenshotPopoverOpen(false)}
             />
           )}
