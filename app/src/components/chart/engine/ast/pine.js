@@ -134,6 +134,7 @@ import {
   guardIsLastBarOnly, oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, isHistoryCallName,
   isTaCallName, setLegacyTaCall,
   readFunctionDefs, objectCollections, drawingFunctions, callOwnedSeriesFor, mutableRootGlobalsFor, chartSeriesFor,
+  TEXT_LOOP_MAX_PASSES,
 } from './objectFnInline.js'
 import { legacyTaCallFor } from './legacyTaNames.js'
 import { barConstantTree } from './barConstant.js'
@@ -21848,8 +21849,8 @@ function loopWrites(toks, env) {
 /** How many passes a folded text loop may take. A WORK bound on the walk, not a
  *  semantic: past it the loop is stepped over and its writes refuse by name, as
  *  any other unfolded loop's do. The evaluator's own node cap still applies to
- *  whatever a fold builds. */
-const TEXT_LOOP_MAX_PASSES = 64
+ *  whatever a fold builds. One number with the inliner's text runs: it is declared
+ *  in `objectFnInline.js` (which this file imports, never the reverse). */
 
 /** ⭐⭐ C31 — A COUNTED `for` THAT ONLY APPENDS TO TEXT, FOLDED EXACTLY.
  *
@@ -24019,6 +24020,10 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
   // ⭐ C42 — calls inlined as they read on their ONE execution (`inlineCall`).
   if (collected.diagnostics && collected.diagnostics.oneExecutionCalls) {
     diagnostics.oneExecutionCalls = collected.diagnostics.oneExecutionCalls
+  }
+  // text runs a function body builds, folded to one text per call site (`objectFnInline.js::foldTextRuns`)
+  if (collected.diagnostics && collected.diagnostics.textRunsFolded) {
+    diagnostics.textRunsFolded = collected.diagnostics.textRunsFolded
   }
   if (collected.diagnostics && collected.diagnostics.inlinedCalls) {
     diagnostics.inlinedCalls = collected.diagnostics.inlinedCalls
