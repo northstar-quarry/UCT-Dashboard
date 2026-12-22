@@ -397,7 +397,8 @@ function levelBars(state) {
 }
 /** ⭐⭐ (2026-12-22, Deepvue 768: "658.52" hung off its high beside the 520 price) A PASTED DEEPVUE INDICATOR'S LABELS DO NOT
  *  AVOID CANDLES (`state.portedLabels`, set by the binder off the program's own mark). Each stays at its point, on the side
- *  its author chose, and moves only off another label, by as little as it takes: every one is the stagger's
+ *  its author chose, and moves only off another label, by as little as it takes (and in from the plot's left edge, as every
+ *  label does): every one is the stagger's
  *  (`labelStaggers`), as a level's name is, and none is the spread's (`labelLifts`), which walks a body past the candles
  *  and may put it on its bar's other side. */
 const EVERY_BAR = Object.freeze({ has: () => true })
@@ -829,10 +830,9 @@ export function paintObjects(ctx, state, m) {
   // starts inside the plot (`objectLabelSpread.js::leftEdgeShift`). ⛔ A text with no body is measured only at a bar near
   // the left edge, so every other label makes the canvas calls it made (the painter's calls are pinned by golden).
   const NEAR_LEFT_PX = 240
-  const edgeIn = state.labelSpacing && !state.portedLabels      // a ported label moves off another label only
-  const inFromLeft = (x0, anchorX) => (edgeIn ? leftEdgeShift({ x0, anchorX, left: 0, right: plotRight }) : 0)
+  const inFromLeft = (x0, anchorX) => (state.labelSpacing ? leftEdgeShift({ x0, anchorX, left: 0, right: plotRight }) : 0)
   const textInFromLeft = (lines, x, align) => {
-    if (!edgeIn || align === 'left' || !lines.length || !(x >= 0 && x <= NEAR_LEFT_PX) || typeof ctx.measureText !== 'function') return 0
+    if (!state.labelSpacing || align === 'left' || !lines.length || !(x >= 0 && x <= NEAR_LEFT_PX) || typeof ctx.measureText !== 'function') return 0
     const tw = Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0)))
     return inFromLeft(align === 'right' ? x - tw : x - tw / 2, x)
   }

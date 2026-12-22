@@ -15,6 +15,7 @@ import { createBinder } from './binder'
 import { addInstance, setInstanceLabelSpacing } from './instanceControls'
 import { mergeChartSettings } from '../chartDefaults'
 import { createFakeChart } from './__tests__/fakeChart'
+import { EDGE_PAD } from './objectLabelSpread.js'
 import './jsLane/install.js'
 
 const DAY = 86400
@@ -140,6 +141,12 @@ describe("a ported Deepvue label does not avoid candles", () => {
     expect(two[2] - (400 - 256 + g.pointerV)).toBe(11)
     const off = onChart(src, { spacing: false })
     expect(off.map((b) => b[2])).toEqual([400 - 260 + g.pointerV, 400 - 256 + g.pointerV])
+  })
+  it('one cut off by the plot\'s left edge comes in whole, at its own height; spacing off leaves it', () => {
+    const src = at(`bar.label(0, 300, 'a long label', ${DOWN})`)
+    const [[, x, top]] = onChart(src)
+    expect([x, top]).toEqual([EDGE_PAD, 400 - 300 + g.pointerV])
+    expect(onChart(src, { spacing: false })[0][1]).toBeLessThan(0)
   })
   it('one that stands clear of the others does not move, wherever the candles are', () => {
     const boxes = onChart(at(`bar.label(3, 288, 'a', ${DOWN}); bar.label(12, 252, 'b', { labelStyle: 'label_up', color: '#333333' }); bar.label(22, 150, 'c', ${DOWN})`))
