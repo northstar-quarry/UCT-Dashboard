@@ -56,6 +56,8 @@ import DockInsight from './DockInsight'
 import { insightLane } from './insightLane'
 import NotWhatIMeantButton from './NotWhatIMeantButton'
 import SavedVersionsList from './SavedVersionsList'
+import BenchChoice from './BenchChoice'
+import { ASK_NEW, ASK_DISCARD, startedOverNote } from './benchWords'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
@@ -307,12 +309,12 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
 /** ⭐⭐ (2026-12-10) the words a picture sent with none of its own carries to the door */
 export const PICTURE_ONLY_WORDS = 'Recreate the indicator in this picture.'
 
-export default function IndicatorStudio({
+function StudioBody({
   onClose, settings = null, onChange = null, sym = null, tf = null, anchorRef = null, onOpenScript = null,
   onPreview, onOpenBuilder = null, onOpenLibrary = null, converse = converseTurn,
   dockHost = null, onDocked = null, sessionKey = null, editRow = null, onEditFormula = null,
   seed = null, sendSeed = false, previewChartRef = null, readHistory = undefined, engineChart = null,
-  onOpenDraftInEditor = null,
+  onOpenDraftInEditor = null, startedOver = null, onStartOver = null,
 }) {
   const chartRef = useRef(engineChart)
   useEffect(() => { chartRef.current = engineChart }, [engineChart])
@@ -371,6 +373,8 @@ export default function IndicatorStudio({
   // the start screen's "A script you have": the box says what to do with it
   const [pasteHint, setPasteHint] = useState(false)
   const canStartNew = !!conv.workingScript && !editMode && !busy && !saving
+  // ...and with a formula build on the bench, where every message changes that build (asked first: `benchWords.js`)
+  const canStartNewOverDraft = !!state.working && !editMode && !busy && !saving && !!onStartOver
   const floating = !dockHost
   const rect = useFloatRect(anchorRef, floating)
 
@@ -823,6 +827,32 @@ export default function IndicatorStudio({
     onClose?.({ saved: res, receipt })
   }, [conv, clearPreview, onClose])
 
+  // (2026-12-21, member-experience audit item 22) THE DRAFT ON THE BENCH IS ASKED ABOUT, NEVER LOST SILENTLY
+  // (`benchWords.js`): starting a new indicator over a formula build, and Discard once something is built.
+  const [benchAsk, setBenchAsk] = useState(null)
+  const benchName = plainText(rb.name || (conv.workingScript && conv.workingScript.name) || '')
+  const hasBench = !editMode && (!!state.working || !!conv.workingScript)
+  const canAddBench = conv.canSave && !!onChange
+  const answerBench = useCallback(async (answer) => {
+    const ask = benchAsk
+    if (answer === 'keep' || !ask) { setBenchAsk(null); return }
+    if (ask === ASK_DISCARD) { setBenchAsk(null); cancel(); return }
+    if (answer === 'discard') {
+      conv.discard()
+      clearPreview()
+      onStartOver?.(startedOverNote('discard', { name: benchName }))
+      return
+    }
+    // kept through the one save door, as Add to chart and Save to My Indicators are; a save that did not happen says so
+    // in the conversation and nothing is started over
+    const res = await conv.save(answer === 'add'
+      ? { settings: settingsRef.current, onChange: withVisibility(onChange), beforeAttach: clearPreview }
+      : { settings: null, onChange: null, beforeAttach: clearPreview })
+    if (!res.ok) { setBenchAsk(null); return }
+    const receipt = answer === 'add' ? res.receipt : null
+    onStartOver?.(startedOverNote(answer, { name: benchName, receipt }))
+  }, [benchAsk, cancel, conv, clearPreview, onStartOver, benchName, withVisibility, onChange])
+
   /** ⭐ (2026-12-02) SAVE AS NEW (editing a saved indicator): the one being edited stays as it is; this is stored as a
    *  new indicator and added to the chart beside it. */
   const saveAsNew = useCallback(async () => {
@@ -1074,6 +1104,7 @@ export default function IndicatorStudio({
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}{more}
+          {d.changed && <p className={styles.replyNote} data-testid="create-indicator-what-changed">{d.changed}</p>}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
@@ -1130,6 +1161,7 @@ export default function IndicatorStudio({
       return (
         <div className={styles.reply}>
           {lead && <p className={styles.replyText} data-testid={t.said ? 'create-indicator-said' : undefined}>{lead}</p>}{more}
+          {d.changed && <p className={styles.replyNote} data-testid="create-indicator-what-changed">{d.changed}</p>}
           {flipNote && current && t.revision > flipNote.revision && fire && Number.isInteger(flipNote.from) && (
             <p className={styles.replyNote} data-testid="create-indicator-flip-done">
               Done. {fire.count.toLocaleString('en-US')} {fire.count === 1 ? 'arrow' : 'arrows'} in the last year instead of {flipNote.from.toLocaleString('en-US')}.
@@ -1363,6 +1395,9 @@ export default function IndicatorStudio({
         </div>
       )}
 
+      <BenchChoice ask={benchAsk} busy={busy || saving} onAnswer={answerBench}
+        bench={{ name: benchName, canAdd: canAddBench, canSave: conv.canSave, needsTick: conv.needsAck.length > 0 && !conv.acked }} />
+
       {view === 'code' && state.working ? (
         <div className={styles.body} role="tabpanel" id="studio-view-panel" aria-labelledby="studio-tab-code">
           <CodeView def={state.working} revision={state.revision} checkCode={conv.checkCode} applyCode={conv.applyCode}
@@ -1370,6 +1405,7 @@ export default function IndicatorStudio({
         </div>
       ) : (
       <div className={styles.body} {...(state.working ? { role: 'tabpanel', id: 'studio-view-panel', 'aria-labelledby': 'studio-tab-chat' } : {})}>
+        {startedOver && !started && <div className={styles.notice} role="status" data-testid="create-indicator-started-over">{startedOver}</div>}
         {start}
         {editMode && blocked && (
           <div className={styles.notice} role="note" data-testid="create-indicator-not-editable" data-code={editability.code}>
@@ -1493,6 +1529,12 @@ export default function IndicatorStudio({
             title="Your next message starts a new indicator instead of changing this script">Start a new indicator</button>
         </p>
       )}
+      {canStartNewOverDraft && (
+        <p className={styles.replyNote} data-testid="create-indicator-start-new-row">
+          <button type="button" className={styles.linkBtn} data-testid="create-indicator-start-new" aria-haspopup="dialog"
+            title="Start another indicator. You are asked what to do with this one first" onClick={() => setBenchAsk(ASK_NEW)}>Start a new indicator</button>
+        </p>
+      )}
       {!(view === 'code' && state.working) && <div className={styles.composer}>
         <textarea ref={inputRef} className={styles.input} rows={1} value={message} disabled={saving || blocked}
           placeholder={editMode ? STUDIO_HINT.edit : (state.working ? STUDIO_HINT.working : (pasteHint && !started ? PASTE_SCRIPT_HINT : STUDIO_HINT.fresh))}
@@ -1521,7 +1563,7 @@ export default function IndicatorStudio({
           <button type="button" className={styles.linkBtn} data-testid="create-indicator-history-toggle" aria-expanded={historyOpen}
             disabled={busy || saving || (!conv.canUndo && !hasSavedVersions)} onClick={() => setHistoryOpen((v) => !v)}>History</button>
         )}
-        <button type="button" className={styles.linkBtn} data-testid="create-indicator-cancel" onClick={editMode ? askOrCancel : cancel}
+        <button type="button" className={styles.linkBtn} data-testid="create-indicator-cancel" onClick={editMode ? askOrCancel : (hasBench ? () => setBenchAsk(ASK_DISCARD) : cancel)}
           title={started ? 'Throw this draft away and close' : 'Close'}>{editMode ? (conv.dirty ? 'Discard' : 'Cancel') : (started ? 'Discard' : 'Cancel')}</button>
       </div>
     </aside>
@@ -1553,6 +1595,18 @@ export default function IndicatorStudio({
   )
   if (typeof document === 'undefined') return tree
   return createPortal(tree, dockHost || document.body)
+}
+
+/**
+ * (2026-12-21) THE STUDIO, AND A NEW INDICATOR STARTED INSIDE IT. "Start a new indicator" over a draft ends that
+ * conversation (kept or thrown away, as the member answered: `benchWords.js`) and begins another in the same dock: the
+ * body is mounted again, with no seed and nothing opened, and told what became of the last one.
+ */
+export default function IndicatorStudio(props) {
+  const [round, setRound] = useState({ n: 0, note: null })
+  const startOver = useCallback((note) => setRound((r) => ({ n: r.n + 1, note: note || null })), [])
+  const fresh = round.n ? { seed: null, sendSeed: false, editRow: null } : null
+  return <StudioBody key={round.n} {...props} {...fresh} startedOver={round.note} onStartOver={startOver} />
 }
 
 function lastMemberWords(transcript) {
