@@ -637,7 +637,14 @@
  *  strategy that sets `process_orders_on_close` or `calc_on_order_fills` or passes `immediately` (a fill can land after the
  *  script ran on the bar; `strategyBroker.js::brokerFillsAfterRun`).
  *  Rails: runtime/__tests__/brokerValueHistory.test.js. */
-export const SCRIPT_ENGINE_VERSION = 121
+/** 122 = (pine/constant-only-asks-runtime) A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF THE PER-BAR LANE
+ *  (`paneGate.js::runtimeConstantOf`): the host lane translates it and offers no row (`pine:constant-only`), and the door
+ *  answered "declares nothing a chart can draw" without asking the lane that draws a constant and its per-bar colour. And on
+ *  that lane a plot's `show_last` withholds the row by name and its `trackprice` is named on the drawn row
+ *  (`builder/memberPane/outputDrawArgs.js`): neither was read there before, so a constant written with `show_last = 1`
+ *  was a line across the whole chart. Rails: builder/memberPane/constantOnlyRuntime.test.js,
+ *  builder/memberPane/runtimeOutputArguments.test.js. */
+export const SCRIPT_ENGINE_VERSION = 122
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

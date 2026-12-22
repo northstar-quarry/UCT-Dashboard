@@ -221,6 +221,22 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // harness run on that branch grades it runtime-on MATCH (all 5 items, 666 bars). And 1 `admittedUngraded` row, lane
 // `null` (`pine:statement`) -> `host`: committed:atr-trailing-stoploss-strategy__oayb1wVXkZ, whose `x = f(…), g(…)` line
 // is two statements. Populations re-derived (`capability_admission.populations_of`).
+// ⭐ OUTPUT DRAW ARGUMENTS (same branch) re-pinned 4 capture rows, lane `runtime` -> `host`: opening-range-initial-balance-
+// opening-price (RDDT and SPY, two dates each). Seven of its markers are written with `show_last = 1`, which the per-bar
+// lane now withholds by name (`builder/memberPane/outputDrawArgs.js`), so its document no longer draws what the host one
+// draws and the cost route keeps the host answer (`costRoute.js::sameDrawnSurface`). Graded runtime-on before and after:
+// MATCH both times (the values are the host document's). ⛔ The host document draws those markers on every bar, where
+// TradingView draws the last one only: that is the host lane's own stance (`pine:chart-only`), not changed here.
+// ⭐ CONSTANT-ONLY (engine 122, pine/constant-only-asks-runtime) re-pinned 12 capture rows, lane `null` ->
+// `runtime`: syminfo-mincontract (AAPL, RDDT, SPY), syminfo-roster (AAPL, BITSTAMP:BTCUSD, BRK.B, F, SPY), vw-cs1-palette
+// v1 and v2 (RDDT), vw-input-time-forms ms and str (SPY). Every plot of these probes is one number on every bar, so the
+// host lane offered no row and the door said "declares nothing a chart can draw" without asking the per-bar lane, which
+// draws a constant (`paneGate.js::runtimeConstantOf`). Graded runtime-on with the vendor harness on that branch: 5 MATCH
+// (syminfo-mincontract RDDT, both palettes, both time forms: every plot, every bar), 7 INCONCLUSIVE (the run starts
+// after those captures' first bar, `runtime:history-start`, so nothing is compared), 0 DIVERGE: no REACH stop. The
+// rows' `runtimeOn` / `production` stay the committed snapshots' (the train regrades those). And 2 `admittedUngraded`
+// rows: builtin:chop-zone__Chop1Zone, lane `null` -> `runtime`; committed:camarilla-screener__UsBJPF3MkA stays `null`
+// and now records the lane's decline (`runtime:request`). Populations re-derived (`capability_admission.populations_of`).
 describe('WS-I Part 2 — the reach run records the lanes the door itself answers', () => {
   // ⭐⭐ THE MEMBER'S DOOR, EXACTLY (GATE-BLIND follow-up (a), 2026-11-19): the allowlist EMPTY, capability admission
   // ON (each script's verdict latched admitted below) and the host lane's KNOWN-DIVERGENCE LIST APPLIED, as the
