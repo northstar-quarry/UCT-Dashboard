@@ -13,8 +13,14 @@ import { installRenderCause } from './renderCauseProbe'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-beforeEach(() => { vi.resetModules(); delete window.__uctRenderCause; delete window.__REACT_DEVTOOLS_GLOBAL_HOOK__ })
-afterEach(() => { delete window.__uctRenderCause; delete window.__REACT_DEVTOOLS_GLOBAL_HOOK__ })
+// ONE probe for the file, installed as the rig does (before anything of the app is imported). vitest loads react-dom
+// outside its module registry, already evaluated, so React never calls the hook by itself here: the tests hand the
+// probe what react-dom hands it in a browser (`inject` with React's dispatcher holder, each commit's root).
+const PROBE = installRenderCause(window)
+const HOOK = window.__REACT_DEVTOOLS_GLOBAL_HOOK__
+
+beforeEach(() => { vi.resetModules(); delete window.__uctRenderCause })
+afterEach(() => { delete window.__uctRenderCause })
 
 describe('the app side: noteRender', () => {
   it('does nothing on a page the rig did not arm, and a flag set after boot arms nothing', async () => {
@@ -72,17 +78,29 @@ describe('the probe belongs to the rig, never to the app', () => {
 })
 
 describe('the probe on real React', () => {
+  // a stack by its row: each take carries the rows recorded since the one before (`sBase` = the first row's number)
+  const stackOf = (takes, id) => { for (const t of takes) if (id >= t.sBase && id < t.sBase + t.s.length) return t.s[id - t.sBase]; return undefined }
+  let injected = false
   async function boot() {
-    const RC = installRenderCause(window)
+    window.__uctRenderCause = PROBE
+    PROBE.start(); PROBE.take()
     const React = await import('react')
     const { createRoot } = await import('react-dom/client')
     const { flushSync } = await import('react-dom')
     const { noteRender } = await import('./renderCause')
-    return { RC, React, createRoot, flushSync, noteRender }
+    if (!injected) { HOOK.inject({ currentDispatcherRef: React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE }); injected = true }
+    const mk = () => {
+      const el = document.createElement('div'), root = createRoot(el)
+      const fiberRoot = el[Object.keys(el).find((k) => k.startsWith('__reactContainer$'))].stateNode
+      // one synchronous update = one commit, handed to the probe as react-dom does after it
+      const sync = (fn) => { flushSync(fn); HOOK.onCommitFiberRoot(1, fiberRoot, 2) }
+      return { el, root, sync }
+    }
+    return { RC: PROBE, React, mk, noteRender }
   }
 
   it('names a state write by its setter call, changed props, and skips what React skipped', async () => {
-    const { RC, React, createRoot, flushSync, noteRender } = await boot()
+    const { RC, React, mk, noteRender } = await boot()
     expect(RC.renderers).toBe(1)
     let bump = null
     function Child({ label, onPick }) { noteRender('Child', label); return React.createElement('span', { onClick: onPick }, label) }
@@ -95,17 +113,17 @@ describe('the probe on real React', () => {
     }
     function Bystander() { return React.createElement('i', null, 'still') }
     function App() { return React.createElement('div', null, React.createElement(Parent), React.createElement(Bystander)) }
-    const el = document.createElement('div')
-    const root = createRoot(el)
-    flushSync(() => root.render(React.createElement(App)))
+    const { el, root, sync } = mk()
+    sync(() => root.render(React.createElement(App)))
     const mount = RC.take()
+    expect(RC.patched).toBeGreaterThan(0)   // React's hook dispatchers, wrapped as each was first used
     const names = new Map(mount.y.map((y, i) => [y.n, i + mount.yBase]))
     expect([...names.keys()]).toEqual(expect.arrayContaining(['App', 'Parent', 'Child', 'Bystander']))
     expect(mount.commits.at(-1).c.every(([, why]) => why === 'mount')).toBe(true)
     expect(mount.renders).toEqual([[expect.any(Number), 'Child', 'n0']])
 
     function pressHandlerInTheTest() { bump(1) }
-    flushSync(pressHandlerInTheTest)
+    sync(pressHandlerInTheTest)
     const got = RC.take()
     expect(el.textContent).toBe('n1still')
     expect(got.commits).toHaveLength(1)
@@ -116,13 +134,13 @@ describe('the probe on real React', () => {
     // the setter call is tied to the component and hook it re-rendered, and its stack names the caller
     expect(got.calls).toHaveLength(1)
     expect(got.calls[0].o).toEqual([names.get('Parent'), 1, 1, got.commits[0].t])
-    expect(mount.s.concat(got.s)[got.calls[0].s]).toContain('pressHandlerInTheTest')
+    expect(stackOf([mount, got], got.calls[0].s)).toContain('pressHandlerInTheTest')
     expect(got.renders).toEqual([[expect.any(Number), 'Child', 'n1']])
-    flushSync(() => root.unmount())
+    sync(() => root.unmount())
   })
 
   it('names a store notification and a context change', async () => {
-    const { RC, React, createRoot, flushSync } = await boot()
+    const { RC, React, mk } = await boot()
     let value = 1
     const subs = new Set()
     const store = { subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb) }, get: () => value }
@@ -136,24 +154,22 @@ describe('the probe on real React', () => {
       setTheme = set
       return React.createElement(Ctx.Provider, { value: theme }, React.createElement(Reader), React.createElement(Themed))
     }
-    const el = document.createElement('div')
-    const root = createRoot(el)
-    flushSync(() => root.render(React.createElement(Shell)))
+    const { el, root, sync } = mk()
+    sync(() => root.render(React.createElement(Shell)))
     const mount = RC.take()
     const idOf = (n) => mount.y.findIndex((y) => y.n === n) + mount.yBase
 
-    flushSync(() => publishFromTheTest(2))
+    sync(() => publishFromTheTest(2))
     const a = RC.take()
     expect(el.textContent).toBe('2a')
     expect(a.fires).toHaveLength(1)
-    const all = mount.s.concat(a.s)
-    expect(all[a.fires[0][2]]).toContain('publishFromTheTest')
+    expect(stackOf([mount, a], a.fires[0][2])).toContain('publishFromTheTest')
     const reader = a.commits.flatMap((c) => c.c).filter(([tid]) => tid === idOf('Reader'))
     expect(reader).toHaveLength(1)
     expect(reader[0][1]).toMatch(/^ses:0@\d+$/)
     expect(a.commits.flatMap((c) => c.c).some(([tid]) => tid === idOf('Themed') || tid === idOf('Shell'))).toBe(false)
 
-    flushSync(() => setTheme('b'))
+    sync(() => setTheme('b'))
     const b = RC.take()
     expect(el.textContent).toBe('2b')
     const rows = b.commits.flatMap((c) => c.c)
@@ -161,21 +177,21 @@ describe('the probe on real React', () => {
     expect(rows.find(([tid]) => tid === idOf('Shell'))[1]).toBe('st:0')
     // the provider whose value moved is named by the component that rendered it
     expect(b.commits.flatMap((c) => c.pv)).toEqual([[expect.any(Number), idOf('Shell')]])
-    flushSync(() => root.unmount())
+    sync(() => root.unmount())
   })
 
   it('records nothing while stopped', async () => {
-    const { RC, React, createRoot, flushSync } = await boot()
+    const { RC, React, mk } = await boot()
     let bump = null
     function One() { const [n, setN] = React.useState(0); bump = setN; return React.createElement('p', null, n) }
-    const root = createRoot(document.createElement('div'))
-    flushSync(() => root.render(React.createElement(One)))
+    const { root, sync } = mk()
+    sync(() => root.render(React.createElement(One)))
     RC.take()
     RC.stop()
-    flushSync(() => bump(1))
+    sync(() => bump(1))
     RC.render('StockChartBody', 'X')
     const got = RC.take()
     expect([got.commits, got.calls, got.renders, got.fires]).toEqual([[], [], [], []])
-    flushSync(() => root.unmount())
+    sync(() => root.unmount())
   })
 })
