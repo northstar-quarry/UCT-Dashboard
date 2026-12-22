@@ -67,11 +67,10 @@ export function withTableLook(table, raw, theme, position = null, written = null
     : table.cells.length >= WIDE_TABLE_CELLS || rowCount >= LONG_TABLE_ROWS ? 'auto' : null
   // an edge in the axis's own quiet tone, with a little room inside, where the table drew no lines of its own: without one
   // the panel read as candles cut off
-  const lined = named(table.border_color) && table.border_width > 0
-  const framed = named(table.frame_color) && table.frame_width > 0
-  // an edge it SAID nothing about: a table that named its edge (a clear one, or a width of 0, included) is drawn as named
+  // ...and only where it SAID nothing about its edge: a table that drew lines of its own named them, and one that named a
+  // clear edge or a width of 0 is drawn as named (the family defaults name no edge colour, so a line it draws is said)
   const edgeSaid = ['border_color', 'border_width', 'frame_color', 'frame_width'].some((k) => said(own[k]))
-  const edge = lined || framed || bare || edgeSaid ? {}
+  const edge = bare || edgeSaid ? {}
     : { frame_color: `${colourOf(theme && theme.fg) ? theme.fg : '#787B86'}80`, frame_width: 1, padded: true }
   return { ...table, ...edge, ...(position ? { position } : {}), bgcolor: panel, cells: table.cells.map((c, i) => ({ ...c,
     ...(raw[i].text_color === undefined || raw[i].text_color === PLAIN ? { text_color: readableInk([panel, c.bgcolor], theme) } : {}),
