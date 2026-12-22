@@ -24693,7 +24693,8 @@ function StockChartBody({
                  grouping, because `legendChips` walks the INSTANCE list. */
               secondary={ci > 0 && paneRows[ci - 1].chip.instanceId === c.instanceId}
               moreValues={more.length
-                ? more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color })) : undefined}
+                ? more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color, name: m.plotName })) : undefined}
+              valueName={c.plotName} valueNameAlone={c.plotNameAlone === true}
               /* ⭐⭐ THE ROW ID IS THE INSTANCE ID, and that is what wires the door
                  with no adapter: `LegendRow` calls `onOpen(rowId, anchor)` and the
                  pane readout hands it straight to `handlePaneRowMenu`, which looks
