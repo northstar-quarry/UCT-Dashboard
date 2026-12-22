@@ -1,7 +1,7 @@
 // app/src/components/chart/builder/engineChart.test.js
 //
 // `StockChart`'s `engineChart` is "the chart as the engine sees it", handed to a check made BESIDE the
-// chart (`runsHere.js`). It is only worth anything if it is the SAME bars and the SAME six facts the
+// chart (`runsHere.js`). It is only worth anything if it is the SAME bars and the SAME seven facts the
 // chart's own binder is handed: a script judged on anything else is judged on a chart the member is
 // not looking at. StockChart cannot be mounted in a unit test, so this reads its source (comments
 // removed) and holds the two to each other, expression for expression.
@@ -33,9 +33,11 @@ describe('engineChart is the binder\'s own view of the chart', () => {
   const binder = block(CHART, 'registry: engineRegistry,', 'historyWindowBars:')
   // ⭐⭐ (2026-11-20) the sixth: the listing FACT on a weekly / monthly chart where it is not served (`listingSeed.listingStartOf`)
   const FACTS = ['sym,', 'symbol: symbolMeta,', 'tf: resolvedTf,', 'newestBarIsForming: data?.newest_bar_is_forming ?? null,', 'historyFromListing,',
-    '...(listingUnserved ? { listingStart: true } : {}),']
+    '...(listingUnserved ? { listingStart: true } : {}),',
+    // ⭐⭐ (2026-12-22, PINE_TV_START) the seventh: the first bar TradingView uses on an intraday chart (`tvRunStartStamp.js`)
+    '...(tvRunStart ? { tvRunStart } : {}),']
 
-  it('the same bars, and the same six facts, written the same way in both', () => {
+  it('the same bars, and the same seven facts, written the same way in both', () => {
     expect(mine.split(LF).map((l) => l.trim())).toContain('bars: filteredBars,')
     expect(binder.split(LF).map((l) => l.trim())).toContain('bars: filteredBars,')
     const a = mine.split(LF).map((l) => l.trim()), b = binder.split(LF).map((l) => l.trim())
@@ -43,14 +45,14 @@ describe('engineChart is the binder\'s own view of the chart', () => {
       expect(a, `engineChart: ${fact}`).toContain(fact)
       expect(b, `the binder's context: ${fact}`).toContain(fact)
     }
-    // and engineChart's context holds nothing else: a seventh fact here would be one the binder is not handed
+    // and engineChart's context holds nothing else: an eighth fact here would be one the binder is not handed
     const ctx = mine.slice(mine.indexOf('ctx: {') + 'ctx: {'.length, mine.lastIndexOf('}')).split(LF).map((l) => l.trim()).filter((l) => l && l !== '},')
     expect(ctx).toEqual(FACTS)
   })
 
   it('it is memoised on exactly what it reads, so a tick that changes none of them hands the toolbar the same object', () => {
     const deps = CHART.slice(CHART.indexOf('}), [filteredBars, sym, symbolMeta'), CHART.indexOf(LF, CHART.indexOf('}), [filteredBars, sym, symbolMeta')))
-    expect(deps).toBe('}), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, historyFromListing, listingUnserved])')
+    expect(deps).toBe('}), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, historyFromListing, listingUnserved, tvRunStart])')
   })
 
   // ⭐ 2026-11-21 -- and ONE read-only getter beside the context: what the chart has DRAWN (`binder.bindings()`), for
@@ -58,9 +60,9 @@ describe('engineChart is the binder\'s own view of the chart', () => {
   it('it also hands down what the chart has drawn, as a getter over the binder: no new fact, no new dependency', () => {
     const lines = mine.split(LF).map((l) => l.trim())
     expect(lines).toContain('bindings: drawnBindingsReader(engineRef),')
-    // a getter, read at call time: it sits OUTSIDE the context (the six facts are still the whole of it, above)
+    // a getter, read at call time: it sits OUTSIDE the context (the seven facts are still the whole of it, above)
     // and the dependency list is what it was (the test above), so no tick hands the toolbar a new object for it
-    expect(mine.indexOf('bindings: drawnBindingsReader')).toBeGreaterThan(mine.indexOf('...(listingUnserved ? { listingStart: true } : {}),'))
+    expect(mine.indexOf('bindings: drawnBindingsReader')).toBeGreaterThan(mine.indexOf('...(tvRunStart ? { tvRunStart } : {}),'))
     expect(mine.split('engineRef').length - 1).toBe(1)
     // ⛔ THE CLOSURE IS BUILT AT MODULE LEVEL, not inside the render (a closure written in a render keeps that
     // render's whole context alive, and this object is held by the toolbar and the dock): no arrow in the memo
