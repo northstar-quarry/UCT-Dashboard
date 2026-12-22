@@ -14,7 +14,7 @@
  */
 import { useCallback, useRef, useState } from 'react'
 import ChartPane from '../chart/pane/ChartPane'
-import { RANGE_TABS, STOCK_PAGE_RANGE_KEY, activeRange, loadRange, planRange, saveRange, rangeTf } from '../chart/rangeTabs'
+import { RANGE_TABS, activeRange, loadStockPageRange, planRange, saveStockPageRange, rangeTf } from '../chart/rangeTabs'
 import { quoteSessionLine } from '../../lib/quoteSession'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import useMobileSWR from '../../hooks/useMobileSWR'
@@ -88,7 +88,7 @@ export function RangeTabs({ active, onPick }) {
  *  FIRST paint (read before mount, never a daily chart first), with its tab lit, exactly as the phone chart opens on
  *  its remembered range. Nothing remembered = the daily chart with no range lit, as before. */
 export function StockChartBlock({ sym, row, chartProps }) {
-  const [rangeKey, setRangeKey] = useState(() => loadRange(undefined, STOCK_PAGE_RANGE_KEY))
+  const [rangeKey, setRangeKey] = useState(() => loadStockPageRange())
   const [tf, setTf] = useState(() => rangeTf(rangeKey) || 'D')
   const rangeFrameRef = useRef(null)
   const dateNavRef = useRef(null)
@@ -96,7 +96,7 @@ export function StockChartBlock({ sym, row, chartProps }) {
   const pickRange = (key) => {
     const plan = planRange(key, tf)
     if (!plan) return
-    saveRange(plan.key, undefined, STOCK_PAGE_RANGE_KEY)
+    saveStockPageRange(plan.key)
     setRangeKey(plan.key)
     if (!plan.switchTf) {
       dateNavRef.current?.frameRange?.(plan.key)

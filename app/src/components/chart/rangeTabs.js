@@ -141,13 +141,26 @@ export const STOCK_PAGE_RANGE_KEY = 'uct.stockPage.range'
 
 const LS = () => (typeof localStorage !== 'undefined' ? localStorage : null)
 
-export function loadRange(storage = LS(), name = RANGE_STORAGE_KEY) {
-  try { return rangeSpec(storage?.getItem(name))?.key ?? null } catch { return null }
+export function loadRange(storage = LS()) {
+  try { return rangeSpec(storage?.getItem(RANGE_STORAGE_KEY))?.key ?? null } catch { return null }
 }
 
-export function saveRange(key, storage = LS(), name = RANGE_STORAGE_KEY) {
+export function saveRange(key, storage = LS()) {
   try {
-    if (rangeSpec(key)) storage?.setItem(name, key)
-    else storage?.removeItem(name)
+    if (rangeSpec(key)) storage?.setItem(RANGE_STORAGE_KEY, key)
+    else storage?.removeItem(RANGE_STORAGE_KEY)
+  } catch { /* private mode: the range is not remembered */ }
+}
+
+// The stock page's pair. Written out with its own constant (not a key parameter) so the persistence census
+// (lib/persistence/persistenceManifest.test.js) resolves every key at the storage call itself.
+export function loadStockPageRange(storage = LS()) {
+  try { return rangeSpec(storage?.getItem(STOCK_PAGE_RANGE_KEY))?.key ?? null } catch { return null }
+}
+
+export function saveStockPageRange(key, storage = LS()) {
+  try {
+    if (rangeSpec(key)) storage?.setItem(STOCK_PAGE_RANGE_KEY, key)
+    else storage?.removeItem(STOCK_PAGE_RANGE_KEY)
   } catch { /* private mode: the range is not remembered */ }
 }
