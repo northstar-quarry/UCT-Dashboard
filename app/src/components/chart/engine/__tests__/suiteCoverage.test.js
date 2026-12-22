@@ -49,6 +49,7 @@ const ACKNOWLEDGED = [
   // BEFORE this line was added. docs/pine/VENDOR-HARNESS.md.
   // The render-and-compare rail (2026-12-07, visual plan step 2). Run green (1 file / 15 tests) BEFORE this line was added.
   'src/components/chart/engine/__tests__/renderRail',
+  'src/components/chart/engine/__tests__/generatedParity',
   'src/components/chart/engine/__tests__/vendorHarness',
   // P0 truth corpus (2026-10-05): one file per slice, run by `test:engine`.
   'src/components/chart/engine/__truth__',
@@ -217,6 +218,7 @@ const ACKNOWLEDGED_CHART = [
   // BEFORE this line was added. docs/pine/VENDOR-HARNESS.md.
   // The render-and-compare rail (2026-12-07, visual plan step 2). Run green (1 file / 15 tests) BEFORE this line was added.
   'src/components/chart/engine/__tests__/renderRail',
+  'src/components/chart/engine/__tests__/generatedParity',
   'src/components/chart/engine/__tests__/vendorHarness',
   // P0 truth corpus (2026-10-05): one file per slice, run by `test:engine`.
   'src/components/chart/engine/__truth__',

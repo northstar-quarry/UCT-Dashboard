@@ -7732,13 +7732,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
 
+  /** ⭐⭐ ENGINE 130 — a v3 / v4 bare `security(…)` that reads another series than the chart's own (or its own at a higher
+   *  timeframe without look-ahead). ⛔ Only where the request's target can be read: one that cannot keeps its refusal. */
+  const bareSecurityOfOtherSeries = (node) => {
+    if (node.name !== 'security' || !(pineVersion === 3 || pineVersion === 4)) return false
+    let t = null
+    try { t = makeResolver().requestTargetOf(node) } catch { t = null }
+    return !!t && readsOtherSeriesRequest(node)
+  }
+
   /** ⭐ RS RATING L5 — does this subtree (a call argument) hold a `request.security` call
    *  anywhere? A generic walk: a hand-listed set of keys fails open on the one nobody named. */
   const callArgReadsRequest = (node, depth = 0) => {
     if (!node || typeof node !== 'object' || depth > 64) return false
     // (a v3 / v4 bare `security(…)` is the same request: see `dependsOnTextInput`)
     if (node.type === 'call' && (node.name === 'request.security'
-      || (node.name === 'security' && (pineVersion === 3 || pineVersion === 4) && readsOtherSeriesRequest(node)))) return true
+      || bareSecurityOfOtherSeries(node))) return true
     // ⭐⭐ (engine 95, coordinator ruling 2026-11-22) — A NAME BOUND TO A REQUEST IS THE REQUEST IT NAMES, inside a
     // call's arguments too: `e = request.security(…)` then `nz(e, -1)` / `na(e)` / `ta.sma(e, 5)`, and the chart's own
     // corporate events (`pine.js::eventAsSecurity`: `e = request.earnings(…)` then `not na(e)`, the corpus anchor idiom).
@@ -7831,7 +7840,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // leaves everything it reaches blank, where v4's `if na(x)` took its branch and `fixnan(x)` kept the period before,
         // drawn as an answer. Found by the generated-script hunt (`__tests__/generatedParity`): the next bar changed it.
         // (the identity, `security(tickerid, period, close)`, is computed from the chart's own bars there, exactly: it stays)
-        || (node.name === 'security' && (pineVersion === 3 || pineVersion === 4) && readsOtherSeriesRequest(node))
+        || bareSecurityOfOtherSeries(node)
         // ⭐⭐ RS RATING L5 — AND A REQUEST INSIDE A CALL'S ARGUMENTS (`nz(request.security(…))`).
         // ⚰️ The walk below never entered a call's `args`, so such a subtree went to the columnar
         // lane, which translated the request into a `sym` / `tf_merge` column and evaluated it
@@ -10476,6 +10485,25 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  main program's otherwise. ONE place, so the three hoist sites cannot drift. */
   const hoistedHistorySlot = (slot, back, at) => (owner !== null
     ? fnHistorySlotFor(owner, slot, back, at) : historySlotFor(slot, back, at))
+  /** Is `name` written by `:=` / `+=` … on this line or a later one, anywhere in the script? */
+  let lastWriteLine = null
+  const writtenBelow = (name, line) => {
+    if (lastWriteLine === null) {
+      lastWriteLine = new Map()
+      const visit = (list) => (list || []).forEach((st) => {
+        const toks = st.header || []
+        toks.forEach((tk, i) => {
+          const nx = toks[i + 1]
+          if (tk && tk.kind === 'ident' && nx && nx.kind === 'punct' && REASSIGN_OPS.has(nx.value)) {
+            lastWriteLine.set(tk.value, Math.max(lastWriteLine.get(tk.value) || 0, tk.line || 0))
+          }
+        })
+        visit(st.sub)
+      })
+      visit(sourceStmts)
+    }
+    return (lastWriteLine.get(name) || 0) >= (line || 0)
+  }
   const hoistCommittedSeries = (srcNode, scope, label) => {
     if (!stmtHoistSink) return null
     // ⛔⛔ W4-T7 AT THE OBJECT DOOR A FRAME KEEPS MASTER'S ANSWER (`runtime:history-expression`).
@@ -12819,6 +12847,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
           }
           if (varSlot === null) throw unaddressedNameRefusal(srcNode.name, `\`${node.name}\``, at)
+          // ⭐⭐ ENGINE 130 — A NAME WRITTEN AGAIN BELOW THIS LINE. Pine hands `ta.change` its argument, so the call's history is
+          // of what it was handed: `d = ta.change(x)` above `x := x + 1` compares two values of `x` AT THAT LINE. ⚰️ `x[1]` is
+          // the value the bar ENDED with, so it answered 0 on every bar. The value at the line gets its own series, as an
+          // expression's does. (`ta.sma`, `ta.highest`, `ta.crossover`, … already read what they were handed.)
+          if (writtenBelow(srcNode.name, at.line)) {
+            // ⛔ In a block there is no line that runs on every bar to keep it on: the read below stays what it was
+            // (`chper := change(chper) > 0 ? chper[1] : chper` under `if barstate.islast`, cppivot-boss, matches its capture).
+            const hoisted = hoistCommittedSeries(srcNode, scope, node.name)
+            if (hoisted) return binary('-', read(hoisted.slot), histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, n, at), n))
+          }
           const prev = owner !== null
             ? histSlot(varSlot, fnHistorySlotFor(owner, varSlot, n, at), n)
             : histSlot(varSlot, historySlotFor(varSlot, n, at), n)

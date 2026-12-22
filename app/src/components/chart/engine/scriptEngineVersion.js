@@ -672,7 +672,7 @@
  *  (6) a `ta.*` call written in a drawing's own price or text, in an `if` that runs only on some bars, is not drawn at the
  *  every-bar number (capture `atr-trend-bands-misu-rddt-1d-2026-11-15`: five labels at `na`); the per-bar run makes that drawing.
  *  (7) the per-bar lane keeps one block of state per call PATH: `h() => g()` called twice is two of `g`'s `var`s, not one
- *  stepped twice (`separateCallPaths`).
+ *  stepped twice (`separateCallPaths`); (8) `ta.change(x)` above a later `x := …` compares what it was handed.
  *  With no new document: `ta.rsi` / `ta.macd` hold over a gap in their source (both lanes and the server), a state's history
  *  before the first bar is `na` (`interpret.js::listingPass`), `ta.dev` / `ta.cci` keep the window they were handed
  *  (`vm.js`), an `na` guard is a skipped block (`blockRuns.js`).

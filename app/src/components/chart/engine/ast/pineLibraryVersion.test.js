@@ -684,7 +684,8 @@ describe('⭐⭐ the version island\'s boundary: a v5 function handing v6 code a
     ['a comparison of its parameters (the columnar path)', 'plot(ib.above(close, ta.sma(close, 5)) ? 1 : 0)\n', true, true],
     // in a v5 script `na()` of such a bool is refused by its own (pre-island) name, never as the boundary
     ['a comparison read by `na()`', 'plot(na(ib.above(close, ta.sma(close, 5))) ? 1 : 0)\n', true, false],
-    // the host lane may refuse this one by another name first (a `var` in a function)
+    // …and the columnar path serves this one (engine 130: `up := x > 100` on every bar IS that comparison): `close > 100` can
+    // never be `na` (`islandBoolMayBeNa`), so nothing of v5's crosses. The run cannot see that and refuses
     ['a `bool` variable (the run\'s own call)', 'plot(ib.kept(close) ? 1 : 0)\n', false, true],
   ]) {
     it(`${name}: refused by name in a v6 script, both lanes; served in a v5 script`, () => {
@@ -694,7 +695,7 @@ describe('⭐⭐ the version island\'s boundary: a v5 function handing v6 code a
       expect(r.b.refusal.message).toMatch(LV6)
       expect(r.b.refusal.line).toBe(4)
       const t = translatePine(`${V6}${imp}${use}`, { libraries: LIBS, libraryCrossVersion: ADMIT, mode: 'host' })
-      expect(t.ok).toBe(false)
+      expect(t.ok).toBe(!hostSaysBoundary)
       if (hostSaysBoundary) expect(t.refusal.message).toMatch(LV6)
       // CONTROL: in a v5 script there is no boundary
       const v5 = runtimeRun(`${V5}${imp}${use}`)

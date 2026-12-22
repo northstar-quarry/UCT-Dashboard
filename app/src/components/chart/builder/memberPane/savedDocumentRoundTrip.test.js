@@ -210,7 +210,15 @@ const MOVED_BY_ENGINE = Object.freeze({
   // ⭐⭐ Q-BH0 (engine 92) — the one saved document whose script reads a v6 bool's history
   'corpus/committed/ema-ribbon-trend-filter-strixedge__737f5c58ad.pine': {
     why: 'Q-BH0: a Pine v6 bool\'s history before history begins reads false (captures vw-v6-bool-history-bar0-{spy,rddt}), so `not isBullish[1]`, `isSqueeze[1]` and the like are `na(close[1]) ? 0 : x[1]` (`pine.js::v6BoolHistory`); the inputs inside sit one `?:` deeper',
+    // (and engine 130: this script joins a crossing by `and`, so it carries the same cast artemis does, below)
     undo: 'qbh0',
+    cast: true,
+  },
+  // ⭐⭐ ENGINE 130 — a v6 `and` / `or` / `not` reads a crossing's warm-up as false (a v6 bool is never `na`), with the cast
+  // engine 56-v2 gave v1 to v5: the same one node, so the same undo
+  'corpus/committed/artemis-oscillator-pro__ea1097ca9e.pine': {
+    why: 'engine 130: v6 `and` over a crossing carries `crossOver(…) != 0`, as v4 and v5 do since engine 56-v2',
+    undo: 'engine56',
   },
 })
 const movedKind = (script) => (Object.prototype.hasOwnProperty.call(MOVED_BY_ENGINE, script) ? MOVED_BY_ENGINE[script].undo : null)
@@ -338,6 +346,14 @@ const undoEngine56 = (definition, savedIds) => {
   return undone
 }
 
+/** A Q-BH0 document with its rule undone, and engine 130's cast with it where the script is listed as carrying one. */
+const withoutQbh0 = (script, fn) => {
+  const out = withQbh0Undone(fn)
+  if (!MOVED_BY_ENGINE[script].cast) return out
+  const back = (d) => undoEngine56(d, SAVED[script].params)
+  return Array.isArray(out) ? out.map(back) : { ...out, definition: back(out.definition) }
+}
+
 const scripts = Object.keys(SAVED).filter((k) => k !== '_about' && fs.existsSync(path.join(REPO, k))
   && !Object.prototype.hasOwnProperty.call(NEVER_INSTALLED, k))
 
@@ -372,7 +388,7 @@ describe('ENGINE 55 / 56-v2 / 57 — a computation moved on purpose is named, an
       expect(sha(JSON.stringify(asSaved(undone)))).toBe(SAVED[script].computeSha)
     } else if (movedKind(script) === 'qbh0') {
       expect(JSON.stringify(built.definition.compute)).toContain(QBH0_PROBE)
-      const undone = withQbh0Undone(() => build(script))
+      const undone = withoutQbh0(script, () => build(script))
       expect(undone.ok, undone.reason).toBe(true)
       expect(JSON.stringify(undone.definition.compute)).not.toContain(QBH0_PROBE)
       expect(sha(JSON.stringify(asSaved(undone.definition)))).toBe(SAVED[script].computeSha)
@@ -422,7 +438,7 @@ describe('C46 — documents saved under the walk-order ids', () => {
       // (and Q-BH0's: an input inside a v6 bool's history read sits one `?:` deeper, so its locator moves with the
       // claimed move, and is read off the document rebuilt with that move undone)
       const held = movedKind(script) === 'engine56' ? undoEngine56(built.definition, was.params)
-        : movedKind(script) === 'qbh0' ? withQbh0Undone(() => build(script)).definition : built.definition
+        : movedKind(script) === 'qbh0' ? withoutQbh0(script, () => build(script)).definition : built.definition
       const manifest = held.compute.paramManifest || {}
       for (const id of new Set([...Object.keys(was.params), ...Object.keys(manifest)])) {
         const a = was.params[id]
@@ -479,7 +495,7 @@ describe('C46 — documents saved under the walk-order ids', () => {
       if (kind === 'engine56') [docNow, unedited] = [undoEngine56(doc, was.params), undoEngine56(built.definition, was.params)]
       if (kind === 'engine57' || kind === 'qbh0') {
         // rebuild AND replay inside the undo: an edit may re-translate
-        [docNow, unedited] = (kind === 'qbh0' ? withQbh0Undone : withEngine57Undone)(() => {
+        [docNow, unedited] = (kind === 'qbh0' ? (fn) => withoutQbh0(script, fn) : withEngine57Undone)(() => {
           const b = build(script).definition
           let d = b
           for (const id of Object.keys(was.values)) {

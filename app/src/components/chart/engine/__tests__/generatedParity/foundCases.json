@@ -1251,6 +1251,86 @@
      5
     ]
    }
+  },
+  {
+   "cause": "`ta.change` of a name written again below compares what it was handed",
+   "engines": [
+    "bar-by-bar"
+   ],
+   "source": "//@version=5\nindicator(\"generated\", overlay = true)\nvar float x = na\nd = ta.change(x, 1)\nx := nz(x) + close\nplot(d, \"p\")\n",
+   "tree": {
+    "version": 5,
+    "body": [
+     {
+      "k": "decl",
+      "mode": "var",
+      "type": "float",
+      "n": "x",
+      "e": {
+       "k": "na",
+       "t": "float"
+      }
+     },
+     {
+      "k": "decl",
+      "mode": "",
+      "type": "float",
+      "n": "d",
+      "e": {
+       "k": "call",
+       "f": "ta.change",
+       "args": [
+        {
+         "k": "name",
+         "n": "x"
+        },
+        {
+         "k": "num",
+         "v": 1
+        }
+       ]
+      }
+     },
+     {
+      "k": "set",
+      "op": ":=",
+      "n": "x",
+      "e": {
+       "k": "bin",
+       "op": "+",
+       "a": {
+        "k": "call",
+        "f": "nz",
+        "args": [
+         {
+          "k": "name",
+          "n": "x"
+         }
+        ]
+       },
+       "b": {
+        "k": "name",
+        "n": "close"
+       }
+      }
+     },
+     {
+      "k": "plot",
+      "e": {
+       "k": "name",
+       "n": "d"
+      },
+      "title": "p"
+     }
+    ]
+   },
+   "sets": [
+    {
+     "kind": "walk",
+     "n": 7,
+     "seed": 1
+    }
+   ]
   }
  ]
 }

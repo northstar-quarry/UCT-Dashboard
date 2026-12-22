@@ -119,7 +119,26 @@ export function openCauseOf(tree, finding) {
     && ds.every((d) => (d.drawing ? true : d.bar <= 2 && (d.count <= 3 || recursive)))) {
     return 'first bars: what a `var` holds before the chart began'
   }
+  const text = JSON.stringify(tree.body)
+  const has = (re) => re.test(text)
+  const runBlank = finding.ask === 'engines' && ds.length > 0 && ds.every((d) => !d.drawing && d.b === null && d.a !== null)
+  // IS `x / 0` ALREADY `na` INSIDE THE BAR? The bar-by-bar engine carries the infinity to the plot (a gap), so `nz(1 / x)` of a
+  // name keeps it; the formula engine reads it as `na` there (0). Reading: capture queue 2026-10-31, row I1.
+  if (runBlank && has(/"op":"\/"/) && has(/"f":"(nz|fixnan)"/)) return 'a division by zero inside the bar'
+  // A `ta.*` CALL IN A `?:` ARM THAT A DRAWING READS (its condition, or a name in its price). From v4 an arm runs only on the bars
+  // it is taken (captured: `vw-arm-history`, `vw-cs2-v4-ternary-lazy`). The formula engine's plots carry that rule
+  // (`pine.js::stampTernaryArms`), its drawings do not yet: they read the every-bar number.
+  if (finding.ask === 'engines' && ds.every((d) => d.drawing) && armCall(tree.body)) return 'a `ta.*` call in a `?:` arm, read by a drawing'
+  // `ta.hma(src, n)` OVER A SOURCE WITH GAPS, `n` a function's parameter: the bar-by-bar engine's average of averages reads the
+  // values it has, the column says `na`. Reading: `plot(ta.hma(bar_index % 3 == 2 ? na : close, 2))`.
+  if (finding.ask === 'engines' && has(/"f":"ta\.hma"/) && ds.every((d) => !d.drawing && d.a === null)) return '`ta.hma` over a source with gaps'
   return null
+}
+
+const armCall = (body) => {
+  let yes = false
+  walk(body, (n) => { if (n.k === 'cond' && /"f":"ta\.|"k":"ufn"/.test(JSON.stringify([n.a, n.b]))) yes = true })
+  return yes
 }
 
 /** Is a `var` with a value of its own read, in the order the lines run, before the first line that writes it, or read from an

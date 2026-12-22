@@ -10184,8 +10184,9 @@ export class Resolver {
         // spelling from `x = na(x[1]) ? 0 : close`) and blank for its first 250 bars on a chart that does not reach the
         // listing. Found by the generated-script hunt (`__tests__/generatedParity`), against the bar-by-bar lane.
         // ⛔ ONLY where the update reads no past value of this name, by any spelling: `x[k]`, `nz(x)`, a bare `x`, or the
-        // `x` an `if` that did not run keeps.
-        if (reads.bare === 0 && reads.history === 0 && reads.guarded === 0
+        // `x` an `if` that did not run keeps. ⛔ Not a bare literal (`x := false`): a read of it one bar back would be `0[1]`,
+        // which formula text cannot say.
+        if (update.type !== 'num' && reads.bare === 0 && reads.history === 0 && reads.guarded === 0
             && !containsFreeSelfSeries(update, this.table)) return update
         const args = []
         // ⭐⭐ C47 — A v6 `var x = bool(na)` LATCH: seeded `false`, and a test that
@@ -36778,7 +36779,10 @@ function blockGateGuardsOf(resolver, runs) {
       const node = blockGuardNode(g.chain)
       let guard
       try { guard = resolver.condition(resolver.resolve(node), 'ternary', node.tok) } catch { throw g.err }
-      out.push({ why: g.why, guard })
+      // ⭐ ENGINE 130 — an `na` condition skips the block, as Pine's `if na` does (`armRunGates`' `armGuardOf`, L4, says the same
+      // of an arm): `b = na(high[1])` / `if b[1]` is `na` on the chart's first bar and runs on the second, so `ta.atr(2)` in
+      // it has seen one bar. Read by the plot's own options: `na` stays neither a run nor a skip off the listing.
+      out.push({ why: g.why, guard: neverNaTree(guard) ? guard : cOp('?:', [guard, cNum(1), cNum(0)]) })
     }
   } finally {
     resolver.mintOnly -= 1

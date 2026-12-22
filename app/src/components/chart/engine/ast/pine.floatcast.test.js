@@ -52,7 +52,7 @@ describe('float(x) is the identity, and int(x) still is not', () => {
   it('⭐⭐ float(na) is `na`, which this engine already spells `0 / 0`', () => {
     // ⚠️ THE CASE THE CORPUS ACTUALLY USES. `02-ict` writes `var x = float(na)`
     // five times; it is the type-annotated nothing, not a conversion.
-    const out = wrap('var float s = float(na)\ns := close\nplot(s)')
+    const out = wrap('var float s = float(na)\ns := close > open ? close : s\nplot(s)')
     expect(formulaOf(out)).toContain('0 / 0')
   })
 

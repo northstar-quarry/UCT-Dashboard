@@ -19,7 +19,8 @@
   "122": "09e6a610ac8582d2",
   "123": "4952b9c8b741434f",
   "124": "c0e4803c39714282",
-  "125": "34044defabd5a988"
+  "125": "34044defabd5a988",
+  "130": "6630eaeb1a9b58f4"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -63,7 +64,7 @@
    "refused:runtime:conditional-history"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
-   "1bef37a3904c04c4",
+   "9f206bd3b5d5d0e4",
    "refused:runtime:call-windowed-state"
   ],
   "committed/asianrange-and-killzones__ef41eb5ad6.pine": [
@@ -124,7 +125,7 @@
   ],
   "committed/banknifty-mcclellan-oscillator__A2qCyYWwcs.pine": [
    "refused:pine:request",
-   "68d15848d58da79b"
+   "5ba6deb0a9a87588"
   ],
   "committed/bigbeluga-smart-money-concepts__e41b7abd03.pine": [
    "refused:null",
@@ -283,7 +284,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/ema-ribbon-trend-filter-strixedge__737f5c58ad.pine": [
-   "70099d6868a3972b",
+   "13005a4e799e7751",
    "refused:pine:window-dependent"
   ],
   "committed/engulfingcandle__0df91dc775.pine": [
@@ -411,7 +412,7 @@
    "refused:pine:strategy-call"
   ],
   "committed/institutional-smc-order-flow-matrix-pro__0b30cae0e6.pine": [
-   "00aa85770899d20f",
+   "436d2e9c3f6b1149",
    "refused:runtime:presentation"
   ],
   "committed/ipda-standard-deviations-dexterlab-x-tfo-x-toodegrees__7366c2d2c0.pine": [
@@ -652,7 +653,7 @@
   ],
   "committed/order-block-finder__fVSb3j0I87.pine": [
    "refused:pine:reassign",
-   "71dbfd1052aa906c"
+   "bfc7771b54af7ea2"
   ],
   "committed/order-blocks__b324078711.pine": [
    "refused:pine:no-output",
@@ -1329,6 +1330,26 @@
   "probe/block-local-history": [
    "refused:pine:state",
    "01b8223f0f985698"
+  ],
+  "probe/var-written-whole": [
+   "8382b579de7a10b5",
+   "1f75be135e933e41"
+  ],
+  "probe/v6-crossing-in-or": [
+   "e584dda03fb15a93",
+   "46ff579955cd3d66"
+  ],
+  "probe/v6-number-history": [
+   "7f28b7c12d9bc0ce",
+   "ed93d9d8b3d772cf"
+  ],
+  "probe/direct-call-in-a-drawing": [
+   "2a97d50ece7dbd2e",
+   "48bcf7d53dda48d0"
+  ],
+  "probe/own-request-in-block": [
+   "refused:pine:state",
+   "420f6106745b6323"
   ],
   "probe/force-overlay": [
    "7e729d4d2a7fb5e2",
