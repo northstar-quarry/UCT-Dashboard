@@ -11,7 +11,7 @@ import { PRELUDE } from './prelude.js'
 import { scriptReadPlan, parseReadKey, SCRIPT_READ_BACK_MAX, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
 import BOUNDS from './drawingBounds.json'
 import { barTimeMs, scriptTicker } from './packBars.js'
-import { SCRIPT_MAX_BARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
+import { SCRIPT_MAX_BARS, SCRIPT_MAX_SOURCE_CHARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
 
 /** ⭐⭐ (2026-11-30, gap #2) the drawing caps every run is handed (`drawingBounds.json`, the one source: the server lane and
  *  the model's contract read the same file). */
@@ -35,7 +35,7 @@ function readKeysOf(reads) {
  *  runs on its newest bars and says so (`scriptWindow.js`). */
 export const MAX_BARS = SCRIPT_MAX_BARS
 /** The longest script accepted. */
-export const MAX_SOURCE_CHARS = 60000
+export const MAX_SOURCE_CHARS = SCRIPT_MAX_SOURCE_CHARS
 
 export { barTimeMs, scriptTicker }
 
@@ -55,8 +55,10 @@ export class ScriptLaneError extends Error {
  *   answers stops the run under its own guard. Absent: every `bar.symbol` / `bar.tf` reads `null` (the builder's check).
  *   `ticker` (2026-12-21): the symbol of the chart this run is for, read by the script as `bar.ticker` (`scriptTicker`);
  *   absent, `bar.ticker` is ''.
- * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[]}} `drawings` (gap #2): the labels,
- *   boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}` (`prelude.js::__draw`)
+ * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[], dropped: Record<string, number>}}
+ *   `drawings` (gap #2): the labels, boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}`
+ *   (`prelude.js::__draw`); `dropped` (2026-12-22): by kind, how many are missing because the newest `maxDrawings` of that
+ *   kind took their place (`{line: 120}`; `{}` when none)
  * @throws {ScriptLaneError} code: `script:too-long` | `script:too-many-bars` | `script:syntax` | `script:runtime` |
  *   `script:work-limit` (its work, the same on any computer) | `script:deadline` (the clock) | `script:memory` | `script:shape` | `script:reads-undeclared` | a read's own refusal
  */
@@ -100,7 +102,9 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
       const n = rowsForTotals.length, a = new Array(n)
       for (let j = 0; j < n; j++) {
         const r = rowsForTotals[j]
-        a[j] = name === 'open' ? r[0] : name === 'high' ? r[1] : name === 'low' ? r[2] : name === 'close' ? r[3] : name === 'volume' ? r[4]
+        // (2026-12-22) an average of a missing price is missing, as the sandbox's own ('prelude.js::__run')
+        const gap = (name === 'hl2' || name === 'hlc3' || name === 'ohlc4') && (r[1] === null || r[2] === null || (name !== 'hl2' && r[3] === null) || (name === 'ohlc4' && r[0] === null))
+        a[j] = gap ? null : name === 'open' ? r[0] : name === 'high' ? r[1] : name === 'low' ? r[2] : name === 'close' ? r[3] : name === 'volume' ? r[4]
           : name === 'hl2' ? (r[1] + r[2]) / 2 : name === 'hlc3' ? (r[1] + r[2] + r[3]) / 3 : (r[0] + r[1] + r[2] + r[3]) / 4
       }
       const col = new Float64Array(n).fill(NaN)
@@ -193,6 +197,7 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     // (2026-12-12) `alerts`: the bars the script called bar.alert() on, with their messages (`{bar: [text]}`), the run's
     // own record, which the alert lane reads from the same prelude (`tests/test_alert_chart_parity.py`)
     return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
+      dropped: parsed.dropped && typeof parsed.dropped === 'object' ? parsed.dropped : {},
       alerts: parsed.alerts && typeof parsed.alerts === 'object' ? parsed.alerts : {} }
   } finally {
     vm.dispose()

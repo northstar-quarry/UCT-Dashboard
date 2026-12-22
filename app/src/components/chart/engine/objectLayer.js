@@ -24,6 +24,7 @@
 // the columns, the legend and the scan are untouched.
 import { paintObjects, layoutTables, TABLE_ANCHORS, TABLE_MARGIN as TABLE_MARGIN_EDGE } from './objectCanvas'
 import { splitOverlay } from './objectPriceMap.js'
+import { splitPorted, drawsUnder } from './portedUnderlay.js'
 import { AUTO_POSITION, BESIDE, cornerFor, nudgeClear } from './objectTableCorner.js'
 import { anchorStyle, nameTable, tightenTable, renderTables, fitFactor, applyFit, TABLES_FIT } from './objectTableDom'
 import { setPaneScaled } from './paneFitNotice'
@@ -46,6 +47,12 @@ function sumOfPaints(a, b) {
   return { ...a, inPane: add(a.inPane, b.inPane), drawn: add(a.drawn, b.drawn), skipped: add(a.skipped, b.skipped), bbox: box,
     ...(a.labelOverflowRight || b.labelOverflowRight ? { labelOverflowRight: Math.max(a.labelOverflowRight || 0, b.labelOverflowRight || 0) } : {}) }
 }
+
+/** A paint made in a pane's own pixels, its box in the container's. */
+const inContainer = (s, band) => (s.bbox && band && band.top
+  ? { ...s, bbox: { ...s.bbox, y0: Math.round(s.bbox.y0 + band.top), y1: Math.round(s.bbox.y1 + band.top) } } : s)
+/** What a paint under the candles changes in this layer's report. */
+const paintReport = (s) => (s ? `${Object.values(s.drawn)}/${Object.values(s.skipped)}/${s.labelOverflowRight || 0}` : '')
 
 /**
  * @param {object} host
@@ -143,6 +150,15 @@ export function createObjectLayer(host) {
   }
 
   let state = null
+  // (2026-12-22) a pasted Deepvue indicator's drawings, under the candles (`portedUnderlay.js`): what the canvas keeps,
+  // what hangs under, and the primitives it hangs on (none attached: the canvas draws everything, as it always did)
+  let onCanvas = null
+  let ported = null
+  const under = { own: null, over: null }
+  let reported = ''
+  const underReport = () => `${paintReport(under.own && under.own.stats())}|${paintReport(under.over && under.over.stats())}`
+  const release = (k) => { if (under[k]) { under[k].release(); under[k] = null } }
+  const releasePorted = () => { release('own'); release('over') }
   let dead = false
   let frame = 0
   let lastSig = ''
@@ -353,10 +369,15 @@ export function createObjectLayer(host) {
     if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     if (ctx.clearRect) ctx.clearRect(0, 0, w, h)
     const at = { timeToX: map.timeToX, width: w, height: h, rightInset: map.rightInset }
-    const [own, over] = map.over ? splitOverlay(state) : [state, null]
+    const shown = under.own || under.over ? onCanvas : state
+    const [own, over] = map.over ? splitOverlay(shown) : [shown, null]
     stats = paintObjects(ctx, own, { ...at, priceToY: map.priceToY, band: map.band, ownPane: !!map.over })
     // `force_overlay`: on the price chart, by the candles' scale, whatever pane the indicator is in
     if (over) stats = sumOfPaints(stats, paintObjects(ctx, over, { ...at, priceToY: map.over.priceToY, band: map.over.band }))
+    // what is under the candles was painted with the chart: one report for both
+    reported = underReport()
+    if (under.own && under.own.stats()) stats = sumOfPaints(stats, inContainer(under.own.stats(), map.band))
+    if (under.over && under.over.stats()) stats = sumOfPaints(stats, inContainer(under.over.stats(), map.over ? map.over.band : map.band))
     // ⭐ (owner ruling 2026-11-24, "room for labels") a label at the newest bar that runs under the price scale: the
     // host widens the right gap by that much (`labelRoom.js`). ⛔ Wrapped: the drawings never fail for it.
     if (typeof host.onLabelOverflow === 'function') {
@@ -407,6 +428,8 @@ export function createObjectLayer(host) {
       const changed = next !== state || signature !== lastSig
       state = next || null
       lastSig = signature
+      ;[onCanvas, ported] = splitPorted(state)
+      if (!ported) releasePorted()
       tables = (state ? layoutTables(state) : []).map((t) => (t.position !== AUTO_POSITION ? t
         : { ...t, auto: true, position: corner || 'top_right', anchor: TABLE_ANCHORS[corner === BESIDE ? 'top_left' : corner || 'top_right'] }))
       // ⛔ REBUILT ON STATE, AND ONLY ON STATE — including the state going away,
@@ -455,6 +478,28 @@ export function createObjectLayer(host) {
       if (changed) schedule()
       return tables
     },
+    hasPorted: () => !dead && !!ported,
+    /** Its ported drawings go under the candles: `hosts` the series that place its drawings (`drawingHosts`, null: none, and
+     *  the canvas draws them), `hang(series, onPainted)` the binder's own attach. */
+    hangPorted(hosts, adjustTime, hang) {
+      if (dead || !ported) return
+      const [own, over] = !hosts ? [null, null] : hosts.over ? splitOverlay(ported) : [ported, null]
+      let moved = false
+      const put = (k, all, series) => {
+        const part = all && drawsUnder(all) ? all : null
+        if (under[k] && (!part || under[k].series !== series)) { release(k); moved = true }
+        if (!part || !series) return
+        if (!under[k]) {
+          // ⛔ told from inside the chart's own paint: it only asks this layer for a frame, and only when the report moved
+          under[k] = hang(series, () => { if (underReport() !== reported) schedule() })
+          moved = true
+        }
+        under[k].set({ state: part, adjustTime, ownPane: k === 'own' && !!hosts.over })
+      }
+      put('own', own, hosts && hosts.own)
+      put('over', over, hosts && hosts.over)
+      if (moved) schedule()
+    },
     /** Force a repaint — the chart moved, the state did not.
      *  ⭐ The table layer needs this too: the price scale's width changes with
      *  the zoom, and the right inset is read in `draw()`. */
@@ -475,6 +520,9 @@ export function createObjectLayer(host) {
       if (typeof host.onClear === 'function') { try { host.onClear() } catch { noop() } }
       clearTimeout(settle)
       if (frame) { cancel(frame); frame = 0 }
+      releasePorted()
+      onCanvas = null
+      ported = null
       state = null
       tables = []
       publishTableRead(host.defId, [])

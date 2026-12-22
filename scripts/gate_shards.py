@@ -366,6 +366,9 @@ GATE_READ_PATHS = (
     # READ BY app/src/components/chart/engine/jsLaneRankedTable.test.js and jsLaneChartPatterns.test.js (2026-12-16),
     # which run the worked examples the writer is handed: a change to an example CAN change a suite result. Exact path.
     "api/data/js_capability_examples.json",
+    # READ BY app/src/__tests__/notebookFirstOpenExcludesBars.test.js (#5938, 2026-12-22), which walks the import graph
+    # from this file's first-open roots: a root changed here CAN change a suite result. Exact path.
+    "docs/notebook/perf-budgets.json",
     # READ BY other workstreams' vitest suites (the Pine vendor harness; a Terminal decision-card
     # census), found missing by the read-set rail on master 2026-09-27. Exact paths.
     "docs/terminal-research/12-decisions/DECISION_CARDS_2026-09-26.md",

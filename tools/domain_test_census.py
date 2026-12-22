@@ -19,8 +19,8 @@ repo's own rails over git, files and config). The patterns name PACKAGES, never 
 
 ALREADY HOMED: a file a lane outside this census runs keeps that home and is never run twice. Homes are read the way
 CI runs them: a literal path or glob in any workflow's jobs (the report-only nightly and on-demand remote-tests are not
-lanes), and what the list tools print: tools/bars_gate_rails.py, tools/pine_test_census.py (pine heavy's census legs)
-and tools/ci_app_src_rails.py (the app/src lane).
+lanes), and what the list tools print: tools/bars_gate_rails.py, tools/pine_test_census.py (pine heavy's census legs),
+tools/ci_app_src_rails.py (the app/src lane) and tools/ci_server_lane_rails.py (the server script lane).
 
 SHARDS are balanced by recorded time (tools/pytest_shard_timings.json, `files_ms`; no record counts DEFAULT_MS),
 longest first onto the lightest shard, ties by name: the same checkout gives the same plan on every runner.
@@ -170,7 +170,8 @@ def homes(root: pathlib.Path) -> dict[str, set[str]]:
     try:
         for name, call in (("bars_gate_rails", lambda m: m.gated(root)),
                            ("pine_test_census", lambda m: m.census(root)),
-                           ("ci_app_src_rails", lambda m: m.print_list(root))):
+                           ("ci_app_src_rails", lambda m: m.print_list(root)),
+                           ("ci_server_lane_rails", lambda m: m.family(root))):
             try:
                 mod = importlib.import_module(name)
             except ImportError:

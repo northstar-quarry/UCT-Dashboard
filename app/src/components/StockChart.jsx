@@ -93,7 +93,7 @@ import { clusterDarkPoolPrints } from './chart/darkPoolCluster'
 import { useChartTickerMeta, useChartTickerIpo } from './chart/restedReaders'
 import useStrategyHistoryWindow from '../hooks/useStrategyHistoryWindow'
 import { isStrategyWindowDefinition, strategyNeedsFullDailyHistory } from './chart/engine/strategyWindow'
-import { servedFromListingOf, listingReferenceDate, listingStartOf } from './chart/engine/listingSeed'
+import { servedFromListingOf, listingReferenceDate, listingStartOf, listingOutOfReachOf } from './chart/engine/listingSeed'
 import { definitionWithholdsOffListing, wantsListingDeepen, listingDeepenGate } from './chart/engine/listingDeepen'
 import useWatermarkDrag from '../hooks/useWatermarkDrag'
 import { panelFor, toolbarFor, commandBarFor, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
@@ -4026,7 +4026,7 @@ function engineFactsSigOf(meta) {
   const t = meta.tickerMeta
   const i = meta.ipoInfo
   return [t?.exchange, t?.industry, t?.sector, t?.security_type,
-    i?.list_date, i?.first_trade_date, i?.first_trade_final, i?.pending].map((v) => (v == null ? '' : String(v))).join('\u0001')
+    i?.list_date, i?.first_trade_date, i?.first_trade_final, i?.history_from_first_trade, i?.pending].map((v) => (v == null ? '' : String(v))).join('\u0001')
 }
 
 /**
@@ -6397,6 +6397,8 @@ function StockChartBody({
   // (2026-11-30) the data each series was last handed by updateChart's `_applyData` (keyed by the series): what an
   // 'append' plan (a bucket roll) diffs against to write only the new rows (chart/renderPlan.appendSeriesOps)
   const appliedDataRef = useRef(new WeakMap())
+  // (2026-12-22) the series whose last setData the library refused: a pass with nothing new writes them again (`_applyData`)
+  const refusedDataRef = useRef(new WeakSet())
   // (the binder's own setData, outside `_applyData`: that series no longer holds what it was last handed here)
   // ⛔ (review of #3497, N1) and EVERY direct setData of a series `_applyData` also writes (the Model Book crossfade, the
   // setup highlight and the volume re-tint) calls it first: railed by r1StoreWriterCensus ("a direct set forgets").
@@ -10932,6 +10934,9 @@ function StockChartBody({
   // (`runtime:listing-unverified`). Absent everywhere else, so every other chart's context is unchanged.
   const listingUnserved = useMemo(() => listingUnservedFor(historyFromListing, __heavy.filteredBars, resolvedTf, ipoInfo),
     [historyFromListing, filteredBars, resolvedTf, ipoInfo?.list_date, ipoInfo?.first_trade_date])
+  // ⭐⭐ (2026-12-21) a DAILY chart known never to start at the listing (`listingSeed.listingOutOfReachOf`): a document
+  // that runs from the listing is then drawn by the form this chart can draw (`engine/ordinaryForm.js`), not refused.
+  const listingOutOfReach = !historyFromListing && listingOutOfReachOf({ tf: resolvedTf, ipo: ipoInfo })
   // ⭐ 2026-11-19 -- THE CHART AS THE ENGINE SEES IT, for a check made BESIDE the chart
   // (`chart/builder/runsHere.js`): the bars the binder computes on and the six facts of the compute
   // context it is handed below (`sym`, `symbol`, `tf`, `newestBarIsForming`, `historyFromListing`, and
@@ -13282,7 +13287,10 @@ function StockChartBody({
       // Nothing changed since the last paint — don't touch the series (see _noop).
       // A redundant setData here is what wiped the developing bar every tick in
       // extended hours; leaving the series as-is preserves the live-writer bar.
-      if (_noop) return true
+      // ⛔ (2026-12-22) ...unless the library REFUSED this series' last rows: it does not hold them, so "nothing changed" is
+      // not "drawn". It answered drawn, and the chart stayed as the refusal left it until its rows next changed (S10c, red once
+      // a second pass with the same rows followed the refused one). Written again instead.
+      if (_noop && !refusedDataRef.current.has(series)) return true
       if (!queued && _splitQ && !_splitQ.closed && series !== candleSeriesRef.current && series !== volumeSeriesRef.current) {
         _splitQ.items.push([series, data])
         return true
@@ -13311,7 +13319,7 @@ function StockChartBody({
           return true
         } catch { /* fall through to full setData */ }
       }
-      try { series.setData(lwcSafeData(data)); _applied.set(series, data); return true } catch { _applied.delete(series); return false }
+      try { series.setData(lwcSafeData(data)); _applied.set(series, data); refusedDataRef.current.delete(series); return true } catch { _applied.delete(series); refusedDataRef.current.add(series); return false }
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
@@ -15336,6 +15344,8 @@ function StockChartBody({
         historyFromListing,
         // ⭐⭐ (2026-11-20) the listing FACT where it holds and is not served (W / M), for a true sentence
         ...(listingUnserved ? { listingStart: true } : {}),
+        // ⭐⭐ (2026-12-21) the listing known to be out of this daily chart's reach (see `listingOutOfReach` above)
+        ...(listingOutOfReach ? { listingOutOfReach: true } : {}),
         // ⭐⭐ W9-T11-F1 — the strategy window (see `strategyHistoryWindow` above). The binder hands it
         // to strategy documents only; every other document's ctx is unchanged.
         historyWindowBars: strategyHistoryWindow,
@@ -16528,7 +16538,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran

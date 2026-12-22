@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, rig grades of capability-N070) Each option a choice setting newly offers is tried on the chart's bars; an option that works is never said, and one that throws or draws nothing is a finding for the turn's one repair, said in the member's words.",
+ "mutants": [
+  {
+   "id": "CH-1",
+   "mutant": "an option the previous script already listed is tried again as if this turn added it",
+   "file": "api/services/door_followup_choices.py",
+   "from": "if o != spec[\"default\"] and o not in had]",
+   "to": "if o != spec[\"default\"]]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_THE_CASE_only_the_options_this_turn_added_are_tried"
+  },
+  {
+   "id": "CH-2",
+   "mutant": "an option that works is called blank",
+   "file": "api/services/door_followup_choices.py",
+   "from": "or not isinstance(got, Mapping) or shows_something(got):",
+   "to": "or not isinstance(got, Mapping):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_THE_CASE_every_average_the_follow_up_added_is_tried_and_nothing_is_said_when_all_work"
+  },
+  {
+   "id": "CH-3",
+   "mutant": "an option the member picks to show nothing is called a fault",
+   "file": "api/services/door_followup_choices.py",
+   "from": "if not judged or _OFF_OPTION.match(option) or",
+   "to": "if not judged or",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "asked-to-show-nothing"
+  },
+  {
+   "id": "CH-4",
+   "mutant": "a blank on the short run is said without the chart's longer history agreeing",
+   "file": "api/services/door_followup_choices.py",
+   "from": "if again is not None and shows_something(again):",
+   "to": "if again is not None and False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "long-lookback"
+  },
+  {
+   "id": "CH-5",
+   "mutant": "more than six options are tried in one check",
+   "file": "api/services/door_followup_choices.py",
+   "from": "    return ordered[:CHOICE_RUNS_MAX]",
+   "to": "    return ordered",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_the_seventh_option_on_is_left_alone"
+  },
+  {
+   "id": "CH-6",
+   "mutant": "the kill switch does not switch it off",
+   "file": "api/services/door_followup_choices.py",
+   "from": "    if said in (\"0\", \"off\", \"false\", \"no\"):\n        return \"off\"",
+   "to": "    if said in (\"0\", \"off\", \"false\", \"no\"):\n        return \"on\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_the_kill_switch"
+  },
+  {
+   "id": "CH-7",
+   "mutant": "an option whose run throws ships unseen",
+   "file": "api/services/door_followup_choices.py",
+   "from": "if refused.guard == ssl.GUARD_RUN or refused.guard in THROW_GUARDS:",
+   "to": "if refused.guard in THROW_GUARDS:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_THE_CASE_an_added_average_that_throws_is_a_finding_in_the_members_words"
+  },
+  {
+   "id": "CH-8",
+   "mutant": "a setting's raw name is said to the member",
+   "file": "api/services/door_followup_choices.py",
+   "from": "    name = f\"`{label}`\" if _plain(label) else \"one of its settings\"",
+   "to": "    name = f\"`{label}`\" if label else \"one of its settings\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_the_sentence_never_holds_a_name_a_member_would_not_say"
+  },
+  {
+   "id": "CH-9",
+   "mutant": "a script that only marks has its quiet option called blank",
+   "file": "api/services/door_followup_choices.py",
+   "from": "        judged = _plots_a_line(base) and not any(",
+   "to": "        judged = not any(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "only-marks"
+  },
+  {
+   "id": "CH-10",
+   "mutant": "a first build is tried when the switch says follow-ups only",
+   "file": "api/services/door_followup_choices.py",
+   "from": "if (on == \"off\" or (on == \"followup\" and prior is None) or",
+   "to": "if (on == \"off\" or",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_the_kill_switch"
+  },
+  {
+   "id": "CH-12",
+   "mutant": "two lines given the same averages have one line tried five times and the other never",
+   "file": "api/services/door_followup_choices.py",
+   "from": "    ordered = once + [p for p in pairs if p not in once]",
+   "to": "    ordered = pairs",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_which_options_are_new"
+  },
+  {
+   "id": "CH-11",
+   "mutant": "the turn never tries the new options",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                verdicts[source] = door_followup_choices.with_new_choices(",
+   "to": "                verdicts[source] = (lambda verdict, *_: verdict)(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_followup_choices.py",
+   "expectRed": "test_THE_TURN_a_failing_choice_takes_the_turns_one_repair_and_the_mended_build_ships_silently"
+  }
+ ]
+}

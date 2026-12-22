@@ -100,6 +100,13 @@
 /* Red: this alert can never fire as armed. */
 .cannotFire { color: var(--loss, #f55); }
 
+/* An alert whose chart indicator was removed. It still fires: the row's own muted text, on a line of its own. */
+.stillWatching {
+  flex-basis: 100%;
+  white-space: normal;
+  line-height: 1.4;
+}
+
 /* ⭐ The lifecycle line — AMBER, and the distinction from the red above is the
    same one the popover draws: red can NEVER fire, amber is not firing right now
    and the sentence says why. `white-space: normal` because `.sub` is a wrapping

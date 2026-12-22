@@ -157,12 +157,12 @@ indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));"""
 
 
 def test_the_raw_daily_read_key_is_the_charts_spelling():
-    """(2026-12-20, SEC-06) ``|D|<field>|raw``: the daily bars' own arrays, the chart symbol's daily read only
+    """(2026-12-20, SEC-06) ``|D|<field>|raw``: the daily bars' own arrays, a daily read only
     (``scriptReads.js::parseReadKey``, the same rules: ``jsLaneDeepvueDailyInside.test.js``)."""
     assert ssl.parse_read_key("|D|close|raw") == {"base": "|D|close", "sym": "", "tf": "D", "field": "close", "back": 0, "raw": True}
     assert ssl.parse_read_key("|D|index|raw")["raw"] is True
     assert ssl.parse_read_key("|D|time|raw")["field"] == "time"
-    for bad in ("|W|close|raw", "SPY|D|close|raw", "|D|sma(close,5)|raw", "|D|bogus|raw"):
+    for bad in ("|W|close|raw", "SPY|W|close|raw", "|D|sma(close,5)|raw", "|D|bogus|raw"):
         assert ssl.parse_read_key(bad) is None, bad
 
 

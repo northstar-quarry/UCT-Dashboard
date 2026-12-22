@@ -5481,41 +5481,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] Admin promotion (non-fatal): {e}")
 
-    # 7/8 one-shot migration — purge any reconcile_* rows from flow.db. These
-    # were inserted via the (now-removed) /api/flow-reconcile/insert endpoint
-    # as manual BBS backfills. Principle established 7/7 session: Massive is
-    # the source of truth for LiveFlow migration; every reconcile row papers
-    # over a real pipeline gap. Router mount + source_clause read paths were
-    # removed in the same commit as this migration. Idempotent — DELETE with
-    # no matches on subsequent boots is a no-op. Safe to leave in indefinitely
-    # as a defensive belt against any accidental future reinsertion.
+    # 7/8 one-shot migration — purge any reconcile_* rows from flow.db (rows the removed
+    # /api/flow-reconcile/insert endpoint wrote as manual BBS backfills).
+    # ⚰️ It ran HERE, inline, on every boot until 2026-12-22, and its `LIKE` count walks the whole
+    # `idx_flow_source` index scattered across the 1.65 GB file: cold, that held the leader (and so
+    # every follower, and so the whole deploy) for up to 65 s and members saw 502s (Lane V).
+    # Now: once per volume, off the boot path, recorded by a marker beside flow.db.
+    # `api/services/flow_reconcile_purge.py` holds the evidence; rails: tests/test_flow_reconcile_purge.py.
     try:
-        import sqlite3 as _sq
-        # ⛔ `FLOW_DB_PATH`, NOT THE LITERAL. About twenty flow modules read this
-        # var; this one call site did not, so a local backend connected to the
-        # owner's live `C:\\data\\flow.db` on boot and left `-wal`/`-shm` beside
-        # it. Caught by a runtime probe, not by the census -- the census had
-        # already counted the literal as pinned, because another module reads
-        # the var. A defensive one-shot is exactly where a literal survives.
-        _flow_db = os.environ.get("FLOW_DB_PATH", "/data/flow.db")
-        with _sq.connect(_flow_db, timeout=30) as _conn:
-            _cur = _conn.execute(
-                "SELECT COUNT(*) FROM flow WHERE source LIKE 'reconcile_%'"
-            )
-            _n_before = _cur.fetchone()[0]
-            if _n_before:
-                _cur = _conn.execute(
-                    "DELETE FROM flow WHERE source LIKE 'reconcile_%'"
-                )
-                _conn.commit()
-                print(f"[startup] Purged {_cur.rowcount} reconcile_* row(s) "
-                      f"from flow.db (one-shot 7/8 migration)")
-            else:
-                # Post-first-run steady state — leave a quiet trace to confirm
-                # the migration is still wired without spamming logs.
-                pass
+        from api.services import flow_reconcile_purge as _frp
+        _frp.start()
     except Exception as e:
-        print(f"[startup] Reconcile purge migration (non-fatal): {e}")
+        print(f"[startup] Reconcile purge scheduling (non-fatal): {e}")
+    _boot_mark("store-inits")
 
     # Initialize tweets.db schema unconditionally -- the schema is tiny and
     # idempotent. Frontend tweet UI (VITE_TWITTER_UI_ENABLED, default ON)
@@ -6565,36 +6543,14 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] integrity smoke probe error (non-fatal): {e}")
 
-        # ── 2. Deferred full quick_check — deep net, OFF the congestion window ──
-        if _os_ic.environ.get("BARS_INTEGRITY_FULL_ENABLED", "1") != "1":
-            return
-        _marker = _os_ic.path.join(_os_ic.environ.get("DATA_DIR", "/data"), ".bars_integrity_full_ok_ts")
-        _skip_h = float(_os_ic.environ.get("BARS_INTEGRITY_FULL_SKIP_HOURS", "24"))
+        # ── 2. Deferred full quick_check — deep net, OFF the congestion window, ONLY in the quiet window ──
+        # ⛔ 2026-12-22 14:42Z: this 25.7 GB scan (238.5 s) ran in the leader at boot+600 s, twelve minutes into the
+        # session, and the leader stopped answering (web down/timeouts ~15 min). The marker's 24 h expiry drifts with
+        # the boots, so the hour it lands on is luck: `boot_heavy_scans` runs it only in the quiet window, asked at
+        # run time, and DEFERS (no marker) otherwise. Rails: tests/test_boot_heavy_scans.py.
         try:
-            if _skip_h > 0 and _os_ic.path.exists(_marker):
-                _age = _ic_t.time() - _os_ic.path.getmtime(_marker)
-                if _age < _skip_h * 3600:
-                    print(f"[startup] bars.db full integrity check SKIPPED (passed {_age/3600:.1f}h ago; gate {_skip_h}h)")
-                    return
-        except Exception:
-            pass
-        # Defer past the post-deploy load spike so the ~3-min scan lands on a warm,
-        # steady pod instead of the moment traffic swings onto the fresh instance.
-        try:
-            _ic_t.sleep(float(_os_ic.environ.get("BARS_INTEGRITY_FULL_DELAY_SECS", "600")))
-        except Exception:
-            pass
-        try:
-            _ic_t0 = _ic_t.time()
-            if not _bs_check.integrity_ok():
-                _resync(f"failed full quick_check after {_ic_t.time()-_ic_t0:.1f}s")
-            else:
-                print(f"[startup] bars.db full integrity check passed ({_ic_t.time()-_ic_t0:.1f}s)")
-                try:
-                    with open(_marker, "w") as _mf:
-                        _mf.write(str(int(_ic_t.time())))
-                except Exception:
-                    pass
+            from api.services import boot_heavy_scans as _bhs
+            _bhs.bars_full_check(integrity_ok=_bs_check.integrity_ok, on_fail=_resync)
         except Exception as e:
             print(f"[startup] bars.db full integrity_check error (non-fatal): {e}")
     if not _light_skip("sqlite-integrity"):
@@ -12319,11 +12275,12 @@ async def lifespan(app: FastAPI):
             # in the first 20 s of every boot, while members reconnect after the deploy
             # gap. Corruption is still caught and alerted, 10 minutes later.
             time.sleep(_BOOT_QUIET_S["flow_integrity_probe"])
+            # ⛔ And only in the quiet window (2026-12-22): a 1.65 GB quick_check + integrity_check on every boot ran
+            # beside the bars.db scan at 14:42Z in the session; web reads no flow.db (flow-worker serves it).
             try:
+                from api.services import boot_heavy_scans as _bhs_flow
                 from api import flow_backup
-                _fb = flow_backup.startup_integrity_check()
-                if not _fb.get("ok"):
-                    print(f"[startup] FLOW DB INTEGRITY FAILED: {_fb.get('detail')}")
+                _bhs_flow.flow_probe(check=flow_backup.startup_integrity_check)
             except Exception as _e:
                 print(f"[startup] flow.db integrity check failed (non-fatal): {_e}")
         if not _light_skip("flow-integrity-probe"):
@@ -12834,7 +12791,7 @@ def _quiet_reload_enabled() -> bool:
 
 
 @app.get("/api/health")
-def health():
+def health(request: Request):
     """⭐ (2026-11-30) A web FOLLOWER answers this itself (`web_follower_proxy.FOLLOWER_ROUTES`): measured, the leader's
     answer waited up to 1-5 s for the GIL behind its ~200 background threads, so the banner and the monitors read a
     busy leader as a slow site. Every field describes the PROCESS that answered (`web.role`/`web.pid` say which);
@@ -12848,6 +12805,9 @@ def health():
         # N1 (review of #3466): on a follower the newer of its cached and the volume's date (the push rewrites both).
         vol = _volume_wire_date()
         wire_date = max((d for d in (wire_date, vol) if d), default=None)
+    # The frontend the asker was SERVED: web-front's stamp when it passed this request on, else this process's own build
+    # (api/services/build_manifest.served_build; rails: tests/test_health_served_build.py).
+    served = _served_build(request)
     # ⛔ ONE dict literal: tests/test_desktop_contract.py reads this function's returned keys by AST.
     return {
         "status": "ok",
@@ -12857,11 +12817,11 @@ def health():
         # Pod resource observability (2026-06-09 thread-exhaustion incident).
         "thread_count": threading.active_count(),
         "rss_mb": _process_rss_mb(),
-        # The frontend this process was built with. The update watcher reads /build.json
+        # The frontend the asker was served (see `served` above). The update watcher reads /build.json
         # first and falls back to this.
-        "build_id": _bundle_build_id(),
+        "build_id": served[0],
         # ...and when it was built: an open page applies a build by itself only when it is LATER than its own.
-        "built_at": _bundle_built_at(),
+        "built_at": served[1],
         # The commit this process runs, so a frontend release can wait for its backend.
         "commit": _deployed_commit(),
         # May an open page apply a newer build by itself at a quiet moment (app/src/lib/quietReload.js)? The kill switch.
@@ -12875,6 +12835,16 @@ def health():
         # leader's own boot / bg_lane (they replace this process's, with their age).
         **_follower_leader_health(follower),
     }
+
+
+def _served_build(request) -> tuple:
+    """(build_id, built_at) of the frontend the asker was served; never raises (a health answer)."""
+    try:
+        from api.services import build_manifest as _build_manifest
+
+        return _build_manifest.served_build(request.headers.get, _bundle_build_id(), _bundle_built_at())
+    except Exception:
+        return _bundle_build_id(), _bundle_built_at()
 
 
 def _follower_leader_health(follower: bool) -> dict:

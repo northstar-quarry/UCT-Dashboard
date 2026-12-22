@@ -6,7 +6,11 @@ daily bars: `script:object-cap`, more than 500 drawings at once. Two holes, one 
 * the check's window is shorter than the chart's: drawings alive at the end of the check's run, scaled to the chart's
   history (`confirm_cap`), that would pass the cap are run again on the longer history.
 
-Either way the cap refusal is a finding (`runtime-error`, its own sentence), so the lane's one repair carries it."""
+Either way the cap refusal was a finding (`runtime-error`, its own sentence), so the lane's one repair carried it.
+
+⭐⭐ (2026-12-22) THE CHART NO LONGER REFUSES THEM: it keeps the newest of each kind (`prelude.js::__oadd`) and the run says how
+many are missing (`dropped`). So the same builds draw, and the check finds no stopped run; what it says of a missing count is
+the door's own rule, not this file's."""
 from __future__ import annotations
 
 import pytest
@@ -45,17 +49,19 @@ def _store(monkeypatch, short=260, long=1500):
 
 
 @quickjs
-def test_IT_RUNS_drawings_that_would_pass_the_cap_on_the_chart_are_a_finding(monkeypatch):
-    _store(monkeypatch)
+def test_IT_RUNS_drawings_past_the_cap_on_the_chart_are_drawn_not_a_stopped_run(monkeypatch):
+    asked = _store(monkeypatch)
     v = dsv.verify_js(PER_EVENT, "draw a line at each close", CHART)
-    assert v.ran and [f.code for f in v.findings] == ["runtime-error"], v.findings
-    assert "500 drawings" in v.findings[0].sentence
+    assert v.ran and not [f for f in v.findings if f.code == "runtime-error"], v.findings
+    assert asked                                        # (the longer history was still run: the chart's own bars)
 
 
 @quickjs
-def test_IT_RUNS_a_run_the_cap_refuses_on_the_checks_own_bars_is_a_finding_not_a_skip():
+def test_IT_RUNS_a_run_past_the_cap_on_the_checks_own_bars_is_checked_not_skipped():
     v = dsv.verify_js(PER_EVENT, "draw a line at each close", CHART, bars=_bars(600))
-    assert v.ran and [f.code for f in v.findings] == ["runtime-error"], (v.skipped, v.findings)
+    assert v.ran and not [f for f in v.findings if f.code == "runtime-error"], (v.skipped, v.findings)
+    out = ssl.run(PER_EVENT, _bars(600))
+    assert out["dropped"] == {"line": 599 - ssl.drawing_caps()["maxDrawings"]}
 
 
 @quickjs
