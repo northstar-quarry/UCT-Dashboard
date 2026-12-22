@@ -13,7 +13,8 @@ it already shows. This module is what keeps it current with the app CLOSED, when
   * `on_quotes`            the sender. iPhone: an APNs `liveactivity` push on the existing client
                            (`apns.send`). Android: an FCM data message the app turns into its
                            notification (`fcm.send`);
-  * `sweep`                ends a watch whose time is up (the session end, 8 hours at most).
+  * `sweep`                ends a watch whose time is up (the session end, 8 hours at most), with the
+                           last numbers it showed.
 
 NO NEW POLLING LOOP. The price-alert evaluator (`price_alert_evaluator.py`, one cycle a minute,
 04:00-20:00 ET on trading days) already fetches every armed symbol through the shared
@@ -363,6 +364,34 @@ def is_hit(state: dict) -> bool:
     return last >= lvl if kind == "above" else (last <= lvl if kind == "below" else False)
 
 
+def last_state_of(row: dict) -> Optional[dict]:
+    """The state last pushed to this watch (`last_shown` holds it as JSON), or None when nothing was ever
+    pushed or the column is unreadable. Only the wire keys come back, with numbers checked again."""
+    raw = row.get("last_shown")
+    if not isinstance(raw, str) or not raw.startswith("{"):
+        return None
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(doc, dict) or _price(doc.get("last")) is None:
+        return None
+    out: dict[str, Any] = {"last": _price(doc.get("last"))}
+    chg = _num(doc.get("changePct"))
+    if chg is not None and abs(chg) <= 1000:
+        out["changePct"] = chg
+    as_of = _num(doc.get("asOf"))
+    if as_of is not None and as_of >= 1e9:
+        out["asOf"] = int(as_of)
+    lvl = _price(doc.get("level"))
+    if lvl is not None and doc.get("levelKind") in _LEVEL_KINDS:
+        out["level"], out["levelKind"] = lvl, doc["levelKind"]
+    out["phase"] = doc.get("phase") if doc.get("phase") in PHASES else "live"
+    if doc.get("session") in ("rth", "pre", "post", "closed"):
+        out["session"] = doc["session"]
+    return out
+
+
 def shown_key(state: dict) -> str:
     """What the views print from a state: two states with the same key need no push."""
     last = state.get("last") or 0.0
@@ -373,14 +402,18 @@ def shown_key(state: dict) -> str:
 
 # ── payloads ────────────────────────────────────────────────────────────────────────────────────
 
-def apns_payload(state: dict, *, event: str, now: float) -> bytes:
+def apns_payload(state: dict, *, event: str, now: float, linger: bool = True) -> bytes:
     """The `liveactivity` push: `aps` = {timestamp, event, content-state} plus `stale-date` on an update
     and `dismissal-date` on an end (Apple: "Starting and updating Live Activities with ActivityKit push
-    notifications"). No `alert`: the member's own price alert is the notification; this only redraws."""
+    notifications"). No `alert`: the member's own price alert is the notification; this only redraws.
+
+    An end normally lingers (`dismissal-date` 15 minutes on: "Hit 185.00" stays readable). `linger=False`
+    sets it to now, which removes the activity at once: for an end that has no numbers to show, because
+    a push REPLACES the whole state on iPhone and a state with no price would draw as "--"."""
     aps: dict[str, Any] = {"timestamp": int(now), "event": "end" if event == "end" else "update",
                            "content-state": state}
     if event == "end":
-        aps["dismissal-date"] = int(now) + LINGER_SECONDS
+        aps["dismissal-date"] = int(now) + (LINGER_SECONDS if linger else 0)
     else:
         aps["stale-date"] = int(state.get("asOf") or now) + STALE_SECONDS
     return json.dumps({"aps": aps}, separators=(",", ":")).encode("utf-8")
@@ -427,7 +460,8 @@ def plan(rows: list[dict], quotes: dict, *, now: float, session: Optional[str] =
         since = now - float(row.get("last_sent_at") or 0)
         if since < MIN_PUSH_SECONDS:
             continue
-        if shown_key(state) == row.get("last_shown") and since < KEEP_FRESH_SECONDS:
+        last = last_state_of(row)
+        if last is not None and shown_key(state) == shown_key(last) and since < KEEP_FRESH_SECONDS:
             continue
         updates.append({"row": row, "state": state, "event": "update", "priority": 5})
     # the watch that has waited longest goes first when the cycle's ceiling bites
@@ -453,7 +487,7 @@ def _send_one(job: dict, *, apns_cfg: Optional[dict], fcm_cfg: Optional[dict], n
                 return "skipped"
             cfg = {**apns_cfg, "topic": apns_cfg["topic"] + APNS_TOPIC_SUFFIX}
             status, reason = apns.send(cfg, row["token"], row["environment"],
-                                       apns_payload(state, event=event, now=now),
+                                       apns_payload(state, event=event, now=now, linger=job.get("linger", True)),
                                        priority=int(job["priority"]), expiration=int(now) + STALE_SECONDS,
                                        push_type=APNS_PUSH_TYPE)
             pruned = status == 410 or (status == 400 and reason in PRUNE_400_REASONS)
@@ -473,7 +507,8 @@ def _send_one(job: dict, *, apns_cfg: Optional[dict], fcm_cfg: Optional[dict], n
             if event == "end":
                 _delete(uid, aid)
             else:
-                _stamp(uid, aid, status=status, reason=None, shown=shown_key(state), sent=True, now=now)
+                _stamp(uid, aid, status=status, reason=None, shown=json.dumps(state, separators=(",", ":")),
+                       sent=True, now=now)
             return "sent"
         if pruned:
             _delete(uid, aid)
@@ -569,9 +604,11 @@ def on_quotes(quotes: dict, now: Optional[float] = None, *, run_inline: bool = F
 
 
 def sweep(now: Optional[float] = None, *, run_inline: bool = False) -> int:
-    """End every watch whose time is up: one `end` push with the last shown phase set to `closed`, then the
-    row goes. With no sender the rows are simply removed (the app ends its own watch when it next opens).
-    Cheap when idle: one indexed read. Never raises."""
+    """End every watch whose time is up, then the row goes. The `end` push carries the LAST NUMBERS this
+    server pushed to the watch with the phase set to `closed` ("Session ended", kept 15 minutes). A watch
+    it never pushed to (fed only by the page) has no numbers here: its end removes the activity at once
+    instead of replacing a real price with an empty one. With no sender the rows are simply removed (the
+    app ends its own watch when it next opens). Cheap when idle: one indexed read. Never raises."""
     try:
         if not is_enabled():
             return 0
@@ -587,11 +624,10 @@ def sweep(now: Optional[float] = None, *, run_inline: bool = False) -> int:
         cfg, fcfg = _senders()
         jobs = []
         for row in rows[:MAX_PUSHES_PER_CYCLE]:
-            state: dict[str, Any] = {"phase": "closed"}
-            lvl = _price(row.get("level"))
-            if lvl is not None and row.get("level_kind") in _LEVEL_KINDS:
-                state["level"], state["levelKind"] = lvl, row["level_kind"]
-            jobs.append({"row": row, "state": state, "event": "end", "priority": 5})
+            last = last_state_of(row)
+            state: dict[str, Any] = dict(last) if last is not None else {}
+            state["phase"] = "closed"
+            jobs.append({"row": row, "state": state, "event": "end", "priority": 5, "linger": last is not None})
         if cfg is None and fcfg is None:
             return len(rows)
         if run_inline:
