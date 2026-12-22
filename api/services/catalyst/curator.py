@@ -458,25 +458,31 @@ def curate(scored: list[dict], *, market_date: str) -> list[dict]:
 
     try:
         prompt = _build_prompt(pool)
-        try:
-            text, in_tok, out_tok, stop_reason = _call(CURATOR_MODEL, prompt)
-        except Exception as e:
-            cost_guard.charge_unreported_call(
-                market_date, "_CURATOR", CURATOR_MODEL,
-                {"system": SYSTEM_PROMPT, "messages": [{"role": "user", "content": prompt}],
-                 "max_tokens": _intenv("CATALYST_CURATOR_MAX_TOKENS", 3000)}, e)
-            raise
-        try:
-            cost_guard.record(market_date, "_CURATOR", CURATOR_MODEL, in_tok, out_tok)
-        except Exception:
-            logger.debug("[catalyst-curator] cost record failed")
+        # A reply that is not JSON is asked for ONCE more, under the same cost cap. ⚰️ 2026-12-21: one reply ended
+        # `"AAPL".strip() if False else "BTC", "CSCO"]}` and the whole day's list went out uncurated for it.
+        for attempt in (1, 2):
+            try:
+                text, in_tok, out_tok, stop_reason = _call(CURATOR_MODEL, prompt)
+            except Exception as e:
+                cost_guard.charge_unreported_call(
+                    market_date, "_CURATOR", CURATOR_MODEL,
+                    {"system": SYSTEM_PROMPT, "messages": [{"role": "user", "content": prompt}],
+                     "max_tokens": _intenv("CATALYST_CURATOR_MAX_TOKENS", 3000)}, e)
+                raise
+            try:
+                cost_guard.record(market_date, "_CURATOR", CURATOR_MODEL, in_tok, out_tok)
+            except Exception:
+                logger.debug("[catalyst-curator] cost record failed")
 
-        if stop_reason == "max_tokens":
-            return fallback(
-                f"LLM response hit max_tokens ({out_tok} out) — raise "
-                f"CATALYST_CURATOR_MAX_TOKENS")
+            if stop_reason == "max_tokens":
+                return fallback(
+                    f"LLM response hit max_tokens ({out_tok} out) — raise "
+                    f"CATALYST_CURATOR_MAX_TOKENS")
 
-        parsed = synthesize._parse_json_response(text)
+            parsed = synthesize._parse_json_response(text)
+            if isinstance(parsed, dict) or attempt == 2 or not cost_guard.may_synthesize(market_date):
+                break
+            logger.warning("[catalyst-curator] unparseable reply, asking once more (tail: %r)", text[-80:])
         if not isinstance(parsed, dict):
             return fallback(f"unparseable LLM response (tail: {text[-80:]!r})")
 
