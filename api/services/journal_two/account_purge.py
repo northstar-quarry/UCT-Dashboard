@@ -57,6 +57,12 @@ _DIRECT_USER_TABLES = (
     "j2_weekly_email_log",
     # Notebook
     "j2_notes",
+    # The tag index and the task index (db.py): projections of the member's notes, kept by triggers and
+    # emptied by the AFTER DELETE trigger on j2_notes. Listed anyway (Lane X, 2026-12-21): the purge deletes
+    # every table that carries the member's id BY that id, never through a trigger alone -- a rebuild drops
+    # and re-creates those triggers, and a row whose note is already gone would otherwise outlive the member.
+    "j2_note_tag_index",
+    "j2_note_task_digest",
     "j2_note_folders",
     "j2_note_embeds",
     "j2_note_mentions",
@@ -325,6 +331,18 @@ _DIRECT_USER_TABLES = (
     "session_evictions",               # auth_db.py (Lane X12) -- why the device guard signed each of their sessions
                                        # out: their id, the reason and the device class. Ages out in 30 days; an
                                        # account deletion does not wait for that.
+    # The phone apps' widget / share-sheet credentials and share receipts (app_extensions.py, lane X11,
+    # auth.db, no foreign key to users, so the cascade never saw them: the account-deletion census was
+    # red on master from e0d9ee6f75 until 2026-12-21). A token is already dead once its session is
+    # gone; the row still held the member's id, device id and the session token. Created lazily by that
+    # module, so on a pod where no phone ever minted one each is a "no such table" no-op.
+    "app_extension_tokens",
+    "app_share_receipts",
+    # The phone apps' running lock-screen watches (app_live_activity.py, uct-ios lane L, auth.db, no foreign
+    # key to users): the member's id, the watched symbol, their alert level and the push token that reaches
+    # the watch. A row lives 8 hours at most; an account deletion does not wait for that. Created lazily by
+    # that module, so on a pod where no phone ever registered one it is a "no such table" no-op.
+    "app_live_activities",
     # The journal's change counter (journal_two/data_version.py). LAST ON PURPOSE: the deletes
     # above fire the triggers that write this row, so purging it any earlier lets a later
     # delete put it back. Rail: tests/test_journal_data_version.py.
@@ -345,6 +363,58 @@ _ANONYMISED = (
     ("page_views", ("user_id",)),          # auth_db.py -- the pages they viewed
     ("feedback", ("user_id", "email")),    # auth_db.py -- feedback they sent; the message stays
 )
+
+#: Columns that hold the id or the email of the ADMIN WHO ACTED, on a row that is not theirs to take (a
+#: reply on another member's support ticket, a note about another member, a to-do, a saved reply, a gallery
+#: ruling). When that admin's own account is deleted the row stays and the column is cleared (NULL, or ''
+#: where the column is NOT NULL). (table, column, what it holds: "id" | "email"; the clear matches the admin's
+#: id AND their email either way, so a column written with the other one is cleared too). Lane X, 2026-12-21:
+#: before this an admin's deletion left their id or email in every one of them.
+#: `tools/account_deletion_manifest.py` reads this tuple by AST.
+_STAFF_CLEARED = (
+    ("admin_todos", "created_by", "email"),
+    ("admin_todos", "completed_by", "email"),
+    ("admin_notes", "admin_email", "email"),
+    ("support_saved_replies", "created_by", "id"),
+    ("ticket_messages", "sender_id", "id"),
+    ("j2_template_gallery", "reviewed_by", "id"),
+    ("j2_template_gallery", "hidden_by", "id"),
+    ("j2_template_gallery_reports", "resolved_by", "id"),
+)
+
+
+def _email_of(conn: sqlite3.Connection, user_id: str):
+    """The member's email address, from their own `users` row (still here: the purge runs before the
+    cascade, live and on a restored copy alike). None when there is no row or no table."""
+    try:
+        row = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    email = (row[0] if row else None) or ""
+    return email.strip() or None
+
+
+def _clear_staff_columns(conn: sqlite3.Connection, user_id: str, errors: list[str]) -> dict[str, int]:
+    """`_STAFF_CLEARED`: best effort per column; a table that does not exist is a counted no-op."""
+    out: dict[str, int] = {}
+    email = _email_of(conn, user_id)
+    for table, col, _holds in _STAFF_CLEARED:
+        out.setdefault(table, 0)
+        try:
+            notnull = {c[1] for c in conn.execute(f'PRAGMA table_info("{table}")') if c[3]}
+            blank = "''" if col in notnull else "NULL"
+            cur = conn.execute(f'UPDATE "{table}" SET "{col}" = {blank} WHERE "{col}" = ?', (user_id,))
+            out[table] += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+            if email:
+                cur = conn.execute(f'UPDATE "{table}" SET "{col}" = {blank} WHERE "{col}" = ? COLLATE NOCASE',
+                                   (email,))
+                out[table] += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+        except sqlite3.OperationalError as e:
+            if "no such table" not in str(e).lower() and "no such column" not in str(e).lower():
+                errors.append(f"{table}.{col} (staff column): {e}")
+                log.warning("journal_two account purge could not clear %s.%s: %s", table, col, e)
+    return out
+
 
 # j2_broker_digest_dedup is deliberately excluded: it is a single global row
 # (id='fleet_digest') for the OWNER's own fleet-check digest, not per-user
@@ -510,10 +580,10 @@ def purge_user_data(user_id: str, conn: sqlite3.Connection, *,
         errors.append(f"alert stores: {type(e).__name__}: {e}")
         log.warning("alert store purge failed for %s: %s", user_id, e)
 
-    # Member tables in three more databases outside auth.db (the census, 2026-11-17):
-    # chart_iq_feedback.db, uct_agent.db and study.db, each through its own module's connection
-    # and lock (`member_store_erasure.STORES`). None of the three is backed up (store_backup.STORES),
-    # so no restore can bring these rows back and none replays them.
+    # Member tables in the other databases outside auth.db (the census, 2026-11-17; the rest of them,
+    # Lane X, 2026-12-21): each through its own module's connection and lock
+    # (`member_store_erasure.STORES`). The ones `store_backup.STORES` backs up replay this on a restored
+    # copy (`member_store_erasure.BACKED_UP`).
     member_stores_report: dict[str, Any] = {}
     try:
         from api.services import member_store_erasure
@@ -589,6 +659,18 @@ def purge_user_rows(user_id: str, conn: sqlite3.Connection, *,
             errors.append(f"{table}: {e}")
             log.warning("journal_two account purge failed on %s: %s", table, e)
             return 0
+
+    # The SnapTrade half of the deletion, made durable (Lane X, 2026-12-21): if the member still has a
+    # `j2_broker_users` row here, their SnapTrade user id is queued for a revoke at SnapTrade BEFORE the
+    # loop below deletes the row, in this transaction. The live deletion has already queued and deleted
+    # it (`broker.service.purge_on_account_deletion`), so this finds nothing there; a RESTORED copy that
+    # brought the row back queues the revoke again. A row in a table, never a network call.
+    try:
+        from api.services.journal_two.broker import pending_revokes
+        pending_revokes.enqueue_for_user(conn, user_id)
+    except Exception as e:  # noqa: BLE001 -- one step can never abort the rest; reported
+        errors.append(f"queue SnapTrade revoke: {e}")
+        log.warning("could not queue the SnapTrade revoke for %s: %s", user_id, e)
 
     # Indirect ownership — no user_id column, joined through the parent row
     # that IS user-owned. Run these first, while the parent rows they key off
@@ -710,7 +792,27 @@ def purge_user_rows(user_id: str, conn: sqlite3.Connection, *,
         (_gap_member_key(user_id),),
     ) if _gap_member_key is not None else 0
 
+    # Lane X (2026-12-21) -- two auth.db tables that hold a person's EMAIL ADDRESS and no member id, written
+    # before they had an account: the pre-launch waitlist (email, the first three parts of an IP address) and
+    # a "talk to the team" call request (name, phone, email). When the address is the leaving member's, the
+    # row is theirs and goes with the account. The address is read from their own `users` row, which is still
+    # here: this runs before the cascade, live and on a restored copy alike. No row, no address, no match.
+    def _member_email(uid: str):
+        return _email_of(conn, uid)
+
+    deleted["waitlist"] = _run(
+        "waitlist",
+        "DELETE FROM waitlist WHERE email = ? COLLATE NOCASE",
+        (_member_email(user_id),),
+    )
+    deleted["ltr_call_requests"] = _run(
+        "ltr_call_requests",
+        "DELETE FROM ltr_call_requests WHERE email = ? COLLATE NOCASE",
+        (_member_email(user_id),),
+    )
+
     anonymised = _anonymise(conn, user_id, errors)
+    staff_cleared = _clear_staff_columns(conn, user_id, errors)
 
     conn.commit()
 
@@ -720,6 +822,7 @@ def purge_user_rows(user_id: str, conn: sqlite3.Connection, *,
         "rows_deleted": deleted,
         "total_rows_deleted": sum(deleted.values()),
         "rows_anonymised": anonymised,
+        "staff_columns_cleared": staff_cleared,
         "attachment_dirs_removed": 0,
         "errors": errors,
     }

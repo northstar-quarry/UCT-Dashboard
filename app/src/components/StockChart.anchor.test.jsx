@@ -369,6 +369,57 @@ describe('anchorDate → framing wire', () => {
     await waitFor(() => expect(endsAt(lastRange(), ANCHOR_IDX)).toBe(true), { timeout: 3000 })
     expect(everyRangeEndsAt(ANCHOR_IDX)).toBe(true)
   })
+
+  // ⛔ (2026-12-22, the date sweep of 12-21 on production: 6 of 14 "Latest" presses on W/M charts moved a SECOND time
+  // 180-250 ms after the click: 52 bars across, then 125.) A timeframe press arms the settling guard with the OUTGOING
+  // view's width, and only a later commit of the same bar count releases it. A date jump commits no rows, so the guard
+  // was still armed when the date was handed back, and the first commit after it (the present's revalidation) re-pinned
+  // that old width over the default "Back to today" had just drawn. Two pictures for one press.
+  describe('"Back to today" after a timeframe press (the settling guard)', () => {
+    const width = (r) => r.to - r.from
+    const NEWER = FIXTURE_BARS.slice(40)   // 160 bars, the newest the fixture's own; ANCHOR_DAY is its bar 80
+    const MORE = FIXTURE_BARS.slice(20)    // 180 bars: 20 older ones prepended (a later phase of the same load)
+    const OUT_W = 210                      // the outgoing D view's width: far from any timeframe's default
+    /** a D chart at the present, viewed 210 bars wide, then the timeframe pressed: W draws at that width, the guard armed */
+    const pressW = async () => {
+      const h = render(<StockChart sym="AAPL" tf="D" barsOverride={FIXTURE_BARS} />)
+      await waitFor(() => expect(endsAtPresent(lastRange())).toBe(true), { timeout: 3000 })
+      spy.last = { from: LAST_IDX - 200, to: LAST_IDX + 10 }
+      h.rerender(<StockChart sym="AAPL" tf="W" barsOverride={NEWER} />)
+      await waitFor(() => expect(Math.abs(width(lastRange()) - OUT_W)).toBeLessThan(1), { timeout: 3000 })
+      expect(lastRange().to, 'the newest of the 160 at the right').toBeGreaterThan(159)
+      return h
+    }
+
+    it('CONTROL: with no date in between, a later commit of the load keeps the outgoing width (the guard at work)', async () => {
+      const { rerender } = await pressW()
+      spy.setVisibleLogicalRange.mockClear()
+      rerender(<StockChart sym="AAPL" tf="W" barsOverride={MORE} />)
+      await waitFor(() => expect(spy.setVisibleLogicalRange).toHaveBeenCalled(), { timeout: 3000 })
+      expect(Math.abs(width(lastRange()) - OUT_W), 'the settling frame: the outgoing width, the newest pinned').toBeLessThan(1)
+      expect(lastRange().to).toBeGreaterThan(179)
+    })
+
+    it('the date handed back: the default it draws is the frame that stays through the next commit', async () => {
+      const { rerender } = await pressW()
+      rerender(<StockChart sym="AAPL" tf="W" barsOverride={NEWER} anchorDate={ANCHOR_DAY} />)
+      await waitFor(() => expect(endsAt(lastRange(), 80)).toBe(true), { timeout: 3000 })
+      rerender(<StockChart sym="AAPL" tf="W" barsOverride={NEWER} anchorDate={null} />)
+      await waitFor(() => expect(lastRange().to).toBeGreaterThan(159), { timeout: 3000 })
+      const back = lastRange()
+      expect(Math.abs(width(back) - OUT_W), '"Back to today" is the present\'s default, not the outgoing width').toBeGreaterThan(40)
+      // the next commit of the present (its revalidation, a later phase): more rows, the same newest bar
+      spy.setVisibleLogicalRange.mockClear()
+      rerender(<StockChart sym="AAPL" tf="W" barsOverride={MORE} anchorDate={null} />)
+      await new Promise((r) => setTimeout(r, 200))
+      for (const [r] of spy.setVisibleLogicalRange.mock.calls) {
+        expect(Math.abs(width(r) - OUT_W), `a frame ${JSON.stringify(r)} went back to the outgoing width`).toBeGreaterThan(40)
+      }
+      const now = spy.last
+      expect(Math.abs(width(now) - width(back)), 'the width "Back to today" drew is kept').toBeLessThan(1)
+      expect(now.to, 'and the newest candle still at the right').toBeGreaterThan(179)
+    })
+  })
 })
 
 // LIVE-ONLY REGRESSION (2026-08-11, found in the browser with all 23 suites green).

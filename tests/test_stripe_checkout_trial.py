@@ -133,7 +133,12 @@ def checkout_route(monkeypatch):
     monkeypatch.setattr(auth, "create_checkout_session", _create)
     monkeypatch.setattr(stripe_service, "get_subscription", lambda uid: None)  # never subscribed
     user = {"id": "u1", "email": "t@example.com"}
-    return lambda: (auth.checkout(user=user, body=None), calls[-1])
+    # A BROWSER asking (no UCTApp/<platform> UA): the route takes the request since the one billing gate
+    # (dc73d4e6f5) refuses a phone app's checkout before anything else; a browser passes it.
+    from starlette.requests import Request
+    browser = Request({"type": "http", "method": "POST", "path": "/api/auth/checkout", "query_string": b"",
+                       "headers": [(b"user-agent", b"Mozilla/5.0 (Macintosh) Safari/605.1.15")]})
+    return lambda: (auth.checkout(request=browser, user=user, body=None), calls[-1])
 
 
 def test_a_new_checkout_has_no_trial_by_default(checkout_route, monkeypatch):

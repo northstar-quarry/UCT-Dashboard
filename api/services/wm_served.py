@@ -18,6 +18,16 @@ its last session (that period is complete as of it), the ticker marked `ended` w
 path would answer unchanged: a pending `_wm_completed_only` correction (`ended-unsettled`) leaves the ticker out tonight
 (the first read writes it). The seed builder proves the daily + exceptions against them (ffseed_wm_exceptions).
 
+⭐ (2026-12-21) WHY A TICKER IS NOT IN THESE PACKS (`LEFT_KEY`, `wm-served/left-out.json`: {asof, W: {ticker: reason},
+M: {...}}), written BEFORE the packs of the same session. A ticker left out here has no device W / M (the seed build can
+prove nothing of it: its `not-served`), and the build could not say why: on build 20261219T1041Z 65 of the main D pack's
+3,585 tickers had no weekly copy for a reason only this process knew (an overlay rule, a row past the grain, a series
+that ended with a correction pending). The reason is the one the read itself told (`ffseed.wm_store_read`'s, the
+overlay's own `overlay-<rule>`, `ended-unsettled`, `basis-unknown`, `moved`), `no-rows` / `no-completed` / `pre-1970`
+where it told none, `error-<Type>` for a row the pack cannot hold; a series that ENDED carries `ended:` first. The seed
+build names it beside each main ticker it leaves out (ffseed_wm_exceptions `main`). Best effort: a failed write is
+logged and the packs are published all the same.
+
 READ ONLY: no store write, no provider call but the one split list the seed build reads too. Leader only, outside 04:00 to
 20:45 ET, busy a third of the time at most. Off: FFSEED_WM=0.
 """
@@ -32,6 +42,7 @@ from typing import Callable, Iterable, List, Optional, Tuple
 
 _log = logging.getLogger(__name__)
 KEY = "wm-served/{tf}.ffs"
+LEFT_KEY = "wm-served/left-out.json"   # why each ticker of the roster is in no pack (see the header)
 READY_MIN = 20 * 60 + 45          # ET: the live daily poll's window has closed, and the split pass begun at 20:00 is over
 SPLITS_UNTIL_MIN = 23 * 60 + 30   # ...waited for until then, no longer (the seed build leaves every split ticker in doubt out)
 RETRY_S = 30 * 60
@@ -89,6 +100,8 @@ def served(sym: str, tf: str, asof_ymd: int, recent: Optional[frozenset], why: d
     now_in = bf._wm_key_of(tf, asof_ymd)
     done = [b for b in rows if int(b["t"].replace("-", "")) < now_in]
     if not done or done[0]["t"] < "1970":
+        k = "pre-1970" if done else "no-completed"          # (a listing inside the period in progress has none yet)
+        why[k] = why.get(k, 0) + 1
         return None
     # ⛔ THE REVISION ON BOTH SIDES OF THE READ: a write between them would stamp the old rows as the new history
     rev = history_rev(sym, tf, done)
@@ -118,12 +131,21 @@ def served_ended(sym: str, tf: str, end_ymd: int, recent: Optional[frozenset], w
             return None
         rows = bf._fmt_sqlite_bars(raw, tf, sym)
     if not rows or rows[0]["t"] < "1970":
+        if rows:
+            why["pre-1970"] = why.get("pre-1970", 0) + 1
         return None
     rev = history_rev(sym, tf, rows)
     if rev is None or rev != before:
         why["moved"] = why.get("moved", 0) + 1
         return None
     return rows, rev
+
+
+def _told(before: dict, after: dict) -> Optional[str]:
+    """The reason a read just told the counter `after` (`before`: its copy from before the read), or None when it told
+    none. The overlay's own rule (`overlay-<rule>`, counted beside `overlay`) before anything else."""
+    new = sorted(k for k, v in after.items() if v != before.get(k, 0))
+    return next((k for k in new if k.startswith("overlay-")), new[0] if new else None)
 
 
 def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, put=None,
@@ -136,6 +158,7 @@ def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, pu
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=ffseed.build_id(), depth=ffseed.WM_TAIL_READ)
            for tf in ffseed.WM_TFS}
     stats: dict = {"asof": asof.isoformat(), "failed": 0, "why": {}, "ended": 0}
+    left: dict = {tf: {} for tf in ffseed.WM_TFS}           # {tf: {ticker: why it is in no pack}} (LEFT_KEY)
     if names is not None:
         roster = [(s, ended_on(s, ymd)) for s in names]
     else:                                                   # every daily ending on the session, then every one that ENDED
@@ -146,6 +169,7 @@ def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, pu
         t0 = time.monotonic()
         stats["ended"] += end is not None
         for tf, pb in pbs.items():
+            told = dict(stats["why"])
             try:
                 got = (served(sym, tf, ymd, recent, stats["why"]) if end is None
                        else served_ended(sym, tf, end, recent, stats["why"]))
@@ -154,13 +178,24 @@ def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, pu
                         pb.mark_ended(sym, fmt._day_seconds(f"{str(end)[:4]}-{str(end)[4:6]}-{str(end)[6:]}"))
                     pb.add_served(sym, got[0])
                     pb.mark_series_from(sym, got[1])
+                else:
+                    left[tf][str(sym).upper()] = ("ended:" if end is not None else "") + (
+                        _told(told, stats["why"]) or "no-rows")
             except Exception as e:  # noqa: BLE001 - one ticker never ends the night; it is left out
                 stats["failed"] += 1
+                left[tf][str(sym).upper()] = ("ended:" if end is not None else "") + f"error-{type(e).__name__}"
                 _log.warning("[wm-served] %s %s: %s", sym, tf, type(e).__name__)
         rest(time.monotonic() - t0)
+    # BEFORE the packs: whoever reads a pack of this session finds the reasons of this session (the reader checks `asof`)
+    try:
+        body = json.dumps({"asof": asof.isoformat(), **left}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if not put(LEFT_KEY, body, "application/json"):
+            _log.warning("[wm-served] the left-out reasons were not written (the packs are published without them)")
+    except Exception as e:  # noqa: BLE001 - the reasons never cost the packs
+        _log.warning("[wm-served] the left-out reasons were not written: %s", type(e).__name__)
     for tf, pb in pbs.items():
         data = pb.finish()
-        stats[tf] = {"symbols": len(pb), "bytes": len(data)}
+        stats[tf] = {"symbols": len(pb), "bytes": len(data), "left": len(left[tf])}
         if not put(KEY.format(tf=tf), data, ffseed.CONTENT_TYPE):
             raise RuntimeError(f"upload failed: {tf}")
     _log.warning("[wm-served] %s", json.dumps(stats, sort_keys=True))

@@ -31,6 +31,8 @@ import MemberInterestNotice from '../components/memberInterest/MemberInterestNot
 import { useMemberInterestSurface } from '../lib/memberInterest'
 import styles from './MorningWire.module.css'
 import NativeShareButton from '../components/NativeShareButton'
+// Send to my phone (Lane P, X8), one small button per segment of the brief (components/wire/WireSectionSend.jsx, lazy)
+import { SendToPhoneWire } from '../components/SendToPhone'
 import jsonFetcher from '../utils/jsonFetcher'
 import { formatPercent } from '../lib/presentation/presentationPrimitives'
 
@@ -98,6 +100,10 @@ function QuoteOfTheDay() {
       <div className={styles.quoteLabel}>
         <UIcon name="sparkle" size={11} style={{ verticalAlign: '-1px', marginRight: 5 }} />Quote of the Day
       </div>
+      {/* (QA pass 4 round 2) The quote comes from the server, and until it lands this block was only its label: the
+          quote, its author and Save then pushed the index grid and the whole Wire down (a 0.10 to 0.13 layout shift on
+          a phone profile, the largest left on this page). Its room is held, empty, at a two-line quote's height. */}
+      {!quote && <div className={styles.quoteHold} aria-hidden="true" data-testid="quote-hold" />}
       {quote && (
         <>
           <div className={styles.quoteText}>&#8220;{quote.t}&#8221;</div>
@@ -461,6 +467,9 @@ export default function MorningWire() {
             {/* the iOS app only (renders nothing in a browser or the desktop app) */}
             <NativeShareButton title="The Morning Wire" text={rundown?.date ? `The Morning Wire, ${rundown.date}` : 'The Morning Wire'}
               path="/morning-wire" className={styles.wireShare} testId="morning-wire-share" />
+            {/* Send to my phone (Lane P, X8): the counterpart of the phone's Share above, per SEGMENT of the brief.
+                Renders nothing itself; it adds a small button to each segment title once a phone is connected. */}
+            <SendToPhoneWire rootRef={rundownRef} html={rundown?.html} />
           </div>
           {rundown?.html && pickSyms.length > 0 && (
             <MemberInterestNotice enabled={interestOn} syms={pickSyms}

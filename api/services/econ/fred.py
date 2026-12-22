@@ -669,3 +669,27 @@ def safe_run(*a, **kw) -> dict:
         log.error("econ.fred: pass failed: %s", secrets.safe_exc(e))
         return {"status": "error", "error": secrets.safe_exc(e)}
 
+
+def release_dates(start: date, end: date, *, key: str, get) -> list[dict]:
+    """`fred/releases/dates` rows in [start, end] (no-data, future dates included), for the calendar's official
+    schedule (`econ_release_schedule`). `get(url, params) -> bytes` is the caller's HTTP leg (it raises on a non-200
+    and never puts the URL, which carries the key, in its error). Raises on an answer without `release_dates`."""
+    rows: list[dict] = []
+    offset = 0
+    for _ in range(5):                     # 5 x 1000 rows: far beyond any 4-week window
+        doc = json.loads(get(API + "/releases/dates", {
+            "api_key": key, "file_type": "json",
+            "realtime_start": start.isoformat(), "realtime_end": end.isoformat(),
+            "include_release_dates_with_no_data": "true",
+            "order_by": "release_date", "sort_order": "asc",
+            "limit": 1000, "offset": offset,
+        }))
+        page = doc.get("release_dates")
+        if not isinstance(page, list):
+            raise RuntimeError("FRED answered without release_dates")
+        rows.extend(r for r in page if isinstance(r, dict))
+        count = int(doc.get("count") or 0)
+        offset += len(page)
+        if not page or offset >= count:
+            break
+    return rows

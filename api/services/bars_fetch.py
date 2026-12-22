@@ -547,6 +547,8 @@ def _record_intraday_request(ticker: str, tf: str) -> None:
     try:
         key = ticker.upper()
         with _recent_intraday_lock:
+            # re-inserted, so the dict's order is the order of the last asks (`_newest_first` breaks clock ties on it)
+            _recent_intraday.pop(key, None)
             _recent_intraday[key] = _time.time()
             if len(_recent_intraday) > _RECENT_INTRADAY_MAX:
                 # Drop the oldest ~20% so this prune is amortized, not per-call.
@@ -611,10 +613,16 @@ def shared_hot_intraday_tickers(max_n: int = 500) -> list[str]:
     try:
         with open(p, encoding="utf-8") as fh:
             snap = _json.load(fh)
-        items = sorted(((str(k), float(v)) for k, v in snap.items()), key=lambda kv: kv[1], reverse=True)
-        return [k for k, _ in items[:max_n]]
+        return _newest_first([(str(k), float(v)) for k, v in snap.items()], max_n)      # (JSON keeps the ask order)
     except Exception:  # noqa: BLE001
         return []
+
+
+def _newest_first(items, max_n: int) -> list[str]:
+    """Names of `(name, last ask epoch)` pairs, newest ask first. Equal stamps (asks inside one tick of a coarse clock:
+    ~15 ms on Windows) rank by their order in `items`, which is ask order, so the later ask still comes first."""
+    ranked = sorted(enumerate(items), key=lambda ikv: (ikv[1][1], ikv[0]), reverse=True)
+    return [kv[0] for _i, kv in ranked[:max_n]]
 
 
 def get_hot_intraday_tickers(max_n: int = 500) -> list[str]:
@@ -622,8 +630,8 @@ def get_hot_intraday_tickers(max_n: int = 500) -> list[str]:
     the prewarmer to keep user-viewed charts fresh regardless of the
     static universe-ordering cap."""
     with _recent_intraday_lock:
-        items = sorted(_recent_intraday.items(), key=lambda kv: kv[1], reverse=True)
-    return [k for k, _ in items[:max_n]]
+        items = list(_recent_intraday.items())
+    return _newest_first(items, max_n)
 
 
 # NYSE full-day closures. WITHOUT this, every market holiday looks like a
@@ -4469,7 +4477,11 @@ def series_from(ticker: str, src: str, asked: int) -> int | None:
         from api.services import histfull_marker as _hfm
         first = _bs.get_first_ts(tk, src)
         if first is not None and _hfm.recorded_first(tk, src) == int(first):
-            return int(first)
+            # (2026-12-22) the proof is on the store's first row AS STORED; the key STATED is the first row the door
+            # serves (the lake's series start where it stitches a predecessor): `bars_series_start`
+            from api.services import bars_series_start as _start
+            served = _start.stated_first(tk, src, _bs.get_first_served_ts(tk, src))
+            return int(served) if served is not None else None
     except Exception:  # noqa: BLE001 - no claim
         return None
     return None
@@ -6568,7 +6580,12 @@ def rebuild_sixty_min_grid(ticker: str) -> dict:
     Atomic: readers see the old set or the rebuilt one."""
     tkr = ticker.upper()
     et = _ZI("America/New_York")
-    rows60 = _sqlite.get_bars_since(tkr, "60", -(1 << 62))
+    # ⛔ (2026-12-22) THE ROWS AS STORED (`raw_reads`): this REPLACES the whole 60m series with what it read, and the
+    # read door leaves out another company's rows under a reused symbol (`bars_series_start`). Rebuilt from a read
+    # through the door, those rows would be DELETED; a serve rule never deletes a stored row.
+    from api.services import bars_corrections as _cor_raw
+    with _cor_raw.raw_reads():
+        rows60 = _sqlite.get_bars_since(tkr, "60", -(1 << 62))
     if not rows60:
         return {"days": 0, "rebuilt": 0, "dropped_days": 0}
 
@@ -6589,7 +6606,8 @@ def rebuild_sixty_min_grid(ticker: str) -> dict:
                 out.setdefault(dd, []).append({"t": int(ts), "o": o, "h": h, "l": l, "c": c, "v": v})
         return out
 
-    src15, src30 = _by_day("15"), _by_day("30")
+    with _cor_raw.raw_reads():
+        src15, src30 = _by_day("15"), _by_day("30")
     rebuilt: list[dict] = []
     dropped = 0
     for dd in sorted(days):
@@ -7726,6 +7744,22 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
     or no DAILY bar before the run's oldest row: the series starts there), "gap" (two empty rounds and the daily says
     the series traded before, or the provider faulted: proves nothing), "rounds" (rounds used up)."""
     lo_ymd, hi_ymd = str(from_ymd), str(to_ymd)
+    # ⭐ (2026-12-22) THE FILL STOPS AT THE SYMBOL'S CURRENT COMPANY (`bars_series_start`: another company's bars sit
+    # under a reused symbol, and the store's read door no longer reads them). Asked for the days before, the vendor
+    # answers with the earlier holder's bars, the run never grows, and the window would fill for good. The listing day
+    # is the floor: nothing before it is asked for, and reaching it ends the fill "listing" (final).
+    from api.services import bars_series_start as _series_start
+    # ⛔ (review of #5858, D1) ONLY A LISTING FLOOR MOVES THE FIRST ROUND. Clamped for every symbol, a cutoff before the
+    # provider's own floor (AAPL 15m `to=2001-01-05`) asked for 2003-09-01..2001-01-05, and the vendor answers an
+    # inverted range HTTP 400 ("The parameter 'to' cannot be a time that occurs before 'from'", read 2026-12-22): a
+    # raise, the 20 s fail key, a warming 503 for good. A symbol outside the table walks exactly as it always did.
+    floor_ymd, floor_why = _INTRADAY_FLOOR_YMD, "floor"
+    _listed = _series_start.cut_day(ticker_up, tf)
+    if _listed and _listed > floor_ymd:
+        floor_ymd, floor_why = _listed, "listing"
+        if hi_ymd < floor_ymd:
+            return "listing", 0            # the whole window lies before the listing: nothing to ask for
+        lo_ymd = max(lo_ymd, floor_ymd)
     empty_rounds = 0
     empty_days = 0
     run = []
@@ -7751,8 +7785,8 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
         run = _contiguous_tail(ticker_up, tf, _sqlite.get_bars_before(ticker_up, tf, bars, to_key))
         if len(run) >= int(bars):
             return "count", len(run)
-        if lo_ymd <= _INTRADAY_FLOOR_YMD:
-            return "floor", len(run)
+        if lo_ymd <= floor_ymd:
+            return floor_why, len(run)
         if empty_rounds >= 2:
             if empty_days >= _TO_LISTING_EMPTY_DAYS:
                 return "listing", len(run)
@@ -7782,8 +7816,8 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
         if empty_rounds:
             days = min(_TO_FILL_ROUND_MAX_DAYS, max(days, span * 2))
         hi_ymd = lo_ymd
-        lo_ymd = max(_INTRADAY_FLOOR_YMD, (datetime.strptime(hi_ymd, "%Y-%m-%d")
-                                           - timedelta(days=days)).strftime("%Y-%m-%d"))
+        lo_ymd = max(floor_ymd, (datetime.strptime(hi_ymd, "%Y-%m-%d")
+                                 - timedelta(days=days)).strftime("%Y-%m-%d"))
     return "rounds", len(run)
 
 
@@ -7996,6 +8030,28 @@ def _to_window_filling_response(resp_ticker: str, tf: str, bars_out: list, ticke
     return r
 
 
+def _whole_from_listing(ticker_up: str, tf: str) -> bool:
+    """A SERIES THAT REACHES ITS PROVEN START IS WHOLE (review of #5858, A5). The read door starts a reused symbol's
+    intraday series at its current company (`bars_series_start`), so a deep ask reads fewer rows than asked for good.
+    Judged partial, it started a deep vendor fetch on every expiry of the depth marker, re-pulling the earlier
+    holder's rows each time. True only while the rule is ON for the symbol AND the provider has answered a stretch
+    that begins at or before the listing day and runs past the series' first served row (`proven_spans`: nothing of
+    this company is missing between the two). No such proof (a store that holds only recent rows): False, and the
+    depth is fetched as for any other series. Never raises."""
+    try:
+        from api.services import bars_series_start as _series_start
+        key = _series_start.cut_key(ticker_up, tf)
+        if key is None:
+            return False
+        first = _sqlite.get_bars_first(ticker_up, tf, 1)
+        if not first:
+            return False
+        first_t = int(first[0][0])
+        return any(lo <= key and first_t <= hi for lo, hi in proven_spans(ticker_up, tf))
+    except Exception:  # noqa: BLE001 - no proof
+        return False
+
+
 def _window_read(ticker_up: str, tf: str, bars: int, to_key: int):
     """An intraday `to=` window's stored rows (`_contiguous_tail` of the read) and whether that cut older stored rows at
     an unproven gap (`trimmed`: the answer is then never `window_complete`)."""
@@ -8075,6 +8131,15 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
     # era symbol); the response is still labeled with what the client requested (resp_ticker).
     resp_ticker = ticker_up
     ticker_up = _replay_effective_symbol(ticker_up, to_str)
+    if not date_tf:
+        # ⭐ (2026-12-22) A CUTOFF BEFORE THE SYMBOL'S CURRENT COMPANY SETTLES AT ONCE (`bars_series_start`: MMA at 2006
+        # drew Municipal Mortgage & Equity's bars, and at 2010, in the hole between the two companies, the same bars
+        # as "the last before the date"). Nothing of this company exists there: the settled empty answer, with the
+        # listing's first rows as `earliest` (the read door starts the series at the listing).
+        from api.services import bars_series_start as _series_start
+        _start_key = _series_start.cut_key(ticker_up, tf)
+        if _start_key is not None and to_key < _start_key:
+            return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "no_intraday_history")
     _trimmed = False        # `_contiguous_tail` cut older stored rows at an unproven gap: the answer is not all there is
     try:
         # ⛔ Never an older island spliced in and counted as coverage (see `_contiguous_tail`).
@@ -9827,7 +9892,8 @@ def _get_bars_inner(ticker: str, tf: str, bars: int):  # noqa: C901
         # backfill of a stock with fewer bars than requested) — then it's NOT
         # partial; only a delta is needed. Without this guard such a chart would
         # re-run the full yfinance/Massive pull on every poll forever.
-        is_partial = _depth_n < bars * 0.9 and not _history_complete(ticker_up, tf, bars)
+        is_partial = (_depth_n < bars * 0.9 and not _history_complete(ticker_up, tf, bars)
+                      and not _whole_from_listing(ticker_up, tf))
 
         # Deep INTRADAY pan-backfill (bars >= _DEEP_REQUEST_THRESHOLD on an intraday TF, more than the store holds).
         # ⭐⭐ THE DEPTH IS FETCHED IN THE BACKGROUND AND NEVER AWAITED (2026-12-14). This branch used to hold the

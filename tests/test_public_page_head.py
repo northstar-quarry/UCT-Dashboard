@@ -1,4 +1,5 @@
-"""/help, /privacy and /terms are public while the site is pre-launch (App Store review opens them signed out).
+"""/help, /privacy, /terms and /delete-account are public while the site is pre-launch (App Store and Google Play
+review open them signed out; /delete-account is Play Console's Data deletion URL).
 
 The client half: the three routes are bare elements in App.jsx, outside <PreLaunchGate/>, <AuthGuard/> and
 <NoSaleInApp/>, so a signed-out browser renders the real text with VITE_COMING_SOON=1.
@@ -30,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = ROOT / "app" / "index.html"
 COMING_SOON_TITLE = "UCT Intelligence: Coming soon"
 COMING_SOON_DESC = "The Trading Brain you need as a companion. Join the launch list."
-PAGES = ("/help", "/privacy", "/terms")
+PAGES = ("/help", "/privacy", "/terms", "/delete-account")
 
 
 def _coming_soon_shell() -> str:
@@ -90,7 +91,7 @@ def spa(tmp_path, monkeypatch):
     return TestClient(fa), tmp_path
 
 
-@pytest.mark.parametrize("path", PAGES + ("/help/", "/privacy/", "/terms/"))
+@pytest.mark.parametrize("path", PAGES + ("/help/", "/privacy/", "/terms/", "/delete-account/"))
 def test_the_three_pages_are_served_with_their_own_head(spa, path):
     client, _ = spa
     r = client.get(path)
@@ -107,7 +108,8 @@ def test_the_three_pages_are_served_with_their_own_head(spa, path):
 
 
 @pytest.mark.parametrize("path", ["/", "/charts", "/pricing", "/helpers", "/help/x", "/privacy-x", "/termsx",
-                                  "/support", "/live-help"])
+                                  "/support", "/live-help", "/account/delete", "/delete-account/x",
+                                  "/delete-accounts", "/api/auth/delete-account"])
 def test_only_the_exact_pages_are_rewritten(spa, path):
     client, dist = spa
     r = client.get(path)
@@ -127,7 +129,8 @@ def test_a_new_build_is_read_again(spa):
 
 def test_the_routes_are_bare_in_app_jsx():
     src = (ROOT / "app" / "src" / "App.jsx").read_text(encoding="utf-8")
-    for path, comp in (("/help", "Help"), ("/privacy", "Privacy"), ("/terms", "Terms")):
+    for path, comp in (("/help", "Help"), ("/privacy", "Privacy"), ("/terms", "Terms"),
+                       ("/delete-account", "DeleteAccountInfo")):
         lines = [ln.strip() for ln in src.splitlines() if f'<Route path="{path}" ' in ln]
         assert lines == [f'<Route path="{path}" element={{<{comp} />}} />'], (
             f"{path} must stay a bare public route (no PreLaunchGate/AuthGuard/NoSaleInApp): {lines}")

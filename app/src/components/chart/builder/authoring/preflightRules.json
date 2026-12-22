@@ -201,8 +201,8 @@
   ],
   "compareCue": "\\b(?:compare[sd]?|comparing|comparison|vs\\.?|versus|against|relative to|ratio(?: of| to| between)?|spread (?:between|to|of))\\b",
   "useCue": "\\b(?:use|using|switch(?:ing)? to|change (?:it )?to|on|for|of|from)\\s+(?:the\\s+)?\\$?([A-Z]{2,5})(?![A-Za-z0-9.\\-])",
-  "possessiveTicker": "(?<![A-Za-z0-9$.])\\$?([A-Z]{2,5})['’]s\\b",
-  "adjacentTicker": "(?<![A-Za-z0-9$.'’])\\$?([A-Z]{2,5})\\s+([A-Za-z]+)\\b",
+  "possessiveTicker": "(?:^|[^A-Za-z0-9$.])\\$?([A-Z]{2,5})['’]s\\b",
+  "adjacentTicker": "(?:^|[^A-Za-z0-9$.'’])\\$?([A-Z]{2,5})\\s+([A-Za-z]+)\\b",
   "adjacentNouns": [
     "price",
     "prices",
@@ -218,7 +218,7 @@
     "momentum",
     "range"
   ],
-  "tickerToken": "(?<![A-Za-z0-9$.])\\$?([A-Z]{2,5})(?![A-Za-z0-9])",
+  "tickerToken": "(?:^|[^A-Za-z0-9$.])\\$?([A-Z]{2,5})(?![A-Za-z0-9])",
   "tfNumeric": "\\b(\\d{1,3})\\s*-?\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\\b",
   "tfWord": "\\b(daily|weekly|monthly|hourly)\\b",
   "tfMinuteLetterAfter": "^\\s*(?:time\\s*frame|timeframe|tf|candles?|bars?|interval|chart|intraday)\\b",
@@ -267,7 +267,8 @@
   },
   "questionShape": {
     "description": "P3 - ONE deterministic question/advisory detector, shared by the pre-flight (a QUESTION is never intercepted) and the server's /converse routing (a question may name things UCT cannot build: the model may DISCUSS them). Per clause (split at sentence punctuation), after a discourse prefix: an AUTHORING request anywhere (an imperative edit verb, a polite 'can you add', 'I want', 'let's') makes the whole message authoring; otherwise a trailing '?' or an interrogative / advisory opener makes it a question. 'compare' as an opener is ADVISORY (the server's routing) but not a QUESTION (the pre-flight still refuses 'compare AAPL to SPY').",
-    "clauseSplit": "(?<=[.!?;])\\s+|\\n+",
+    "clauseEnd": "([.!?;])\\s+",
+    "clauseSplit": "\\n+",
     "discourse": "^\\s*(?:(?:ok(?:ay)?|so|and|but|also|then|hey|hi|well|now|hmm+|um+|right|great|thanks|cool|quick question|question|just curious|curious|one more thing)\\b[\\s,:;.!-]*)*",
     "trailingQuestion": "\\?[\\s\"'’”)\\]]*$",
     "interrogativeLead": "^(?:what(?:'s|’s|s)?|which|why|how(?:'s|’s)?|when|where|who|whose|should|shouldn't|would|wouldn't|could|couldn't|can|can't|cannot|is|isn't|are|aren't|was|were|does|doesn't|did|didn't|will|won't|shall|may|might|am|do\\s+(?:i|you|we|they|it|these|those|people|traders))\\b",
