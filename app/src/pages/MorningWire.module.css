@@ -1502,6 +1502,8 @@
 /* ✎ note button: gold-tinted, brighter once a note exists */
 :global(.rd-fb button.rd-fb-note) { color: var(--ut-gold); font-size: var(--text-md); }
 :global(.rd-fb button.rd-fb-note-has) { opacity: 1; }
+/* Send to my phone (Lane P, components/wire/WireSectionSend.jsx): a segment's phone button, gold like the note pencil. */
+:global(.rd-fb button[data-send-phone]) { color: var(--ut-gold); }
 
 /* Overall-brief feedback bar (appended after the monologue) */
 :global(.rd-overall-fb) {

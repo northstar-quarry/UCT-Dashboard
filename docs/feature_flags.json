@@ -3045,6 +3045,12 @@
       "where": [],
       "note": "Lane X13 server drafts (api/services/member_drafts.py, /api/me/drafts): ON by default, set on no service. A notebook note's unsaved words (the crash draft) and the widget being built are mirrored to the server per device, so a draft started on one device is offered on another. 0 / false / no / off = every route answers 404 and pages stop mirroring until their next load; every stored row is KEPT (a stop is never a delete). Rollback = set 0."
     },
+    "SEND_TO_PHONE_ENABLED": {
+      "status": "armed",
+      "since": "2026-12-21",
+      "where": [],
+      "note": "Lane P, roadmap X8, Send to my phone (api/services/send_to_phone.py, GET and POST /api/me/send-to-phone): ON by default, set on no service. A paid member on a computer presses one control and their own registered phones (app_push_devices) get ONE notification that opens that view in the UCT app (a chart and timeframe, an alert on its chart, the ticker hub, a Morning Wire section, a Notebook note, a screener). The link is rebuilt server-side from the member_places allow-list plus the hub and chart-alert spellings of view_urls; an arbitrary URL is refused with 400. Sent through app_push.send_direct: not an alert, so no category switch and no quiet hours hold it back, no sound on an iPhone, never Time Sensitive, no badge; Android rides the account_security channel (the app has one channel per member category only). Stores NOTHING (no table, no log of sends; only the device row's existing last-send stamp), so the erasure census and the store privacy answers are unchanged. Per-member burst 6/minute and 40/hour (429), rate-limit family member-workspace. DEPENDS ON THE PUSH CHANNEL: while APP_PUSH_ENABLED is off or no APNs / FCM sender is configured (production today) the status read answers available false, reason push_off, the page shows no control and a send answers sent false with 'Send to my phone is not available yet.'; it lights up by itself the day push is armed. 0 / false / no / off = the status read answers available false (reason off) and the send answers 404 (kill switch, read per request). Rollback = set 0. Rails: tests/test_send_to_phone.py, app/src/lib/sendToPhone.test.js, app/src/components/SendToPhoneButton.test.jsx."
+    },
     "MEMBER_SYNC_PROBE_ENABLED": {
       "status": "armed",
       "since": "2026-12-20",

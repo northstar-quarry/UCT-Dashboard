@@ -31,6 +31,8 @@ import MemberInterestNotice from '../components/memberInterest/MemberInterestNot
 import { useMemberInterestSurface } from '../lib/memberInterest'
 import styles from './MorningWire.module.css'
 import NativeShareButton from '../components/NativeShareButton'
+// Send to my phone (Lane P, X8), one small button per segment of the brief (components/wire/WireSectionSend.jsx, lazy)
+import { SendToPhoneWire } from '../components/SendToPhone'
 import jsonFetcher from '../utils/jsonFetcher'
 import { formatPercent } from '../lib/presentation/presentationPrimitives'
 
@@ -465,6 +467,9 @@ export default function MorningWire() {
             {/* the iOS app only (renders nothing in a browser or the desktop app) */}
             <NativeShareButton title="The Morning Wire" text={rundown?.date ? `The Morning Wire, ${rundown.date}` : 'The Morning Wire'}
               path="/morning-wire" className={styles.wireShare} testId="morning-wire-share" />
+            {/* Send to my phone (Lane P, X8): the counterpart of the phone's Share above, per SEGMENT of the brief.
+                Renders nothing itself; it adds a small button to each segment title once a phone is connected. */}
+            <SendToPhoneWire rootRef={rundownRef} html={rundown?.html} />
           </div>
           {rundown?.html && pickSyms.length > 0 && (
             <MemberInterestNotice enabled={interestOn} syms={pickSyms}

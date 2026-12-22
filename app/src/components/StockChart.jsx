@@ -25009,6 +25009,7 @@ function StockChartBody({
               onDownload={handleDownload}
               onCopy={handleCopyImage}
               onShare={handleCopyShareUrl}
+              phone={{ symbol: sym, tf: resolvedTf }}
               onClose={() => setScreenshotPopoverOpen(false)}
             />
           )}
