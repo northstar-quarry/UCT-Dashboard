@@ -86,7 +86,7 @@ More output types, each drawn by the chart:
   orange): purple `#7e57c2`, cyan `#00bcd4`, yellow `#fdd835` or white `#d1d4dc`. A colour the member names is theirs, and
   up / down colours keep their meaning.
 - A `line`, `step`, `area` or `histogram` takes `axisLabel: true` to show its current value as a tag on the price axis (Deepvue's `showPriceAxisLabel`, TradingView's price label), or `axisLabel: false` to hide it; with none the chart decides.
-- How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals.
+- How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals. A percent output holds 25 for 25%, never 0.25.
 - An output drawn only while a true/false setting is on (a line the member switches on): `showWhen: 'showSignal'` on a
   line, step, histogram, area or marker, naming a `bool` setting.
 - A state, a phase or a stage is read by its NAME, never as a number: `names: { 1: 'Accumulation', 2: 'Advance', 3: 'Distribution', 4: 'Decline' }` on an output (a `value` with `legend: true`, or a `line` / `step`) and the legend prints that name for that value. The script still returns the number.
@@ -159,7 +159,7 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
   bold, italic }` (`align` `'left'`/`'center'`/`'right'`, `valign` `'top'`/`'middle'`/`'bottom'`, `size` a word or points).
   `border` / `borderWidth` draw the lines between cells, `frame` / `frameWidth` the table's outer edge (pixels, 0 to 10). Draw a
   table on the last bar only: `if (bar.isLast) bar.table('dash', null, [['ADR', adr.toFixed(1) + '%']])`.
-- `bar.remove(id)`: deletes a drawing (a box that ended, a level that broke).
+- `bar.remove(id)`: deletes a drawing (one the member asked to disappear, or one that is replaced). A level or line that broke or was retired is kept: end it at the bar where it broke (`x2` there, `extend: 'none'`), dimmed unless the ask says otherwise.
 - Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
 
 Limits per run: the newest {{MAX_DRAWINGS}} drawings of each kind are kept; older ones are dropped and the chart says how

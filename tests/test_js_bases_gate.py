@@ -194,7 +194,10 @@ def test_CONTROL_the_served_way_marks_one_bar_a_week():
     assert marks == mondays and len(marks) >= 15
 
 
-def test_the_steer_says_how_a_week_is_found_and_never_to_read_its_date():
+def test_the_steer_says_how_a_week_is_found_and_what_its_date_read_gives():
+    """(2026-12-22) it said never to read a week's date, which the engine now serves (`tests/test_writer_text_four_true_lines.py`
+    holds the sentence to the read)."""
     said = js._helper_doc()["gated"]["bases"]["say"]
     assert "bar.session.weekday is below the bar before's" in said
-    assert "never bar.tf('W', 'time')" in said and "r.weeks is the length in weeks" in said
+    assert "never bar.tf('W', 'time')" not in said and "bar.tf('W', 'time', k) and bar.tf('M', 'time', k) are the start" in said
+    assert "r.weeks is the length in weeks" in said

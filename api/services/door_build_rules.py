@@ -511,7 +511,7 @@ def _js_max_drawings() -> int:
 #: member's chart past 500 drawings (`script:object-cap`), though it passed a 260-bar check. (2026-12-22) The chart no
 #: longer refuses it: it keeps the newest of each kind (`prelude.js::__oadd`), and the rule says that
 DRAWING_LIFECYCLE_RULE = (
-    "A DRAWING MADE PER EVENT IS FREED WHEN ITS EVENT RESOLVES: a filled gap's, broken level's or expired zone's line, "
+    "A DRAWING MADE PER EVENT IS FREED WHEN ITS EVENT RESOLVES: a filled gap's or expired zone's line, "
     "box or label is removed (JavaScript bar.remove(id); Pine line.delete / box.delete / label.delete) or reused under "
     "the same id, and the drawings still alive are capped to the newest N, a setting the reply names. A JavaScript "
     f"chart keeps the newest {_js_max_drawings()} drawings of each kind and drops the older ones; a Pine script "

@@ -1,0 +1,51 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) Four sentences the JavaScript writer reads, each put back as it was (or taken out) once: a week's or month's start is served, a percent output holds the percent number, a broken line is ended and kept, and the member's own cycle rules are written out. Each must turn its rail red.",
+ "mutants": [
+  {
+   "id": "FT-1",
+   "mutant": "the bases steer forbids reading a week's date again",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "bar.tf('W', 'time', k) and bar.tf('M', 'time', k) are the start (Monday, or the 1st of the month, in ms) of the week or month whose values bar.tf('W', src, k) reads: the newest finished one, then k before it; 'day' gives the same date as text.",
+   "to": "A week's or a month's DATE is not served: never bar.tf('W', 'time') or bar.tf('W', 'day'), which stops the script (a date is read on 'D' only).",
+   "rail": "python -m pytest tests/test_writer_text_four_true_lines.py -q -p no:cacheprovider",
+   "expectRed": "test_the_bases_steer_says_what_the_read_gives_and_no_longer_forbids_it"
+  },
+  {
+   "id": "FT-2",
+   "mutant": "the contract no longer says a percent output holds the percent number",
+   "file": "api/data/script_lane_contract.md",
+   "from": "With none it shows two decimals. A percent output holds 25 for 25%, never 0.25.",
+   "to": "With none it shows two decimals.",
+   "rail": "python -m pytest tests/test_writer_text_four_true_lines.py -q -p no:cacheprovider",
+   "expectRed": "test_the_contract_says_a_percent_output_holds_the_percent_number"
+  },
+  {
+   "id": "FT-3",
+   "mutant": "bar.remove is for a level that broke again",
+   "file": "api/data/script_lane_contract.md",
+   "from": "(one the member asked to disappear, or one that is replaced). A level or line that broke or was retired is kept: end it at the bar where it broke (`x2` there, `extend: 'none'`), dimmed unless the ask says otherwise.",
+   "to": "(a box that ended, a level that broke).",
+   "rail": "python -m pytest tests/test_writer_text_four_true_lines.py -q -p no:cacheprovider",
+   "expectRed": "test_the_contract_says_a_broken_line_is_kept_and_what_remove_is_for"
+  },
+  {
+   "id": "FT-4",
+   "mutant": "the lane's rule frees a broken level's line again",
+   "file": "api/services/door_build_rules.py",
+   "from": "a filled gap's or expired zone's line, ",
+   "to": "a filled gap's, broken level's or expired zone's line, ",
+   "rail": "python -m pytest tests/test_writer_text_four_true_lines.py -q -p no:cacheprovider",
+   "expectRed": "test_the_contract_says_a_broken_line_is_kept_and_what_remove_is_for"
+  },
+  {
+   "id": "FT-5",
+   "mutant": "the cycle steer no longer sends rules it has no option for to the script",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": " The one exception to the single call: when the member spells out their own correction, attempt, follow-through or reset rules and any of them is not one of these options, write the state machine in the script from bar values (every state with an exit) instead of calling the helper.",
+   "to": "",
+   "rail": "python -m pytest tests/test_writer_text_four_true_lines.py -q -p no:cacheprovider",
+   "expectRed": "test_the_cycle_steer_sends_rules_it_has_no_option_for_to_the_script"
+  }
+ ]
+}

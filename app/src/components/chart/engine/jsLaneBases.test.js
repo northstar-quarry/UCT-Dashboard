@@ -197,7 +197,9 @@ describe('what the writer is told about bases', () => {
     expect(said).not.toMatch(/bar\.(box|polyline)\(id,/)               // the words that put two kinds under one id
     expect(src).not.toMatch(/bar\.(box|polyline)\(id,/)
     expect(said).toMatch(/bar\.session\.weekday is below the bar before's/)
-    expect(said).toMatch(/never bar\.tf\('W', 'time'\)/)
+    // (2026-12-22) it said never to read a week's date; the engine serves it (`jsLaneWeekMonthStart.test.js`)
+    expect(said).not.toMatch(/never bar\.tf\('W', 'time'\)/)
+    expect(said).toMatch(/bar\.tf\('W', 'time', k\) and bar\.tf\('M', 'time', k\) are the start \(Monday, or the 1st of the month, in ms\)/)
   })
   it('the row and the steer name what the helper returns, and no longer say a base is one box or point at an older base', () => {
     const row = TABLE.ta.find((r) => r[0].startsWith('bases('))
