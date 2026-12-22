@@ -40,8 +40,10 @@ def test_no_base_url_cites_prior_evidence_and_does_not_fabricate_a_render_result
     # not an empty placeholder -- a result that cited nothing would be
     # indistinguishable from one that forgot to look.
     prior = result["steps"]["chart_render"]["prior_committed_evidence"]
-    assert prior["expect_px"] == 140925
-    assert prior["expect_regions"]["price_plot"] == 28719
+    # (re-signed 2026-12-22: the case drew nothing on master once GATE 6 required `meta.freshness`; declared, it reads
+    # today's build, see the case's `_expectFrom`. Was 140925 / price_plot 28719 on build 9b7a6dfc8d8a.)
+    assert prior["expect_px"] == 149939
+    assert prior["expect_regions"]["price_plot"] == 39896
 
 
 def test_a_passing_report_classifies_SUPPORTED(monkeypatch):
@@ -93,4 +95,6 @@ def test_the_case_the_fixture_cites_actually_exists_in_chart_parity_cases():
     # it resolves with NO base URL needed.
     case = chv._load_case("ast_user_formula_sma20")
     assert case["userDefs"][0]["compute"]["source"] == "sma(close, 20)"
-    assert case["expect"] == 140925
+    # (re-signed 2026-12-22: the case drew nothing on master once GATE 6 required `meta.freshness`; declared, it reads
+    # today's build, see the case's `_expectFrom`. Was 140925 / price_plot 28719 on build 9b7a6dfc8d8a.)
+    assert case["expect"] == 149939

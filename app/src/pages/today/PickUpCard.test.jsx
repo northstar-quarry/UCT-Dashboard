@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { vi, beforeEach, afterEach, describe, test, expect } from 'vitest'
 import { AuthContext } from '../../context/AuthContext'
-import PickUpCard from './PickUpCard'
+import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import { PICKUP_DISMISSED_KEY, PLACE_DEVICE_KEY } from '../../lib/places'
 
 let body
@@ -32,11 +32,11 @@ function Where() {
   useEffect(() => { seen.where = l.pathname + l.search + l.hash })
   return null
 }
-const mount = (user = { id: 'u1' }) => render(
+const mount = (user = { id: 'u1' }, onSettled = undefined) => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <MemoryRouter initialEntries={['/today']}>
       <AuthContext.Provider value={{ user, loading: false }}>
-        <PickUpCard /><Where />
+        <PickUpCard onSettled={onSettled} /><Where />
       </AuthContext.Provider>
     </MemoryRouter>
   </SWRConfig>,
@@ -129,15 +129,37 @@ describe('the card holds its room while its places load', () => {
     expect(card()).toBeNull()
   })
 
-  test('what was drawn is remembered for next time: the row count, and nothing once there is no card', async () => {
+  test('what was drawn is remembered for next time: the row count, and 0 once there is no card', async () => {
+    expect(pickUpUnknownHere(), 'a device that never had an answer').toBe(true)
     mount()
     await waitFor(() => expect(card()).toBeTruthy())
     await waitFor(() => expect(localStorage.getItem('uct.pickup.rows')).toBe('2'))
     cleanup()
     body.places = []
     mount()
-    await waitFor(() => expect(localStorage.getItem('uct.pickup.rows')).toBeNull())
+    // Lane M3 (2026-12-22): '0', not removed: a missing key is how Today tells a device's first launch (Today.jsx)
+    await waitFor(() => expect(localStorage.getItem('uct.pickup.rows')).toBe('0'))
+    expect(pickUpUnknownHere()).toBe(false)
     expect(card()).toBeNull()
+  })
+
+  test('onSettled is called once the card knows what it is: answered, failed, or no read to make', async () => {
+    const release = pending()
+    const settled = vi.fn()
+    mount({ id: 'u1' }, settled)
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(settled, 'not while the answer is on its way').not.toHaveBeenCalled()
+    await act(async () => { release() })
+    await waitFor(() => expect(settled).toHaveBeenCalled())
+    cleanup()
+    globalThis.fetch = vi.fn(async () => new Response('nope', { status: 500 }))
+    const failed = vi.fn()
+    mount({ id: 'u1' }, failed)
+    await waitFor(() => expect(failed).toHaveBeenCalled())
+    cleanup()
+    const signedOut = vi.fn()
+    mount(null, signedOut)
+    await waitFor(() => expect(signedOut).toHaveBeenCalled())
   })
 
   test('a read that fails holds nothing (the room is not kept open for a card that will not come)', async () => {

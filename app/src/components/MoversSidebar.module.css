@@ -261,9 +261,10 @@
   }
 }
 
-/* Touch (wave 14): the collapse header audited 36px. */
+/* Touch (wave 14): the collapse header audited 36px. QA L8: a mover row (the ticker opens its popup) audited 41px. */
 @media (max-width: 1024px) {
   .header { min-height: var(--tap-min); }
+  .row { min-height: var(--tap-min); }
 }
 
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------
