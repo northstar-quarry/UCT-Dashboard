@@ -1,5 +1,5 @@
 {
- "_": "What the code-paste import door (api/services/code_paste.py) and the browser's mirror (app/src/components/chart/builder/authoring/codePaste.js) must both call code, and of which kind. Synthetic. `kind` null = chat. Read by tests/test_code_paste_door.py and codePaste.test.js: the two detectors cannot drift apart.",
+ "_": "What the code-paste import door (api/services/code_paste.py) and the browser's mirror (app/src/components/chart/builder/authoring/codePaste.js) must both call code, and of which kind. Synthetic. `kind` null = chat. Read by tests/test_code_paste_door.py and codePaste.test.js: the two detectors cannot drift apart. `why` (2026-12-22, one-line code) says what a case is there to hold.",
  "cases": [
   {
    "kind": "deepvue",
@@ -56,6 +56,76 @@
   {
    "kind": "deepvue",
    "text": "globalThis.indicator = {\n  name: 'Cloud',\n  panel: 'overlay',\n  outputs: { a: { type: 'line' } },\n  compute: (bar) => {\n    const s = bar.ta.sma('close', 50);\n    return { a: s };\n  },\n};"
+  },
+  {
+   "kind": "deepvue",
+   "why": "a whole indicator minified onto one line: registration, compute and 4+ statements",
+   "text": "globalThis.indicator={name:\"Close Above Average\",panel:\"overlay\",params:{len:{type:\"number\",default:20}},outputs:{avg:{type:\"line\",color:\"#22C55E\"}},compute(bar){const a=bar.ta.sma(\"close\",bar.params.len);return{avg:a}}};"
+  },
+  {
+   "kind": "deepvue",
+   "why": "the registration and a compute function as two statements on one line",
+   "text": "globalThis.indicator = {\"name\":\"X\"}; function compute(bar){ return {v: bar.close}; }"
+  },
+  {
+   "kind": "deepvue",
+   "why": "two statements on one line, and it is a whole indicator (registration plus its compute)",
+   "text": "const k=2; globalThis.indicator={name:\"Twice\",outputs:{v:{type:\"line\"}},compute:(bar)=>({v:bar.close*k})};"
+  },
+  {
+   "kind": "deepvue",
+   "why": "a minifier renames compute's argument; it is still the indicator's compute",
+   "text": "globalThis.indicator={name:\"Mid\",outputs:{m:{type:\"line\"}},compute(e){return{m:(e.high+e.low)/2}}};"
+  },
+  {
+   "kind": "deepvue",
+   "why": "the member's words and a whole one-line indicator on the same line: a paste with an instruction",
+   "text": "Make the line red: globalThis.indicator={name:\"Mid\",outputs:{m:{type:\"line\"}},compute(bar){return{m:(bar.high+bar.low)/2}}};"
+  },
+  {
+   "kind": null,
+   "why": "two statements on one line with the registration but NO compute: not a whole indicator",
+   "text": "globalThis.indicator = { name: 'Empty', outputs: {} }; console.log('registered');"
+  },
+  {
+   "kind": null,
+   "why": "a sentence that quotes the registration inline (two statements, under the threshold)",
+   "text": "In the other app I start with globalThis.indicator = { compute(bar) { ... } } and fill it in. How do I begin here?"
+  },
+  {
+   "kind": null,
+   "why": "a sentence that quotes the registration text alone",
+   "text": "Why does globalThis.indicator = {} draw nothing when I paste it here?"
+  },
+  {
+   "kind": null,
+   "why": "a sentence, then one line of registration only",
+   "text": "Here is what I have so far:\nglobalThis.indicator = { name: 'Mine', outputs: {} };"
+  },
+  {
+   "kind": null,
+   "why": "a compute function quoted on one line with NO registration: the weaker marks keep the five-line rule",
+   "text": "function compute(bar){ const a = bar.close; return {v: a}; } is the part that fails; why?"
+  },
+  {
+   "kind": "uct-js",
+   "why": "a whole UCT program on one line",
+   "text": "indicator({name:'Range',pane:'own',outputs:{r:{type:'line'}},compute(bar){return{r:bar.high-bar.low}}})"
+  },
+  {
+   "kind": "uct-js",
+   "why": "a whole UCT program on three lines (under the five-line rule)",
+   "text": "indicator({ name: 'Close', pane: 'own', outputs: { c: { type: 'line' } },\n  compute(bar) { return { c: bar.close } },\n})"
+  },
+  {
+   "kind": null,
+   "why": "a sentence that opens by quoting a UCT program's shape (two statements)",
+   "text": "indicator({ compute(bar) { ... } }) is what the docs show. How do I add a setting to it?"
+  },
+  {
+   "kind": null,
+   "why": "Pine on ONE line is not a script (a line ends a Pine statement, and `//` comments out the rest): the five-line rule stands for Pine",
+   "text": "//@version=5 indicator(\"One line\", overlay=true) len = input.int(20, \"Length\") avg = ta.sma(close, len) plot(avg, color=color.green) plot(ta.ema(close, len), color=color.red) hline(0)"
   }
  ]
 }

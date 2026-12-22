@@ -121,7 +121,8 @@ export const readKey = (sym, tf, field, back = 0, inside = false) =>
 export const READ_INSIDE = 'now'
 /** ⭐⭐ (2026-12-20, SEC-06) THE DAILY BARS' OWN ARRAYS on an intraday chart (Deepvue's `daily.series`, `daily.index`):
  *  `|D|<field>|raw` is the chart symbol's daily frame, one value per DAILY bar (`time` in ms), and `|D|index|raw` is, per
- *  chart bar, the index of the day it is inside (READ_INSIDE's placement), -1 where that day is not held. Allowed wherever
+ *  chart bar, the index of the day it is inside (READ_INSIDE's placement), -1 where that day is not held. ⭐⭐ (2026-12-22)
+ *  `QQQ|D|<field>|raw` is another symbol's daily frame, by ITS OWN rows, -1 on a day it did not trade. Allowed wherever
  *  the daily read is declared (`scriptColumns.js` answers it off `ctx.dailyFrame`). */
 export const READ_RAW = 'raw'
 export const SCRIPT_RAW_FIELDS = Object.freeze(['open', 'high', 'low', 'close', 'volume', 'time', 'index'])
@@ -174,8 +175,8 @@ export function parseReadKey(key) {
   // a helper on a higher timeframe is allowed wherever that timeframe's own read is (its base is the close's)
   if (parts.length === 3 && tf && readHelperOf(field)) return { base: `${sym}|${tf}|close`, sym, tf, field, back: 0 }
   if (parts.length === 4 && parts[3] === READ_RAW) {
-    return !sym && tf === 'D' && SCRIPT_RAW_FIELDS.includes(field)
-      ? { base: `|${tf}|close`, sym, tf, field, back: 0, raw: true } : null
+    return tf === 'D' && SCRIPT_RAW_FIELDS.includes(field)
+      ? { base: `${sym}|${tf}|close`, sym, tf, field, back: 0, raw: true } : null
   }
   if (parts.length === 4 && parts[3] === READ_INSIDE) {
     // a daily read (any symbol), or (2026-12-21) a weekly or monthly read of the chart's own symbol

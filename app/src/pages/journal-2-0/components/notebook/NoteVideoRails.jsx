@@ -7,7 +7,7 @@
 // player's clock via getNoteVideoTime.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import TickerPopup from '../../../../components/TickerPopup'
+import TickerPopupDoor, { warmTickerPopup } from './TickerPopupDoor'
 import RsBadge from '../../../../components/RsBadge'
 import { getNoteVideoTime } from './NoteVideoHero'
 import styles from './NoteVideoRails.module.css'
@@ -155,6 +155,8 @@ export function NoteRailLeft({ insights }) {
 export function NoteRailRight({ insights }) {
   const { loading, summary, tickerMoments } = insights
   const activeTicker = useActiveIndex(tickerMoments, 'latest')
+  // the chips' popup is its own chunk, asked for while the rail's data is still loading (TickerPopupDoor.jsx)
+  useEffect(() => { warmTickerPopup() }, [])
   const [tickersOpen, setTickersOpen] = useState(() => {
     try { return window.localStorage.getItem('uct.notebook.tickersOpen') !== '0' } catch { return true }
   })
@@ -209,9 +211,9 @@ export function NoteRailRight({ insights }) {
                     className={`${styles.tickerChip} ${i === activeTicker ? styles.tickerChipActive : ''}`}
                     title={tm.note || tm.ticker}
                   >
-                    <TickerPopup sym={tm.ticker} as="button" className={styles.tickerSym}>
+                    <TickerPopupDoor sym={tm.ticker} className={styles.tickerSym}>
                       {tm.ticker}
-                    </TickerPopup>
+                    </TickerPopupDoor>
                     <RsBadge sym={tm.ticker} size="sm" />
                     <button
                       type="button"

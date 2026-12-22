@@ -1442,12 +1442,38 @@ clean local builds (master at 4174b9070b): master 2,360,223 B (98 B of headroom)
 owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"):
 max 2,360,321 -> 2,364,417 B (+4,096 B as ONE raise, 732 B of headroom), listed in `owner_raises`.
 
-## 2026-12-22: +4,096 B for the device half of a reused ticker's series start (#5884), owner standing approval
+## 2026-12-22: the ticker popup and the bars stack left first open, and the line came DOWN by 71,666 B
 
-A reused ticker's intraday series starts at its current company on the device too (client half of #5858, plus the
-review's fixes: the explicit negative, the clean rollback, the lake index's plan, stitched copies, two tabs, bounds on
-the statement, the stitched landing). `data/barStore/seriesStart.js` and the rule in the reducer, the registry, the
-network and the lake door run for every chart, so they sit in the main chunk. CI read 2,360,481 B on the PR against the
-2,360,321 B line (+160 B). Raised by the owner's standing approval of budget raises, given 2026-11-27 ("just raise the
-budget and get it done", then "always"), on top of master's line once master had raised it for the member door's sheet
-cycle (above): max 2,364,417 -> 2,368,513 B (+4,096 B as ONE raise), listed in `owner_raises`.
+One static import, `NoteVideoRails.jsx` -> `TickerPopup.jsx`, put the ticker popup and everything behind it
+(`utils/prefetchBars`, `barsWarm`, `barsIDB` and its chunk helpers, `barsMemCache`, `marketSession`,
+`lib/todayPackClient`, `hooks/useTickerMeta`) on every Notebook first open, for the "Tickers covered" chips that only a
+note about a Desk session draws. First open read 2,363,744 B on master at 3c38e19d (CI) and
+**2,272,751 B** after the change on the same tree: **-90,993 B**.
+
+| Moved | How it loads now | Rail |
+|---|---|---|
+| `TickerPopup` and the bars stack | `TickerPopupDoor.jsx`, one dynamic import through `lazyDoor`: warmed once the editor is idle, and at once when a video note's rail mounts (its data is still on its way then). Until it lands a placeholder draws the same trigger; a press on it is carried out when the popup lands. A failed load never reloads the page | `src/__tests__/notebookFirstOpenExcludesBars.test.js` (the static graph from this budget's own roots), `TickerPopupDoor.test.jsx` |
+
+`TickerPopup.module.css` stays a static import of the door on purpose: loaded with the chunk it would come after the
+rail's stylesheet and recolour the chips.
+
+`notebook_first_open.max` goes from 2,364,417 to **2,292,751 B**, the new reading plus 20,000 B. The rule is still
+floor(baseline * 1.05) plus `owner_raises`, so the raises pay for it:
+
+| Raise | Was | Now |
+|---|---|---|
+| the minute-aligned market-open timer, #2874 | 1,024 B | withdrawn |
+| the board keep-alive layer mode, #2901 | 2,048 B | withdrawn |
+| the double-buffered next row, #2918 | 2,048 B | withdrawn |
+| a symbol's first paint holds its rows, #2934 | 4,096 B | withdrawn |
+| the chart-speed queue (2026-11-28) | 8,192 B | withdrawn |
+| the chart key-task cuts, #2971 and #2972 | 2,048 B | withdrawn |
+| search local suggestions, #3159 | 4,096 B | withdrawn |
+| the 2026-11-30 chart-speed fixes | 8,192 B | withdrawn |
+| master and #3513 (2026-12-01) | 16,384 B | withdrawn |
+| the bar store's record layouts, #3730 and #3740 | 16,384 B | withdrawn |
+| the 2026-12-10 chart-speed merges | 4,096 B | withdrawn |
+| the satin compass logo, #5224 | 8,192 B | 5,134 B |
+
+The first eleven paid for chart, bar-store and market-clock growth (what is still on first open is inside the new reading); the
+last had more headroom than its own overage (4,159 B).

@@ -71,3 +71,13 @@ export function leftEdgeShift({ x0, anchorX, left = 0, right = Infinity, pad = E
   if (!Number.isFinite(x0) || !Number.isFinite(anchorX) || anchorX < left || anchorX > right) return 0
   return x0 < left ? left + pad - x0 : 0
 }
+
+/** The same up and down, for texts that share one point: how far they move, together, so that the pane cuts none of them.
+ *  0 where it cuts none, or where their point is not in the pane (it was panned or zoomed away, and they leave with it).
+ *  Taller than the pane, they start at its top.
+ *  @param y0, y1  where the texts start and end   @param anchorY  their point   @param top, bottom  the pane */
+export function paneEdgeShift({ y0, y1, anchorY, top, bottom, pad = EDGE_PAD }) {
+  if (!Number.isFinite(y0) || !Number.isFinite(y1) || !(anchorY >= top && anchorY <= bottom)) return 0
+  const up = y1 > bottom ? bottom - pad - y1 : 0
+  return y0 + up < top ? top + pad - y0 : up
+}
