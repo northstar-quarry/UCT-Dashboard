@@ -3,6 +3,9 @@
 // ⛔ THE PRODUCERS' OWN STRINGS, never a copy of them: a producer that rewords its sentence so that the table no longer
 // knows it turns this file red. (The three sentences of open PRs #6000, #6011 and #6018 are written out, because their
 // producers are not on this branch.)
+import fs from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { PLAIN_NOTES, plainNoteOf, TIER } from './plainChartNotes'
 import { CHART_CLOCK_WITHHELD, LISTING_LATER_NOTES, LISTING_UNVERIFIED_NOTE, TF_LIVE_FORMING_CODE, TF_LIVE_FORMING_SENTENCE,
@@ -144,6 +147,43 @@ describe('each producer sentence has its plain line', () => {
     withInputActive([{ key: 'len', label: 'Length' }], [{ name: 'len', unread: 'why' }], { notes })
     expect(plainNoteOf({ name: notes[0].name, text: notes[0].note }).short).toBe('The setting "Length" stays active here where TradingView grays it out.')
   })
+})
+
+// A producer that builds its sentence inside a function nobody exports cannot be called from here, so its SOURCE is read:
+// every fixed part the table looks for must be in one of the producers, as written (string joins and escapes undone).
+describe('every fixed part the table looks for is still in a producer', () => {
+  const DIR = path.resolve(process.cwd(), 'src/components/chart')
+  const PRODUCERS = ['builder/memberPane/memberPaneDefinition.js', 'engine/nativeRegistry.js', 'engine/hostLaneAsync.js',
+    'engine/ast/interpret.js', 'engine/ast/objectLoss.js', 'engine/ast/symbolSubstitution.js', 'engine/ast/closedTable.json',
+    'engine/pineFinancial.js', 'engine/pineBreadth.js', 'engine/runtimeErrorText.js', 'engine/scriptColumns.js', 'engine/binder.js',
+    'engine/jsLane/scriptStops.js', 'engine/hlineLevels.js', 'pane/AttachedPineDisclosures.jsx']
+  const written = PRODUCERS.map((f) => fs.readFileSync(path.join(DIR, f), 'utf8')
+    .replace(/['"`]\s*\n?\s*\+\s*['"`]/g, '').replace(/\\(['"`])/g, '$1')).join('\n')
+  const OPEN_PRS = /^(?:stop:tv-start|trade-arrows)/                 // their producers are on #6011 and #6018
+  const LIVE = new Set(every.map(([id]) => id).filter(Boolean))      // driven by the producer itself, above
+  const parts = PLAIN_NOTES.filter((e) => e.has && !OPEN_PRS.test(e.id) && !LIVE.has(e.id)).flatMap((e) => e.has.map((h) => [e.id, h]))
+  it('is not vacuous', () => {
+    expect(parts.length).toBeGreaterThan(20)
+    expect(written.includes('a sentence no producer writes')).toBe(false)
+  })
+  it.each(parts)('%s: %s', (_id, part) => { expect(written.includes(part)).toBe(true) })
+})
+
+describe('the lines made from a title, a date or a list', () => {
+  it.each([
+    [{ code: 'vwap:before-first-anchor', text: 'A value here counts from the last time its event happened. On this chart that first happens on March 3, 2024, so nothing is drawn before then.' }, 'Drawn from March 3, 2024, when its event first happens on this chart.'],
+    [{ code: 'other-symbol:not-held', text: 'This indicator reads `ADVQ`: why' }, "ADVQ data is not available here, so what needs it is left out."],
+    [{ code: 'other-symbol:not-held', text: 'This indicator reads `UCT_GEX_CALL_WALL`: why' }, 'Some data this indicator reads is not available here, so what needs it is left out.'],
+    [{ name: 'x', text: 'This script also writes a fill between two plots, a background colour, which a script drawn bar by bar does not draw here yet. Its lines are drawn; those are not.' }, 'Not drawn yet: a fill between two plots, a background color.'],
+    [{ name: 'request.earnings', text: 'This script reads `request.earnings`. It uses UCT earnings data, not TradingView\'s feed: each event is placed on the chart\'s bars as TradingView places it' }, "UCT earnings data is used, so some values can differ from TradingView's."],
+    [{ name: 'Len', text: '`Len` also sets where a plot is drawn (its `offset`), so it is not offered as an adjustable setting here.' }, '"Len" can\'t be changed here. Edit it in the script and paste it again.'],
+    [{ name: 'Base', text: '`Base` is drawn with a solid line: why.' }, '"Base" is drawn as a solid line, not in the script\'s own line style.'],
+    [{ name: 'Base', text: '`Base` is drawn at the bar that computed it: why.' }, '"Base" is not shifted sideways the way the script asks.'],
+    [{ name: 'Base', text: '`Base` is drawn, with one difference: why.' }, '"Base" is drawn with one difference from TradingView.'],
+    [{ name: '`bgcolor` (line 34)', text: '`bgcolor` (line 34) takes its colour from running the script bar by bar, the way TradingView does.' }, "A background color (line 34) shows only from the symbol's first day, at the script's own settings."],
+    [{ name: 'Arrows', text: '`Arrows` is not drawn: TradingView draws a `plotarrow` as up and down arrows.' }, '"Arrows" is left out: up and down arrows are not available yet.'],
+    [{ name: 'hline 1', text: '`hline 1`: style not reproduced: why.' }, "Level 1 is drawn as a plain line, not in the script's own style."],
+  ])('%#', (n, said) => { expect(plainNoteOf(n).short).toBe(said) })
 })
 
 describe('the sentences of the open PRs', () => {
