@@ -298,6 +298,9 @@ tools/ui_space_audit_out/
 # (2026-12-12) the admin scoreboard ships in every build (api/routers/admin_scoreboard.py; written by
 # tools/scoreboard_publish.py, held to api/services/scoreboard_schema.py's allowlist, railed by tests/test_admin_scoreboard.py)
 !/api/data/scoreboard.json
+# (2026-12-19) the community content filter's term list: SHA-256 hashes only, the repo is public (api/services/ugc_filter.py;
+# built by tools/build_ugc_filter.py from a private list, railed by tests/test_ugc_filter.py). Missing, the filter matches nothing.
+!/api/data/ugc_filter_terms.json
 # (2026-12-17) each symbol's current-run start ships in every build (api/services/bars_symbol_since.py; written by
 # tools/history_lake/symbol_since.py, railed by tests/test_bars_symbol_since.py)
 !/api/data/bars_symbol_since.json

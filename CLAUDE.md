@@ -196,6 +196,36 @@ to every session and every agent, whatever the task.
    a window under a full-screen window draws no frames and every number reads idle.
 
 
+## ⛔⛔ EVERY FEATURE REACHES MOBILE — browser, desktop app, iPhone, iPad AND Android (owner rule, 2026-12)
+The iOS app is a native shell that loads this website, so every merged web change reaches iPhone
+members at the next deploy. That makes the phone a release target for EVERY change, not a port.
+1. A feature is not done until it works at 390 px and 820 px and inside the iOS app. Ship summaries
+   state three statuses: browser / desktop app / iOS app (works · n/a and why · broken and the issue).
+   The PR template (`.github/pull_request_template.md`) carries the table.
+2. Native code is reached ONLY through `app/src/lib/nativeBridge.js`, by capability
+   (`hasNativeCapability('x')`), never by platform string. A new capability needs, in the same PR: a row
+   in `docs/native_capabilities.json` with its web fallback, the shell's fixture under `tests/fixtures/`,
+   and a queued shell change in `uct-ios/docs/RESUME-HERE.md`. `tests/test_native_contract.py` fails
+   otherwise. `isDesktopApp()` stays desktop-only (it picks the device store and frame loop).
+3. Anything that sells, prices, or links to a checkout goes inside `PurchaseSurface`
+   (`app/src/lib/billingMode.js`). `tests/test_billing_mode_surfaces.py` fails by file name otherwise.
+   Inside the iOS app nothing may show a price, a trial, a subscribe button or a link to buy.
+4. Downloads, external pages and mic/camera/photos go through the bridge helpers; a permission needs
+   its string in `uct-ios` Info.plist. WKWebView has no Web Push: alerts go through the push fan-out.
+5. Speed: `client: ios` is a perf-beacon client. A speed fix is not done until the iOS number moves.
+6. The WebKit lane (`.github/workflows/mobile-webkit-audit.yml`: quality gate, visual diff, phone
+   budgets) runs current WebKit, not old iOS: the old-engine floor (`iteratorGlobalFloor.test.js`)
+   still applies. A raised minimum app version is `APP_MIN_VERSION_IOS` / `_ANDROID` (`/api/app/config`).
+7. ⭐ **One change, every app (owner, 2026-12-20): "any and all changes ... to the desktop app are also made on the
+   iPhone and Android app."** The release flow, the parity matrix and App Review rules are
+   **`docs/runbooks/one-change-everywhere.md`**. Rails: `tests/test_native_contract.py` (every capability decided
+   for desktop, iOS AND Android: `platforms` / `not_applicable` / `gap`), `tests/test_platform_branch_parity.py`
+   (a new `isDesktopApp()` / `isMobileApp()` / `data-native` / UA branch needs `parity:exempt <why>` or
+   `parity:counterpart <where>`), and `python tools/sync_native_contracts.py --check` (vendored shell contracts
+   equal the shells' `main`), and the `mobile changed-surface gate` check (a route the PR changed must render at
+   iPhone 390 and iPad app 1032/1376 with no overflow, overlap, clipping or page error). The PR template's Parity
+   table has a row per app.
+
 ## Project Overview
 
 **UCT Dashboard** is a live bento-box trading dashboard for Uncharted Territory. It is a full-stack app:
@@ -1063,9 +1093,11 @@ Plan: `docs/superpowers/plans/2026-07-02-awareness-engine-m1.md`.
 
 ## Mobile Navigation
 
-Shown at ≤1024px (desktop uses the left `NavBar`). ONE piece in `Layout.jsx`:
-- **`MobileNav` top bar** — fixed header: top-left menu button + page title + movers shortcut + `AlertBell`. The menu button opens **`MoreSheet`** — the SINGLE comprehensive directory (sectioned Core/Markets/Trading/Help/Account, identity header, free/paid/admin gating, active-route highlight, Compass badge).
-- ⚰️ **`MobileTabBar` (bottom) was REMOVED 2026-09-01** (owner call: it duplicated the top-left menu route-for-route, and its 58px belonged to the chart). Its `--mobile-tabbar-h` token is gone from tokens.css and guarded against resurrection by `pages/charts/mobileShellHeight.test.js`; `navGroups.js` (the shared route taxonomy it derived from) lives on for NavBar + the route rail. On the phone chart shell — where the top bar also hides — the app-menu door is the **Menu button in the chart symbol strip** (`MobileSymbolStrip`, via `MoreSheetContext`). **The gold timeframe pill is the strip's far-RIGHT control** (moved up from the bottom toolbar 2026-09-11, owner call — that bottom row is being freed for shortcut tools; `MobileChartToolbar` now carries four doors and must not grow a second timeframe door; rail `pages/charts/mobile/tfDoor.wire.test.jsx`). The old side drawer was removed 2026-06-19 for the same reason: one menu (`MoreSheet`), and every trigger opens THAT — don't reintroduce a second nav surface.
+Shown at ≤1024px (desktop uses the left `NavBar`). TWO pieces in `Layout.jsx` (since 2026-12-19):
+- ⭐ **`AppTabBar` (bottom, `components/mobile/AppTabBar.jsx`) — BACK by owner decision 2026-12-19 (iOS app plan v2 §14), phone + tablet, mobile web AND the app:** Charts · Journal · Community · Options Flow · **More**. The 5th tab IS the menu (opens `MoreSheet`) and the top-left hamburger is GONE, so the menu still has one door per screen (the 2026-09-01 duplication objection). It is an **IN-FLOW last row of the column `.shell`, not `position: fixed`**, so `<main>` ends where it begins and nothing is buried under it; its height token is **`--m-tabbar-h`** (`styles/mobileTokens.css`, 0 off touch and on the chart shell). It never draws on the full-screen chart (`html[data-mobile-chart-shell]`) or while the keyboard is up (the 2026-09-01 chart-height objection). Fixed bottom controls clear **`--m-float-base`** (the bar, else the home indicator). Rails: `mobile/AppTabBar.test.jsx`. ⛔ The retired `--mobile-tabbar-h` stays dead (`mobileShellHeight.test.js`).
+- **`MobileNav` top bar** — fixed header: **Back chevron on detail routes** (`lib/backTarget.js`: history back when the previous entry is in the app, else the route's parent) + page title + search + movers shortcut + `AlertBell`. **`MoreSheet`** is the SINGLE comprehensive directory (sectioned Core/Markets/Trading/Help/Account, identity header, free/paid/admin gating, active-route highlight, Compass badge, and since 2026-12-19 the **"Help & feedback"** row that opens the help menu the corner "?" used to).
+- **One floating control per screen on touch (2026-12-19):** the feedback "?" is not drawn ≤1024px (More → Help & feedback); the Compass orb draws alone (its Train Me / paperclip / specialist satellites are in `voice/CompassActionsSheet`, press-and-hold the orb). Desktop unchanged.
+- ⚰️ (history, superseded 2026-12-19 by `AppTabBar` above) **`MobileTabBar` (bottom) was REMOVED 2026-09-01** (owner call: it duplicated the top-left menu route-for-route, and its 58px belonged to the chart). Its `--mobile-tabbar-h` token is gone from tokens.css and guarded against resurrection by `pages/charts/mobileShellHeight.test.js`; `navGroups.js` (the shared route taxonomy it derived from) lives on for NavBar + the route rail. On the phone chart shell — where the top bar also hides — the app-menu door is the **Menu button in the chart symbol strip** (`MobileSymbolStrip`, via `MoreSheetContext`). **The gold timeframe pill is the strip's far-RIGHT control** (moved up from the bottom toolbar 2026-09-11, owner call — that bottom row is being freed for shortcut tools; `MobileChartToolbar` now carries four doors and must not grow a second timeframe door; rail `pages/charts/mobile/tfDoor.wire.test.jsx`). The old side drawer was removed 2026-06-19 for the same reason: one menu (`MoreSheet`), and every trigger opens THAT — don't reintroduce a second nav surface.
 
 ### Floating buttons (FABs)
 The voice orb (`voice/FloatingOrb.jsx`, paid-only, bottom-right) and the feedback "?" (`FeedbackWidget.jsx`, bottom-left) are `position:fixed` just above the bottom safe area (they stepped down when the tab bar was removed). Both **auto-hide on scroll-down** via `hooks/useHideOnScroll.js` and restore on scroll-up / near-top / ~1.4s idle. The orb stays put during a live call or drag; the feedback button stays put while its menu is open.

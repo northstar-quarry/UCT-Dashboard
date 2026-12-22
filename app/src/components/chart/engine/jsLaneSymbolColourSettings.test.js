@@ -107,10 +107,21 @@ describe('rank 4 — symbol and colour settings of a JavaScript indicator', () =
     expect(scriptDocumentAt(d, { vs: 'SPY' })).toBe(moved)              // memoised: the same object at the same choice
   })
 
+  it('an EMPTY ticker default is a box for the member to fill: stored, valid, and read only once filled', async () => {
+    // ⚰️ (P5564n capability-N044) a trade planner's eight ticker boxes defaulted to '' were dropped: nothing to type into
+    const box = storedInputOf('t1', { type: 'symbol', default: '', label: 'Trade 1 ticker' })
+    expect(box).toMatchObject({ key: 't1', type: 'string', default: '', scriptRead: 'symbol', case: 'upper' })
+    expect(storedInputOf('t1', { type: 'symbol', default: '  ' })).toMatchObject({ default: '' })
+    const d = { ...(await stored()), inputs: [box] }
+    expect(validateDefinition(d).ok, JSON.stringify(validateDefinition(d).errors)).toBe(true)
+    expect(scriptDocumentAt(d, {})).toBe(d)
+    expect(scriptReadsOf(scriptDocumentAt(d, { t1: 'nvda' })).symbols).toContain('NVDA')
+  })
+
   it('CONTROL: a default the panel cannot hold is not stored (a bad ticker, a colour name)', () => {
     expect(storedInputOf('vs', { type: 'symbol', default: '^VIX' })).toBe(null)
     expect(storedInputOf('c', { type: 'color', default: 'red' })).toBe(null)
-    expect(storedInputOf('x', { type: 'text', default: 'a' })).toBe(null)
+    expect(storedInputOf('x', { type: 'timeframe', default: '1D' })).toBe(null)   // (a 'text' setting is a text box since 2026-12-19)
     expect(storedInputOf('c', { type: 'colour', default: '#26a69a33' })).toMatchObject({ type: 'color', default: '#26a69a33' })
   })
 })

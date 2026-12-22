@@ -205,7 +205,10 @@ def test_the_breadth_bytes_are_exactly_what_returning_the_dict_sent(breadth):
     want = {"symbols": [{"symbol": "UCTA50"}],
             "groups": [{"id": g, "label": bs.LIST_META[g]["label"], "list_name": bs.LIST_META[g]["list_name"]}
                        for g in bs.GROUP_ORDER],
-            "library": {"rows": [], "n": 1}, "display_symbols": {"UCTA50": "UCT:A50"}}
+            "library": {"rows": [], "n": 1}, "display_symbols": {"UCTA50": "UCT:A50"},
+            # (287f9831cf, 2026-12-04) the A/D aliases whose target is in `symbols`: none for this fixture's one row
+            "aliases": bs.ad_aliases()}
+    assert want["aliases"] == {}
     assert r.body == _fastapi_bytes(want)
 
 

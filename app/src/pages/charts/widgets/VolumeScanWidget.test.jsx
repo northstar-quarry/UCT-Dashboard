@@ -10,9 +10,10 @@ vi.mock('../WorkspaceContext', () => ({ useWorkspace: () => ({ setGroupSym }) })
 // Account preferences (where custom lists now live). `mockPrefs` is injectable per test;
 // parsePref mirrors the real one so a stored list round-trips.
 let mockPrefs = {}
+let mockPrefsState = { loading: false, readFailed: false }
 const setPref = vi.fn()
 vi.mock('../../../hooks/usePreferences', () => ({
-  default: () => ({ prefs: mockPrefs, setPref, setPrefMerged: vi.fn() }),
+  default: () => ({ prefs: mockPrefs, setPref, setPrefMerged: vi.fn(), ...mockPrefsState }),
   parsePref: (raw, fb) => {
     if (raw == null) return fb
     if (typeof raw !== 'string') return raw
@@ -42,6 +43,30 @@ beforeEach(() => {
   setGroupSym.mockReset()
   setPref.mockReset()
   mockPrefs = {}
+  mockPrefsState = { loading: false, readFailed: false }
+})
+
+// Lane M1 (2026-12-20): the per-widget -> account lists migration ran before the preferences answered (or after a
+// refused read, served as `{}`), so a widget's old copy replaced the account-wide lists.
+describe('the legacy lists migration waits for a read answer', () => {
+  const legacy = [{ id: 'old', name: 'Old', syms: ['AAA'] }]
+  it('does not write while the preferences are loading', () => {
+    swr.mockReturnValue({ data: LIVE })
+    mockPrefsState = { loading: true, readFailed: false }
+    render(<VolumeScanWidget color="A" opts={{ volLists: legacy }} onOptsChange={() => {}} />)
+    expect(setPref.mock.calls.filter(([k]) => k === 'volume_scan_lists')).toEqual([])
+  })
+  it('does not write after a refused read', () => {
+    swr.mockReturnValue({ data: LIVE })
+    mockPrefsState = { loading: false, readFailed: true }
+    render(<VolumeScanWidget color="A" opts={{ volLists: legacy }} onOptsChange={() => {}} />)
+    expect(setPref.mock.calls.filter(([k]) => k === 'volume_scan_lists')).toEqual([])
+  })
+  it('CONTROL: migrates once the account is read and has no lists', () => {
+    swr.mockReturnValue({ data: LIVE })
+    render(<VolumeScanWidget color="A" opts={{ volLists: legacy }} onOptsChange={() => {}} />)
+    expect(setPref).toHaveBeenCalledWith('volume_scan_lists', legacy)
+  })
 })
 
 describe('VolumeScanWidget', () => {

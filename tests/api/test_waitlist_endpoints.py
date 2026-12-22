@@ -297,3 +297,26 @@ def test_signup_reopens_when_the_flag_is_off(client, monkeypatch):
         "display_name": "New Member",
     })
     assert resp.status_code != 403
+
+
+# ── No marketing email for app sign-ups (owner, 2026-12-19) ─────────────────
+
+@pytest.mark.parametrize("platform", ["ios", "android"])
+def test_a_join_from_the_phone_app_is_refused_and_stores_nothing(client, monkeypatch, platform):
+    sent = []
+    import api.routers.waitlist as wl
+    monkeypatch.setattr(wl, "send_waitlist_confirmation", lambda email: sent.append(email))
+    ua = f"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 UCTApp/{platform}/1.0.0"
+    resp = client.post("/api/waitlist", json={"email": "app@example.com"}, headers={"User-Agent": ua})
+    assert resp.status_code == 403
+    assert _rows(client) == []
+    assert sent == []
+
+
+def test_the_same_join_from_a_browser_or_the_desktop_app_still_works(client, monkeypatch):
+    import api.routers.waitlist as wl
+    monkeypatch.setattr(wl, "send_waitlist_confirmation", lambda email: None)
+    for ua in ("Mozilla/5.0 (Macintosh) Safari/605.1.15", "Mozilla/5.0 Electron/33 UCTApp/desktop/1.4.0"):
+        resp = client.post("/api/waitlist", json={"email": f"{len(ua)}@example.com"}, headers={"User-Agent": ua})
+        assert resp.status_code == 200, ua
+    assert len(_rows(client)) == 2

@@ -372,3 +372,35 @@ describe('"Meet Compass" on the Notebook', () => {
     expect(card()).not.toBeNull()
   })
 })
+
+// App defect D16 (2026-12-19): on touch the card leaves by itself after 8 s, for good; desktop keeps it.
+describe('"Meet Compass" on touch dismisses itself', () => {
+  const realMM = window.matchMedia
+  const touch = (on) => {
+    window.matchMedia = (q) => ({ matches: on && /max-width:\s*1024px/.test(q) && !/min-width/.test(q), media: q,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+  }
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers(); window.matchMedia = realMM })
+
+  it('touch: gone after 8 s with no press, and the one-time key is written', () => {
+    touch(true)
+    act(() => { registerFirstRunSlot(slot) })
+    renderWithProviders(<FloatingOrb />, { route: '/uct-20' })
+    expect(card()).not.toBeNull()
+    act(() => { vi.advanceTimersByTime(7900) })
+    expect(card(), 'still up just before').not.toBeNull()
+    act(() => { vi.advanceTimersByTime(200) })
+    expect(card()).toBeNull()
+    expect(localStorage.getItem(KEY)).toBe('1')
+  })
+
+  it('control: on desktop the card waits for "Got it" as before', () => {
+    touch(false)
+    act(() => { registerFirstRunSlot(slot) })
+    renderWithProviders(<FloatingOrb />, { route: '/uct-20' })
+    act(() => { vi.advanceTimersByTime(20000) })
+    expect(card()).not.toBeNull()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+})

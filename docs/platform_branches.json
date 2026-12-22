@@ -1,0 +1,145 @@
+{
+  "_doc": "Every platform-name branch in app/src (isDesktopApp / hasDesktopFeature / isMobileApp / isNativeApp / nativePlatform / uctDesktop / data-native / a platform userAgent test) that existed when tests/test_platform_branch_parity.py landed (2026-12-20), counted per file and classified: correct (the apps deliberately differ, and why), capability-candidate (should key on a capability or a layout tier), drift (a bug). The count is exact. A NEW branch is annotated in the code instead: `parity:exempt <why the other apps do not get this>` or `parity:counterpart <where they get it>`. Runbook: docs/runbooks/one-change-everywhere.md.",
+  "files": {
+    "app/src/App.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "Mounts DesktopBridgeSync (desktop quit/visibility/update toast). PhoneAppUpdate (the min-version prompt) is mounted in EVERY app shell since 2026-12-21 (annotated parity:counterpart): phones the store, desktop restart/download."
+    },
+    "app/src/components/AppUpdateToast.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "Desktop 'restart to update' toast (app-update capability, desktop methods). Phones: PhoneAppUpdate + openAppStore; the store installs updates."
+    },
+    "app/src/components/DesktopBridgeSync.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "before-quit desk docking for pop-out windows: multi-window exists only on desktop (native_capabilities.json before-quit: not_applicable on phones)."
+    },
+    "app/src/components/chart/doubleBuffer.js": {
+      "count": 1,
+      "class": "correct",
+      "why": "Desktop-only frame-loop tier (shadow charts cost memory): phones must not get it by accident. Speed tier, not a feature."
+    },
+    "app/src/components/intro/IntroAnimation.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "The phone app skips the 9 s cinematic intro (launch time, App Review). Desktop app and browsers keep it."
+    },
+    "app/src/components/settings/PushNotificationsRow.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "Phone app without native-push gets no Web Push row (WKWebView has none); the capability branch above it gives the app row."
+    },
+    "app/src/components/voice/FloatingOrb.jsx": {
+      "count": 1,
+      "class": "capability-candidate",
+      "why": "Orb edge-tuck fix scoped to the phone app (defect D7); the same overlap exists in a mobile browser at the same width: should key on the touch tier."
+    },
+    "app/src/components/voice/FloatingOrb.module.css": {
+      "count": 9,
+      "class": "capability-candidate",
+      "why": "html[data-native] orb tuck/dock rules (D7, P3): the mobile browser shares the layout, so the touch tier would cover both."
+    },
+    "app/src/components/voice/orbCoachmark.js": {
+      "count": 1,
+      "class": "correct",
+      "why": "Phone app defers the orb coachmark in its first days (D16, App Review first-run); browsers unchanged."
+    },
+    "app/src/data/deviceStore/client.js": {
+      "count": 1,
+      "class": "correct",
+      "why": "disk-space capability feeds the desktop-only persistent device store's free-disk floor; phones use light packs."
+    },
+    "app/src/data/deviceStore/switch.js": {
+      "count": 1,
+      "class": "correct",
+      "why": "Persistent device store defaults on in the desktop app at any width: desktop-only by design (~80 MB download)."
+    },
+    "app/src/hooks/useDeskUsage.js": {
+      "count": 1,
+      "class": "correct",
+      "why": "Telemetry label only (client = desktop / ios / android / browser): reports every app side by side."
+    },
+    "app/src/hub/HubRoot.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "Hub edge tab hidden by default in the phone app (tab bar is the navigation there); a stored choice still wins."
+    },
+    "app/src/lib/appViewport.js": {
+      "count": 1,
+      "class": "correct",
+      "why": "The iPad APP gets the touch tier at 1032/1376 px (defect D1); an iPad browser at that size gets the desktop UI by design."
+    },
+    "app/src/lib/billingMode.js": {
+      "count": 2,
+      "class": "correct",
+      "why": "App-store payment rules: no price or checkout inside the phone apps. Desktop sells as the web does."
+    },
+    "app/src/lib/inAppMode.js": {
+      "count": 3,
+      "class": "correct",
+      "why": "Stamps html[data-native=<platform>] before first paint: the single door in-app CSS keys on."
+    },
+    "app/src/lib/lightPacks.js": {
+      "count": 2,
+      "class": "correct",
+      "why": "Light data tier in the phone apps (cellular, heap); never in the desktop app. Speed tier, not a feature."
+    },
+    "app/src/lib/memberHome.js": {
+      "count": 1,
+      "class": "correct",
+      "why": "Phone app opens on Today (owner decision 12/19, plan section 14); browser and desktop open on Charts."
+    },
+    "app/src/lib/nativeDeviceWords.js": {
+      "count": 1,
+      "class": "correct",
+      "why": "Wording only (\"this iPhone\" / \"this phone\", where the system setting lives): a lookup by nativePlatform() with iOS and Android rows and neutral words for the desktop app and browser. Behaviour stays on capabilities."
+    },
+    "app/src/lib/perfBeacon.js": {
+      "count": 2,
+      "class": "correct",
+      "why": "Telemetry label only: perf cells carry client desktop / ios / android / browser so every app is scored."
+    },
+    "app/src/pages/Login.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "Phone app sign-in page has no sign-up / pricing path (App Store 3.1.1); desktop and browser unchanged."
+    },
+    "app/src/pages/Settings.jsx": {
+      "count": 2,
+      "class": "correct",
+      "why": "In the phone app the browser-notification row is hidden and the title says 'this device' (AppPushRow answers instead)."
+    },
+    "app/src/pages/charts/ChartsWorkspace.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "desk_restored telemetry + desk launch with pop-outs: multi-window desktop desk only."
+    },
+    "app/src/pages/charts/popout/PopoutWindow.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "In the desktop app the shell places named pop-out windows; phones have no pop-out windows."
+    },
+    "app/src/pages/journal-2-0/board/JournalWorkspace.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "Desktop app reopens saved journal windows without a click; browsers show the offer; phones have no windows."
+    },
+    "app/src/pages/settings/FasterChartsCard.jsx": {
+      "count": 1,
+      "class": "correct",
+      "why": "Settings card for the desktop-only device store."
+    },
+    "app/src/pages/settings/SoundPicker.jsx": {
+      "count": 1,
+      "class": "capability-candidate",
+      "why": "'Tap' vs 'Click' wording: the coarse-pointer check already covers phones; the isMobileApp() half is redundant."
+    },
+    "app/src/utils/webPush.js": {
+      "count": 1,
+      "class": "capability-candidate",
+      "why": "Reads window.uctDesktop directly for presence (pre-existing exemption in test_desktop_contract.py); should ask desktopBridge.isDesktopApp()."
+    }
+  }
+}

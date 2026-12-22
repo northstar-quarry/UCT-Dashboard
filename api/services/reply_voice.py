@@ -80,6 +80,26 @@ def _offer_at(text: str) -> int:
     return last.start() if last.group(0).rstrip().endswith("?") else -1
 
 
+def closing_offer(text: Any) -> Optional[str]:
+    """The reply's closing offer (its last sentence, a question, after at least one other), or None."""
+    t = str(text or "").strip()
+    at = _offer_at(t)
+    return t[at:].strip() if at > 0 else None
+
+
+def offer_last(said: Any, offer: Optional[str]) -> str:
+    """⭐ (2026-12-20, headline HL1220 long_conversation-D001 / volume-D003, set N N535 x3: "Want a flatten-at-the-close
+    rule? On the last 4019 5-minute bars, ending 12 Dec, the table reads ...") THE ASSISTANT'S CLOSING OFFER STAYS THE
+    LAST THING READ, whatever door lines were added after it: ``offer`` (`closing_offer` of the reply before the door's
+    lines) is moved back to the end. Text without it, or already ending on it: unchanged."""
+    text = str(said or "").strip()
+    if not offer or offer not in text or text.endswith(offer):
+        return text
+    i = text.rfind(offer)
+    rest = re.sub(r"\s{2,}", " ", (text[:i].rstrip() + " " + text[i + len(offer):].lstrip()).strip())
+    return (rest + " " + offer).strip()
+
+
 def fit(text: str, room: int) -> str:
     """`text` in at most `room` characters: whole, else to its last sentence end when that keeps half the room, else to
     its last whole word with "..."."""
@@ -454,6 +474,30 @@ _NUMBER_WORDS = {"two": 2.0, "three": 3.0, "four": 4.0, "five": 5.0, "six": 6.0,
                  "twice": 2.0, "double": 2.0, "triple": 3.0, "half": 0.5}
 
 
+#: a member's number with thousands separators or a unit after it: "9,000,000", "1R", "1.5x", "3%", "9M", "9 million"
+_UNIT_NUMBER = re.compile(
+    r"(?<![\w.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s?"
+    r"(r|x|%|k|m|mm|mn|b|bn|thousand|million|mil|billion)?(?![\w])", re.I)
+#: what a size word multiplies by
+_SCALES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mm": 1e6, "mn": 1e6, "million": 1e6, "mil": 1e6, "b": 1e9, "bn": 1e9,
+           "billion": 1e9}
+
+
+def _unit_numbers(text: str) -> List[float]:
+    """Every number in ``text`` with its separators read and, for a K / M / B size, both as written and at full size."""
+    out: List[float] = []
+    for m in _UNIT_NUMBER.finditer(text or ""):
+        try:
+            x = float(m.group(1).replace(",", ""))
+        except ValueError:
+            continue
+        out.append(x)
+        scale = _SCALES.get((m.group(2) or "").lower())
+        if scale:
+            out.append(round(x * scale, 6))
+    return out
+
+
 def _num_in(n: str, text: str) -> bool:
     try:
         v = float(n)
@@ -467,6 +511,12 @@ def _num_in(n: str, text: str) -> bool:
                 return True
         except ValueError:
             continue
+    # ⭐⭐ (2026-12-21, shortfall triage #7: capability-M037 / N041 / N435) A NUMBER THE MEMBER WROTE WITH A UNIT IS THEIRS.
+    # "moves to breakeven after a 1R gain", "2R, 3R and 6R targets" and "over 9 million shares" were answered "Numbers I
+    # chose: Gain to breakeven (R) 1", "Target 3 (R) 6" and "Heavy volume (shares) 9000000": an R multiple, a K / M / B
+    # size (as written, 9, and at full size, 9,000,000) and a number with thousands separators all name the setting
+    if any(abs(x) == abs(v) for x in _unit_numbers(text)):
+        return True
     # ⭐⭐ (2026-12-16, dev asks J012, J026 and J025) A NUMBER THE MEMBER GAVE IN WORDS, OR INSIDE A RANGE THEY GAVE, IS
     # THEIRS. "volume twice its average" and "three weeks in a row" were answered "Numbers I chose: Volume multiple 2" and
     # "Tight weeks in a row 3"; "8 EMAs from 10 to 80" listed four of the lengths in between as the assistant's choice.
@@ -487,12 +537,22 @@ def member_words(turns: Any) -> str:
                     and isinstance(t.get("text"), str))
 
 
+def conversation_words(turns: Any) -> str:
+    """⭐⭐ (2026-12-21, shortfall triage #7: state_machine-D006, capability-M038 / N041) everything said in the
+    conversation's recent turns, by the member AND by the assistant. A number either side has already named is not a
+    number this build newly chose: a follow-up whose build keeps the settings of the first answered "Numbers I chose:
+    Heavy volume (shares) 9000000" again, and "Labels kept 50" after the first reply had said the newest 50 labels are
+    kept. So the settings line names only what is new to the conversation, and says nothing when nothing is."""
+    return " ".join(t["text"] for t in (turns or []) if isinstance(t, dict) and t.get("role") in ("member", "assistant")
+                    and isinstance(t.get("text"), str))
+
+
 def unstated_settings(source: Any, message: Any, reply: Any, lane: str = "pine", turns: Any = None) -> List[str]:
     """The numeric settings of a build ("Breakout lookback 20") whose default the member's words (this message and the
-    member's earlier turns) do not give and the reply does not say, in script order (at most four)."""
+    member's earlier turns), the assistant's earlier turns and this reply do not say, in script order (at most four)."""
     if not isinstance(source, str):
         return []
-    said = f"{message or ''} {member_words(turns)} {reply or ''}"
+    said = f"{message or ''} {conversation_words(turns)} {reply or ''}"
     out: List[str] = []
     if lane == "pine":
         found = [(m.group(2) or "", m.group(1)) for m in _PINE_INPUT.finditer(source)]

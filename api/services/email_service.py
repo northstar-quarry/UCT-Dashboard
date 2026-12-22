@@ -169,7 +169,7 @@ def send_waitlist_confirmation(email: str) -> bool:
   <p style="font-size:13px;color:#a8a290;line-height:1.7;margin:0 0 12px 0;">Founder access is open now, at a rate locked for as long as you stay. If you want in before the doors open, reach out:</p>
   <p style="font-size:13px;color:#a8a290;line-height:1.9;margin:0;">
     X &mdash; <a href="https://x.com/TSDR_Trading" style="color:#e8e6df;">@TSDR_Trading</a> or <a href="https://x.com/Braczyy" style="color:#e8e6df;">@Braczyy</a><br>
-    Email &mdash; <a href="mailto:unchartedterritory5995@gmail.com" style="color:#e8e6df;">unchartedterritory5995@gmail.com</a><br>
+    Email &mdash; <a href="mailto:patrick@uctintelligence.com" style="color:#e8e6df;">patrick@uctintelligence.com</a><br>
     Call or text &mdash; <a href="tel:+16127300632" style="color:#e8e6df;">(612) 730-0632</a>
   </p>
 </td></tr></table>

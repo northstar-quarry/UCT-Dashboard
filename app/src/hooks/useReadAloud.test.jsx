@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { VoiceProvider, useVoice } from '../context/VoiceContext'
 import AudioPlayerBar from '../components/voice/AudioPlayerBar'
 import useReadAloud from './useReadAloud'
+import { currentRequest, resetKnownConsent, settleConsent } from '../lib/aiConsent'
 
 /**
  * Regression suite for the "I closed it but it kept talking" bug.
@@ -42,6 +43,7 @@ function deferredPrepare() {
       await gate
       return { ok: true, status: 200, json: async () => ({ token: 'tok' }) }
     }
+    if (String(url).includes('/api/ai-consent')) return { ok: true, status: 200, json: async () => ({ granted: true }) }
     return { ok: true, status: 200, json: async () => ({}) }
   })
   return { fetchMock, release: () => release() }
@@ -335,5 +337,70 @@ describe('VoiceContext — stop() is authoritative', () => {
     fireEvent.click(screen.getByText('stop'))
 
     expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled()
+  })
+})
+
+// App Store 5.1.2(i), lane I3: GET /api/voice/tts/stream is consent-guarded, but it is the <audio> element's request,
+// which the fetch wrapper never sees; a member with no yes on file got a silent player. Read-aloud now asks first.
+describe('useReadAloud: AI consent before the audio element asks for the stream', () => {
+  let alertSpy
+  beforeEach(() => {
+    resetKnownConsent()
+    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue()
+    HTMLMediaElement.prototype.pause = vi.fn()
+    alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+  })
+  afterEach(() => { vi.unstubAllGlobals(); alertSpy.mockRestore(); settleConsent(false); resetKnownConsent() })
+
+  function consentFetch(granted) {
+    return vi.fn(async (url) => {
+      const u = String(url)
+      if (u.includes('/api/ai-consent')) {
+        return { ok: true, status: 200, json: async () => ({ granted, providers: [{ name: 'OpenAI', what: 'read-aloud' }] }) }
+      }
+      if (u.includes('/tts/prepare')) return { ok: true, status: 200, json: async () => ({ token: 'tok' }) }
+      return { ok: true, status: 200, json: async () => ({}) }
+    })
+  }
+  const prepared = (f) => f.mock.calls.filter(([u]) => String(u).includes('/tts/prepare')).length
+
+  it('no yes on file: opens the consent sheet BEFORE preparing, then plays once the member allows', async () => {
+    const f = consentFetch(false)
+    vi.stubGlobal('fetch', f)
+    render(<VoiceProvider><AudioPlayerBar /><Harness /></VoiceProvider>)
+    fireEvent.click(screen.getByText('read-aloud'))
+    await waitFor(() => expect(currentRequest()).not.toBeNull())
+    expect(currentRequest().providers[0].name).toBe('OpenAI')
+    expect(prepared(f)).toBe(0)
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
+
+    await act(async () => { settleConsent(true) })
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1))
+    expect(prepared(f)).toBe(1)
+    expect(alertSpy).not.toHaveBeenCalled()
+  })
+
+  it('"Not now": nothing is prepared, nothing plays, no error alert', async () => {
+    const f = consentFetch(false)
+    vi.stubGlobal('fetch', f)
+    render(<VoiceProvider><AudioPlayerBar /><Harness /></VoiceProvider>)
+    fireEvent.click(screen.getByText('read-aloud'))
+    await waitFor(() => expect(currentRequest()).not.toBeNull())
+    await act(async () => { settleConsent(false) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(prepared(f)).toBe(0)
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
+    expect(alertSpy).not.toHaveBeenCalled()
+  })
+
+  it('a yes on file: no sheet, and the second read asks the server nothing more', async () => {
+    const f = consentFetch(true)
+    vi.stubGlobal('fetch', f)
+    render(<VoiceProvider><AudioPlayerBar /><Harness /></VoiceProvider>)
+    fireEvent.click(screen.getByText('read-aloud'))
+    await waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1))
+    expect(currentRequest()).toBeNull()
+    const asks = () => f.mock.calls.filter(([u]) => String(u).includes('/api/ai-consent')).length
+    expect(asks()).toBe(1)
   })
 })

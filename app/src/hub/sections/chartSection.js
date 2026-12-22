@@ -112,7 +112,7 @@ function ActionsBridge({ apiRef, symbol }) {
 const TOAST_STYLE = Object.freeze({
   position: 'fixed',
   top: 'auto',
-  bottom: 'calc(env(safe-area-inset-bottom) + 68px + 84px + 8px)',
+  bottom: 'calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px + 84px + 8px)',
   right: '16px',
   zIndex: 'var(--z-hub-open)',
 })

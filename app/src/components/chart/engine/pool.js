@@ -450,12 +450,30 @@ function precisionFor(plot) {
  * engine, so `minMove * 10^p` is exactly 1 for p = 0..10 everywhere (pinned in
  * `pool.test.js`), and LWC's step is one unit of the last decimal.
  */
+// ⛔⛔ (2026-12-20, N423 "NaN% on every scale tick") LWC's OWN `type: 'percent'` IS BROKEN: it builds
+// `new PercentageFormatter(precision)`, whose argument is the price SCALE (10^precision), so precision 0 divides by zero
+// (NaN%) and precision 2 rounds every value to the nearest half. A percent is formatted here instead, one frozen format
+// per precision (a re-bind must not read as an option change).
+const PERCENT_FORMATS = new Map()
+export function percentText(v, precision) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return ''
+  const s = v.toFixed(precision)
+  return `${/^-0(\.0+)?$/.test(s) ? s.slice(1) : s}%`
+}
+function percentFormat(precision) {
+  if (!PERCENT_FORMATS.has(precision)) {
+    PERCENT_FORMATS.set(precision, Object.freeze({ type: 'custom', minMove: Number(`1e-${precision}`),
+      formatter: (v) => percentText(v, precision) }))
+  }
+  return PERCENT_FORMATS.get(precision)
+}
 function priceFormatFor(plot) {
   const precision = precisionFor(plot)
-  // ⭐ visual step 12 — a member's per-output value format: LWC's own volume (K / M / B) and
-  // percent (`%`) formatters, at the same precision and step
+  // ⭐ visual step 12 — a member's per-output value format: LWC's own volume (K / M / B) formatter, and a percent (`%`)
+  // of our own (above), at the same precision and step
   const vf = plot && plot.valueFormat
-  const type = vf === 'volume' || vf === 'percent' ? vf : 'price'
+  if (vf === 'percent') return percentFormat(precision)
+  const type = vf === 'volume' ? vf : 'price'
   return { type, precision, minMove: Number(`1e-${precision}`) }
 }
 
@@ -573,6 +591,33 @@ export function fixedRangeProvider(min, max) {
 }
 
 /**
+ * ⭐ (2026-12-21) THE BOUNDED-RANGE PROVIDER: a range the chart INFERRED for a member's pane (`boundedPane.js`: guide
+ * lines at 20 and 80, a Pine script's RSI), not one a definition declared. It answers `[min, max]` only while the
+ * series' own values in view lie inside it; a value outside it (the reading was never bounded), or no value in view,
+ * is answered by `otherwise`, the provider the series would have had. So it never clips and never widens: a pane
+ * either shows its whole range or autoscales exactly as before.
+ * Memoised by `otherwise` and range, as the fixed one is by range.
+ */
+const BOUNDED_PROVIDERS = new WeakMap()
+export function boundedRangeProvider(min, max, otherwise) {
+  let byRange = BOUNDED_PROVIDERS.get(otherwise)
+  if (!byRange) { byRange = new Map(); BOUNDED_PROVIDERS.set(otherwise, byRange) }
+  const key = `${min}:${max}`
+  let fn = byRange.get(key)
+  if (!fn) {
+    fn = (baseImplementation) => {
+      const base = baseImplementation()
+      const pr = base && base.priceRange
+      if (!pr || !Number.isFinite(pr.minValue) || !Number.isFinite(pr.maxValue)) return otherwise(baseImplementation)
+      if (pr.minValue < min || pr.maxValue > max) return otherwise(baseImplementation)
+      return { priceRange: { minValue: min, maxValue: max }, ...(base.margins ? { margins: base.margins } : {}) }
+    }
+    byRange.set(key, fn)
+  }
+  return fn
+}
+
+/**
  * ⭐ THE INCLUDE-RANGE PROVIDER (rsLine rev 5, 2026-11-08) — `plots[].autoscaleInclude`.
  * Unlike the fixed range above it answers NOTHING of its own while the series has
  * no data in view (`baseImplementation()` is null): a series the server blanks
@@ -625,6 +670,9 @@ export function nearLevelsProvider(levels, reach) {
  *  one on a self-owned scale; else the plot's own include range (rev 5); else the
  *  mode's singleton. A guest on another axis (`exclude`) is never widened. */
 function providerFor(mode, range, include, near) {
+  if (range && range.within === true && Number.isFinite(range.min) && Number.isFinite(range.max) && mode !== 'exclude') {
+    return boundedRangeProvider(range.min, range.max, providerFor(mode, null, include, near))
+  }
   if (range && Number.isFinite(range.min) && Number.isFinite(range.max) && mode !== 'exclude') {
     return fixedRangeProvider(range.min, range.max)
   }

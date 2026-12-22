@@ -54,7 +54,22 @@ def _doc_purged() -> set[str]:
 #: Rows of the generated block that are NOT deletes by `purge_user_data`: anonymised tables (auth.db's,
 #: and a second database's `| **Anonymised** (<db>) |` columns), and the tables `_cascade_delete_user`
 #: deletes beside the account row. Each has its own rail below.
-_NOT_A_DELETE = ("| **Anonymised** |", "| **With the account row** |", "| **Anonymised** (")
+_NOT_A_DELETE = ("| **Anonymised** |", "| **With the account row** |", "| **Anonymised** (",
+                 "| **Former member** (", "| **Staff column** |")
+
+
+def test_the_doc_lists_as_STAFF_COLUMNS_exactly_what_the_purge_clears():
+    """2026-12-21: the id or email of the admin who acted, cleared when that admin's own account is deleted."""
+    from api.services.journal_two import account_purge
+    conn = sqlite3.connect(":memory:")
+    try:
+        report = account_purge.purge_user_data("j4-manifest-probe-no-such-user", conn)
+    finally:
+        conn.close()
+    runtime = set(report["staff_columns_cleared"])
+    doc = _doc_rows_marked("| **Staff column** |")
+    assert {"ticket_messages", "admin_todos"} <= runtime, runtime     # non-vacuity, by name
+    assert doc == runtime == {t for t, _c, _h in account_purge._STAFF_CLEARED}, (doc, runtime)
 _SECOND_DB_ANON_ROW = re.compile(r"^\|\s*`([a-z][a-z0-9_]*)`\s*\|\s*`([a-z][a-z0-9_]*)`\s*\|\s*\*\*Anonymised\*\* \(")
 
 
@@ -89,8 +104,10 @@ def test_the_doc_lists_each_second_database_ANONYMISED_column_exactly_as_the_mem
         report = account_purge.purge_user_data("j4-manifest-probe-no-such-user", conn)
     finally:
         conn.close()
-    runtime = set((report.get("member_stores") or {}).get("rows_anonymised") or {})
-    for pair in (("agent_spend", "user_id"), ("study_items", "reviewed_by")):    # non-vacuity, by name
+    runtime = (set((report.get("member_stores") or {}).get("rows_anonymised") or {})
+               | set((report.get("community") or {}).get("rows_anonymised") or {}))
+    for pair in (("agent_spend", "user_id"), ("study_items", "reviewed_by"),     # non-vacuity, by name
+                 ("reports", "reporter_id")):
         assert pair in doc, f"the doc does not list {pair} as anonymised"
     assert doc == derived, _diff("the doc", {f"{t}.{c}" for t, c in doc},
                                  "the derivation", {f"{t}.{c}" for t, c in derived})
@@ -137,7 +154,9 @@ def _runtime_purged() -> set[str]:
     # ...and the member stores the 2026-11-17 census found (chart_iq_feedback.db, uct_agent.db,
     # study.db), flat under theirs.
     members = set((report.get("member_stores") or {}).get("rows_deleted") or {})
-    return set(report["rows_deleted"]) | second | alerts | members
+    # ...and The Floor's community.db (PR-7a), under its own.
+    community = set((report.get("community") or {}).get("rows_deleted") or {})
+    return set(report["rows_deleted"]) | second | alerts | members | community
 
 
 def _diff(label_a: str, a: set[str], label_b: str, b: set[str]) -> str:
@@ -156,7 +175,8 @@ def test_the_manifest_names_exactly_the_tables_the_purge_deletes():
                  "inbound_alert_tokens", "alert_predicates", "alert_fire_channel_reads",
                  "spec_alerts_fired", "keyword_subs", "chart_iq_feedback", "agent_conversation_state",
                  "study_game_runs", "j2_note_tweet_captures", "agent_turns", "agent_conversations",
-                 "study_profile", "study_feedback", "member_series", "member_series_points"):
+                 "study_profile", "study_feedback", "member_series", "member_series_points",
+                 "floor_votes", "floor_events", "floor_attachments"):
         assert name in runtime, f"the purge's own report does not name {name}: {sorted(runtime)}"
         assert name in doc, f"the doc's table does not name {name}"
     problem = _diff("the purge (runtime)", runtime, "docs/account-deletion-manifest.md", doc)

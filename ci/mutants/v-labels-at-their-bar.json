@@ -77,7 +77,7 @@
    "id": "LB-10",
    "mutant": "a vertical line is a diagonal again",
    "file": "app/src/components/chart/engine/objectCanvas.js",
-   "from": "const upright = x1 === x2\n",
+   "from": "const upright = x1 === x2 && y1 !== y2\n",
    "to": "const upright = false\n",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/verticalLineExtends.test.js"
   },

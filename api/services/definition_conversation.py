@@ -17761,6 +17761,14 @@ PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet,
 #: plot the 200 SMA" after a script was built as a separate indicator; it is a change of the script on screen.
 _EDIT_CUE = re.compile(r"\b(?:instead|only|too|as\s+well|also|in\s+addition|on\s+top|alongside|"
                        r"in\s+the\s+same\s+(?:script|indicator|study|one|pane))\b", re.I)
+#: ⭐⭐ (2026-12-21, rig set n N902 "make the 70 a setting", N041 "make the 4% a setting for each side": 38 of 38 saved
+#: follow-ups were read as a NEW indicator, so the working script was not sent and came back rebuilt: its scale, a
+#: line's width and other settings' bounds gone) a number or a part MADE A SETTING is a change of the script on screen:
+#: nothing is an indicator of its own by being a setting. Never a request that says what the setting is "with".
+_MAKES_A_SETTING = re.compile(
+    r"^\W*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+    r"(?:make|turn|set|expose|have|let\s+me\s+(?:change|set|pick|choose))\b(?:(?!\bwith\b)[^.;\n]){0,60}?"
+    r"\b(?:an?|into\s+an?|as\s+an?|its\s+own|separate)\s+(?:setting|input|parameter|option)s?\b", re.I)
 #: ⭐⭐ (2026-12-06 exam class B) a drawing part or a style word: what a script DRAWS, never an indicator of its own.
 #: "show arrows on crossovers", "dotted lines", "in blue" got the change-or-new question; each changes the script.
 _PART_WORD = re.compile(
@@ -18012,6 +18020,68 @@ def _it_is_the_script(words: str, chart: Any = None, can_add: Any = frozenset())
         return False
 
 
+#: ⭐⭐ (2026-12-19, an audit of every saved dev follow-up: 6 of 65 were read as a NEW indicator, and each was a change of
+#: the script on screen. Read as new, the working script is dropped and written again from the conversation: J005 lost
+#: an output, M001 two settings, M027 a setting, M032 a setting, M038 its firing logic.) WORDS THAT POINT AT THE PARTS
+#: THE SCRIPT ALREADY HAS, with nothing in the sentence for them to stand for: "the others", "each one", "make that a
+#: setting", "the signal", and "each / every / that / those / these" before one of the script's own words ("each
+#: squeeze", "that day's low"). They are read before `_whole_request`, which counted only shared names.
+_ITS_PARTS = re.compile(
+    r"\b(?:the\s+others?|the\s+rest|each\s+one|every\s+one|(?:all|both)\s+of\s+them|all\s+(?:two|three|four|five)|"
+    r"the\s+(?:first|second|third|last|other|same)\s+one|make\s+that|the\s+signals?)\b", re.I)
+_ITS_OWN_AFTER = re.compile(r"\b(?:each|every|that|those|these)\s+([A-Za-z][\w-]*)", re.I)
+#: "a second line", "another new marker": one more PART of this script, never an indicator of its own (`_NEW_CUE`)
+_A_SECOND_PART = re.compile(
+    r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\s+(?:lines?|plots?|markers?|labels?|arrows?|levels?|"
+    r"bands?|rows?|columns?|colou?rs?|dots?|box(?:es)?|outputs?|settings?|inputs?|alerts?|shades?|zones?|triangles?)\b", re.I)
+
+
+#: "let me change the step and the maximum" (dev ask K025, read as new in every run): the member asks for SETTINGS of what
+#: is on screen; nothing new is named for them to be settings of
+_LET_ME_CHANGE = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+)*(?:let|allow)\s+me\s+(?:to\s+)?"
+                            r"(?:change|set|adjust|pick|choose|edit|tweak|control|tune|configure|turn|toggle|hide|switch)\b", re.I)
+
+
+def _points_at_its_parts(words: str, its_words: Any) -> bool:
+    """Do the words point at parts the working script already has (`_ITS_PARTS`, or a pointing word before one of the
+    script's own words)? False for words that ask for an indicator by that word. Never raises (False)."""
+    try:
+        if _AN_INDICATOR.search(words or ""):
+            return False
+        if _ITS_PARTS.search(words) or _MAKES_MEAN.match(words) or _LET_ME_CHANGE.match(words):
+            return True
+        own = set(its_words or ())
+        return any(_vocab_words(m.group(1)) & own for m in _ITS_OWN_AFTER.finditer(words))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+#: "make <word> ..." (also let / have / keep / set): the word the verb acts on
+_MAKES_WORD = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+                         r"(?:make|let|have|keep|set)\s+(?:(?:the|its|my|that|this|each|every)\s+)?([A-Za-z][\w'-]*)", re.I)
+
+
+#: ⭐⭐ (2026-12-19, the paired run of the rule below: one of three builds named its states "uptrend" and never said
+#: "rising", so the same follow-up was still read as new) "MAKE <words> MEAN / COUNT AS ..." REDEFINES SOMETHING THAT IS
+#: ALREADY THERE, whatever the script calls it: there is nothing for the words to mean in an indicator not yet built.
+_MAKES_MEAN = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+                         r"(?:make|let|have)\s+(?!an?\s)(?:[\w'%-]+\s+){1,4}?(?:mean|count\s+as|be\s+defined\s+as)\b", re.I)
+
+
+def _makes_its_own_word(words: str, its_words: Any) -> bool:
+    """⭐⭐ (2026-12-19, dev ask M033, failed in every run: "make rising mean higher than 3 days ago" on a script that
+    colours candles above a RISING average) A VERB THAT ACTS ON THE SCRIPT'S OWN WORD CHANGES THE SCRIPT. "make" opens a
+    build ("make a ...") and a change ("make rising mean ..."); the words also held a term of the formula vocabulary, so
+    the follow-up was read as a NEW indicator: the working script was dropped, the writer rebuilt it from the
+    conversation, and the member's colours, settings and outputs came back different. When the word right after the
+    verb is one the script itself uses, the ask redefines a part of it. Never raises (False)."""
+    try:
+        m = _MAKES_WORD.match(words or "")
+        return bool(m) and bool(_vocab_words(m.group(1)) & set(its_words or ()))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any = None,
                    can_add: Any = frozenset()) -> str:
     """⭐⭐ (review of #3762, H1) ``"edit"``, ``"new"`` or ``"ask"`` for a follow-up while ``prior`` (a carried script)
@@ -18027,7 +18097,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
         words = message.strip()
-        if _NEW_CUE.search(words):
+        if _NEW_CUE.search(words) and not _A_SECOND_PART.search(words):
             return CARRIED_NEW
         said = _vocab_words(words)
         its_names, its_words = _script_vocabulary(prior)
@@ -18040,6 +18110,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             return CARRIED_NEW
         if _it_is_the_script(words, chart, can_add):
             return CARRIED_EDIT
+        if _points_at_its_parts(words, its_words | its_names):
+            return CARRIED_EDIT
         if _whole_request(words, said, its_names) or _AN_INDICATOR.search(words) and not _EDIT_REF.search(words):
             return CARRIED_NEW
         if not names_it and _asks_for_its_own(words, prior):
@@ -18048,12 +18120,16 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             # (re-review R3-2) a word the script uses, and nothing else pointing at it: asked to BUILD another indicator by
             # name ("show bollinger bands" beside an "Upper band") the words ask for that one; otherwise they change this one
             # ("change to 15 years" beside a setting in years)
+            if _makes_its_own_word(words, its_words):
+                return CARRIED_EDIT                # (2026-12-19, M033) "make rising mean ...": the script's own word, redefined
             if _BUILD_VERB.match(words) and _names_another_indicator(words, chart, can_add):
                 return CARRIED_NEW
             refers = True
         if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
             # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
             refers = True
+        if not refers and _MAKES_A_SETTING.search(words) and not door_answers_by_name(words, chart, can_add):
+            refers = True                          # (2026-12-21) "make the 70 a setting": its edit, never a new build
         if _BUILD_VERB.match(words) and not refers:
             # (re-review R2-1) NEW for an object the ordinary routes recognise, or one nobody recognises; "show 10" changes this one
             if _SAYS_NOTHING.search(words):
@@ -19004,7 +19080,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                     return _bench_rewrite_answer(written)
             on_bench_result = (without_lane_limit(on_bench_result) if ok_with_lane_limit(on_bench_result)
-                               else without_lookback_limit(on_bench_result))
+                               else without_lookback_limit(on_bench_result, trace))
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open, picture=picture)
@@ -19059,11 +19135,27 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 said = sc.said_with_line(answer.get("reply"), line)
                 answer = {**answer, "reply": said, "envelope": {**answer["envelope"], "reply": said}}
             return answer
+    if pasted == code_paste.UCT_JS and js_open:
+        # ⭐⭐ (2026-12-19, owner's ATR% cloud) A PASTED UCT JAVASCRIPT PROGRAM IS THE MEMBER'S OWN: a bare paste opens as
+        # written with no call (`sjs.pasted_js_turn`); a paste with an instruction, or one the first look refuses, is an
+        # EDIT of that program, never a rewrite of it read as Deepvue code
+        if not code_paste.instructed(words):
+            answer = sjs.pasted_js_turn(words, revision=revision, contract_id=PATCH_CONTRACT, trace=trace)
+            if answer is not None:
+                return answer
+        trace["paste_edit"] = True
+        return js(prior=sjs.pasted_prior(words))
     if pasted is not None:
         if js_open and one_js_lane() and pasted != code_paste.PINE:
             # ⭐⭐ (2026-12-12, one lane) code that is not Pine (Deepvue's JavaScript, say) is translated into JavaScript.
             # Pasted PINE the first look refused stays the Pine lane's (an unproven conversion is never made here)
             trace["one_lane"] = "js"
+            # ⭐⭐⭐ (2026-12-19) a bare pasted DEEPVUE program runs as written through the Deepvue layer, no model call.
+            # With an instruction, or where the layer cannot run it, the writer ports it (`code_paste.DEEPVUE_JS_TASK`)
+            if pasted == code_paste.DEEPVUE and not sjs.deepvue_instructed(words):
+                answer = sjs.pasted_deepvue_turn(words, revision=revision, contract_id=PATCH_CONTRACT, trace=trace)
+                if answer is not None:
+                    return answer
             return js(prior=None)
         written = script()
         if trace.get("pine_convert_held") and code_paste.asks_to_convert(words) and isinstance(written, Mapping) \
@@ -19394,7 +19486,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         named = capability_registry.trace_entry(capability_registry.lane_limits(result.get("reply"), "formula"))
         if named:
             trace["capability_claims"] = named
-        result = (without_lookback_limit(result) if lookback_limit
+        result = (without_lookback_limit(result, trace) if lookback_limit
                   else result if stand_in else without_lane_limit(result))
         if result.get("ok") and result.get("disposition") == "change":
             kept_build.hold_again(result, "formula")      # (2026-12-12) the stand-in as it is now told, never as it was
@@ -20032,6 +20124,7 @@ def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, 
         source = str(script.get("source") or script.get("pine") or "")
         reply = str(out.get("reply") or "")
         said = reply_claims.hidden_plot_reasons_cut(reply, source) if source else reply
+        said = reply_claims.decimals_said_truly(said, source) if source else said   # (2026-12-20) '#.##' is up to two
         lines = reply_claims.narrowed_condition_lines(said, envelope.get("ops") or [], source)
         said = " ".join([said.strip()] + lines).strip()
         if said != reply:
@@ -20496,6 +20589,21 @@ SERIES_LIMIT_NOOP_REPLY = ("This needs a script: it reads more separate series t
                            "script could be built for it this turn, so nothing changed. Ask again to have it written as a script.")
 
 
+def series_cap_refused(trace: Optional[Mapping[str, Any]]) -> bool:
+    """⭐⭐ (2026-12-19, dev ask M009, wrong refusal twice: "make the stop a multiple of ATR" on a formula on the bench was
+    declined with "a formula here can read at most 8 different values") Did the chart refuse an attempt of this turn for
+    the formula's series cap, UNDER ANOTHER GATE'S NAME? The self-check runs the formula and reports the engine's own
+    refusal as its finding (`envelope:self-verify`, detail "exceeds the series-reference budget"), so the gate set
+    never held `SERIES_GUARD` and the script lane, which has no such cap, was never asked. Never raises."""
+    try:
+        from api.services import ast_budget
+        said = ast_budget.REFUSALS[SERIES_GUARD]
+        return any(isinstance(r, Mapping) and said in str(r.get("detail") or "")
+                   for r in ((trace or {}).get("refusals") or ()))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[str, Any]] = None,
                            words: Any = None) -> bool:
     """Is this a formula-lane answer that built nothing BECAUSE of the formula engine's lookback budget (the gate
@@ -20510,6 +20618,8 @@ def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[st
         gates = {r.get("gate") for r in ((trace or {}).get("refusals") or ()) if isinstance(r, Mapping)}
         if gates & SCRIPT_HANDOFF_GATES:
             return True
+        if series_cap_refused(trace):
+            return True
         ask = str(words or "")
         if result.get("disposition") == "answer" and ask.rstrip().endswith("?"):
             return False                           # a question answered about the opening range is an answer
@@ -20518,11 +20628,13 @@ def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[st
         return False
 
 
-def without_lookback_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
+def without_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The formula answer when no script lane built the ask: the formula limit is said as a formula limit and the
     way on is named (`LOOKBACK_LIMIT_NOOP_REPLY`). A NEW result."""
     out = dict(result)
     out["reply"] = SERIES_LIMIT_NOOP_REPLY if result.get("gate") == SERIES_GUARD else LOOKBACK_LIMIT_NOOP_REPLY
+    if series_cap_refused(trace):
+        out["reply"] = SERIES_LIMIT_NOOP_REPLY
     if isinstance(out.get("envelope"), Mapping):
         out["envelope"] = {**out["envelope"], "reply": out["reply"]}
     return out

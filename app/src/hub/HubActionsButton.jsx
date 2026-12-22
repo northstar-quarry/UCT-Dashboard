@@ -215,7 +215,7 @@ export default function HubActionsButton({
         className={styles.actionsButton}
         style={{
           ...sideStyle,
-          bottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_OFFSET_PX + verticalOffset}px)`,
+          bottom: `calc(var(--m-hub-base, env(safe-area-inset-bottom)) + ${BOTTOM_OFFSET_PX + verticalOffset}px)`,
           minWidth: MIN_TAP_PX,
           minHeight: MIN_TAP_PX,
         }}
@@ -254,7 +254,7 @@ export default function HubActionsButton({
           className={styles.feedbackButton}
           style={{
             ...sideStyle,
-            bottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_OFFSET_PX + verticalOffset - FEEDBACK_DROP_PX}px)`,
+            bottom: `calc(var(--m-hub-base, env(safe-area-inset-bottom)) + ${BOTTOM_OFFSET_PX + verticalOffset - FEEDBACK_DROP_PX}px)`,
             minWidth: MIN_TAP_PX,
             minHeight: MIN_TAP_PX,
           }}

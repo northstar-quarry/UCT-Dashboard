@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, useCallback, useRef, Fragment, lazy, Suspense } from "react";
+import { dataUrlToBlob, saveFileOrSay } from "../lib/saveFile";
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, Fragment, lazy, Suspense } from "react";
 import TickerPopup from "../components/TickerPopup";
 import useLongPress from "../components/mobile/useLongPress";
 import { useAuth } from "../context/AuthContext";
@@ -91,6 +92,7 @@ import { loadFlow, processFlow, mergeToday, getLoadedKey, getLoadedMeta, setLoad
 import { flowBaseFor, gexPayloadDte, gexDteLabel, applyStillOpenOverlay, capNoticeFor } from "./optionsFlow/flowViewPolicy";
 import "./OptionsFlow.mobile.css";  // phone layer — rides on .of-mroot, @media ≤640 only
 import MarketTidePanel from "./optionsAnalytics/MarketTidePanel";  // FT-056, dark: renders nothing until OPTIONS_MARKET_TIDE_ENABLED
+import { narrativeText } from "./optionsFlow/marketNarrative";  // D10: the server placeholder sentence is not a narrative
 
 // buildCharts counts its own runs (flowCompute.chartsBuildStats). flowCompute
 // must stay worker-safe -- it also runs in the flow Web Worker and in node --
@@ -647,7 +649,7 @@ const FEATURE_DATA_TABS = ["Top Flow", "Tracker", "Watchlist"];
 // view for one ticker (`/options-flow?view=gex&ticker=NVDA`, parsed by App.jsx's
 // OptionsFlowRoute). Both props only SEED initial state and default to exactly the old
 // values, so every existing mount (no props) is byte-identical in behaviour.
-export default function OptionsFlowDashboard({ initialMode = null, initialGexTicker = null } = {}) {
+export default function OptionsFlowDashboard({ initialMode = null, initialGexTicker = null, initialTicker = null } = {}) {
   // ── Render timeline instrument ───────────────────────────────────────────
   // "Options Flow renders 8-15 times before stabilising while UCT20 renders
   // 2-3" is a claim about a RUN, so it needs a count from a run rather than an
@@ -671,6 +673,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const isAdmin = user?.role === "admin";  // gates the Discord push controls
   const [dataMode, setDataMode] = useState(initialMode === "gex" ? "gex" : "stocks"); // "stocks" | "index" | "liveflow" | "darkpool" | "gex"
   const [tab, setTab] = useState("Market Read");
+  // X7 (2026-12-20): `/options-flow?ticker=NVDA` (OptionsFlowRoute) opens on the Search tab for that ticker,
+  // switched before the first paint (the default above stays the literal flowBootstrap.test.js derives from).
+  useLayoutEffect(() => { if (initialTicker) setTab("Search"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ─── Remote ETF/INDEX ticker list ─────────────────────────────────────────
   // Fetched once from /api/ticker-types/etf-index-symbols on mount. Merges
   // with module-scope KNOWN_ETF_TICKERS to form the effective ETF universe
@@ -780,7 +785,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const [perf, setPerf] = useState([]);
   const [fetchLoading, setFetchLoading] = useState(false);
   const [status, setStatus] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialTicker || "");
   const [searchDte, setSearchDte] = useState("All");
   const [searchCP, setSearchCP] = useState("All");  // Search Top-Trades C/P filter: All | C | P
   // ─── OI-Confirmation state for Search ─────────────────────────────────────
@@ -2009,6 +2014,16 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   // moment the real rows land.
   const tickerDb = (FD && FD.TICKER_DB) || (D && D.TICKER_DB) || EMPTY_ROWS;
   const tickerDbReady = !!((FD && FD.TICKER_DB) || (D && D.TICKER_DB));
+  // X7: the linked ticker's row, once the data has landed (the same pick a Search click makes). Once per page load.
+  const initialTickerAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!initialTicker || initialTickerAppliedRef.current || !tickerDbReady) return;
+    initialTickerAppliedRef.current = true;
+    // the first load's own reset (the mode/base change above) clears Search: put the link's pick back after it
+    setTab("Search");
+    setSearch(initialTicker);
+    setSelectedTicker(tickerDb.find(t => t.s === initialTicker) || null);
+  }, [initialTicker, tickerDbReady, tickerDb]);
 
   useEffect(() => {
     if (D) setPerf(D.PERF_INIT.map(p => ({ ...p, now:0 })));
@@ -2060,11 +2075,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       setTimeout(() => setStatus(""), 2000);
     } catch(e) {
       // Fallback to download if clipboard fails
-      const link = document.createElement("a");
       const side = wlViewFilter === "both" ? "Full" : wlViewFilter === "bull" ? "Bull" : "Bear";
-      link.download = `UCT_Watchlist_${side}_${wlDate}.png`;
-      link.href = canvas.toDataURL();
-      link.click();
+      saveFileOrSay(dataUrlToBlob(canvas.toDataURL()), `UCT_Watchlist_${side}_${wlDate}.png`);
     }
   };
 
@@ -3970,7 +3982,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     // catch below logs it and `finally` ends the loading state.
     const narrative = fetch("/api/schwab/market-narrative", { signal: AbortSignal.timeout(15000) })
       .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d) setMarketNarrative(d.narrative || null); })
+      .then(d => { if (d) setMarketNarrative(narrativeText(d)); })
       .catch(e => { console.warn("Narrative error:", e); })
       .finally(() => setNarrativeLoading(false));
     await Promise.all([indices, narrative]);
@@ -4158,8 +4170,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       <div style={{ maxWidth:1280, margin:"0 auto" }}>
 
         {/* Data Mode Toggle */}
-        <div style={{ display:"flex", justifyContent:"center", marginBottom:12 }}>
-          <div style={{ display:"flex", background:P.al, borderRadius:8, padding:3, border:"1px solid "+P.bd }}>
+        <div className="of-modes-wrap" style={{ display:"flex", justifyContent:"center", marginBottom:12 }}>
+          <div className="of-modes" style={{ display:"flex", background:P.al, borderRadius:8, padding:3, border:"1px solid "+P.bd }}>
             {[["stocks","Stocks"],["index","Indexes / ETF's"],["liveflow","Live Flow"],["darkpool","Dark Pool"],["gex","GEX"]].map(([m,label])=>{
               // Live Flow navigates to a separate page; other modes switch dataMode in place.
               const isLive = m === "liveflow";
@@ -4194,7 +4206,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         {/* Date Filter — rolling windows + presets + calendar */}
         {dataMode !== "gex" && dataMode !== "darkpool" && availableDates.length > 0 && (
           <div style={{ display:"flex", justifyContent:"center", marginBottom:10 }}>
-            <div className="of-chiprow-wrap" style={{ display:"flex", gap:4, alignItems:"center", background:P.al, borderRadius:6, padding:4, border:"1px solid "+P.bd, flexWrap:"wrap", justifyContent:"center", position:"relative" }}>
+            <div className="of-chiprow-wrap of-periods" style={{ display:"flex", gap:4, alignItems:"center", background:P.al, borderRadius:6, padding:4, border:"1px solid "+P.bd, flexWrap:"wrap", justifyContent:"center", position:"relative" }}>
               {[
                 { key:"Last1", label:"1d", days:1 },
                 { key:"Last5", label:"5d", days:5 },
@@ -4249,7 +4261,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 <button onClick={()=>{ setDateFrom(""); setDateTo(""); setDateFilter("Last1"); setShowCal(false); setCalStart(null); }}
                   style={{ background:"transparent", border:"none", color:P.dm, cursor:"pointer", fontSize:12, fontFamily:"inherit", padding:"2px 4px" }}><FlowIcon name="x" size={12}/></button>
               )}
-              <span style={{ fontSize:10, color:P.dm }}>
+              <span className="of-daycount" style={{ fontSize:10, color:P.dm }}>
                 {csvLoading ? "Loading..." : dateFrom && dateTo
                   ? (() => { const n = availableDates.filter(d => { const iso = mdyToIso(d); return iso >= dateFrom && iso <= dateTo; }).length; return n + " trading day" + (n!==1?"s":""); })()
                   : (() => { const n = dateFilter.startsWith("Last") ? Math.min(parseInt(dateFilter.replace("Last",""))||1, availableDates.length) : availableDates.length; return n + " trading day" + (n!==1?"s":""); })()}

@@ -177,6 +177,7 @@ FAMILIES: dict[str, Family] = {
         "Bars, quotes and ticker reference data the SPA fetches on its own "
         "schedule (chart warm-up, 15 s price polls, 30 s bar deltas).",
         ("/api/bars", "/api/bars-history", "/api/bars-today-pack", "/api/barspack",
+         "/api/overnight-bars",
          "/api/intradaypack", "/api/intraday-update", "/api/live-prices",
          "/api/snapshot", "/api/movers", "/api/extended-movers", "/api/chart",
          "/api/chart-markers", "/api/ticker-search", "/api/ticker-universe", "/api/ticker-meta",
@@ -297,6 +298,15 @@ FAMILIES: dict[str, Family] = {
          "/api/pre-trade-checklist", "/api/psychology-events", "/api/coaching-notes",
          "/api/skill-assessments", "/api/wire-feedback", "/api/charts",
          "/api/workspace", "/api/tracings", "/api/address",
+         # The member's AI features yes/no (ai_consent.py): one read per load, one write per choice.
+         "/api/ai-consent",
+         # Lane Y4 (D5): the member's last places. One write per settled navigation (debounced 2 s,
+         # plus one on hide), one read per Today open, and the Settings switch.
+         "/api/me/places",
+         # Lane X13 (#5662/#5667): the member's server drafts, one row per device. The client mirrors its local crash
+         # draft (lib/serverDrafts.js: fire-and-forget, only once a draft outlives the editor's save window), one read
+         # per note open, one DELETE when a save settles it: the note autosave's own cadence.
+         "/api/me/drafts",
          # COV-06 version history of the member's own screens/layouts/watchlists, and the
          # member's saved option spreads.
          "/api/artifact-versions", "/api/options/spread-book",
@@ -351,8 +361,10 @@ FAMILIES: dict[str, Family] = {
     "auth": Family(
         TIER_STANDARD,
         "Session, account and preferences routes. Login/signup/reset keep their "
-        "own tight per-route decorators; preferences writes are debounced.",
-        ("/api/auth",),
+        "own tight per-route decorators; preferences writes are debounced. Plus the "
+        "phone app's launch read /api/app/config (anonymous, one per app launch, "
+        "60 s edge cache; the same block /api/auth/me carries).",
+        ("/api/auth", "/api/app"),
     ),
     "public-intake": Family(
         TIER_INTAKE,
@@ -362,7 +374,8 @@ FAMILIES: dict[str, Family] = {
         "report (/api/perf/beacon, one sendBeacon per page load plus the chart-switch counts when a "
         "page is hidden or left, at most one per 5 minutes; no session read, except that an edge-window shadow report "
         "(kind ew) that has validated is asked whether a member sent it, through the 60 s member cache) and "
-        "the desktop shell's event door (/api/desktop/event, session optional: launch "
+        "the app shells' event doors (/api/app/event for desktop, iOS and Android, and its desktop "
+        "alias /api/desktop/event, session optional: launch "
         "and crash come before sign-in) -- each keep their OWN hourly quota per "
         "key (the speed report's starts again with the process: its keys live in memory only, so nothing "
         "derived from an IP outlives the hour) plus a global hourly cap, counted from stored rows (perf_beacon.RATE_LIMIT / SWITCH_RATE_LIMIT "
@@ -372,7 +385,7 @@ FAMILIES: dict[str, Family] = {
         "that an over-quota flood still costs.",
         ("/api/waitlist", "/api/landing-analytics", "/api/client-errors", "/api/ltr",
          "/api/q1-probe-result", "/api/q1-probe-results",
-         "/api/perf/beacon", "/api/desktop/event"),
+         "/api/perf/beacon", "/api/desktop/event", "/api/app/event"),
     ),
     "inbound-alerts": Family(
         TIER_BULK,
@@ -483,6 +496,14 @@ EXEMPT: dict[str, str] = {
     "/favicon.svg": "Static SPA shell file from app/dist; same reason as /assets.",
     "/vite.svg": "Static SPA shell file from app/dist; same reason as /assets.",
     "/og-image.png": "Static social-card image fetched by link unfurlers.",
+    "/apple-touch-icon.png": "Static iOS home-screen icon from app/dist; Safari fetches it.",
+    # iOS app program PR-4: Apple's and Google's verifiers fetch these anonymously when an app
+    # installs or updates. Config-built JSON (no DB, no vendor, no session); a 429 there would
+    # silently break Universal Links / App Links for every install.
+    "/.well-known/apple-app-site-association": "Apple app-site-association JSON built from "
+                                               "config; Apple's CDN fetches it anonymously.",
+    "/.well-known/assetlinks.json": "Android asset links JSON built from config; Google's "
+                                    "verifier fetches it anonymously.",
     "/og-coming-soon.png": "Static social-card image fetched by link unfurlers.",
     "/robots.txt": "Static crawler file from app/dist.",
     "/sitemap.xml": "Static crawler file from app/dist.",
@@ -517,7 +538,7 @@ EXEMPT: dict[str, str] = {
 #: `requires_dist`, mirrored. The rail derives this set from main.py's AST.
 DIST_ONLY = frozenset({
     "/assets", "/fonts", "/manifest.json", "/sw.js", "/push-sw.js", "/favicon.svg", "/vite.svg",
-    "/og-image.png", "/og-coming-soon.png", "/api/q1-probe-result",
+    "/og-image.png", "/og-coming-soon.png", "/apple-touch-icon.png", "/api/q1-probe-result",
     "/api/q1-probe-results", "/q1-probe.html", "/robots.txt", "/sitemap.xml",
     "/pip-embed", "/live-trading-room", "/live-trading-room/terms",
     "/live-trading-room/privacy", SPA_CATCH_ALL,

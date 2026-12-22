@@ -9,7 +9,8 @@
 import { describe, it, test, expect } from 'vitest'
 import { MANIFEST } from './manifest.js'
 import { NAV_ITEMS } from '../components/NavBar.jsx'
-import { titleForPath, APP_BRAND, SURFACE_PATHS, noteDocumentTitle, EXPLICIT_TITLES } from './pageTitle.js'
+import { titleForPath, APP_BRAND, SURFACE_PATHS, noteDocumentTitle, EXPLICIT_TITLES, MEMBER_PAGE_TITLES } from './pageTitle.js'
+import { NAV_SECTIONS } from '../components/mobile/MoreSheet.jsx'
 
 const NAV_LABEL_BY_PATH = new Map(NAV_ITEMS.map((i) => [i.to, i.label]))
 
@@ -38,15 +39,20 @@ describe('S1 CP2 — the title is derived from the manifest + NAV_ITEMS, never g
 
   it('a surface-kind path NOT in NAV_ITEMS returns null — never a generic guess', () => {
     // (S5/B11: Settings and the Notebook are NAMED on purpose -- EXPLICIT_TITLES -- and are railed below.)
-    const named = new Set(EXPLICIT_TITLES.map(([p]) => p))
+    // (QA pass 4: a page UNDER a named one carries its name, as the matcher has always worked: /calendar/mystocks
+    // is the Terminal's own page, so it is "named" here by prefix, the same test the second case below uses.)
+    const named = EXPLICIT_TITLES.map(([p]) => p)
     const uncovered = MANIFEST.filter(
-      (m) => m.kind === 'surface' && m.pathKind === 'literal' && !NAV_LABEL_BY_PATH.has(m.path) && !named.has(m.path)
+      (m) => m.kind === 'surface' && m.pathKind === 'literal' && !NAV_LABEL_BY_PATH.has(m.path)
+        && !named.some((p) => m.path === p || m.path.startsWith(`${p}/`))
     )
     expect(uncovered.length).toBeGreaterThan(0) // non-vacuity
     for (const m of uncovered) expect(titleForPath(m.path), m.path).toBeNull()
   })
 
   it('a non-surface path with NO surface ancestor returns null (child/redirect/admin)', () => {
+    // (QA pass 3: /alerts and /research/:sym are NAMED on purpose -- EXPLICIT_TITLES -- and are railed below.)
+    const named = EXPLICIT_TITLES.map(([p]) => p)
     // Excludes 'detail' rows nested under a real surface path (/desk/article/:slug
     // under /desk) — those correctly inherit the parent surface's title, tested
     // separately below. A 'child' row is a relative route SEGMENT (e.g. "trades"),
@@ -54,7 +60,7 @@ describe('S1 CP2 — the title is derived from the manifest + NAV_ITEMS, never g
     const other = MANIFEST.filter((m) => {
       if (m.kind === 'surface') return false
       const parent = SURFACE_PATHS.find((p) => m.path === p || m.path.startsWith(`${p}/`))
-      return !parent
+      return !parent && !named.some((p) => m.path === p || m.path.startsWith(`${p}/`))
     })
     expect(other.length).toBeGreaterThan(0) // non-vacuity
     for (const m of other) expect(titleForPath(m.path), `${m.path} (${m.kind})`).toBeNull()
@@ -121,5 +127,49 @@ describe('fix round 1: an open note owns the tab', () => {
     expect(titleForPath('/journal/notebook', '?note=n1')).toBeNull()
     expect(titleForPath('/journal/notebook', '?view=all&note=n1')).toBeNull()
     expect(titleForPath('/journal/notebook', '?view=all')).toBe('Notebook · UCT Intelligence')
+  })
+})
+
+// ⛔ QA pass 3 (2026-12-21): Today kept index.html's "UCT Intelligence: Coming soon" and /alerts, /research/NVDA,
+// /setup-library and /formulas/library kept the previous page's title. The place recorder reads document.title, so
+// "Pick up where you left off" showed those words on the member's other devices (App Review reads "Coming soon").
+describe('QA pass 3: every member page the phone app opens names itself', () => {
+  it.each([
+    ['/today', 'Today'],
+    ['/alerts', 'Price alerts'],
+    ['/setup-library', 'Setup Library'],
+    ['/formulas/library', 'Formula library'],
+    ['/research/NVDA', 'Research'],
+    ['/account/delete', 'Delete account'],
+    // QA pass 4: where the menu's "UCT Terminal" lands for a member the Terminal does not admit
+    ['/calendar', 'UCT Terminal'],
+    ['/calendar/mystocks', 'UCT Terminal'],
+  ])('%s is "%s — UCT Intelligence"', (path, label) => {
+    expect(titleForPath(path)).toBe(`${label} — ${APP_BRAND}`)
+  })
+  it('no member page title is the pre-launch build title', () => {
+    for (const [p] of MEMBER_PAGE_TITLES) expect(titleForPath(p), p).not.toMatch(/coming soon/i)
+  })
+  it('CONTROL: a path that only starts with the same letters is not named', () => {
+    expect(titleForPath('/todayx')).toBeNull()
+    expect(titleForPath('/researcher')).toBeNull()
+  })
+})
+
+// ⛔ QA pass 4 (2026-12-21): the table above was typed page by page, and the one the menu's own "UCT Terminal" row lands
+// on for the App Review account (/calendar) was not in it. So the menu itself is asked: a destination with no title of
+// its own keeps index.html's on a cold open, and the place recorder used to hand that to the member's other devices.
+describe('QA pass 4: every destination in the phone menu names itself', () => {
+  const tos = NAV_SECTIONS.flatMap((s) => s.items || []).map((i) => i.to).filter(Boolean)
+  it('the menu has its destinations (the probe reads something)', () => {
+    expect(tos.length).toBeGreaterThan(15)
+    expect(tos).toContain('/terminal')
+  })
+  it('each one has a document title, and none is the pre-launch build title', () => {
+    expect(tos.filter((to) => !titleForPath(to)), 'menu destinations with no title of their own').toEqual([])
+    for (const to of tos) expect(titleForPath(to), to).not.toMatch(/coming soon/i)
+  })
+  it('…and so does /calendar, where a member the Terminal does not admit is sent from /terminal', () => {
+    expect(titleForPath('/calendar')).toBe(`UCT Terminal — ${APP_BRAND}`)
   })
 })

@@ -49,10 +49,25 @@ function shade(hex, pct) {
 // when one exists (/api/auth/avatar/{id} serves a 1x1 transparent pixel when
 // missing — detected via naturalWidth>2, same trick as CompanyLogo/FloorAvatar),
 // otherwise the colored initial monogram.
+// A deleted member's kept post (owner ruling 2026-12-19): the server sends
+// `author: {name: 'Former member', former: true}` and the id `former-member`.
+// It renders muted, with a neutral monogram and no avatar request.
+export const FORMER_MEMBER_ID = 'former-member'
+export const isFormer = (id, info) => !!info?.former || id === FORMER_MEMBER_ID
+
 export function Avatar({ id, info, size = 26 }) {
   const [imgOk, setImgOk] = useState(true)
   const name = info?.name || 'member'
   const mentor = !!info?.is_mentor
+  if (isFormer(id, info)) {
+    return (
+      <span className="avatar former" title="Former member" data-former="true"
+        style={{ width: size, height: size, fontSize: size * 0.4, position: 'relative', overflow: 'hidden',
+          background: '#2a2c31', color: '#8a8780', border: '1px solid rgba(255,255,255,.08)' }}>
+        {'\u2014'}
+      </span>
+    )
+  }
   const color = colorFor(id || name)
   // The monogram always renders underneath; the avatar image overlays it. When a
   // user has no avatar the endpoint returns a 1x1 transparent pixel (so the
@@ -79,6 +94,13 @@ export function Avatar({ id, info, size = 26 }) {
 }
 
 export function Author({ info }) {
+  if (info?.former) {
+    return (
+      <span className="author">
+        <span className="name former" data-former="true">Former member</span>
+      </span>
+    )
+  }
   const name = info?.name || 'member'
   const mentor = !!info?.is_mentor
   return (

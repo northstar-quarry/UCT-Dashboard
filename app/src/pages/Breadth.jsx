@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef, Sus
 import { lazyDeferrable } from '../utils/lazyWithRetry'
 import { useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
+import useIdleWhen from '../hooks/useIdleWhen'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import styles from './Breadth.module.css'
 import PositioningTab from './positioning/PositioningTab'
@@ -76,6 +77,7 @@ import { prefetchLastGood } from '../lib/lastGood'
 import { formatNumber, formatNumberMax } from '../lib/presentation/presentationPrimitives'
 import { AgentDockButton } from '../agent/AgentProvider'
 import { useBreadthAgentHost } from '../agent/hosts/usePageAgentHosts'
+import { saveFileOrSay } from '../lib/saveFile'
 
 // The SAME chart the /charts workspace renders — identity row, session
 // toggle, market clock, timeframe bar, market-cap/earnings/UCT-rating meta,
@@ -108,13 +110,8 @@ function exportCsv(rows, cols, universe = DEFAULT_UNIVERSE) {
       }).join(',')
     )
   ]
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `breadth-monitor-${universe}-${new Date().toISOString().slice(0, 10)}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
+  saveFileOrSay(new Blob([lines.join('\n')], { type: 'text/csv' }),
+    `breadth-monitor-${universe}-${new Date().toISOString().slice(0, 10)}.csv`)
 }
 
 function Sparkline({ values, color = 'var(--text-muted)', width = 50, height = 18 }) {
@@ -175,19 +172,29 @@ export const MONITOR_ROW_H = 32
 // the SAME query as the `@media (min-width: 1700px)` block in Breadth.module.css.
 export const MONITOR_WIDE_QUERY = '(min-width: 1700px)'
 export const MONITOR_ROW_H_WIDE = 35
+// Touch tier (phone AND tablet, breakpoints.css TOUCH): every Monitor cell opens a drill, so on a finger
+// device a row is a 44px tap target (--tap-min; App Store audit rank 14: 342 of 356 controls on /breadth at
+// 820px were under 44px). The SAME query as the `@media (max-width: 1024px)` .table block in the CSS.
+export const MONITOR_TOUCH_QUERY = '(max-width: 1024px)'
+export const MONITOR_ROW_H_TOUCH = 44
 
-/** The active Monitor row height: follows the wide-screen breakpoint live, so the
+/** The Monitor row height for the current window: touch 44, wide 35, else 32. */
+export function monitorRowH(matches = (q) => (typeof window !== 'undefined' && !!window.matchMedia?.(q)?.matches)) {
+  if (matches(MONITOR_TOUCH_QUERY)) return MONITOR_ROW_H_TOUCH
+  if (matches(MONITOR_WIDE_QUERY)) return MONITOR_ROW_H_WIDE
+  return MONITOR_ROW_H
+}
+
+/** The active Monitor row height: follows the touch and wide-screen breakpoints live, so the
  *  virtualizer's fixed size always equals the CSS row height. */
 function useMonitorRowH() {
-  const read = () => (typeof window !== 'undefined' && window.matchMedia?.(MONITOR_WIDE_QUERY).matches
-    ? MONITOR_ROW_H_WIDE : MONITOR_ROW_H)
-  const [h, setH] = useState(read)
+  const [h, setH] = useState(() => monitorRowH())
   useEffect(() => {
-    const mq = typeof window !== 'undefined' ? window.matchMedia?.(MONITOR_WIDE_QUERY) : null
-    if (!mq) return undefined
-    const on = () => setH(mq.matches ? MONITOR_ROW_H_WIDE : MONITOR_ROW_H)
-    mq.addEventListener?.('change', on)
-    return () => mq.removeEventListener?.('change', on)
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined
+    const mqs = [MONITOR_TOUCH_QUERY, MONITOR_WIDE_QUERY].map((q) => window.matchMedia(q)).filter(Boolean)
+    const on = () => setH(monitorRowH())
+    mqs.forEach((mq) => mq.addEventListener?.('change', on))
+    return () => mqs.forEach((mq) => mq.removeEventListener?.('change', on))
   }, [])
   return h
 }
@@ -989,12 +996,12 @@ export default function Breadth() {
       })
       .catch(() => {})
   }, [liveBreadth])
-  useEffect(() => {
-    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 2500))
-    const cancel = window.cancelIdleCallback || clearTimeout
-    const id = idle(preloadDrillModal)
-    return () => cancel(id)
-  }, [])
+  // ⭐ (2026-12-21, phone speed pass) …ONCE THIS PAGE'S OWN SHEET IS IN. A page still waiting on its rows is "idle" to
+  // the browser, so this used to fire at once, and the window's code (the charts workspace: about 2.5 MB compressed)
+  // downloaded and compiled beside the page's own first content on a phone (speed rule 4: background work never
+  // competes with the first paint). A hover or a tap on a cell still starts it at once (prefetchCell above).
+  const sheetIn = data !== undefined
+  useIdleWhen(sheetIn, preloadDrillModal)
   // (owner 2026-12-10, "load instantly when clicking on them") the Positioning tab's overview is warmed into this
   // device's kept answers while the member is on another tab, so even a first click paints at once (lib/lastGood)
   useEffect(() => {

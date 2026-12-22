@@ -12,6 +12,7 @@ import FloorSearch from './components/FloorSearch'
 import MentionInbox from './components/MentionInbox'
 import ProfileCard from './components/ProfileCard'
 import Composer from './Composer'
+import ReportSheet from '../../components/community/LazyReportSheet'
 import * as chat from '../../lib/chatStreamManager'
 import styles from './Community.module.css'
 import Input from '../../components/ui/Input'
@@ -56,6 +57,7 @@ export default function ChatView({ channel, onSelectChannel }) {
   const meId = user?.id
   const isMentor = user?.role === 'admin'
   const [graduating, setGraduating] = useState(null) // message being graduated
+  const [reporting, setReporting] = useState(null)   // message being reported (iOS PR-5)
   const [profile, setProfile] = useState(null)       // mini profile card {userId, name, isMentor, x, y}
 
   useEffect(() => { chat.setSelfId(meId) }, [meId])
@@ -256,6 +258,7 @@ export default function ChatView({ channel, onSelectChannel }) {
               livePrices={livePrices}
               onReply={setReply}
               onGraduate={setGraduating}
+              onReport={setReporting}
               onOpenThread={(tid) => navigate(`/community/${tid}`)}
               onOpenProfile={setProfile}
             />
@@ -268,6 +271,11 @@ export default function ChatView({ channel, onSelectChannel }) {
       {chipSym && (
         <TickerPopup sym={chipSym} open onClose={() => setChipSym(null)} />
       )}
+
+      <ReportSheet open={!!reporting}
+        target={reporting ? { kind: 'message', id: reporting.id } : null}
+        authorId={reporting?.author_id}
+        onClose={() => setReporting(null)} />
 
       {graduating && (
         <GraduateDialog
@@ -332,7 +340,7 @@ function TickerMarks({ marks, livePrices }) {
   )
 }
 
-function MessageRow({ msg, grouped, meId, isMentor, channel, livePrices, onReply, onGraduate, onOpenThread, onOpenProfile }) {
+function MessageRow({ msg, grouped, meId, isMentor, channel, livePrices, onReply, onGraduate, onReport, onOpenThread, onOpenProfile }) {
   const mine = msg.author_id === meId || msg.author_id === '__me__'
   const mentor = msg.author?.is_mentor
   // The MEMOIZED OBJECT, not just the string — React 19 diffs
@@ -468,7 +476,7 @@ function MessageRow({ msg, grouped, meId, isMentor, channel, livePrices, onReply
           )}
           {!mine && (
             <button className={styles.reactBtn} title="Report"
-              onClick={() => reportMessage(msg.id)}>
+              onClick={() => onReport?.(msg)}>
               <UIcon name="flag" size={13} />
             </button>
           )}
@@ -521,16 +529,6 @@ function GraduateDialog({ msg, isMentor, onClose, onDone }) {
       </div>
     </div>
   )
-}
-
-function reportMessage(id) {
-  const reason = window.prompt('Report this message — reason (optional):')
-  if (reason === null) return
-  fetch('/api/community/chat/reports', {
-    method: 'POST', credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message_id: id, reason: reason || '' }),
-  }).catch(() => {})
 }
 
 function previewText(msg) {

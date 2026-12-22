@@ -528,9 +528,13 @@ ROLLBACK_LINE = re.compile(r'^\s*(?P<c>[\w.()]+?)\.(?:rollback\(\)|execute\("ROL
 #: a store writer and sat red on master with no gated lane running it: bars_split_repair (#3411), junction_repair
 #: (#3422), bars_fetch's W/M completed-period writer (#3425), bars_vendor_check (#4556), bars_regrain (#5214).
 #: Listing them holds EVERY commit and rollback in those modules to the pairing rule, which is stricter than before.
+#: 2026-12-19: + bars_d_basis_repair (the reviewed daily basis repair), same shape as bars_regrain.
+#: 2026-12-19: + wm_basis_repair (#5486), the W/M basis repair and repair-held re-grain, same shape as bars_regrain.
+#: 2026-12-20: + bars_daily_settle, the daily rows of the last sessions settled to the vendor's grouped bar (phantom's shape).
 STORE_WRITERS = ("bars_sqlite", "data_sync", "bars_reconciliation", "intraday_grid",
                  "bars_split_repair", "junction_repair", "bars_fetch", "bars_vendor_check", "bars_regrain",
-                 "intraday_precision_heal")
+                 "intraday_precision_heal", "bars_junk_remove", "bars_d_basis_repair", "wm_basis_repair",
+                 "bars_daily_phantom", "bars_daily_settle")
 #: (module, function) -> why its commit owes the stamp nothing
 COMMIT_EXEMPT = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store"}
 #: commits on the bars.db connection that write NEITHER series_meta NOR store_meta (review 3 of #3202, note 3):

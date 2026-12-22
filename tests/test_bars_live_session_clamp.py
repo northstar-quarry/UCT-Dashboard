@@ -251,6 +251,139 @@ def test_an_earlier_boots_failure_in_the_same_apply_pass_blocks_the_marker(store
     assert not sq._marker_set(sq._conn(), sq.OFF_SESSION_CLEAN_MARKER), "AAA failed on an earlier boot of this pass"
 
 
+def test_a_count_pass_that_reached_the_end_is_not_run_again(store, monkeypatch):
+    """2026-12-20 (iOS lane Q): count mode re-read the whole intraday history on EVERY web boot. A completed count
+    pass is recorded; later count passes skip; the switch brings the old behaviour back; apply is never skipped."""
+    sq = store
+    monkeypatch.delenv("BARS_OFF_SESSION_PURGE", raising=False)
+    monkeypatch.delenv("BARS_OFF_SESSION_COUNT_ONCE", raising=False)
+    sq.put_bars("SPY", "60", [_bar(_s(2026, 11, 11, 20, 0)), _bar(_s(2026, 11, 11, 19, 0))])
+    first = sq.purge_off_session_pass(mode="count")
+    assert first["complete"] and first["rows"] == 1 and first["tickers"] == 1
+    assert sq._marker_set(sq._conn(), sq.OFF_SESSION_COUNTED_MARKER)
+    again = sq.purge_off_session_pass(mode="count")
+    assert again.get("skipped") == "counted" and again["tickers"] == 0, again
+    monkeypatch.setenv("BARS_OFF_SESSION_COUNT_ONCE", "0")
+    forced = sq.purge_off_session_pass(mode="count")
+    assert forced["tickers"] == 1 and forced["rows"] == 1 and "skipped" not in forced, "the switch counts again"
+    monkeypatch.delenv("BARS_OFF_SESSION_COUNT_ONCE", raising=False)
+    applied = sq.purge_off_session_pass(mode="apply")
+    assert applied["rows"] == 1 and applied["complete"], "the count marker never stops an apply pass"
+    assert [int(r[0]) for r in sq.get_bars_since("SPY", "60", 0)] == [_s(2026, 11, 11, 19, 0)]
+
+
+def test_a_partial_count_pass_does_not_record_the_count(store, monkeypatch):
+    sq = store
+    for sym in ("AAA", "BBB", "CCC"):
+        sq.put_bars(sym, "60", [_bar(_s(2026, 11, 11, 20, 0))])
+    clock = {"t": 0.0}
+
+    def _mono():
+        clock["t"] += 1.0
+        return clock["t"]
+    import types, time as _time
+    monkeypatch.setattr(sq, "time", types.SimpleNamespace(monotonic=_mono, time=_time.time, sleep=lambda s: None))
+    part = sq.purge_off_session_pass(budget_s=2.5, mode="count")
+    assert not part["complete"]
+    assert not sq._marker_set(sq._conn(), sq.OFF_SESSION_COUNTED_MARKER), "only a pass that reached the end counts"
+
+
+def test_a_locked_cursor_write_is_retried_so_the_next_boot_resumes(store, monkeypatch):
+    """2026-12-20: the cursor write lost to another process's bars.db write on every web boot, the exception skipped
+    the cursor, and each boot restarted at "A". Two locked tries then success: the cursor lands and the next pass
+    resumes after it."""
+    import sqlite3
+    sq = store
+    for sym in ("AAA", "BBB", "CCC"):
+        sq.put_bars(sym, "60", [_bar(_s(2026, 11, 11, 20, 0))])
+    clock = {"t": 0.0}
+
+    def _mono():
+        clock["t"] += 1.0
+        return clock["t"]
+    import types, time as _time
+    monkeypatch.setattr(sq, "time", types.SimpleNamespace(monotonic=_mono, time=_time.time, sleep=lambda s: None))
+    real = sq._cursor_set_once
+    fails = {"n": 2}
+
+    def _locked_twice(c, value):
+        if fails["n"]:
+            fails["n"] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return real(c, value)
+    monkeypatch.setattr(sq, "_cursor_set_once", _locked_twice)
+    first = sq.purge_off_session_pass(budget_s=2.5, mode="apply")
+    assert not first["complete"] and fails["n"] == 0
+    assert sq._cursor_get(sq._conn()), "the cursor was written on the third try"
+    rest = sq.purge_off_session_pass(budget_s=None, mode="apply")
+    assert rest["complete"] and first["tickers"] + rest["tickers"] == 3, (first, rest)
+
+
+def test_a_pass_stopped_mid_way_keeps_its_checkpoint(store, monkeypatch):
+    """2026-12-20 (production 435a271f): the next deploy's SIGTERM stopped the pass at "EP" before its end-of-pass
+    cursor write, so the following boot began again at "A". With a checkpoint every N seconds, a pass that dies after
+    BBB resumes at CCC."""
+    sq = store
+    for sym in ("AAA", "BBB", "CCC", "DDD"):
+        sq.put_bars(sym, "60", [_bar(_s(2026, 11, 11, 20, 0))])
+    clock = {"t": 0.0}
+
+    def _mono():
+        clock["t"] += 1.0
+        return clock["t"]
+    import types, time as _time
+    monkeypatch.setattr(sq, "time", types.SimpleNamespace(monotonic=_mono, time=_time.time, sleep=lambda s: None))
+    monkeypatch.setenv("BARS_OFF_SESSION_CHECKPOINT_S", "1")
+    real = sq.purge_off_session_intraday
+
+    def _dies_on_ccc(tkr, *a, **k):
+        if tkr == "CCC":
+            raise SystemExit("SIGTERM")            # not an Exception: the pass's per-ticker guard does not catch it
+        return real(tkr, *a, **k)
+    monkeypatch.setattr(sq, "purge_off_session_intraday", _dies_on_ccc)
+    import pytest
+    with pytest.raises(SystemExit):
+        sq.purge_off_session_pass(budget_s=None, mode="apply")
+    import json
+    assert json.loads(sq._cursor_get(sq._conn()))["after"] == "BBB"
+    monkeypatch.setattr(sq, "purge_off_session_intraday", real)
+    rest = sq.purge_off_session_pass(budget_s=None, mode="apply")
+    assert rest["complete"] and rest["tickers"] == 2, rest
+
+
+def test_checkpoint_zero_writes_no_cursor_until_the_pass_ends(store, monkeypatch):
+    sq = store
+    for sym in ("AAA", "BBB", "CCC"):
+        sq.put_bars(sym, "60", [_bar(_s(2026, 11, 11, 20, 0))])
+    monkeypatch.setenv("BARS_OFF_SESSION_CHECKPOINT_S", "0")
+    real = sq.purge_off_session_intraday
+
+    def _dies_on_ccc(tkr, *a, **k):
+        if tkr == "CCC":
+            raise SystemExit("SIGTERM")
+        return real(tkr, *a, **k)
+    monkeypatch.setattr(sq, "purge_off_session_intraday", _dies_on_ccc)
+    import pytest
+    with pytest.raises(SystemExit):
+        sq.purge_off_session_pass(budget_s=None, mode="apply")
+    assert not sq._cursor_get(sq._conn()), "0 = the behaviour before 2026-12-20: no checkpoint"
+
+
+def test_a_cursor_that_cannot_be_written_never_raises_past_the_totals(store, monkeypatch, caplog):
+    import logging, sqlite3
+    sq = store
+    sq.put_bars("AAA", "60", [_bar(_s(2026, 11, 11, 20, 0))])
+    monkeypatch.setattr(sq, "OFF_SESSION_CURSOR_BACKOFF_S", 0.0)
+
+    def _always_locked(c, value):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(sq, "_cursor_set_once", _always_locked)
+    with caplog.at_level(logging.WARNING):
+        got = sq.purge_off_session_pass(mode="apply")
+    assert got["complete"] and got["rows"] == 1
+    assert "cursor not written after" in caplog.text and "off-session purge (apply" in caplog.text
+
+
 # ── the overnight session is live (2026-12-10) ──────────────────────────────────────────────────
 
 @pytest.mark.asyncio

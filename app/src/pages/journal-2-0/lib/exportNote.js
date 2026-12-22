@@ -1,3 +1,4 @@
+import { saveFile } from '../../../lib/saveFile'
 // Note export (post-v1 round 2) — the two self-serve doors:
 // - PNG: rasterize the note column with modern-screenshot (the same engine
 //   the embed self-archive trusts), skipping editor chrome via the
@@ -266,12 +267,12 @@ export async function exportNoteAsPng(el, title, probeFn) {
     return { ok: false, reason: TOO_LONG_FOR_PNG_MESSAGE }
   }
 
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = safeFileName(title, 'png')
-  a.click()
-  URL.revokeObjectURL(url)
+  // the one download door (lib/saveFile.js): the iOS app's share sheet, an anchor download elsewhere
+  try {
+    await saveFile(blob, safeFileName(title, 'png'))
+  } catch (e) {
+    return { ok: false, reason: e?.message || 'Could not save the image.' }
+  }
   return { ok: true }
 }
 

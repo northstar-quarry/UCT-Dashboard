@@ -3,7 +3,7 @@
 //
 // What it measures: time to first byte, first and largest paint, DOM ready, load, main-thread long
 // tasks, and each /api/* call made in the first REPORT_AFTER_MS. What it sends: numbers, the page's
-// FIRST path segment, `browser|desktop`, and each API call reduced to /api/<word>[/<word>] with no
+// FIRST path segment, the client (`browser|desktop|ios|android`), the device's form (`phone|tablet|desktop`), and each API call reduced to /api/<word>[/<word>] with no
 // digits in the second word. Never a ticker, an id, a query string or anything typed. The server
 // refuses (does not clean) any report that does not fit that shape.
 //
@@ -25,7 +25,7 @@
 // shape and device class, and long-animation-frame script attribution. This file sends those counts as a third kind
 // (`kind: 'interactions'`), on the same schedule and rules as the switch counts, and REBUILDS the field from checked
 // integers, enum indexes and short anchored names (`interactionsField`) exactly like `switchesField`.
-import { isDesktopApp } from './desktopBridge'
+import { nativePlatform } from './nativeBridge'
 import {
   INTERACTION_GLOBAL, RUM_BUCKET_EDGES_MS, RUM_BUFFER, RUM_COHORT, RUM_CORES, RUM_COUNTERS, RUM_DPR, RUM_MAX_CELLS, RUM_MAX_CHARTS, RUM_MAX_COUNT, RUM_MAX_GROUPS,
   RUM_MAX_MS, RUM_MAX_POS, RUM_MAX_SCRIPTS, RUM_MAX_SCRIPT_MS, RUM_MEASURES, RUM_MEM, RUM_RIG_KEY, RUM_TF, RUM_TYPES, RUM_VW, RUM_WIDGETS, startInteractionSpeed,
@@ -83,8 +83,34 @@ const pageFirstByte = (nav) => (nav.finalResponseHeadersStart > 0 ? nav.finalRes
 // answer (signed out, not allowed, nothing there), not a reliability failure. 0/undefined = not reported.
 const failedStatus = (status) => status >= 500 || status === 408 || status === 429
 
+/** 'browser', or the app shell this page runs in: 'desktop' | 'ios' | 'android'. */
+export function perfClient() {
+  try { return nativePlatform() || 'browser' } catch { return 'browser' }
+}
+
+/**
+ * 'phone' | 'tablet' | 'desktop', best effort, so mobile Safari and a narrow desktop window are told apart
+ * (the viewport alone cannot). Touch + a short screen side under 600 px = phone; touch without a fine
+ * hovering primary pointer, or touch on a "Macintosh" user agent (iPadOS asks for desktop pages) = tablet.
+ * A real Mac reports no touch points. undefined if the page cannot be read: the field is then absent.
+ */
+export function formFactor(win) {
+  try {
+    const nav = win.navigator || {}
+    const touch = (nav.maxTouchPoints || 0) > 0
+    if (!touch) return 'desktop'
+    const s = win.screen
+    const short = s ? Math.min(s.width, s.height) : NaN
+    if (Number.isFinite(short) && short > 0 && short < 600) return 'phone'
+    const fine = typeof win.matchMedia === 'function' && win.matchMedia('(hover: hover) and (pointer: fine)').matches
+    return !fine || /\bMacintosh\b/.test(nav.userAgent || '') ? 'tablet' : 'desktop'
+  } catch {
+    return undefined
+  }
+}
+
 /** Build the report from performance entries. Pure: the caller supplies everything it reads. */
-export function buildReport({ pathname, origin, desktop, nav, fcp, lcp, candles, longTasks, resources }) {
+export function buildReport({ pathname, origin, desktop, client, form, nav, fcp, lcp, candles, longTasks, resources }) {
   const api = []
   for (const r of resources || []) {
     if (api.length >= MAX_API) break
@@ -96,7 +122,8 @@ export function buildReport({ pathname, origin, desktop, nav, fcp, lcp, candles,
   const lt = longTasks || []
   return {
     page: pageTemplate(pathname),
-    client: desktop ? 'desktop' : 'browser',
+    client: client || (desktop ? 'desktop' : 'browser'),
+    form,
     ttfb: nav ? ms(pageFirstByte(nav)) : undefined,
     fcp: ms(fcp),
     lcp: ms(lcp),
@@ -239,7 +266,10 @@ export function interactionsBody(page, client, field) {
 
 /** Observe, then send the page-load report once: after REPORT_AFTER_MS, or earlier if the page is hidden or left.
  *  After it, each time the page is hidden or left: the chart-switch counts, if there are any (see the top). */
-export function startPerfBeacon({ win = window, doc = document, perf = window.performance, desktop = isDesktopApp() } = {}) {
+export function startPerfBeacon({ win = window, doc = document, perf = window.performance, desktop, client } = {}) {
+  // `desktop` (true/false) is the tests' older spelling; the page passes nothing and the shell decides
+  const who = client || (desktop === undefined ? perfClient() : desktop ? 'desktop' : 'browser')
+  const form = formFactor(win)
   if (!perf || typeof perf.getEntriesByType !== 'function' || typeof win.navigator?.sendBeacon !== 'function') return () => {}
   let lcp
   const longTasks = []
@@ -266,7 +296,7 @@ export function startPerfBeacon({ win = window, doc = document, perf = window.pe
     const candlesEntry = (typeof perf.getEntriesByName === 'function' ? perf.getEntriesByName(FIRST_CANDLES_MARK, 'mark') : [])[0]
     const resources = perf.getEntriesByType('resource').filter((r) => r.startTime < REPORT_AFTER_MS)
     const report = buildReport({
-      pathname: win.location.pathname, origin: win.location.origin, desktop, nav,
+      pathname: win.location.pathname, origin: win.location.origin, client: who, form, nav,
       fcp: fcpEntry?.startTime, lcp, candles: candlesEntry?.startTime, longTasks, resources,
     })
     try {
@@ -287,7 +317,7 @@ export function startPerfBeacon({ win = window, doc = document, perf = window.pe
     try { switches = switchesField(instrument?.peek?.()) } catch { return }
     if (!switches) return
     if (isAutomatedBrowser(win)) switches.rig = 1
-    const body = { page: pageTemplate(win.location.pathname), client: desktop ? 'desktop' : 'browser', kind: 'switches', switches }
+    const body = { page: pageTemplate(win.location.pathname), client: who, kind: 'switches', switches }
     let queued = false
     try {
       queued = win.navigator.sendBeacon(ENDPOINT, new Blob([JSON.stringify(body)], { type: 'application/json' })) === true
@@ -309,7 +339,7 @@ export function startPerfBeacon({ win = window, doc = document, perf = window.pe
     let field
     try { field = interactionsField(instrument?.peek?.()) } catch { return }
     if (!field) return
-    const json = interactionsBody(pageTemplate(win.location.pathname), desktop ? 'desktop' : 'browser', field)
+    const json = interactionsBody(pageTemplate(win.location.pathname), who, field)
     if (!json) return
     let queued = false
     try {

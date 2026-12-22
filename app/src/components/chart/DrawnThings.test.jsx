@@ -241,3 +241,16 @@ describe('whose a setting is', () => {
     expect([sampleKind('dots', {}), sampleKind(null, { style: 'stepline' }), sampleKind('bars', {}), sampleKind(null, {})]).toEqual(['marker', 'step', 'candles', 'line'])
   })
 })
+
+// (2026-12-19, ten grader notes) a value that only reads in the legend has no line to style
+describe('a legend-only value', () => {
+  it('offers no plot style, line style, width or opacity; the drawn line beside it still does', () => {
+    installAs({ a: 'rsi(close, 14)', b: 'sma(rsi(close, 14), 9)' },
+      (d) => ({ ...d, plots: d.plots.map((p) => (p.key === 'b' ? { ...p, readingOnly: true } : p)) }))
+    const panel = open()
+    const has = (field, key) => !!panel.querySelector(`[data-field="__${field}__:${key}"]`)
+    expect(['style', 'lineStyle', 'lineWidth', 'opacity'].map((f) => has(f, 'b'))).toEqual([false, false, false, false])
+    expect(['precision', 'valueFormat'].map((f) => has(f, 'b'))).toEqual([true, true])
+    expect(['style', 'opacity', 'precision'].map((f) => has(f, 'a'))).toEqual([true, true, true])
+  })
+})

@@ -134,20 +134,37 @@ describe('N2 — one member\'s state never reaches the next member', () => {
   })
 })
 
-describe('N3 — a newer confirmed write of the key wins over a merge still waiting', () => {
-  it('held merge of groups, then setPref(groups) is confirmed: the replay does not post over it', async () => {
+describe('N3 — a newer write of the key wins over a merge still waiting', () => {
+  // ⛔ (Lane O2, 2026-12-20) the setPref is made while no read has answered: it is HELD, never sent over the account's
+  // non-empty value (it may have been built on defaults), and it supersedes the older held merge (which must not replay).
+  it('held merge of groups, then a held setPref(groups): neither is posted over the server value; the server stands', async () => {
     vi.useFakeTimers()
     server = { [GROUPS]: JSON.stringify({ A: 'SPY', B: 'NVDA' }) }
     getAnswers = ['502']
     const { result } = renderHook(() => usePreferences(), { wrapper })
     await flush()
     await act(async () => { await result.current.setPrefMerged(GROUPS, (g) => ({ ...g, A: 'OLD_PICK' })) })
-    await act(async () => { await result.current.setPref(GROUPS, JSON.stringify({ A: 'NEW', B: 'NVDA', C: 'QQQ' })) })
-    expect(posts).toHaveLength(1)
+    let r
+    await act(async () => { r = await result.current.setPref(GROUPS, JSON.stringify({ A: 'NEW', B: 'NVDA', C: 'QQQ' })) })
+    expect(r).toBe(false)
+    expect(posts).toHaveLength(0)
     await advance(10000)
     await flush()
-    expect(posts).toHaveLength(1)
-    expect(JSON.parse(server[GROUPS])).toEqual({ A: 'NEW', B: 'NVDA', C: 'QQQ' })
+    expect(posts).toHaveLength(0)
+    expect(JSON.parse(server[GROUPS])).toEqual({ A: 'SPY', B: 'NVDA' })
+    expect(JSON.parse(result.current.prefs[GROUPS])).toEqual({ A: 'SPY', B: 'NVDA' })
+  })
+  it('CONTROL: the server holds nothing for the key: the held setPref is posted once the read answers', async () => {
+    vi.useFakeTimers()
+    server = {}
+    getAnswers = ['502']
+    const { result } = renderHook(() => usePreferences(), { wrapper })
+    await flush()
+    await act(async () => { await result.current.setPref(GROUPS, JSON.stringify({ A: 'NEW' })) })
+    expect(posts).toHaveLength(0)
+    await advance(10000)
+    await flush()
+    expect(posts.map((p) => [p.key, JSON.parse(p.value)])).toEqual([[GROUPS, { A: 'NEW' }]])
   })
 })
 

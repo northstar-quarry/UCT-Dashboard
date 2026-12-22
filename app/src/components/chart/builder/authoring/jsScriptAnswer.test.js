@@ -68,3 +68,36 @@ describe('a marker label from a value', () => {
     expect(d.plots[1]).toMatchObject({ key: 'v', hidden: true })
   })
 })
+
+describe('(2026-12-20, headline HL1220 breadth-D003) a count in a pane of its own', () => {
+  const COUNT = (decl, expr) => `indicator({ name: 'Count', pane: 'own',
+  outputs: { n: { type: 'line', label: 'N', color: '#a78bfa'${decl} } },
+  compute(bar) { return { n: ${expr} } } })`
+  const prec = async (src) => (await settleJs(answer(src), async () => null, { chart: CHART })).definition.plots[0].precision
+  it('shows a whole-number output without decimals; a fraction, or the script\'s own decimals, keeps its own', async () => {
+    expect(await prec(COUNT('', 'bar.index * 1000'))).toBe(0)
+    expect(await prec(COUNT('', 'bar.close / 3'))).toBe(undefined)
+    expect(await prec(COUNT(', decimals: 2', 'bar.index'))).toBe(2)
+    expect(await prec(COUNT('', 'bar.index').replace("pane: 'own'", "pane: 'price'"))).toBe(undefined)
+  })
+})
+
+describe('(2026-12-20, headline HL1220) a program\'s own pane scale', () => {
+  const OSC = (scale) => `indicator({ name: 'Osc', pane: 'own', ${scale}
+  outputs: { r: { type: 'line', label: 'R', color: '#a78bfa' } },
+  compute(bar) { return { r: 50 + (bar.close - 13) } } })`
+  it('frames its own pane to { min, max }, stored as the chart RSI\'s placement.scale', async () => {
+    const r = await settleJs(answer(OSC('scale: { min: 0, max: 100 },')), async () => null, { chart: CHART })
+    expect(r.entry.jsScript.runs).toBe(true)
+    expect(r.definition.placement).toEqual({ target: 'pane', pane: { height: 0.2 }, scale: { min: 0, max: 100 } })
+    expect(validateUserDefinitions([r.definition]).errors).toEqual([])
+    const plain = await settleJs(answer(OSC('')), async () => null, { chart: CHART })
+    expect(plain.definition.placement).toEqual({ target: 'pane', pane: { height: 0.2 } })
+  })
+  it('refuses a range that is not two numbers, max above min, and a scale on the price pane', async () => {
+    expect((await checkJs(OSC('scale: { min: 100, max: 0 },'), CHART)).ok).toBe(false)
+    const onPrice = (await checkJs(OSC('scale: { min: 0, max: 100 },').replace("pane: 'own'", "pane: 'price'"), CHART))
+    expect(onPrice.ok).toBe(false)
+    expect(String(onPrice.error && (onPrice.error.message || onPrice.error))).toMatch(/own pane/)
+  })
+})

@@ -25,3 +25,9 @@
 
 @media (prefers-reduced-motion: reduce) { .pulse[data-kind='live'] { animation: none; } }
 @media (max-width: 1100px) { .session { display: none; } }
+/* App defect D13 (2026-12-19): on a phone the one-row header ran past the screen edge and "+ Add chart" was off it.
+   There the groups wrap onto a second line instead. */
+@media (max-width: 640px) {
+  .header { flex-wrap: wrap; row-gap: 8px; }
+  .actionsGroup { margin-left: 0; }
+}

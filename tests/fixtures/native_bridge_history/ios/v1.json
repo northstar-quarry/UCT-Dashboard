@@ -1,0 +1,34 @@
+{
+  "platform": "ios",
+  "global": "uctNative",
+  "origin": "https://uctintelligence.com",
+  "bridgeVersion": 1,
+  "properties": ["platform", "bridgeVersion", "shellVersion", "capabilities", "billingMode"],
+  "methods": [
+    "ready", "getAppInfo", "onRoute", "onResume", "onPause",
+    "push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError",
+    "push.onTap", "push.onForeground", "push.clearDelivered",
+    "biometric.isAvailable", "biometric.getLock", "biometric.setLock",
+    "haptics.impact", "haptics.notify", "haptics.select",
+    "share", "saveFile", "openExternal",
+    "statusBar.setStyle",
+    "openAppStore"
+  ],
+  "capabilities": ["native-push", "biometric", "haptics", "share", "saveFile", "openExternal", "status-bar", "app-update", "billing-mode"],
+  "features": {
+    "core": ["ready", "getAppInfo", "onRoute", "onResume", "onPause"],
+    "native-push": ["push.getPermission", "push.requestPermission", "push.register", "push.onToken", "push.onRegistrationError", "push.onTap", "push.onForeground", "push.clearDelivered"],
+    "biometric": ["biometric.isAvailable", "biometric.getLock", "biometric.setLock"],
+    "haptics": ["haptics.impact", "haptics.notify", "haptics.select"],
+    "share": ["share"],
+    "saveFile": ["saveFile"],
+    "openExternal": ["openExternal"],
+    "status-bar": ["statusBar.setStyle"],
+    "app-update": ["openAppStore"],
+    "billing-mode": []
+  },
+  "values": {
+    "platform": "ios",
+    "billingMode": "none"
+  }
+}

@@ -84,19 +84,71 @@ export function cleanWidget(w, types) {
 // order are both this.
 export const inOrder = widgets => [...widgets].sort((a, b) => a.y - b.y || a.x - b.x)
 
+// ── off the grid: a tab in another widget's slot, or a widget floating over the board ──
+// Both live in the widget's own flat options, so a stored board keeps its shape (the server checks shape only):
+//   opts.dock = the id of the widget whose slot it is a tab in      opts.tab = (on that host) the open tab's id
+//   opts.float = true, with opts.fx / fy / fw / fh its box in pixels from the board's top left
+// A widget off the grid keeps a valid x, y, w, h (where it goes back to), but takes no room and blocks nothing.
+export const FLOAT_MIN = Object.freeze({ w: 240, h: 160 })
+export const FLOAT_MAX = Object.freeze({ x: 4000, y: 8000, w: 1600, h: 1200 })
+export const FLOAT_KEYS = Object.freeze(['float', 'fx', 'fy', 'fw', 'fh'])
+export const isDocked = w => typeof w?.opts?.dock === 'string'
+export const isFloating = w => w?.opts?.float === true
+export const isPlaced = w => !isDocked(w) && !isFloating(w)
+// The tabs of one slot in the order they show: the host first, then what was docked into it, in board order.
+export const tabsOf = (widgets, hostId) => {
+  const host = widgets.find(w => w.id === hostId)
+  return host ? [host, ...widgets.filter(w => w.opts?.dock === hostId)] : []
+}
+// The tab a slot shows: its host's `tab` when that is still one of its tabs, else the host itself.
+export const openTab = (widgets, hostId) => {
+  const tabs = tabsOf(widgets, hostId)
+  return tabs.find(t => t.id === tabs[0]?.opts?.tab) || tabs[0] || null
+}
+const clampInt = (v, lo, hi, fallback) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : fallback)
+export const floatBox = (o = {}) => ({
+  fx: clampInt(o.fx, 0, FLOAT_MAX.x, 24), fy: clampInt(o.fy, 0, FLOAT_MAX.y, 24),
+  fw: clampInt(o.fw, FLOAT_MIN.w, FLOAT_MAX.w, 420), fh: clampInt(o.fh, FLOAT_MIN.h, FLOAT_MAX.h, 300),
+})
+const withOpts = (w, patch) => {
+  const opts = { ...(w.opts || {}) }
+  for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete opts[k]; else opts[k] = v }
+  const { opts: _was, ...rest } = w
+  return Object.keys(opts).length ? { ...rest, opts } : rest
+}
+// `pop`: the widget was open in its own window when the board was last saved (JournalWorkspace offers to reopen it).
+const OFF_GRID = Object.freeze({ dock: undefined, tab: undefined, float: undefined, fx: undefined, fy: undefined, fw: undefined, fh: undefined, pop: undefined })
+// Whatever was stored, made consistent: a tab whose host is gone, off the grid itself or the widget itself goes back
+// on the grid; a host's open tab that is not one of its tabs is forgotten; a floating box is brought inside its limits.
+function repairOffGrid(list) {
+  const byId = new Map(list.map(w => [w.id, w]))
+  let out = list.map((w) => {
+    if (isDocked(w)) {
+      const host = byId.get(w.opts.dock)
+      if (!host || host.id === w.id || !isPlaced(host)) return withOpts(w, { dock: undefined })
+      return isFloating(w) ? withOpts(w, { ...FLOAT_KEYS.reduce((a, k) => ({ ...a, [k]: undefined }), {}) }) : w
+    }
+    if (isFloating(w)) return withOpts(w, floatBox(w.opts))
+    return w
+  })
+  out = out.map(w => (typeof w.opts?.tab === 'string' && !out.some(t => t.id === w.opts.tab && t.opts?.dock === w.id) ? withOpts(w, { tab: undefined }) : w))
+  return out
+}
+
 // Every widget settles upward until it rests on the top edge or on another widget, in reading
 // order, so a board never holds an empty band. Two widgets a stored layout put on top of each other
 // come apart here (the later one drops below), so a board that can be read can always be drawn.
 export function settle(widgets) {
   const placed = []
-  for (const w of inOrder(widgets)) {
+  const off = widgets.filter(w => !isPlaced(w))
+  for (const w of inOrder(widgets.filter(isPlaced))) {
     let y = 0
     for (const o of placed) {
       if (o.x < w.x + w.w && w.x < o.x + o.w) y = Math.max(y, o.y + o.h)
     }
     placed.push({ ...w, y })
   }
-  return placed
+  return [...placed, ...off]
 }
 
 // A stored widget list, made safe: each cleaned, ids unique (the first wins), at most MAX_WIDGETS,
@@ -109,10 +161,10 @@ export function cleanWidgets(list, types) {
     const w = cleanWidget(raw, types)
     if (w && !out.some(o => o.id === w.id)) out.push(w)
   }
-  return settle(out)
+  return settle(repairOffGrid(out))
 }
 
-export const rowsOf = widgets => widgets.reduce((n, w) => Math.max(n, w.y + w.h), 0)
+export const rowsOf = widgets => widgets.filter(isPlaced).reduce((n, w) => Math.max(n, w.y + w.h), 0)
 export const copyWidgets = ws => ws.map(w => ({ ...w, ...(w.opts ? { opts: { ...w.opts } } : {}) }))
 
 // ── ids ──
@@ -206,7 +258,7 @@ export function openSlot(widgets, w, h) {
   for (let y = 0; y <= bottom; y++) {
     for (let x = 0; x + w <= COLS; x++) {
       const box = { x, y, w, h }
-      if (!widgets.some(o => overlaps(o, box))) return { x, y }
+      if (!widgets.some(o => isPlaced(o) && overlaps(o, box))) return { x, y }
     }
   }
   return { x: 0, y: bottom }
@@ -220,16 +272,109 @@ export function addWidget(state, type, seed, types, extra = null) {
     const h = Math.max(def.minH, def.h)
     const id = newId('w-', seed, widgetIds(board))
     const made = cleanWidget({ ...(extra || {}), id, type, ...openSlot(board.widgets, w, h), w, h }, types)
-    return made ? edited(board, settle([...board.widgets, made])) : board
+    if (!made) return board
+    // Added as a tab (`extra.opts.dock`): into a slot on this board, and opened there; anywhere else it goes on the grid.
+    const host = isDocked(made) ? board.widgets.find(o => o.id === made.opts.dock) : null
+    if (isDocked(made) && !(host && isPlaced(host))) return edited(board, settle([...board.widgets, withOpts(made, { dock: undefined })]))
+    if (host) return edited(board, settle([...board.widgets.map(o => (o.id === host.id ? withOpts(o, { tab: made.id }) : o)), made]))
+    return edited(board, settle([...board.widgets, made]))
   })
 }
-export const removeWidget = (state, id) => onCurrent(state, board => (
-  board.widgets.some(w => w.id === id) ? edited(board, settle(board.widgets.filter(w => w.id !== id))) : board))
+export const removeWidget = (state, id, types) => onCurrent(state, board => (
+  board.widgets.some(w => w.id === id) ? edited(board, settle(leaveSlot(board.widgets, id, types).filter(w => w.id !== id))) : board))
+// A widget leaving its place (removed, floated, docked elsewhere): when it hosts tabs, its first tab takes over the
+// slot, box and all, and the others become that one's tabs; when it is a tab that was open, its slot shows its host.
+function leaveSlot(widgets, id, types) {
+  const src = widgets.find(w => w.id === id)
+  if (!src) return widgets
+  if (isDocked(src)) return widgets.map(w => (w.id === src.opts.dock && w.opts?.tab === id ? withOpts(w, { tab: undefined }) : w))
+  const tabs = tabsOf(widgets, id).slice(1)
+  if (!tabs.length) return widgets
+  const heir = tabs[0]
+  const open = typeof src.opts?.tab === 'string' && src.opts.tab !== heir.id && tabs.some(t => t.id === src.opts.tab) ? src.opts.tab : undefined
+  return widgets.map((w) => {
+    // cleaned, so the slot grows to the heir's own minimum when the host was smaller (settle then moves what is in the way)
+    if (w.id === heir.id) return cleanWidget(withOpts({ ...w, x: src.x, y: src.y, w: src.w, h: src.h }, { dock: undefined, tab: open }), types) || w
+    if (w.opts?.dock === id) return withOpts(w, { dock: heir.id })
+    if (w.id === id) return withOpts(w, { tab: undefined })
+    return w
+  })
+}
+
+// Into another widget's slot, as a tab (opened). What it hosted comes along as tabs of the same slot.
+export function dockWidget(state, id, hostId, types) {
+  return onCurrent(state, board => {
+    const src = board.widgets.find(w => w.id === id)
+    const host = board.widgets.find(w => w.id === hostId)
+    if (!src || !host || id === hostId || !isPlaced(host) || src.opts?.dock === hostId) return board
+    // A tab moving from another slot first leaves it (that slot shows its host again).
+    const base = isDocked(src) ? leaveSlot(board.widgets, id, types) : board.widgets
+    // The newest tab is last: a slot's tabs read in the order they were added (tabsOf reads board order).
+    // What it hosted follows right behind it.
+    const kids = base.filter(w => w.opts?.dock === id)
+    const moved = [...base.filter(w => w.id !== id && w.opts?.dock !== id), base.find(w => w.id === id), ...kids].map((w) => {
+      if (w.id === id) return cleanWidget(withOpts(w, { ...OFF_GRID, dock: hostId }), types)
+      if (w.opts?.dock === id) return withOpts(w, { dock: hostId })
+      if (w.id === hostId) return withOpts(w, { tab: id })
+      return w
+    })
+    return edited(board, settle(moved))
+  })
+}
+// Out of its slot and back on the board, in the first gap that fits it.
+export function undockWidget(state, id, types) {
+  return onCurrent(state, board => {
+    const src = board.widgets.find(w => w.id === id)
+    if (!src || !isDocked(src)) return board
+    const rest = leaveSlot(board.widgets, id, types).filter(w => w.id !== id)
+    const back = cleanWidget({ ...withOpts(src, { dock: undefined }), ...openSlot(rest, src.w, src.h) }, types)
+    return back ? edited(board, settle([...rest, back])) : board
+  })
+}
+// Which tab a slot shows. The host's own id shows the host.
+export function pickTab(state, hostId, tabId) {
+  return onCurrent(state, board => {
+    const host = board.widgets.find(w => w.id === hostId)
+    if (!host || !tabsOf(board.widgets, hostId).some(t => t.id === tabId)) return board
+    const next = tabId === hostId ? undefined : tabId
+    if ((host.opts?.tab || undefined) === next) return board
+    return edited(board, board.widgets.map(w => (w.id === hostId ? withOpts(w, { tab: next }) : w)))
+  })
+}
+// Over the board, at a box in pixels (from the board's top left). What it hosted stays in the slot.
+export function floatWidget(state, id, box, types) {
+  return onCurrent(state, board => {
+    const src = board.widgets.find(w => w.id === id)
+    if (!src || isFloating(src)) return board
+    const rest = leaveSlot(board.widgets, id, types)
+    return edited(board, settle(rest.map(w => (w.id === id ? cleanWidget(withOpts(w, { ...OFF_GRID, float: true, ...floatBox(box) }), types) : w))))
+  })
+}
+export function moveFloat(state, id, box) {
+  return onCurrent(state, board => {
+    const src = board.widgets.find(w => w.id === id)
+    if (!src || !isFloating(src)) return board
+    const next = floatBox({ ...src.opts, ...box })
+    if (FLOAT_KEYS.slice(1).every(k => src.opts[k] === next[k])) return board
+    return edited(board, board.widgets.map(w => (w.id === id ? withOpts(w, next) : w)))
+  })
+}
+// Back onto the board's grid, in the first gap that fits it.
+export function dropFloat(state, id, types) {
+  return onCurrent(state, board => {
+    const src = board.widgets.find(w => w.id === id)
+    if (!src || !isFloating(src)) return board
+    const rest = board.widgets.filter(w => w.id !== id)
+    const back = cleanWidget({ ...withOpts(src, OFF_GRID), ...openSlot(rest, src.w, src.h) }, types)
+    return back ? edited(board, settle([...rest, back])) : board
+  })
+}
 export function duplicateWidget(state, id, seed, types) {
   return onCurrent(state, board => {
     const src = board.widgets.find(w => w.id === id)
     if (!src || board.widgets.length >= MAX_WIDGETS) return board
-    const copy = cleanWidget({ ...src, id: newId('w-', seed, widgetIds(board)), ...openSlot(board.widgets, src.w, src.h) }, types)
+    // A copy always lands on the grid, whatever the original is (a tab, floating).
+    const copy = cleanWidget({ ...withOpts(src, OFF_GRID), id: newId('w-', seed, widgetIds(board)), ...openSlot(board.widgets, src.w, src.h) }, types)
     return copy ? edited(board, settle([...board.widgets, copy])) : board
   })
 }
@@ -256,8 +401,8 @@ export function setWidget(state, id, patch, types) {
 export function acceptLayout(state, proposed, types) {
   return onCurrent(state, board => {
     if (!Array.isArray(proposed)) return board
-    const next = []
-    for (const w of board.widgets) {
+    const next = board.widgets.filter(w => !isPlaced(w))
+    for (const w of board.widgets.filter(isPlaced)) {
       const p = proposed.find(q => q && q.i === w.id)
       const c = p && cleanWidget({ ...w, x: p.x, y: p.y, w: p.w, h: p.h }, types)
       if (!c) return board
@@ -274,7 +419,7 @@ export function acceptLayout(state, proposed, types) {
 export function nudgeWidget(state, id, dir, resize, types) {
   return onCurrent(state, board => {
     const src = board.widgets.find(w => w.id === id)
-    if (!src || !['left', 'right', 'up', 'down'].includes(dir)) return board
+    if (!src || !isPlaced(src) || !['left', 'right', 'up', 'down'].includes(dir)) return board
     const def = defOf(types, src.type)
     const d = dir === 'right' || dir === 'down' ? 1 : -1
     const wide = dir === 'left' || dir === 'right'
@@ -290,7 +435,7 @@ export function nudgeWidget(state, id, dir, resize, types) {
       if (x < 0 || x + src.w > COLS) return board
       box = { ...src, x, y: src.y - 0.5 }
     } else {
-      const shared = board.widgets.filter(w => w.id !== id && w.x < src.x + src.w && src.x < w.x + w.w)
+      const shared = board.widgets.filter(w => w.id !== id && isPlaced(w) && w.x < src.x + src.w && src.x < w.x + w.w)
       const next = d > 0
         ? shared.filter(w => w.y >= src.y + src.h).sort((p, q) => p.y - q.y || p.x - q.x)[0]
         : shared.filter(w => w.y + w.h <= src.y).sort((p, q) => q.y - p.y || q.x - p.x)[0]

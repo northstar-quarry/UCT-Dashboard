@@ -6,15 +6,16 @@
  *   and the SAVED board keeps its chart either way, so switching back on restores it untouched.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { AuthContext } from '../../../context/AuthContext'
 
 const setPref = vi.fn()
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref }) }))
 vi.mock('./BreadthDrillBoard', () => ({
-  default: ({ board }) => (
+  default: ({ board, onBoardChange }) => (
     <div data-testid="board">
       {board.widgets.map((w) => <span key={w.id} data-testid="widget" data-id={w.id} />)}
+      <button data-testid="resize" onClick={() => onBoardChange((b) => ({ ...b, split: 401 }))} />
     </div>
   ),
 }))
@@ -55,11 +56,23 @@ describe('the drill chart and the Terminal-Next withdrawal', () => {
 
   it('the SAVED board keeps the chart, so switching back on restores it untouched', () => {
     const { unmount } = openAs({ cohortsWithdrawn: ['terminal-next'] })
+    fireEvent.click(screen.getByTestId('resize'))                 // a member change while withdrawn
     unmount()                                                     // flushes the pending save
     const saves = setPref.mock.calls.filter(([k]) => k === DRILL_BOARD_PREF)
     expect(saves.length).toBeGreaterThan(0)
     const saved = JSON.parse(saves.at(-1)[1])
     expect(saved.widgets.length).toBe(2)                          // the chart was never written away
+  })
+})
+
+// Lane M1 (2026-12-20): an open used to save its board 500 ms later even untouched, so a default-seeded board (opened
+// before the preferences answered, or after a refused read) replaced the member's saved one.
+describe('a board nobody changed is never saved', () => {
+  it('an untouched open writes nothing, after the save delay or when it closes', async () => {
+    const { unmount } = openAs({ cohortsWithdrawn: [] })
+    await act(async () => { await new Promise((r) => setTimeout(r, 700)) })   // past the 500 ms save
+    unmount()
+    expect(setPref.mock.calls.filter(([k]) => k === DRILL_BOARD_PREF)).toEqual([])
   })
 })
 

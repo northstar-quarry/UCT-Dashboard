@@ -10,7 +10,7 @@
 //     painted  what the chart's first frame is built from: 'device' | 'server' | another store source | 'none'
 //     reason   the device rule's verdict (barStore/prefetch.deviceVerdict): 'paints', or the rule that refused
 //     why      when the device copy was not the paint, the WORKER's rule (engine.why, asynchronously):
-//              'ok' | 'seed-only:<overlay rule>' | seed-short | no-file | missing | split | bad | no-engine | no-client
+//              'ok' (also the seed alone while nothing newer exists: engine._seedOnlyWhy) | 'seed-only:<overlay rule>' | seed-short | no-file | missing | split | bad | no-engine | no-client
 //              | no-ext-file; a symbol the EXT pack holds reads the same rule behind 'ext:' ('ext:seed-only:minute')
 //     pack     which file holds the symbol (packOfWhy, from the worker's rule; asked for a device paint too):
 //              'main' | 'ext' | 'missing' (a main pack is held, the symbol is in neither) | 'no-ext-file' (not in the
@@ -39,6 +39,8 @@
 //              out; `ms` from the race's start. null: no intraday prepare raced
 //     ops      (2026-12-09) what the worker still owed the page (client.pendingOps): {sent: [{op, sym, tf, ms, pos}], sentN,
 //              waiting, mine}; `pos` 0 is the oldest message sent, `mine` the position of this switch's own read (null: none)
+//     rt       (2026-12-19) where this chart's own device reads of the last 5 s spent their time (client.opTimes): a list,
+//              oldest first, of {op, sym, tf, u, n, bg, at, q, sv, open, read, out, dl, cont, tot, pc}; null: none
 //     join     (2026-12-10) what became of the device copies just offered to this chart's key (persist.deviceTrailOf): a list,
 //              oldest first, of {ago, why, vouched, through, last, tail, dev}; null: none in the last 5 s
 //     bars     (2026-12-10) the bars the page's store held at the commit: {held (a chart or a pin on them: no budget may drop

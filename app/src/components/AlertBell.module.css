@@ -86,6 +86,13 @@
   padding: 2px 6px;
 }
 .markAll:hover { text-decoration: underline; }
+/* QA pass 4 (2026-12-21): "Mark all read" and "Price alerts" were 15 px tall at 9 px type in the phone app's alert
+   list. On touch they are a 44 px target in readable type; the drawn row is unchanged (the box reaches past it). */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .markAll { position: relative; font-size: 11px; }
+  .markAll::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap-min, 44px); transform: translateY(-50%); }
+}
+.headerActions { display: inline-flex; align-items: center; gap: 4px; }
 
 .empty {
   padding: 24px 14px;

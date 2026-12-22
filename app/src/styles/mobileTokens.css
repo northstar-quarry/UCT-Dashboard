@@ -1,0 +1,58 @@
+/* app/src/styles/mobileTokens.css — the phone + tablet (touch) token layer (iOS app program, 2026-12-19).
+ *
+ * Spec: reports/ios-app-research-2026-12/app-design-language.md §2. Every value DERIVES from tokens.css (derive, never
+ * restate); nothing here applies at >= 1025px with a mouse, so desktop renders exactly as before.
+ *
+ * ⭐ ONE up/down authority on touch: `--m-up`/`--m-down` ARE `--gain`/`--loss` (the chart's candle colours), so a row
+ * and its chart always agree. New touch components read `--m-up`/`--m-down` (or `--gain`/`--loss`), never the
+ * Signature literals (#3fbf9a / #e8665a) or Tailwind greens.
+ */
+:root {
+  --m-up: var(--gain);
+  --m-down: var(--loss);
+  --m-up-ink: var(--success-ink, var(--gain));
+  --m-down-ink: var(--danger-ink, var(--loss));
+  --m-accent: var(--ut-gold);
+  --m-ink: var(--signature-text, var(--text-bright));
+  --m-ink-2: var(--signature-dim, var(--text-muted));
+  --m-ink-3: var(--signature-faint, var(--text-muted));
+  --m-line: var(--signature-line, var(--border));
+  --m-hit: var(--tap-min);
+  /* The bottom tab bar (owner decision 2026-12-19, iOS app plan v2 §14). 0 wherever the bar is not shown: Layout
+     reserves exactly this, and a viewport-locked route subtracts exactly this. Set non-zero only under TOUCH below. */
+  --m-tabbar-h: 0px;
+  --m-tabbar-row: 56px;
+  /* What a fixed, bottom-anchored control must clear: the tab bar where it shows, else the home indicator. */
+  --m-float-base: env(safe-area-inset-bottom, 0px);
+  /* The joystick hub's anchor (every hub piece is `calc(var(--m-hub-base) + Npx)`, hub/constants.js). Its lowest piece,
+     the feedback bubble, sits 16 px above the anchor and the admin Report button 12 px: with the bar showing, the
+     anchor rises to the bar's top less 4 px, so both clear the bar and the pad keeps its own spacing above them. */
+  --m-hub-base: env(safe-area-inset-bottom, 0px);
+  --m-gutter: 16px;
+  --m-glass: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+
+/* TOUCH (canonical: breakpoints.css). */
+@media (max-width: 1024px) {
+  :root {
+    --m-tabbar-h: calc(var(--m-tabbar-row) + env(safe-area-inset-bottom, 0px));
+    --m-float-base: max(var(--m-tabbar-h), env(safe-area-inset-bottom, 0px));
+    --m-hub-base: max(calc(var(--m-tabbar-h) - 4px), env(safe-area-inset-bottom, 0px));
+  }
+  /* WebKit draws native <select>, date and time controls LIGHT unless the page declares a dark scheme: on iPhone the
+     Open Flow filters and the box beside the Terminal clock rendered as unreadable white boxes (mobile UX audit
+     problem 5). Light theme keeps the light scheme. Touch only: desktop scrollbars and controls are unchanged. */
+  :root:not([data-theme='light']) { color-scheme: dark; }
+  :root[data-theme='light'] { color-scheme: light; }
+}
+
+/* The full-screen phone chart owns the whole viewport: no tab bar there (owner decision), so nothing is reserved. */
+@media (max-width: 1024px) {
+  :root[data-mobile-chart-shell] { --m-tabbar-h: 0px; --m-float-base: env(safe-area-inset-bottom, 0px);
+    --m-hub-base: env(safe-area-inset-bottom, 0px); }
+}
+/* A rotated phone outside the chart: a compact bar. */
+@media (max-width: 1024px) and (orientation: landscape) and (max-height: 500px) {
+  :root { --m-tabbar-row: 44px; }
+}
+/* An iPad in landscape at >= 1025 px with a touch screen keeps the desktop rail, so it gets no tab bar either. */

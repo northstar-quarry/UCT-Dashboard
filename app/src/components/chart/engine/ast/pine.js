@@ -31073,6 +31073,8 @@ function translatePineResult(source, opts = {}) {
   let overlay = null
   // PRICE-SCALE JOIN: which scale the declaration puts the script on (`declarationScale`).
   let declScale = null
+  // How the declaration says every plot's number reads (`declarationFormat`): `'percent'`, or null.
+  let declFormat = null
   const levels = []
   /** ⭐⭐ e96 — every `hline(…)` the script writes, bare (`hline(70)`) or bound to a handle
    *  (`h = hline(70)`), in source order: its arguments and the scope they were written in.
@@ -31770,6 +31772,7 @@ function translatePineResult(source, opts = {}) {
       // here in the tokens and was walked past.
       overlay = declarationOverlay(toks)
       declScale = declarationScale(toks)
+      declFormat = declarationFormat(toks)
       notes.push(noteOf('pine:declaration',
         'the indicator() declaration decides how a chart draws, and a screen reads none of it',
         first))
@@ -31792,6 +31795,8 @@ function translatePineResult(source, opts = {}) {
       for (const argName of DECLARATION_PRESENTATION_ARGS) {
         const a = callNamedArgToks(toks, argName)
         if (!a) continue
+        // (a percent format IS carried, `presentation.format`, so it is not listed as left behind)
+        if (argName === 'format' && declFormat) continue
         notes.push(noteOf('pine:chart-only', chartOnlyNote(word, { arg: argName }), a.nameTok))
       }
       continue
@@ -31810,6 +31815,7 @@ function translatePineResult(source, opts = {}) {
         title = firstString ? firstString.value : null
         overlay = declarationOverlay(toks)
         declScale = declarationScale(toks)
+        declFormat = declarationFormat(toks)
         notes.push(noteOf('pine:strategy-chart', STRATEGY_CHART_NOTE, first))
         calcBarsDeclared(toks, word)
         continue
@@ -33716,6 +33722,13 @@ function translatePineResult(source, opts = {}) {
    */
   const runObjectPass = () => {
   let objectPass = { program: null, diagnostics: null }
+  // ⭐⭐ (2026-12-20) THE INPUTS THE OBJECT PROGRAM READ, for the member door (`objectInputReads: true`,
+  // `builderInputs.withDrawingInputs`). Every Resolver the pass builds records the `input.*` calls it
+  // resolved (`usedInputs`, the entry shape `inputsFolded` carries); the last pass's are surfaced,
+  // non-enumerable, on its program (`_inputsRead`), so the program's JSON and every digest are unchanged.
+  // ⚰️ An input only a drawing reads (`if array.size(lbls) > keep`) was recorded by no output and so was
+  // never declared: the drawing kept the author's 20 and the member had no setting to move it.
+  const objectPassResolvers = []
   try {
     // ⛔ THE OBJECT PASS IS A SECOND ENTRY POINT AND NEEDS THE SAME BOUND. It
     // builds its own Resolver, so without this it buys a fresh step budget after
@@ -33725,7 +33738,7 @@ function translatePineResult(source, opts = {}) {
     // and by nothing else. Unset, this pass behaves byte-identically to before.
     // ⭐ C18 — `runtimeCheck` is the member door's compile check for values read
     // from the runtime lane (`buildObjectProgram`, `rtCheck`); see below.
-    const runPass = (runtimeCheck, runtimeExclude, runtimeKinds) => buildObjectProgram(stmts, source, env, (scope) => {
+    const runPass = (runtimeCheck, runtimeExclude, runtimeKinds) => (objectPassResolvers.length = 0, buildObjectProgram(stmts, source, env, (scope) => {
       // ⭐⭐ R2 — THE FACTORY HONOURS THE SCOPE IT IS HANDED, AND IT NEVER DID.
       //
       // ⚰️ MEASURED 2026-09-13. The signature was `() => …`: every caller has
@@ -33783,6 +33796,7 @@ function translatePineResult(source, opts = {}) {
       if (opts.declareInputs) {
         r.declareInputs = opts.declareInputs === 'all' ? 'all' : new Set(opts.declareInputs)
       }
+      if (opts.objectInputReads === true) objectPassResolvers.push(r)
       return r
     }, bindingByStatement, {
       rawTrees: opts.objectRawTrees === true,
@@ -33802,7 +33816,7 @@ function translatePineResult(source, opts = {}) {
       hostLane: isHostLane(opts),
       runtimeExclude,
       runtimeKinds,
-    })
+    }))
     const check = typeof opts.objectRuntimeCheck === 'function' ? opts.objectRuntimeCheck : null
     // ⭐⭐ C20 — THE PASS WITHOUT THE RUNTIME LANE COMES FIRST, because it is the
     // answer whenever the runtime lane cannot help — and the runtime lane is only
@@ -33874,6 +33888,20 @@ function translatePineResult(source, opts = {}) {
       }
     }
     if (objectPass) { delete objectPass.runtimeSpecs; delete objectPass.runtimeKeys }
+    if (opts.objectInputReads === true && objectPass && objectPass.program) {
+      const read = new Map()
+      for (const r of objectPassResolvers) {
+        for (const e of r.usedInputs.values()) if (e && e.name && !read.has(e.name)) read.set(e.name, { ...e })
+      }
+      // ⛔ AN INPUT ANY OBJECT TREE READ IN A WINDOW (or a displacement) is stamped, as `_colourInputs` is: it was
+      // folded to its literal there, so declaring it would move one coordinate and leave the window behind.
+      for (const r of objectPassResolvers) {
+        for (const [n, e] of read) {
+          if ((r.windowBoundInputs && r.windowBoundInputs.has(n)) || (r.displacementBoundInputs && r.displacementBoundInputs.has(n))) e.windowBound = true
+        }
+      }
+      Object.defineProperty(objectPass.program, '_inputsRead', { value: [...read.values()], enumerable: false })
+    }
   } catch (err) {
     // ⛔ THE MESSAGE SURVIVES. A bare `{failed:true}` says a script defeated the
     // object reader and nothing about how, which is a diagnostic that cannot be
@@ -34174,6 +34202,8 @@ function translatePineResult(source, opts = {}) {
       overlay,
       // Present only when the declaration passes `scale =`, so every other result keeps its shape.
       ...(declScale ? { scale: declScale } : {}),
+      // Present only when the declaration passes `format = format.percent` (`declarationFormat`).
+      ...(declFormat ? { format: declFormat } : {}),
       levels,
       // ⭐ e96 — the `hline`s this door could not read, by ordinal and reason; present only when there are any.
       ...(levelsWithheld.length ? { levelsWithheld } : {}),
@@ -37544,6 +37574,12 @@ function outputPresentation(args, ctx) {
   // ⭐⭐ (2026-12-14, set d picture-D005) `histbase`: where a histogram's bars grow from (`presentation.histogramBaseline`)
   const hb = numberValue((arg('histbase') || {}).value)
   if (hb !== null) pres.base = hb
+  // `plot(..., format = format.percent)`: this one plot's number reads as a percent, whatever the declaration says; any
+  // other format constant it names keeps it off the declaration's percent (`PLOT_FORMATS`). Absent stays absent.
+  const fmt = kind === 'plot' ? arg('format') : null
+  if (fmt && fmt.value && fmt.value.type === 'name' && Object.prototype.hasOwnProperty.call(PLOT_FORMATS, fmt.value.name)) {
+    pres.format = PLOT_FORMATS[fmt.value.name]
+  }
 
   // ⭐⭐ C3A — A MARKER CALL'S `style=` IS A SHAPE, NOT A PLOT STYLE.
   //
@@ -37813,6 +37849,19 @@ function declarationScale(toks) {
   }
   return 'other'
 }
+
+/** `indicator(..., format = format.percent)`: every plot's number reads as a percent on the legend and the scale.
+ *  `'percent'` for exactly that constant; `null` for an absent argument, another constant or an expression (the chart
+ *  then formats the number its own way, as before, and the argument is listed as chart-only). */
+function declarationFormat(toks) {
+  const a = callNamedArgToks(toks, 'format')
+  if (!a) return null
+  const v = a.value
+  return v.length === 1 && v[0].kind === 'ident' && v[0].value === 'format.percent' ? 'percent' : null
+}
+/** What a plot's own `format =` says: a percent, or a format that is not one (which keeps the plot off the
+ *  declaration's percent). `format.inherit` is the declaration's, so it is not listed. */
+const PLOT_FORMATS = Object.freeze({ 'format.percent': 'percent', 'format.price': 'other', 'format.volume': 'other', 'format.mintick': 'other' })
 
 /** ⭐⭐ P0 0H (2026-10-05) — ONE NAMED ARGUMENT OF THE FIRST CALL IN A STATEMENT,
  *  as its value tokens, or `null` when the call does not pass it.

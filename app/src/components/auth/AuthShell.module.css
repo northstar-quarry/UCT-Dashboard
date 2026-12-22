@@ -114,7 +114,9 @@
 /* Touch tier: the lockup and the legal links hold the 44 px floor (wave 15 measured the old brand link at 29 px). */
 @media (max-width: 1024px) {
   .lockup { min-height: var(--tap-min); }
-  .below a { display: inline-flex; align-items: center; min-height: var(--tap-min); padding: 0 6px; }
+  /* QA pass 3 follow-up: "Help" was 37 px wide; each legal link is at least a 44 px square (min-width), gap trimmed to match */
+  .below { gap: 6px; }
+  .below a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); min-width: var(--tap-min); padding: 0 6px; }
 }
 
 @media (max-width: 640px) {

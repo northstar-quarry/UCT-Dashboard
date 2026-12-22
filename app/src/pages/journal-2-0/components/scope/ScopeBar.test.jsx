@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useSearchParams } from 'react-router-dom'
 
@@ -69,22 +69,31 @@ describe('ScopeBar — facets (desktop)', () => {
   it("renders the 6 facets for surface='journal'", () => {
     renderBar()
     // account · date · symbol · side · setup · tag
-    expect(screen.getByLabelText('Account')).toBeInTheDocument()
-    expect(screen.getByLabelText('From date')).toBeInTheDocument()
-    expect(screen.getByLabelText('To date')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Account: / })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Date range: All time' })).toBeInTheDocument()
     expect(screen.getByLabelText('Symbol starts-with filter')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Long' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Short' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Side: All sides' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Setup/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Tag/ })).toBeInTheDocument()
   })
 
-  it('account dropdown lists All Accounts + each account', () => {
+  it('account dropdown lists All accounts + each account', async () => {
     renderBar()
-    const select = screen.getByLabelText('Account')
-    expect(within(select).getByText('All Accounts')).toBeInTheDocument()
-    expect(within(select).getByText('Robinhood')).toBeInTheDocument()
-    expect(within(select).getByText('Fidelity')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Account: / }))
+    const list = await screen.findByRole('listbox', { name: 'Account' })
+    expect(within(list).getByRole('option', { name: 'All accounts' })).toBeInTheDocument()
+    expect(within(list).getByRole('option', { name: 'Robinhood' })).toBeInTheDocument()
+    expect(within(list).getByRole('option', { name: 'Fidelity' })).toBeInTheDocument()
+  })
+
+  it('the side menu sets one side, and All sides clears it, in one write each', async () => {
+    renderBar()
+    fireEvent.click(screen.getByRole('button', { name: 'Side: All sides' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Short' }))
+    expect(screen.getByTestId('qs').textContent).toContain('sc_side=Short')
+    fireEvent.click(screen.getByRole('button', { name: 'Side: Short' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'All sides' }))
+    expect(screen.getByTestId('qs').textContent).not.toContain('sc_side')
   })
 
   it('typing a symbol writes sc_sym to the URL', async () => {
@@ -96,18 +105,28 @@ describe('ScopeBar — facets (desktop)', () => {
 })
 
 describe('ScopeBar — date facet muting (Calendar)', () => {
-  it('muted/disabled date inputs + explanatory note when dateApplies=false', () => {
+  it('the calendar sets its own dates: no range is offered there at all', () => {
     renderBar({ dateApplies: false })
-    expect(screen.getByLabelText('From date')).toBeDisabled()
-    expect(screen.getByLabelText('To date')).toBeDisabled()
-    expect(
-      screen.getByText(/calendar sets its own dates/i),
-    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Date range/ })).toBeNull()
+    expect(screen.queryByLabelText('From date')).toBeNull()
   })
 
-  it('date inputs are enabled by default (dateApplies=true)', () => {
-    renderBar()
+  it('a preset sets both dates at once; Custom dates opens the two date boxes; a range no preset makes reads Custom', async () => {
+    const { unmount } = renderBar()
+    expect(screen.queryByLabelText('From date')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Date range: All time' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Year to date' }))
+    const qs = screen.getByTestId('qs').textContent
+    expect(qs).toContain('sc_from=')
+    expect(qs).toContain('sc_to=')
+    expect(screen.getByRole('button', { name: 'Date range: Year to date' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Date range: Year to date' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Custom dates' }))
     expect(screen.getByLabelText('From date')).not.toBeDisabled()
+    unmount()
+    renderBar({}, { route: '/journal?sc_from=2020-01-02&sc_to=2020-02-03&sc_v=1' })
+    expect(screen.getByRole('button', { name: 'Date range: Custom dates' })).toBeInTheDocument()
+    expect(screen.getByLabelText('From date').value).toBe('2020-01-02')
   })
 })
 
@@ -189,6 +208,7 @@ describe('ScopeBar — filtered export (A11)', () => {
       })
     renderBar({}, { route: '/journal?sc_setup=VCP&sc_v=1' })
 
+    await user.click(screen.getByRole('button', { name: /^Export/ }))
     await user.click(screen.getByRole('button', { name: /Export CSV/i }))
 
     expect(href).toContain('/api/j2/trades/export')
@@ -208,6 +228,7 @@ describe('ScopeBar — filtered export (A11)', () => {
       })
     renderBar({}, { route: '/journal?sc_setup=VCP&sc_v=1' })
 
+    await user.click(screen.getByRole('button', { name: /^Export/ }))
     await user.click(screen.getByRole('button', { name: /Export CSV/i }))
 
     // The codec ALWAYS emits limit=50&offset=0 (correct for the trades TABLE),
@@ -231,6 +252,7 @@ describe('ScopeBar — filtered export (A11)', () => {
       })
     renderBar({}, { route: '/journal?sc_setup=VCP&sc_v=1' })
 
+    await user.click(screen.getByRole('button', { name: /^Export/ }))
     await user.click(screen.getByRole('button', { name: /Export JSON/i }))
 
     expect(href).toContain('format=json')

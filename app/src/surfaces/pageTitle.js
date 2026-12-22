@@ -53,9 +53,30 @@ export function noteDocumentTitle(noteTitle) {
   const t = typeof noteTitle === 'string' ? noteTitle.trim() : ''
   return `${t || 'Untitled'} · Notebook · ${APP_BRAND}`
 }
+/** ⛔ QA pass 3 (2026-12-21): the member pages the manifest + NAV_ITEMS cannot name kept whatever title the page
+ *  before them left, or index.html's build-time "UCT Intelligence: Coming soon" on a cold open of Today (the phone
+ *  app's home). Lane Y4's place recorder reads document.title, so "Pick up where you left off" on the member's other
+ *  devices offered "UCT Intelligence: Coming soon" (a Today visit) and "Settings" (a /research/NVDA visit).
+ *  The words are the ones the phone's top bar already shows for these paths (MobileNav ROUTE_TITLES) or the
+ *  page's own heading (/alerts: "Price alerts"). */
+export const MEMBER_PAGE_TITLES = [
+  ['/today', brandedTitle('Today')],
+  ['/alerts', brandedTitle('Price alerts')],
+  ['/setup-library', brandedTitle('Setup Library')],
+  ['/formulas/library', brandedTitle('Formula library')],
+  ['/research', brandedTitle('Research')],
+  // QA pass 3 follow-up (O11): its top bar already read "Delete account"; its tab kept "Coming soon".
+  ['/account/delete', brandedTitle('Delete account')],
+  // QA pass 4 (2026-12-21): the menu's "UCT Terminal" opens /terminal, and a member the Terminal does not admit
+  // (the App Review account's cohort) is sent on to /calendar, which no nav entry names: a cold open kept the
+  // build-time title, and Today on the reviewer's second device offered "UCT Intelligence: Coming soon". The
+  // name is the menu's and the phone top bar's own (MobileNav ROUTE_TITLES).
+  ['/calendar', brandedTitle('UCT Terminal')],
+]
 export const EXPLICIT_TITLES = [
   ['/journal/notebook', NOTEBOOK_TITLE],
   ['/settings', SETTINGS_TITLE],
+  ...MEMBER_PAGE_TITLES,
 ]
 
 /** The document title for `pathname`, or `null` when this route is out of

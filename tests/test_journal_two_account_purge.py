@@ -197,7 +197,13 @@ _SELF_ENSURED_ELSEWHERE = {
     "inbound_alert_receipts": "api/services/inbound_alerts.py",
     "user_alerts": "api/services/alert_durability.py",
     "web_push_subscriptions": "api/services/web_push.py",
+    "app_push_devices": "api/services/app_push.py",
+    "app_push_prefs": "api/services/app_push.py",
+    "app_push_settings": "api/services/app_push.py",
+    "app_device_credentials": "api/services/device_login.py",
+    "app_session_handoffs": "api/services/device_login.py",
     "screener_saved_screens": "api/services/screener/saved_screens.py",
+    "ai_consent": "api/services/ai_consent.py",
     "user_totp": "api/services/totp_service.py",
     "user_backup_codes": "api/services/totp_service.py",
     "ics_export_token_state": "api/services/ics_export_token.py",
@@ -295,6 +301,10 @@ def _seed_full_manifest(conn, user_id: str, tag: str) -> dict[str, str]:
     from api.services import indicator_alert_service as ias
     for ddl in (ias._SCHEMA, afl._SCHEMA, arm._SCHEMA):
         conn.executescript(ddl)
+    # The phone apps' widget / share-sheet credentials and share receipts (app_extensions.py, lane
+    # X11), likewise: that module creates them in auth.db on its first connection.
+    from api.services import app_extensions as apx
+    conn.executescript(apx._SCHEMA)
     # The alert and census tables (owner-approved 2026-10-30), from each owning module's DDL.
     for table, module_file in _SELF_ENSURED_ELSEWHERE.items():
         conn.execute(_owning_ddl(table, module_file))

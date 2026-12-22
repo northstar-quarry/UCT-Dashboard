@@ -28,6 +28,7 @@ def store(tmp_path, monkeypatch):
     path = tmp_path / "desktop_events.db"
     monkeypatch.setenv("DESKTOP_EVENTS_DB_PATH", str(path))
     monkeypatch.delenv(de.KILL_SWITCH, raising=False)
+    monkeypatch.delenv(de.APP_KILL_SWITCH, raising=False)
     monkeypatch.setattr(de, "_last_prune", 0.0)
     return path
 
@@ -298,4 +299,107 @@ def test_the_door_is_mounted_on_the_real_app():
     from api.main import app
     paths = {(m, r.path) for r in app.routes for m in getattr(r, "methods", ()) or ()}
     assert ("POST", "/api/desktop/event") in paths
+    assert ("POST", "/api/app/event") in paths
     assert ("GET", "/api/admin/desktop-events") in paths
+
+
+# ── The phone apps (iOS program PR-3): one store, a client column, their own switch ──────────────
+
+IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 UCTApp/ios/1.0.0"
+
+
+def _ios(**over):
+    e = {"event": "launch_ok", "shell_version": "1.0.0", "os": "ios-18.2", "install": INSTALL_A}
+    e.update(over)
+    return e
+
+
+def test_each_client_has_its_own_event_set_and_os_pattern(store):
+    ok = de.record_events([_ios(), _ios(event="push_error", error_code="denied"),
+                           _ios(event="renderer_crash", error_code="web_content_terminated")],
+                          user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    assert ok == {"stored": 3, "dropped": 0, "invalid": 0}
+    assert {r["client"] for r in _rows(store)} == {"ios"}
+    for bad in (_ios(os="win32"), _ios(event="gpu_crash"), _ios(event="desk_restored"), _ios(os="ios 18")):
+        assert de.record_events([bad], user_id=None, ip="1.1.1.1", now=NOW, client="ios")["invalid"] == 1, bad
+    # the desktop set is unchanged: no phone event, no phone OS, no phone error code
+    for bad in (_ev(event="push_registered"), _ev(os="ios-18.2"), _ev(event="renderer_crash", error_code="denied")):
+        assert de.record_events([bad], user_id=None, ip="1.1.1.1", now=NOW)["invalid"] == 1, bad
+    assert de.record_events([_ev()], user_id=None, ip="1.1.1.1", now=NOW, client="windows-phone")["invalid"] == 1
+
+
+def test_an_older_store_gains_the_client_column_and_its_rows_read_as_desktop(store):
+    c = sqlite3.connect(store)
+    c.executescript(de._SCHEMA.replace(",\n    client        TEXT NOT NULL DEFAULT 'desktop'", ""))
+    c.execute("INSERT INTO desktop_events (created_at, event, shell_version, os, rate_key) VALUES (?,?,?,?,?)",
+              (NOW, "launch_ok", "0.1.4", "win32", "k"))
+    c.commit()
+    assert "client" not in {r[1] for r in c.execute("PRAGMA table_info(desktop_events)")}   # control
+    c.close()
+    de._initialised.discard(str(store))
+    de.record_events([_ios()], user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    assert [r["client"] for r in _rows(store)] == ["desktop", "ios"]
+
+
+def test_halts_are_per_client_and_say_which_app(store):
+    for inst, ip in ((INSTALL_A, "1.1.1.1"), (INSTALL_B, "2.2.2.2")):
+        de.record_events([_ios(event="renderer_crash", error_code="web_content_terminated", install=inst)],
+                         user_id=None, ip=ip, now=_et(8), client="ios")
+    # one desktop machine with the same version and event is not a second machine of the iOS build
+    de.record_events([_ev(event="renderer_crash", error_code="crashed", shell_version="1.0.0")],
+                     user_id=None, ip="3.3.3.3", now=_et(8))
+    t = de.halt_triggers(now=_et(8) + 1)
+    assert [(x["client"], x["machines"]) for x in t] == [("ios", 2)]
+    posts = []
+    assert de.alert_tick(now=_et(9), post=posts.append) == {"halts": 1, "digest": 1}
+    assert posts[0].startswith("iOS app HALT: renderer_crash (web_content_terminated) on 1.0.0")
+    assert posts[1].startswith("Desktop + iOS app, last 24 h") and "- ios renderer_crash" in posts[1]
+
+
+def test_the_app_switch_silences_the_phones_and_never_the_desktop(store, monkeypatch):
+    for inst, ip in ((INSTALL_A, "1.1.1.1"), (INSTALL_B, "2.2.2.2")):
+        de.record_events([_ios(event="renderer_crash", error_code="web_content_terminated", install=inst)],
+                         user_id=None, ip=ip, now=_et(8), client="ios")
+        de.record_events([_ev(event="gpu_crash", error_code="crashed", install=inst)],
+                         user_id=None, ip=ip, now=_et(8))
+    monkeypatch.setenv(de.APP_KILL_SWITCH, "0")
+    assert de.enabled("desktop") and not de.enabled("ios") and not de.enabled("android")
+    posts = []
+    de.alert_tick(now=_et(9), post=posts.append)
+    assert any(p.startswith("Desktop HALT: gpu_crash") for p in posts)
+    assert not any("ios" in p.lower() for p in posts)
+
+
+def test_the_app_door_takes_the_client_from_the_body_or_the_user_agent(client, store):
+    r = client.post("/api/app/event", json={"client": "ios", "events": [_ios()]})
+    assert r.json() == {"ok": True, "enabled": True, "stored": 1, "dropped": 0, "invalid": 0}
+    r = client.post("/api/app/event", json=_ios(event="first_signin"), headers={"user-agent": IOS_UA})
+    assert r.json()["stored"] == 1
+    r = client.post("/api/app/event", json={"client": "desktop", "events": [_ev()]})
+    assert r.json()["stored"] == 1
+    assert [x["client"] for x in _rows(store)] == ["ios", "ios", "desktop"]
+    assert client.post("/api/app/event", json=_ios()).status_code == 400                    # a browser names nothing
+    assert client.post("/api/app/event", json={"client": "web", "events": [_ios()]}).status_code == 400
+
+
+def test_the_desktop_alias_is_always_desktop(client, store):
+    r = client.post("/api/desktop/event", json={"client": "ios", "events": [_ios()]}, headers={"user-agent": IOS_UA})
+    assert r.json()["invalid"] == 1 and (not store.exists() or _rows(store) == [])
+
+
+def test_each_door_answers_its_own_switch(client, store, monkeypatch):
+    monkeypatch.setenv(de.APP_KILL_SWITCH, "off")
+    assert client.post("/api/app/event", json={"client": "ios", "events": [_ios()]}).json()["enabled"] is False
+    assert client.post("/api/desktop/event", json=_ev()).json()["stored"] == 1
+    monkeypatch.delenv(de.APP_KILL_SWITCH)
+    monkeypatch.setenv(de.KILL_SWITCH, "off")
+    assert client.post("/api/app/event", json={"client": "desktop", "events": [_ev()]}).json()["enabled"] is False
+    assert client.post("/api/app/event", json={"client": "ios", "events": [_ios()]}).json()["stored"] == 1
+
+
+def test_the_update_required_screen_is_a_phone_event_only(store):
+    """The iOS shell reports when it shows its update-required screen (below APP_MIN_VERSION_IOS)."""
+    out = de.record_events([_ios(event="update_required")], user_id=None, ip="1.1.1.1", now=NOW, client="ios")
+    assert out == {"stored": 1, "dropped": 0, "invalid": 0}
+    assert [(r["client"], r["event"]) for r in _rows(store)] == [("ios", "update_required")]
+    assert de.record_events([_ev(event="update_required")], user_id=None, ip="1.1.1.1", now=NOW)["invalid"] == 1

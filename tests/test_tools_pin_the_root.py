@@ -162,6 +162,7 @@ def _problems(src: str, name: str) -> list[str]:
 #: for its data path, or when its production-only reason stops being true; never grow it to
 #: silence a red without reading the tool first.
 EXEMPT_TOOLS: dict[str, str] = {
+    "build_ugc_filter.py": ("READS NO DATA ROOT: it hashes a PRIVATE plain-text term list (a path outside the repo, given on the command line) into the committed api/data/ugc_filter_terms.json. Its one api import, `api.services.ugc_filter`, is used only for `normalize`/`term_hash` (pure string functions); no store is opened. A census pin would add 40-120 s to a one-second build. (2026-12-19, iOS app PR-6.)"),
     "data_agreement_nightly.py": ("READS NO DATA ROOT: it compares the committed TradingView captures with OUR bars from an explicit `--ours-dir` (saved route answers, outside the repo) or the live `/api/bars` route over HTTP. Its one api import (`api.bars_auth.bars_service_headers`, the trusted-caller bearer from the environment) is function-local and opens no store; it writes only its own report outside the repo and, under `--update-registry`, the registry file. A census pin would buy nothing and add 40-120 s to every nightly run. (2026-12-13, #5149.)"),
     "chart_iq_nightly_v6.py": ('THE BUILD PC\'S NIGHTLY, READS THE LIVE STORES BY DESIGN: it computes every stock\'s v6 read from the real bars.db / industry_map.db / screener.db (opened read-only, `CHART_IQ_SQLITE_IMMUTABLE=1`) and sets DATA_DIR from `--data-dir` in `setup_env()` BEFORE its first api import (class 2 above: a pin would redirect the very stores it reads and ship an empty pack). It writes only its own work dir (~/.uct/chart_iq_v6) and, with --upload, R2; never a data root. Runbook docs/runbooks/chart-iq-nightly.md. (2026-12-08.)'),
     "door_edit_suggestions.py": ('Learning loop phase 2 review file: its designed purpose is to READ the real edit store (`indicator_demand.db`, via `--db`) or a saved admin-door JSON. Its only api use is `indicator_demand.edit_rows` (a SELECT) and `aggregate_edits` (pure). It writes only `edit_suggestions_<day>.json/.md` under `--out`, never under a data root, and applies nothing. A census pin would redirect the very store it exists to read. (2026-12-07.)'),
@@ -310,6 +311,13 @@ EXEMPT_TOOLS: dict[str, str] = {
         "unconditionally (conftest.py), so the default run would report 0 rows from a sandbox "
         "and the owner would believe the leaked-key rows were converted. It never creates a "
         "DB (sqlite `mode=ro`/`mode=rw` URIs) and dry-run is the default."),
+    "erasure_backfill.py": (
+        "RUNS ON THE PRODUCTION WEB POD, AND PINS ITSELF EVERYWHERE ELSE (the store_restore.py shape, the other "
+        "way round): its job is to count, and with --apply to finish deleting, a deleted account's rows in the "
+        "LIVE stores (`railway ssh --service web`, /opt/venv/bin/python tools/erasure_backfill.py), so a "
+        "module-level pin is wrong there. Its main() imports conftest BEFORE its first api.* import whenever "
+        "none of Railway's identity variables is set, so on a developer's machine it can only ever see the "
+        "sandbox; tests/test_erasure_backfill.py holds that order and that variable list. (Lane X, 2026-12-22.)"),
     "store_restore.py": (
         "Already carries its OWN conditional census guard (`if not args.restore: import "
         "conftest`) that deliberately SKIPS the sandbox during a REAL `--restore --to PATH` "

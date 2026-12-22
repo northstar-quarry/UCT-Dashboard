@@ -37,7 +37,7 @@ function compare(def) {
 describe('the numbers of a formula, on one chart', () => {
   it('⭐ MACD: 12, 26 and 9 are named, and each writes the tree Create Indicator writes', () => {
     const d = build({ m: 'macd(close, 12, 26)', s: 'ema(macd(close, 12, 26), 9)', h: 'macd(close, 12, 26) - ema(macd(close, 12, 26), 9)' })
-    expect(panelNumbers(d).map((n) => [n.name, n.value])).toEqual([['MACD fast length', 12], ['MACD slow length', 26], ['EMA length of MACD 12,26', 9]])
+    expect(panelNumbers(d).map((n) => [n.name, n.value])).toEqual([['MACD fast length', 12], ['MACD slow length', 26], ['EMA length of MACD', 9]])
     expect(compare(d).map((x) => x[1])).toEqual([true, true, true])
   })
 
@@ -78,7 +78,7 @@ describe('the numbers of a formula, on one chart', () => {
     const cut = build({ r: 'rsi(close, 14)' }, { op: 'rename_definition', name: 'RSI with Alerts' })
     expect([cut.plots[0].label, panelNumbers(cut)[0].name]).toEqual(['RSI with', 'RSI length'])
     const k = build({ v: 'linreg(rsi(close, 14), 9, 0) + linreg(rsi(close, 14), 9, 1)' })
-    expect(panelNumbers(k).filter((n) => n.value === 9).map((n) => n.name)).toEqual(['Linear regression length of RSI 14'])
+    expect(panelNumbers(k).filter((n) => n.value === 9).map((n) => n.name)).toEqual(['Linear regression length of RSI'])
     expect(compare(k).every((x) => x[1] === true)).toBe(true)
   })
 
@@ -93,7 +93,7 @@ describe('the numbers of a formula, on one chart', () => {
   it('an alert level, a guide level, a multiple and a negative threshold', () => {
     const d = build({ r: 'rsi(close, 14)', a: 'crossOver(rsi(close, 14), 50)', b: 'close - sma(close, 5) <= -3', c: 'volume > 1.5 * sma(volume, 50)' }, { op: 'set_levels', values: [70, 0, 30] })
     expect(panelNumbers(d).map((n) => [n.name, n.value])).toEqual([
-      ['RSI length', 14], ['RSI 14 crosses above', 50], ['SMA length', 5], ['Close minus SMA 5 at or below', -3], ['SMA 50 (Volume) multiple', 1.5], ['Volume SMA length', 50],
+      ['RSI length', 14], ['RSI 14 crosses above', 50], ['SMA length', 5], ['Close minus SMA 5 at or below', -3], ['Multiple of SMA 50 (Volume)', 1.5], ['Volume SMA length', 50],
       ['Guide level 1', 70], ['Guide level 2', 30]])
     expect(compare(d).filter((x) => x[1] !== true)).toEqual([])
     const neg = panelNumbers(d).find((n) => n.value === -3)
@@ -134,5 +134,51 @@ describe('the numbers of a formula, on one chart', () => {
     expect(nameAtNumbers('EMA 9 · EMA 9 (MACD)', { 'n:a#1=9': 5, 'n:b#1=9': 7 })).toBe('EMA 9 · EMA 9 (MACD)')
     expect(nameAtNumbers('RSI 14', {})).toBe('RSI 14')
     expect(nameAtNumbers('ATR 1.14', { 'n:r#1=14': 21 })).toBe('ATR 1.14')
+  })
+})
+
+describe('a setting is named in plain words, without the numbers of its other rows', () => {
+  it('a lookback over a study, and a multiple of an earlier close', () => {
+    const d = build({ a: 'atr(high, low, close, 14) <= lowest(atr(high, low, close, 14), 50) && close > close[1] * 1.05' })
+    const names = panelNumbers(d).map((n) => [n.name, n.value])
+    expect(names).toContainEqual(['Lookback for lowest ATR', 50])
+    expect(names.find(([, v]) => v === 1.05)[0]).toMatch(/^Multiple of /)
+    expect(JSON.stringify(names)).not.toMatch(/High, Low|ATR 14/)
+  })
+  it('a lookback over price itself is the function\'s own', () => {
+    expect(panelNumbers(build({ h: 'close > highest(high, 20)[1]' })).map((n) => n.name)).toContain('Highest lookback')
+  })
+})
+
+// ⭐ (2026-12-21, set N N086 x6: "the entry buffer is named 'Entry number'") the fallback name said nothing about the number.
+describe('a number added to a reading, or taken from it, is named for the reading it moves', () => {
+  const names = (d) => panelNumbers(d).map((n) => [n.name, n.value])
+  const label = (output, text) => ({ op: 'rename_output', output, label: text })
+  it('⭐ THE CASE: yesterday\'s high plus a cent, read by two lines, is one number named for the high', () => {
+    const d = build({ entry: 'high[1] + 0.01', stop: 'low[1]', rps: '(high[1] + 0.01) - low[1]' }, label('entry', 'Entry'), label('stop', 'Stop'), label('rps', 'Risk / share'))
+    expect(names(d)).toEqual([['Added to previous High', 0.01]])
+    expect(compare(d)).toEqual([['Added to previous High', true]])
+  })
+  it('added to a study, and taken from a price: the study is said without its own number', () => {
+    expect(names(build({ a: 'rsi(close, 14) + 5' }))).toEqual([['RSI length', 14], ['Added to RSI', 5]])
+    expect(names(build({ a: 'close - 0.5' }))).toEqual([['Subtracted from Close', 0.5]])
+    expect(names(build({ a: '(close + 3) * volume' }))).toEqual([['Added to Close', 3]])
+  })
+  it('two lines that add to the same reading are told apart by their line', () => {
+    const d = build({ a: 'high[1] + 0.01', b: 'high[1] + 0.05' }, label('a', 'Entry'), label('b', 'Target'))
+    expect(names(d)).toEqual([['Added to previous High (Entry)', 0.01], ['Added to previous High (Target)', 0.05]])
+  })
+  it('⛔ CONTROLS: what the rule does not reach keeps the name it had', () => {
+    // a reading taken FROM the number is not "subtracted from" anything
+    expect(names(build({ a: '25 - close' }, label('a', 'Flip')))).toEqual([['Flip number', 25]])
+    // a reading that can only be said with another row's number: no name that would go stale
+    const band = names(build({ a: 'sma(close, 50) * 1.02 + 0.5' }))
+    expect(band.find(([, v]) => v === 0.5)[0]).toMatch(/ number$/)
+    expect(JSON.stringify(band)).not.toMatch(/Added to/)
+    // a multiple and a divisor keep their own words
+    expect(names(build({ a: 'close * 1.5' }))[0][0]).toMatch(/^Multiple of /)
+    expect(names(build({ a: 'volume / 7' }))[0][0]).toMatch(/ divided by$/)
+    // a level a reading is tested against is still a level
+    expect(names(build({ a: 'rsi(close, 14) > 70' })).find(([, v]) => v === 70)[0]).not.toMatch(/Added|Subtracted/)
   })
 })

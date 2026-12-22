@@ -1,3 +1,4 @@
+import { saveFileOrSay } from '../../lib/saveFile'
 // Build + download a CSV from result rows.
 export function toCsv(rows, columns, labels = {}) {
   const esc = v => {
@@ -42,11 +43,5 @@ export async function fetchAllRows(spec, { pageSize = 500, max = 5000, fetcher =
 }
 
 export function downloadCsv(filename, csv) {
-  const blob = new Blob([csv], { type: 'text/csv' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
+  return saveFileOrSay(new Blob([csv], { type: 'text/csv' }), filename)   // lib/saveFile.js
 }

@@ -270,6 +270,18 @@ def offsite_tombstones(store) -> dict[str, str]:
     return out
 
 
+def existing(conn: sqlite3.Connection, user_id: str) -> dict[str, Any] | None:
+    """The tombstone already recorded for `user_id`, in `record_tombstone`'s shape, or None. Read only: the
+    row is left exactly as it is (its `deleted_at` is when the account was deleted)."""
+    try:
+        row = conn.execute(f"SELECT deleted_at, offsite_at FROM {TABLE} WHERE user_id = ?", (user_id,)).fetchone()
+    except sqlite3.Error:
+        return None
+    if row is None:
+        return None
+    return {"recorded": True, "offsite": bool(row[1]), "why": "already recorded", "deleted_at": row[0]}
+
+
 def tombstones_in(conn: sqlite3.Connection) -> dict[str, str]:
     """{user_id: deleted_at} recorded in a database (a restored snapshot carries its own)."""
     try:
@@ -406,6 +418,30 @@ def _register_alert_store_replays() -> None:
 
 
 _register_alert_store_replays()
+
+
+def _register_community_replay() -> None:
+    """The Floor / community store (`community.db`, backed up as "community" in
+    `store_backup.STORES`; iOS app program PR-7a): a restored copy re-runs
+    `community_erasure.purge_rows`, the SAME function the live deletion runs."""
+    from api.services import community_erasure
+    STORE_REPLAYS["community"] = community_erasure.replay
+    STORE_MEMBERS["community"] = community_erasure.members_in
+
+
+_register_community_replay()
+
+
+def _register_member_store_replays() -> None:
+    """The backed-up member stores of `member_store_erasure` (`BACKED_UP`: ai_search_member.db, Lane X13): a
+    restored copy re-runs `alert_erasure.purge_store_rows`, the SAME function the live deletion runs."""
+    from api.services import member_store_erasure
+    for name in member_store_erasure.BACKED_UP:
+        STORE_REPLAYS[name] = member_store_erasure.replay_on_store(name)
+        STORE_MEMBERS[name] = member_store_erasure.members_on_store(name)
+
+
+_register_member_store_replays()
 
 
 def replay_on_attachment_tree(root: str | os.PathLike, user_ids: Iterable[str]) -> list[str]:

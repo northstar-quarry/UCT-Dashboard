@@ -468,6 +468,17 @@
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+/* Open this row's symbol on Charts: a quiet text link at the row's end. */
+.drillChart {
+  margin-left: auto;
+  font-size: 12px;
+}
+.drillChartTop {
+  align-self: flex-start;
+  margin-bottom: 4px;
+  font-size: var(--jb-fs-12_5, 12px);
+  font-weight: 600;
+}
 .howMade {
   display: flex;
   flex-direction: column;
@@ -562,7 +573,8 @@
   overflow-wrap: normal;
   white-space: nowrap;
   font-size: var(--jb-fig, clamp(var(--jb-fs-16, 17px), 15cqi, var(--jb-fs-26, 24px)));
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.15;
   letter-spacing: -0.02em;
 }

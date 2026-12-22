@@ -99,7 +99,7 @@ import { shownIndicatorName, untruncatedLabel } from './labelText'
 import { semanticName, namesItselfSemantically } from './semanticName'
 import { formatFundamentalValue, fundamentalFormatOfInstance } from './fundamentalFormat'
 import { tfLabel } from '../timeframes'
-import { parsePartId } from './paneParts.js'
+import { parsePartId, wholeOfPart } from './paneParts.js'
 import { safeCssColour } from './objectColour'
 // ⭐ THE SECOND PURE IMPORT, AND IT KEEPS THE PURITY CLAIM TOO. `readoutSchema`
 // resolves a definition's `readout[]` over scalars handed to it — no registry,
@@ -218,6 +218,20 @@ function compactValue(v) {
  *  `value.toFixed(decimals)` themselves (the strip's chip, the price stack, each
  *  pane's readout, the volume pane's), which is four places for a format to drift
  *  and four places a new `legend` field has to be remembered in. */
+/**
+ * ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number ('Stage 3') instead of its name") THE NAME
+ * OF A VALUE, where its plot declared one (`plots[].legend.names`, `{ '3': 'Distribution' }`): the name of the whole
+ * number the value IS (within 1e-9 of it), else null. 2.5 between two states has no name and prints as the number.
+ */
+export function valueNameOf(names, value) {
+  if (!names || typeof names !== 'object' || typeof value !== 'number' || !Number.isFinite(value)) return null
+  const whole = Math.round(value)
+  if (Math.abs(value - whole) > 1e-9) return null
+  const key = String(whole === 0 ? 0 : whole)   // (-0 reads as '0')
+  const name = Object.prototype.hasOwnProperty.call(names, key) ? names[key] : null
+  return typeof name === 'string' && name ? name : null
+}
+
 export function chipValueText(chip) {
   if (!chip) return ''
   // ⭐ UCT RS split, F3 (2026-11-10) — A PLOT THAT DECLARED `legend.showValue:
@@ -226,6 +240,13 @@ export function chipValueText(chip) {
   // declaration wins over a resolved `valueText` too, because the volume strip's
   // copy would otherwise print what the definition asked to withhold.
   if (chip.valueHidden === true) return ''
+  // ⭐⭐ (2026-12-19, dev asks M035, M037) A VALUE ITS PLOT NAMED READS BY THAT NAME (`valueNameOf`), on every surface: ahead
+  // of a resolved `valueText`, which is a NUMBER some pane re-formatted (the price stack's extra decimals, the volume
+  // strip's ladder) and would print "3.0000" for a stage. A chip with no `names` never enters this branch.
+  if (chip.names) {
+    const named = valueNameOf(chip.names, chip.value)
+    if (named !== null) return named
+  }
   // ⭐⭐ A TEXT THE PANE ALREADY RESOLVED WINS OVER RE-DERIVING ONE.
   //
   // ⚰️ MEASURED ON PRODUCTION, 2026-09-16: `SMA 50` over the volume pane read
@@ -253,8 +274,15 @@ export function chipValueText(chip) {
   }
   if (chip.compact === true) return compactValue(chip.value)
   // ⭐ visual step 12 — an output a member reads as a percent (its value is already in percent units)
-  if (chip.percent === true) return `${chip.value.toFixed(Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)}%`
-  return chip.value.toFixed(Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)
+  if (chip.percent === true) return `${fixedText(chip.value, Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)}%`
+  return fixedText(chip.value, Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)
+}
+
+/** A number at `decimals` places. ⭐ (2026-12-21) One that ROUNDS to zero is zero: -0.004 at two places is "0.00", never
+ *  "-0.00" (`toFixed` keeps the sign of what it rounded away), as the axis already writes it (`pool.percentText`). */
+function fixedText(value, decimals) {
+  const s = value.toFixed(decimals)
+  return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s
 }
 
 /** The name a PANE STRIP should print for an instance: its compact identity when
@@ -613,6 +641,9 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // that throws is treated as "no fallback": this runs on the rAF flush, and a
     // throw here would take the whole legend down mid-hover.
     let value = point ? point.value : undefined
+    // ⭐ (2026-12-20) the colour of the bar the value is read on, when the line is coloured bar by bar (`binder` sets it
+    // per point): the chip wears the colour the member sees there, not the declared one
+    let barColour = point && typeof point.color === 'string' && point.color ? point.color : null
     // ⛔⛔ A FUNDAMENTAL LINE IS DRAWN AS SEVERAL RENDER SERIES (one per valid run,
     // `gapRuns.js`), so the primary has no row on an EARLIER run and the
     // developing-bar fallback below would print TODAY's value there -- and on a
@@ -631,6 +662,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       const fb = e.lastValue
       if (typeof fb === 'function') { try { value = fb() } catch { value = undefined } }
       else value = fb
+      barColour = typeof e.lastColor === 'string' && e.lastColor ? e.lastColor : null
     }
     if (!Number.isFinite(value)) continue
 
@@ -643,6 +675,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // ⭐ THE DECLARATION TRAVELS WITH THE CHIP — see `chipValueText`.
     const compact = plot.legend.compact === true || e.millions === true
     const percent = plot.legend.percent === true
+    const names = plot.legend.names && typeof plot.legend.names === 'object' ? plot.legend.names : null
     // ⭐ F3 — and so does `showValue: false` (`valueHidden`): the chip keeps its
     // `value` (the line-end tag and the info-value reader still read the number),
     // and every surface that prints through `chipValueText` prints nothing.
@@ -670,10 +703,12 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       plotKey: plot.key,
       instanceId: e.instanceId || null,
       label,
-      color: resolved,
+      color: barColour || resolved,
       decimals,
       compact,
       ...(percent ? { percent: true } : {}),
+      // (2026-12-19, dev asks M035, M037) the names of its values travel with the chip, as its other declarations do
+      ...(names ? { names } : {}),
       ...(format ? { format } : {}),
       ...(observation ? { observation } : {}),
       ...(valueHidden ? { valueHidden: true } : {}),
@@ -681,8 +716,13 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       // row (`legend/legendRows.js`) each value is printed after its name, so a member can tell the upper band from the stop
       ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
         ? { plotName: plot.label.trim() } : {}),
+      // ⭐ (2026-12-21) ...and ALONE on its row too, when the indicator reads other named lines somewhere else (another pane
+      // of its own, or a sibling with no value on this bar): "Pullback backtest Trend EMA 101.20". ⚰️ A backtest's trend
+      // average on the price chart read "<the backtest's name> 101.20", as if it were the strategy's result.
+      ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
+        && readsSeveralNamedLines(def) ? { plotNameAlone: true } : {}),
       value,
-      text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation })}`,
+      text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation, ...(names ? { names } : {}) })}`,
       ...(frameSuffix ? { frameSuffix } : {}),
     })
     inputsByChip.set(out.length - 1, inputs)
@@ -1018,6 +1058,10 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
   const entries = (Array.isArray(bindings) ? bindings : [])
     .filter(b => b && b.series)
     .map(b => ({ defId: b.defId, plotKey: b.plotKey, series: b.series, lastValue: b.lastValue, instanceId: b.instanceId,
+      // ⭐ (2026-12-21) the newest point's colour travels with its value. ⚰️ The binder recorded it and `chipsFrom` read it,
+      // and this list named every field but that one: off the crosshair, a line coloured bar by bar kept its declared colour
+      // in the legend (three slope-coloured averages read yellow, purple and cyan beside green and red lines).
+      ...(typeof b.lastColor === 'string' && b.lastColor ? { lastColor: b.lastColor } : {}),
       ...(b.millions === true ? { millions: true } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
       ...(typeof b.frame === 'string' && b.frame ? { frame: b.frame } : {}),
@@ -1239,6 +1283,21 @@ function withInstanceSuffixes(chips) {
     c.suffix = suffix
   }
   return chips
+}
+
+/** The styles that draw a value a member reads as a number (`jsLane/scriptReadings.js`'s own list, and a dot per bar). */
+const VALUE_LINE_STYLES = new Set(['line', 'histogram', 'area', 'stepline'])
+/** Does this indicator, across ALL of its panes, draw more than one named value line? Then one of them alone on a legend
+ *  row has to say which it is. A part's definition (`paneParts`) answers for the whole indicator it belongs to. */
+function readsSeveralNamedLines(def) {
+  const whole = wholeOfPart(def) || def
+  const names = new Set()
+  for (const p of (Array.isArray(whole.plots) ? whole.plots : [])) {
+    if (!p || p.hidden === true || !(VALUE_LINE_STYLES.has(p.style) || (p.style === 'markers' && !p.marker))) continue
+    if (p.legend && p.legend.hide === true) continue
+    if (typeof p.label === 'string' && p.label.trim()) names.add(p.label.trim())
+  }
+  return names.size > 1
 }
 
 /** What a member's indicator is written in, as the product says it. */

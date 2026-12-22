@@ -1,0 +1,731 @@
+// THE PURE PARTS OF THE SWEEP (unit-tested in lib.test.mjs): New York time, the candle comparison, the staged-paint rule,
+// the verdict of one switch, the ledger, the PNG reader of the pixel check, and the tables.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { inflateSync } from 'node:zlib'
+
+export const GOAL_MS = 60
+/** a frame is on the screen one refresh after the frame callback that saw it */
+export const PRESENT_MS = 16.7
+/** a paint this late came from the app's own hang bound (it paints at 4.01-4.05 s): a hang, whatever it then shows */
+export const HANG_MS = 4000
+/** every 5th switch is watched this long, so a lake join that lands late is seen */
+export const LONG_WATCH_MS = 2500
+
+// ── New York time ───────────────────────────────────────────────────────────
+const NY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+const offCache = new Map()
+/** New York's offset from UTC, in seconds, at unix second `real` */
+export function nyOff(real) {
+  const h = Math.floor(real / 3600)
+  let o = offCache.get(h)
+  if (o === undefined) {
+    const p = {}; for (const x of NY.formatToParts(new Date(h * 3600000))) p[x.type] = Number(x.value)
+    o = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000 - h * 3600
+    if (offCache.size > 50000) offCache.clear()
+    offCache.set(h, o)
+  }
+  return o
+}
+/** the chart draws intraday times as the New York wall clock: back to unix seconds */
+export function fromChart(t) { const edt = t + 14400; return nyOff(edt) === -14400 ? edt : t + 18000 }
+export const nyMin = (real) => Math.floor(((((real + nyOff(real)) % 86400) + 86400) % 86400) / 60)
+export const nyDayNo = (real) => Math.floor((real + nyOff(real)) / 86400)
+export const nyDate = (real) => new Date((real + nyOff(real)) * 1000).toISOString().slice(0, 10)
+export const isRthNow = (sec) => { const d = new Date((sec + nyOff(sec)) * 1000).getUTCDay(); const m = nyMin(sec); return d > 0 && d < 6 && m >= 570 && m < 960 }
+export const isIntraday = (tf) => /^\d+$/.test(String(tf))
+
+/** one time for both sides: intraday unix seconds; D/W/M 'YYYY-MM-DD' */
+export function normTime(t, tf, { chart = false } = {}) {
+  if (isIntraday(tf)) { let n = Number(t); if (n > 1e11) n = Math.round(n / 1000); return chart ? fromChart(n) : n }
+  if (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10)
+  let n = Number(t); if (n > 1e11) n = Math.round(n / 1000)
+  return new Date(n * 1000).toISOString().slice(0, 10)
+}
+
+/** Is the bar at normalized time `t` still forming at `nowSec`? `flag`: the server said its newest bar is. */
+export function isForming(t, tf, nowSec, { flag = null, newestSrv = null } = {}) {
+  if (flag === true && newestSrv != null && t >= newestSrv) return true
+  if (isIntraday(tf)) return t + Number(tf) * 60 > nowSec
+  const today = nyDate(nowSec)
+  if (tf === 'W') return Date.parse(t) + 7 * 86400000 > Date.parse(today)
+  if (tf === 'M') return t.slice(0, 7) === today.slice(0, 7)
+  return t >= today && nyMin(nowSec) < 975
+}
+
+// ── a bar still settling (2026-12-15) ──────────────────────────────────────
+/**
+ * In a live session a bar that has JUST closed is still taking the market's late prints (its volume above all), on the chart and
+ * on the server alike: the 2026-12-15 16:32Z sweep scored 12 such volumes growing 1.5-30% after the paint as "staged", and 14 the
+ * chart drew bigger than a reference read a moment earlier as "candles differ". A closed bar whose close is at most GRACE before
+ * the switch (or after it: it was forming then) is SETTLING: a change of it after the first paint, or a difference of it from the
+ * server reference, is counted apart (`settling`), never a failure. A bar that closed more than GRACE before the switch is held
+ * as strictly as before. GRACE: sweep.mjs --settle-grace-min (env SETTLE_GRACE_MIN), default 5 minutes; 0 turns it off.
+ */
+export const SETTLE_GRACE_SEC = 300
+const nyMidnight = (utcDay0) => utcDay0 - nyOff(utcDay0 + 43200)   // New York's midnight of the date whose UTC midnight is utcDay0
+/** when the bar at normalized time `t` closes, unix seconds: intraday its period's end; D 16:15 New York of its day (isForming's
+ *  rule); W / M the first New York midnight after its week / month */
+export function closeAt(t, tf) {
+  if (isIntraday(tf)) return Number(t) + Number(tf) * 60
+  const d0 = Date.parse(t) / 1000
+  if (tf === 'W') return nyMidnight(d0 + 7 * 86400)
+  if (tf === 'M') { const d = new Date(d0 * 1000); return nyMidnight(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000) }
+  return nyMidnight(d0) + 975 * 60
+}
+/** is the CLOSED bar at normalized time `t` still settling for a switch at unix second `switchSec`? (the caller excuses a forming bar
+ *  first). Its close at most `graceSec` before the switch, or after it. graceSec 0 or no switch time: never. */
+export const isSettling = (t, tf, switchSec, graceSec = SETTLE_GRACE_SEC) => graceSec > 0 && switchSec != null && closeAt(t, tf) >= switchSec - graceSec
+
+/** one share, or a hundredth of a percent: rounding of fractional volumes, not a wrong candle */
+const volRounds = (a, b) => Math.abs(a - b) <= 1 || Math.abs(a - b) <= 1e-4 * Math.abs(b)
+/** Two prices that differ only below the cent: both a dollar or more, the same once rounded to the cent, AND less than a cent
+ *  apart. The last is not the same thing: in binary 2.125 and 2.135, a real cent apart, both round to 2.13. */
+const subPenny = (a, b) => Number(a) >= 1 && Number(b) >= 1 && Math.abs(a - b) < 0.01 - 1e-9 && Math.round(a * 100) === Math.round(b * 100)
+/** the same price at 4 decimals, a dollar and up (and less than one 0.0001 step apart: see subPenny's note) */
+export const same4 = (a, b) => a >= 1 && b >= 1 && Math.abs(a - b) < 1e-4 - 1e-9 && Math.round(a * 1e4) === Math.round(b * 1e4)
+/** A volume drawn one way and then another: null (the same, or one could not be read: undefined), 'volume' (1% or more, or the bar
+ *  came or went: null), 'volumeSmall' (less) */
+export const volumeKind = (v, w) => v === undefined || w === undefined || v === w ? null : v == null || w == null ? 'volume' : Math.abs(w - v) * 100 >= Math.abs(v) ? 'volume' : 'volumeSmall'
+/** the staged check's rules, written into every record: two runs that differ in one of them cannot be compared (sumsweep.py) */
+export const STAGED_RULES = ['lost-newest', 'volume-1pct', 'invisible-both']
+/** A bar [t, o, h, l, c, v] drawn one way and then another (page-probe changeKind is the same rule): null | volumeKind's |
+ *  'invisible' (all four prices the same at 4 decimals, a dollar and up, the volume read on both sides and moved by under 1%) | 'changed' */
+export function changeKind(p, b) {
+  const volRead = p[5] != null && b[5] != null
+  if ([1, 2, 3, 4].every((i) => p[i] === b[i])) return volumeKind(p[5], b[5])
+  if (!volRead || ![1, 2, 3, 4].every((i) => (p[i] == null && b[i] == null) || same4(p[i], b[i]))) return 'changed'
+  return volumeKind(p[5], b[5]) === 'volume' ? 'volume' : 'invisible'
+}
+const eq = (a, b) => Math.abs(Number(a) - Number(b)) <= 1e-6 * Math.max(1, Math.abs(Number(b)))
+
+/**
+ * The drawn visible bars against the server's answer of the same key. Bars are [t, o, h, l, c, v]; drawn times as the chart
+ * holds them. Returns {compared, diff:[{t, what, drawn, server}], nDiff, kinds, settling, settlingBars, refBehind}. The forming bar
+ * is excused; a SETTLING bar's difference (isSettling: closed at most `graceSec` before `switchSec`, the switch's unix second; default
+ * nowSec) goes to `settling`, not `diff`. `compared` 0: nothing was compared (never a pass).
+ * REFERENCE BEHIND (2026-12-15): drawn bars newer than the server's newest are the reference's age, not the chart's fault (the 16:32Z
+ * sweep had charts 2-44 bars ahead of a reference read earlier): only the overlap is compared and `refBehind` counts the bars past it.
+ */
+export function compareBars({ tf, eth = false, drawn, srv, forming = null, nowSec, atEdge = true, switchSec = null, graceSec = SETTLE_GRACE_SEC }) {
+  const T = String(tf), intr = isIntraday(T)
+  const S = new Map((srv || []).map((b) => [normTime(b[0], T), b]))
+  const D = (drawn || []).map((b) => [normTime(b[0], T, { chart: true }), ...b.slice(1)])
+  const diff = []
+  if (!S.size || !D.length) return { compared: 0, diff, nDiff: 0, rounding: 0, kinds: {}, settling: 0, refBehind: 0 }
+  const keys = [...S.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  const srvFirst = keys[0], srvNewest = keys[keys.length - 1], lastT = D[D.length - 1][0], firstT = D[0][0]
+  const form = (t) => isForming(t, T, nowSec, { flag: forming, newestSrv: srvNewest })
+  const settles = (t) => isSettling(t, T, switchSec ?? nowSec, graceSec)
+  let compared = 0, volCompared = 0, volRound = 0, ahead = 0
+  const rounding = []   // bars whose prices differ only below the cent: listed, never a failure
+  const settling = []   // differences of bars still settling: listed apart, never a failure
+  for (const d of D) {
+    const [t, o, h, l, c, v] = d
+    if (t < srvFirst) continue
+    if (form(t)) continue
+    const s = S.get(t)
+    if (!s) { if (t > srvNewest) ahead++; else diff.push({ t, what: 'drawn-not-on-server', drawn: [o, h, l, c] }); continue }
+    compared++
+    // (a line or area chart draws closes only)
+    const pairs = o == null ? [[c, s[4]]] : [[o, s[1]], [h, s[2]], [l, s[3]], [c, s[4]]]
+    const ohlcOk = pairs.every(([x, y]) => eq(x, y)), rounded = !ohlcOk && pairs.every(([x, y]) => eq(x, y) || subPenny(x, y) || same4(x, y))
+    if (rounded) rounding.push({ t, drawn: [o, h, l, c], server: s.slice(1, 5) })
+    let bad = null
+    if (!ohlcOk && !rounded) bad = { t, what: 'ohlc', drawn: [o, h, l, c], server: s.slice(1, 5) }
+    else if (v != null && s[5] != null && !(t === lastT && !intr)) { volCompared++; if (!eq(v, s[5])) { if (volRounds(v, s[5])) volRound++; else bad = { t, what: 'volume', drawn: v, server: s[5] } } }
+    if (bad) (settles(t) ? settling : diff).push(bad)
+  }
+  // server bars inside the drawn window that the chart does not draw (a regular-hours chart drops the others by design;
+  // an early-close day's late prints are not missing candles: a day whose drawn candles all start before 13:00)
+  const has = new Set(D.map((d) => d[0]))
+  const late = intr ? new Set(D.filter((d) => nyMin(d[0]) >= 780).map((d) => nyDayNo(d[0]))) : null
+  const lastDay = intr ? nyDayNo(lastT) : null
+  const eligible = (t) => {
+    if (!intr || eth) return true
+    const m = nyMin(t); if (m < 570 || m >= 960) return false
+    return m < 780 || late.has(nyDayNo(t)) || nyDayNo(t) === lastDay
+  }
+  for (const t of keys) if (t >= firstT && t <= lastT && !has.has(t) && eligible(t) && !form(t)) diff.push({ t, what: 'server-not-drawn', server: S.get(t).slice(1, 5) })
+  if (atEdge) { const newer = keys.filter((t) => t > lastT && eligible(t) && !form(t)); if (newer.length) diff.push({ t: newer[newer.length - 1], what: `behind the server by ${newer.length} bar(s)` }) }
+  const kinds = {}; for (const x of diff) { const k = x.what.replace(/\d+/g, 'N'); kinds[k] = (kinds[k] || 0) + 1 }
+  if (rounding.length) kinds.rounding = rounding.length   // (its own kind: not in nDiff)
+  return { compared, volCompared, volRound, rounding: rounding.length, roundingBars: rounding.slice(0, 5), diff: diff.slice(0, 40), nDiff: diff.length, kinds, settling: settling.length, settlingBars: settling.slice(0, 5), refBehind: ahead }
+}
+
+// ── a jump that looks like a split nobody applied ────────────────────────────
+export const SPLIT_GAP = 1.6
+/**
+ * The overnight jumps of 1.6x and more in what the chart drew: [{t, from, to, x, newest}]. The server's answer holds the same
+ * jump, so comparing the two can never see it. A jump that does not last (one bad print) is left out; a real one (news) is
+ * not told apart: the list is "possible", never a failure. D/W/M: between two bars; intraday: between two days.
+ */
+export function splitJumps({ tf, drawn }) {
+  const B = (drawn || []).filter((b) => b && b[4] > 0.05), out = [], intr = isIntraday(tf)
+  const med = (a) => { const v = a.slice().sort((x, y) => x - y); return v[v.length >> 1] }
+  for (let i = 1; i < B.length; i++) {
+    if (intr && Math.floor(Number(B[i][0]) / 86400) === Math.floor(Number(B[i - 1][0]) / 86400)) continue
+    const from = B[i - 1][4], to = B[i][1] ?? B[i][4]; if (!(to > 0)) continue
+    const x = Math.max(to / from, from / to); if (x < SPLIT_GAP) continue
+    const before = med(B.slice(Math.max(0, i - 5), i).map((b) => b[4])), after = med(B.slice(i, i + 5).map((b) => b[4]))
+    if (Math.max(after / before, before / after) < 1.4) continue
+    out.push({ t: normTime(B[i][0], tf, { chart: true }), from, to, x: Math.round(x * 100) / 100, newest: i === B.length - 1 })
+  }
+  return out
+}
+
+// ── staged paint ────────────────────────────────────────────────────────────
+/**
+ * Did a chart's picture change after its first paint of the new symbol? `c` = page-probe's chart record: first (the first
+ * frame's cheap state), log (later per-frame states), snaps (the drawn visible bars' summaries; the first is the base).
+ * {staged: [reasons], deep: n rows joined off screen, read: was there a base and at least one later look}
+ * A live append is fine: the newest bar may move, and up to two bars newer than the first paint's may appear.
+ * Older rows joined LEFT of the view change nothing drawn: `deep`, not staged (--strict counts it).
+ */
+export function stagedOf(c, { target = null } = {}) {
+  const why = []
+  const snaps = (c.snaps || []).filter((s) => !s.err)
+  const base = snaps[0], later = snaps.slice(1)
+  if (!c.first || !base || !later.length) return { staged: why, deep: 0, read: false }
+  const app = Math.max(0, ...later.map((s) => s.app || 0))
+  // the bars in view grew beyond the live append (at most 2 bars in the second the chart is watched)
+  const grew = later.find((s) => s.visN - base.visN > Math.min(app, 2) + 1)
+  if (grew) why.push(`filled ${base.visN}->${grew.visN} visible bars at +${grew.at} ms`)
+  const shrank = later.find((s) => base.visN - s.visN > 1 && s.rows < base.rows)
+  if (shrank) why.push(`lost visible bars ${base.visN}->${shrank.visN} at +${shrank.at} ms`)
+  // the biggest move of one price and of one volume over the whole watch, with its share of what it was
+  const bigOf = (k) => { const v = later.map((s) => s.big?.[k]).filter(Boolean).sort((x, y) => y.by - x.by)[0]; return v ? { ...v, pct: v.from ? Math.round((1e6 * v.by) / Math.abs(v.from)) / 1e4 : null } : null }
+  const change = { price: bigOf('price'), volume: bigOf('volume') }
+  const said = [change.price && `price ${change.price.from} -> ${change.price.to}, ${change.price.pct}%`, change.volume && `volume ${change.volume.from} -> ${change.volume.to}, ${change.volume.pct}%`].filter(Boolean).join('; ')
+  const ch = later.find((s) => s.changed > 0); if (ch) why.push(`${ch.changed} candle(s) changed at +${ch.at} ms${said ? ` (biggest ${said})` : ''}`)
+  const invisible = Math.max(0, ...later.map((s) => s.invisible || 0)), volSmall = Math.max(0, ...later.map((s) => s.volSmall || 0)), volStaged = Math.max(0, ...later.map((s) => s.volStaged || 0))
+  // a volume alone, on a closed bar, by 1% or more
+  const vs = later.find((s) => s.volStaged > 0); if (vs) why.push(`${vs.volStaged} volume bar(s) changed at +${vs.at} ms (biggest ${change.volume.from} -> ${change.volume.to}, ${change.volume.pct ?? '-'}%)`)
+  // the newest closed bar of the first paint gone, or the bars slid along under the view, however many are in view
+  const gone = later.find((s) => s.gone != null); if (gone) why.push(`newest closed bar gone at +${gone.at} ms`)
+  else {
+    const sh = later.find((s) => s.shift && (s.shift[0] - Math.min(app, 2) > 1 || s.shift[1] > 1 || s.shift[2] > (s.edge ? 0 : 1)))
+    if (sh) why.push(`bars shifted at +${sh.at} ms (${sh.shift[0]} off the left, ${sh.shift[1]} older in, ${sh.shift[2]} off the right)`)
+  }
+  const ins = later.find((s) => s.inserted > 0); if (ins) why.push(`${ins.inserted} candle(s) added inside the view at +${ins.at} ms`)
+  const rem = later.find((s) => s.removed > 0); if (rem) why.push(`${rem.removed} candle(s) removed from the view at +${rem.at} ms`)
+  if (app > 2) why.push(`${app} newer bars appended (a stale first paint)`)
+  const tol = 1.5 + Math.min(app, 2)
+  const mv = (c.log || []).find((s) => s.fr != null && c.first.fr != null && (Math.abs(s.fr - c.first.fr) > tol || Math.abs(s.tr - c.first.tr) > tol))
+  if (mv) why.push(`view moved (${c.first.fr}/${c.first.tr} -> ${mv.fr}/${mv.tr} bars) at +${mv.at} ms`)
+  if (target) { const left = (c.log || []).find((s) => s.sym && s.sym !== target); if (left) why.push(`flipped back to ${left.sym} at +${left.at} ms`) }
+  const last = later[later.length - 1]
+  const deep = Math.max(0, (last.rows || 0) - (base.rows || 0) - app)
+  // (2026-12-15) closed bars still settling (page-probe: closed at most its grace before the first paint) that changed: apart, never staged
+  const settling = Math.max(0, ...later.map((s) => s.settling || 0)), settlingBar = later.find((s) => s.setl)?.setl[0] || null
+  return { staged: why, deep: deep > 1 ? deep : 0, read: true, invisible, volSmall, volStaged, change: change.price || change.volume ? change : null, example: later.find((s) => s.exInv)?.exInv[0] || null, settling, settlingBar }
+}
+
+// ── the verdict of one switch ───────────────────────────────────────────────
+/**
+ * raw: page-probe finished(); checks: [{id, tf, status, noData, drawn, srv, ...}] (the accuracy answers); extra: {errors: [],
+ * pixel: {id: 'blank'|null}, strict}. Returns {status, ms, charts, checks: {a,b,c,d}, why, pass}. A check is true, false or
+ * null (could not be read: never counted as a pass).
+ */
+/**
+ * A chart that never drew at a date: is there truly nothing there? `at`: {daily, rows}, the days and the chart's own bars the server
+ * has at or before it (null: could not be asked); `msg`: the app's "no bars" message, if it shows one. ⛔ Candles on the server are
+ * a blank chart whatever the message says; a ticker that traded then, with no bars of this timeframe, must at least say so.
+ */
+export function nothingAt(at, msg, oldestMs = null) {
+  const said = msg ? `, though the chart says "${msg.text}"` : ', and the chart says nothing'
+  if (!at || at.rows == null) return msg ? { none: true, note: `${msg.text} (not verified: the server could not be asked)` } : { why: 'no message, and the server could not be asked about that date' }
+  if (at.rows > 0) return { why: `the server has ${at.rows} bars at that date${said}` }
+  if (at.daily === 0) return { none: true, note: oldestMs == null ? 'no bars at that date' : `its first day is ${new Date(oldestMs).toISOString().slice(0, 10)}, after the date` }
+  return msg ? { none: true, note: msg.text } : { why: 'no bars of this timeframe at that date, and the chart does not say so' }
+}
+/** may an unshown chart have nothing to show for a reason the server must confirm? */
+export const asksThePast = (ch, view) => ch.ms == null && (view?.kind === 'date' || view?.kind === 'range' || ch.msg?.kind === 'date')
+export function judge(raw, checks, { errors = [], pixel = {}, strict = false, view = null, sessions = null, switchSec = null, graceSec = SETTLE_GRACE_SEC } = {}) {
+  const by = new Map((checks || []).map((x) => [x.id, x]))
+  const why = [], out = []
+  if (raw.status === 'no-input' || raw.status === 'superseded' || raw.status === 'none') return { status: 'void', ms: null, charts: [], checks: { a: null, b: null, c: null, d: null }, why: [raw.status], pass: false }
+  let a = true, b = true, c = true, d = true
+  for (const ch of raw.charts) {
+    const k = by.get(ch.id) || null
+    const dg = (raw.diag || []).find((x) => x.tf === ch.tf) || null
+    const r = { id: ch.id, tf: ch.tf, key: `${raw.sym}_${ch.tf}`, ms: null, sincePaint: ch.sincePaint ?? null, from_source: ch.fromSource ?? null, from_ext: ch.fromExt ?? null, rigMs: ch.passMs == null ? null : Math.round(ch.passMs + 17), from: ch.before ? `${ch.before.sym}_${ch.before.tf}` : null, noData: false, staged: [], deep: 0, mism: null, blank: null, hang: false,
+      painted: dg?.painted ?? null, reason: dg?.reason ?? null, devWhy: dg?.why ?? null, pre: dg?.pre ?? null, route: dg?.route ?? null, gate: dg?.gate ?? null, pack: dg?.pack ?? null, wait: dg?.wait ?? null, join: dg?.join ?? null, lag: dg?.lag ?? null, ops: dg?.ops ?? null, rt: dg?.rt ?? null,
+      // (#4554) what kept a forced prepare-route switch's rows off the screen; a pane can have more than one record
+      hold: [...new Set((raw.diag || []).filter((x) => x.tf === ch.tf && x.hold).map((x) => x.hold))].join(',') || null }
+    out.push(r)
+    if (ch.msg) r.msg = ch.msg.text   // the app's own "nothing to show", on every switch
+    if (ch.injected != null) r.injected = ch.injected
+    if (ch.ms == null) {
+      if (k && k.noData) { r.noData = true; r.note = ch.msg?.text || 'the server has no bars of it'; continue }
+      let blamed = ''
+      if (view?.kind === 'date' || ch.msg?.kind === 'date') {
+        const x = nothingAt(k?.past?.at?.[ch.id], ch.msg, k?.past?.oldestMs)
+        if (x.none) { r.noData = true; r.note = x.note; continue }
+        blamed = x.why
+      } else if (view?.kind === 'range' && ch.before && ch.now && ch.rowsNow != null && ch.now.fr >= ch.rowsNow - 2) {
+        const o = k?.past?.oldestMs
+        if (o == null) blamed = 'every bar the chart holds is in view, and the server could not be asked for older ones'
+        else if (ch.oldestMs != null && ch.oldestMs - o > (ch.tf === 'M' ? 45 : 14) * 86400000) blamed = `every bar the chart holds is in view, but the server has older ones: from ${new Date(o).toISOString().slice(0, 10)}, the chart from ${new Date(ch.oldestMs).toISOString().slice(0, 10)}`
+        else return { status: 'no-change', ms: null, charts: [], checks: { a: null, b: null, c: null, d: null }, why: ['the view already showed every bar the server has'], pass: !errors.length }
+      } else if (ch.msg) blamed = `it says "${ch.msg.text}", the server has bars`
+      r.hang = true; a = false; d = false
+      why.push(`${ch.tf}: never shown (the pane shows ${ch.now ? `${ch.now.sym}_${ch.now.tf}` : 'nothing'}${blamed ? `; ${blamed}` : ''})`)
+      continue
+    }
+    r.ms = Math.round(Math.max(0, ch.ms) + PRESENT_MS)
+    if (r.ms >= HANG_MS) { r.hang = true; d = false; why.push(`${ch.tf}: HANG ${r.ms} ms`) }
+    if (r.ms > GOAL_MS) { a = false; why.push(`${ch.tf}: late ${r.ms} ms`) }
+    const sg = stagedOf(ch, { target: raw.sym })
+    r.staged = sg.staged; r.deep = sg.deep; r.invisible = sg.invisible || 0; r.volSmall = sg.volSmall || 0; r.volStaged = sg.volStaged || 0
+    if (sg.settling) { r.settling = sg.settling; r.settlingBar = sg.settlingBar }   // a just-closed bar that changed: never staged
+    if (sg.change) r.change = sg.change   // the biggest price and volume move after the first paint
+    if (sg.example) r.invisibleBar = sg.example
+    if (!sg.read) { if (b) b = null; r.stagedUnread = true }
+    if (sg.staged.length) { b = false; why.push(`${ch.tf}: STAGED ${sg.staged.join(', ')}`) }
+    else if (strict && sg.deep) { b = false; why.push(`${ch.tf}: STAGED(strict) ${sg.deep} older rows joined off screen`) }
+    const px = pixel[ch.id]
+    if (ch.blank || px) { r.blank = ch.blank || px; d = false; why.push(`${ch.tf}: BLANK ${r.blank}`) }
+    if (!k || k.err || k.status !== 200 || !k.drawn || !k.srv) { if (c) c = null; r.accUnread = k ? k.err || `http ${k.status}` : 'not asked' }
+    else if (k.noData) { c = false; r.mism = { compared: 0, nDiff: 1, kinds: { 'server has no rows, the chart draws some': 1 }, diff: [] }; why.push(`${ch.tf}: the server has no rows, the chart draws some`) }
+    else {
+      const m = compareBars({ tf: ch.tf, eth: k.eth, drawn: k.drawn, srv: k.srv, forming: k.forming, nowSec: k.nowSec, atEdge: k.atEdge !== false, switchSec, graceSec })
+      r.mism = m; r.volRead = !!k.volRead; r.eth = !!k.eth; r.readAt = k.nowSec ?? null
+      if (m.refBehind) r.refBehind = m.refBehind   // drawn bars newer than the reference: its age, only the overlap compared
+      // the session the chart was set to (sweep.mjs, the `session` surface): a regular-hours chart never draws a pre- or post-market
+      // bar, and one just pressed to extended hours draws some
+      const set = isIntraday(ch.tf) ? sessions?.[ch.id] : null
+      if (set) r.set = set
+      if (set === 'rth' && k.eth) { r.wrongSession = true; c = false; why.push(`${ch.tf}: A REGULAR-HOURS CHART DRAWS EXTENDED-HOURS BARS`) }
+      else if (set === 'eth' && view?.kind === 'session' && !k.eth) { r.wrongSession = true; c = false; why.push(`${ch.tf}: pressed to extended hours, and it draws no such bar`) }
+      // behind the server: what the app's own store says of the key, and the newest bar of each side
+      if (Object.keys(m.kinds).some((x) => x.startsWith('behind the server'))) {
+        const D = k.drawn.map((b) => normTime(b[0], ch.tf, { chart: true })), V = k.srv.map((b) => normTime(b[0], ch.tf)), max = (a) => a.reduce((x, y) => (x == null || y > x ? y : x), null)
+        r.behind = { ...(k.store || { unread: 'not asked' }), newestDrawn: max(D), newestServer: max(V) }
+      }
+      const jumps = splitJumps({ tf: ch.tf, drawn: k.drawn }); if (jumps.length) r.jumps = jumps.slice(-3)
+      if (m.nDiff) { c = false; why.push(`${ch.tf}: CANDLES ${m.nDiff} differ ${JSON.stringify(m.kinds)} first ${JSON.stringify(m.diff[0]).slice(0, 200)}`) }
+      else if (!m.compared) { if (c) c = null; r.accUnread = 'nothing compared' }
+    }
+  }
+  if (errors.length) { d = false; why.push(`page error: ${errors[0].slice(0, 160)}`) }
+  const scored = out.filter((r) => !r.noData)
+  if (!scored.length) return { status: 'nodata', ms: null, charts: out, checks: { a: null, b: null, c: null, d: errors.length ? false : null }, why, pass: !errors.length }
+  const mss = scored.map((r) => r.ms); const ms = mss.some((x) => x == null) ? null : Math.max(...mss)
+  const ok = a !== false && b !== false && c !== false && d !== false
+  return { status: scored.some((r) => r.hang) ? 'hang' : 'shown', ms, charts: out, checks: { a, b, c, d }, why, pass: ok }
+}
+
+/** Did an --inject run's check catch what was broken? */
+export function injectCaught(mode, v) {
+  if (mode === 'staged') return v.checks.b === false
+  if (mode === 'newest') return v.checks.b === false && v.charts.some((c) => c.staged?.some((w) => w.startsWith('newest closed bar gone')))   // by its own rule, not another's luck
+  if (mode === 'candle') return v.checks.c === false
+  if (mode === 'blank') return v.checks.d === false && v.charts.some((r) => r.blank)
+  return false
+}
+
+// ── the requests of a slow switch ────────────────────────────────────────────
+export const SLOW_MS = 1000
+/** a switch over a second, or one with a chart that never showed */
+export const wantsNet = (v) => v.status !== 'void' && v.charts.some((c) => c.ms == null || c.ms > SLOW_MS)
+// what picks the bars or the stored piece; nothing else of a query is written down
+const CHART_PARAMS = new Set(['tf', 'bars', 'session', 'since', 'to', 'warm', 'pit', 'rth_rows', 'rtc', 'd', 'r', 'c', 'o', 'n', 'sym', 'symbol'])
+/** a request's path and chart parameters, or null: not /api/bars (or bars-history) or /api/hist */
+export function chartUrl(name) {
+  let u; try { u = new URL(name, 'https://x') } catch { return null }
+  if (!/^\/api\/(bars|bars-history|hist)(\/|$)/.test(u.pathname)) return null
+  const q = [...u.searchParams].filter(([k]) => CHART_PARAMS.has(k)).map(([k, v]) => `${k}=${v}`).join('&')
+  return u.pathname + (q ? `?${q}` : '')
+}
+const r1 = (x) => Math.round(x * 10) / 10
+/**
+ * The record's `net`: times in ms from the key or click (negative: already on its way). `page`: the probe's net();
+ * `pending`: [{url, wallMs}] sent and not answered when it was read (Resource Timing has no entry for those). A time the
+ * browser does not give (0) is null.
+ */
+/** `failed`: [{url, wallMs, endWallMs, error}]. A request sent before this page began (page.origin) is an earlier page's: the browser
+ *  never says how those ended, so they would stay unfinished to the end of the run. */
+export function netOf(page, pending = [], failed = []) {
+  if (page.t0 == null) return { requests: [], unfinished: [], bufferFull: false, why: 'the input was never seen' }
+  const rel = (x) => (x > 0 ? r1(x - page.t0) : null)
+  const requests = page.e.map(([name, s, q, b, e, size, status, protocol]) => ({ url: chartUrl(name), startTime: r1(s - page.t0), requestStart: rel(q), responseStart: rel(b), responseEnd: rel(e), transferSize: size, status, ...(protocol ? { protocol } : {}) })).filter((x) => x.url).sort((x, y) => x.startTime - y.startTime)
+  const t0Wall = page.origin + page.t0
+  const here = (p) => p.wallMs >= page.origin - 50
+  const lost = failed.filter((p) => here(p) && p.endWallMs >= t0Wall).map((p) => ({ url: chartUrl(p.url), startTime: r1(p.wallMs - t0Wall), endTime: r1(p.endWallMs - t0Wall), error: p.error })).filter((p) => p.url)
+  const unfinished = pending.filter(here).map((p) => ({ raw: p.url, url: chartUrl(p.url), wall: p.wallMs, startTime: r1(p.wallMs - t0Wall) }))
+    .filter((p) => p.url && !page.own.some((o) => p.raw.endsWith(o.u) && Math.abs(p.wall - page.origin - o.t) < 500))
+    .map(({ url, startTime }) => ({ url, startTime })).sort((x, y) => x.startTime - y.startTime)
+  return { requests, unfinished, ...(lost.length ? { failed: lost } : {}), bufferFull: page.full > 0 }
+}
+export const PROBE = { step: 300000, bodyMs: 250, least: 8, ours: 0.5 }
+/**
+ * The stretches of 5 minutes in which the network probe (probe.mjs: outside the browser) was slow: {from, to, median, n, page, pc}, `ours`
+ * when the page itself took in half or more of what the PC received then, or that is not known. slownet.py is the same rule.
+ */
+export function probeStretches(lines, pageBytes = []) {
+  const by = new Map(); for (const x of lines) if (x.rx == null && !x.http && x.error !== 'no file to time') { const k = Math.floor(x.t / PROBE.step); if (!by.has(k)) by.set(k, []); by.get(k).push(x.error ? (x.slow ? Infinity : null) : x.body) }
+  const span = (v, f, lo, hi, wrap) => { const s = v.filter((x) => x.t >= lo && x.t < hi && x[f] != null).sort((a, b) => a.t - b.t); if (s.length < 3) return null; let d = 0; for (let i = 1; i < s.length; i++) { const y = s[i][f] - s[i - 1][f]; d += y < 0 && wrap ? y + 2 ** 32 : y } return d / (s[s.length - 1].t - s[0].t) }
+  const out = []
+  for (const k of [...by.keys()].sort((a, b) => a - b)) {
+    const v = by.get(k).filter((x) => x != null).sort((a, b) => a - b), m = v[Math.floor(v.length / 2)]; if (v.length < PROBE.least || !(m > PROBE.bodyMs)) continue
+    const lo = k * PROBE.step, hi = lo + PROBE.step, pc = span(lines, 'rx', lo, hi, true), page = span(pageBytes, 'bytes', lo, hi, false)
+    out.push({ from: lo, to: hi, median: m === Infinity ? null : m, n: v.length, pc, page, ours: pc == null || page == null || page >= pc * PROBE.ours })
+  }
+  return out
+}
+export function probeLine(st, there = true) {
+  if (!there) return null
+  const hm = (t) => new Date(t).toISOString().slice(11, 16), mb = (x) => (x == null ? '?' : (x * 8 / 1000).toFixed(1)), say = (v) => v.map((o) => `${hm(o.from)}-${hm(o.to)}Z (${o.median == null ? 'no answer' : `${o.median} ms`}; the PC took in ${mb(o.pc)} Mbit/s, the page ${mb(o.page)})`).join(', ')
+  const theirs = st.filter((o) => !o.ours), ours = st.filter((o) => o.ours)
+  if (!st.length) return 'network probe: no slow stretch'
+  return `*** WARNING: ${[theirs.length ? `SLOW NETWORK, not the page's doing: ${say(theirs)}` : '', ours.length ? `SLOW NETWORK WITH THE PAGE FILLING IT (or that is not known), so it counts as ours: ${say(ours)}` : ''].filter(Boolean).join('. ')} ***`
+}
+export const SLOW_BODY_MS = 100
+/**
+ * Was the network slow? The time an answer's body took to arrive (responseStart to responseEnd), of the answers in the records of slow
+ * switches: {median, n, slow: [[from, to, median, n]]}, `slow` the stretches of 5 minutes (20 answers or more) over SLOW_BODY_MS,
+ * joined. null: no answer.
+ */
+export function bodyTimes(recs) {
+  const by = new Map(), all = [], mid = (a) => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)] }, STEP = 300000
+  for (const r of recs) for (const q of r.net?.requests || []) {
+    if (q.status !== 200 || q.responseStart == null || q.responseEnd == null) continue
+    const ms = q.responseEnd - q.responseStart, k = Math.floor(Date.parse(r.at) / STEP); all.push(ms); if (!by.has(k)) by.set(k, []); by.get(k).push(ms)
+  }
+  if (!all.length) return null
+  const slow = [], hm = (k) => new Date(k * STEP).toISOString().slice(11, 16)
+  for (const k of [...by.keys()].sort((a, b) => a - b)) { const v = by.get(k); if (v.length < 20 || mid(v) <= SLOW_BODY_MS) continue; const o = slow[slow.length - 1]; if (o && o.end === k) { o.end = k + 1; o.v.push(...v) } else slow.push({ k, end: k + 1, v: v.slice() }) }
+  return { median: r1(mid(all)), n: all.length, slow: slow.map((o) => [hm(o.k), hm(o.end), r1(mid(o.v)), o.v.length]) }
+}
+export function bodyLine(b) {
+  if (!b) return null
+  const t = `network: an answer's body took ${b.median} ms to arrive (median of ${b.n}, slow switches only)`
+  return b.slow.length ? `*** WARNING: SLOW ANSWERS ${b.slow.map(([f, to, m, n]) => `${f}-${to}Z (${m} ms, ${n} answers)`).join(', ')}: the page's own answers came slowly. Whose fault that is, the network probe's line says. ${t} ***` : t
+}
+
+// ── the ledger: one JSON line per ticker used, so a rerun resumes ───────────
+export function loadLedger(file) {
+  const used = new Set()
+  if (!existsSync(file)) return used
+  for (const l of readFileSync(file, 'utf8').split('\n')) { if (!l.trim()) continue; try { const j = JSON.parse(l); if (j && j.sym) used.add(j.sym) } catch { /* a torn last line of a killed run */ } }
+  return used
+}
+export function noteLedger(file, rec) { mkdirSync(dirname(file), { recursive: true }); appendFileSync(file, JSON.stringify(rec) + '\n') }
+export function freshLedger(file, stamp) { if (existsSync(file)) renameSync(file, `${file}.${stamp}`) }
+
+// ── drawing the tickers ─────────────────────────────────────────────────────
+export function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+export function shuffle(a, rnd) { const o = a.slice(); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = o[i]; o[i] = o[j]; o[j] = t } return o }
+/** n tickers (null: all), held ones shuffled with a share of not-held ones spread through, none in `used` */
+export function drawPlan({ held, notHeld, used, n = null, notHeldShare = 0.1, rnd }) {
+  const H = shuffle([...new Set(held)].filter((s) => !used.has(s)), rnd), hs = new Set(held)
+  const N = shuffle([...new Set(notHeld)].filter((s) => !used.has(s) && !hs.has(s)), rnd)
+  const total = n == null ? H.length + N.length : Math.min(n, H.length + N.length)
+  const wantN = Math.min(N.length, n == null ? N.length : Math.max(total - H.length, Math.round(total * notHeldShare)))
+  return shuffle([...H.slice(0, total - wantN).map((sym) => ({ sym, held: true })), ...N.slice(0, wantN).map((sym) => ({ sym, held: false }))], rnd)
+}
+
+// ── the tables ──────────────────────────────────────────────────────────────
+export const pct = (sorted, p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] : null)
+/** (2026-12-15) a chart with a just-closed bar still settling: changed after the paint, or unlike the reference (never a failure) */
+export const settlingOf = (c) => !!(c.settling || c.mism?.settling)
+/** rows by surface x trigger x timeframe, one sample per chart of each switch */
+export function tableOf(recs) {
+  const g = new Map()
+  for (const r of recs) for (const c of r.charts || []) {
+    const k = `${r.surface}|${r.trigger}|${c.tf}`
+    if (!g.has(k)) g.set(k, { k, n: 0, le: 0, ms: [], staged: 0, deep: 0, inv: 0, long: 0, lstaged: 0, ldeep: 0, mism: 0, rnd: 0, volr: 0, hang: 0, blank: 0, nodata: 0, unread: 0, setl: 0, refb: 0 })
+    const o = g.get(k)
+    if (c.noData) { o.nodata++; continue }
+    o.n++
+    if (c.ms != null) { o.ms.push(c.ms); if (c.ms <= GOAL_MS) o.le++ }
+    if (c.staged?.length) o.staged++
+    if (c.deep) o.deep++
+    if (c.invisible || c.volSmall) o.inv++
+    if (r.watch >= LONG_WATCH_MS && c.ms != null) { o.long++; if (c.staged?.length) o.lstaged++; if (c.deep) o.ldeep++ }
+    if (c.mism?.nDiff) o.mism++
+    if (c.mism?.volRound) o.volr++
+    if (c.mism?.rounding) o.rnd++
+    if (settlingOf(c)) o.setl++
+    if (c.refBehind) o.refb++
+    if (c.hang) o.hang++
+    if (c.blank) o.blank++
+    if (c.ms != null && (c.accUnread || c.stagedUnread)) o.unread++
+  }
+  return [...g.values()].sort((x, y) => (x.k < y.k ? -1 : 1)).map((o) => { const s = o.ms.sort((x, y) => x - y); return { ...o, pct: o.n ? Math.round((1000 * o.le) / o.n) / 10 : null, p50: pct(s, 0.5), p95: pct(s, 0.95), max: s.length ? s[s.length - 1] : null, ms: undefined } })
+}
+/** whole switches (every chart of the switch) by surface x trigger */
+export function triggerTable(recs) {
+  return grouped(recs.filter((r) => r.status === 'shown' || r.status === 'hang'), (r) => `${r.surface}|${r.trigger}`, (r) => ({ ms: r.ms, staged: r.checks.b === false, deep: r.charts.some((c) => c.deep), inv: r.charts.some((c) => c.invisible || c.volSmall), mism: r.checks.c === false, volr: r.charts.some((c) => c.mism?.volRound), rnd: r.charts.some((c) => c.mism?.rounding), setl: r.charts.some(settlingOf), refb: r.charts.some((c) => c.refBehind), hang: r.charts.some((c) => c.hang), pass: r.pass }))
+}
+/** the `session` surface in a line: its charts set to regular hours, the daily ones, and the RTH / EXT presses. null: none */
+export function sessionLine(recs) {
+  const R = recs.filter((r) => r.surface === 'session' && (r.status === 'shown' || r.status === 'hang')); if (!R.length) return null
+  const cs = R.flatMap((r) => r.charts.filter((c) => !c.noData).map((c) => ({ ...c, trigger: r.trigger, to: r.to })))
+  const part = (xs) => `${xs.length} (staged ${xs.filter((c) => c.staged?.length).length}, candles differ ${xs.filter((c) => c.mism?.nDiff).length}, never shown ${xs.filter((c) => c.ms == null).length})`
+  const bad = cs.filter((c) => c.wrongSession).length
+  return `SESSIONS: regular-hours charts ${part(cs.filter((c) => c.set === 'rth' && c.trigger !== 'session'))}, extended ${part(cs.filter((c) => c.set === 'eth' && c.trigger !== 'session'))}, daily ${part(cs.filter((c) => c.tf === 'D'))} | pressed to EXT ${part(cs.filter((c) => c.trigger === 'session' && c.to === 'eth'))}, to RTH ${part(cs.filter((c) => c.trigger === 'session' && c.to === 'rth'))} | ${bad ? `*** ${bad} DREW THE WRONG SESSION ***` : 'none drew the wrong session'}`
+}
+// ── the pre-market candles of an --eth run, held to what the server says of them at the end of it (later.json, for eth-go.py)
+/**
+ * Every closed pre-market candle of the run's own day that a chart drew unlike the server, or that changed after the paint.
+ * `recs`: the run's records; `clockMs`: how far this PC's clock is ahead. -> [{key, sym, tf, t, at, pack, what, drawn, server, to}]
+ * `drawn`: what the chart painted first; null: it had no such bar. `pack`: painted from the extended pack.
+ */
+export function preCandles(recs, clockMs = 0) {
+  const out = []
+  for (const r of recs) {
+    if (['range', 'date', 'click-dated', 'click-wide'].includes(r.trigger)) continue
+    for (const c of r.charts || []) {
+      if (!isIntraday(c.tf) || c.noData || c.readAt == null) continue
+      const now = c.readAt - clockMs / 1000, pressed = ['tf', 'session', 'load'].includes(r.trigger)
+      const pack = c.from_ext === true && (c.painted === 'device' || (pressed && !c.painted && c.from_source === 'device'))
+      const pre = (t) => nyDayNo(t) === nyDayNo(now) && nyMin(t) >= 240 && nyMin(t) < 570 && t + Number(c.tf) * 60 <= now
+      const base = { key: c.key, sym: r.sym, tf: String(c.tf), at: r.at, pack }, seen = new Set()
+      for (const x of c.mism?.diff || []) if (pre(x.t)) { seen.add(x.t); out.push({ ...base, t: x.t, what: x.what, drawn: x.what === 'server-not-drawn' || /^behind/.test(x.what) ? null : x.drawn ?? null, server: x.server ?? null }) }
+      for (const s of c.trace?.snaps || []) for (const [ct, from, to] of [...(s.chg || []), ...(s.setl || [])]) { const t = fromChart(ct); if (pre(t) && !seen.has(t)) { seen.add(t); out.push({ ...base, t, what: 'changed after the paint', drawn: from, to }) } }
+    }
+  }
+  return out
+}
+/** was the candle the chart painted wrong? `later`: the server's bar at the end of the run ([o, h, l, c, v]; null: it has none;
+ *  undefined: not known). -> 'wrong' | 'right' (the server's own answer moved) | 'unknown' */
+export function settled(x, later) {
+  if (later === undefined) return 'unknown'
+  const d = x.drawn
+  if (d == null || later == null) return (d == null) === (later == null) ? 'right' : 'wrong'
+  if (typeof d === 'number') return eq(d, later[4]) || volRounds(d, later[4]) ? 'right' : 'wrong'
+  for (let i = 0; i < 4; i++) if (d[i] != null && !(eq(d[i], later[i]) || subPenny(d[i], later[i]) || same4(d[i], later[i]))) return 'wrong'
+  return d[4] == null || later[4] == null || eq(d[4], later[4]) || volRounds(d[4], later[4]) ? 'right' : 'wrong'
+}
+/** staged by bars that left or slid: the chart lost some, or they moved along under the view */
+export const lostOrShifted = (c) => (c.staged || []).some((w) => /^(lost visible bars|newest closed bar gone|bars shifted|\d+ candle\(s\) removed)/.test(w))
+/** what an /api/bars answer says of itself: {tailStatus, verifiedThrough, newest, rows}; times as the server gave them */
+export function answerFacts(text) {
+  let j; try { j = JSON.parse(text) } catch { return { unread: 'not JSON' } }
+  const bars = Array.isArray(j) ? j : j && Array.isArray(j.bars) ? j.bars : null, last = bars && bars.length ? bars[bars.length - 1] : null
+  return { tailStatus: j?.tail_status ?? null, verifiedThrough: j?.verified_through ?? null, newest: last ? last.t ?? last.time ?? null : null, rows: bars ? bars.length : null, ...(j?.reason ? { reason: j.reason } : {}) }
+}
+/**
+ * The /api/bars answers the page took for one chart from the press to the end of the watch. `seen`: [{id, url, sentWall, doneWall,
+ * status, cache}] as the browser reported them; `page`: __sweep.net()'s answer (t0, origin, the sweep's own requests, the exact
+ * times of those it timed). -> [{id, url, ms, sent, status}] by arrival, ms after the press. The sweep's own question is not one.
+ */
+export function answersOf(seen, { sym, tf, page, endWall }) {
+  if (page?.t0 == null) return []
+  const key = (x) => String(x).toUpperCase().replace(/\./g, '-'), t0 = page.origin + page.t0, out = []
+  for (const x of seen) {
+    const m = /\/api\/bars\/([^/?]+)\?(.*)$/.exec(x.url); if (!m || x.doneWall == null || x.doneWall < t0 || x.sentWall > endWall) continue
+    let s = m[1]; try { s = decodeURIComponent(s) } catch { /* as it is */ }
+    if (key(s) !== key(sym) || (/(?:^|&)tf=([^&]*)/.exec(m[2]) || [])[1] !== String(tf)) continue
+    if (page.own.some((o) => x.url.endsWith(o.u) && Math.abs(x.sentWall - page.origin - o.t) < 500)) continue
+    const near = page.e.filter((e) => e[0] === x.url && Math.abs(e[1] - (x.sentWall - page.origin)) < 250).sort((p, q) => Math.abs(p[1] - (x.sentWall - page.origin)) - Math.abs(q[1] - (x.sentWall - page.origin)))[0]
+    out.push({ id: x.id, url: chartUrl(x.url), ms: near && near[4] > 0 ? r1(near[4] - page.t0) : r1(x.doneWall - t0), sent: near ? r1(near[1] - page.t0) : r1(x.sentWall - t0), status: x.status ?? null })
+  }
+  return out.sort((p, q) => p.ms - q.ms)
+}
+
+// ── a date jump, and the way back
+const BACK_DAYS = { D: 6, W: 14, M: 45 }
+/** is a chart whose right edge is at `ms` at the present? */
+export const atPresent = (ms, tf, now) => ms != null && now - ms <= (BACK_DAYS[tf] || 6) * 86400000
+/** ...or still at the date it was sent to? */
+export const atDate = (ms, dateMs, tf, now) => ms != null && dateMs != null && !atPresent(ms, tf, now) && Math.abs(ms - dateMs) <= 45 * 86400000
+const DATED = new Set(['range', 'date', 'click-wide', 'click-dated'])
+export const CLOCK_WARN_MS = 2000
+/** the PC's clock minus the server's, from [[sent, got, Date header]] in ms: {ms, pm}. The header is whole seconds, so each answer
+ *  gives a range; they are put together. null: not one answer carried a time, or they contradict each other. */
+export function clockError(samples) {
+  if (!Array.isArray(samples) || !samples.length) return null
+  let lo = -Infinity, hi = Infinity
+  for (const [sent, got, date] of samples) { lo = Math.max(lo, sent - (date + 1000)); hi = Math.min(hi, got - date) }
+  return lo <= hi ? { ms: Math.round((lo + hi) / 2), pm: Math.ceil((hi - lo) / 2) } : null
+}
+/** the clock in the summary's heading: `c`: {start, end}, each a clockError */
+export function clockLine(c) {
+  const one = (x) => (x ? `${(Math.abs(x.ms) / 1000).toFixed(1)} s ${x.ms < 0 ? 'slow' : 'fast'} (give or take ${(x.pm / 1000).toFixed(1)} s)` : 'not read')
+  const bad = [c?.start, c?.end].some((x) => x && Math.abs(x.ms) > CLOCK_WARN_MS)
+  const t = `PC clock against the server's: ${one(c?.start)}${c?.end !== undefined ? ` at the start, ${one(c.end)} at the end` : ''}`
+  return bad ? `*** WARNING: ${t}. MARKET-HOURS ROWS ABOUT JUST-CLOSED BARS ARE SUSPECT ***` : t
+}
+/** why a run's range and date rows cannot be relied on, or null. `back`: {tried, confirmed, stuck} of its returns to the present */
+export function unreliableWhy(recs, back) {
+  if (!recs.some((r) => DATED.has(r.trigger)) || !recs.some((r) => r.trigger === 'date')) return null
+  if (!back || !back.tried) return 'no return to the present after a date jump was confirmed in this run'
+  if (back.stuck) return `${back.stuck} of ${back.tried} charts sent to a date were still there when the next switch came`
+  return back.confirmed ? null : `none of ${back.tried} charts sent to a date was seen back at the present`
+}
+export const datedRow = (line) => { const m = /^[^|\s]+\|([a-z-]+)(?=[|\s])/.exec(line); return !!m && DATED.has(m[1]) }
+/** the summary with those rows marked */
+export const markUnreliable = (text, why) => (why ? text.split('\n').map((l) => (datedRow(l) ? `${l}  UNRELIABLE` : l)).join('\n') : text)
+/** "ran out of tickers", in words: `t`: {left, ranOut, at, minutes, asked, list, stages: [{stage, round, wanted, got}]} */
+export function tickersLine(t) {
+  if (!t) return null
+  const name = t.list === 'popular' ? 'the popular list' : t.list === 'wide' ? 'the wider list' : 'the list'
+  if (!t.ranOut) return `TICKERS LEFT in ${name}: ${t.left}`
+  const short = (t.stages || []).map((s) => `${s.stage} got ${s.got} of ${s.wanted}`).join(', ')
+  return `*** RAN OUT OF TICKERS: ${name} is used up; the run stopped after ${t.minutes} of its ${t.asked} minutes, so it is NOT a full run${short ? ` (short: ${short})` : ''}. --fresh starts the list again ***`
+}
+
+/**
+ * packs.json: the device packs of the run, for wm-go.py. `reads`: what packSymbols() said at the start, and at the end (the app can
+ * take in a newer pack meanwhile). A slot's tickers are those of ANY read (one that held it at any time was held), its build the last
+ * one's. `final`: the packs were read at the end too. null: no slot could be read, so no file.
+ */
+export function packsFile(reads, { at, final = false }) {
+  const slots = {}, changed = []
+  for (const r of reads) for (const [slot, p] of Object.entries(r || {})) {
+    if (!p || !Array.isArray(p.syms)) continue
+    const was = slots[slot], syms = new Set([...(was ? was.syms : []), ...p.syms.map((x) => x.toUpperCase().replace(/\./g, '-'))])
+    if (was && was.build !== p.build && !changed.includes(slot)) changed.push(slot)
+    slots[slot] = { build: p.build, syms: [...syms].sort() }
+  }
+  return Object.keys(slots).length ? { at, final, changed, slots } : null
+}
+/** the extended-hours packs the device does not hold yet, of the server's `man` ({build, tfs}), from what it holds ({slot: build}) */
+export const ethMissing = (man, held) => Object.keys(man?.tfs || {}).filter((tf) => !man.build || held?.[`e${tf}`] !== man.build)
+/** charts by what the app painted from x whether the device packs hold the ticker */
+export function sourceTable(recs) {
+  const cs = []
+  for (const r of recs) if (r.status === 'shown' || r.status === 'hang') for (const c of r.charts) if (!c.noData) cs.push({ c, held: r.held })
+  return grouped(cs, ({ c, held }) => `${c.painted || 'no record'}|${held === true ? 'held' : held === false ? 'not held' : 'not known'}`, ({ c }) => ({ ms: c.ms, staged: !!c.staged?.length, deep: !!c.deep, inv: !!(c.invisible || c.volSmall), mism: !!c.mism?.nDiff, volr: !!c.mism?.volRound, rnd: !!c.mism?.rounding, setl: settlingOf(c), refb: !!c.refBehind, hang: c.hang, pass: c.ms != null && c.ms <= GOAL_MS && !c.staged?.length && !c.mism?.nDiff && !c.hang && !c.blank }))
+}
+const scoredOf = (recs) => recs.filter((r) => r.status === 'shown' || r.status === 'hang')
+const whole = (r) => ({ ms: r.ms, staged: r.checks.b === false, deep: r.charts.some((c) => c.deep), inv: r.charts.some((c) => c.invisible || c.volSmall), mism: r.checks.c === false, volr: r.charts.some((c) => c.mism?.volRound), rnd: r.charts.some((c) => c.mism?.rounding), setl: r.charts.some(settlingOf), refb: r.charts.some((c) => c.refBehind), hang: r.charts.some((c) => c.hang), pass: r.pass })
+const hasWM = (r) => r.charts.some((c) => c.tf === 'W' || c.tf === 'M')
+/** switches by the pack that holds the ticker at the timeframes shown (r.pack), those with a W or M chart apart */
+export const packTable = (recs) => grouped(scoredOf(recs).filter((r) => r.pack), (r) => `${r.pack}|${hasWM(r) ? 'a W or M chart' : 'no W/M'}`, whole)
+/** every switch, with a W or M chart and without */
+export const wmTable = (recs) => grouped(scoredOf(recs), (r) => (hasWM(r) ? 'all|a W or M chart' : 'all|no W/M'), whole)
+/** which pack holds `sym` at the timeframes `tfs`: main, ext or missing (the worst of them; W and M only when nothing else is
+ *  shown). `slots`: slot -> Set of symbols ('5' main, 'x5' ext) */
+export function packOf(sym, tfs, slots) {
+  const own = tfs.filter((t) => t !== 'W' && t !== 'M'), T = own.length ? own : tfs
+  const rank = { main: 0, ext: 1, missing: 2 }; let worst = null
+  for (const t of T) { const p = slots.get(t)?.has(sym) ? 'main' : slots.get(`x${t}`)?.has(sym) ? 'ext' : 'missing'; if (worst == null || rank[p] > rank[worst]) worst = p }
+  return worst
+}
+/** the tickers whose drawn chart jumps like an unapplied split, one line each */
+export function splitLines(recs, named = {}) {
+  const by = new Map()
+  for (const r of recs) for (const c of r.charts || []) for (const j of c.jumps || []) { const o = by.get(r.sym); if (!o || j.x > o.x || (j.newest && !o.newest)) by.set(r.sym, { ...j, tf: c.tf }) }
+  return [...by].sort((a, b) => (b[1].newest - a[1].newest) || b[1].x - a[1].x).map(([s, j]) => `${s}  ${j.tf}  ${isIntraday(j.tf) ? nyDate(j.t) : j.t}  ${j.from} -> ${j.to}  x${j.x}${j.newest ? '  NEWEST BAR' : ''}${named.symbols?.includes(s) ? `  on the app's own split list for ${named.session}` : ''}`)
+}
+function grouped(rows, key, of) {
+  const g = new Map()
+  for (const r of rows) { const k = key(r), x = of(r); if (!g.has(k)) g.set(k, { k, n: 0, le: 0, ms: [], staged: 0, deep: 0, inv: 0, mism: 0, rnd: 0, volr: 0, setl: 0, refb: 0, hang: 0, pass: 0 }); const o = g.get(k); o.n++; if (x.ms != null) { o.ms.push(x.ms); if (x.ms <= GOAL_MS) o.le++ } for (const f of ['staged', 'deep', 'inv', 'mism', 'rnd', 'volr', 'setl', 'refb', 'hang', 'pass']) if (x[f]) o[f]++ }
+  return [...g.values()].sort((x, y) => (x.k < y.k ? -1 : 1)).map((o) => { const s = o.ms.sort((x, y) => x - y); return { ...o, pct: Math.round((1000 * o.le) / o.n) / 10, p50: pct(s, 0.5), p95: pct(s, 0.95), ms: undefined } })
+}
+const compact = (title, rows) => [title.padEnd(28) + ['n', '<=60%', 'p50', 'p95', 'staged', 'deep', 'invis', 'candles', 'rounding', 'volRound', 'settling', 'refBehnd', 'hang', 'pass'].map((h) => h.padStart(9)).join(''),
+  ...rows.map((r) => r.k.padEnd(28) + [r.n, r.pct, r.p50, r.p95, r.staged, r.deep, r.inv, r.mism, r.rnd, r.volr, r.setl, r.refb, r.hang, r.pass].map((v) => String(v ?? '-').padStart(9)).join(''))]
+export function summaryText(recs, head = []) {
+  const rows = tableOf(recs)
+  const pad = (v, w) => String(v ?? '-').padStart(w)
+  const L = [...head, '', ...compact('surface|trigger (switches)', triggerTable(recs)), '', ...compact('pack|timeframes (switches)', [...packTable(recs), ...wmTable(recs)]), '', ...compact('painted from|pack (charts)', sourceTable(recs)), '', `${'surface|trigger|tf'.padEnd(28)}${['n', '<=60%', 'p50', 'p95', 'max', 'staged', 'deep', 'invis', 'n2.5s', 'stg2.5s', 'deep2.5s', 'candles', 'rounding', 'volRound', 'settling', 'refBehnd', 'hang', 'blank', 'nodata', 'unread'].map((h) => h.padStart(9)).join('')}`]
+  for (const r of rows) L.push(`${r.k.padEnd(28)}${[r.n, r.pct, r.p50, r.p95, r.max, r.staged, r.deep, r.inv, r.long, r.lstaged, r.ldeep, r.mism, r.rnd, r.volr, r.setl, r.refb, r.hang, r.blank, r.nodata, r.unread].map((v) => pad(v, 9)).join('')}`)
+  const sc = recs.filter((r) => r.status === 'shown' || r.status === 'hang'); const cnt = (f) => sc.filter(f).length
+  L.push('', `SWITCHES ${recs.length}: scored ${sc.length}, no data on the server ${recs.filter((r) => r.status === 'nodata').length}, no change ${recs.filter((r) => r.status === 'no-change').length}, void ${recs.filter((r) => r.status === 'void').length}, rig errors ${recs.filter((r) => r.status === 'rig-error').length}`)
+  if (sc.length) L.push(`WHOLE SWITCH (every chart): <=60 ms ${cnt((r) => r.checks.a === true)}/${sc.length} | staged ${cnt((r) => r.checks.b === false)} | candles differ ${cnt((r) => r.checks.c === false)} | hang, blank or page error ${cnt((r) => r.checks.d === false)} | PASS ALL ${cnt((r) => r.pass)}/${sc.length}`,
+    settlingLine(recs),
+    `NOT CHECKED (neither pass nor fail): staged ${cnt((r) => r.checks.b === null)}, candles ${cnt((r) => r.checks.c === null)} | volume compared on ${sc.filter((r) => r.charts.some((c) => c.mism?.volCompared > 0)).length} switches`,
+    `by pack: held ${cnt((r) => r.held && r.pass)}/${cnt((r) => r.held)} pass, not held ${cnt((r) => !r.held && r.pass)}/${cnt((r) => !r.held)} pass`)
+  const fp = firstPressLine(recs); if (fp) L.push(fp)
+  const se = sessionLine(recs); if (se) L.push(se)
+  L.push(holdLine(recs), stagedLine(recs), changeLine(recs))
+  L.push('"settling": a closed bar still taking late prints (it closed at most the settle grace before the switch) that changed after the paint or differs from the server reference: counted apart, never a failure; an older closed bar stays strict. "refBehnd": the chart drew bars newer than the server reference read at the end of the watch: only the overlap was compared.')
+  L.push('"staged": what the member sees changed after the first paint. "deep": older rows joined left of the view (nothing drawn changed; listed in deep.txt; --strict fails it). "invis": the prices of a drawn candle moved below 4 decimals and its volume by under 1%, either or both (invisible.txt; never a failure). "2.5s": only the switches watched for 2.5 s. "unread": the staged or candle check had nothing to read.')
+  return L.join('\n')
+}
+/** a switch's sub-penny bars, one line a chart (rounding.txt) */
+export const roundingLines = (r) => r.charts.filter((c) => c.mism?.rounding).map((c) => `${c.key}  ${r.surface}/${r.trigger}  ${c.mism.rounding} bar(s)  first ${JSON.stringify(c.mism.roundingBars[0])}`)
+/** a switch's invisible changes, one line a chart (invisible.txt) */
+export const invisibleLines = (r) => r.charts.filter((c) => c.invisible || c.volSmall).map((c) => `${c.key}  ${r.surface}/${r.trigger}  ${c.invisible || 0} candle(s), ${c.volSmall || 0} volume bar(s) under 1%  ${c.staged?.length ? 'STAGED for something else too  ' : ''}first ${JSON.stringify(c.invisibleBar)}`)
+/** how far the staged candles moved: each staged chart by its biggest price move */
+export function changeLine(recs) {
+  const st = []
+  for (const r of recs) for (const c of r.charts || []) if (c.staged?.some((w) => /candle\(s\) changed/.test(w))) st.push(c.change?.price?.pct ?? null)
+  const seen = st.filter((x) => x != null), at = (lo, hi) => seen.filter((x) => x >= lo && x < hi).length
+  return `CHANGED CANDLES, charts by their biggest price move: ${seen.length ? `under 0.01% ${at(0, 0.01)}, 0.01-0.1% ${at(0.01, 0.1)}, 0.1-1% ${at(0.1, 1)}, 1% and over ${at(1, Infinity)}` : 'none'}`
+}
+const isVolume = (w) => /^\d+ volume bar\(s\) changed/.test(w)
+/** staged by its candles and bars, or by volume alone */
+export function stagedLine(recs) {
+  let price = 0, both = 0, vol = 0, small = 0
+  for (const r of recs) for (const c of r.charts || []) { if (c.volSmall) small++; if (!c.staged?.length) continue; const v = c.staged.some(isVolume); if (c.staged.every(isVolume)) vol++; else { price++; if (v) both++ } }
+  return `STAGED CHARTS ${price + vol}: by price or bars ${price} (${both} of them with a volume change too), BY VOLUME ALONE ${vol} (1% or more on a closed bar) | volume under 1%, not staged: ${small} (invisible.txt)`
+}
+/** (2026-12-15) the just-closed bars still settling and the references behind the chart, switch by switch: never failures */
+export function settlingLine(recs) {
+  const sc = recs.filter((r) => r.status === 'shown' || r.status === 'hang'), cs = sc.flatMap((r) => r.charts || [])
+  const grace = [...new Set(sc.map((r) => r.graceMin).filter((x) => x != null))]
+  return `SETTLING (never a failure${grace.length ? `; grace ${grace.join('/')} min` : ''}): switches ${sc.filter((r) => r.charts.some(settlingOf)).length} | charts changed after the paint ${cs.filter((c) => c.settling).length}, unlike the reference ${cs.filter((c) => c.mism?.settling).length} | REFERENCE BEHIND THE CHART (overlap compared): switches ${sc.filter((r) => r.charts.some((c) => c.refBehind)).length}, bars ${cs.reduce((a, c) => a + (c.refBehind || 0), 0)}`
+}
+/** the first D to W and D to M presses, on tickers never opened in the profile: their own line */
+export function firstPressLine(recs) {
+  const P = recs.filter((r) => r.press && r.neverOpened); if (!P.length) return null
+  const part = (k) => {
+    const all = P.filter((r) => r.press === k), x = all.filter((r) => r.status === 'shown' || r.status === 'hang'), ms = x.map((r) => r.ms).filter((v) => v != null).sort((a, b) => a - b)
+    const le = ms.filter((v) => v <= GOAL_MS).length
+    return `${k} ${x.length} (${x.length ? Math.round((1000 * le) / x.length) / 10 : 0}% within 60 ms, p50 ${pct(ms, 0.5) ?? '-'}, p95 ${pct(ms, 0.95) ?? '-'}, staged ${x.filter((r) => r.checks.b === false).length}, older rows joined ${x.filter((r) => r.charts.some((c) => c.deep)).length}, candles differ ${x.filter((r) => r.checks.c === false).length}, hang ${x.filter((r) => r.status === 'hang').length}, no data ${all.filter((r) => r.status === 'nodata').length})`
+  }
+  const n = P.filter((r) => r.status === 'shown' || r.status === 'hang').length, by = (o) => P.filter((r) => r.opened === o).length
+  const pop = P.filter((r) => r.list === 'popular').length, wide = P.filter((r) => r.list === 'wider').length, listOf = pop + wide === 0 ? 'popular or wider list: not recorded' : pop === 0 ? `ALL ${wide} FROM THE WIDER LIST, NONE POPULAR` : `${pop} popular, ${wide} from the WIDER LIST`
+  const gap = P.map((r) => r.charts[0]?.sincePaint).filter((v) => v != null).sort((a, b) => a - b)
+  return `FIRST PRESS FROM D, tickers never opened in this profile (${listOf}): ${part('D>W')}; ${part('D>M')} | opened by typing ${by('typed')}, by a click ${by('click')} | pressed after the D paint: ${gap.length ? `${pct(gap, 0.5)} ms (median), ${gap[0]} at the soonest${gap[0] < 1000 ? ', UNDER A SECOND' : ''}` : 'not known'}${n < FIRST_PRESSES ? ` | ONLY ${n} SCORED, ${FIRST_PRESSES} ARE NEEDED` : ''}`
+}
+/** the fewest scored first presses that say anything */
+export const FIRST_PRESSES = 40
+export const deepLine = (r) => `${r.sym}  ${r.surface}/${r.trigger}  watched ${r.watch} ms  ${r.charts.filter((c) => c.deep).map((c) => `[${c.key} +${c.deep} rows, painted=${c.painted ?? '-'} route=${c.route ?? '-'}]`).join(' ')}`
+/** the forced prepare-route switches (a chart each) by what held them: `short:<rows>/<need>` counted together */
+export function holdLine(recs) {
+  const n = new Map(); let all = 0
+  for (const r of recs) for (const c of r.charts || []) if (c.hold) { all++; for (const h of c.hold.split(',')) { const k = h.startsWith('short:') ? 'short' : h; n.set(k, (n.get(k) || 0) + 1) } }
+  return `HELD (forced prepare-route charts, what kept the rows off): ${all ? `${all}: ${[...n].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}` : 'none recorded (a build without #4554 records none)'}`
+}
+/** a unix time as New York's date and time; a date as it is */
+export const stampOf = (t) => (typeof t === 'number' ? new Date((t + nyOff(t)) * 1000).toISOString().slice(0, 16) : t ?? 'null')
+export function failLines(r) {
+  return `${r.sym}  ${r.surface}/${r.trigger}  ${r.charts.filter((c) => !c.noData).map((c) => `[${c.key} ${c.ms ?? 'never'}ms route=${c.route ?? '-'} pre=${c.pre ?? '-'} painted=${c.painted ?? '-'}/${c.reason ?? '-'}/${c.devWhy ?? '-'} gate=${c.gate ?? '-'} wait=${c.wait ?? '-'} hold=${c.hold ?? '-'}${c.behind ? ` BEHIND ${c.behind.unread ? `store unread (${c.behind.unread})` : `verifiedThrough=${stampOf(c.behind.verifiedThrough)} deviceRows=${c.behind.deviceRows} source=${c.behind.source} restSeen=${c.behind.restSeen} storeNewest=${stampOf(c.behind.newestBar)}`} drawnNewest=${stampOf(c.behind.newestDrawn)} serverNewest=${stampOf(c.behind.newestServer)}` : ''}]`).join(' ')} buffer=${(r.dec || []).join(',') || '-'} load=${r.load ?? '-'}%  why: ${r.why.join(' ; ')}`
+}
+
+// ── the pixel check ─────────────────────────────────────────────────────────
+/** an 8-bit RGB or RGBA non-interlaced PNG (what Chrome's captureScreenshot writes) */
+export function decodePng(buf) {
+  if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error('not a PNG')
+  let w = 0, h = 0, ch = 0; const idat = []
+  for (let p = 8; p + 8 <= buf.length;) {
+    const len = buf.readUInt32BE(p), type = buf.toString('latin1', p + 4, p + 8), d = p + 8
+    if (type === 'IHDR') { w = buf.readUInt32BE(d); h = buf.readUInt32BE(d + 4); const ct = buf[d + 9]; if (buf[d + 8] !== 8 || (ct !== 2 && ct !== 6) || buf[d + 12] !== 0) throw new Error('unsupported PNG'); ch = ct === 6 ? 4 : 3 }
+    else if (type === 'IDAT') idat.push(buf.subarray(d, d + len))
+    else if (type === 'IEND') break
+    p = d + len + 4
+  }
+  const raw = inflateSync(Buffer.concat(idat)), stride = w * ch, px = Buffer.alloc(stride * h)
+  for (let y = 0; y < h; y++) {
+    const ft = raw[y * (stride + 1)], o = y * stride, s = y * (stride + 1) + 1
+    for (let x = 0; x < stride; x++) {
+      const a = x >= ch ? px[o + x - ch] : 0, b = y ? px[o + x - stride] : 0, c = x >= ch && y ? px[o + x - stride - ch] : 0
+      let v = raw[s + x]
+      if (ft === 1) v += a; else if (ft === 2) v += b; else if (ft === 3) v += (a + b) >> 1
+      else if (ft === 4) { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c }
+      px[o + x] = v & 255
+    }
+  }
+  return { w, h, ch, px }
+}
+/** the share of a chart's plot area (no header, legend or axis) whose colour stands out of its background */
+export function inkShare(img, rect) {
+  const [l, t, W, H] = rect
+  const x0 = Math.max(0, Math.round(l + W * 0.1)), x1 = Math.min(img.w, Math.round(l + W * 0.9)), y0 = Math.max(0, Math.round(t + H * 0.25)), y1 = Math.min(img.h, Math.round(t + H * 0.8))
+  if (x1 - x0 < 20 || y1 - y0 < 20) return null
+  const hist = new Map(); let n = 0
+  const at = (x, y) => (y * img.w + x) * img.ch
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = at(x, y); const k = ((img.px[i] >> 3) << 10) | ((img.px[i + 1] >> 3) << 5) | (img.px[i + 2] >> 3); hist.set(k, (hist.get(k) || 0) + 1); n++ }
+  const top = [...hist].sort((a, b) => b[1] - a[1])[0][0]
+  const R = ((top >> 10) << 3) + 4, G = (((top >> 5) & 31) << 3) + 4, B = ((top & 31) << 3) + 4
+  let ink = 0
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = at(x, y); if (Math.max(Math.abs(img.px[i] - R), Math.abs(img.px[i + 1] - G), Math.abs(img.px[i + 2] - B)) > 36) ink++ }
+  return ink / n
+}
+export const BLANK_INK = 0.0006

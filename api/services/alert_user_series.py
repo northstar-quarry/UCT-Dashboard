@@ -1821,13 +1821,13 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     return out
 
 
-def _script_read_fn(def_id: str, key: str, sym: str, tf: str, field: str, back: int = 0) -> Any:
+def _script_read_fn(def_id: str, key: str, sym: str, tf: str, field: str, back: int = 0, inside: bool = False) -> Any:
     """One declared read's value function (``_script_read_fns``); ``back`` (2026-12-13) closed periods before the last one,
     the formula lane's ``tf(field[back], code)``."""
     from api.services import script_server_lane as ssl
     synth = {"id": def_id, "name": key, "version": 1, "meta": {"semantics": 2},
              "plots": [{"key": "v", "style": "line"}],
-             "compute": {"kind": "ast", "fn": f"script-read:{key}", "source": key, "ast": ssl.read_tree(sym, tf, field, back)}}
+             "compute": {"kind": "ast", "fn": f"script-read:{key}", "source": key, "ast": ssl.read_tree(sym, tf, field, back, inside)}}
     try:
         return _make_value_fn(f"{def_id}[{key}]", "v", synth)
     except AdmissionRefused as exc:
@@ -1874,14 +1874,34 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
     later: dict = {}
 
     def read(key: str) -> dict:
-        f = read_fns.get(key) or later.get(key)
+        k_own = ssl.parse_read_key(key)
+        if k_own and k_own.get("raw"):
+            return _daily_raw_read(k_own, read_fns, bars, tf, sym)
+        if (k_own and k_own["tf"] in ("W", "M") and not k_own["sym"] and not k_own.get("inside")
+                and k_own["base"] in read_fns):
+            got = _weeks_on_days_read(k_own, bars, tf, sym)
+            if got is not None:
+                return got
+        if k_own and ssl.own_timeframe_read(k_own["tf"], tf):
+            # ⭐⭐ (2026-12-19) a read at the alert's own timeframe is its own bars (``ssl.own_timeframe_read``)
+            own_key = f"{key}#own"
+            f = later.get(own_key)
+            if f is None:
+                try:
+                    f = later[own_key] = _script_read_fn(str(definition.get("id") or "script"), key, k_own["sym"], "",
+                                                         k_own["field"], k_own["back"])
+                except AdmissionRefused as exc:
+                    return {"guard": exc.gate, "message": str(exc)[:300]}
+        else:
+            f = read_fns.get(key) or later.get(key)
         if f is None:
             # (2026-12-13) a declared read k closed periods back (``|k``): its own value function, made when first asked
             k = ssl.parse_read_key(key)
-            if not k or (k["back"] <= 0 and not k.get("helper")) or k["base"] not in read_fns:
+            if not k or (k["back"] <= 0 and not k.get("helper") and not k.get("inside")) or k["base"] not in read_fns:
                 return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
             try:
-                f = later[key] = _script_read_fn(str(definition.get("id") or "script"), key, k["sym"], k["tf"], k["field"], k["back"])
+                f = later[key] = _script_read_fn(str(definition.get("id") or "script"), key, k["sym"], k["tf"], k["field"], k["back"],
+                                                 k.get("inside") is True)
             except AdmissionRefused as exc:
                 return {"guard": exc.gate, "message": str(exc)[:300]}
         if f.reads_daily is not None:
@@ -1894,6 +1914,43 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
             return {"guard": ssl.GUARD_RUN, "message": f"the read {key} is {len(col)} long for {len(bars)} bars"}
         return {"v": [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]}
     return {"symbols": symbols, "timeframes": timeframes, "read": read}
+
+
+def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list, tf: Optional[str],
+                    sym: Optional[str]) -> dict:
+    """⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays (``script_server_lane.READ_RAW``), the twin of the chart's
+    (``scriptColumns.js``): each field one value per finished daily bar, ``index`` per alert bar the day it is inside."""
+    from api.services import script_server_lane as ssl
+    from api.services import ast_interpret as _lane
+    from api.services import alert_daily_supply
+    if k["base"] not in read_fns:
+        return {"guard": ssl.GUARD_READS_UNDECLARED, "message": "the daily bars are read without declaring the timeframe 'D'"}
+    if not _lane.is_below_a_day(tf) or not sym:
+        return {"guard": _lane.DAILY_READ_NO_DAILY_BARS, "message": "this indicator walks the daily bars (the timeframe 'D') "
+                "on a chart below a day, and this run holds no daily bars beside its own"}
+    frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
+    if why is not None:
+        return {"guard": why[0], "message": why[1]}
+    return {"v": ssl.daily_raw_column(k["field"], frame["bars"], list(bars or []), tf, frame.get("newestFinal") is True)}
+
+
+def _weeks_on_days_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> Optional[dict]:
+    """⭐⭐ (2026-12-20) a weekly or monthly read on an intraday alert, on the symbol's daily bars
+    (``script_server_lane.weeks_on_days``), as the chart reads it; None (the resampled read, as before) where this run holds
+    no daily bars."""
+    from api.services import script_server_lane as ssl
+    from api.services import ast_interpret as _lane
+    from api.services import alert_daily_supply
+    if not _lane.is_below_a_day(tf) or not sym:
+        return None
+    frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
+    if why is not None or not frame.get("bars"):
+        return None
+    try:
+        return {"v": ssl.weeks_on_days(k["tf"], k["field"], k["back"], frame["bars"], list(bars or []), tf,
+                                       frame.get("newestFinal") is True)}
+    except _lane.TableRefusal as exc:
+        return {"guard": getattr(exc, "guard", None) or ssl.GUARD_RUN, "message": str(exc)[:300]}
 
 
 def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,

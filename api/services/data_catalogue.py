@@ -226,6 +226,61 @@ def _claims_absence(s: str, m: "re.Match[str]", holdings: bool = False) -> bool:
     return bool(after and not _AFTER_GAP_QUALIFIER.search(after.group(1)))
 
 
+# ⭐⭐ (2026-12-19, dev ask M024) A PART LEFT OUT BY CHOICE IS NOT A CLAIM THAT UCT LACKS ITS DATA. The member asked for
+# "the Minervini thing"; the door built the Trend Template's seven rules and, by UCT's house position, not the eighth
+# (`trader_terms.json` `trend_template`: "UCT's own RS Rating is added only when you ask for it"). The reply said so,
+# the corrector read it as a denial of data UCT holds, and the member read "The RS Rating rule is not included. ...
+# UCT does hold the latest daily UCT RS Rating": a reply arguing with itself. "Not included", "not built", "left out",
+# "not part of", "not added" (and "no <name> rule") say what the BUILD holds; "UCT has no / does not hold / does not
+# serve <name>" says what UCT holds, and stays a false claim, word for word as before.
+#: A part of a build, named for the data it reads ("the RS Rating rule").
+_BUILD_PART = r"(?:rule|condition|criteri(?:on|a)|filter|check|test|requirement|step)s?"
+_PART_AFTER = re.compile(r"^\s+(?:(?:of|at|above|over)\s+\d+%?(?:\s+or\s+(?:more|higher|above))?\s+|[≥>]=?\s*\d+%?\s+)?("
+                         + _BUILD_PART + r")\b", re.I)
+#: The choice, said after the name in its clause ("... rule is not included", "... was left out") ...
+_CHOICE_AFTER = re.compile(
+    r"^[^.;:!?]{0,60}?(?:\b(?:is|are|was|were|stays?|been)\s+(?:left\s+out|omitted|skipped)\b|"
+    r"\b(?:is|are|was|were)\s+(?:not|never)\s+(?:included|built|added|part\s+of|in\s+this\s+build)\b|"
+    r"\b(?:isn|aren|wasn|weren)['’]t\s+(?:included|built|added|part\s+of|in\s+this\s+build)\b)", re.I)
+#: ... or before it ("left out the RS Rating rule", "does not include the ...", "I did not add the ...") ...
+_CHOICE_BEFORE = re.compile(
+    r"\b(?:left\s+out|leav(?:es?|ing)\s+out|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|exclud(?:es?|ed|ing)|"
+    r"(?:does|did|do)\s+not\s+(?:include|add|build)|(?:doesn|didn|don)['’]t\s+(?:include|add|build)|"
+    r"not\s+(?:included|built|added))\b[^.;:!?]{0,40}$", re.I)
+#: ... or around it ("I left the RS Rating rule out").
+_LEFT_BEFORE = re.compile(r"\b(?:left|leav(?:es?|ing))\b[^.;:!?]{0,30}$", re.I)
+_OUT_AFTER = re.compile(r"^(?:\s+[\w%≥>=-]+){0,4}?\s+out\b", re.I)
+#: A word about what UCT HOLDS in the same clause makes it a claim about the data again ("is not included: UCT has no
+#: RS Rating data" is judged as before).
+_HOLDING = re.compile(r"\b(?:have|has|had|holds?|held|serves?|served|reads?|access|feeds?|available|unavailable|"
+                      r"provides?|publish(?:es)?|data|source|exists?|supports?|supported)\b", re.I)
+#: The reply already offers to add it (UCT's line is never a second offer) ...
+_CHOICE_OFFER = re.compile(r"\b(?:ask(?:s|ed|ing)?|say\s+the\s+word|want|(?:would|if)\s+you(?:['’]d|\s+would)?\s+like|"
+                           r"one\s+ask\s+away|on\s+request|(?:can|could|will)\s+(?:be\s+)?(?:add|include)(?:ed)?|"
+                           r"I['’]ll\s+(?:add|include))\b", re.I)
+#: ... in the sentence after, speaking of it by a pronoun ("Say the word and I'll add it").
+_CHOICE_OFFER_NEXT = re.compile(r"\b(?:add|include|build)(?:ed)?\s+(?:it|that|one|them)\b|"
+                                r"\b(?:it|that|one|them)\s+(?:added|included|built|back|in)\b", re.I)
+#: UCT's line for a part left out by choice whose data UCT holds: what the member can do about it.
+CHOICE_LINE = "UCT holds {what}, so {part} can be added: ask for it."
+_CHOICE_LINE_SAID = re.compile(r"\bUCT\s+holds\s+[^.]*,\s+so\s+(?:that|those)\s+\w+\s+can\s+be\s+added\b", re.I)
+
+
+def _left_by_choice(s: str, m: "re.Match[str]") -> Optional[str]:
+    """Does sentence `s` say the thing matched at `m` was LEFT OUT of the build (a choice), with no word in its clause
+    about what UCT holds? The part's own word ("rule"; "part" when the sentence names none), else None."""
+    end = _CLAUSE_END.search(s, m.end())
+    before, after = s[_clause_start(s, m.start()):m.start()], s[m.end():end.start() if end else len(s)]
+    if _HOLDING.search(before) or _HOLDING.search(after):
+        return None
+    part = _PART_AFTER.match(after)
+    if not (_CHOICE_AFTER.search(after) or _CHOICE_BEFORE.search(before)
+            or (_LEFT_BEFORE.search(before) and _OUT_AFTER.match(after))
+            or (part and _ABSENT_BEFORE.search(before[-_BEFORE_CHARS:]))):          # "no RS Rating rule"
+        return None
+    return re.sub(r"s$", "", part.group(1).lower()) if part and part.group(1).lower() != "criteria" else "part"
+
+
 def reads() -> Dict[str, Mapping[str, Any]]:
     """The formula vocabulary, read once by its owner."""
     from api.services import definition_conversation as dc
@@ -541,7 +596,9 @@ def sentences(text: Any) -> List[str]:
 
 def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", Optional[str]]]) -> Optional[Tuple[str, str, "re.Match[str]"]]:
     hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s)
-                if _claims_absence(s, m, ticker in _HOLDINGS_CLAIMS)),
+                if _claims_absence(s, m, ticker in _HOLDINGS_CLAIMS)
+                # (2026-12-19, dev ask M024) a part left out of the build by choice is no claim about UCT's data
+                and _left_by_choice(s, m) is None),
                None)
     # a claim with no proving read (a feed not being updated, `claim_reads`) is a TRUE absence: no claim at all
     return hit if hit is None or hit[1] is not None else None
@@ -600,6 +657,50 @@ def held_line(claims: List[Mapping[str, str]], vocabulary: Optional[Mapping[str,
     return f"UCT does hold {said}: a formula or a JavaScript indicator reads it." if said else ""
 
 
+def left_out_by_choice(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None,
+                       reads_used: Any = ()) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-19, dev ask M024) ``[{sentence, what, ticker, part, choice}]``: each held series a sentence of
+    ``text`` says was left out of the build BY CHOICE (`_left_by_choice`), once each, and only where UCT's line is owed:
+    never for a read the build already reads (``reads_used``), a part the reply already offers to add, or a series the
+    text also wrongly says UCT lacks (`held_line` answers that one)."""
+    whole = str(text or "")
+    if _CHOICE_LINE_SAID.search(whole):
+        return []
+    claims = claim_reads(vocabulary)
+    used = {str(t) for t in (reads_used or ())} | {c["ticker"] for c in false_claims(text, vocabulary)}
+    said = sentences(whole)
+    out: List[Dict[str, Any]] = []
+    for i, s in enumerate(said):
+        head = _THIS_DOES_NOT_HEAD.match(s)
+        # the door's "Not included: a; b." line: each item alone, read as `false_claims` reads it
+        items = [s] if not head else [x if _NEGATION.search(x) else "no " + x
+                                      for x in s[head.end():].rstrip(".!? ").split(";") if x.strip()]
+        for item in items:
+            for what, rx, ticker in claims:
+                if ticker is None or ticker in used:
+                    continue
+                part = next((p for p in (_left_by_choice(item, m) for m in rx.finditer(item)) if p), None)
+                if part is None:
+                    continue
+                used.add(ticker)
+                after = said[i + 1] if i + 1 < len(said) else ""
+                if _CHOICE_OFFER.search(s) or (_CHOICE_OFFER.search(after) and rx.search(after)) \
+                        or _CHOICE_OFFER_NEXT.search(after):
+                    continue
+                out.append({"sentence": s, "what": what, "ticker": ticker, "part": part, "choice": True})
+    return out
+
+
+def choice_line(chosen: List[Mapping[str, Any]], vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:
+    """UCT's one line for the parts a reply says were left out by choice (`left_out_by_choice`); "" for none."""
+    vocabulary = reads() if vocabulary is None else vocabulary
+    chosen = [c for c in chosen if c["ticker"] in vocabulary]
+    if not chosen:
+        return ""
+    what = " and ".join(short_words(vocabulary[c["ticker"]].get("words")) for c in chosen)
+    return CHOICE_LINE.format(what=what, part="that " + chosen[0]["part"] if len(chosen) == 1 else "those parts")
+
+
 def corrected(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None,
               reads_used: Any = (), cut: bool = True) -> Tuple[str, List[Dict[str, Any]]]:
     """``text`` with every false claim taken out and UCT's line added, and the claims found ([] leaves it as it was).
@@ -613,7 +714,12 @@ def corrected(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] =
     the member's only account of why nothing was built, and cutting it by its words left "Fund holdings data." as the
     whole why, twice (T277 and T287 before it: each round's narrower exemption missed the next wording). The sentences
     are put back with the separators they were written with (a spaced dash stays a dash)."""
+    # ⭐⭐ (2026-12-19, dev ask M024) a part left out of the build by choice is not answered with "UCT does hold it":
+    # the sentence stays as written and ONE line says the member can ask for it (`left_out_by_choice`)
+    chosen = left_out_by_choice(text, vocabulary, reads_used)
     claims = false_claims(text, vocabulary)
+    if not claims and chosen:
+        return (str(text or "").strip() + " " + choice_line(chosen, vocabulary)).strip(), chosen
     if not claims:
         return str(text or ""), []
     wrong = {c["sentence"]: c["keep"] for c in claims} if cut else {}
@@ -630,6 +736,8 @@ def corrected(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]] =
     said = [c for c in claims if c["ticker"] not in used
             and not re.search(r"UCT does hold[^.]*\(" + re.escape(c["ticker"]) + r"\)", kept)]
     line = held_line(said, vocabulary)
+    if chosen:
+        return ((kept + " " + line).strip() + " " + choice_line(chosen, vocabulary)).strip(), claims + chosen
     return (kept + " " + line).strip(), claims
 
 
@@ -910,8 +1018,11 @@ CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
      "When the request asks for those bars, they are the bar times before 09:30 or from 16:00 New York: build "
      "from them, and never put regular-session values under a pre-market or after-hours name (UCT adds where it "
      "does not draw to the reply)",
-     "draw pre-market or after-hours levels on a daily or longer chart, or while the chart shows Regular Hours only "
-     "(UCT's intraday bars carry 04:00 to 20:00 New York only with the chart's Extended Hours on)"),
+     # ⭐⭐ (2026-12-19, dev asks M029, L012: "reads like an instruction rather than a limit", "a clipped capability
+     # label rather than a plain sentence") was "draw pre-market or after-hours levels on a daily or longer chart, or
+     # while the chart shows Regular Hours only (UCT's intraday bars carry ...)": it names the limit, in a sentence
+     "pre-market and after-hours levels on a daily or longer chart, or on a chart set to Regular Hours only (UCT's "
+     "intraday bars cover 04:00 to 20:00 New York only while the chart shows Extended Hours)"),
 )
 
 

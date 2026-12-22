@@ -621,6 +621,13 @@
   :where(.page) :where(input[type='text'], input[type='url'], input[type='email'], input[type='password'], input[type='number'],
     input[type='search'], input[type='time'], input:not([type]), textarea, select) { font-size: 16px; }
   .sectionHeadIcon { display: none; }
+  /* QA pass 4 (2026-12-21): the profile row (photo, name and email, "Add photo") did not fit a phone: the button ran
+     off the card and the whole page panned sideways (45 px at 375, 30 px at 390, measured live). The row may shrink
+     now, and the button takes its own line under the name, clear of the photo. */
+  .avatarSection { flex: 1; min-width: 0; flex-wrap: wrap; row-gap: 10px; }
+  .profileWho { flex: 1 1 0; }
+  .profileEmail { overflow-wrap: anywhere; }
+  .avatarActions { flex: 1 0 100%; flex-direction: row; align-items: center; gap: 14px; padding-left: 80px; box-sizing: border-box; }
 }
 
 /* Touch tier (≤1024): finger-sized targets (rail: app/src/styles/tapFloor.test.js) */
@@ -653,3 +660,31 @@
 
 /* A card whose panel renders nothing (feature off for this member) takes no room, anchor and gap included. */
 .cardAnchor:has(> [data-tile-skin='signature'] > [data-tile-body]:empty) { display: none; }
+
+/* ── QA pass 3 (2026-12-21): on the touch tier (the phone and tablet apps) every Settings control is a 44 px finger
+   target. Measured on the live iPhone app before this: about 150 controls under 44 across the ten pages (28 px
+   choice pills, 18 px checkboxes on 20 px label rows, 16 px voice radios, 26 px "Hear" buttons, 32-36 px fields,
+   20 px Terms / Privacy links, 27 px Appearance tabs). min-height only, at zero specificity (:where), so a control
+   that draws a fixed shape (a switch, a color swatch) is left alone. Rail: Settings.touchTargets.test.js. */
+@media (max-width: 1024px) {
+  .content :where(button:not([role=switch]):not([class*=swatch]), select,
+    input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file])) {
+    min-height: var(--tap-min, 44px);
+  }
+  .content :where(input[type=checkbox], input[type=radio]) { width: 22px; height: 22px; flex: none; margin-block: 11px; }
+  .voicePlay { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); }
+  .footerLink { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
+}
+
+/* QA pass 3 follow-up: what the floor above left under 44 px (moving-average checkboxes, the Compass voice radios,
+   the speed slider, the chart color swatches). Hit area, not size: `.hitBox` is a 44 px label around the 22 px control
+   whose negative margin keeps the row exactly as it was; the slider gets a 44 px box around its unchanged track; the
+   swatch rows get room for the swatches' own 44 px hit boxes (ColorPicker.module.css) so neighbours never overlap.
+   The iPad app in landscape is wider than 1024 px, so the touch screen is named too. */
+.hitBox { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .hitBox { width: 44px; height: 44px; margin: -11px; }
+  .hitBox :where(input[type=checkbox], input[type=radio]) { margin: 0; }
+  .content :where(input[type=range]) { min-height: var(--tap-min, 44px); }
+  .swatchRow { column-gap: 24px; }
+}

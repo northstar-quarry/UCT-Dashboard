@@ -57,6 +57,12 @@ REGISTRY: dict[str, Channel] = {c.kind: c for c in (
             ("DISCORD_ALERT_WEBHOOK",), routable=False),
     Channel("push", "Web push", "api.services.web_push.dispatch",
             ("WEB_PUSH_ENABLED", "WEB_PUSH_VAPID_PUBLIC_KEY", "WEB_PUSH_VAPID_PRIVATE_KEY")),
+    # iOS app PR-8: the UCT app's native push (APNs). NOT routable on its own: FT-036's "push"
+    # switch gates it together with web push (one member-facing concept), and every alert
+    # reaches it through `push_fanout.dispatch`. (The label must not say "phone": the door's
+    # truth rail reads "phone" here as an SMS/call sender.)
+    Channel("app_push", "UCT app (iOS and Android)", "api.services.app_push.dispatch",
+            ("APP_PUSH_ENABLED", "APNS_KEY_ID", "APNS_PRIVATE_KEY"), routable=False),
     Channel("browser", "Browser notification", "app AlertBell (Notification API)",
             client_side=True, routable=False),
     Channel("sound", "Alert sound", "app alertSound.js", client_side=True, routable=False),

@@ -32,8 +32,6 @@
 .label {
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   color: var(--text-muted);
   font-family: var(--font-sans);
 }

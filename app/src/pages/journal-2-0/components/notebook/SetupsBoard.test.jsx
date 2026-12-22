@@ -134,8 +134,10 @@ describe('SetupsBoard', () => {
     await waitFor(() => expect(prefetchListAllTimeframes).toHaveBeenCalledTimes(1))
     expect(prefetchListAllTimeframes).toHaveBeenCalledWith(
       CARDS.slice(PAGE_SIZE, 2 * PAGE_SIZE).map((c) => c.symbol), { tfs: ['D'] })
-    // and no fetch but the board's own read (and follow-up A's one `notebook_route_opened` on the telemetry door)
-    expect([...calls].sort()).toEqual(['/api/j2/setups-board', '/api/j2/telemetry'])
+    // and no fetch but the board's own read (and follow-up A's one `notebook_route_opened` on the telemetry door),
+    // plus the account's shared preferences read: the cards draw with the member's main chart look (owner
+    // 2026-12-19), and that read is the app-wide cache's one load, not one per card
+    expect([...calls].sort()).toEqual(['/api/auth/preferences', '/api/j2/setups-board', '/api/j2/telemetry'])
     expect(JSON.parse(global.fetch.mock.calls.find(([u]) => u === '/api/j2/telemetry')[1].body))
       .toEqual({ event: 'notebook_route_opened', props: { route: 'setups_board' } })
   })

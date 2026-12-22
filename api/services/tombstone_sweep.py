@@ -72,6 +72,13 @@ AUTH_SWEEP = (
     ("inbound_alert_receipts", "DELETE FROM inbound_alert_receipts WHERE user_id = ?"),
     ("user_alerts", "DELETE FROM user_alerts WHERE user_id = ?"),
     ("web_push_subscriptions", "DELETE FROM web_push_subscriptions WHERE user_id = ?"),
+    # The phone app's push devices (iOS PR-8): a late /register on a stale session must not
+    # leave a deleted member's phone receiving anything.
+    ("app_push_devices", "DELETE FROM app_push_devices WHERE user_id = ?"),
+    ("app_push_prefs", "DELETE FROM app_push_prefs WHERE user_id = ?"),
+    ("app_push_settings", "DELETE FROM app_push_settings WHERE user_id = ?"),
+    ("app_device_credentials", "DELETE FROM app_device_credentials WHERE user_id = ?"),
+    ("app_session_handoffs", "DELETE FROM app_session_handoffs WHERE user_id = ?"),
     ("indicator_alert_rev",
      "DELETE FROM indicator_alert_rev WHERE alert_id IN (SELECT id FROM indicator_alerts WHERE user_id = ?)"),
     ("indicator_alert_fires", "DELETE FROM indicator_alert_fires WHERE user_id = ?"),
@@ -92,10 +99,21 @@ def _live_stores() -> dict:
     import functools
     from api.services import alert_erasure as ae
     from api.services import user_definitions_erasure as ude
+    from api.services import community_erasure as ce
     stores = {"user_definitions": (ude.live_connection, ude.live_path)}
     for s in ae.STORES:
         stores[s.name] = (functools.partial(ae.live_connection, s.name),
                           functools.partial(ae.live_path, s.name))
+    # The Floor (community.db, PR-7a): a vote, reaction or notification a late writer recorded for
+    # a deleted member, or a post that landed after the purge, is swept the same way.
+    stores["community"] = (ce.live_connection, ce.live_path)
+    # The backed-up member stores (`member_store_erasure.BACKED_UP`: AI Search history, workspace and chart
+    # layout history, theme sets, Morning Wire feedback, education notes, custom breadth metrics). Swept for
+    # the same three reasons as the stores above: a store that was busy when the deletion ran, a late write,
+    # and a restore that left a pending marker (`store_restore.py --allow-unreplayed`).
+    from api.services import member_store_erasure as mse
+    for name in mse.BACKED_UP:
+        stores[name] = (functools.partial(mse.live_connection, name), functools.partial(mse.live_path, name))
     return stores
 
 

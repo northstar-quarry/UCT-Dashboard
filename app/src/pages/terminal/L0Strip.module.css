@@ -25,9 +25,11 @@
   flex: 0 0 auto;
   background: var(--text-muted);
 }
-.toneOpen { background: var(--gain); box-shadow: 0 0 6px var(--gain); }
-.toneExt { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
-.toneClosed { background: var(--text-muted); }
+/* The tone's FILL is the dot's only: the session label carries the same tone class (for its text colour), and a bare
+   `.toneClosed` painted the label's background in its own text colour, an empty pill (12-20 readability check). */
+.sessionDot.toneOpen { background: var(--gain); box-shadow: 0 0 6px var(--gain); }
+.sessionDot.toneExt { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.sessionDot.toneClosed { background: var(--text-muted); }
 
 .time {
   font-size: var(--text-sm);

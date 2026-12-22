@@ -47,6 +47,12 @@ let _install = null             // {load} -> a promise of {Q, run, ScriptLaneErr
  *  chart loads and never freezes it. Without one (a test, a browser that cannot start it) a run is the page's. */
 const workerClient = () => (_install && _install.client && _install.client.usable() ? _install.client : null)
 export function installScriptSandbox(install) { _install = install && typeof install.load === 'function' ? install : null }
+/** The bars a run on the page reads. ⭐ (2026-12-20) a host with no frame to keep (the rig's node oracle) installs
+ *  `maxBars` and reads as deep as the worker does; the member's page keeps `SCRIPT_PAGE_BARS`.
+ *  ⚰️ The oracle ran a backtest on the newest 5,000 bars (124 trades) while the member's chart, in the worker, ran all
+ *  11,781 (287): the graders were told of a gap no member saw. */
+const pageBars = () => (_install && Number.isInteger(_install.maxBars) && _install.maxBars > 0
+  ? Math.min(_install.maxBars, SCRIPT_MAX_BARS) : SCRIPT_PAGE_BARS)
 
 function hashText(s) {
   let h = 2166136261
@@ -209,12 +215,15 @@ export function readSupply(def, bars, ctx, computeFor) {
   const ib = ctx && Array.isArray(ctx.intrabarDays) ? ctx.intrabarDays : null
   const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
     + (ib ? `|ib:${ib.length}:${ib.length ? ib[ib.length - 1].t : ''}:${ib.length ? ib[ib.length - 1].c : ''}` : '')
-    + (daily ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
+    + (daily || (ctx && ctx.dailyFrame && isBelowADay(ctx.tf) && timeframes.some((t) => t === 'W' || t === 'M'))
+      ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
   // ⭐ (2026-12-13) THE CHART'S OWN DAILY READ k DAYS BACK, AS ONE PLACEMENT: the formula lane's `tf(field[k], 'D')` is the
   // field of daily bar j - k placed where daily bar j is (`interpret.js`, `supply.place`), so the daily bars' own index is
   // placed ONCE a run and every k of every field is read off it (a 14-day ATR reads 42 values: one placement, not 42
   // computes). Held equal to the formula lane bar for bar by jsLaneTfBack.test.js.
-  const frame = daily ? ctx.dailyFrame : null
+  // ⭐⭐ (2026-12-20) the daily frame is used by a weekly or monthly read below a day too (`weeksOnDays`), whenever handed
+  const frame = daily ? ctx.dailyFrame
+    : (ctx && ctx.dailyFrame && isBelowADay(ctx.tf) && timeframes.some((t) => t === 'W' || t === 'M') ? ctx.dailyFrame : null)
   let dayIndex = null
   const dailyBack = (field, back) => {
     const rows = frame.bars
@@ -225,6 +234,21 @@ export function readSupply(def, bars, ctx, computeFor) {
       return row && Number.isFinite(row[f]) ? row[f] : null
     })
   }
+  // ⭐⭐ (2026-12-20) A WEEKLY OR MONTHLY READ BELOW A DAY IS COMPUTED ON THE DAILY BARS, as Deepvue and TradingView read
+  // real weekly bars: weeks resampled from the chart's own 5 minute bars closed on the last 5 minute bar (not the official
+  // close; the post-market's with extended hours on) and began where the chart's history did. On a daily chart each day
+  // shows the last COMPLETED week (`interpret.js`), so placing that column on the day each chart bar is inside is the
+  // same last completed week, never the forming one. Held equal by jsLaneWeeksOnDays.test.js and its server twin.
+  const weeksOnDays = (tf, field, back) => {
+    const cols = computeFor(readDefinition(def, '', tf, field, back, false), frame.bars, {},
+      { ...(ctx || {}), tf: 'D', hostPane: undefined, dailyFrame: undefined, intrabarDays: undefined }) || {}
+    const err = columnErrors(cols).v
+    if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${tf} could not be computed` }
+    const c = cols.v
+    if (!c || c.length !== frame.bars.length) return null
+    const placed = frame.place(Float64Array.from(c, (v) => (Number.isFinite(v) ? v : NaN)), bars, String(ctx.tf), { inside: true })
+    return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
+  }
   const read = (key) => {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
@@ -233,13 +257,38 @@ export function readSupply(def, bars, ctx, computeFor) {
       const v = intrabarColumn(bars, ctx && ctx.intrabarDays, ctx && ctx.tf, k.field)
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
     }
-    const { sym, tf, field, back } = k
+    const { sym, tf, field, back, inside } = k
     if (missing.includes(sym)) return { v: new Array(bars.length).fill(null) }
+    if (k.raw) {
+      // ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays, and the day each chart bar is inside (`READ_RAW`)
+      if (!frame || typeof frame.place !== 'function') {
+        return { guard: DAILY_READ_NO_DAILY_BARS, message: "This indicator walks the daily bars (the timeframe 'D') on a "
+          + 'chart below a day, and this view holds no daily bars beside the chart\'s, so it is not computed' }
+      }
+      const rows = frame.bars
+      if (field === 'index') {
+        const placed = frame.place(Float64Array.from(rows, (_, j) => j), bars, String(ctx.tf), { inside: true })
+        return { v: Array.from(placed, (j) => (Number.isInteger(j) && j >= 0 ? j : -1)) }
+      }
+      return { v: rows.map((row) => {
+        const x = field === 'time' ? barTimeMs(row.t) : row[DAY_FIELD[field]]
+        return Number.isFinite(x) ? x : null
+      }) }
+    }
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
       const v = dailyBack(field, back)
       if (v.length === bars.length) return { v }
     }
-    const cols = computeFor(readDefinition(def, sym, tf, field, back), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    if (frame && !sym && (tf === 'W' || tf === 'M') && !inside && typeof frame.place === 'function') {
+      const w = weeksOnDays(tf, field, back)
+      if (w) return w
+    }
+    // ⭐⭐ (2026-12-19, the owner's ATR% cloud: "daily SMA and ATR on every timeframe") A READ AT THE CHART'S OWN TIMEFRAME
+    // IS THE CHART'S OWN BARS, as Pine's request.security at the chart's timeframe is (and Deepvue's `resolve` of '1D' on a
+    // daily chart): `bar.tfTa('D', 'atr', 14)` on a daily chart is that chart's 14-day ATR, never a refusal. One program
+    // then reads daily values on every chart, its own timeframe included (`ownTimeframeRead`).
+    const own = ownTimeframeRead(tf, ctx && ctx.tf)
+    const cols = computeFor(readDefinition(def, sym, own ? '' : tf, field, back, !own && inside === true), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${key} could not be computed` }
     const c = cols.v
@@ -247,6 +296,13 @@ export function readSupply(def, bars, ctx, computeFor) {
     return { v: Array.from(c, (v) => (Number.isFinite(v) ? v : null)) }
   }
   return { sig: `${sig}${missing.length ? `|none:${missing.join(',')}` : ''}`, supply: { symbols, timeframes, read }, missing }
+}
+
+/** ⭐⭐ (2026-12-19) Is a declared timeframe read the chart's own timeframe (`'D'` on a daily chart, `'W'` on a weekly)?
+ *  Such a read is computed on the chart's own bars. The server's twin is `script_server_lane.own_timeframe_read`. */
+export function ownTimeframeRead(code, chartTf) {
+  if (!code || chartTf === undefined || chartTf === null || chartTf === '') return false
+  return String(code).trim().toUpperCase() === String(chartTf).trim().toUpperCase()
 }
 
 // ⭐⭐ (2026-12-12) THE LAST PICTURE STAYS WHILE A NEW RUN COMPUTES, as the formula lane's does (`hostLaneAsync.js`): the same
@@ -317,12 +373,48 @@ function errorColumns(def, code, message) {
  */
 export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const all = Array.isArray(bars) ? bars : []
-  const win = scriptWindowOf(all, workerClient() ? SCRIPT_MAX_BARS : SCRIPT_PAGE_BARS)
-  if (win === all) return windowColumns(def, all, inputs, ctx, computeFor)
-  // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
-  // are computed on those bars too, which no longer start at the symbol's first bar.
-  const cols = windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false }, computeFor)
-  return onChartBars(cols, win, all)
+  const most = workerClient() ? SCRIPT_MAX_BARS : pageBars()
+  // (a page run is synchronous: a stop that fits a shorter history is run again at once, at most FIT_TRIES times)
+  for (let pass = 0; ; pass += 1) {
+    const fit = fitted.get(fitKeyOf(def, inputs, ctx))
+    const cap = fit ? Math.min(most, fit.bars) : most
+    const win = scriptWindowOf(all, cap)
+    const cols = win === all ? windowColumns(def, all, inputs, ctx, computeFor)
+      // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
+      // are computed on those bars too, which no longer start at the symbol's first bar.
+      : onChartBars(windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false }, computeFor), win, all, !!fit && cap < most)
+    const again = fitted.get(fitKeyOf(def, inputs, ctx))
+    if (pass >= FIT_TRIES || !again || again === fit) return cols
+  }
+}
+
+// ⭐⭐ (2026-12-21) A PROGRAM WHOSE WORK GROWS WITH THE SQUARE OF THE HISTORY FITS A SHORTER ONE, never refused outright.
+// Deepvue's own scripts loop over every earlier bar on every bar ("highest volume since IPO": P2P Volume, Volume Pro): at
+// 4,000 five-minute bars they draw, and at the 12,000 to 30,000 a backfilled intraday chart holds the work limit
+// (linear in the bars: `scriptLimits.js`) stopped them, "not drawn". Deepvue loads less intraday history, and the scripts
+// say they compare against the bars loaded. A stopped run names the bar it had reached; its work being c*i a bar, the
+// history that fits is reached^2 / bars (a share under it), and the run is asked again on that many newest bars. Stopped by
+// the clock instead (a page run's 4 s), the bars it reached are the bars that fit in that time. A loop that never ends
+// reaches about as far on any history, so its refit is smaller each time and ends under FIT_MIN: refused, as before.
+const FIT_SHARE = 0.85
+const FIT_MIN = 500
+const FIT_TRIES = 2
+const fitted = new Map()             // fitKeyOf -> { bars, tries }
+function fitKeyOf(def, inputs, ctx) {
+  const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
+  return `${def && def.id}|${hashText(source)}|${ctx && ctx.tf}|${JSON.stringify(inputs || {})}`
+}
+/** A run stopped on its work: the shorter history it fits, remembered for this script on this timeframe. True when one was. */
+function fitAfterStop(def, inputs, ctx, n, error) {
+  const work = error && error.code === 'script:work-limit'
+  if (!error || (!work && error.code !== 'script:deadline') || !Number.isInteger(error.reached) || error.reached <= 0) return false
+  const k = fitKeyOf(def, inputs, ctx)
+  const prev = fitted.get(k)
+  const tries = (prev ? prev.tries : 0) + 1
+  const bars = Math.floor(FIT_SHARE * (work ? error.reached * error.reached / n : error.reached))
+  if (tries > FIT_TRIES || bars < FIT_MIN || bars >= n) return false
+  fitted.set(k, { bars, tries })
+  return true
 }
 
 function windowColumns(def, bars, inputs, ctx, computeFor) {
@@ -370,7 +462,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
       read: reads.supply ? reads.supply.read : null }).then((a) => {
       // a newer run of this pane took its place, or the worker is gone: the key is asked again (then on the page)
       if (a.superseded || a.unavailable) memo.delete(key)
-      else { entry.state = 'done'; if (a.error) entry.error = a.error; else landed(a); if (entry.columns) rememberPicture(pane, list, entry.columns) }
+      else { entry.state = 'done'; if (a.error) { entry.error = a.error; fitAfterStop(def, inputs, ctx, list.length, a.error) } else landed(a); if (entry.columns) rememberPicture(pane, list, entry.columns) }
       if (!a.superseded) notifyColumnsLanded()
     })
     return pendingPicture(pane, list)
@@ -379,8 +471,9 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     try {
       landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) }))
     } catch (e) {
-      entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message }
+      entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message, ...(Number.isInteger(e.reached) ? { reached: e.reached } : {}) }
         : { code: 'script:runtime', message: String((e && e.message) || e) }
+      fitAfterStop(def, inputs, ctx, list.length, entry.error)
     }
     entry.state = 'done'
   }
@@ -425,7 +518,7 @@ export function scriptRunPendingOf(def, cols) {
 }
 
 /** For tests: forget every memoised run (the loaded sandbox is kept). */
-export function resetScriptColumns() { memo.clear(); pictures.clear() }
+export function resetScriptColumns() { memo.clear(); pictures.clear(); fitted.clear() }
 /** For tests and the warm path: load the sandbox now, so the next ask runs synchronously. */
 export async function warmScriptLane() {
   if (!_install) throw new Error('the script sandbox is not installed (jsLane/install.js)')

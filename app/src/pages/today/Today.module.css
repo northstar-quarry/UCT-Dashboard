@@ -1,0 +1,194 @@
+/* Today — the phone and tablet home (iOS app program, 2026-12-19). UCT Signature style: graphite cards, hairline rows,
+   gold only on what is current or chosen. Desktop can open /today too (from the menu); it simply centres the column. */
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px var(--m-gutter, 16px) 32px;
+}
+.hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+.date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-muted, #a9a59b);
+}
+.session {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 0.5px solid var(--border, rgba(255, 255, 255, 0.12));
+  color: var(--text-muted, #a9a59b);
+}
+.session[data-session='LIVE'] { color: var(--m-up, var(--gain)); border-color: currentColor; }
+.hello {
+  margin: 4px 0 0;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text, #ededed);
+}
+.customize {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 0.5px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--signature-card, #1a1b1f);
+  color: var(--text, #ededed);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  flex: none;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@media (min-width: 641px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  /* The catalysts table brings its own header row (title, freshness, history, refresh): at half width it wrapped
+     into a stack (tablet/today, mobile-webkit-audit run 50566352160). It takes the whole row instead. */
+  .card[data-today-widget='catalysts'] { grid-column: 1 / -1; }
+}
+/* While the joystick hub is on screen (html[data-hub-engaged], HubRoot) its pad stands ~150 px above the tab bar:
+   the last card must be able to scroll fully clear of it, so the page ends with that much room. Touch only. */
+@media (max-width: 1024px) {
+  :global(html[data-hub-engaged]) .page { padding-bottom: calc(32px + 152px); }
+}
+.card {
+  background: var(--signature-card, #1a1b1f);
+  border: 0.5px solid var(--border, rgba(255, 255, 255, 0.08));
+  border-radius: 16px;
+  overflow: hidden;
+  min-width: 0;
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 0 14px;
+  min-height: 44px;
+}
+.cardTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text, #ededed);
+}
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--m-accent, var(--ut-gold));
+  text-decoration: none;
+}
+.cardBody { padding: 0 14px 14px; min-width: 0; }
+/* Lane Y4: "Pick up where you left off" sits above the widget grid, the same card at full width. */
+.pickUp { margin-bottom: 12px; }
+/* The card's room while its places load (PickUpCard.jsx): its head (48), a row per place (58), its foot (14). */
+.pickUpHold { height: calc(62px + var(--pickup-rows, 0) * 58px); margin-bottom: 12px; }
+.pickUp .open { background: none; border: 0; font: inherit; font-size: 14px; color: var(--text-muted, #a9a59b); cursor: pointer; }
+/* The mounted tiles (breadth, movers, catalysts) bring their own TileCard chrome; inside a Today card it is one box too many. */
+.cardBody :global(.tile-card),
+.cardBody > div > section { background: transparent; border: 0; box-shadow: none; }
+.kicker { font-size: 12px; color: var(--text-muted, #a9a59b); margin-bottom: 6px; }
+.lead { margin: 0; font-size: 15px; line-height: 1.45; color: var(--text, #ededed); }
+.muted { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-muted, #a9a59b); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min, 44px); /* QA pass 3: the watch chips were 36 px tall */
+  padding: 0 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text, #ededed);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li + li { border-top: 0.5px solid var(--border, rgba(255, 255, 255, 0.08)); }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.row:disabled { cursor: default; opacity: 1; }
+.rowMain { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.rowTitle { font-size: 14px; color: var(--text, #ededed); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowTitle.unread { font-weight: 650; }
+.rowSub { font-size: 13px; color: var(--text-muted, #a9a59b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowMeta { font-size: 12px; color: var(--text-muted, #a9a59b); flex: none; }
+.sym { font-weight: 650; font-size: 15px; flex: 1; color: var(--text, #ededed); }
+.px { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--text, #ededed); }
+.chg { font-variant-numeric: tabular-nums; font-size: 14px; min-width: 72px; text-align: right; color: var(--text-muted, #a9a59b); }
+.up { color: var(--m-up, var(--gain)); }
+.down { color: var(--m-down, var(--loss)); }
+.skeleton { height: 64px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
+.linkBtn { background: none; border: 0; padding: 0; color: var(--m-accent, var(--ut-gold)); font: inherit; cursor: pointer; }
+
+.sheetHint { margin: 0 0 8px; font-size: 14px; color: var(--text-muted, #a9a59b); }
+.editList { list-style: none; margin: 0; padding: 0; }
+.editRow { display: flex; align-items: center; gap: 4px; min-height: 52px; }
+.editRow + .editRow { border-top: 0.5px solid var(--border, rgba(255, 255, 255, 0.08)); }
+.editToggle { display: flex; align-items: center; gap: 10px; flex: 1; min-height: 52px; font-size: 15px; cursor: pointer; }
+.editToggle input { width: 20px; height: 20px; accent-color: var(--m-accent, var(--ut-gold)); }
+.editMove {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text, #ededed);
+  cursor: pointer;
+}
+.editMove:disabled { opacity: 0.3; cursor: default; }
+.reset {
+  margin-top: 12px;
+  min-height: 44px;
+  width: 100%;
+  border-radius: 12px;
+  border: 0.5px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--text-muted, #a9a59b);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* QA pass 3 (2026-12-21): with the Light theme the cards and the Customize button kept the dark Signature card
+   (the Signature tokens are dark-only, styles/tokens.css) under the theme's dark text: "Pick up where you left off",
+   the Wire card and the watch chips were dark text on dark. In a light theme they sit on the theme's surface. */
+:global([data-theme='light']) :is(.card, .customize) { background: var(--bg-surface, #f4f5f6); }
+:global([data-theme='light']) .chip { background: rgba(0, 0, 0, 0.05); }

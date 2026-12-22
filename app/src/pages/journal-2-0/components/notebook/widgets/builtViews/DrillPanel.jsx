@@ -80,6 +80,14 @@ function rowLink(sourceKey, r) {
   return id('id') ? { href: tradeHref(r.id), note: null } : null
 }
 
+// A drilled trade or position names its symbol: it opens on Charts (/charts?sym=, the app's deep link into the chart).
+// Only a plain ticker is linked; anything else (an options label, a blank) stays text.
+const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/
+const chartHref = (sym) => `/charts?sym=${encodeURIComponent(sym)}`
+const symbolOf = (sourceKey, r) => (
+  (sourceKey === 'open_positions' || !['options_strategies', 'notes', 'trading_days', 'routine_history', 'tracker_history'].includes(sourceKey))
+  && typeof r.symbol === 'string' && TICKER.test(r.symbol) ? r.symbol : null)
+
 const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
 function DrillBody({ params, state, onLink }) {
@@ -100,8 +108,16 @@ function DrillBody({ params, state, onLink }) {
     }
     onLink()
   }
+  // Every row one symbol (a table row split by symbol, drilled): one link at the top says where it goes; rows of
+  // several symbols each carry their own.
+  const syms = [...new Set(rows.map(r => symbolOf(sourceKey, r)).filter(Boolean))]
+  const onlySym = syms.length === 1 && rows.every(r => symbolOf(sourceKey, r) === syms[0]) ? syms[0] : null
+  const toChart = sym => (e) => { if (routerNav && plainClick(e)) { e.preventDefault(); routerNav.push(chartHref(sym)) } onLink() }
   return (
     <div className={styles.drillBody}>
+      {onlySym && (
+        <a className={`${s.link} ${styles.drillChartTop}`} href={chartHref(onlySym)} onClick={toChart(onlySym)} data-testid="drill-chart-link">{`Open ${onlySym} on Charts`}</a>
+      )}
       {typeof d.notice === 'string' && d.notice && <p className={styles.caption}>{d.notice}</p>}
       {typeof d.note === 'string' && d.note && <p className={styles.caption} data-testid="built-drill-note">{d.note}</p>}
       {rows.length === 0 ? (
@@ -118,6 +134,9 @@ function DrillBody({ params, state, onLink }) {
                   <a className={s.link} href={link.href} onClick={(e) => follow(e, link)}>{head}</a>
                 ) : <span className={styles.drillHead}>{head}</span>}
                 {parts.slice(1).map((t, k) => <span key={`p${k}`} className={styles.drillPart}>{t}</span>)}
+                {!onlySym && symbolOf(sourceKey, r) && (
+                  <a className={`${s.link} ${styles.drillChart}`} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} onClick={toChart(r.symbol)}>Chart</a>
+                )}
                 {r.flagged === true && <span className={styles.flagged}>Flagged</span>}
               </li>
             )

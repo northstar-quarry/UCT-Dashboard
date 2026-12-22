@@ -100,3 +100,67 @@ def test_CONTROL_every_2026_12_01_target_is_still_corrected(sentence, ticker):
     assert [c["ticker"] for c in claims] == [ticker], sentence
     assert f"({ticker})" in fixed and "UCT does hold" in fixed
     assert sentence not in fixed, sentence                                # the false sentence did not survive whole
+
+
+# -- (2026-12-19, dev ask M024) a part left out of the build BY CHOICE is not answered with "UCT does hold it" --------
+#: the reply the member read, as the lane wrote it (the Trend Template's seven rules; the eighth is built only on ask)
+M024 = ("This draws the 50, 150 and 200-bar simple moving averages on the price chart (purple, cyan and yellow). It "
+        "shades the background light blue on every bar that passes all seven trend-template rules, once there is "
+        "enough history (about 252 bars). You can change all these numbers and the shading colour in the settings. "
+        "The RS Rating rule is not included. Want a marker on the first day each new run of passing days begins?")
+M024_LINE = "UCT holds the latest daily UCT RS Rating, so that rule can be added: ask for it."
+
+
+def test_THE_FINDING_M024_a_rule_left_out_by_choice_gets_one_resolving_line_never_does_hold():
+    from api.services import reply_claims
+    fixed, claims = cat.corrected(M024)
+    assert fixed == M024 + " " + M024_LINE, fixed                          # the sentence stands; one line after it
+    assert "UCT does hold" not in fixed and "\u2014" not in M024_LINE
+    assert [(c["ticker"], c["choice"]) for c in claims] == [("EV-FRR-D0", True)]
+    assert cat.false_claims(M024) == []                                    # no lane is told to "build with it"
+    assert cat.corrected(fixed) == (fixed, [])                             # only once
+    assert reply_claims.DOOR_LINE.search(M024_LINE)                        # UCT's own line: the truth pass skips it
+    said = dconv.with_held_data_said({"ok": True, "turn": "js", "reply": M024, "envelope": {"reply": M024, "ops": []}})
+    assert said["reply"] == fixed and said["envelope"]["reply"] == fixed
+
+
+@pytest.mark.parametrize("sentence", [
+    "The RS rating rule is left out.",
+    "The RS Rating rule is not part of this build.",
+    "The RS Rating rule was not added.",
+    "The RS Rating rule is not built.",
+    "I left the RS Rating rule out of this script.",
+    "Seven rules, no RS Rating rule.",
+    "Not included: the RS Rating rule.",
+])
+def test_M024_every_way_of_saying_left_out_is_a_choice(sentence):
+    assert cat.corrected(sentence)[0] == sentence + " " + M024_LINE, sentence
+
+
+@pytest.mark.parametrize("sentence", [
+    "UCT does not have an RS Rating.",
+    "UCT does not hold the RS Rating.",
+    "This engine does not serve an RS Rating.",
+    "The RS Rating rule is not included because UCT has no RS Rating data.",
+    "Not included: No IBD-style relative strength percentile for each stock here.",
+])
+def test_CONTROL_M024_a_true_denial_is_corrected_exactly_as_before(sentence):
+    fixed, claims = cat.corrected(sentence)
+    assert fixed == "UCT does hold the latest daily UCT RS Rating (EV-FRR-D0): a formula or a JavaScript indicator reads it."
+    assert [c["ticker"] for c in claims] == ["EV-FRR-D0"] and "choice" not in claims[0]
+
+
+@pytest.mark.parametrize("reply", [
+    "The order book rule is not included.",                               # data UCT does not hold: nothing to offer
+    "The Level 2 depth rule is left out.",
+    "The RS Rating rule is not included. Say the word and I will add it.",  # the reply already offers it
+    "The RS Rating rule is not included, but I can add it if you ask.",
+    "The RS Rating rule is not included. UCT's own RS Rating is not added unless you ask for it.",
+])
+def test_M024_nothing_is_added_for_unheld_data_or_beside_an_offer_already_made(reply):
+    assert cat.corrected(reply) == (reply, [])
+
+
+def test_M024_no_line_for_a_read_the_build_already_reads():
+    assert cat.corrected("The RS Rating rule is not included.", reads_used=["EV-FRR-D0"]) == (
+        "The RS Rating rule is not included.", [])

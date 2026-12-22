@@ -25,7 +25,11 @@ from fastapi import HTTPException
 from api.services import account_tombstones as at
 
 GONE, KEPT = "u-gone-3333", "u-kept-4444"
-ADMIN = {"id": "u-admin-0000", "role": "admin"}
+# The shape `get_current_user` hands an endpoint: an admin row always carries its email, which
+# both delete doors write into the audit log (`user_deleted ... by admin <email>`, PR #4471).
+# Without it the endpoints raised KeyError AFTER the cascade, so these rails read red on a
+# deletion that had in fact completed.
+ADMIN = {"id": "u-admin-0000", "role": "admin", "email": "admin@example.com"}
 
 
 @pytest.fixture

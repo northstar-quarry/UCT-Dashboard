@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { BarChart, Bar, AreaChart, Area, ComposedChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell, ReferenceLine } from "recharts";
+import { narrativeText } from "./optionsFlow/marketNarrative";
 
 // ── Inlined DarkPool component (artifact can't import local files) ────────────
 // Stub TickerPopup — just renders children (full version lives in deployed site)
@@ -5350,7 +5351,7 @@ export default function OptionsFlowDashboard() {
       const resp = await fetch(API_BASE+"/api/schwab/market-narrative", { signal: AbortSignal.timeout(15000) });
       if (resp.ok) {
         const data = await resp.json();
-        setMarketNarrative(data.narrative || null);
+        setMarketNarrative(narrativeText(data));
       }
     } catch(e) { console.warn("Narrative error:", e); }
     setNarrativeLoading(false);

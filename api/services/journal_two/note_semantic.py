@@ -525,7 +525,9 @@ def run_sweep(*, conn: sqlite3.Connection | None = None,
     try:
         conn.row_factory = sqlite3.Row
         ensure_semantic_schema(conn)
+        from api.services import ai_consent as _ai_consent
         members = [r[0] for r in conn.execute(_MEMBERS_WITH_WORK_SQL, (provider.name,))]
+        members = _ai_consent.filter_consented(members)  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
         total = {"members": 0, "embedded": 0, "deferred": 0}
         budget = max_embeds
         for uid in members:
@@ -890,7 +892,15 @@ def append_meaning_hits(user_id: str, q: str | None, rows: list[dict[str, Any]],
          and `search()` is never called;
       5. meaning search is paused after a recent failure -> untouched;
       6. one of ruling D-H6's bounds refuses the query embed (this member
-         already has one in flight, or has used the day's count) -> untouched.
+         already has one in flight, or has used the day's count) -> untouched;
+      7. the member has no AI consent on file -> untouched. The query is embedded
+         at OpenAI, and the Privacy Policy says nothing a member types goes to an
+         AI provider before they say yes. Until 2026-12-21 only the indexing sweep
+         asked (`filter_consented`), so a member who had declined still had every
+         3+ word Notebook search sent for embedding. `GET /notes` is not a route
+         the consent middleware can refuse (it must keep answering the lexical
+         list), so the check lives here. Checked last: the refusals above cost
+         nothing, this one may read the consent row.
     Past the refusals it FAILS OPEN (review I-1): any exception -- the vendor,
     its timeout, the database -- returns `rows` unchanged, never a 500.
     Appended rows are the list's own projection, marked `matchKind: "meaning"`,
@@ -906,6 +916,9 @@ def append_meaning_hits(user_id: str, q: str | None, rows: list[dict[str, Any]],
     if query_shape(q) != SEMANTIC:
         return rows
     if meaning_paused():
+        return rows
+    from api.services import ai_consent as _ai_consent
+    if not _ai_consent.has_consent(user_id):   # fail closed: any error reading it is a no
         return rows
     try:
         extra = _meaning_rows(user_id, q or "", rows, room, conn)

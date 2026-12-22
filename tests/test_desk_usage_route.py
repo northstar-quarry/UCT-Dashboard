@@ -67,13 +67,13 @@ def test_valid_write_stores_one_row_with_the_four_fields_and_the_et_date(client)
     d = json.loads(rows[0]["details"])
     assert d["date"] == datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     assert {k: d[k] for k in GOOD} == GOOD
-    assert set(d) == set(GOOD) | {"date"}
+    assert set(d) == set(GOOD) | {"date", "client"} and d["client"] == "browser"   # PR-11 default
 
 
 @pytest.mark.parametrize("bad", [
     {"multi_monitor": "maybe"}, {"multi_monitor": True}, {"os": "plan9"}, {"os": None},
     {"popout_opened": "yes"}, {"popout_opened": 1}, {"standalone": "false"},
-    {"url": "https://x"}, {"ticker": "AAPL"},
+    {"url": "https://x"}, {"ticker": "AAPL"}, {"client": "safari"},
 ])
 def test_invalid_value_or_extra_field_is_422_and_nothing_stored(client, bad):
     r = client.post("/api/auth/desk-usage", json={**GOOD, **bad})
@@ -143,3 +143,11 @@ def test_admin_per_member_views_do_not_list_desk_usage(client):
     assert all(r["action"] != "desk_usage" for r in detail["recent_activity"])
     assert [r["action"] for r in detail["recent_activity"]] == ["login"]
     assert len(_rows(A["id"])) == 1  # the row is still stored (export path keeps it)
+
+
+def test_client_is_stored_and_defaults_to_browser(client):
+    """iOS app program PR-11: the report says which client it came from; an older bundle that
+    sends no client is counted as a browser."""
+    client.post("/api/auth/desk-usage", json={**GOOD, "client": "ios"})
+    d = json.loads(_rows(A["id"])[0]["details"])
+    assert d["client"] == "ios"
