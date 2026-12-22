@@ -554,10 +554,19 @@ export function runtimeFormingRefusalOf({ source, hash, newestBarIsForming } = {
  *  known to be closed), a runtime document is no longer refused whole: it is run on every bar BEFORE the newest, as a
  *  closed-bar history (the evidence G6 admitted it on), and the newest bar is withheld by name
  *  (`nativeRegistry.js::closedBarsAnswer`). This is the strip's sentence for that newest bar, or null.
- *  ⛔ Nothing the forming bar computes is ever drawn: no capture grades it. */
-export function runtimeFormingCutSentenceOf({ source, hash, newestBarIsForming } = {}) {
+ *  ⛔ Nothing the forming bar computes is ever drawn: no capture grades it.
+ *  ⭐ (2026-12-12) `part`: a host document whose per-bar run draws only its bar colours (`'colours'`) or its drawings
+ *  (`'drawings'`) says which stop there (`'both'`: one sentence, never two): its plots are drawn on the forming bar as before. */
+export function runtimeFormingCutSentenceOf({ source, hash, newestBarIsForming, part = null } = {}) {
   if (!runtimeFormingRefusalOf({ source, hash, newestBarIsForming })) return null
   const reason = formingReasonOf(runtimeFormingIdsOf({ source, hash }))
+  const what = { colours: 'bar and background colours are shown', drawings: 'drawings are shown',
+    both: 'colours and drawings are shown' }[part]
+  if (what) {
+    return `This script ${reason}, and that has only been checked against TradingView on finished bars, so its ${what} `
+      + (newestBarIsForming === true ? 'as of the last finished bar; they move on once the bar still forming has closed.'
+        : 'as of the bar before the newest; this chart cannot say yet whether its newest bar has finished.')
+  }
   return newestBarIsForming === true
     ? `This script ${reason}, and that has only been checked against TradingView on finished bars, so it is drawn `
       + 'through the last finished bar; the bar still forming is drawn once it has closed.'

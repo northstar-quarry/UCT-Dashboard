@@ -102,4 +102,25 @@ describe('its drawings, through the real lane', () => {
     expect(l).toHaveLength(1)
     expect(JSON.stringify(l[0])).toContain('"14"')
   })
+
+  it('a tick that moves only the newest bar asks the run nothing new; a corrected finished bar, and `timenow`, do', () => {
+    const asked = []
+    registerRuntimeLane((def, bars, inputs, ctx) => { asked.push(bars); return runtimeColumnsFor(def, bars, inputs, ctx) })
+    const ask = (def, bars) => computeFor(def, bars, {}, { tf: 'D', newestBarIsForming: true })
+    latchRuntimeAdmission(H, { admitted: true, historyOnly: true, historyOnlyIds: ['realtime-state'] })
+    const tick = (c) => BARS.map((b, i) => (i === 4 ? { ...b, c } : { ...b }))
+    ask(DEF, tick(14)); ask(DEF, tick(15))
+    expect(asked[1]).toBe(asked[0])
+    const fixed = BARS.map((b, i) => (i === 1 ? { ...b, c: 11.5 } : { ...b }))
+    expect(arr(ask(DEF, fixed).conf)).toEqual([10, 11.5, 12, 13, NaN])
+    expect(asked[2]).not.toBe(asked[0])
+    const volume = BARS.map((b, i) => (i === 1 ? { ...b, v: 7 } : { ...b }))
+    ask(DEF, volume)
+    expect(asked[3]).not.toBe(asked[0])
+    const source = `${SRC}// timenow\n`
+    latchRuntimeAdmission(runtimeSourceHash(source), { admitted: true, historyOnly: true, historyOnlyIds: ['realtime-state'] })
+    const clock = { ...DEF, compute: { ...DEF.compute, source } }
+    ask(clock, tick(14)); ask(clock, tick(15))
+    expect(asked[5]).not.toBe(asked[4])
+  })
 })

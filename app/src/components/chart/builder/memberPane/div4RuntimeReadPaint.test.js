@@ -11,6 +11,7 @@
 // column only where the run is exact (`nativeRegistry.js::withRuntimeColours`).
 // Pine's reference for the call: `barcolor(color, ...)`, "color (series color) Color
 // of bars"; an `na` colour leaves the bar its own colour.
+import { chartClockReport } from '../../engine/astColumns'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
 import * as registry from '../../engine/nativeRegistry'
@@ -165,7 +166,7 @@ describe('⭐⭐ DIV-4 — with the runtime pane on, the colour is read from the
     }
   })
 
-  it('⛔⛔ G6 — admitted by capability for CLOSED-BAR HISTORY only: refused by name on a forming or untold bar; CONTROL: served on a closed bar', () => {
+  it('⛔⛔ G6 — admitted by capability for CLOSED-BAR HISTORY only: on a forming or untold bar every FINISHED bar is coloured as a chart ending there is, the newest is not, by name; CONTROL: all coloured on a closed bar', () => {
     const d = door(true)
     const ctx = { tf: 'D', symbol: 'AMEX:SPY', historyFromListing: true, newestBarIsForming: false }
     __resetRuntimeAllowList()
@@ -175,26 +176,31 @@ describe('⭐⭐ DIV-4 — with the runtime pane on, the colour is read from the
       expect(registry.computeFor(d.definition, BARS, undefined, ctx).rtcolour1).toBeInstanceOf(Float64Array)
       for (const forming of [true, null, undefined]) {
         const cols = registry.computeFor(d.definition, BARS, undefined, { ...ctx, newestBarIsForming: forming })
-        expect(cols.rtcolour1, String(forming)).toBeUndefined()
-        expect(registry.columnErrors(cols).rtcolour1.code, String(forming)).toBe(RUNTIME_FORMING_GUARD)
-        expect(registry.columnErrors(cols).rtcolour1.message).toMatch(/only been checked against TradingView on finished bars/)
+        const ended = registry.computeFor(d.definition, BARS.slice(0, -1), undefined, ctx)
+        expect(show(cols.rtcolour1), String(forming)).toEqual([...show(ended.rtcolour1), show([NaN])[0]])
+        expect(registry.columnErrors(cols).rtcolour1, String(forming)).toBeUndefined()
+        expect(Number.isNaN(cols.value[BARS.length - 1]), 'the plot itself is drawn on the newest bar').toBe(false)
+        const held = chartClockReport(cols).withheld
+        expect(held.map((r) => r.code), String(forming)).toEqual([RUNTIME_FORMING_GUARD])
+        expect(held[0].reason).toMatch(/only been checked against TradingView on finished bars, so its bar and background colours/)
       }
+      const one = registry.computeFor(d.definition, BARS.slice(0, 1), undefined, { ...ctx, newestBarIsForming: true })
+      expect(registry.columnErrors(one).rtcolour1.code, 'one bar: nothing finished to colour').toBe(RUNTIME_FORMING_GUARD)
     } finally {
       __resetRuntimeAdmission()
     }
   })
 
-  it('FA8 G6 — the run colour refused on a forming bar says the reason the SERVER named (another symbol), not barstate', () => {
+  it('FA8 G6 — the run colour held on a forming bar says the reason the SERVER named (another symbol), not barstate', () => {
     const d = door(true)
     const ctx = { tf: 'D', symbol: 'AMEX:SPY', historyFromListing: true, newestBarIsForming: true }
     __resetRuntimeAllowList()
     setRuntimeCapabilityAdmission(true)
     try {
       latchRuntimeAdmission(runtimeSourceHash(SRC), { admitted: true, historyOnly: true, historyOnlyIds: ['request-other'] })
-      const err = registry.columnErrors(registry.computeFor(d.definition, BARS, undefined, ctx)).rtcolour1
-      expect(err.code).toBe(RUNTIME_FORMING_GUARD)
-      expect(err.message).toContain('this script reads another symbol or timeframe, which has only been checked')
-      expect(err.message).not.toContain('barstate')
+      const { reason } = chartClockReport(registry.computeFor(d.definition, BARS, undefined, ctx)).withheld[0]
+      expect(reason).toContain('This script reads another symbol or timeframe, and that has only been checked')
+      expect(reason).not.toContain('barstate')
     } finally {
       __resetRuntimeAdmission()
     }
