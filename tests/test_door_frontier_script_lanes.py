@@ -159,7 +159,7 @@ def test_every_helper_the_contract_names_is_the_preludes_and_no_other():
     # (2026-12-16) a `guide` entry (a ranked table over symbols) names no helper of its own: it is no helper to find
     gated = {k for k, g in sjs._helper_doc()["gated"].items() if "." not in k and not g.get("guide")}
     assert gated and not gated & named
-    named |= {k for k in gated if k not in ("linefill", "polyline", "fmt")}   # those three are bar.*, not bar.ta.*
+    named |= {k for k in gated if k not in ("linefill", "polyline", "ticker", "fmt")}   # those are bar.*, not bar.ta.*
     src = ("indicator({ outputs: { x: { type: 'value' } }, compute(bar) { if (bar.isLast) bar.table('n', 'top_right', "
            "Object.getOwnPropertyNames(bar.ta).filter((k) => typeof bar.ta[k] === 'function').map((k) => [k])); "
            "return { x: 1 } } })")

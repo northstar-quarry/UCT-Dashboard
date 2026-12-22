@@ -323,6 +323,15 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
 })
 
+// ⛔ (2026-12-22) THE MEMBER DOOR IS LOADED WHOLE, HERE, BEFORE THE CHART. The door imports `buildDefinition` from
+// `BuilderSheet.jsx`, and the sheet imports the door back (through `MemberPane.jsx`): a cycle. The chart starts loads of
+// that cycle in the background and awaits none of them (the ordinary-form builder's `memberDoorAsync`, the lazy sheet).
+// Vitest's module runner hands a module of a cycle to a second importer AS IT STANDS, half-built or not, so a test that
+// imported the door while such a load was in flight got a door whose sheet had not run yet: B1's two tests failed in CI
+// with "the document could not be built: buildDefinition is not a function" on some runs and passed on others (measured:
+// an unawaited `import('../../builder/BuilderSheet')`, then the door 240 ms later, gives that exact sentence; 0-160 ms and
+// 320 ms+ pass). Loaded here, alone and awaited, the cycle is complete before anything can race it.
+await import('../../builder/memberPane/memberPaneDefinition')
 const { default: StockChart, ENGINE_OWNED } = await import('../../../StockChart')
 const registry = await import('../nativeRegistry')
 // The two settings ALLOW-LISTS a migrated instance has to survive — see the
