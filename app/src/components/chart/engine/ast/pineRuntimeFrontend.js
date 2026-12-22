@@ -86,7 +86,7 @@ import { constCompareFold, pineConstCompareExact, constantTreeValue } from '../p
 import { CLOCK_FIELDS } from '../runtime/program.js'
 // ⭐⭐ S1 — the strategy broker: its vocabulary, the declaration / argument reader, the gate.
 import { BROKER_VALUE_NAMES, BROKER_TRADE_FNS, BROKER_ORDER_OPS, BROKER_OPS } from '../runtime/broker.js'
-import { readStrategyDeclaration, orderArgsOf, readRiskCall, StrategyOptionError } from './strategyBroker.js'
+import { readStrategyDeclaration, orderArgsOf, readRiskCall, StrategyOptionError, brokerFillsAfterRun } from './strategyBroker.js'
 // W9-T1 - the build flag is NOT read here: this module is in the server compute closure, which bakes
 // no VITE_* name (serverBundle.rail, hostNeutralClosure.rail). The member door (memberPaneDefinition.js,
 // outside the closure) registers the reader; the server never does, so the broker is dark there.
@@ -2131,6 +2131,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ W9 ARMED ROUTE — how many order commands the broker build lowered: a strategy whose orders are its
    *  only output (no plot, no drawing) is a program in broker mode. */
   let brokerOrdersLowered = 0
+  /** ⭐⭐ Engine 121 — where this build first read the PAST of a broker value (`strategy.position_size[1]`), and
+   *  whether anything in it lets a fill land on a bar AFTER the script ran there (`brokerFillsAfterRun`). */
+  let brokerHistoryAt = null
+  let brokerImmediately = false
 
   /** How many drawing-as-value creates this build has lowered. ⛔ THIS LANE'S
    *  OWN ORDINAL — see `runtime/handles.js`: it is NOT the object program's
@@ -11479,6 +11483,30 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           slotHistoryGuard(hoisted.slot, offAt)
           return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
         }
+        // ⭐⭐ ENGINE 121 — THE PAST OF A BROKER VALUE (`strategy.position_size[1]`, `(strategy.opentrades > 0)[1]`) IS
+        // COMMITTED HERE, the way a colour's and another symbol's past are: the expression is declared into a slot on
+        // this line (`hoistCommittedSeries`) and `[k]` reads that slot's ring. Pine reference, `[]`: "Series subscript.
+        // Provides access to previous values of series expr1"; the value on each bar is the one the broker hands the
+        // script there (B-VAL), so this adds no broker rule. ⚰️ It took the column path below, which holds no broker,
+        // and refused `pine:strategy-call` with the broker ON: "did the position change on this bar" is the commonest
+        // strategy idiom, and our own probe s2-scale-out stopped on it (docs/pine/evidence/2026-12-12-ordinary-strategies-aapl).
+        // ⛔ Refused by name where the committed value is not certainly the bar's: inside a function body (committed
+        // per call, not per bar), on a line with no place to commit one (a nested block), and in a strategy whose
+        // fills can land on a bar after the script ran there (`brokerFillsAfterRun`, asked once the whole script is read).
+        if (brokerMode && !inRequestValue && holdsBrokerRead(node.arg, scope)) {
+          const hoisted = owner === null ? hoistCommittedSeries(node.arg, scope, 'broker history') : null
+          if (!hoisted) {
+            note('runtime:strategy-value')
+            throw new RuntimeRefusal('runtime:strategy-value', 'the past of a `strategy.*` value is read from a series '
+              + 'this lane commits once per bar on the line that reads it, and this line has no place to commit one '
+              + '(inside a nested block or a function body)', offAt)
+          }
+          const hb = foldOffset(node.n, offAt, scope)
+          if (hb === 0) return read(hoisted.slot)
+          slotHistoryGuard(hoisted.slot, offAt)
+          if (brokerHistoryAt === null) brokerHistoryAt = offAt
+          return v6BoolHistoryIr(node, scope, histSlot(hoisted.slot, hoistedHistorySlot(hoisted.slot, hb, offAt), hb), hb)
+        }
         const offExpr = node.n && typeof node.n === 'object' ? node.n.expr : null
         // ⭐⭐ (2026-11-18, WS-C Q1 M2 / M3 + Q-MBB, captured) — AN OFFSET THAT DOES NOT FOLD IS READ BAR BY BAR,
         // DECLARATION OR NOT. It took this path only under a declared `max_bars_back` (`mbbDynamicColumn`), so the
@@ -16017,6 +16045,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           out.push(exprStmt(brokerCall(word, placed.map((n) => (n === null ? null : lowerExpr(n, scope))), 'void'), 0))
           brokerOrdersLowered += 1
+          // engine 121: an `immediately` argument can fill on the bar's own close, after the script ran there
+          if (placed[BROKER_OPS[word].params.indexOf('immediately')] != null) brokerImmediately = true
           continue
         }
         // ⛔⛔ W9 open question 9.7 (2026-11-07) — WITH THE BROKER DARK THE ORDER IS
@@ -18755,6 +18785,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // lane's own authority (`syminfo.*`, settled per symbol at bind), first on every bar.
     if (brokerMode) {
       if (!brokerDecl) throw new RuntimeRefusal('runtime:strategy-option', 'no strategy() declaration was read', null)
+      // ⭐⭐ Engine 121 — the past of a broker value is the value the script read on the bar before ONLY when no fill
+      // lands on a bar after the script ran there. `process_orders_on_close`, `calc_on_order_fills` and a close
+      // placed `immediately` each fill on the bar's own close tick (B-POC, B-FILLS, B-IMMEDIATELY): whether
+      // TradingView's `[1]` then holds the value before that fill or after it is not stated and not captured.
+      const fillsAfterRun = brokerFillsAfterRun(brokerDecl, brokerImmediately)
+      if (brokerHistoryAt !== null && fillsAfterRun) {
+        note('runtime:strategy-value')
+        throw new RuntimeRefusal('runtime:strategy-value', `the past of a \`strategy.*\` value in a strategy that ${fillsAfterRun}: `
+          + 'an order can then fill on a bar after the script has run there, and whether the next bar reads the value '
+          + 'from before that fill or after it has not been measured on TradingView', brokerHistoryAt)
+      }
       const at = { line: 1, column: 1 }
       statements = [exprStmt(brokerCall('#symbol', [
         lowerExpr({ type: 'name', name: 'syminfo.mintick', tok: at }, root),
