@@ -190,6 +190,9 @@
   text-align: center;
   gap: 8px;
   padding: 2px 24px 4px;
+  /* The room of a two-line quote, its author and Save: held while the quote loads (.quoteHold) and kept as a floor once
+     it is in (.quoteBody), from this one number, so the block never gives room back. */
+  --quote-room: 110px;
 }
 .quoteLabel {
   font-family: var(--font-mono);
@@ -214,7 +217,18 @@
   letter-spacing: 0.3px;
 }
 /* The quote's room while it loads (MorningWire.jsx QuoteOfTheDay): a two-line quote, its author and Save. */
-.quoteHold { min-height: 110px; }
+.quoteHold { min-height: var(--quote-room); }
+/* ...and the loaded quote in the same room at least (a short quote sits centred in it; a long one still grows). The
+   banner's own column layout, restated, because the quote's three parts are this box's children now. */
+.quoteBody {
+  min-height: var(--quote-room);
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
 .quoteAuthor {
   font-family: var(--font-mono);
   font-size: var(--text-base);
