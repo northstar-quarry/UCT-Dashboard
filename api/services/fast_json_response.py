@@ -64,6 +64,26 @@ def enabled() -> bool:
     return os.environ.get("FAST_JSON_RESPONSE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
+def installed() -> bool:
+    """Is the orjson path the one FastAPI answers with in this process (api.main installs it at import)?"""
+    import fastapi.routing as fr
+    return fr.serialize_response is fast_serialize_response
+
+
+def encode(content: Any) -> bytes:
+    """The bytes a route with no response_model sends for `content` in this process: orjson's when installed and it
+    takes them, else `jsonable_encoder` then Starlette's JSONResponse (the old path). For held_bytes, which must send
+    byte for byte what the route would."""
+    if installed() and isinstance(content, (dict, list)):
+        try:
+            return _fast(content)
+        except TypeError:
+            pass
+    from fastapi.encoders import jsonable_encoder
+    from starlette.responses import JSONResponse
+    return JSONResponse(content=jsonable_encoder(content)).body
+
+
 def install(force: bool = False) -> bool:
     """Idempotent. True when installed."""
     global _ORIG_SERIALIZE, _ORIG_RENDER

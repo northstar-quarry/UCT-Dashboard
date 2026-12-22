@@ -162,7 +162,6 @@ def release_family(title) -> Optional[str]:
 
 # ── sources ────────────────────────────────────────────────────────────────────
 
-FRED_API = "https://api.stlouisfed.org/fred/releases/dates"
 _TIMEOUT = 8.0            # one HTTP leg
 _DEADLINE = 9.0           # every leg of one schedule read, together
 _OK_TTL = 6 * 3600        # a schedule moves rarely
@@ -236,31 +235,14 @@ def _fred_permitted() -> tuple[bool, str]:
 
 def fetch_fred_release_dates(start: date, end: date) -> list[dict]:
     """`fred/releases/dates` rows in [start, end], no-data (future) dates included.
-    Raises on any failure (the caller caches and reports it)."""
-    import json
+    Raises on any failure (the caller caches and reports it). The request is the econ provider's
+    (`econ/fred.release_dates`: the one module that names the FRED API, tests/econ/test_fred_retired.py);
+    this module supplies the key and its HTTP leg."""
     key = _fred_key()
     if not key:
         raise RuntimeError("FRED_API_KEY not configured on this service")
-    rows: list[dict] = []
-    offset = 0
-    for _ in range(5):                     # 5 x 1000 rows: far beyond any 4-week window
-        raw = _http_get(FRED_API, {
-            "api_key": key, "file_type": "json",
-            "realtime_start": start.isoformat(), "realtime_end": end.isoformat(),
-            "include_release_dates_with_no_data": "true",
-            "order_by": "release_date", "sort_order": "asc",
-            "limit": 1000, "offset": offset,
-        })
-        doc = json.loads(raw)
-        page = doc.get("release_dates")
-        if not isinstance(page, list):
-            raise RuntimeError("FRED answered without release_dates")
-        rows.extend(r for r in page if isinstance(r, dict))
-        count = int(doc.get("count") or 0)
-        offset += len(page)
-        if not page or offset >= count:
-            break
-    return rows
+    from api.services.econ import fred
+    return fred.release_dates(start, end, key=key, get=_http_get)
 
 
 def _fred_leg(start: date, end: date) -> dict:

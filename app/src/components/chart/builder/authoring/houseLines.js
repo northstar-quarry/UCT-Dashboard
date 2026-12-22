@@ -111,12 +111,36 @@ export function readingLines(trees) {
  *  the 100 on screen); else null. */
 const RANGES = Object.freeze({ rsi: [0, 100], stoch: [0, 100], stochPine: [0, 100], mfi: [0, 100], mfiPine: [0, 100], percentrank: [0, 100],
   williamsR: [-100, 0] })
-const readingOf = (n) => (!n || typeof n !== 'object' ? null
-  : WRAPS.has(n.type) || (n.type === 'call' && SMOOTHS.has(n.name)) ? readingOf((n.args || [])[0])
-    : n.type === 'call' && Object.prototype.hasOwnProperty.call(RANGES, n.name) ? n.name : null)
+/** ⭐⭐ (2026-12-21, rig lane_specific-D004 "Williams %R 14 flipped so it reads 0 to 100": `williamsR(...) + 100` was no
+ *  bounded reading here, so its pane autoscaled on the wide band and printed a cut-off 120) the range of a bounded reading,
+ *  carried through a fixed shift, a fixed scale or a sign flip (`x + 100`, `100 - rsi`, `x * -1`, `-x`, `x / 100`), or null.
+ *  A number on both sides, or a series on both sides, is not a reading of one range. */
+function rangeOf(n) {
+  if (!n || typeof n !== 'object') return null
+  if (WRAPS.has(n.type) || (n.type === 'call' && SMOOTHS.has(n.name))) return rangeOf((n.args || [])[0])
+  if (n.type === 'call') return Object.prototype.hasOwnProperty.call(RANGES, n.name) ? RANGES[n.name] : null
+  if (n.type !== 'op') return null
+  const [a, b] = n.args || []
+  // a number, or a negative one (`-1` is `u-` of 1 in the canonical tree)
+  const k = (x) => (isNum(x) && Number.isFinite(x.value) ? x.value
+    : x && x.type === 'op' && x.name === 'u-' && isNum((x.args || [])[0]) && Number.isFinite(x.args[0].value) ? -x.args[0].value : null)
+  if (n.name === 'u-' && (n.args || []).length === 1) { const r = rangeOf(a); return r ? [-r[1], -r[0]] : null }
+  if (n.name === '+' || n.name === '-') {
+    if (k(b) !== null) { const r = rangeOf(a), d = n.name === '+' ? k(b) : -k(b); return r ? [r[0] + d, r[1] + d] : null }
+    if (k(a) !== null) { const r = rangeOf(b); return !r ? null : n.name === '+' ? [r[0] + k(a), r[1] + k(a)] : [k(a) - r[1], k(a) - r[0]] }
+    return null
+  }
+  if (n.name === '*' || n.name === '/') {
+    const by = n.name === '*' ? (k(b) !== null ? k(b) : k(a)) : (k(b) ? 1 / k(b) : null)
+    const r = rangeOf(n.name === '*' && k(b) === null ? b : a)
+    return r && by ? (by > 0 ? [r[0] * by, r[1] * by] : [r[1] * by, r[0] * by]) : null
+  }
+  return null
+}
 export function wholeRange(trees) {
-  const of = trees.map((t) => RANGES[readingOf(t)] || null)
-  return of.length && of[0] && of.every((r) => r && r.join() === of[0].join()) ? { min: of[0][0], max: of[0][1] } : null
+  const of = trees.map((t) => rangeOf(t))
+  // (2026-12-21) `+ 0`: a flip leaves -0 (`0 * -1`), and the stored range says 0
+  return of.length && of[0] && of.every((r) => r && r.join() === of[0].join()) ? { min: of[0][0] + 0, max: of[0][1] + 0 } : null
 }
 
 /** A background shade is a tint under the candles: at most 9 % ink. Stronger ones turned a chart olive and brown (A2m canary
