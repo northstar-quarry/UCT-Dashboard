@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, items 21 (the alert form) and 11 (the phone legend chip): the alert form keeps Tab inside, closes on Escape and gives focus back; on a phone a tap on the member's own indicator opens its menu, and every tappable chip is a named button.",
+ "mutants": [
+  {
+   "id": "AD-1",
+   "mutant": "Tab walks out of the alert form into the chart behind",
+   "file": "app/src/components/chart/dialogKeys.js",
+   "from": "  const to = e.shiftKey ? (at === 0 || outside ? stops[stops.length - 1] : null) : (at === stops.length - 1 || outside ? stops[0] : null)",
+   "to": "  const to = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorAlertPopover.dialog.test.jsx",
+   "expectRed": "never to the chart behind"
+  },
+  {
+   "id": "AD-2",
+   "mutant": "the alert form has no Escape again",
+   "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+   "from": "        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose?.(); return }",
+   "to": "        if (e.key === 'Escape') { return }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorAlertPopover.dialog.test.jsx",
+   "expectRed": "Escape closes it"
+  },
+  {
+   "id": "AD-3",
+   "mutant": "closing the alert form leaves focus on the page when its opener is gone",
+   "file": "app/src/components/chart/dialogKeys.js",
+   "from": "  const to = usable(opener) ? opener : (typeof standIn === 'function' ? standIn() : null)",
+   "to": "  const to = usable(opener) ? opener : null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorAlertPopover.dialog.test.jsx",
+   "expectRed": "closing gives focus to the bell"
+  },
+  {
+   "id": "AD-4",
+   "mutant": "focus is pulled away from where the member went",
+   "file": "app/src/components/chart/dialogKeys.js",
+   "from": "  if (active && active !== doc.body && active.isConnected !== false) return false\n  const usable",
+   "to": "  if (active && active === opener) return false\n  const usable",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorAlertPopover.dialog.test.jsx",
+   "expectRed": "keeps their place"
+  },
+  {
+   "id": "AD-5",
+   "mutant": "on a phone the member's own indicator still needs a held press for its menu",
+   "file": "app/src/components/chart/legend/phoneChipTap.js",
+   "from": "  return kindOf(def) === 'user'",
+   "to": "  return false",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/legend/phoneChipTap.test.jsx",
+   "expectRed": "a formula the member built"
+  },
+  {
+   "id": "AD-6",
+   "mutant": "every chip opens its menu on a tap (a built-in loses its editor)",
+   "file": "app/src/components/chart/legend/phoneChipTap.js",
+   "from": "  return kindOf(def) === 'user'",
+   "to": "  return kindOf(def) !== 'other'",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/legend/phoneChipTap.test.jsx",
+   "expectRed": "CONTROL a built-in"
+  },
+  {
+   "id": "AD-7",
+   "mutant": "the phone's editor chip has no name again",
+   "file": "app/src/components/chart/legend/IndicatorChip.jsx",
+   "from": "    'aria-label': `${label} settings`,",
+   "to": "    'data-unnamed': '',",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/legend/phoneChipTap.test.jsx",
+   "expectRed": "the dot is a named button"
+  }
+ ]
+}

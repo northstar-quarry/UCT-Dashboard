@@ -70,7 +70,7 @@ describe('the composer counts', () => {
     expect(messageLengthNote('a'.repeat(Math.floor(max * LENGTH_NOTE_FROM) - 1))).toBeNull()
     expect(messageLengthNote('a'.repeat(1900))).toEqual({ over: false, text: '1,900 of 2,000 characters' })
     expect(messageLengthNote('a'.repeat(max))).toEqual({ over: false, text: '2,000 of 2,000 characters' })
-    expect(messageLengthNote(LONG)).toEqual({ over: true, text: '3,262 characters: the limit is 2,000. Shorten it to send it.' })
+    expect(messageLengthNote(LONG)).toEqual({ over: true, text: '3,262 characters: the limit is 2,000. Shorten it by 1,262 to send it.' })
   })
 
   it('renders the alert over the limit and nothing for a short message', () => {
@@ -80,7 +80,7 @@ describe('the composer counts', () => {
     const el = screen.getByTestId('len')
     expect(el.getAttribute('data-over')).toBe('true')
     expect(el.getAttribute('role')).toBe('alert')
-    expect(el.textContent).toBe('3,262 characters: the limit is 2,000. Shorten it to send it.')
+    expect(el.textContent).toBe('3,262 characters: the limit is 2,000. Shorten it by 1,262 to send it.')
   })
 
   it('both composers show it (the code, comments aside)', () => {

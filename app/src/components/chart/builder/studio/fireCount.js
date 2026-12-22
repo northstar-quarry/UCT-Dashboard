@@ -87,12 +87,13 @@ export function countFires(compute, definition, bars, { keys = null, tf = null, 
   return null
 }
 
-/** "fired 16 times in the last year" / "fired once" / "did not fire". */
+/** "Happened 16 times in the last year" / "Happened once ..." / "Did not happen ... on this chart". */
 export function firedWords(fire) {
   if (!fire || !Number.isInteger(fire.count)) return ''
   const span = fire.days >= 360 ? 'in the last year' : `in the last ${fire.days} days`
-  if (fire.count === 0) return `Did not fire ${span} on this chart`
-  return `Fired ${fire.count === 1 ? 'once' : `${fire.count.toLocaleString('en-US')} times`} ${span}`
+  // (2026-12-21) "fired" is the builder's word; a trader says it happened
+  if (fire.count === 0) return `Did not happen ${span} on this chart`
+  return `Happened ${fire.count === 1 ? 'once' : `${fire.count.toLocaleString('en-US')} times`} ${span}`
 }
 
 /** "Last on Oct 19". '' when unknown. */

@@ -246,6 +246,24 @@
    "from": "def.meta.tableCorner === 'free' ? 'auto' : null",
    "to": "def.meta.tableCorner === 'x' ? 'auto' : null",
    "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tablePlace.test.js"
+  },
+  {
+   "id": "TP-33",
+   "mutant": "a table written as rows keeps the top right, over the newest bars",
+   "file": "app/src/components/chart/builder/authoring/tablePlace.js",
+   "from": "/\\bbar\\s*\\.\\s*(?:table|rows)\\s*\\(/.test(source)",
+   "to": "/\\bbar\\s*\\.\\s*table\\s*\\(/.test(source)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tablePlace.test.js",
+   "expectRed": "a table written as rows is free in the same way"
+  },
+  {
+   "id": "TP-34",
+   "mutant": "any program that names rows is taken to draw a table",
+   "file": "app/src/components/chart/builder/authoring/tablePlace.js",
+   "from": "/\\bbar\\s*\\.\\s*(?:table|rows)\\s*\\(/.test(source)",
+   "to": "/\\b(?:table|rows)/i.test(source)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tablePlace.test.js",
+   "expectRed": "a program that only reads rows"
   }
  ]
 }

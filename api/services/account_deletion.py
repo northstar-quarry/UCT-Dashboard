@@ -58,6 +58,7 @@ REVOKE_AT_REQUEST = (
     ("sessions", "user_id"),
     ("web_push_subscriptions", "user_id"),
     ("app_push_devices", "user_id"),
+    ("app_live_activities", "user_id"),   # a running lock-screen watch is a push credential too (lane L)
 )
 
 STATUSES = ("ticket", "scheduled", "running", "canceled", "completed", "failed")
@@ -88,12 +89,21 @@ def _now() -> datetime:
 
 # ── the one door ────────────────────────────────────────────────────────────────────────
 
-def delete_account_now(conn, user_id: str, *, actor: str) -> dict:
+def delete_account_now(conn, user_id: str, *, actor: str, keep_existing_tombstone: bool = False) -> dict:
     """Delete one account completely. Raises HTTPException(500) when the tombstone cannot be
-    recorded (nothing deleted). See the module docstring for the steps."""
+    recorded (nothing deleted). See the module docstring for the steps.
+
+    `keep_existing_tombstone` (the erasure backfill, `erasure_backfill.apply`): an account that was already
+    deleted has its tombstone, with the time it was deleted. Recording it again would overwrite that time
+    with today's, so the tombstone already there is used as it stands; an id with none gets one as usual."""
     from api.routers.auth import _cascade_delete_user, _record_deletion_tombstone_or_refuse
 
-    tomb = _record_deletion_tombstone_or_refuse(conn, user_id)
+    tomb = None
+    if keep_existing_tombstone:
+        from api.services import account_tombstones
+        tomb = account_tombstones.existing(conn, user_id)
+    if tomb is None:
+        tomb = _record_deletion_tombstone_or_refuse(conn, user_id)
     report: dict = {"user_id": user_id, "actor": actor, "journal_two_purge": None, "stripe": None}
     try:
         from api.services.journal_two.broker import service as _broker_service

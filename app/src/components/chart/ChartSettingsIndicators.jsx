@@ -60,6 +60,7 @@ import {
 } from './indicatorRegistry'
 import { isSessionString } from './engine/defSchema'
 import { plotTitlesOf } from './engine/pinePresentation.js'
+import { drawnNameOfPlot } from './builder/authoring/drawnPlotName.js'
 // ⭐ UCT RS Phase 3, unit 3-02b — what the LIVE server row declares, read the way
 // the settings dialog and the phone sheet read it (3-02), so a `requiresServer`
 // control, option or preset stays hidden here too until the server can answer it.
@@ -94,7 +95,7 @@ import UIcon from '../ui/UIcon'
 import Switch from '../ui/Switch'
 import DrawnThings from './DrawnThings'
 import { colourRows } from './drawnRows'
-import { coloursOfPlot, coloursSaid, computedColours, computedRevision, subscribeComputed, drawnColour, drawnDash, drawnHidden, drawnWidth, paintsOf } from './engine/drawnColours'
+import { coloursOfPlot, coloursSaid, computedColours, computedRevision, subscribeComputed, drawnColour, drawnDash, drawnHidden, drawnWidth, fillColoursOf, fillThing, paintsOf } from './engine/drawnColours'
 import { drawnSummary, guideName, sampleKind } from './engine/drawnEntries'
 // ⛔ NOT A SECOND SEARCH. `useSymbolDiscovery` is the SAME hook `SourceField`'s
 // picker uses — same two endpoints, same debounce, same abort discipline, same
@@ -110,6 +111,8 @@ const SEARCH_STOP_WORDS = new Set(['the', 'a', 'an', 'and', 'or', 'of', 'on', 'i
   'my', 'me', 'show', 'mark', 'line', 'up', 'down', 'goes', 'is', 'are', 'at', 'for', 'from', 'by'])
 import { isTouredFirstAdd } from './legend/indicatorTour'
 import IndicatorHistoryButtons from './IndicatorHistoryButtons'
+import { savedCountNote, savedIndicatorCount } from './builder/limitWords'
+import { menuKeyDown, focusFirstRow } from './menuKeys'
 import UnavailableIndicators from './UnavailableIndicators'
 import { legacyInstanceId } from './engine/instances'
 import {
@@ -535,6 +538,8 @@ export default function ChartSettingsIndicators({
   useEffect(() => {
     if (!moreOpen) return undefined
     const doc = moreRef.current?.ownerDocument || document
+    // (2026-12-21) a menu opens with focus on its first row; the arrow keys move from there (`menuKeys.js`)
+    focusFirstRow(moreRef.current?.querySelector('[role="menu"]'))
     const onDown = (e) => { if (!moreRef.current || !moreRef.current.contains(e.target)) setMoreOpen(false) }
     doc.addEventListener('mousedown', onDown, true)
     return () => doc.removeEventListener('mousedown', onDown, true)
@@ -1155,6 +1160,9 @@ export default function ChartSettingsIndicators({
   // this chart, add it, open it, edit it or copy it, without going through a creation
   // flow. (The old `Formulas` browse tab was retired when "New Formula" was the only
   // thing to do with a formula; now there is something to find.)
+  // every indicator the member has saved, as the store counts them toward its limit (`limitWords.savedCountNote`)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `generation` is the registry's re-read signal
+  const savedCount = useMemo(() => (typeof registry?.listUserDefinitions === 'function' ? savedIndicatorCount(registry.listUserDefinitions()) : null), [registry, generation])
   const ownFormulaCount = useMemo(() => userCatalogRows(registry).length,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `generation` is the install counter (see above)
     [registry, generation])
@@ -3108,7 +3116,10 @@ export default function ChartSettingsIndicators({
           {hasMore && moreOpen && (
             <div className={styles.menu} role="menu" style={{ right: 14, top: 44 }}
               data-testid="inspector-definition-actions" data-definition-kind={doorKind}
-              onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMoreOpen(false) } }}>
+              onKeyDown={(e) => menuKeyDown(e, { onClose: (why) => {
+                setMoreOpen(false)
+                if (why === 'escape') moreRef.current?.querySelector('[aria-haspopup="menu"]')?.focus()
+              } })}>
               {canModify && (
                 <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-modify"
                   onClick={() => { setMoreOpen(false); definitionDoors.modify(def.id) }}>
@@ -3454,7 +3465,7 @@ export default function ChartSettingsIndicators({
     // group of the script colour it draws in, else TradingView's `Plot`. ⚰️ It printed the column key,
     // so RS Rating's untitled MA plots read "out2 style". Two plots sharing a name are told apart by
     // their position in the accessible name only, where a screen reader needs it.
-    const titles = plotTitlesOf(def)
+    const titles = plotTitlesOf(def, drawnNameOfPlot)
     const nameOf = (plot) => titles.get(plot.key) || shownPlotLabel(def, plot) || 'Plot'
     const seenName = new Map()
     const spoken = new Map(restyleable.map((plot) => {
@@ -3691,7 +3702,7 @@ export default function ChartSettingsIndicators({
       triangleUp: 'Triangle up', triangleDown: 'Triangle down', diamond: 'Diamond', cross: 'Cross', xcross: 'X',
       flag: 'Flag', labelUp: 'Label up', labelDown: 'Label down' }
     const POSITION_WORDS = { aboveBar: 'Above bar', belowBar: 'Below bar', inBar: 'On the bar' }
-    const markTitles = plotTitlesOf(def)
+    const markTitles = plotTitlesOf(def, drawnNameOfPlot)
     for (const plot of dots.filter((p) => plotMarkerEditable(def, p))) {
       const entry = (inst.presentation && inst.presentation.plots && inst.presentation.plots[plot.key]) || {}
       const nm = markTitles.get(plot.key) || plot.label || 'Marker'
@@ -4054,12 +4065,15 @@ export default function ChartSettingsIndicators({
     const refs = (p) => p.$refs || {}
     const plots = def.plots.filter((p) => p && p.hidden !== true && !isPlotHidden(def, p, declared)
       && (p.style !== 'hlines' || inst || refs(p).color))
-    const titles = plotTitlesOf(def)
+    const titles = plotTitlesOf(def, drawnNameOfPlot)
     const mayHide = inst && row.engineOwned ? plots.filter((p) => availableStyles(p, {}).length > 0) : []
     const guideSets = plots.filter((p) => p.style === 'hlines').length
     const seen = new Map()
     const own = (thing, colours, name) => (inst && typeof colorSwatch === 'function' && colours.length
       ? colourRows({ thing, colours, inst, swatch: drawnSwatch(row), label: name, styles }) : [])
+    // a member script's fill between two of the lines it draws: listed on its own, so it can be hidden and recoloured
+    // apart from the line it is declared on (a house indicator's band has the switches its own settings give it)
+    const lineFill = (p) => /^u_/.test(String(def.id || '')) && p.style !== 'hlines' && !!p.fill && typeof p.fill.with === 'string' && p.fill.with !== p.key
     const lines = plots.map((p) => {
       const guide = p.style === 'hlines'
       const base = guide ? guideName(p) : titles.get(p.key) || p.label || 'Plot'
@@ -4071,7 +4085,9 @@ export default function ChartSettingsIndicators({
       const hidden = !!inst && (guide ? drawnHidden(inst, p.key) || (inst.presentation || {}).guideLines === false : plotHiddenByMember(inst, p))
       const pres = (inst && inst.presentation) || {}
       // the colours its author wrote into it, which no setting declares (a signed histogram's pair has its own rows)
-      const written = sign ? [] : coloursOfPlot(p, computed[p.key]).filter(unsaid)
+      // (a fill between this line and another has a row of its own below, and its colours are there)
+      const band = lineFill(p) ? fillColoursOf(p, computed[p.key]) : []
+      const written = sign ? [] : coloursOfPlot(p, computed[p.key]).filter(unsaid).filter((c) => !band.some((f) => f.from === c.from))
       const look = inst ? plotColorOverride(inst, p) : null
       const at = (i) => (written[i] ? drawnColour(inst, p.key, written[i].from) : undefined)
       // a line its author wrote in no colour at all (a value kept for an alert or the legend) is said to be one, last
@@ -4111,7 +4127,20 @@ export default function ChartSettingsIndicators({
         onShown: inst ? (show) => commitWrite(setInstanceDrawn(settings, row.instanceId, p.key, 'hidden', show ? null : true)) : null,
       }
     })
-    return [...lines.filter((e) => !e.unseen), ...fills, ...paints, ...lines.filter((e) => e.unseen)]
+    const edge = (key) => { const q = plots.find((x) => x.key === key); return q ? titles.get(q.key) || q.label : null }
+    const lineFills = plots.filter(lineFill).map((p, i, list) => {
+      const colours = fillColoursOf(p, computed[p.key]).filter(unsaid)
+      const [a, b] = [edge(p.key), edge(p.fill.with)]
+      const name = a && b ? `Fill between ${a} and ${b}` : `Fill${list.length > 1 || fills.length ? ` ${fills.length + i + 1}` : ''}`
+      const thing = fillThing(p.key)
+      return {
+        // (its colours are kept with the line's own, where the chart reads them; only the switch is the fill's)
+        id: thing, fill: true, name, hidden: drawnHidden(inst, thing), extra: own(p.key, colours, name),
+        sample: { kind: 'area', color: colours[0] ? drawnColour(inst, p.key, colours[0].from) : undefined },
+        onShown: inst ? (show) => commitWrite(setInstanceDrawn(settings, row.instanceId, thing, 'hidden', show ? null : true)) : null,
+      }
+    })
+    return [...lines.filter((e) => !e.unseen), ...fills, ...lineFills, ...paints, ...lines.filter((e) => e.unseen)]
   }
 
   const signColorControl = useCallback((row) => {
@@ -4526,6 +4555,10 @@ export default function ChartSettingsIndicators({
       </div>
 
       <div className={styles.insAddBody} ref={addBodyRef} onScroll={() => { anchorRef.current = captureAnchor() }}>
+        {/* (2026-12-21) the saved-indicator limit, shown as it comes near, in the list where one is deleted */}
+        {activeTab === YOUR_INDICATORS_TAB.key && savedCountNote(savedCount) && (
+          <p className={styles.insUnavailableWhy} role="note" data-testid="your-indicators-count">{savedCountNote(savedCount)}</p>
+        )}
         {/* ⛔⛔ FUNDAMENTALS SHOW ROWS ONLY FROM THE POINT-IN-TIME CATALOGUE. While
             it is unavailable (feature dark, not entitled, offline) the tab states
             that plainly and offers nothing -- it never falls back to Screener

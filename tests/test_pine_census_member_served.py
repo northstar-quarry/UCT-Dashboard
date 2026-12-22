@@ -152,6 +152,70 @@ def test_assemble_asks_the_host_known_divergence_list_for_a_run_half(tmp_path, m
     assert json.loads(out["a"])["servedBy"] is None
 
 
+# ── ⭐⭐ 2026-12-21 — a host document whose withheld paint colours the run reads and draws (`host-run-colour`) ──────
+def painted_prod(**over):
+    """The production row (pane off): the host document attached, one paint colour withheld."""
+    r = {"clean": False, "attached": True, "steps": [{"lane": "host", "withheldPaints": 1}]}
+    r.update(over)
+    return r
+
+
+def painted_rt(**over):
+    """The runtime-on row of the same script: the HOST document, its paint read from the run, bound."""
+    st = {"lane": "host", "attached": True, "installed": True, "lossVerdict": "clean", "withheldPaints": 0,
+          "withheldPaintsTranslated": 1, "withheldObjects": False, "refusals": []}
+    st.update({k: v for k, v in over.items() if k in st})
+    r = {"attached": True, "clean": True, "cleanBound": True, "cleanByRunHalf": False, "steps": [st]}
+    r.update({k: v for k, v in over.items() if k not in st})
+    return r
+
+
+def test_a_host_document_whose_paint_the_run_draws_is_credited_as_host_run_colour():
+    assert CM.host_run_paints_served(painted_prod(), painted_rt()) is True
+    assert CM.served_by(painted_prod(), painted_rt(), IND, None, ADMITTED) == "host-run-colour"
+    assert CM.member_served(painted_prod(), painted_rt(), IND, None, ADMITTED) is True
+
+
+def test_CONTROL_a_paint_the_run_did_not_draw_is_not_credited():
+    # still withheld with the pane on; not clean; clean but the colour was not served on the bound bars
+    for bad in (dict(withheldPaints=1), dict(clean=False), dict(cleanBound=False), dict(cleanBound=None)):
+        assert CM.served_by(painted_prod(), painted_rt(**bad), IND, None, ADMITTED) is None, bad
+
+
+def test_CONTROL_only_a_host_document_that_withheld_a_paint_takes_this_branch():
+    # a runtime document answers to `runtime_own_clean`, never to this branch
+    assert CM.host_run_paints_served(painted_prod(), painted_rt(lane="runtime")) is False
+    # nothing was withheld by the translation: the run draws no paint, so there is nothing of the run's to credit
+    assert CM.served_by(painted_prod(), painted_rt(withheldPaintsTranslated=0), IND, None, ADMITTED) is None
+    # the production row is not this host document with a paint withheld (refused, or short for another reason)
+    assert CM.served_by(painted_prod(attached=False), painted_rt(), IND, None, ADMITTED) is None
+    assert CM.served_by(painted_prod(steps=[{"lane": "host", "withheldPaints": 0}]), painted_rt(), IND, None,
+                        ADMITTED) is None
+    assert CM.served_by(painted_prod(), None, IND, None, ADMITTED) is None
+
+
+def test_a_run_colour_answers_to_the_run_halfs_gates():
+    for adm in ({"status": "not-admitted", "missing": ["x"]}, {"status": "killed", "missing": []}, None,
+                dict(ADMITTED, historyOnly=True)):
+        assert CM.served_by(painted_prod(), painted_rt(), IND, None, adm) is None, adm
+    assert CM.served_by(painted_prod(), painted_rt(), STRAT_ORDERS, None, ADMITTED) is None
+    assert CM.served_by(painted_prod(), painted_rt(), IND, None, ADMITTED, host_listed=True) is None
+
+
+def test_assemble_records_host_run_colour_and_keeps_the_host_verdict(tmp_path):
+    import json
+    import census_full as CF
+    src = tmp_path / "s.pine"
+    src.write_text("//@version=5\nindicator('synthetic')\nplot(close)\n", encoding="utf-8")
+    line = lambda r: json.dumps(r) + "\n"  # noqa: E731
+    out = CF.member_served_rows({"a": line(painted_prod()), "b": line(painted_prod())},
+                                {"a": painted_rt(), "b": painted_rt(cleanBound=False)},
+                                {"a": str(src), "b": str(src)})
+    a, b = json.loads(out["a"]), json.loads(out["b"])
+    assert (a["clean"], a["cleanHostOnly"], a["servedBy"]) == (True, False, "host-run-colour")
+    assert (b["clean"], b["cleanHostOnly"], b["servedBy"]) == (False, False, None)
+
+
 # ⭐ 2026-12-10 — `serve` credits the production rows ON THE RUNNER (census9 was reported raw: assemble, which credits,
 # needed a local source cache that was gone). Idempotent: a credited row is never credited twice.
 def _shard(tmp_path, prod_rows, rt_rows):

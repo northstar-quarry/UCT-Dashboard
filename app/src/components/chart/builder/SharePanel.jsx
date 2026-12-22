@@ -25,6 +25,7 @@ import {
   sharedFormulaUrl, tokenFromShareInput,
 } from '../../../pages/formulas/formulaShareLink'
 import { WHAT_TO_DO } from '../../../pages/formulas/shareRefusal'
+import { LISTING_LIMIT_LINE } from './limitWords'
 import styles from './SharePanel.module.css'
 
 /** A share token → the URL a member actually pastes to somebody.
@@ -43,6 +44,14 @@ export const shareUrlFor = sharedFormulaUrl
  *  draw it without the script). The server says when a link does (`includesSource`, on the share
  *  read, the mint and the library publish); the panel says it to the AUTHOR before a link exists,
  *  beside the button that would make one, and again while the link is live. */
+/** (2026-12-21) What the person who opens a share link gets, said to the member before they send it: the shared page
+ *  (`pages/formulas/SharedFormula.jsx`) shows the name and "What it computes", offers "Install my own copy", and asks
+ *  someone without a membership to sign in. */
+export const RECIPIENT_SEES_SENTENCE =
+  'Whoever opens it sees its name and what it computes, and can install a copy of their own. They need a UCT membership to open it.'
+/** Said when the link is on the clipboard. */
+export const LINK_COPIED_LINE = 'Link copied. Paste it wherever you want to send it.'
+
 export const SHARE_SOURCE_SENTENCE =
   'Sharing this script shares its Pine source code with anyone who has the link.'
 
@@ -158,7 +167,9 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
     try {
       await navigator.clipboard.writeText(shareUrlFor(token))
       setCopied(true)
+      setError('')
     } catch {
+      setCopied(false)
       setError('Could not copy automatically — select the link and copy it.')
     }
   }, [token])
@@ -217,6 +228,7 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
               Anyone with this link can install their own copy. Yours stays yours —
               their edits never reach it.
             </p>
+            <p className={styles.note} data-testid="share-recipient-sees">{RECIPIENT_SEES_SENTENCE}</p>
             {sourceLine}
             <div className={styles.linkRow}>
               <input
@@ -230,6 +242,8 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
                 <UIcon name="copy" size={14} /> {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
+            {/* (2026-12-21) the copy is confirmed in words, and read out: the button's own change of label is silent */}
+            <p className={styles.note} role="status" aria-live="polite" data-testid="share-link-copied">{copied ? LINK_COPIED_LINE : ''}</p>
             <button type="button" className={styles.quiet} onClick={revoke} disabled={busy}>
               Turn the link off
             </button>
@@ -296,6 +310,7 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
                 ? `Its script says it is under the ${listing.licence}. Publish it only if that licence lets you share it.`
                 : 'Publish only what you have the right to share. A script copied from someone else keeps the licence its author gave it.'}
             </p>
+            <p className={styles.note} data-testid="library-limit">{LISTING_LIMIT_LINE}</p>
             <label className={styles.note} style={{ display: 'block' }}>
               Credit it to (optional, shown on its library entry; leave empty to publish unnamed)
               <input
@@ -375,7 +390,6 @@ export default function SharePanel({ defId, defName, onInstalled, noun = 'formul
                 <span className={styles.vName}>
                   {v.deleted_at ? 'deleted' : (v.definition?.meta?.name || 'Untitled')}
                 </span>
-                <span className={styles.vHash}>{String(v.ast_hash || '').slice(7, 15)}</span>
               </li>
             ))}
           </ol>

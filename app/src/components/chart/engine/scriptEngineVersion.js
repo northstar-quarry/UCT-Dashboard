@@ -622,7 +622,14 @@
  *  value is a drawing object's field is the member's setting, as TradingView lists it: #5579 changed what the translator
  *  answers for session-hilo and zero-lag-ma-trend-levels and merged without the number, so saved copies kept the old answer.
  *  Rails: builder/memberPane/drawingOnlyInputs.test.js. */
-export const SCRIPT_ENGINE_VERSION = 119
+/** 120 = (pine/call-run-comma-line) A COMMA LINE WHOSE SEGMENTS ARE WHOLE CALLS IS ITS STATEMENTS (`pine.js::blockStatements`,
+ *  `isCallSegment`): `hline(70), plot(x)`, `a = 2, plot(close * a)` and `plot(close), plot(open)` are the statements Pine runs
+ *  left to right, as bindings on one line already were. The walk that collects outputs read such a line by its first word, so
+ *  the plot after the comma was lost with no refusal naming it (`pine:no-output` on a script that plots), and a line ENDING in
+ *  a comma took the next line's plot with it. Global scope only (where a plot can be written; a line inside a block or a
+ *  function body is left as it was), and all or nothing: an arrow, a method chain, a bare expression or an empty segment
+ *  keeps the line whole. Rails: __tests__/vendorHarness/vendorHarness.callRun.test.js. */
+export const SCRIPT_ENGINE_VERSION = 120
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
