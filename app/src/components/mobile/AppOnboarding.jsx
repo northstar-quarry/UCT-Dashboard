@@ -75,7 +75,8 @@ export default function AppOnboarding() {
   const finish = useCallback(() => {
     noteLocalDone(uid)
     setClosed(true)
-    setPref(ONBOARDING_PREF, 'done')
+    // a literal key (not ONBOARDING_PREF) so the preference rails can read which key this writes
+    setPref('app_onboarding', 'done')
   }, [uid, setPref])
 
   if (!show) return null
