@@ -1435,9 +1435,9 @@ Each module now imports the module that defines the name (`buildDefinition.js`, 
 module the sheet reaches imports the sheet (`memberPane/memberDoorNoSheetCycle.test.js`).
 
 No first-open code changed. Cutting the door loose from the sheet re-cut Rollup's shared chunks, as it did on #2254:
-`fontFamilies` left the list, `coarsePointer` and `captureSafety` split out, the main chunk grew 1,629 B, `tiptap`
-871 B and `TickerPopup` 742 B. In total that is +3,453 B, measured with `tools/notebook_perf_budgets.py --dist` on
-clean local builds: master 2,360,056 B (265 B of headroom), the change 2,363,509 B. The same cut drops the whole sheet
+`fontFamilies` left the list, `coarsePointer` and `captureSafety` split out, the main chunk grew 1,632 B, `tiptap`
+874 B and `TickerPopup` 745 B. In total that is +3,462 B, measured with `tools/notebook_perf_budgets.py --dist` on
+clean local builds (master at 4174b9070b): master 2,360,223 B (98 B of headroom), the change 2,363,685 B. The same cut drops the whole sheet
 (4 to 6 MB) from 146 lazy chunks: the door, the formulas page's Pine names, and the Pine export check. Raised by the
 owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"):
-max 2,360,321 -> 2,364,417 B (+4,096 B as ONE raise, about 0.9 KB of headroom), listed in `owner_raises`.
+max 2,360,321 -> 2,364,417 B (+4,096 B as ONE raise, 732 B of headroom), listed in `owner_raises`.
