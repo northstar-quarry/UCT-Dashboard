@@ -1,0 +1,118 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) A picture's count is weighed where the picture is, and a value with its own period is computed on that period's bars: a repaired answer's picture reads are carried part by part (picture_reads.merged), a marker count is weighed on the stretch the writer read less 5% and held by the quarter-shorter one (door_picture_facts.read_gap), a picture turn is asked which rule places each zone, and four contract sentences (rules 9, 14, 27, 29). Every rule and every control, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "W1",
+   "mutant": "a repaired answer's reads are taken whole again: a part it left out is lost",
+   "file": "api/services/picture_reads.py",
+   "from": "    return {**earlier, **{k: v for k, v in later.items() if v is not None}}",
+   "to": "    return later",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_THE_FIX_a_repaired_answer_that_drops_the_candle_count_keeps_the_first_ones"
+  },
+  {
+   "id": "W2",
+   "mutant": "a part the later answer gives as null erases the first answer's",
+   "file": "api/services/picture_reads.py",
+   "from": "    return {**earlier, **{k: v for k, v in later.items() if v is not None}}",
+   "to": "    return {**earlier, **later}",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_CONTROL_what_the_later_answer_says_wins_part_by_part"
+  },
+  {
+   "id": "W3",
+   "mutant": "the facts' frame is read off the answer before its reads are filled in: a repaired answer's candle count is not carried to the facts",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    reads = pr.carried(answer, was.get(pr.KEY))",
+   "to": "    reads = (answer.get(pr.KEY) if isinstance(answer, dict) else None) or was.get(pr.KEY)",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_CONTROL_the_facts_a_repaired_answer_gives_stand_as_they_are_and_its_reads_keep_the_count"
+  },
+  {
+   "id": "W4",
+   "mutant": "more is weighed on the quarter-shorter stretch alone, as before",
+   "file": "api/services/door_picture_facts.py",
+   "from": "                way = read_gap(shown, fewest, seen, most)",
+   "to": "                way = wide_gap(shown, fewest, most)",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_THE_FINDING_the_pictures_own_mark_one_bar_past_the_shorter_stretch"
+  },
+  {
+   "id": "W5",
+   "mutant": "the shorter stretch no longer holds the rule: a build that is the picture's rule is found on a long read",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    if fewest > picture and wide_gap(picture, seen, seen) == \"more\":",
+   "to": "    if wide_gap(picture, seen, seen) == \"more\":",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_build_that_is_the_pictures_rule_is_never_found"
+  },
+  {
+   "id": "W6",
+   "mutant": "marks at the far edge of the read are counted as the picture's",
+   "file": "api/services/door_picture_facts.py",
+   "from": "            near = max(short, n - int(math.ceil(n * READ_MARGIN)))",
+   "to": "            near = n",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_CONTROL_marks_at_the_far_edge_of_the_read_are_not_counted"
+  },
+  {
+   "id": "W7",
+   "mutant": "a gap of three against one counts as more",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    if fewest > picture and wide_gap(picture, seen, seen) == \"more\":",
+   "to": "    if fewest > picture and seen >= 3 * max(picture, 1):",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_count_that_is_near_fewer_or_of_another_chart"
+  },
+  {
+   "id": "W8",
+   "mutant": "fewer is no longer found",
+   "file": "api/services/door_picture_facts.py",
+   "from": "    return \"fewer\" if wide_gap(picture, fewest, most) == \"fewer\" else None",
+   "to": "    return None",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_CONTROL_a_count_that_is_near_fewer_or_of_another_chart"
+  },
+  {
+   "id": "W9",
+   "mutant": "a picture turn is not asked which rule places each zone",
+   "file": "api/services/door_picture_facts.py",
+   "from": "ASK_NOTE += ZONES_NOTE",
+   "to": "ASK_NOTE += \"\"",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_a_picture_turn_is_asked_which_rule_places_each_zone"
+  },
+  {
+   "id": "W10",
+   "mutant": "rule 27 no longer names a day-named setup",
+   "file": "api/data/script_lane_contract.md",
+   "from": "a day-named setup (inside day, tight day), ",
+   "to": "a setup, ",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_the_sentences_are_in_their_rules_and_short"
+  },
+  {
+   "id": "W11",
+   "mutant": "rule 27 no longer says an N-day average reads the days",
+   "file": "api/data/script_lane_contract.md",
+   "from": " An N-day average is `bar.tfTa('D', ...)`; the chart's bars only time a trigger.",
+   "to": " An N-day average is `bar.ta.sma`.",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_the_sentences_are_in_their_rules_and_short"
+  },
+  {
+   "id": "W12",
+   "mutant": "rule 14 sends a weekly chart's month to the monthly read",
+   "file": "api/data/script_lane_contract.md",
+   "from": "month closes come from the days (`bar.intrabars('D', 'close')`, dated by `'time'`)",
+   "to": "month closes come from `bar.tf('M', 'close')`",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_the_sentences_are_in_their_rules_and_short"
+  },
+  {
+   "id": "W13",
+   "mutant": "rule 9 no longer says to number every bar of a count",
+   "file": "api/data/script_lane_contract.md",
+   "from": " Asked to number a count, mark every bar of it with its number (a marker's `text: '<key>'`).",
+   "to": " Asked to number a count, mark its last bar.",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_the_sentences_are_in_their_rules_and_short"
+  },
+  {
+   "id": "W14",
+   "mutant": "rule 29 no longer says a number is printed",
+   "file": "api/data/script_lane_contract.md",
+   "from": "is printed, not plotted: a one-cell `bar.table` or a `bar.label`, coloured by its rule.",
+   "to": "is a line in its own pane.",
+   "rail": "python -m pytest tests/test_picture_window_and_own_period.py -q -p no:cacheprovider -W ignore -k test_the_sentences_are_in_their_rules_and_short"
+  }
+ ]
+}

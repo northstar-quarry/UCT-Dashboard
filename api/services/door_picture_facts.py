@@ -7,7 +7,8 @@ was live in that measurement and four of the six fails went past it. What each o
 
   * picture-P015: the writer DID say "1 marker over about 160 candles" and the build marked 4 on the stretch read a
     quarter shorter, 5 a quarter longer. `picture_reads.count_differs` asks for a rare draw (under 5%) and 1 against 4
-    is a 9% one, so nothing was said. On the SAME bars of the SAME chart a count off by half is not chance: `wide_gap`.
+    is a 9% one, so nothing was said. On the SAME bars of the SAME chart a count off by half is not chance: `wide_gap`
+    (a later drive, the same day: weighed on the stretch the writer READ, `read_gap`).
   * picture-P008: four boxes start inside the picture and the build starts one there. Nothing counted boxes: `boxes`.
   * picture-P007: the picture paints price candles orange and the build colours none, unsaid: `candles_coloured`.
   * picture-P003: the picture's channel runs past its left edge (over 160 candles) and the build's is an assumed 100
@@ -53,6 +54,12 @@ KEY = "picture_facts"
 BOX_MAX = 10
 #: a count is a wide gap when one is at least this many times the other AND they are at least `GAP_MIN` apart
 GAP_RATIO, GAP_MIN = 2, 3
+#: ⭐⭐ (2026-12-22, rig picture-P015) the share of the writer's candle count left off the far end of the stretch a marker
+#: count is weighed on (`read_gap`), rounded up to a whole bar. The read is a count of candles, good to a few in a
+#: hundred: the one measured was 155 for a picture of 160, 3% out. A read that is SHORT only leaves bars of the picture
+#: uncounted; a read that is LONG counts marks past the picture's left edge, so that end is what is trimmed, by more
+#: than the error measured. (A read further out than this is still held by `read_gap`'s second test.)
+READ_MARGIN = 0.05
 #: how many of a kind's starts the run keeps the places of (the ones nearest the newest bar)
 PLACED_MAX = 200
 #: a line carried on to the left has no start
@@ -81,6 +88,12 @@ FIELD = {
 ASK_NOTE = (" In `picture_facts`, also only beyond doubt: whether some price candles are painted a colour of the "
             "indicator's own, how many of its boxes start inside the picture, and whether its straight lines run on "
             "past the picture's left edge.")
+#: ⭐⭐ (2026-12-22, rig picture-P008) four zones in the picture, `boxes: 4` said, and builds that drew five and three on
+#: those bars: a count that agrees, zones in other places (none where the picture's two newest are). The door counts
+#: starts and cannot see WHERE they are, so the writer, who has the picture, is asked to hold its rule against it.
+ZONES_NOTE = (" When the picture shows a few marked zones, say in `reply` which rule places each and check it puts "
+              "them where the picture has them.")
+ASK_NOTE += ZONES_NOTE
 
 
 def on() -> bool:
@@ -180,8 +193,9 @@ def facts_of(answer: Any) -> Optional[Dict[str, Any]]:
 
 
 def carried(answer: Any, earlier: Any) -> Dict[str, Any]:
-    """What a repaired answer says of the picture: its own `picture_reads` and `picture_facts`, or (one left out) the
-    turn's first, put on it. ``earlier``: what this returned for the answer before (None for the first)."""
+    """What a repaired answer says of the picture: its own `picture_reads` (each part it left out from the turn's
+    first: `picture_reads.merged`) and its own `picture_facts`, or (the field left out) the turn's first, put on it.
+    ``earlier``: what this returned for the answer before (None for the first)."""
     was = earlier if isinstance(earlier, Mapping) else {}
     reads = pr.carried(answer, was.get(pr.KEY))
     facts = was.get(KEY)
@@ -206,6 +220,26 @@ def wide_gap(picture: int, fewest: int, most: int) -> Optional[str]:
     if picture >= GAP_RATIO * most and picture - most >= GAP_MIN:
         return "fewer"
     return None
+
+
+def read_gap(picture: int, fewest: int, seen: int, most: int) -> Optional[str]:
+    """A marker count against the picture's: ``"more"`` / ``"fewer"`` / None. ``seen``: the build's count over the
+    stretch the writer READ, less `READ_MARGIN`; ``fewest`` / ``most``: over it a quarter shorter / longer.
+
+    ⭐⭐ (2026-12-22, rig picture-P015) "more" was weighed on the quarter-shorter stretch alone. The writer read 155
+    candles, that stretch was 116 bars, and the picture's OWN mark sat 117 bars back: the build's two marks beside it
+    fell one bar outside, 2 were counted where the build marks 4 against the picture's 1, and nothing was said (a read
+    of 160 counts them: the rule turned on five candles of an estimate). So "more" has two tests, and both must hold:
+
+      * HOW MANY is weighed where the picture is: a `wide_gap` between the picture's count and ``seen``;
+      * and the build marks more than the picture on the quarter-shorter stretch too (``fewest`` above the picture's).
+        A build that IS the picture's rule marks, on any stretch inside the picture, no more than the picture shows,
+        so it can never be found while the read is under a third too long: exactly what held it before.
+
+    "Fewer" is `wide_gap`'s, on the quarter-longer stretch, as it was."""
+    if fewest > picture and wide_gap(picture, seen, seen) == "more":
+        return "more"
+    return "fewer" if wide_gap(picture, fewest, most) == "fewer" else None
 
 
 def count_differs(picture: int, fewest: int, most: int) -> Optional[str]:
@@ -279,7 +313,7 @@ def _typed(message: Any, number: int) -> bool:
 def differences(answer: Any, source: Any, outputs: Sequence[Mapping[str, Any]], verdict: Any, chart: Any,
                 closes: Optional[Sequence[Any]] = None, message: Any = None) -> List[Dict[str, Any]]:
     """`picture_reads.differences`, less a value that cannot be compared (`carried_from_start`), plus a marker count
-    a `wide_gap` apart and what `picture_facts` says that the build's run does not show (``kind``: "candles", "boxes",
+    a `read_gap` apart and what `picture_facts` says that the build's run does not show (``kind``: "candles", "boxes",
     "span"). With the switch off: `picture_reads.differences` as it is. Never raises."""
     if not on():
         return pr.differences(answer, outputs, verdict, chart, closes)
@@ -302,6 +336,7 @@ def differences(answer: Any, source: Any, outputs: Sequence[Mapping[str, Any]], 
         if reads and back is not None and reads.get("bars"):
             n = reads["bars"]
             short, long_ = int(n * (1 - pr.BARS_SLACK)), int(math.ceil(n * (1 + pr.BARS_SLACK)))
+            near = max(short, n - int(math.ceil(n * READ_MARGIN)))
             for key, shown in reads["markers"].items():
                 row = (record.get("outputs") or {}).get(key) or {}
                 recent, fired = row.get("recent"), row.get("fired")
@@ -310,10 +345,11 @@ def differences(answer: Any, source: Any, outputs: Sequence[Mapping[str, Any]], 
                     continue
                 fewest = sum(1 for b in recent if back <= b < back + short)
                 most = sum(1 for b in recent if back <= b < back + long_)
-                way = wide_gap(shown, fewest, most)
+                seen = sum(1 for b in recent if back <= b < back + near)
+                way = read_gap(shown, fewest, seen, most)
                 if way:
                     out.append({"kind": "count", "key": key, "label": row.get("label") or key, "picture": shown,
-                                "build": fewest if way == "more" else most, "way": way, "bars": n, "sym": where[0]})
+                                "build": seen if way == "more" else most, "way": way, "bars": n, "sym": where[0]})
         facts = facts_of(answer)
         if not facts:
             return out

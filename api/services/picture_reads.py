@@ -149,16 +149,29 @@ def reads_of(answer: Any, outputs: Sequence[Mapping[str, Any]]) -> Optional[Dict
         return None
 
 
+def merged(later: Any, earlier: Any) -> Any:
+    """Two answers' reads of ONE picture as one: each part the later answer says, and every part it left out from the
+    earlier one (a part given as null is left out). The later alone when there is no earlier, and the other way round."""
+    if not isinstance(later, Mapping):
+        return dict(earlier) if isinstance(earlier, Mapping) else earlier
+    if not isinstance(earlier, Mapping):
+        return later
+    return {**earlier, **{k: v for k, v in later.items() if v is not None}}
+
+
 def carried(answer: Any, earlier: Any) -> Any:
-    """What a repaired answer says of the picture: its own reads, or (it left the field out) the ones the turn's first
-    answer gave, put on it. The picture did not change between the two. Returns the reads the answer now carries."""
+    """What a repaired answer says of the picture, put on it: its own reads, and each part it left out from the turn's
+    first answer. The picture did not change between the two. Returns the reads the answer now carries.
+
+    ⭐⭐ (2026-12-22, rig picture-P015) the field was taken WHOLE from a repaired answer that gave it: one came back
+    without `bars`, and with no candle count no marker count is compared and nothing is said. A part is the picture's,
+    whichever answer read it (`merged`)."""
     try:
         if isinstance(answer, dict):
-            if isinstance(answer.get(KEY), Mapping):
-                return answer[KEY]
-            if isinstance(earlier, Mapping):
-                answer[KEY] = dict(earlier)
-                return answer[KEY]
+            now = merged(answer.get(KEY), earlier)
+            if isinstance(now, Mapping):
+                answer[KEY] = now
+                return now
     except Exception:                              # noqa: BLE001
         pass
     return earlier
