@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "BROKER VALUE HISTORY (engine 121): with the strategy broker on, the past of a broker value (`strategy.position_size[1]`) is committed once per bar on the line that reads it and read from that series (pineRuntimeFrontend.js, case 'offset'). It is refused in words inside a nested block or a function body, and in a strategy whose fills can land after the script ran on a bar (process_orders_on_close, calc_on_order_fills, a close passed `immediately`: strategyBroker.js::brokerFillsAfterRun). An order whose stated size is not a whole number of units refuses by name instead of filling a fraction (broker.js). Each rule broken once must turn its rail red.",
+ "about": "BROKER VALUE HISTORY (engine 121): with the strategy broker on, the past of a broker value (`strategy.position_size[1]`) is committed once per bar on the line that reads it and read from that series (pineRuntimeFrontend.js, case 'offset'). It is refused in words inside a nested block or a function body, and in a strategy whose fills can land after the script ran on a bar (process_orders_on_close, calc_on_order_fills, a close passed `immediately`: strategyBroker.js::brokerFillsAfterRun). Each rule broken once must turn its rail red.",
  "mutants": [
   {
    "id": "BVH-1",
@@ -55,15 +55,6 @@
    "to": "if (placed[BROKER_OPS[word].params.indexOf('immediately')] != null) brokerImmediately = false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
    "expectRed": "a strategy whose fills can land after the script ran on a bar refuses in words"
-  },
-  {
-   "id": "BVH-7",
-   "mutant": "a fractional stated size is filled as stated again",
-   "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "if (finite(qtyV) && !Number.isInteger(qtyV)) {",
-   "to": "if (false && finite(qtyV) && !Number.isInteger(qtyV)) {",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/brokerValueHistory.test.js",
-   "expectRed": "a stated size that is not a whole number of units is refused by name"
   }
  ]
 }

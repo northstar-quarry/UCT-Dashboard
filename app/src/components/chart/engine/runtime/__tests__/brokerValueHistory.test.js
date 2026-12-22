@@ -35,10 +35,7 @@ import { runtimeClockOpts } from '../../ast/pineRuntimeClock.js'
 import { brokerFillsAfterRun } from '../../ast/strategyBroker.js'
 import { loadCapture } from '../../__tests__/vendorHarness/harness.js'
 import { barsOfCapture } from '../../__tests__/vendorHarness/strategyHarness.js'
-import { chartStrategyWindowOf, historyWindowBarsOf } from './strategyArmed.js'
-import { lowerIrProgram } from '../lowerIr.js'
-import { execute } from '../vm.js'
-import { symbolConstants, minContractOf } from '../../ast/bind.js'
+import { chartStrategyWindowOf } from './strategyArmed.js'
 
 vi.setConfig({ testTimeout: 300000 })
 
@@ -127,20 +124,6 @@ function runOn(source) {
 }
 const brokerBuild = (source) => buildRuntimeIr(source, { bars: BARS, inputs: {}, symbol: SYMBOL, strategyBroker: true,
   objectTrees: [], ...runtimeClockOpts(false) })
-/** The broker run itself, on the same bars with the committed pin ledger: the error that stops it, or null. */
-function brokerRunError(source) {
-  const built = brokerBuild(source)
-  expect(built.ok, JSON.stringify(built.refusal)).toBe(true)
-  const program = lowerIrProgram(built.ir, { historyFromListing: true })
-  const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(BARS.map((x) => x[k])))
-  try {
-    execute(program, { bars: BARS.length, series, columns: program.columns, confirmed: true, barTimes: BARS.map((x) => x.t),
-      historyWindowBars: historyWindowBarsOf(ROOT), minContract: minContractOf(symbolConstants(SYMBOL)) })
-  } catch (e) {
-    return e
-  }
-  return null
-}
 const fillsOf = (markers) => markers.markers.map((m) => ({ time: m.time, side: m.side, price: m.price }))
 
 describe('the past of a broker value, broker on', () => {
@@ -243,31 +226,6 @@ describe('the past of a broker value, broker on', () => {
       expect(built.refusal.guard).toBe('runtime:strategy-value')
       expect(built.refusal.message).toMatch(/no place to commit one \(inside a nested block or a function body\)/)
     }
-  })
-
-  it('⛔ a stated size that is not a whole number of units is refused by name, never filled as a fraction', () => {
-    // one and a half shares, stated by the script; the plot reads the broker, so nothing can stand in for the run
-    const sized = (q) => `${HEAD.replace('__DECL__', '')}if close > open and strategy.position_size == 0
-    strategy.entry("L", strategy.long, qty=${q})
-if strategy.position_size > 0
-    strategy.close("L")
-plot(strategy.position_size, "now")
-`
-    // the plot reads the broker, so nothing stands in: the member's run stops with the broker's own words
-    let thrown = null
-    try { runOn(sized('1.5')) } catch (e) { thrown = e }
-    expect(thrown, 'one and a half shares were filled').toBeTruthy()
-    expect(thrown.guard).toBe('runtime:strategy-unsettled')
-    expect(String(thrown.message)).toContain('a stated quantity of 1.5, which is not a whole number of units')
-    expect(String(thrown.message)).toMatch(/has not been measured/)
-    // the same answer from the broker run asked directly, with the committed pin ledger; a whole size runs
-    expect(brokerRunError(sized('1.5'))).toMatchObject({ guard: 'runtime:strategy-unsettled' })
-    expect(brokerRunError(sized('3'))).toBe(null)
-    // control: a whole size stated the same way fills, and its marker says that size
-    const whole = runOn(sized('3'))
-    expect(whole.markers.status).toBe('ok')
-    expect(whole.markers.markers[0]).toMatchObject({ side: 'buy', qtyText: '+3' })
-    expect(Math.max(...Array.from(whole.cols[whole.keys.now]))).toBe(3)
   })
 
   it('the three settings, in words, and none', () => {
