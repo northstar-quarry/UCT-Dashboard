@@ -9,7 +9,7 @@
   ],
   "summary": {
     "named_access_count": 2,
-    "positional_count": 67,
+    "positional_count": 68,
     "named_access": [
       "api/services/canonical/resolver.py",
       "api/services/ticker_returns.py"
