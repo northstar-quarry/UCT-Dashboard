@@ -4,7 +4,7 @@
 // ─── ⭐⭐ THE PASTE WORKER — THE WORKER-ONLY RESOLUTION: THE SAME FUNCTIONS, NOTHING ELSE ALIASED, NOTHING LEFT OUT ───
 //
 // `scripts/memberDoorWorkerPure.mjs` (vite `worker.plugins`): inside a WORKER bundle a few named imports of pure
-// functions through React components (`../BuilderSheet` and `../FormulaField` from the chart door,
+// functions through React components (`../FormulaField` from the chart door,
 // `./FormulaField` from PasteBox's report and from the several-scripts intake) resolve to the pure modules, so the
 // member door's worker holds no React. On the page every one of those imports stays as it was. So:
 //   1. the SAME functions either way: every name an importer takes through a component IS the pure module's export
@@ -94,17 +94,20 @@ describe('⭐⭐ the member door worker resolves named imports to the pure modul
         expect(via[n], `${file}: ${n} through ${spec}`).toBe(pure[n])
       }
     }
-    expect(names, 'the rows import something').toBeGreaterThanOrEqual(5)
+    // (2026-12-22) four: the door's `buildDefinition` no longer goes through the sheet (memberDoorNoSheetCycle.test.js)
+    expect(names, 'the rows import something').toBeGreaterThanOrEqual(4)
   })
 
   it('2. the table names real files, and every row is an import the file makes', () => {
-    expect(ROWS.length, 'the table holds exactly the four pairs (one more would alias another import)').toBe(4)
+    // (2026-12-22) three: the door's `../BuilderSheet` row left with the cycle (the door imports `../buildDefinition`)
+    expect(ROWS.length, 'the table holds exactly the three pairs (one more would alias another import)').toBe(3)
     for (const { file, spec, to } of ROWS) {
       expect(fs.existsSync(path.join(APP, file)), file).toBe(true)
       expect(resolveFrom(file, to), `${file} -> ${to}`).toBeTruthy()
       expect(namesImported(file, spec).length, `${file} imports from ${spec}`).toBeGreaterThan(0)
     }
-    expect(namesImported(DOOR_FILE, '../BuilderSheet')).toEqual(['buildDefinition'])
+    expect(namesImported(DOOR_FILE, '../BuilderSheet'), 'the door imports nothing through the sheet').toEqual([])
+    expect(namesImported(DOOR_FILE, '../buildDefinition')).toEqual(['buildDefinition'])
     expect(namesImported(DOOR_FILE, '../FormulaField')).toEqual(['evaluateFormula'])
   })
 
@@ -187,7 +190,14 @@ describe('⭐⭐ the member door worker resolves named imports to the pure modul
       // page's, and the member door's worker neither reloads nor holds a voice session
       'src/hooks/useRealtimeSession.js': "the live voice session's hold on the page's quiet reload: page-only",
     }
-    const page = graph('src/components/chart/builder/memberPane/memberPaneDefinition.js', false)
+    // (2026-12-22) the page runs the door inside the SHEET's graph (the sheet imports the member pane, and the chart
+    // lazy-loads the sheet). Until then the door's own graph reached the sheet through a cycle, and that cycle let
+    // module order decide whether `buildDefinition` existed when the door ran (memberDoorNoSheetCycle.test.js); the
+    // page's side is now named for what it is
+    const page = new Map([
+      ...graph('src/components/chart/builder/BuilderSheet.jsx', false),
+      ...graph('src/components/chart/builder/memberPane/memberPaneDefinition.js', false),
+    ])
     const work = graph('src/components/chart/builder/memberPane/memberDoorWorker.js', true)
     expect(page.size, 'the page graph is BuilderSheet\'s').toBeGreaterThan(500)
     expect(work.size, 'the worker graph is the pure one').toBeLessThan(400)

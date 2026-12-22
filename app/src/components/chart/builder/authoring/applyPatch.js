@@ -32,7 +32,7 @@ import {
 import {
   parseSlotId, nodeAt, replaceAt, slotsOfTree, clausesOfTree, parameterSlots, barFields,
 } from './slots'
-import { draftDefId } from '../BuilderSheet'
+import { draftDefId } from '../documentParts'
 import { BUILDER_INPUTS, chromeInputsFor } from '../builderInputs'
 import { CHART_DEFAULTS } from '../../chartDefaults'
 import {
