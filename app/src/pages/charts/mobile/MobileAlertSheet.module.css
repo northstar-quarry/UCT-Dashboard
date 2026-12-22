@@ -77,7 +77,7 @@
 .indRow { align-items: center; }
 .indMain { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .indHead { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
-.indFault { font-size: 12px; color: var(--loss, #e5534b); }
+.indFault { font-size: 12px; color: var(--danger-ink); }
 .indToggle {
   flex: 0 0 auto;
   min-width: 52px;
