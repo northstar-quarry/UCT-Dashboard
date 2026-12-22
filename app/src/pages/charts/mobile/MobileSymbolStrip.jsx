@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { EDGE_GUARD_PX } from '../../../components/mobile/useLongPress'
 import CompanyLogo from '../../../components/CompanyLogo'
 import UIcon from '../../../components/ui/UIcon'
@@ -7,7 +7,10 @@ import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
 import { useOpenMoreSheet } from '../../../components/mobile/MoreSheetContext'
 import { tfLabel } from '../../../components/chart/timeframes'
+import { scrubQuote } from './scrubReadout'
 import styles from './MobileCharts.module.css'
+
+const NO_SCRUB = { subscribe: () => () => {}, get: () => null }
 
 const fmtPrice = (p) => (p >= 1000 ? p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : p >= 1 ? p.toFixed(2) : p.toFixed(4))
 
@@ -31,7 +34,13 @@ const fmtPrice = (p) => (p >= 1000 ? p.toLocaleString('en-US', { minimumFraction
 export const SWIPE_MIN_PX = 48
 export const SWIPE_MAX_MS = 700
 
-export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpenTf = null, onSwipe = null }) {
+// `scrubStore` (scrubReadout.createScrubStore): while a hold scrubs the chart, the strip shows the bar under the finger
+// (its close, the change from the first bar on screen, its date and time) in place of the live quote, Robinhood's
+// header behaviour; it returns to the live quote when the finger lifts.
+export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpenTf = null, onSwipe = null, scrubStore = null }) {
+  const scrubSrc = scrubStore || NO_SCRUB
+  const scrubBar = useSyncExternalStore(scrubSrc.subscribe, scrubSrc.get, scrubSrc.get)
+  const scrub = useMemo(() => scrubQuote(scrubBar), [scrubBar])
   const swipeRef = useRef(null)
   const swallowClickRef = useRef(false)
   const onSwipeDown = useCallback((e) => {
@@ -138,10 +147,20 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
               <UIcon name="chevronDown" size={13} gold={false} />
             </span>
           </span>
-          {name ? <span className={styles.symName}>{name}</span> : null}
+          {scrub ? <span className={`${styles.symName} ${styles.scrubTime}`} data-testid="scrub-time">{scrub.label}</span>
+            : name ? <span className={styles.symName}>{name}</span> : null}
         </span>
       </button>
-      {price != null && (
+      {scrub ? (
+        <div className={`${styles.quote} ${styles.quoteScrub}`} aria-live="off" data-testid="scrub-quote">
+          <span className={styles.price}>{fmtPrice(scrub.price)}</span>
+          {scrub.changePct != null && (
+            <span className={`${styles.chg} ${scrub.change >= 0 ? styles.chgUp : styles.chgDown}`}>
+              {`${scrub.change >= 0 ? '+' : ''}${Math.abs(scrub.change) >= 1 ? scrub.change.toFixed(2) : scrub.change.toFixed(3)} (${scrub.changePct >= 0 ? '+' : ''}${scrub.changePct.toFixed(2)}%)`}
+            </span>
+          )}
+        </div>
+      ) : price != null && (
         <div className={styles.quote} aria-live="off">
           <span
             key={tick.dir ? tick.seq : 'static'}
