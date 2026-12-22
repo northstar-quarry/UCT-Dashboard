@@ -6,7 +6,7 @@
 // dropped (a key no chart held, a neighbour row, never is).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork, idleLand, DEEPEN_IDLE_TIMEOUT_MS } from './network'
+import { createNetwork, idleLand, DEEPEN_IDLE_TIMEOUT_MS, BG_LAND_TYPING_QUIET_MS, BG_LAND_TYPING_MAX_MS } from './network'
 import { keyOf } from './types'
 import { bucketStartUnix } from '../../components/chart/barTime'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
@@ -33,7 +33,7 @@ const lakeMeets = (beforeT, n = 3) => [
 ]
 
 /** A network whose idle callbacks run only when the test says so. */
-function world() {
+function world(extra = {}) {
   const idleQ = []
   const idle = (fn) => { const job = { fn, live: true }; idleQ.push(job); return () => { job.live = false } }
   const runIdle = () => { for (const j of idleQ.splice(0)) if (j.live) j.fn() }
@@ -46,7 +46,7 @@ function world() {
     olderBars: vi.fn(async (key, beforeT) => { await new Promise((r) => setTimeout(r, 5)); return { bars: lakeMeets(beforeT, 3), exhausted: false } }),
   }
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
-  const net = createNetwork({ registry, request, history, idle, isHidden: () => false, onVisible: () => () => {} })
+  const net = createNetwork({ registry, request, history, idle, isHidden: () => false, onVisible: () => () => {}, ...extra })
   return { registry, net, request, history, runIdle, idleQ }
 }
 const key = keyOf({ sym: 'SIM', tf: '5' })
@@ -140,6 +140,100 @@ describe('a background deepening lands in idle time', () => {
     await vi.advanceTimersByTimeAsync(20)
     const bg = w.net.scrollBack(key, { priority: 'grid' })
     await vi.advanceTimersByTimeAsync(20)
+    w.runIdle()
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)
+  })
+})
+
+// (2026-12-22) ...and never between the keys of a ticker being typed (BG_LAND_TYPING_QUIET_MS / _MAX_MS)
+describe('a background window does not land while a ticker is being typed', () => {
+  /** A window whose bytes are in and that waits for idle, on a page whose last typed character was at `typedAt.at`. */
+  async function waiting() {
+    const typedAt = { at: -Infinity }
+    const w = world({ lastInput: () => typedAt.at })
+    w.registry.acquire(key)
+    w.net.fetchOnce(key)
+    await vi.advanceTimersByTimeAsync(20)
+    const bg = w.net.scrollBack(key, { priority: 'grid' })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(oldest(w)).toBe(OPEN)                          // the bytes are in, waiting for idle
+    return { w, bg, typedAt }
+  }
+
+  it('idle time between two keys lands nothing: the window waits out the quiet, then for idle time again', async () => {
+    const { w, bg, typedAt } = await waiting()
+    typedAt.at = Date.now() - 100                         // a character 100 ms ago: this idle time is the gap between keys
+    w.runIdle()
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(w)).toBe(OPEN)                          // not joined
+    expect(w.idleQ.length).toBe(0)                        // ...and no idle callback out: a timer for the rest of the quiet
+    await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS - 100 - 10)
+    expect(w.idleQ.length).toBe(0)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(w.idleQ.length).toBe(1)                        // the quiet is over: idle time is asked for again
+    expect(oldest(w)).toBe(OPEN)
+    w.runIdle()
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)                    // joined, whole
+  })
+
+  it('each further key holds it again, BG_LAND_TYPING_MAX_MS at most from its first idle time', async () => {
+    const { w, bg, typedAt } = await waiting()
+    const t0 = Date.now()
+    for (let i = 0; i < 40 && oldest(w) === OPEN; i++) {
+      typedAt.at = Date.now() - 50                        // a typist who never stops
+      w.runIdle()
+      await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS - 50)
+    }
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 900)
+    const waited = Date.now() - t0
+    expect(waited).toBeGreaterThanOrEqual(BG_LAND_TYPING_MAX_MS)
+    expect(waited).toBeLessThan(BG_LAND_TYPING_MAX_MS + 2 * BG_LAND_TYPING_QUIET_MS)
+  })
+
+  it('a job queued for the key lands the held window at once, first (the order is unchanged)', async () => {
+    const { w, bg, typedAt } = await waiting()
+    typedAt.at = Date.now() - 100
+    w.runIdle()
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(w)).toBe(OPEN)                          // held by the typing
+    const urgent = w.net.scrollBack(key)                  // the member scrolls left
+    await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
+    await vi.advanceTimersByTimeAsync(50)
+    await expect(urgent).resolves.toMatchObject({ ok: true, added: 3 })
+    expect(oldest(w)).toBe(OPEN - 1800)
+    await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS)   // the hold's timer finds nothing left to land
+    w.runIdle()
+    expect(oldest(w)).toBe(OPEN - 1800)
+  })
+
+  it('Enter left the key while the window was held: dropped when the quiet ends, never joined', async () => {
+    const typedAt = { at: -Infinity }
+    const w = world({ lastInput: () => typedAt.at })
+    w.registry.acquire(key)
+    const stop = w.net.start(key)
+    await vi.advanceTimersByTimeAsync(50)
+    w.runIdle()                                           // the depth's turn
+    await vi.advanceTimersByTimeAsync(50)
+    expect(w.history.olderBars).toHaveBeenCalledTimes(1)
+    typedAt.at = Date.now() - 100
+    w.runIdle()                                           // idle time between two keys: held
+    await vi.advanceTimersByTimeAsync(5)
+    expect(oldest(w)).toBe(OPEN)
+    stop()                                                // Enter: the chart shows another symbol
+    const asked = w.request.mock.calls.length
+    await vi.advanceTimersByTimeAsync(BG_LAND_TYPING_QUIET_MS)
+    w.runIdle()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(oldest(w)).toBe(OPEN)
+    expect(w.request.mock.calls.length).toBe(asked)
+  })
+
+  it('a page nobody types on lands in its first idle time, as before', async () => {
+    const { w, bg, typedAt } = await waiting()
+    typedAt.at = Date.now() - BG_LAND_TYPING_QUIET_MS     // the last character is exactly the quiet old
     w.runIdle()
     await expect(bg).resolves.toMatchObject({ ok: true, added: 3 })
     expect(oldest(w)).toBe(OPEN - 900)

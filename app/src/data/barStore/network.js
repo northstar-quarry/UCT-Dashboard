@@ -318,6 +318,12 @@ export function lastTypedInput() { _ensureTypedClock(); return _lastTypedInput }
 
 /** A background deepening's window lands within this long even when the page is never idle. */
 export const DEEPEN_IDLE_TIMEOUT_MS = 1000
+/** No background window lands within this long of a typed character or a pointer press (`_landBackground`): past the gap
+ *  between a ticker's last letter and its Enter on a slow device (170-330 ms at 3-4x CPU; the live readouts' flush waits
+ *  the same 600 ms for the same reason, components/chart/liveUiQueue LIVE_UI_TYPED_HOLD_MS). */
+export const BG_LAND_TYPING_QUIET_MS = 600
+/** The longest continuous typing holds a background window back, from its first idle time. */
+export const BG_LAND_TYPING_MAX_MS = 2500
 /** ⭐ (2026-12-01, a 1W press downloaded MRVL's whole 60m lake at +211 ms: the double buffer's hidden pane on the habitual
  *  60m subscribed, and every subscribed chart got the lake's depth) A key whose subscribers are ALL hidden (a double-buffer
  *  shadow, a kept board) gets its first answer as any other, but its DEPTH (the lake's prime, its whole-depth join, the
@@ -1648,8 +1654,24 @@ export function createNetwork({
     const heldAtAsk = r.refs > 0
     return new Promise((resolve) => {
       const pending = { run: null, cancel: null }
-      pending.run = () => {
+      // ⭐ (2026-12-22, typed switches on the slow-device rig: the shown chart's depth, asked once presses were quiet, landed
+      // BETWEEN THE KEYS of the next ticker, a join and a full re-derivation of every chart on the key, 60-85 ms each at 3x
+      // CPU, in front of the typed name's device read and of Enter) ...AND NEVER WHILE A TICKER IS BEING TYPED: idle time
+      // within BG_LAND_TYPING_QUIET_MS of a typed character (or a pointer press: `lastInput`, the typed join's clock) is the
+      // gap between two keys, so the window waits for the rest of that quiet and for idle time again, BG_LAND_TYPING_MAX_MS
+      // at most from its first idle time. What is asked is unchanged, and so is the order: a job queued for the key
+      // meanwhile lands it first (`_flushIdle`: `now`), and Enter leaving the key drops it by the rule above.
+      const t0 = pressNow()
+      let timer = null
+      pending.run = (now = false) => {
         if (r.idleLand !== pending) return
+        if (timer != null) { clearTimer(timer); timer = null }
+        const left = now === true ? 0 : BG_LAND_TYPING_QUIET_MS - sincePress(lastInput())
+        if (left > 0 && sincePress(t0) < BG_LAND_TYPING_MAX_MS) {
+          pending.cancel = () => { if (timer != null) { clearTimer(timer); timer = null } }
+          timer = setTimer(() => { timer = null; if (r.idleLand === pending) pending.cancel = idle(pending.run) }, left)
+          return
+        }
         r.idleLand = null
         if (heldAtAsk && (keys.get(r.key) !== r || r.refs <= 0)) { resolve({ ok: false, dropped: true }); return }
         try { resolve(apply()) } catch { resolve({ error: true }) }
@@ -1663,7 +1685,7 @@ export function createNetwork({
     const p = r.idleLand
     if (!p) return
     try { p.cancel?.() } catch { /* gone */ }
-    p.run()
+    p.run(true)
   }
 
   /** Scroll-back: the lake first where it carries the key, then the server's window. A lake that
