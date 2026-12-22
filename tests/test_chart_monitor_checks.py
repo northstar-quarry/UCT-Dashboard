@@ -295,3 +295,8 @@ def test_stream_vs_rest_relative_tolerance():
     assert C.check_stream_vs_rest([C.compare_stream_rest(a, same)]).status == C.PASS
     assert C.check_stream_vs_rest([C.compare_stream_rest(a, None)]).status == C.FAIL
     assert C.check_stream_vs_rest([]).status == C.SKIP
+
+
+def test_an_unverified_tail_on_a_thin_name_warns_and_on_a_liquid_one_fails():
+    assert C.check_tail_status("unverified", "unverified", thin=True).status == C.WARN
+    assert C.check_tail_status("unverified", "unverified", thin=False).status == C.FAIL
