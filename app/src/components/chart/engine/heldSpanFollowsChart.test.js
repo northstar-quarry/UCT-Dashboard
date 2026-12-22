@@ -83,8 +83,11 @@ describe('the chart feeds the hook the held span (StockChart.jsx), code, not pro
     const args = call[1].split(',').map((x) => x.trim())
     expect(args[3]).toBe('_heldSpan')
     // ⭐⭐ (2026-11-22) the span starts at the timeframe's full target and only its own rows raise it (`chart/heldSpanPlan.js`)
-    expect(code).toMatch(/const _heldSpan = heldSpanOn\(resolvedTf, _heldLoaded\.n, _heldLoaded\.tf, barCount\)/)
-    expect(code).toMatch(/const loaded = heldRowsFor\(resolvedTf, barCountRef\.current, heldNewestTRef\.current\)/)
+    // (2026-12-22, one pass per press) decided in the render that binds the rows (`heldSpanPlan.heldLatchNext`), from the
+    // rows that render shows; an effect and two pieces of state did it one render late
+    expect(code).toMatch(/const _heldSpan = heldSpanOn\(resolvedTf, _heldNow\.loaded\.n, _heldNow\.loaded\.tf, barCount\)/)
+    expect(code).toMatch(/const _heldNow = heldLatchNext\(_heldLatchRef\.current, resolvedTf, displayBars\?\.length \|\| 0, heldNewestTRef\.current,/)
+    expect(code).not.toMatch(/_setHeldLoaded|_setHeldSessions/)
     // CONTROL: the matcher sees the real call (a reverted line, `barCount` 4th, would read here); the 9th argument is
     // the chart's symbol binding (`ownDailyFollowsChartSymbol.test.js`, the e83 live capture)
     // (the 11th, 2026-11-25 review of #2753: the chart's own session, for a custom intraday timeframe's other-symbol bars)
@@ -93,7 +96,8 @@ describe('the chart feeds the hook the held span (StockChart.jsx), code, not pro
     expect(args[8]).toBe('symbolMeta')
     // ⭐⭐ (e91) the 10th is the chart's span of sessions on a rung (`ownDailyDepth.test.js`), counted where the rows are bound
     expect(args[9]).toBe('_heldSessions')
-    expect(code).toMatch(/const rung = heldSessionsRung\(heldSessionsRef\.current\)/)
+    expect(code).toMatch(/heldSessionsRung\(heldSessionsRef\.current\), barCount\)/)
+    expect(code).toMatch(/const _heldSessions = _heldNow\.sessions/)
     expect(code).toMatch(/heldSessionsRef\.current = useMemo\(\(\) => sessionsSpanned\(_spanFirstT, _spanLastT\)/)
   })
 })

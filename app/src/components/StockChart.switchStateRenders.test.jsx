@@ -30,7 +30,7 @@ import { render, act, cleanup } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
 import { loadWithBarStore } from '../testing/barStoreModes'
 
-const S = vi.hoisted(() => ({ series: [], subs: new Set(), snap: { prices: {} }, ranges: new Set(), renders: 0, range: null }))
+const S = vi.hoisted(() => ({ series: [], subs: new Set(), snap: { prices: {} }, ranges: new Set(), renders: 0, range: null, toolbar: null }))
 // StockChart calls `useNeighborFrames` exactly once per render (render-phase restarts included): its count IS the
 // chart's render count, whatever else re-renders inside the tree
 vi.mock('./chart/useNeighborFrames', async (orig) => {
@@ -38,6 +38,12 @@ vi.mock('./chart/useNeighborFrames', async (orig) => {
   return { ...real, useNeighborFrames: (o) => { S.renders += 1; return real.useNeighborFrames(o) } }
 })
 vi.mock('../lib/realtimeBarsGate', () => ({ realtimeBarsEnabled: () => false }))
+// the REAL drawing toolbar, with the props the chart hands it kept for the tests to read (its armed tool, its setter)
+vi.mock('./chart/ChartToolbar', async (orig) => {
+  const real = await orig()
+  const { createElement, forwardRef } = await import('react')
+  return { ...real, default: forwardRef((p, ref) => { S.toolbar = p; return createElement(real.default, { ...p, ref }) }) }
+})
 vi.mock('../lib/priceStreamManager', () => ({
   subscribe: (_t, cb) => { S.subs.add(cb); return () => S.subs.delete(cb) },
   getSnapshot: () => S.snap,
@@ -183,11 +189,54 @@ async function scanSwitches(M, tf) {
   return out
 }
 
+/**
+ * ⭐ (2026-12-22, one pass per press) THE PRESS ITSELF, with the new symbol's rows already in the store (a watchlist
+ * neighbour, a symbol seen before): what a member's cold switch is once its data is on hand. The switch is ONE
+ * synchronous update, as a press is, and `press` counts the body's renders inside it: the commit, its layout and
+ * passive effects, and every further synchronous pass those start (React runs them all before the browser paints).
+ * `drawnInPress` = the last close the candle series holds when the press returns.
+ */
+async function scanHeldSwitches(M, tf) {
+  const view = (sym) => <M.StockChart sym={sym} tf={tf} backgroundWarm alwaysShowLegend />
+  const lastClose = () => (candle()?.points || []).filter((pt) => Number.isFinite(pt.close)).at(-1)?.close
+  S.series.length = 0
+  const r = render(view('AAA'))
+  await wait(2500)
+  expect(candle()?.points.length, 'AAA painted').toBeGreaterThan(100)
+  // the key this chart reads on `tf` (its session): the one of the two the mounted chart holds
+  const keyOf = (sym, ext) => M.chartKeyFor({ sym, resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
+  const ext = M.store.isActive(keyOf('AAA', true))
+  expect(M.store.isActive(keyOf('AAA', ext)), 'the mounted chart holds the key the test prepares the next one under').toBe(true)
+  const out = []
+  let prevHeld = M.store.getSnapshot(keyOf('AAA', ext))?.bars?.length ?? 0
+  for (const sym of ['BBB', 'CCC', 'DDD']) {
+    const key = keyOf(sym, ext)
+    M.store.registry.acquire(key)
+    await act(async () => { await M.store.ensure(key, { priority: 'urgent' }) })
+    await wait(400)
+    const held = M.store.getSnapshot(key)?.bars?.length ?? 0
+    S.renders = 0
+    act(() => { r.rerender(view(sym)) })
+    const press = S.renders
+    const drawnInPress = lastClose()
+    await wait(2500)
+    out.push({ sym, held, longer: held > prevHeld, press, renders: S.renders, drawnInPress, painted: lastClose() })
+    prevHeld = held
+  }
+  r.unmount()
+  console.log(`[held switch renders] ${tf} ${JSON.stringify(out)}`)
+  return out
+}
+
 describe('one symbol switch, one chart, on the bar store', () => {
   let M
   beforeAll(async () => {
     stubFetch()
-    M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default }))
+    M = await loadWithBarStore(true, async () => ({
+      StockChart: (await import('./StockChart')).default,
+      store: (await import('../data/barStore/index')).getBarStore(),
+      chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
+    }))
   }, 60_000)
   afterAll(() => cleanup())
 
@@ -227,6 +276,88 @@ describe('one symbol switch, one chart, on the bar store', () => {
   }, 60_000)
 })
 
+// ⭐ (2026-12-22, one pass per press) MEASURED with the render-cause probe on production's build (app/scripts/render-cause-probe.mjs,
+// 3x CPU, two-chart boards): a cold switch ran the chart body THREE times per chart before its paint. One was the press.
+// The second was `_setHeldSessions`, an effect that read the rows the render had just bound and wrote their session rung
+// as state (10 of 12 chart renders). The third was React re-running the body for writes of the value already held:
+// seventeen `setX(null)` / `prev => prev` writes per chart per switch in the passive phase (per-symbol resets), which
+// React cannot drop early once anything else is pending. Now the rung is read in the render that binds the rows
+// (`chart/heldSpanPlan.js` heldLatchNext), the per-symbol state is keyed (`chart/useKeyedState.js`) and the clears go
+// through a setter that does not call React for the value written.
+describe('a switch onto rows the store holds: the body renders ONCE in the press', () => {
+  let M
+  beforeAll(async () => {
+    stubFetch()
+    M = await loadWithBarStore(true, async () => ({
+      StockChart: (await import('./StockChart')).default,
+      store: (await import('../data/barStore/index')).getBarStore(),
+      chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
+    }))
+  }, 60_000)
+  afterAll(() => cleanup())
+
+  for (const tf of ['D', '60']) {
+    it(`${tf}: one render of the body draws the new symbol, and the chart is then still`, async () => {
+      const out = await scanHeldSwitches(M, tf)
+      for (const s of out) {
+        expect(s.held, `${s.sym}: non-vacuity, the store held its rows before the press`).toBeGreaterThan(100)
+        expect(s.drawnInPress, `${s.sym}: drawn by the press itself`).toBe(100 * SYMS[s.sym])
+        // (onto a LONGER row too: before the fixes that press rendered twice on D and three times on 60m. The second was
+        // `setPaneLegendKeys(prev => prev)` from the draw pass, an equal write React could not drop early.)
+        expect(s.press, `${tf} ${s.sym}: StockChart body renders inside the press`).toBe(HELD_PRESS_RENDERS)
+        expect(s.renders, `${tf} ${s.sym}: body renders until the chart is still`).toBeLessThanOrEqual(HELD_MAX_RENDERS[tf])
+        expect(s.painted, `${s.sym} still drawn`).toBe(100 * SYMS[s.sym])
+      }
+    }, 90_000)
+  }
+})
+
+describe('per-symbol state is cleared BY the switch, not after it', () => {
+  let M
+  beforeAll(async () => {
+    stubFetch()
+    M = await loadWithBarStore(true, async () => ({
+      StockChart: (await import('./StockChart')).default,
+      store: (await import('../data/barStore/index')).getBarStore(),
+      chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
+    }))
+  }, 60_000)
+  afterAll(() => cleanup())
+
+  it('an armed drawing tool: gone in the render that changes the symbol, one body render, and it does not come back', async () => {
+    const view = (sym) => <M.StockChart sym={sym} tf="D" backgroundWarm alwaysShowLegend />
+    S.series.length = 0
+    S.toolbar = null
+    const r = render(view('AAA'))
+    await wait(2500)
+    expect(typeof S.toolbar?.setActiveTool, 'the toolbar is mounted with the chart\'s setter').toBe('function')
+    act(() => { S.toolbar.setActiveTool('trendline') })
+    expect(S.toolbar.activeTool).toBe('trendline')
+    const key = M.chartKeyFor({ sym: 'BBB', resolvedTf: 'D', showExtended: false, replayCutoff: null, hasOverride: false })
+    M.store.registry.acquire(key)
+    await act(async () => { await M.store.ensure(key, { priority: 'urgent' }) })
+    await wait(400)
+    expect(S.toolbar.activeTool, 'still armed until the switch').toBe('trendline')
+    S.renders = 0
+    act(() => { r.rerender(view('BBB')) })
+    expect(S.toolbar.activeTool, 'cleared by the switch').toBe(null)
+    expect(S.renders, 'and the switch still renders the body once').toBe(HELD_PRESS_RENDERS)
+    await wait(600)
+    act(() => { r.rerender(view('AAA')) })
+    expect(S.toolbar.activeTool, 'back on the first symbol: not armed').toBe(null)
+    // a tool armed on this symbol stays armed while the chart renders for other reasons
+    act(() => { S.toolbar.setActiveTool('ray') })
+    await wait(600)
+    expect(S.toolbar.activeTool).toBe('ray')
+    r.unmount()
+  }, 60_000)
+})
+
+/** A switch onto held rows: the body renders once in the press (the rows have different lengths and, on 60m, different
+ *  session rungs: 90, 195 and 120 sessions are rungs 128, 256, 128). */
+const HELD_PRESS_RENDERS = 1
+/** ...and at most this many until it is still (the press included). */
+const HELD_MAX_RENDERS = { D: 3, 60: 4 }
 /** The most StockChart renders one switch may cost (measured; see the header). */
 const DAILY_MAX_RENDERS = 3
 const INTRADAY_MAX_RENDERS = 4

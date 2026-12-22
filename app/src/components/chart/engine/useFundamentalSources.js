@@ -12,7 +12,11 @@
 //
 // ⛔ A CHART WITH NO `fund:` SOURCE COSTS NOTHING: no catalogue request, no
 // series request, the shared empty state.
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+// (2026-12-22, one pass per press) `useQuietState`: its setter calls React only for a value that differs from the one
+// written. The clears below (`prev => prev` when nothing is held) ran on every chart switch, and with anything else
+// pending on the chart React re-ran the whole chart body to find nothing changed (chart/useKeyedState.js).
+import { useQuietState } from '../useKeyedState'
 import { parseSource, sourceInputsOf } from './sourceRef'
 import { fundamentalsNeeded } from './fundamentalSource'
 import { ensureAllFundamentals, fundamentalsCatalog, subscribe } from './fundamentalSeries'
@@ -45,7 +49,7 @@ function parsedFundamentals(instances, defOf) {
  * @returns {Map<string, object>|null}  symbol -> series entry; null when none needed
  */
 export function useFundamentalSources(instances, defOf, symbol, revalidate) {
-  const [state, setState] = useState(EMPTY)
+  const [state, setState] = useQuietState(EMPTY)
 
   useEffect(() => {
     let alive = true
