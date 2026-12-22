@@ -105,6 +105,8 @@ def test_build_drops_todays_partial_bars(monkeypatch):
 
 def test_same_session_rebuild_when_5m_coverage_improves(monkeypatch):
     monkeypatch.setattr(ip, "_read_marker", lambda: (20260818, 0.50))
+    # (2026-12-22) a pack this code built (its state file), not one from before the gate (never rebuilt)
+    monkeypatch.setattr(ip, "_marker_state", lambda sess: {"final": True, "revision": 0, "legacy": False})
     monkeypatch.setattr(ip, "_coverage_ratio", lambda *a, **k: 0.80)
     assert ip._should_build_now(_et(2026, 8, 18, 18, 0)) is True
     monkeypatch.setattr(ip, "_coverage_ratio", lambda *a, **k: 0.51)   # < +0.03

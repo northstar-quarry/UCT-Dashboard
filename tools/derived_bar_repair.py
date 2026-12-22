@@ -28,7 +28,16 @@ pause between tickers, no write connection, no vendor call, no network. It print
 every `fix` row (old and new) to a JSONL plan with its sha256.
 
 APPLY (--apply PLAN --plan-sha256 SHA): only the rows of a reviewed plan, only in quiet hours (`bars_vendor_check.
-_must_stop`: never 04:00-20:00 ET), never a ticker whose split is pending (`bars_regrain._split_pending`). Each row is
+_must_stop`: never 04:00-20:00 ET) AND only once the night's packs are out (`night_refusal`: the seed's marker
+`ffseed._read_marker` and the intraday pack's (`intradaypack._read_marker`, with its state `final`) at or past the last
+closed session; in practice from ~01:10-04:25 ET to 04:00 ET), never a ticker whose split is pending
+(`bars_regrain._split_pending`). ⛔ Why the markers (review of #6052, finding 4): `_must_stop`'s other checks (the night
+fill, a split run, the settle) are the WORKER PROCESS's in-memory state, always idle in this separate CLI process, so
+only its clock bites here; and a write between the night pass and the packs bumps the series' rev (`_swap` ->
+`bump_series_revs`), which voids the pass's proof (`ffseed_intraday_proof`: "rev unchanged since the pass") and drops
+the series from the seed's gated packs and the newest session of the intraday pack. --undo is held to the same rules. A
+row with a NULL price or volume is never written (counted `null`). `invalidate` clears THIS process's caches only: the
+worker's in-memory caches are not reached. Each row is
 compare-and-set (`bars_vendor_check._swap`: written only where the stored row is still exactly the plan's `old`; one
 transaction a batch; `history_rev` moves with `history_changed_from`, so a device holding the bar replaces it and the
 night's packs carry the rebuilt row) and logged in the SAME transaction to the store's `derived_repair_log` table (run id,
@@ -213,19 +222,56 @@ def load_plan(path: str, sha256: str) -> List[dict]:
     return [json.loads(x) for x in data.decode("utf-8").splitlines() if x.strip()]
 
 
-def _five(x) -> tuple:
-    return (float(x[0]), float(x[1]), float(x[2]), float(x[3]), int(x[4]))
+def _five(x) -> Optional[tuple]:
+    """(o, h, l, c, v) of a plan or log row, None when any of them is missing (NULL): such a row is never written."""
+    try:
+        if x is None or len(x) < 5 or any(v is None for v in x[:5]):
+            return None
+        return (float(x[0]), float(x[1]), float(x[2]), float(x[3]), int(x[4]))
+    except (TypeError, ValueError):
+        return None
+
+
+def night_refusal(now: Optional[datetime] = None, *, seed_marker=None, pack_marker=None, pack_state=None,
+                  last_closed=None) -> Optional[str]:
+    """Why a write must wait for the night's packs, or None (module doc, APPLY). Read from the PUBLISHED markers on
+    disk (the worker's DATA_DIR), never from in-process state: the seed's (`ffseed._read_marker`) and the intraday
+    pack's (`intradaypack._read_marker` + its state: a fallback build waits for its proof rebuild) must both be at or
+    past the last closed session. Anything unreadable refuses."""
+    try:
+        from api.services import barspack, ffseed, intradaypack
+        sess = last_closed if last_closed is not None else barspack._last_complete_session_ymd(now)
+        seed = int((seed_marker or ffseed._read_marker)() or 0)
+        ip_sess = int((pack_marker or intradaypack._read_marker)()[0] or 0)
+        st = (pack_state or intradaypack._marker_state)(ip_sess)
+    except Exception as e:  # noqa: BLE001
+        return f"the night's markers are unreadable ({type(e).__name__}): nothing written"
+    if not sess:
+        return "no last closed session (no Eastern clock): nothing written"
+    if seed < int(sess):
+        return f"the seed has not published session {sess} (its marker: {seed}): nothing written"
+    if ip_sess < int(sess) or not st.get("final"):
+        return (f"the intraday pack has not published session {sess} after its night pass "
+                f"(its marker: {ip_sess}, final {st.get('final')}): nothing written")
+    return None
+
+
+def _guard(now: datetime, must_stop, night) -> Optional[str]:
+    if must_stop(now):
+        return "not in quiet hours (04:00-20:00 ET, the night fill or a split run): nothing written"
+    return night(now)
 
 
 def apply(plan: List[dict], run: str, *, now: Optional[datetime] = None, swap=None, pending=None,
-          must_stop=None, invalidate=None) -> dict:
-    """Write the plan's rows (module doc). {"written", "raced", "split_pending", "refused"}."""
+          must_stop=None, invalidate=None, night=None) -> dict:
+    """Write the plan's rows (module doc). {"written", "raced", "split_pending", "null", "refused"}."""
     from api.services import bars_vendor_check as vc
     swap = swap or vc._swap
     must_stop = must_stop or vc._must_stop
     now = now or datetime.now(ET)
-    if must_stop(now):
-        return {"refused": "not in quiet hours (04:00-20:00 ET, the night fill or a split run): nothing written"}
+    why = _guard(now, must_stop, night or night_refusal)
+    if why:
+        return {"refused": why}
     if pending is None:
         from api.services import bars_regrain
         pending = bars_regrain._split_pending()
@@ -236,10 +282,14 @@ def apply(plan: List[dict], run: str, *, now: Optional[datetime] = None, swap=No
         invalidate = ish._invalidate_served_caches
     from api.services import split_auto
     groups: Dict[tuple, List[tuple]] = {}
+    null = 0
     for r in plan:
-        groups.setdefault((str(r["sym"]).upper(), str(r["tf"])), []).append((int(r["t"]), _five(r["old"]),
-                                                                             _five(r["new"])))
-    out = {"run": run, "written": 0, "raced": 0, "split_pending": 0}
+        old, new = _five(r.get("old")), _five(r.get("new"))
+        if old is None or new is None:
+            null += 1
+            continue
+        groups.setdefault((str(r["sym"]).upper(), str(r["tf"])), []).append((int(r["t"]), old, new))
+    out = {"run": run, "written": 0, "raced": 0, "split_pending": 0, "null": null}
     at = time.time()
     for (sym, tf), rows in sorted(groups.items()):
         if tf not in TFS:
@@ -259,10 +309,23 @@ def apply(plan: List[dict], run: str, *, now: Optional[datetime] = None, swap=No
     return out
 
 
-def undo(run: str, *, swap=None, conn=None, invalidate=None) -> dict:
-    """Put back every row of `run` still exactly as it wrote it (compare-and-set), and mark them undone."""
+def undo(run: str, *, now: Optional[datetime] = None, swap=None, conn=None, invalidate=None, pending=None,
+         must_stop=None, night=None) -> dict:
+    """Put back every row of `run` still exactly as it wrote it (compare-and-set), and mark them undone. The same
+    rules as `apply`: quiet hours, the night's packs out, never a ticker whose split is pending."""
     from api.services import bars_sqlite, bars_vendor_check as vc
     swap = swap or vc._swap
+    must_stop = must_stop or vc._must_stop
+    now = now or datetime.now(ET)
+    why = _guard(now, must_stop, night or night_refusal)
+    if why:
+        return {"run": run, "refused": why}
+    if pending is None:
+        from api.services import bars_regrain
+        pending = bars_regrain._split_pending()
+    if pending is None:
+        return {"run": run, "refused": "the split check's record is unreadable: nothing written"}
+    from api.services import split_auto
     c = conn or bars_sqlite._conn()
     if invalidate is None:
         from api.services import intraday_split_heal as ish
@@ -273,16 +336,25 @@ def undo(run: str, *, swap=None, conn=None, invalidate=None) -> dict:
     except sqlite3.OperationalError:
         return {"run": run, "undone": 0}
     groups: Dict[tuple, List[tuple]] = {}
+    null = held = 0
     for sym, tf, t, *vals in logged:
-        groups.setdefault((sym, tf), []).append((int(t), _five(vals[5:]), _five(vals[:5])))
+        frm, to = _five(vals[5:]), _five(vals[:5])
+        if frm is None or to is None:
+            null += 1
+            continue
+        groups.setdefault((sym, tf), []).append((int(t), frm, to))
     n = 0
     for (sym, tf), rows in sorted(groups.items()):
+        if split_auto._norm(sym) in pending:
+            held += len(rows)
+            continue
+
         def log(cc, done, sym=sym, tf=tf):
             cc.executemany(f"UPDATE {LOG_TABLE} SET undone=? WHERE run=? AND ticker=? AND tf=? AND ts=?",
                            [(time.time(), run, sym, tf, t) for t, _a, _b in done])
         n += int(swap(sym, tf, rows, log))
         invalidate(sym, [tf])
-    return {"run": run, "undone": n, "logged": len(logged)}
+    return {"run": run, "undone": n, "logged": len(logged), "null": null, "split_pending": held}
 
 
 def main(argv=None) -> int:
@@ -303,8 +375,9 @@ def main(argv=None) -> int:
     ap.add_argument("--undo", default=None, metavar="RUN")
     a = ap.parse_args(argv)
     if a.undo:
-        print(json.dumps(undo(a.undo)))
-        return 0
+        res = undo(a.undo)
+        print(json.dumps(res))
+        return 2 if res.get("refused") else 0
     if a.apply:
         if not a.plan_sha256 or not a.run:
             print("--apply needs --plan-sha256 (the reviewed plan's) and --run", file=sys.stderr)

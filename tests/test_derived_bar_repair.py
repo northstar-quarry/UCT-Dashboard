@@ -7,7 +7,10 @@ A real bars.db in a temp dir. The frozen hour is production's: UBER 60m 12-21 09
     planned; another basis is `basis`; a bucket of the cutoff session is `open`;
   * the dry run is read-only (no write connection, the file's bytes unchanged) and plans exactly the `fix` rows;
   * apply writes only a reviewed plan (sha256), compare-and-set (a second apply races), logs in the same transaction,
-    moves history_rev from the bucket, refuses outside quiet hours and on a pending split; undo puts the row back.
+    moves history_rev from the bucket, refuses outside quiet hours and on a pending split; undo puts the row back;
+  * (review of #6052, finding 4) apply AND undo refuse until the night's packs are out, read from the PUBLISHED markers
+    on disk (the seed's and the intraday pack's, a fallback pack included), never from in-process state; a NULL price or
+    volume is never written.
 """
 import hashlib
 import io
@@ -138,6 +141,16 @@ def _plan_file(tmp_path, plan):
 
 
 QUIET = datetime(2026, 12, 22, 22, 0, tzinfo=ET)
+OUT = dict(must_stop=lambda now: False, night=lambda now: None)     # quiet hours, the night's packs out
+
+
+def _publish_markers(seed, pack, final=True, legacy=False):
+    """The markers the worker's night leaves in DATA_DIR: the seed's (`ffseed._write_marker`) and the intraday pack's."""
+    from api.services import ffseed, intradaypack as ip
+    if seed:
+        ffseed._write_marker(seed)
+    if pack:
+        ip._write_marker(pack, 0.93, final=None if legacy else final)
 
 
 def test_apply_writes_the_reviewed_plan_compare_and_set_logged_and_undoable(store, tmp_path):
@@ -145,7 +158,7 @@ def test_apply_writes_the_reviewed_plan_compare_and_set_logged_and_undoable(stor
     _out, plan = _scan(sq)
     path, sha = _plan_file(tmp_path, plan)
     rev0 = sq.series_meta("UBER", "60").get("history_rev")
-    res = dr.apply(dr.load_plan(path, sha), "t1", now=QUIET, pending=set(), must_stop=lambda now: False)
+    res = dr.apply(dr.load_plan(path, sha), "t1", now=QUIET, pending=set(), **OUT)
     assert (res["written"], res["raced"]) == (1, 0)
     t = at(21, 9, 30)
     assert tuple(sq._conn().execute("SELECT o,h,l,c,v FROM ohlcv WHERE ticker='UBER' AND tf='60' AND ts=?",
@@ -155,12 +168,12 @@ def test_apply_writes_the_reviewed_plan_compare_and_set_logged_and_undoable(stor
     logged = sq._conn().execute(f"SELECT run, ticker, tf, ts, v, v2, undone FROM {dr.LOG_TABLE}").fetchall()
     assert logged == [("t1", "UBER", "60", t, FROZEN[4], FULL[4], None)]
     # the same plan again: the row is no longer the plan's `old` (compare-and-set), nothing written
-    again = dr.apply(dr.load_plan(path, sha), "t2", now=QUIET, pending=set(), must_stop=lambda now: False)
+    again = dr.apply(dr.load_plan(path, sha), "t2", now=QUIET, pending=set(), **OUT)
     assert (again["written"], again["raced"]) == (0, 1)
-    assert dr.undo("t1")["undone"] == 1
+    assert dr.undo("t1", pending=set(), **OUT)["undone"] == 1
     assert tuple(sq._conn().execute("SELECT o,h,l,c,v FROM ohlcv WHERE ticker='UBER' AND tf='60' AND ts=?",
                                     (t,)).fetchone()) == FROZEN
-    assert dr.undo("t1")["undone"] == 0                                     # once
+    assert dr.undo("t1", pending=set(), **OUT)["undone"] == 0              # once
 
 
 def test_apply_refuses_outside_quiet_hours_a_pending_split_and_an_unreviewed_plan(store, tmp_path):
@@ -171,7 +184,7 @@ def test_apply_refuses_outside_quiet_hours_a_pending_split_and_an_unreviewed_pla
     assert vc._must_stop(datetime(2026, 12, 22, 10, 0, tzinfo=ET)) is True
     res = dr.apply(dr.load_plan(path, sha), "t1", now=datetime(2026, 12, 22, 10, 0, tzinfo=ET), pending=set())
     assert "refused" in res
-    res = dr.apply(dr.load_plan(path, sha), "t1", now=QUIET, pending={"UBER"}, must_stop=lambda now: False)
+    res = dr.apply(dr.load_plan(path, sha), "t1", now=QUIET, pending={"UBER"}, **OUT)
     assert (res["written"], res["split_pending"]) == (0, 1)
     with pytest.raises(SystemExit):
         dr.load_plan(path, "0" * 64)
@@ -200,3 +213,63 @@ def test_an_overnight_bucket_is_counted_and_planned_only_when_asked(store):
     dr.scan(sq._DB_PATH, days=10, cutoff_ymd=CUTOFF, now=NOW, pause_s=0, plan_out=plan,
             parts=("rth", "ext", "overnight"))
     assert sorted(json.loads(x)["sym"] for x in plan.getvalue().splitlines()) == ["GOOG", "UBER"]
+
+
+def _row(sq, sym="UBER", tf="60", t=None):
+    return tuple(sq._conn().execute("SELECT o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf=? AND ts=?",
+                                    (sym, tf, at(21, 9, 30) if t is None else t)).fetchone())
+
+
+def test_night_refusal_reads_the_published_markers(store):
+    """The REAL guard (no injected night): the seed's and the intraday pack's markers on disk, at or past the last closed
+    session (12-22 at 22:00 ET: 20261222). Each missing piece refuses; a fallback pack (no pass: not final) refuses; the
+    CONTROL, both published, lets it through."""
+    late = datetime(2026, 12, 23, 3, 55, tzinfo=ET)       # last closed session: 12-22
+    assert "seed has not published" in dr.night_refusal(late)                       # nothing on disk
+    _publish_markers(20261221, 20261222)
+    assert "seed has not published session 20261222" in dr.night_refusal(late)
+    _publish_markers(20261222, 20261221)
+    assert "intraday pack has not published" in dr.night_refusal(late)
+    _publish_markers(20261222, 20261222, final=False)                               # the 06:00 ET fallback's pack
+    assert "intraday pack has not published" in dr.night_refusal(late)
+    _publish_markers(20261222, 20261222, final=True)
+    assert dr.night_refusal(late) is None                                           # CONTROL
+    # a pack the code before the state file built (legacy) is never rebuilt, so it waits on nothing
+    _publish_markers(20261222, 20261222, legacy=True)
+    from api.services import intradaypack as ip
+    assert ip._marker_state(20261222)["legacy"] is True
+
+
+def test_apply_and_undo_hold_to_the_real_guards_in_a_cli_process(store, tmp_path):
+    """No injected guard: in this process the worker's in-memory state is idle, as in the CLI. RTH refuses (the clock);
+    a quiet night before the packs are out refuses (the markers); after them both run, and undo holds a split."""
+    sq = store
+    _out, plan = _scan(sq)
+    path, sha = _plan_file(tmp_path, plan)
+    rth = datetime(2026, 12, 22, 10, 0, tzinfo=ET)
+    late = datetime(2026, 12, 23, 3, 55, tzinfo=ET)
+    assert "quiet hours" in dr.apply(dr.load_plan(path, sha), "t1", now=rth, pending=set())["refused"]
+    assert "seed has not published" in dr.apply(dr.load_plan(path, sha), "t1", now=late, pending=set())["refused"]
+    assert _row(sq) == FROZEN
+    _publish_markers(20261222, 20261222)
+    assert dr.apply(dr.load_plan(path, sha), "t1", now=late, pending=set())["written"] == 1
+    assert _row(sq) == FULL
+    assert "quiet hours" in dr.undo("t1", now=rth, pending=set())["refused"]
+    assert dr.undo("t1", now=late, pending={"UBER"})["split_pending"] == 1
+    assert _row(sq) == FULL
+    _publish_markers(20261222, 20261222, final=False)
+    assert "intraday pack" in dr.undo("t1", now=late, pending=set())["refused"]
+    _publish_markers(20261222, 20261222)
+    assert dr.undo("t1", now=late, pending=set())["undone"] == 1
+    assert _row(sq) == FROZEN
+
+
+def test_a_null_price_or_volume_is_never_written(store, tmp_path):
+    sq = store
+    _out, plan = _scan(sq)
+    bad = [dict(plan[0], old=list(FROZEN[:4]) + [None])]
+    path, sha = _plan_file(tmp_path, bad)
+    res = dr.apply(dr.load_plan(path, sha), "t1", now=QUIET, pending=set(), **OUT)
+    assert (res["written"], res["null"]) == (0, 1)
+    assert _row(sq) == FROZEN
+    assert dr._five([1, 2, 3, 4, None]) is None and dr._five([1, 2, 3, 4, 5]) == (1.0, 2.0, 3.0, 4.0, 5)
