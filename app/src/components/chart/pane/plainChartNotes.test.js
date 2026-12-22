@@ -1,8 +1,8 @@
 // app/src/components/chart/pane/plainChartNotes.test.js
 //
 // ⛔ THE PRODUCERS' OWN STRINGS, never a copy of them: a producer that rewords its sentence so that the table no longer
-// knows it turns this file red. (The three sentences of open PRs #6000, #6011 and #6018 are written out, because their
-// producers are not on this branch.)
+// knows it turns this file red. (The sentences of open PRs #6000 and #6011 are written out, because their producers
+// are not on this branch.)
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -156,11 +156,11 @@ describe('every fixed part the table looks for is still in a producer', () => {
   const DIR = path.resolve(process.cwd(), 'src/components/chart')
   const PRODUCERS = ['builder/memberPane/memberPaneDefinition.js', 'builder/memberPane/outputDrawArgs.js', 'engine/nativeRegistry.js', 'engine/hostLaneAsync.js',
     'engine/ast/interpret.js', 'engine/ast/objectLoss.js', 'engine/ast/symbolSubstitution.js', 'engine/ast/closedTable.json',
-    'engine/pineFinancial.js', 'engine/pineBreadth.js', 'engine/runtimeErrorText.js', 'engine/scriptColumns.js', 'engine/binder.js',
+    'engine/pineFinancial.js', 'engine/runtime/tradeMarkers.js', 'engine/pineBreadth.js', 'engine/runtimeErrorText.js', 'engine/scriptColumns.js', 'engine/binder.js',
     'engine/jsLane/scriptStops.js', 'engine/hlineLevels.js', 'pane/AttachedPineDisclosures.jsx']
   const written = PRODUCERS.map((f) => fs.readFileSync(path.join(DIR, f), 'utf8')
     .replace(/['"`]\s*\n?\s*\+\s*['"`]/g, '').replace(/\\(['"`])/g, '$1')).join('\n')
-  const OPEN_PRS = /^(?:stop:tv-start|tv-first-bar|trade-arrows)/                 // their producers are on #6011 and #6018
+  const OPEN_PRS = /^(?:stop:tv-start|tv-first-bar)/                 // their producer is on #6011
   const LIVE = new Set(every.map(([id]) => id).filter(Boolean))      // driven by the producer itself, above
   const parts = PLAIN_NOTES.filter((e) => e.has && !OPEN_PRS.test(e.id) && !LIVE.has(e.id)).flatMap((e) => e.has.map((h) => [e.id, h]))
   it('is not vacuous', () => {
