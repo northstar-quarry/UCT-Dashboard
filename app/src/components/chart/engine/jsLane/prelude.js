@@ -810,9 +810,17 @@ function deepvue(dvOf, h) {
     return "dv:" + kind + ":" + __i + ":" + (drawN++);
   };
   var __lib0 = null;
-  var styleOf = function (st) {
+  // ⭐ (2026-12-22, read off Deepvue's own charts: 768 down, 73 right, 76 upper_right, 754 up and left) DEEPVUE'S WORD NAMES
+  // THE SIDE THE BODY IS ON ("down": below the point, its pointer up). Pine's, and so this chart's, names the way the
+  // pointer faces ("down": above the point). Passed through, every label stood on the wrong side of its point. The other
+  // three corners follow the same rule. A DECLARED label output (outputs: { x: { type: "label", style } }) keeps its
+  // word: no Deepvue picture shows which convention that one has.
+  var BODY_SIDE = { up: "down", down: "up", left: "right", right: "left", upper_right: "lower_left", lower_left: "upper_right",
+    upper_left: "lower_right", lower_right: "upper_left" };
+  var styleOf = function (st, declared) {
     var k = typeof st === "string" ? st.replace(/^label_/, "") : null;
-    return k && Object.prototype.hasOwnProperty.call(__LABEL_STYLES, k) ? k : (st === undefined ? undefined : "none");
+    if (!k || !Object.prototype.hasOwnProperty.call(__LABEL_STYLES, k)) return st === undefined ? undefined : "none";
+    return declared === true ? k : (BODY_SIDE[k] || k);
   };
   var dashOf = function (d, st) {
     if (typeof st === "string" && __LINE_STYLES.indexOf(st) >= 0) return st;
@@ -826,7 +834,7 @@ function deepvue(dvOf, h) {
     return (dwOnce = {
       label: function (x, y, text, o) {
         o = o || {};
-        return __lib0.label(dvId("label"), x, y, text, { style: styleOf(o.labelStyle !== undefined ? o.labelStyle : o.style),
+        return __lib0.label(dvId("label"), x, y, text, { style: styleOf(o.labelStyle !== undefined ? o.labelStyle : o.style, o.__declared),
           color: o.color, textColor: o.textColor, size: __dvPoints(o.size), bold: o.bold === true ? true : undefined,
           align: o.textAlign === "left" || o.textAlign === "right" || o.textAlign === "center" ? o.textAlign : undefined,
           tooltip: typeof o.tooltip === "string" ? o.tooltip : undefined,
@@ -982,7 +990,7 @@ function deepvue(dvOf, h) {
           if (dv2 === null || dv2 === undefined || dv2 === false || typeof ly !== "number" || !isFinite(ly)) continue;
           var lx = typeof r[dk2 + "_barIndex"] === "number" ? r[dk2 + "_barIndex"] : bar.index;
           vb.label(lx, ly, String(dv2), { color: r[dk2 + "_color"] || dd.color, textColor: r[dk2 + "_textColor"] || dd.textColor,
-            size: dd.size, labelStyle: dd.style, textAlign: dd.textAlign });
+            size: dd.size, labelStyle: dd.style, __declared: true, textAlign: dd.textAlign });
         } else {
           var bt = r[dk2 + "_top"], bb = r[dk2 + "_bottom"];
           if (typeof bt !== "number" || typeof bb !== "number" || !isFinite(bt) || !isFinite(bb)) continue;

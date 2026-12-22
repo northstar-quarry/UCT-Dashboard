@@ -395,6 +395,13 @@ function levelBars(state) {
   }
   return out
 }
+/** ⭐⭐ (2026-12-22, Deepvue 768: "658.52" hung off its high beside the 520 price) A PASTED DEEPVUE INDICATOR'S LABELS DO NOT
+ *  AVOID CANDLES (`state.portedLabels`, set by the binder off the program's own mark). Each stays at its point, on the side
+ *  its author chose, and moves only off another label, by as little as it takes (and in from the plot's left edge, as every
+ *  label does): every one is the stagger's
+ *  (`labelStaggers`), as a level's name is, and none is the spread's (`labelLifts`), which walks a body past the candles
+ *  and may put it on its bar's other side. */
+const EVERY_BAR = Object.freeze({ has: () => true })
 const isPointerName = (lb) => !!(lb.text && lb.color && LABEL_ANCHOR[lb.style] && LABEL_ANCHOR[lb.style].dy !== 0 && !SHAPE_STYLES.has(lb.style))
 
 /** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
@@ -484,7 +491,7 @@ function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels })
     // away from the candle at its own bar, where it stands over one
     const own = Number.isInteger(lb.bx) ? (state.labelBars || [])[lb.bx] : null
     const [hi, lo] = own ? [priceToY(own.h), priceToY(own.l)] : []
-    const over = Number.isFinite(hi) && Number.isFinite(lo) && box.y1 > hi && box.y0 < lo
+    const over = !state.portedLabels && Number.isFinite(hi) && Number.isFinite(lo) && box.y1 > hi && box.y0 < lo
     of.push({ lb, at: c.at, ...box, away: over ? ((box.y0 + box.y1) / 2 <= (hi + lo) / 2 ? -1 : 1) : 0 })
   }
   of.sort((a, b) => a.at - b.at)                              // oldest first, as drawn
@@ -510,6 +517,7 @@ const STACK_GAP = 2
  * @param {(p:number)=>number|null} m.priceToY
  * @param {number} m.width
  * @param {number} m.height
+ * @param {(work:Function)=>*} [m.once]  a caller painted more often than the labels move holds where they stand (`labelUnderlay.js`)
  * @param {number} [m.rightInset]  the price scale's width at the right: the plot ends there
  * @returns {{drawn:object, skipped:object}}
  */
@@ -797,10 +805,11 @@ export function paintObjects(ctx, state, m) {
   }
 
   // ⭐ (2026-12-12) how far each body stands off its bar so that none covers another (`objectLabelSpread.js`)
-  const levels = state.labelSpacing ? levelBars(state) : null
-  const lifts = state.labelSpacing ? labelLifts(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
+  const levels = state.labelSpacing ? (state.portedLabels ? EVERY_BAR : levelBars(state)) : null
+  const lifts = state.labelSpacing && !state.portedLabels ? labelLifts(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
   // ⭐ (2026-12-21) ... and how far each label at a price of its own moves off the others it would lie on (`objectLabelStagger.js`)
-  const staggers = state.labelSpacing ? labelStaggers(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width }) : null
+  const work = () => labelStaggers(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width })
+  const staggers = !state.labelSpacing ? null : m.once ? m.once(work) : work()
   /** A label above or below its bar: the bar's own extreme and a marker's gap, where these are the candles' prices. In a
    *  pane of the indicator's own there are no candles, and it keeps the edge the pane has (below). ⭐ A second label on the
    *  same side of the same bar stands outside the first, never over it: `taken` is how far out that side is used. */
