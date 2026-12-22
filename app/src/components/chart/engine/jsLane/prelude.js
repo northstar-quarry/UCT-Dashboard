@@ -421,10 +421,16 @@ function __dvAccessor(bar, q) {
   // day's open and a past day carries that day's final values (12:50 on Dec 17 read the SMA 496.20, the day's final
   // 496.19; the morning's own close would have given 495.98). So a daily read here is the day the bar is inside
   // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
-  var inside = code === "D" && !sym && __dvResolution().isintraday === true;
+  // ⭐⭐⭐ (2026-12-21, MEASURED on Deepvue's REAL chart) A WEEKLY OR MONTHLY READ OF THE CHART'S SYMBOL is the period the bar
+  // is inside too, on a daily chart and below a day: community 284 (weekly EMA 9 / 8) on the owner's AMD daily chart read
+  // 482.92 / 481.63 on Mon 12-21, the week holding Monday (the last COMPLETED week gives 477.41 / 474.98), and so did its
+  // AMD 5 minute chart. A monthly read
+  // follows the same rule (not measured). Another symbol's weekly or monthly read stays the last completed period here.
+  var res0 = __dvResolution();
+  var inside = !sym && ((code === "D" && res0.isintraday === true) || ((code === "W" || code === "M") && (res0.isintraday === true || res0.isdaily === true)));
   // ⭐⭐ (2026-12-21, MEASURED on Deepvue) ANOTHER SYMBOL'S DAILY READ is the day the bar is inside too: an AMD 5 minute
   // chart's bar.symbol('spy') at '1D' read SPY's same-day close (719.14 on 12-17 10:35, 727.39 on 12-18 10:55), as AMD's
-  // own daily read did. (A WEEKLY read is not: the last completed week, measured; jsLaneWeeksOnDays.test.js.)
+  // own daily read did.
   var insideSym = code === "D" && !!sym && __dvResolution().isintraday === true && __readsSupplied !== null;
   // another symbol at the chart's own timeframe, read as its gaps mode says (__dvSymSeries)
   var fill = !!sym && !code && q.gaps !== "none" && __readsSupplied !== null;
@@ -480,7 +486,7 @@ function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   // ⭐⭐ (2026-12-20, SEC-06) ON AN INTRADAY CHART THE DAILY ACCESSOR WALKS THE DAILY BARS' OWN ARRAYS, as Deepvue's does:
   // daily.series is one value per DAILY bar and daily.index the day this bar is inside (the same day its values are,
   // SEC-15), read off the daily frame the host holds (scriptReads.js READ_RAW). A check run (no reads) holds no days.
-  if (inside) {
+  if (inside && code === "D") {
     var dcols = null;
     var draw = function (f) { return __readsSupplied === null ? [] : __readCol("", "D", f, "raw"); };
     var di = __readsSupplied === null ? null : __num(draw("index")[__i]);
@@ -1624,7 +1630,7 @@ function __tfTa(code, name, a, b, inside) {
   if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who() + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
   if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who() + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
   if (__readsSupplied === null) return null;
-  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && f === "D" ? "now" : 0)[__i]);
+  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && (f === "D" || f === "W" || f === "M") ? "now" : 0)[__i]);
 }
 // ⭐⭐ (2026-12-21, set n capability-N134: "list every distribution day of the last 25 sessions: its date, ...") THE DATE OF
 // A FINISHED DAY. bar.tf('D', 'day', k) is the day ("2026-12-04", as bar.session.day spells it) whose values
