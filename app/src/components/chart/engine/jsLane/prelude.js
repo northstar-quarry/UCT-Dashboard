@@ -2048,6 +2048,8 @@ var __parts = (function () {
       if (f !== undefined && f !== null && !Object.prototype.hasOwnProperty.call(FORMATS, f)) __refuse("script:object", who(r) + ": the format is one of " + Object.keys(FORMATS).join(", ") + ", not " + JSON.stringify(f));
       if (f && !blank && typeof v !== "number") __refuse("script:object", who(r) + ": '" + f + "' formats a number, not " + JSON.stringify(v));
       if (typeof v === "boolean") v = v ? "Yes" : "No";
+      // (2026-12-21, N535: "Max drawdown +0.62%" read as a gain) a drawdown is a size, never a result: no plus sign, no win colour
+      if (f === "signedPct" && /draw-?\s?down/i.test(String(row[0]))) f = "pct";
       var text = blank ? "n/a" : f ? FORMATS[f](v) : v;
       // ⛔ nothing else is coloured: a cell that names no colour or size is drawn in the chart's own table look ('objectTableLook.js')
       var ink = f === "signedPct" && !blank && shows(Math.abs(v), 2) ? (v > 0 ? pick(o.up, "#26A69A") : pick(o.down, "#EF5350")) : o.value;
@@ -2056,6 +2058,13 @@ var __parts = (function () {
       out.push(row.length < 2 ? [left] : [left, { text: text, color: pick(own.color, ink), bg: bg, size: sz }]);
     }
     return __draw.table(id, position, out, { bg: o.bg === null ? undefined : o.bg, border: o.border === null ? undefined : o.border });
+  }
+  // ⭐⭐ (2026-12-21, capability N535, 7 of 12 gradings: a trade's result printed as "0", "0.17", "-0.54") 'bar.fmt(value,
+  // format)': the text 'bar.rows' writes for that number, for a label or a cell written by hand. 'signedPct' is a result
+  // (+0.17%, -0.54%, and 0.00% for one that rounds to nothing, never -0.00%); a value there is none of reads "n/a".
+  function fmt(v, f) {
+    if (typeof f !== "string" || !Object.prototype.hasOwnProperty.call(FORMATS, f)) __refuse("script:object", "bar.fmt(value, format): the format is one of " + Object.keys(FORMATS).join(", ") + ", not " + JSON.stringify(f));
+    return typeof v === "number" && isFinite(v) ? FORMATS[f](v) : "n/a";
   }
   function pct(part, whole) {
     part = __num(part); whole = __num(whole);
@@ -2121,6 +2130,7 @@ var __parts = (function () {
     name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
+    name(bar, "fmt", fmt);
     // (2026-12-15) bar.gradient / bar.alpha were taken back out: bisect H measured them -- builds that reached for them washed
     // colours out (aesthetics -1.29 across set d; -4.9 on the ideas that used alpha). Colours stay '#RRGGBB(AA)' literals.
     name(bar.ta, "support", function (n) { return level(n, false); });
@@ -4189,6 +4199,8 @@ function __run(IN) {
     // (2026-12-16) how its number is shown in the legend: decimals (a count is 0), or as a volume (1.2M) or a percent
     if (typeof od.decimals === "number" && Math.floor(od.decimals) === od.decimals && od.decimals >= 0 && od.decimals <= 8) m3.decimals = od.decimals;
     if (od.format === "volume" || od.format === "percent") m3.format = od.format;
+    // (2026-12-21, N535) a percent that is a RESULT (a trade's return, a change): a marker's text from it carries its sign
+    else if (od.format === "signedPercent") { m3.format = "percent"; m3.signed = true; }
     // ⭐ (2026-12-20, headline HL1220 breadth-D003: a count axis printed "20000.00") a line, step or histogram in a pane of
     // its own whose every value is a whole number (a count, a streak, a stage) is shown without decimals, unless it says
     else if (od.decimals === undefined && (t3 === "line" || t3 === "histogram" || t3 === "step")
