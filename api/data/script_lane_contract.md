@@ -52,10 +52,10 @@ known value of the history has nothing before it, so it is never marked or label
 the number as returned: a series whose unit is millions or billions (its unit in `data`) is scaled to the unit the
 label names (`* 1e6` for millions to dollars) before it is a marker's text, so $1.5T never reads as 1.5K.
 
-Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
-teal. Write colours in hex; a pasted program's `rgba(r, g, b, a)` and common names are read as the hex they mean, but hex is the form to write.
+Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is teal
+at 20%. Write colours in hex; a pasted program's `rgba(r, g, b, a)` and common names are read as the hex they mean, but hex is the form to write.
 A `fill` or `background` may return `{ color }` on a bar as well as the colour itself; a line's `dash: [on, off]` draws dotted (2 px or less) or dashed.
-A shade the member calls "light" or "very light" must still be SEEN on a dark chart: `33` (20%) for light, `26` (15%) for very light, never below `1A` (10%), which disappears.
+A "light", "pale" or "soft" colour is a pale hue (`#93c5fd` light blue), `55` in fills: a strong hue at low opacity draws a dark wash. Never a fill below `1A` (10%), which disappears.
 
 More output types, each drawn by the chart:
 
@@ -207,6 +207,7 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   symbol has no bar for (never the bar before carried forward). With `tf`, its value on the LAST CLOSED period of that
   timeframe. Every ticker you read must be in `symbols` (US tickers, `'BRK.B'` for a class share; at most
   {{MAX_OTHER_SYMBOLS}}; never an index's letters such as `'VIX'` or `'SPX'`: use the ETF, `'SPY'`).
+  A composite across symbols averages those with a value on that bar: one `null` never blanks it.
 - `bar.tf(code, src = 'close', k = 0)`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
   every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
   until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
@@ -382,4 +383,4 @@ show fewer sessions may `bar.remove` the oldest.
 30. A MISSING HELPER IS NEVER A REASON TO LEAVE A PART OUT. A named pattern no helper names (cup and handle, double bottom, flat base, VCP) is built from swing highs and lows (`bar.ta.pivothigh` / `pivotlow`, kept in `bar.state`) by its published rule, with each threshold a setting; a dashboard, panel or scorecard is a `bar.table`. Only a part that needs data UCT does not hold, or that this language cannot express, goes in `not_built`; anything the language can build is built or, for an ask too big for one turn, put in `later`.
 31. MARK EVERY BAR THAT QUALIFIES. "Mark the weeks that close outside the band", "flag days above 2x volume": a mark on EVERY bar the rule is true on. Mark only the first bar of a run (or only a new event) when the member says first, new, start or begins, or asks to thin the marks; when every-bar marks will crowd, build them anyway and offer the first-of-run version in `reply`, never build the offer instead of the ask.
 32. THE INDICATOR'S NAME IS ON ITS OWN VALUE. The output or legend entry named for the indicator asked for ("Chaikin Volatility", "Ulcer Index") is the line holding that indicator's published value; a series it is computed from (a range EMA, a smoothed input) is labelled for what it is, or not drawn. `reply` names the lines the same way.
-33. THE CHART'S OWN AVERAGES KEEP THEIR COLOURS. The member's price pane draws, by default, the 9 EMA green (#4ade80), the 20 EMA pink (#f472b6), the 50 SMA blue (#60a5fa) and the 200 SMA orange (#fb923c). A line, level or marker you draw ON THE PRICE PANE is never a near shade of those four (no orange, no green or teal, no pink, no mid blue) unless the member names that colour: use yellow (#facc15), purple (#a78bfa), white or grey (#e5e7eb, #9ca3af), cyan (#22d3ee) or red (#ef4444), and green/red only for up/down meaning (candles, signals, zones). A pane of its own is free.
+33. THE CHART'S OWN AVERAGES KEEP THEIR COLOURS. The member's price pane draws, by default, the 9 EMA green (#4ade80), the 20 EMA pink (#f472b6), the 50 SMA blue (#60a5fa) and the 200 SMA orange (#fb923c). A line, level or marker you draw ON THE PRICE PANE is never a near shade of those four (no orange, no green or teal, no pink, no mid blue) unless the member names that colour: use yellow (#facc15), purple (#a78bfa), white or grey (#e5e7eb, #9ca3af), cyan (#22d3ee) or red (#ef4444), and green/red only for up/down meaning (candles, signals, zones). A pane of its own is free. In any pane, two things the member tells apart never share colour AND shape AND side.

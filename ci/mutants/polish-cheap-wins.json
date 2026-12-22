@@ -1,0 +1,186 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, shortfall themes: the cheap wins) a first build that only draws reads its named values in the legend (door_legend_reading); three sentences of the writer's contract; the two offers about the look in a trader's words; one \"Not included\" list in the dock with each part once; the door's own leads said in the member's words in the dock.",
+ "mutants": [
+  {
+   "id": "PC-1",
+   "mutant": "a build that draws a table has its numbers put in the legend as well (rule 29)",
+   "file": "api/services/door_legend_reading.py",
+   "from": "        if block is None or _TABLE_CALL.search(source):\n",
+   "to": "        if block is None:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_every_other_program_is_returned_as_it_was"
+  },
+  {
+   "id": "PC-2",
+   "mutant": "the writer's own choice of which value reads in the legend is overridden",
+   "file": "api/services/door_legend_reading.py",
+   "from": "            if kind is None or kind.group(1) not in _QUIET_TYPES or _LEGEND_KEY.search(spec):\n",
+   "to": "            if kind is None or kind.group(1) not in _QUIET_TYPES:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_every_other_program_is_returned_as_it_was"
+  },
+  {
+   "id": "PC-3",
+   "mutant": "a build with a line or a marker is mended too",
+   "file": "api/services/door_legend_reading.py",
+   "from": "            if kind is None or kind.group(1) not in _QUIET_TYPES or _LEGEND_KEY.search(spec):\n",
+   "to": "            if kind is None or _LEGEND_KEY.search(spec):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_every_other_program_is_returned_as_it_was"
+  },
+  {
+   "id": "PC-4",
+   "mutant": "the stand-in output a draw-only program declares is read in the legend",
+   "file": "api/services/door_legend_reading.py",
+   "from": "                if _stand_in(source, m.group(2)):\n                    return []\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_every_other_program_is_returned_as_it_was"
+  },
+  {
+   "id": "PC-5",
+   "mutant": "the declaration is never added",
+   "file": "api/services/door_legend_reading.py",
+   "from": "    return source[:block[0]] + _ENTRY.sub(declared, body) + source[block[1]:]\n",
+   "to": "    return None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_CASE_each_named_value_of_a_draw_only_build_is_declared_for_the_legend"
+  },
+  {
+   "id": "PC-6",
+   "mutant": "the kill switch is not read",
+   "file": "api/services/door_legend_reading.py",
+   "from": "        if not on() or not isinstance(source, str) or _LEGEND_WORD.search(str(message or \"\")):\n",
+   "to": "        if not isinstance(source, str) or _LEGEND_WORD.search(str(message or \"\")):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_the_kill_switch_turns_it_off"
+  },
+  {
+   "id": "PC-7",
+   "mutant": "a follow-up edit is mended like a first build",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if problem is None and prior is None and not declined:\n                    from api.services import door_legend_reading as _legend\n",
+   "to": "                if problem is None and not declined:\n                    from api.services import door_legend_reading as _legend\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_CONTROL_THE_TURN_a_follow_up_keeps_what_the_writer_sent"
+  },
+  {
+   "id": "PC-8",
+   "mutant": "the turn never mends a first build",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    read = _legend.mend(source, message)\n",
+   "to": "                    read = None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_TURN_a_first_build_ships_with_its_readings_on_one_call"
+  },
+  {
+   "id": "PC-9",
+   "mutant": "the route tag is not one the telemetry stores",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"mended_legend_reading\",\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_the_route_tag_is_one_the_telemetry_stores"
+  },
+  {
+   "id": "PC-10",
+   "mutant": "crowded marks are offered to the member in the check's own words",
+   "file": "api/services/door_finding_words.py",
+   "from": "    \"marks-crowded\": marks_crowded,\n",
+   "to": "    \"marks-crowded\": lambda f: f.sentence,\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_CASE_crowded_marks_are_offered_in_a_traders_words_with_every_number"
+  },
+  {
+   "id": "PC-11",
+   "mutant": "a level off screen is said in the check's own words",
+   "file": "api/services/door_finding_words.py",
+   "from": "    \"level-off-view\": level_off_view,\n",
+   "to": "    \"level-off-view\": lambda f: f.sentence,\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_THE_CASE_a_level_off_screen_is_said_plainly_and_the_chart_setting_says_what_it_does"
+  },
+  {
+   "id": "PC-12",
+   "mutant": "the composite sentence is gone from the writer's contract",
+   "file": "api/data/script_lane_contract.md",
+   "from": "  A composite across symbols averages those with a value on that bar: one `null` never blanks it.\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_the_composite_sentence_sits_with_the_read_of_another_symbol"
+  },
+  {
+   "id": "PC-13",
+   "mutant": "a light colour is a strong hue at low opacity again",
+   "file": "api/data/script_lane_contract.md",
+   "from": "is a pale hue (`#93c5fd` light blue), `55` in fills: a strong hue at low opacity draws a dark wash.",
+   "to": "must still be SEEN on a dark chart: `33` (20%) for light.",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_the_light_colour_sentence_replaced_the_low_opacity_advice"
+  },
+  {
+   "id": "PC-14",
+   "mutant": "the tell-apart sentence is gone from the colour rule",
+   "file": "api/data/script_lane_contract.md",
+   "from": " In any pane, two things the member tells apart never share colour AND shape AND side.",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_polish_cheap_wins.py",
+   "expectRed": "test_the_tell_apart_sentence_is_in_the_colour_rule"
+  },
+  {
+   "id": "PC-15",
+   "mutant": "only the first \"Not included\" sentence is listed; the second stays in the text",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "  for (let n = 0; n < NOT_INCLUDED_MAX; n += 1) {",
+   "to": "  for (let n = 0; n < 1; n += 1) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
+   "expectRed": "keeps the wording that says more"
+  },
+  {
+   "id": "PC-16",
+   "mutant": "a part said twice is listed twice",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "doesNot: groups.length > 1 ? oncePerPart(groups) : (groups[0] || [])",
+   "to": "doesNot: groups.flat()",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
+   "expectRed": "keeps the wording that says more"
+  },
+  {
+   "id": "PC-17",
+   "mutant": "parts of one sentence are merged when they look alike",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "all.some((y, j) => j !== i && y.group !== x.group",
+   "to": "all.some((y, j) => j !== i",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/notIncludedOnce.test.js",
+   "expectRed": "parts of ONE sentence are never merged"
+  },
+  {
+   "id": "PC-18",
+   "mutant": "the dock shows the door's \"UCT's check on N bars:\" lead as sent",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "  return text.replace(CHECK_ON, 'Tested on $1: ').replace(BARE_LEAD,",
+   "to": "  return text.replace(BARE_LEAD,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
+   "expectRed": "a finding on named bars reads"
+  },
+  {
+   "id": "PC-19",
+   "mutant": "the dock shows the bare leads as sent",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": ".replace(BARE_LEAD, (whole, before, first) => before + first.toUpperCase())",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
+   "expectRed": "a bare lead goes and the sentence starts with its own capital"
+  },
+  {
+   "id": "PC-20",
+   "mutant": "the dock rewords the script lanes only, not a built or edited formula",
+   "file": "app/src/components/chart/builder/studio/dockText.js",
+   "from": "    const shown = shownLine(f.text, tableRows)\n    const own = ownLinesInMemberWords(lead) ||",
+   "to": "    const shown = withTableRead(f.text, tableRows)\n    const own = ownLinesInMemberWords(lead) ||",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/ownLinesMemberWords.test.js",
+   "expectRed": "the dock shows no internal lead"
+  }
+ ]
+}

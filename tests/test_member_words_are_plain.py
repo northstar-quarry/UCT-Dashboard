@@ -38,6 +38,11 @@ AS_FOUND = {
     "hardcoded-asked": "the number 20 you named is fixed in the code, not a setting",
     "lookahead": ("`Trend` changes its past values when newer bars arrive (look-ahead: bar 212 reads None with the newer "
                   "bars and 101.5 without them)"),
+    # (2026-12-22) the two offers about the look (`door_self_verify.check_crowded`, `check_level_view`)
+    "marks-crowded": ("`Up` marks 90 of 260 bars, in runs; if the chart reads as crowded, it can mark only the first bar "
+                      "of each run instead (ask for one mark per occurrence)"),
+    "level-off-view": ("`Pivot` at 512.4 sits above the bars in view (480.1 to 495.6), so it is off the chart; turn off "
+                       "Scale price chart only in Chart Settings, or zoom out, to see it"),
 }
 
 
@@ -77,9 +82,12 @@ def test_CONTROL_plain_words_pass_the_rail(text):
 
 
 def test_CONTROL_the_sentences_the_checks_write_would_fail_the_rail():
-    """What was said before: seven of the nine hold the check's vocabulary or code, so the rail below is not vacuous."""
+    """What was said before: seven of the eleven hold the check's vocabulary or code, so the rail below is not vacuous."""
     failing = {code for code, sentence in AS_FOUND.items() if not_plain(sentence)}
-    assert failing == set(AS_FOUND) - {"day-from-one-bar", "paint-withheld"}
+    assert failing == set(AS_FOUND) - {"day-from-one-bar", "paint-withheld", "marks-crowded", "level-off-view"}
+    # (2026-12-22) the two offers about the look held no listed word either ("in runs", "one mark per occurrence", a
+    # chart setting named and not explained): their sentences are pinned in `tests/test_polish_cheap_wins.py`
+    assert "in runs" in AS_FOUND["marks-crowded"] and "bars in view" in AS_FOUND["level-off-view"]
     # these two held no listed word ("one bar", "this door"): each has its sentence pinned (the next test,
     # `tests/test_door_finding_words.py`)
     assert "one bar" in AS_FOUND["day-from-one-bar"] and "this door" in AS_FOUND["paint-withheld"]
