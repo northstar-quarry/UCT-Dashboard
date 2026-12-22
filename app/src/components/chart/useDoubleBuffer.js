@@ -1036,17 +1036,17 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const namedTf = ti && ti.sym === f && ftf != null && String(ti.tf) !== String(ftf) && _now() - ti.at <= TF_INTENT_MS && !cutoffRef.current ? String(ti.tf) : null
       // ⭐ (2026-12-22, LIST_NAME_WAIT_MS) the front is a row a list named around the symbol it came from, and no list has
       // named the rows around it yet: the habitual timeframe waits for that (one re-plan at the wait's end)
+      // (a target on the front's own symbol is the habitual timeframe: shadowTargetsFor found no row)
       clearTimeout(listTimer); listTimer = 0
-      let habitNow = habit
-      if (!namedTf && habit.length && !shadowTargetsFor(f, ftf, []).length) {
+      let full = namedTf ? [{ sym: f, tf: namedTf }] : shadowTargetsFor(f, ftf, habit)
+      if (!namedTf && full.length && full[0].sym === f) {
         const cf = cameFromRef.current
         const left = cf.sym === f && cf.from ? cf.at + LIST_NAME_WAIT_MS - _now() : 0
         if (left > 0 && listNamedRow(cf.from, f)) {
-          habitNow = []
+          full = []
           listTimer = setTimeout(() => { listTimer = 0; if (alive) schedule() }, left + TYPED_EXPIRY_PAD_MS)
         }
       }
-      const full = namedTf ? [{ sym: f, tf: namedTf }] : shadowTargetsFor(f, ftf, habitNow)
       // (review of #3744) the layer HOLDING the target is hot: its feed keeps the short gap (boardVisibility `vis.hot`)
       markHot(handles, b, full)
       // (review of #3008, F4) under a replay cutoff a hidden pane still on the front's own symbol (a habitual timeframe
