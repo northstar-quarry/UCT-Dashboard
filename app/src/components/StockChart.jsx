@@ -245,6 +245,7 @@ import { withPreviewInstance, stripPreview } from './chart/builder/studio/chartP
 import * as engineRegistry from './chart/engine/nativeRegistry'
 import { expandPaneParts, parsePartId, hiddenPanesOf } from './chart/engine/paneParts'
 import IndicatorChip from './chart/legend/IndicatorChip'
+import { phoneTapOpensMenu } from './chart/legend/phoneChipTap'
 // ⭐ THE LEGEND ROW FOR THE THINGS THAT ARE NOT ENGINE INSTANCES — the MA
 // overlays and the volume pane. They became removable with `chartDefaults`'s
 // overlay tombstone, so they get the eye / gear / ✕ the chips have always had.
@@ -8603,7 +8604,8 @@ function StockChartBody({
     chipHandlers && chipHandlers.onBodyTap ? { ...chipHandlers, onBodyTap: undefined } : chipHandlers
   ), [chipHandlers])
   const chipHandlersFor = (c) => (
-    chipReadoutHandlers !== chipHandlers && c && declaresReadout(engineRegistry.getDefinition(c.defId))
+    // (2026-12-21) ...and a chip of an indicator the member made: its menu is one tap away (`legend/phoneChipTap.js`)
+    chipReadoutHandlers !== chipHandlers && c && phoneTapOpensMenu(engineRegistry.getDefinition(c.defId), declaresReadout)
       ? chipReadoutHandlers
       : chipHandlers
   )
