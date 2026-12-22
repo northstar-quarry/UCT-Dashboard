@@ -148,6 +148,19 @@ describe("a pasted Deepvue indicator's drawings are under the candles", () => {
     expect(under.room).toBe(over.room)
     expect(under.stats.drawn).toEqual(over.stats.drawn)
   })
+  it('the price scale still makes room for its lines: on the price chart as on the canvas, in a pane of its own from them alone', () => {
+    const scale = (opts) => { const b = board(deepvue(line(2, 290, 20, 330)), opts); b.sync(); b.paint(); b.sync(); b.paint(); return b.box.candles.priceScale().getVisibleRange() }
+    const bare = (() => { const b = board(deepvue(line(2, 260, 20, 260))); b.sync(); b.paint(); return b.box.candles.priceScale().getVisibleRange() })()
+    const got = scale()
+    expect(got.to).toBeGreaterThanOrEqual(330)
+    expect(bare.to).toBeLessThan(330)
+    expect(got).toEqual(scale({ noCandles: true }))
+    const b = board(deepvue(`${line(2, 5, 20, 5)}; ${line(2, 500, 20, 500)}`, 'own'), { paneIndex: 1 }); b.sync()
+    const ys = strokes(b.paint().all, GREEN).map((l) => l.from[1])
+    const height = b.chart.panes()[1].getHeight()
+    expect(ys).toHaveLength(2)
+    ys.forEach((y) => { expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(height) })
+  })
   it('from a lower pane, a line and a box sent to the price chart are under its candles, once, by its scale; the rest stay in their pane', () => {
     const b = board(deepvue(`${line(2, 5, 20, 5)}; ${line(2, 250, 20, 250)}; bar.box(4, 270, 16, 230, { fillColor: '#445566', borderWidth: 0 })`, 'own'),
       { paneIndex: 1, onState: (s) => { s.lines[1].overlay = true; s.boxes[0].overlay = true } }); b.sync()
