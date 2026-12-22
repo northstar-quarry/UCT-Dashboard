@@ -5329,6 +5329,18 @@
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
       ]
+    },
+    {
+      "key": "uct.tvRunStart.*",
+      "store": "sessionStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "First bar a script was calculated from (this tab, today)",
+      "pattern": true,
+      "files": [
+        "app/src/components/chart/engine/tvRunStartStamp.js"
+      ]
     }
   ]
 }

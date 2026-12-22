@@ -186,6 +186,10 @@ function reloaded(key, nowMs) {
   } catch { return null }
 }
 
+function remember(key, { t, rule, chunk }, nowMs) {
+  try { sessionStorage.setItem(STORE + key, JSON.stringify({ t, rule, chunk, day: today(nowMs) })) } catch { /* private mode */ }
+}
+
 /** `tvRunStartStampOf` for a chart on this page, latched per series (every chart of one series agrees). */
 export function tvRunStartFor(args, nowMs = Date.now()) {
   const key = seriesKey(args)
@@ -195,9 +199,7 @@ export function tvRunStartFor(args, nowMs = Date.now()) {
     _held.delete(key)
     _held.set(key, stamp)
     if (_held.size > KEEP) _held.delete(_held.keys().next().value)
-    if (stamp.proven) {
-      try { sessionStorage.setItem(STORE + key, JSON.stringify({ t: stamp.t, rule: stamp.rule, chunk: stamp.chunk, day: today(nowMs) })) } catch { /* private mode */ }
-    }
+    if (stamp.proven) remember(key, stamp, nowMs)
   }
   return stamp
 }
@@ -206,5 +208,5 @@ export function tvRunStartFor(args, nowMs = Date.now()) {
 export function __resetTvRunStarts({ reload = false } = {}) {
   _held.clear()
   if (reload) return
-  try { for (const k of Object.keys(sessionStorage)) if (k.startsWith(STORE)) sessionStorage.removeItem(k) } catch { /* none */ }
+  try { for (const k of Object.keys(sessionStorage)) if (k.startsWith(STORE)) sessionStorage.removeItem(STORE + k.slice(STORE.length)) } catch { /* none */ }
 }
