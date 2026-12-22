@@ -504,6 +504,10 @@ GATE_READ_PATHS = (
     "api/services/implied_move.py",
     "api/services/indicator_alert_evaluator.py",
     "api/services/indicator_alert_service.py",
+    # READ BY app/src/components/chart/IndicatorAlertPopover.defaults.test.jsx (f046960587, 2026-12-21), which readFileSync's
+    # them for the evaluator's 60 s start and the in-app write rule: a change here CAN change a suite result. Exact paths.
+    "api/main.py",
+    "api/services/watchlist_alert_service.py",
     "api/services/indicator_compute.py",
     "api/services/setup_grade.py",
     "api/services/voice_client_action_tools.py",

@@ -23,7 +23,10 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import asked_colours
+from api.services import edit_keeps_rest
 from api.services import picture_parts
+from api.services import picture_reads
 from api.services import code_paste, cookbook
 from api.services import js_examples
 from api.services import door_repair_log, door_self_verify
@@ -104,6 +107,8 @@ TOOL = {
             # ⭐⭐ (2026-12-10, picture round 2) a picture build's parts, each drawn or left for the next step
             **({} if picture_parts.SIMPLE else {"parts": picture_parts.PARTS_FIELD}),
             "later": output_budget.LATER_FIELD,    # (2026-12-12) a very big ask: the parts left for one more press
+            # ⭐⭐ (2026-12-21) a picture build: what the picture PRINTS, which UCT holds the build's own run against
+            picture_reads.KEY: picture_reads.FIELD,
         },
         "required": ["disposition", "reply", "not_built"],
     },
@@ -2109,6 +2114,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     out[0]["content"] += ask_parts.checklist_text(message, prior, picture)   # ⭐⭐ (2026-12-13, rank 6) the ask's parts, listed
     if after_pine:
         out[0]["content"] += AFTER_PINE_NOTE
+    out[0]["content"] += picture_reads.ask_note(picture)   # ⭐⭐ (2026-12-21) what the picture prints, asked for
     out[0]["content"] = _sc.with_picture(out[0]["content"], picture)   # ⭐⭐ (2026-12-10) a picture turn's picture
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
@@ -2487,6 +2493,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             trace["js"]["edit"] = True
         verdicts: Dict[str, Any] = {}
         verify_repaired = False
+        picture_read = None     # ⭐⭐ (2026-12-21) what this turn's first answer said the picture prints (`picture_reads`)
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
 
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
@@ -2572,6 +2579,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if line not in said:
                     said = f"{said} {line}".strip()
             said = with_pane_note(said, source)
+            # (2026-12-21, set d multi_timeframe-D001) a no-repaint ask: how the higher-timeframe values are read, from the code
+            from api.services import closed_bar_note   # noqa: PLC0415
+            said = closed_bar_note.with_note(said, message, "js", source)
             said = with_drawing_cap_note(said, source)   # (2026-12-07 exam) a cap that cuts history is said
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
             said = without_false_drawing_limit(said, source)   # ⭐⭐ (2026-12-06 exam class D)
@@ -2589,10 +2599,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
             verdict = verified(source)
             trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
-            checked = door_self_verify.line_for(verdict)
+            # (2026-12-21) a data-series build whose check could not hold its read is told so (`door_selfcheck_data`)
+            from api.services import door_selfcheck_data   # noqa: PLC0415 -- read where it is used
+            checked = door_self_verify.line_for(verdict) or door_selfcheck_data.unchecked_line(verdict, source)
             for note in (checked, None if prior else door_self_verify.data_start_line(source)):   # (an edit does not say it again)
                 if note and note not in said:
                     said = f"{said} {note}".strip()
+            # ⭐⭐ (2026-12-21) the build that ships still differs from the member's picture: said, plainly
+            told = (picture_reads.disclosure(picture_reads.differences(answer, declared_outputs(source), verdict, chart))
+                    if picture else "")
+            if told and told not in said:
+                trace["js"]["picture_said"] = True
+                said = f"{said} {told}".strip()
             said = without_repeated_advice(said, door_self_verify.advice_line(verdict), turns)
             # ⭐⭐ (2026-12-19, dev asks M030 / M012) no sentence twice in one reply, and no closing offer the member
             # already left behind on an earlier turn (`reply_says_once`; DOOR_REPLY_SAYS_ONCE=off: as written)
@@ -2754,6 +2772,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if held != source:
                     trace["js"]["colours_kept"] = True
                     source = answer["source"] = held
+            # ⭐⭐ (2026-12-21, rig set m M032 / M024: "a small green triangle" kept the house teal) a green the member GAVE
+            # to something, standing as the house teal, is written as the authority's green here, with no call
+            greened = asked_colours.mended(source, message)
+            if greened != source:
+                trace["js"]["asked_green"] = True
+                source = answer["source"] = greened
             listed = with_listed_reads(source)
             if listed != source:
                 trace["js"]["listed_reads"] = True
@@ -2864,6 +2888,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if stale:
                     note = stale_names_note(stale)
                     trace["js"]["stale_names"] = stale
+                # ⭐⭐ (2026-12-21, rig grades "edit side effects") a kept part whose declared look or bounds moved with no
+                # word of the member's asking for it is named in the same note (`edit_keeps_rest`); never after one of
+                # UCT's own checks sent the program back, whose repair may be the change
+                side = ([] if fallback is not None or verify_repaired else
+                        edit_keeps_rest.unasked_changes(prior.get("source"), source, message, "js"))
+                if side:
+                    trace["js"]["edit_side_effects"] = side
+                    note = edit_keeps_rest.with_changes(note, side, "js")
                 if note:
                     rewrite_repaired = True
                     fallback = (answer, reply, source)
@@ -2886,6 +2918,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 fallback = (answer, reply, source)
                 trace["js"]["empty_reply"] = True
                 messages = _with_repair(messages, tool_use_id, answer, EMPTY_REPLY_REPAIR)
+                continue
+            # ⭐⭐ (2026-12-21) any other colour the member GAVE to something that no colour in the program is: sent back
+            # once while a call is left and the turn has room; this program is the fallback
+            unmet = (asked_colours.missing(source, message)
+                     if problem is None and fallback is None and extra_state["attempts"] < MAX_CALLS and hint_fits else [])
+            if unmet:
+                fallback = (answer, reply, source)
+                trace["js"]["asked_colour"] = [word for _family, word, _part in unmet]
+                messages = _with_repair(messages, tool_use_id, answer, asked_colours.repair_note(unmet, "js"))
                 continue
             # ⭐⭐ (frontier F118) a price-pane output on another scale from price: a hint, once, while a call is left
             if (problem is None and scale and fallback is None and extra_state["attempts"] < MAX_CALLS
@@ -2919,6 +2960,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 found = (list(verdict.findings) + door_self_verify.offered_parts(reply, message)
                          + door_self_verify.missing_conditions(source, message, (door_self_verify.chart_of(chart) or (None, None))[1])
                          + ask_parts.missing(source, message, prior, picture))   # ⭐⭐ (2026-12-13, rank 6) a listed part dropped
+                # ⭐⭐ (2026-12-21, picture-P015 / -P011) a picture build whose run differs from what the picture prints
+                # (a marker count, a line's value), on the member's own chart only: a finding for the same one repair
+                if picture:
+                    picture_read = picture_reads.carried(answer, picture_read)
+                    differs = picture_reads.differences(answer, declared_outputs(source), verdict, chart)
+                    if differs:
+                        trace["js"]["picture_differs"] = [f"{d['kind']}:{d['key']}" for d in differs]
+                        found = found + picture_reads.findings(differs)
                 # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
                 # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said

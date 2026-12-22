@@ -601,6 +601,40 @@ def bar_date(t: Any) -> Optional[_dt.date]:
         return None
 
 
+#: the seconds in a day: an instant that is a whole number of them is a midnight in UTC
+_DAY_S = 86400
+
+
+def _unix_seconds(t: Any) -> Optional[float]:
+    """A bar key that is an instant (unix seconds or milliseconds), in seconds; None for a ``YYYYMMDD`` key or no number."""
+    if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or 19000101 <= t <= 99991231:
+        return None
+    return t / 1000.0 if t > 1e11 else float(t)
+
+
+def session_date(bars: Sequence[Mapping[str, Any]], i: int = -1) -> Optional[_dt.date]:
+    """⭐⭐ (2026-12-21, rig grades on N118: "self-check dates are given in UTC, a day late") THE DAY A MEMBER IS TOLD FOR BAR
+    ``i`` OF ``bars``: the exchange's own (New York) session day, the ONE place a said date comes from. `bar_date` reads one
+    key alone, and takes an instant at midnight UTC for a daily bar; among intraday bars that instant is the 19:00 New York
+    bar of the evening before (extended hours, in winter time), so a mark on that bar was said a day late, and so was
+    "ending ..." where it is the session's last bar. Here the series says which it is: where a neighbour of the bar is
+    keyed inside a day, the bars are intraday and a midnight-UTC key is dated in New York too. Never raises."""
+    try:
+        t = bars[i].get("t")
+        day = bar_date(t)
+        secs = _unix_seconds(t)
+        if day is None or secs is None or secs % _DAY_S:
+            return day
+        n = len(bars)
+        at = i if i >= 0 else n + i
+        near = [_unix_seconds(bars[j].get("t")) for j in range(max(0, at - 2), min(n, at + 3)) if j != at]
+        if any(x is not None and x % _DAY_S for x in near):
+            return _dt.datetime.fromtimestamp(secs, tz=zoneinfo.ZoneInfo("America/New_York")).date()
+        return day
+    except Exception:                                  # noqa: BLE001 -- a date that cannot be read is not said
+        return None
+
+
 def _day(d: Optional[_dt.date]) -> str:
     return f"{d.day} {d.strftime('%b')}" if d else "an unknown day"
 
@@ -1099,10 +1133,43 @@ def _label_chars(spec: Mapping[str, Any]) -> int:
     return n + (NUMBER_LABEL_CHARS if spec.get("textFrom") else 0)
 
 
+#: ⭐⭐ (2026-12-21, rig ask capability N535: "the self-check found the overlapping result labels but offered the fix to the
+#: member") THE CHECK SAYS ONLY AN OVERLAP THE CHART STILL SHOWS. The chart now writes the text of one output's marks a row
+#: apart where two would overlap, up to this many rows out (`markerTextRows.js::MAX_ROWS_OUT`), for every mark it draws
+#: with its own glyphs. ⛔ Not the chart library's four shapes, which write their own text, nor a label bubble (its words
+#: are inside it), nor the texts of two DIFFERENT outputs (each output is painted alone): those overlap as before and are
+#: still said. `tests/test_door_labels_overlap_agrees.py` reads the chart's own numbers, so the two cannot drift.
+MARK_TEXT_ROWS_OUT = 3
+LIBRARY_MARK_SHAPES = frozenset({"circle", "square", "arrowUp", "arrowDown"})
+BUBBLE_MARK_SHAPES = frozenset({"labelUp", "labelDown"})
+
+
+def chart_sets_mark_text_apart(spec: Mapping[str, Any]) -> bool:
+    """Does the chart itself keep this output's mark texts off each other? Only a shape it is known to draw with its own
+    glyphs: a mark whose shape is not told (an older check, a missing field) is counted as overlapping, as before."""
+    shape = spec.get("shape")
+    return isinstance(shape, str) and bool(shape) and shape not in LIBRARY_MARK_SHAPES and shape not in BUBBLE_MARK_SHAPES
+
+
+def marks_the_chart_cannot_set_apart(bars: Sequence[int], width: float) -> set:
+    """Of ONE output's labelled bars (in order, each text ``width`` bars wide): the ones still overlapping once the chart
+    has set them apart. Each text takes the first row, from its own outward, whose last text ends before it; with none
+    free it stays where it was, on the text of its own row."""
+    last: List[Optional[int]] = [None] * (MARK_TEXT_ROWS_OUT + 1)
+    hit: set = set()
+    for i in bars:
+        row = next((r for r, at in enumerate(last) if at is None or i - at >= width), None)
+        if row is None:
+            hit.update((last[0], i))
+            row = 0
+        last[row] = i
+    return hit
+
+
 def check_labels_overlap(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
     """⭐⭐ (2026-12-11, lane V) ADVICE: text labels on one side of the bars, in the bars in view, closer than their
     widths at the default zoom overlap into noise. The look may change text length, size or side; never which bars are
-    marked."""
+    marked. (2026-12-21) Not the texts the chart sets apart itself (`chart_sets_mark_text_apart`)."""
     sides: Dict[str, List[tuple]] = {}
     for key, spec in _outputs(meta).items():
         if spec.get("type") != "marker" or spec.get("hidden"):
@@ -1119,9 +1186,14 @@ def check_labels_overlap(meta: Mapping[str, Any], columns: Mapping[str, Any]) ->
     for side, marks in sides.items():
         marks.sort(key=lambda m: m[0])
         hit: set = set()
-        for (i, wi, _, _), (j, wj, _, _) in zip(marks, marks[1:]):
+        for (i, wi, ki, si), (j, wj, kj, _) in zip(marks, marks[1:]):
+            if ki == kj and chart_sets_mark_text_apart(si):
+                continue                                  # one output's own texts: counted row by row, below
             if j - i < (wi + wj) / 2:
                 hit.update((i, j))
+        for key in dict.fromkeys(m[2] for m in marks if chart_sets_mark_text_apart(m[3])):
+            own = [m for m in marks if m[2] == key]
+            hit |= marks_the_chart_cannot_set_apart([m[0] for m in own], own[0][1])
         if hit:
             key, spec = marks[0][2], marks[0][3]
             out.append(Finding("labels-overlap", key,
@@ -1471,6 +1543,10 @@ def check_pane_empty(meta: Mapping[str, Any], columns: Mapping[str, Any], drawin
     return [Finding("pane-empty", next(iter(outs)), "nothing it declares shows a value on any bar")]
 
 
+#: (2026-12-21) the places of this many of an event's newest fires are kept in the run's record
+RECENT_FIRES = 60
+
+
 def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: Any = None) -> Dict[str, Any]:
     """(2026-12-10, plan step 4) WHAT THE RUN DREW, small: each output's type, label, colour, defined and distinct
     values and (for a marker, background or bar colour) the bars it fired on, and the engine's drawing facts as given
@@ -1486,6 +1562,8 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
                    "distinct": len({round(v, 9) for v in vals[:2000]})}
             if row["type"] in EVENT_TYPES + ("barcolor",):
                 row["fired"] = len(_fired(col))
+                # (2026-12-21) how far back from the newest bar its newest fires are, oldest first (`picture_reads`)
+                row["recent"] = [len(col) - 1 - i for i in _fired(col)[-RECENT_FIRES:]]
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
@@ -2050,6 +2128,10 @@ def _cell_facts(facts: Dict[str, Any], cells: Any, columns: Mapping[str, Any]) -
     return {**facts, "cells": len(cells), "blank": [_cell_name(c) for c in blank_cells(cells, columns)]}
 
 
+#: (2026-12-21) at most this many marks that never fired are said beyond the two the line names first (`verified_line`)
+SILENT_MARKS_SAID = 2
+
+
 #: the engine's name for a running total or extreme it cannot know: its source, or its first reset, is before the first bar
 UNKNOWN_START = "vwap:before-first-anchor"
 UNKNOWN_START_HINT = ("A running total or an all-time extreme (cumSince, cummax, cummin) stays unknown for ever when its source "
@@ -2106,6 +2188,14 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
         events = [e for e in facts.get("events") or [] if not (bars and e.get("on", e["count"]) > STATE_SHARE * bars)]
         named = [e for e in events if not _RAW_NAME.search(str(e["label"]))]
         said = named[:2] or (events[:1] if len(events) == 1 else [])
+        # ⭐⭐ (2026-12-21, shortfall triage #9: capability-N118, N496, strategy-D004) A MARK THAT NEVER FIRED IS SAID, wherever
+        # it sits in the build's list. The reply describes every mark the build declares ("yellow flags mark follow-through
+        # days", "a red X a stop-out"), and only the first two were said here: the third, which drew nothing on these bars,
+        # went unmentioned under a reply that promised it. An alert draws nothing on the chart, so it is not one of these.
+        # (one the states line below already names, "`Follow-through day` never showed; the other two did", is left to it)
+        silent = [e for e in named[2:] if not e["count"] and not e.get("unmarked")
+                  and str(e["label"]) not in [str(u) for u in facts.get("unseen") or []]][:SILENT_MARKS_SAID]
+        said = said + silent
         parts = []
         for e in said:
             name = f"`{e['label']}`" if e in named else "it"
@@ -2118,6 +2208,12 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
         results = facts.get("results") or []
         if results and bars and facts.get("tf"):
             longer = bars >= (CONFIRM_CAP.get(str(facts["tf"]).upper()) or CONFIRM_INTRADAY_CAP) - 1
+            # ⭐⭐ (2026-12-21, shortfall triage #9: capability-N535, 31 of 31 rig replies) ...AND ON AN INTRADAY CHART THEY ARE
+            # NEVER SAID. The member's chart loads `CHART_INTRADAY_BARS` by itself and calculates on its own newest bars, while
+            # this run reads what the bar store holds (4,019 five-minute bars on the rig): "the table reads Trades 80, Win rate
+            # 36.25%" sat under a stats panel reading 19 trades. A short intraday run is not the whole history, so the reply
+            # says where the numbers are, as it does for a capped daily run.
+            longer = longer or str(facts["tf"]).upper() not in CONFIRM_CAP
             names = [a for a, _ in results]
             reads = names if longer else [f"{a} {b}" for a, b in results]
             listed = ", ".join(reads[:-1]) + " and " + reads[-1] if len(reads) > 1 else reads[0]
@@ -2149,7 +2245,10 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
             # ⭐⭐ (2026-12-19, dev ask L016) ...unless every one of them recurs each session (`EACH_SESSION_SHARE`)
             away = away and not all(e.get("each_session") for e in marked)
             see = "; scroll back on the chart to see " + ("it" if sum(e["count"] for e in marked) == 1 else "them") if away else ""
-            out.append(_checked_on(facts) + "; ".join(parts) + see + ".")
+            # (a mark that never fired comes after "scroll back ... to see them": there is nothing of it to scroll back for)
+            quiet = parts[len(parts) - len(silent):] if silent else []
+            out.append(_checked_on(facts) + "; ".join(parts[:len(parts) - len(quiet)]) + see
+                       + "".join("; " + q for q in quiet) + ".")
         elif isinstance(facts.get("drawn"), Mapping) and bars and facts.get("tf"):
             # ⭐⭐ (2026-12-16) a build that only draws: where its newest drawing is, said only when the chart first shows none
             drawn, first = facts["drawn"], FIRST_VIEW_BARS.get(str(facts["tf"]).upper())
@@ -2692,7 +2791,7 @@ def drawn_fact(drawings: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dic
         if not isinstance(at, Mapping) or not isinstance(at.get("x"), int) or not bars:
             return None
         x = min(at["x"], len(bars) - 1)
-        on, newest = bar_date(bars[x].get("t")), bar_date(bars[-1].get("t"))
+        on, newest = session_date(bars, x), session_date(bars)
         if not on:
             return None
         last = _day(on) + (f" {on.year}" if newest and on.year != newest.year else "")
@@ -2724,7 +2823,7 @@ def _said_on(on: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[str]:
     """The day an event last fired, as the check line says it: "4 Dec", with the year when it is not the newest bar's
     (2026-12-12: "20 Dec" of last year read as this month). One place for a marker and an alert (ci mutant CL-3)."""
     last = _day(on) if on else None
-    if last and (newest := bar_date(bars[-1].get("t"))) and on.year != newest.year:
+    if last and (newest := session_date(bars)) and on.year != newest.year:
         last = f"{last} {on.year}"
     return last
 
@@ -2738,11 +2837,60 @@ def _alert_event(alerts: Any, bars: Sequence[Mapping[str, Any]]) -> Optional[Dic
     fired = sorted(i for i, said in alerts.items() if isinstance(i, int) and 0 <= i < len(bars) and said)
     if not fired:
         return None
-    last = _said_on(bar_date(bars[fired[-1]].get("t")), bars)
+    last = _said_on(session_date(bars, fired[-1]), bars)
     # ⭐ (2026-12-21, rig P5663mx6: 5 of 6 grades "tells the member to scroll back on the chart to see an alert that draws
     # nothing") an alert puts nothing on the chart, so `unmarked` keeps it out of the "scroll back ... to see" clause
-    return {"key": "__alert", "label": "Alert", "count": len(fired), "on": len(fired), "last": last, "unmarked": True,
+    return {"key": ALERT_KEY, "label": "Alert", "count": len(fired), "on": len(fired), "last": last, "unmarked": True,
             **({"back": len(bars) - 1 - fired[-1]} if last else {})}
+
+
+#: ⭐⭐ (2026-12-21, rig grades on M028, N118, N158: 53 notes "an alert added in a follow-up is never shown firing; only the
+#: source confirms it") AN ALERT THE PROGRAM CALLS IS ALWAYS COUNTED, AND SAID FIRST WHEN IT IS WHAT THE MEMBER ASKED FOR.
+#: `_alert_event` adds the alert to the line only when it fired on the bars read, and the check reads one year unless
+#: something else sends it to the chart's longer history: "add an alert when it crosses back above the lower level" over a
+#: year with no such cross shipped with no word of the alert at all. A program that calls `bar.alert(` and fired none is
+#: (1) counted on the longer history (`_verify_js`), (2) said as "`Alert` has not fired" on the bars the line names when it
+#: still fired none, and (3) put first among the events when the ask names an alert, so the two events the line says
+#: include it. An alert that never fired is a fact, never a finding: rare is what an alert may be for.
+_JS_ALERT_RX = re.compile(r"\bbar\s*\.\s*alert\s*\(")
+#: ...except one made only where the chart ends (`bar.isLast` in the same statement): it cannot fire on a finished bar, so
+#: its count over the history says nothing and is not said
+_JS_ALERT_LIVE_RX = re.compile(r"\bisLast\b[^;{}]{0,200}\{?[^;{}]{0,200}\bbar\s*\.\s*alert\s*\(")
+_ALERT_ASK_RX = re.compile(r"\b(?:alerts?|alarms?|notif(?:y|ies|ication)s?|ping\s+me|tell\s+me\s+when|let\s+me\s+know)\b", re.I)
+ALERT_KEY = "__alert"
+
+
+def calls_alert(source: Any) -> bool:
+    """Does this JavaScript program call `bar.alert(` on finished bars (`//` comments not read)? Never raises."""
+    if not isinstance(source, str):
+        return False
+    code = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+    return bool(_JS_ALERT_RX.search(code)) and not _JS_ALERT_LIVE_RX.search(code)
+
+
+def alert_uncounted(facts: Mapping[str, Any], source: Any) -> bool:
+    """Does the program call an alert that the run's facts hold no count of (it fired on none of the bars read)?"""
+    try:
+        return calls_alert(source) and not any(e.get("key") == ALERT_KEY for e in facts.get("events") or [])
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def with_alert_said(facts: Dict[str, Any], source: Any, message: Any) -> Dict[str, Any]:
+    """``facts`` with the program's alert as an event when it fired on no bar (count 0: "`Alert` has not fired"), and that
+    event first when the ask names an alert. Facts of a program that calls no alert are returned as they are. Never raises."""
+    try:
+        events = list(facts.get("events") or [])
+        if alert_uncounted(facts, source):
+            events.append({"key": ALERT_KEY, "label": "Alert", "count": 0, "on": 0, "last": None, "unmarked": True})
+        said = [e for e in events if e.get("key") == ALERT_KEY]
+        if not said:
+            return facts
+        if isinstance(message, str) and _ALERT_ASK_RX.search(message):
+            events = said + [e for e in events if e.get("key") != ALERT_KEY]
+        return {**facts, "events": events}
+    except Exception:                                  # noqa: BLE001 -- a fact that cannot be read is not said
+        return facts
 
 
 def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any],
@@ -2752,7 +2900,7 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
     for key, spec in outs.items():
         if spec.get("type") in EVENT_TYPES and not spec.get("hidden"):
             fired = _fired(columns.get(key))
-            on = bar_date(bars[fired[-1]].get("t")) if fired and fired[-1] < len(bars) else None
+            on = session_date(bars, fired[-1]) if fired and fired[-1] < len(bars) else None
             last = _said_on(on, bars)
             # ⭐⭐ (2026-12-16, dev ask L016: "`Last hour` fired 180 times" over about 15 shaded sessions) a shading is on
             # for a stretch of bars: it is counted by its stretches, and `on` keeps its bars (`STATE_SHARE`)
@@ -2766,8 +2914,8 @@ def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[s
     if said:
         events.append(said)
     lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
-    return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
-            "to": str(bar_date(bars[-1].get("t")) or ""), "events": events, "lines": lines,
+    return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(session_date(bars, 0) or ""),
+            "to": str(session_date(bars) or ""), "events": events, "lines": lines,
             "lookahead_checked": lookahead_checked}
 
 
@@ -2803,11 +2951,11 @@ def last_values(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
                 continue
             row: Dict[str, Any] = {"label": _label(key, spec), "value": float(f"{float(col[at]):.6g}")}
             if at < len(bars) - 1:
-                row["on"] = str(bar_date(bars[at].get("t")) or "")
+                row["on"] = str(session_date(bars, at) or "")
             out.append(row)
             if len(out) >= LAST_VALUES_MAX:
                 break
-        return {"last_values": out, "last_on": str(bar_date(bars[-1].get("t")) or "")} if out else {}
+        return {"last_values": out, "last_on": str(session_date(bars) or "")} if out else {}
     except Exception:                                  # noqa: BLE001 -- a fact that cannot be read is not said
         return {}
 
@@ -3246,7 +3394,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             return held["rows"]
         try:
             try:
-                given = supply(rows)
+                from api.services import door_selfcheck_data
+                given = door_selfcheck_data.gathered(supply, rows, sym)   # (2026-12-21) figures on their way are waited for
             except der.NotSupplied as why:             # the figures are not in hand yet: not run, nothing said
                 return _skip(v, "supply-missing", str(why)[:120])
             run_started = time.perf_counter()      # (`time.monotonic` steps 16 ms at a time on Windows)
@@ -3319,7 +3468,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
-                             or counted_short(v.facts, meta, cols) or v.facts.get("results")):
+                             or counted_short(v.facts, meta, cols) or v.facts.get("results")
+                             or alert_uncounted(v.facts, source)):
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = history()
             again = None
@@ -3348,6 +3498,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         reach = unseen_states(reached[0], reached[1], message)
         if reach:
             v.facts = {**v.facts, "unseen": reach["unseen"], "seen_states": reach["seen"]}
+        v.facts = with_alert_said(v.facts, source, message)   # (2026-12-21) the program's alert: counted, and said
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         # ⭐⭐ (2026-12-21) a mark on every bar that is the member's own level holding on every bar: advice, not a repair
         v.findings, held_level = held_member_level(v.findings, source, meta, cols, rows,

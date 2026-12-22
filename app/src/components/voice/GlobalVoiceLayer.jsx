@@ -4,8 +4,8 @@ import useRealtimeSession from '../../hooks/useRealtimeSession'
 import useWakeWord from '../../hooks/useWakeWord'
 import usePushToTalkHotkey from '../../hooks/usePushToTalkHotkey'
 import useProactiveVoice from '../../hooks/useProactiveVoice'
-import useChartIndicatorBus from '../../hooks/useChartIndicatorBus'
 import AudioPlayerBar from './AudioPlayerBar'
+import ChartIndicatorBusGate from './ChartIndicatorBusGate'
 import FloatingOrb from './FloatingOrb'
 import { useOrbHidden } from './orbVisibility'
 import TranscriptBubble from './TranscriptBubble'
@@ -29,13 +29,6 @@ function VoiceMounts() {
   // (Compass Settings → "Compass can speak proactive alerts"). The hook
   // is a no-op when the toggle is off; backend gates the unspoken queue.
   useProactiveVoice()
-  // ⭐ THE OTHER HALF OF THE CHART BUS. `chartBus.addIndicator()` has emitted
-  // `uct:chart:add-indicator` since the voice tool shipped and NOTHING has ever
-  // listened — `subscribeAll` had no call site in `app/src` — while the server
-  // already answered "Adding atr." So Compass reported success and the chart did
-  // not move. This is the listener; see `useChartIndicatorBus` for why it is
-  // mounted here, once, instead of once per chart.
-  useChartIndicatorBus()
   // Batch 10a: when an agent emits route_to_agent, start a fresh session
   // in the target agent's context.
   useEffect(() => {
@@ -50,6 +43,13 @@ function VoiceMounts() {
   }, [connect])
   return (
     <>
+      {/* ⭐ THE OTHER HALF OF THE CHART BUS. `chartBus.addIndicator()` emitted `uct:chart:add-indicator` from the day the
+          voice tool shipped and nothing listened, while the server had already answered "Adding atr.": Compass reported
+          success and the chart did not move. The listener is the indicator-bus hook (hooks/), mounted ONCE, here and not
+          once per chart (its header). Since 2026-12-21 it is mounted through this gate, which loads it on the first
+          add-indicator event: mounted directly, its chart-engine imports rode this chunk onto every page (759 KB
+          compressed, measured; the gate's header). */}
+      <ChartIndicatorBusGate />
       {!orbHidden && <FloatingOrb context="global" />}
       <TranscriptBubble />
       <VoiceErrorBanner

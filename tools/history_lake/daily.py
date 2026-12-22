@@ -56,7 +56,11 @@ else:
     from . import bucketing, lake_state, server_volume, spike_repairs
 HEAVY_LOCK = Path(r"C:\Users\Patrick\uct-clips\tools\heavy_lock.py")
 SERIES_PERIOD = {"1": "month", "5": "quarter", "15": "year", "30": "year", "60": "year", "60e": "year"}
-BACKUP_KEEP_DAYS = 7
+# (2026-12-22) 2, was 7. A backup is the packs one run is about to rewrite (~1.5-1.8 GB on the production PC), a run
+# happens three times a day, and every run that ends OK has published and VERIFIED the packs it rewrote: seven days
+# kept ~21 copies (~35 GB) on a disk that fell to 5.5 GB free on 12-21 (the chart rig skips its pairs under 10 GB).
+# Two days still covers a weekend of failed runs.
+BACKUP_KEEP_DAYS = 2
 REFERENCE_SYMBOL = "SPY"
 EXIT_OK, EXIT_FAILED, EXIT_BEHIND = 0, 1, 3
 

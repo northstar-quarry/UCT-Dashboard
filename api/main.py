@@ -13564,6 +13564,8 @@ from api.routers import device_login as device_login_router  # noqa: E402  (iOS 
 app.include_router(device_login_router.router)
 from api.routers import app_extensions as app_extensions_router  # noqa: E402  (iOS/Android lane X11: widgets + share)
 app.include_router(app_extensions_router.router)
+from api.routers import app_live_activity as app_live_activity_router  # noqa: E402  (uct-ios lane L: lock-screen watch, dark)
+app.include_router(app_live_activity_router.router)
 from api.routers import data_exports as data_exports_router  # noqa: E402  (FT-041/042/043, dark)
 app.include_router(data_exports_router.router)
 from api.routers import skill_file as skill_file_router  # noqa: E402  (TERM-061/BRK-06/FT-040, T-16: public skill file + whitelist)
