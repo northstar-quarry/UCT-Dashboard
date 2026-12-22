@@ -37,7 +37,8 @@ import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
 import styles from './Layout.module.css'
 import { syncStatusBar, syncThemeColor } from '../lib/statusBar'
-import { hasNativeCapability } from '../lib/nativeBridge'
+import { hasNativeCapability, isMobileApp } from '../lib/nativeBridge'
+import AppOnboardingGate from './mobile/AppOnboardingGate'
 import { rememberScroll, flushScrollMemo, savedScroll, restoreScroll } from '../lib/scrollMemo'
 import { wireStatusBarTap } from '../lib/statusBarTap'
 // X7 `?hub=SYM` on any page + Lane Y4's place recorder ("Pick up where you left off"): ONE lazy chunk, so first paint
@@ -389,6 +390,9 @@ export default function Layout({ children }) {
           {hasNativeCapability('quick-actions') && <Suspense fallback={null}><NativeRouteListener paletteRef={paletteRef} /></Suspense>}
           {hasNativeCapability('live-activity') && <Suspense fallback={null}><LockScreenWatchHost /></Suspense>}
           {hasNativeCapability('store-review') && <Suspense fallback={null}><ReviewPromptHost /></Suspense>}
+          {/* parity:exempt the phone apps' first-run cards (notifications, Face ID, a phone's first open); the browser and
+              the desktop app start from the site's own sign-up and Getting started (lane R2) */}
+          {isMobileApp() && <AppOnboardingGate />}
           {/* The ONE capture dialog, mounted once app-wide so every door -- palette,
               hotkey, note, research workspace, surfaces -- opens the same product. */}
           <CaptureHost />
