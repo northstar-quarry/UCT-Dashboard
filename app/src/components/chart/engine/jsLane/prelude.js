@@ -2005,6 +2005,10 @@ function __oput(id, kind, props, who, cells) {
 // (2026-12-12, plan V1) a drawing's pane: 'price' stands it on the price chart whatever pane the indicator is in, 'own' (the
 // default) in the indicator's own pane
 function __opane(v, who) { return __oone(v, ["price", "own"], who + "'s pane") === "price" ? true : undefined; }
+// ⭐⭐ (2026-12-22, challenge-X011: 'pane: 'own'' on a line and a label of a program whose home is the price chart, with an RSI
+// in its own pane; they went to the price chart, by its scale, far off it) 'own' asked for BY NAME there is the pane of its
+// own-pane output. Said only by such a program, so every other one's drawings read as before (paneParts.js reads it)
+function __ownPane(v) { return v === "own" && __def.pane === "price" ? true : undefined; }
 function __drop(obj) { var out = {}; for (var k in obj) if (obj[k] !== undefined) out[k] = obj[k]; return out; }
 var __draw = {
   label: function (id, x, y, text, opts) {
@@ -2015,7 +2019,7 @@ var __draw = {
       size: __osize(o.size, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
       text_formatting: __oformat(o, who), textalign: __oone(o.align, ["left", "center", "right"], who + "'s align"),
       offset_x: __onudge(o.offsetX, who + "'s offsetX"), offset_y: __onudge(o.offsetY, who + "'s offsetY"),
-      force_overlay: __opane(o.pane, who) }), who);
+      force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   box: function (id, x1, y1, x2, y2, opts) {
     var who = "bar.box(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
@@ -2025,7 +2029,7 @@ var __draw = {
       border_width: __owidth(o.width, who + "'s width"), border_style: __oone(o.style, __LINE_STYLES, who + "'s style"),
       extend: __oone(o.extend, __EXTENDS, who + "'s extend"), text: text || undefined,
       text_color: text ? (__colour(o.textColor, who + ".textColor") || undefined) : undefined,
-      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who),
+      text_size: text ? __oone(o.textSize, __SIZES, who + "'s textSize") : undefined, force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane),
       // ⭐ (2026-12-20, N154) a box from a bar to the SAME bar is that bar: drawn one bar wide, centred on it (Pine's is not)
       bar_wide: x1 === x2 ? true : undefined }), who);
   },
@@ -2034,7 +2038,7 @@ var __draw = {
     return __oput(id, "line", __drop({ x1: __ox(x1, who), y1: __oy(y1), x2: __ox(x2, who), y2: __oy(y2),
       color: __colour(o.color, who + ".color") || undefined, width: __owidth(o.width, who + "'s width"),
       style: __oone(o.style, __LINE_STYLES, who + "'s style"), extend: __oone(o.extend, __EXTENDS, who + "'s extend"),
-      force_overlay: __opane(o.pane, who) }), who);
+      force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   table: function (id, position, rows, opts) {
     var who = "bar.table(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
@@ -2093,7 +2097,7 @@ var __draw = {
     return __oput(id, "polyline", __drop({ points: pts, line_color: __colour(o.color, who + ".color") || undefined,
       fill_color: __colour(o.fill, who + ".fill") || undefined, line_width: __owidth(o.width, who + "'s width"),
       line_style: __oone(o.style, __LINE_STYLES, who + "'s style"), closed: o.closed === true ? true : undefined,
-      curved: o.curved === true ? true : undefined, force_overlay: __opane(o.pane, who) }), who);
+      curved: o.curved === true ? true : undefined, force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   remove: function (id) {
     id = __oid(id, "bar.remove");
@@ -2504,7 +2508,12 @@ var __lib = (function () {
   // or until a close distGain% above its own close, and the list starts empty at each new uptrend. 'symbol' runs the whole
   // machine on another declared symbol's bars (an index ETF), on the chart's own bar indexes; a bar that symbol has no bar
   // for changes nothing, and "the session before" is its last bar.
-  var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "distPct", "distLen", "distGain", "distMax"];
+  // (2026-12-22, rig N496, six of six builds) 'exit' is the MEMBER'S OWN END of a confirmed uptrend. Asked to keep a
+  // follow-through day "on until the rally low is undercut", every build read the state above, which also ends on a new
+  // decline from the uptrend's high: the shading stopped with the low never touched. exit: 'rallyLow' drops that second way
+  // out for an uptrend a follow-through day began (and only for it: the opening uptrend and a recovered one have no
+  // follow-through day's low to wait for, so they still correct on the decline, and every state still has an exit).
+  var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "exit", "distPct", "distLen", "distGain", "distMax"];
   function marketCycle(o) {
     o = o === undefined ? {} : o;
     if (o === null || typeof o !== "object") throw new Error("bar.ta.marketCycle takes one object of options: " + MC_OPTS.join(", "));
@@ -2522,6 +2531,8 @@ var __lib = (function () {
     var distGain = o.distGain === null ? null : num("distGain", 5), distMax = int("distMax", 6, 1);
     var waive = o.waive === undefined || o.waive === null || o.waive === false ? null : o.waive;
     if (waive !== null && (typeof waive !== "string" || !waive)) throw new Error("bar.ta.marketCycle: waive is 'halfDay' or the name of a series set with bar.set");
+    var exit = o.exit === undefined || o.exit === null ? "any" : o.exit;
+    if (exit !== "any" && exit !== "rallyLow") throw new Error("bar.ta.marketCycle: exit is 'any' or 'rallyLow', got " + JSON.stringify(exit));
     var sym = null;
     if (o.symbol !== undefined && o.symbol !== null && o.symbol !== "") {
       sym = String(o.symbol).trim().toUpperCase();
@@ -2538,7 +2549,7 @@ var __lib = (function () {
       var ss = __sessionAt ? __sessionAt(t) : null;
       return !!ss && __parts.closeMinute(ss.day) < 960;
     }
-    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, distPct, distLen, distGain, distMax].join("|");
+    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, exit, distPct, distLen, distGain, distMax].join("|");
     var r = walk(key, __i, function () {
       return { state: "uptrend", low: null, lowBar: null, floor: 0, top: null, day: null, d1: null, ftdAt: null, wait: false, dist: [], changed: null, pc: null, pv: null };
     }, function (s, t) {
@@ -2556,7 +2567,8 @@ var __lib = (function () {
       if (was === "uptrend" || was === "pressure") {
         s.top = highOf(Math.max(t - highLen + 1, s.floor), t);
         var under = s.low !== null && l < s.low;
-        if (under || (s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
+        var lowOnly = exit === "rallyLow" && s.ftdAt !== null;
+        if (under || (!lowOnly && s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
         else if (s.day !== null) s.day += 1;
       } else if (was === "rally") {
         if (l < s.low) { s.state = "correction"; lowAt(); ev.failed = true; }
@@ -4395,7 +4407,7 @@ function __run(IN) {
               __oadd(idL, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL.slice(fromL, sL + 1),
                 line_color: typeof cL === "number" ? __hex8(cL) : baseL,
                 line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
-                force_overlay: paneL === 2 ? true : undefined }) });
+                force_overlay: paneL === 2 ? true : undefined, own_pane: __ownPane(odL.pane) }) });
             }
             runL++; fromL = sL;
           }
@@ -4420,7 +4432,8 @@ function __run(IN) {
             for (var vF = toF; vF >= sF; vF--) ptsF.push({ x: vF + dF, y: eB[vF] });
             __oadd("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
               closed: true, fill_color: __hex8(eC[sF]), line_color: "#00000000", line_width: 1,
-              force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined }) });
+              force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined,
+                own_pane: __ownPane((__def.outputs[btw[0]] || {}).pane) }) });
             runs++;
           }
           sF = -1;

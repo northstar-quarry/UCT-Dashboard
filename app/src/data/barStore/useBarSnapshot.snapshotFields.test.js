@@ -49,6 +49,7 @@ const IGNORED = Object.freeze({
   deviceThrough: 'the device copy stamp (deviceRows is compared)',
   verifiedAt: 'when the answer that set verifiedThrough landed: changes only with verifiedThrough or restSeen (compared)',
   wholeFrom: 'the switch proof of the store (prefetch holdsWholeSeries): it changes no drawn bar',
+  seriesStart: 'where a reused ticker\'s series starts (reducer `reduce`): it changes a drawn bar only by changing the bars',
 })
 
 const K = keyOf({ sym: 'AAA', tf: 'D' })

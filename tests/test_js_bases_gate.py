@@ -59,6 +59,28 @@ def test_the_steer_keeps_the_asked_shape_the_asked_parts_and_never_points_at_an_
     assert "status" in row[1] and "points" in row[1] and "last" not in row[1].replace("lowIndex", "")
 
 
+# (2026-12-22, rig N145 / N414: 10 builds of 12 called `bar.ta.bases()` bare) THE OPTIONS WERE IN THE SIGNATURE AND NOWHERE
+# IN THE STEER, which named the call with empty brackets: what counts as a base was nobody's setting, and a member's own
+# depth or length had nowhere it was told to go.
+
+def test_the_steer_names_the_options_as_the_members_numbers_and_never_drops_a_stated_rule():
+    gate = js._helper_doc()["gated"]["bases"]
+    row = next(r for r in js._helper_doc()["ta"] if r[0].startswith("bases("))
+    said = gate["say"]
+    assert "the member's numbers are those options, each a setting" in said
+    for option in ("flatWeeks", "cupWeeks", "flatDepth", "cupDepth: [15, 30]", "priorGain", "maxWeeks"):
+        assert option in said, option
+        assert option.split(":")[0] in row[0], option                      # every option the steer names is one the helper takes
+    assert "bar.ta.bases({ flatDepth: bar.input.flatDepth" in said
+    assert "tested by hand on r, or the reply says the helper's definition was used: never dropped in silence" in said
+    text, _ = js.gated_tools_text("find flat bases no deeper than 12% and at least 6 weeks long")
+    assert "'no deeper than 15%' -> flatDepth" in text
+
+
+def test_CONTROL_the_option_steer_rides_only_with_asks_about_bases():
+    assert "flatDepth" not in js.helper_table()
+
+
 def test_the_example_is_the_one_the_gate_names_and_reads_the_status_and_the_shape():
     progs = {p["id"]: p["source"] for p in json.loads(js_examples.EXEMPLARS.read_text(encoding="utf-8"))["programs"]}
     src = progs[js._helper_doc()["gated"]["bases"]["example"]]
