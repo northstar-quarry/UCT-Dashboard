@@ -151,20 +151,42 @@ export function setDesktopBadge(count) {
 // eslint-disable-next-line no-control-regex -- refusing control characters IS the point
 const asPath = (p) => (typeof p === 'string' && p.length <= 512 && /^\/(?!\/)/.test(p) && !/[\\\u0000-\u001f]/.test(p) ? p : null)
 
+// An alert's notification buttons (the server's api/services/app_alert_actions.py `describe`, served on each bell row as
+// `actions`): only its four known keys, each checked as the server's `clean` checks them, or nothing.
+const ACTION_CATEGORIES = ['UCT_ALERT', 'UCT_ALERT_SNOOZE']
+const CHART_PATH = /^\/charts(\?[\x21-\x7e]{0,280})?$/
+const ALERT_ID = /^[A-Za-z0-9_:.-]{1,128}$/
+const SNOOZE_TARGET = /^[a-z_]{1,24}:[A-Za-z0-9_-]{1,64}$/
+export function asAlertActions(a) {
+  if (!a || typeof a !== 'object' || !ACTION_CATEGORIES.includes(a.category)) return null
+  if (typeof a.chart !== 'string' || !CHART_PATH.test(a.chart)) return null
+  const snooze = typeof a.snooze === 'string' && SNOOZE_TARGET.test(a.snooze) ? a.snooze : null
+  return {
+    category: snooze ? a.category : 'UCT_ALERT',
+    chart: a.chart,
+    alert: typeof a.alert === 'string' && ALERT_ID.test(a.alert) ? a.alert : null,
+    snooze,
+  }
+}
+
 /**
- * An alert notification shown by the desktop shell: { title, body, path, tag }. A click brings the app forward (from
- * the tray too) and routes this page to `path`. The shell shows each `tag` once, whichever tab asks first, so every tab
- * may ask. Resolves true when it was shown now, false when the shell had already shown that tag, and null when the
- * shell cannot (outside the app, an older shell, any failure): the caller then uses the Notification API itself.
+ * An alert notification shown by the desktop shell: { title, body, path, tag, actions }. A click brings the app forward
+ * (from the tray too) and routes this page to `path`. The shell shows each `tag` once, whichever tab asks first, so
+ * every tab may ask. `actions` (the bell row's): a shell with `notification-actions` (0.1.23+) draws the phone apps'
+ * buttons (View chart / Snooze 1 hour / Dismiss) and runs them itself; an older shell drops the key, so it is always
+ * sent. Resolves true when it was shown now, false when the shell had already shown that tag, and null when the shell
+ * cannot (outside the app, an older shell, any failure): the caller then uses the Notification API itself.
  */
-export async function showDesktopNotification({ title, body, path, tag } = {}) {
+export async function showDesktopNotification({ title, body, path, tag, actions } = {}) {
   if (!hasDesktopFeature('alert-notify')) return null
   try {
+    const buttons = asAlertActions(actions)
     const shown = await getBridge().showNotification({
       title: String(title ?? '').slice(0, 200),
       body: String(body ?? '').slice(0, 500),
       path: asPath(path),
       tag: typeof tag === 'string' && tag ? tag.slice(0, 80) : null,
+      ...(buttons ? { actions: buttons } : {}),
     })
     return typeof shown === 'boolean' ? shown : null
   } catch {
