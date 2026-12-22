@@ -30,7 +30,7 @@ import { render, act, cleanup } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
 import { loadWithBarStore } from '../testing/barStoreModes'
 
-const S = vi.hoisted(() => ({ series: [], subs: new Set(), snap: { prices: {} }, ranges: new Set(), renders: 0, range: null }))
+const S = vi.hoisted(() => ({ series: [], subs: new Set(), snap: { prices: {} }, ranges: new Set(), renders: 0, range: null, toolbar: null }))
 // StockChart calls `useNeighborFrames` exactly once per render (render-phase restarts included): its count IS the
 // chart's render count, whatever else re-renders inside the tree
 vi.mock('./chart/useNeighborFrames', async (orig) => {
@@ -38,6 +38,12 @@ vi.mock('./chart/useNeighborFrames', async (orig) => {
   return { ...real, useNeighborFrames: (o) => { S.renders += 1; return real.useNeighborFrames(o) } }
 })
 vi.mock('../lib/realtimeBarsGate', () => ({ realtimeBarsEnabled: () => false }))
+// the REAL drawing toolbar, with the props the chart hands it kept for the tests to read (its armed tool, its setter)
+vi.mock('./chart/ChartToolbar', async (orig) => {
+  const real = await orig()
+  const { createElement, forwardRef } = await import('react')
+  return { ...real, default: forwardRef((p, ref) => { S.toolbar = p; return createElement(real.default, { ...p, ref }) }) }
+})
 vi.mock('../lib/priceStreamManager', () => ({
   subscribe: (_t, cb) => { S.subs.add(cb); return () => S.subs.delete(cb) },
   getSnapshot: () => S.snap,
@@ -296,6 +302,47 @@ describe('a switch onto rows the store holds: the body renders ONCE in the press
       }
     }, 90_000)
   }
+})
+
+describe('per-symbol state is cleared BY the switch, not after it', () => {
+  let M
+  beforeAll(async () => {
+    stubFetch()
+    M = await loadWithBarStore(true, async () => ({
+      StockChart: (await import('./StockChart')).default,
+      store: (await import('../data/barStore/index')).getBarStore(),
+      chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
+    }))
+  }, 60_000)
+  afterAll(() => cleanup())
+
+  it('an armed drawing tool: gone in the render that changes the symbol, one body render, and it does not come back', async () => {
+    const view = (sym) => <M.StockChart sym={sym} tf="D" backgroundWarm alwaysShowLegend />
+    S.series.length = 0
+    S.toolbar = null
+    const r = render(view('AAA'))
+    await wait(2500)
+    expect(typeof S.toolbar?.setActiveTool, 'the toolbar is mounted with the chart\'s setter').toBe('function')
+    act(() => { S.toolbar.setActiveTool('trendline') })
+    expect(S.toolbar.activeTool).toBe('trendline')
+    const key = M.chartKeyFor({ sym: 'BBB', resolvedTf: 'D', showExtended: false, replayCutoff: null, hasOverride: false })
+    M.store.registry.acquire(key)
+    await act(async () => { await M.store.ensure(key, { priority: 'urgent' }) })
+    await wait(400)
+    expect(S.toolbar.activeTool, 'still armed until the switch').toBe('trendline')
+    S.renders = 0
+    act(() => { r.rerender(view('BBB')) })
+    expect(S.toolbar.activeTool, 'cleared by the switch').toBe(null)
+    expect(S.renders, 'and the switch still renders the body once').toBe(HELD_PRESS_RENDERS)
+    await wait(600)
+    act(() => { r.rerender(view('AAA')) })
+    expect(S.toolbar.activeTool, 'back on the first symbol: not armed').toBe(null)
+    // a tool armed on this symbol stays armed while the chart renders for other reasons
+    act(() => { S.toolbar.setActiveTool('ray') })
+    await wait(600)
+    expect(S.toolbar.activeTool).toBe('ray')
+    r.unmount()
+  }, 60_000)
 })
 
 /** A switch onto held rows: the body renders once in the press (the rows have different lengths and, on 60m, different
