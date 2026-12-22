@@ -112,7 +112,11 @@ def test_the_inside_read_key_and_tree_are_the_charts_spelling():
                                                           "back": 0, "inside": True, "helper": True}
     assert ssl.parse_read_key("|D|close|now") == {"base": "|D|close", "sym": "", "tf": "D", "field": "close", "back": 0,
                                                   "inside": True}
-    assert ssl.parse_read_key("|W|close|now") is None
+    # (2026-12-21, measured on Deepvue's real chart) a weekly or monthly read of the chart's own symbol is inside too;
+    # another symbol's is not (not measured)
+    assert ssl.parse_read_key("|W|close|now") == {"base": "|W|close", "sym": "", "tf": "W", "field": "close", "back": 0,
+                                                  "inside": True}
+    assert ssl.parse_read_key("SPY|W|close|now") is None
     assert "inside" not in ssl.parse_read_key("|D|close|3")
     assert ssl.read_tree("", "D", "close", 0, True) == {"type": "tf", "value": "D", "inside": True,
                                                         "args": [{"type": "series", "name": "close"}]}
@@ -121,12 +125,20 @@ def test_the_inside_read_key_and_tree_are_the_charts_spelling():
 
 def test_the_owners_atr_cloud_ports_with_no_difference_to_name():
     """(2026-12-20) its daily read on an intraday chart is now Deepvue's own (the day the bar is inside), so the reply
-    lists no difference for it; a weekly read would still be said (the last completed week)."""
+    lists no difference for it.
+    (2026-12-21, measured) so is a weekly read of the chart's own symbol (the week the bar is inside, there as here) and
+    another symbol's daily read (the day the bar is inside): no difference, no note. Only another symbol's weekly or
+    monthly read, which is not measured, is still said (the last completed period)."""
     atr = (Path(__file__).resolve().parent / "fixtures" / "authoring" / "deepvue_atr_cloud.js").read_text(encoding="utf-8")
     assert ssl.port_deepvue(atr)["notes"] == []
     weekly = atr.replace("timeframe: '1D'", "timeframe: '1W'")
     assert weekly != atr
-    assert any("last completed period" in n for n in ssl.port_deepvue(weekly)["notes"])
+    assert not any("last completed period" in n for n in ssl.port_deepvue(weekly)["notes"])
+    other_daily = atr.replace("timeframe: '1D'", "symbol: 'SPY', timeframe: '1D'")
+    assert other_daily != atr
+    assert not any("last completed period" in n for n in ssl.port_deepvue(other_daily)["notes"])
+    other_weekly = atr.replace("timeframe: '1D'", "symbol: 'SPY', timeframe: '1W'")
+    assert any("'daily' read uses the last completed period" in n for n in ssl.port_deepvue(other_weekly)["notes"])
 
 
 WALKS = """var __dvH = { name: "Walks the days", pane: "price", timeframes: ["D"], symbols: [], reqs: { daily: { tf: "D", sym: null } } };
@@ -249,19 +261,22 @@ def _weeks_fixture():
 
 
 def test_a_weekly_read_on_an_intraday_alert_is_computed_on_the_daily_bars(qjs, monkeypatch):
-    """⭐⭐ (2026-12-20) the alert lane's twin of ``jsLaneWeeksOnDays.test.js``: each 5 minute bar reads the last completed
-    week from the OFFICIAL daily closes (the 5 minute bars' last close is 0.37 under it), as the chart now does."""
+    """⭐⭐ (2026-12-20) the alert lane's twin of ``jsLaneWeeksOnDays.test.js``, run end to end (the prelude in the server's
+    QuickJS): each 5 minute bar reads its week from the OFFICIAL daily closes (the 5 minute bars' last close is 0.37 under
+    it). ⭐⭐⭐ (2026-12-21, MEASURED on Deepvue's real chart: community 284 on AMD daily read 482.92 / 481.63, the week holding
+    the bar; the last completed week gives 477.41 / 474.98) a Deepvue weekly read is the week the bar is INSIDE: a past
+    week's final values, the forming one's so far (``alert_user_series._periods_inside_read``)."""
     from datetime import date, timedelta
     from api.services import alert_daily_supply
     days, daily, last, five = _weeks_fixture()
     monkeypatch.setattr(alert_daily_supply, "frame_for", lambda sym, o, d, bars: ({"bars": daily, "symbols": {}, "newestFinal": True}, None))
     week = lambda iso: (date.fromisoformat(iso) - timedelta(days=date.fromisoformat(iso).weekday())).isoformat()
 
-    def closes_before(iso):
+    def closes_through(iso):
         out = []
         for b in daily:
             w = week(b["t"])
-            if w >= week(iso):
+            if w > week(iso):
                 break
             if out and out[-1][0] == w:
                 out[-1][1] = b["c"]
@@ -280,7 +295,7 @@ def test_a_weekly_read_on_an_intraday_alert_is_computed_on_the_daily_bars(qjs, m
     r = ssl.run(WEEKLY_EMA, five, {}, supply)
     cols = r["columns"] if "columns" in r else r
     for i, b in enumerate(five):
-        cl = closes_before(last[i // 4])
+        cl = closes_through(last[i // 4])
         assert cols["wc"][i] == pytest.approx(cl[-1], abs=1e-9), i
         assert cols["e3"][i] == pytest.approx(ema3(cl), abs=1e-9), i
     assert len(set(cols["wc"])) == 2                                   # the six sessions cross a week boundary

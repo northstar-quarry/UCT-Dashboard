@@ -76,6 +76,7 @@ import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
 import { markersFor, createMarkerLayer } from './markerPrimitive'
+import { markerTextFormatOf } from './markerValueText'
 import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
 import { semanticsOf, SEMANTICS_UNKNOWN_PROPAGATES, isPineImport } from './definitionSemantics'
@@ -124,7 +125,7 @@ import { ohlcCapabilityOf, barHasOhlc, outputIsSource, drawableOhlcBars } from '
 import { sourceCapabilityOf, SCALAR_STYLES } from './sourceCapability'
 import { resolvePlotStyle, resolveCandleColors, isOhlcPlotStyle, plotHiddenByMember, plotColorOverride, plotLineWidthOverride,
   plotLineStyleOverride } from './presentation'
-import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor } from './gapRuns'
+import { splitGapRuns, breaksAtGaps, runsFrom, sameRun, valueAtFor, carryAtFor } from './gapRuns'
 import { resolveInstanceFrames } from './calcTimeframeCapability'
 import { projectFrameColumns, frameBarsUsable, frameKey } from './mtfProjection'
 import { SOURCE_STATUS } from './secondaryBars'
@@ -140,7 +141,7 @@ import { neighborFramesOn, chartTimesFor, nfCount, nfLogSwitch } from '../neighb
 import { rescaleOf, rescalePriceFormat } from './rescale'
 // ⭐ P2b — what a render state dropped, for the member's drawing note.
 import { noteTables, withTablesPlaced, tablesSig } from './drawnTables'
-import { aheadSig, drawnHidden, drawnSig, withAheadStyled, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
+import { aheadSig, drawnHidden, drawnSig, fillThing, withAheadStyled, withDrawnColours, withObjectsStyled, withPaintColours } from './drawnColours'
 import { setObjectRenderDrops, renderDroppedCount, renderHeldCount } from './objectRenderNotice'
 import { runtimeWithheldWhy, stoppedRunSentence, STOPPED_KEY, runHalfRefusedSentence, RUN_HALF_WHY_KEY } from './ast/objectLoss'
 import { LISTING_LATER_NOTES } from './ast/interpret'
@@ -964,6 +965,17 @@ function lastOhlcClose(payload) {
   const bars = payload && Array.isArray(payload.bars) ? payload.bars : []
   for (let i = bars.length - 1; i >= 0; i--) if (bars[i] && Number.isFinite(bars[i].c)) return bars[i].c
   return undefined
+}
+
+/** A Deepvue port's LINE outputs carry their last drawn value in the legend (`gapRuns.carryAtFor`); every other plot,
+ *  a Deepvue marker included, and every other indicator reads the bar it is on, as before. */
+const CARRIED_STYLES = new Set(['line', 'stepline', 'step', 'area'])
+const carriesInLegend = (b) => !!b && !!b.plot && CARRIED_STYLES.has(b.plot.style) && fitsWholeLines(b.def)
+const carryAtMemo = new WeakMap()
+function carryAtOf(points) {
+  let f = carryAtMemo.get(points)
+  if (!f) { f = carryAtFor(points); carryAtMemo.set(points, f) }
+  return f
 }
 
 const valueAtMemo = new WeakMap()
@@ -3613,7 +3625,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐ UCT RS design round (2026-11-08) — `fill.activeWhen`: a band the member
       // switches (the RS line's "Shade vs average"). Off ⇒ exactly the no-fill
       // path below: the primitive comes off, the columns are untouched.
-      const fillWith = fillSpec && typeof fillSpec.with === 'string' && fillActiveFor(fillSpec, b) ? fillSpec.with : null
+      // (a member may switch the fill off on this chart and keep the line: `fillThing`, the panel's own row)
+      const fillWith = fillSpec && typeof fillSpec.with === 'string' && fillActiveFor(fillSpec, b) && !drawnHidden(b.inst, fillThing(b.plot.key)) ? fillSpec.with : null
       if (fill && (b.source !== 'same' || !fillWith)) {
         attempt(() => series.detachPrimitive(fill.primitive))
         fill = null
@@ -3811,6 +3824,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.arrow.of)), markShift) : null,
             textColumn: markerSpec.textFrom
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.textFrom)), markShift) : null,
+            // (2026-12-21) ...written in that output's own unit: a percent output's value is a percent (`markerValueText.js`)
+            textFormat: markerTextFormatOf(b.def, markerSpec),
             // ⭐ (2026-12-13, M3) a marker AT A VALUE: the price each mark sits at (`plots[].marker.at`), shifted as its marks are
             atColumn: markerSpec.at
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.at)), markShift) : null,
@@ -3976,6 +3991,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ 2026-10-01 — a `sparse` plot is a gap-breaking line too (above), so a
         // blank bar answers NaN and its chip is dropped there.
         ...(gapBreak ? { valueAt: valueAtOf(points) } : {}),
+        // ⭐⭐ (2026-12-21) a Deepvue port's line: the legend's value at a bar it is not drawn on (`carryAtFor`)
+        ...(carriesInLegend(b) && !isOhlcPayload(columns.get(b.key)) ? { carryAt: carryAtOf(points) } : {}),
         ...(isOhlcPayload(columns.get(b.key)) ? { valueAt: ohlcValueAtOf(columns.get(b.key), adjustTime) } : {}),
         // The legend's OBSERVATION PERIOD for an economic passthrough (`Aug 2026`).
         ...(econObs.has(b.instanceId) ? { observationAt: observationAtOf(econObs.get(b.instanceId), bars, adjustTime) } : {}),

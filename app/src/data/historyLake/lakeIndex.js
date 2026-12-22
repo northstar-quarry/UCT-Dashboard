@@ -23,7 +23,7 @@
 //    named, nothing is asked.
 //  * An untaken answer is dropped when the window closes, its body released.
 
-import { prefsUser } from '../../lib/prefsSession'
+import { prefsUser } from '../../lib/prefsSession.js'
 
 export const HIST_BASE = '/api/hist'
 export const HISTORY_LAKE_KEY = 'uct.historyLake'

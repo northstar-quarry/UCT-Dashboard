@@ -18,9 +18,10 @@
  * arrives. The import edge itself has to move.
  *
  * So it lives here, and this module is imported ONLY by `useChartIndicatorBus`,
- * which is imported only by `voice/GlobalVoiceLayer` — which is `lazy()` and
- * paid-gated. The chart registry rides the voice chunk, where it is already paid
- * for, and the entry bundle is unchanged.
+ * which is imported only by `voice/ChartIndicatorBusListener`: a lazy chunk the
+ * paid-gated voice layer loads on the first add-indicator event (2026-12-21;
+ * before that it rode the voice chunk itself, onto every page: 759 KB compressed,
+ * `voice/ChartIndicatorBusGate`'s header). The entry bundle is unchanged.
  *
  * ─── THE SPLIT OF RESPONSIBILITY ────────────────────────────────────────────
  *

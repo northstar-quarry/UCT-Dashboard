@@ -126,6 +126,7 @@ import { instanceLabel } from './engine/sourceRef'
 import { disambiguateLabels } from './engine/readout'
 import { namesItselfSemantically } from './engine/semanticName'
 import { pineFieldPresentation, inPineOrder } from './engine/pinePresentation.js'
+import { drawnNameOfPlot } from './builder/authoring/drawnPlotName.js'
 
 /** The two moving averages a member can pick, in the words a trader uses.
  *
@@ -550,7 +551,7 @@ export function fieldsFromDefinition(def, opts = {}) {
   // ⭐ A PINE DOCUMENT'S SETTINGS AS TRADINGVIEW LAYS THEM OUT (`engine/pinePresentation.js`, read off the
   // installed document, never stored): the script's source order, its titles where ours are column keys,
   // and a 0/1 number that is a Pine `bool` as a switch reading and writing 1 / 0
-  const pres = pineFieldPresentation(def)
+  const pres = pineFieldPresentation(def, drawnNameOfPlot)
   if (!pres.order.size && !pres.extra.size) return fields
   return inPineOrder(fields.map((f) => {
     const x = pres.extra.get(f.key)
@@ -707,7 +708,7 @@ export function fieldsForInstance(def, instance, opts = {}) {
     if (Object.prototype.hasOwnProperty.call(stored, d.key)) values[d.key] = stored[d.key]
   }
 
-  const pres = pineFieldPresentation(def)
+  const pres = pineFieldPresentation(def, drawnNameOfPlot)
   const all = fieldsFromDefinition(def, { declared: opts && opts.declared }).map((f) => {
     const d = byKey.get(f.key) || {}
     const x = pres.extra.get(f.key) || {}
