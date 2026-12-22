@@ -53,14 +53,14 @@ export function flushScrollMemo() {
  */
 export function savedScroll(key, path, { keyOnly = false, now = Date.now() } = {}) {
   const m = load()
-  const fresh = (e) => e && typeof e === 'object' && now - e.t < TTL_MS && e.t <= now + 1000
+  const withinTtl = (e) => e && typeof e === 'object' && now - e.t < TTL_MS && e.t <= now + 1000
   const own = key ? m[key] : null
-  if (fresh(own) && own.p === path) return own.y > 0 ? own.y : 0
+  if (withinTtl(own) && own.p === path) return own.y > 0 ? own.y : 0
   if (keyOnly) return 0
   let best = null
   for (const k of Object.keys(m)) {
     const e = m[k]
-    if (fresh(e) && e.p === path && (!best || e.t >= best.t)) best = e
+    if (withinTtl(e) && e.p === path && (!best || e.t >= best.t)) best = e
   }
   return best && best.y > 0 ? best.y : 0
 }
@@ -68,11 +68,14 @@ export function savedScroll(key, path, { keyOnly = false, now = Date.now() } = {
 /** Test seam: forget the in-memory copy (the next read loads storage again). */
 export function __resetScrollMemo() { cache = null; dirty = false }
 
-const STOP_EVENTS = ['touchstart', 'wheel', 'pointerdown', 'keydown']
+// No key listener here: raw key listeners go through the shortcut registry (keyListenerCensus.test.js). A key that
+// scrolls during a retry is at worst held back until the retry ends (`frames` frames, only while the page is still
+// too short to reach `y`); pointer, touch and wheel, the ways a member scrolls, stop it at once.
+const STOP_EVENTS = ['touchstart', 'wheel', 'pointerdown']
 
 /**
  * Put `el` back at `y`, retrying each frame while the page is still growing tall enough to hold it (a list still
- * loading), for at most `frames` frames. Stops at once when the member touches, scrolls or types (never fights them),
+ * loading), for at most `frames` frames. Stops at once when the member touches or scrolls (never fights them),
  * or when `alive()` turns false (a new page). Returns a stop function.
  */
 export function restoreScroll(el, y, { frames = 60, alive = () => true } = {}) {
