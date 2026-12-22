@@ -9,7 +9,7 @@
 // mounts (MarketBreadth, MoversSidebar, CatalystTable), so Today adds no server work and no new polling site: the
 // alerts list shares AlertBell's key (AlertBell is in the top bar, so it is already polling it), and the Wire and UCT 20
 // reads are one-shot (no refreshInterval) and revalidate on focus and pull-to-refresh.
-import { useCallback, useContext, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import { AuthContext } from '../../context/AuthContext'
@@ -29,13 +29,16 @@ import CatalystTable from '../../components/tiles/CatalystTable'
 import Sheet from '../../components/mobile/Sheet'
 import UIcon from '../../components/ui/UIcon'
 import useSessionState from '../dashboard/useSessionState'
-import PickUpCard from './PickUpCard'
+import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
 } from './todayLayout'
 import styles from './Today.module.css'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
+/** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
+ *  measured live it answers 0.3 s after it is asked (phone profile, 4x CPU + Fast 4G). Past this, the widgets show. */
+export const PICKUP_WAIT_MAX_MS = 1500
 const SESSION_LABEL = { PREMARKET: 'Pre-market', LIVE: 'Market open', CLOSED: 'Market closed', WEEKEND: 'Weekend' }
 
 function greeting(now = new Date()) {
@@ -302,6 +305,16 @@ export default function Today() {
   const [editing, setEditing] = useState(false)
   const session = useSessionState()
   const { mutate } = useSWRConfig()
+  // The first launch on this device: the widgets are laid out but unseen until the Pick up card knows whether it is there
+  // (it sits above them), so its arrival moves nothing on screen. A device that has had an answer holds the card's room
+  // instead (PickUpCard), and never waits here.
+  const [settling, setSettling] = useState(() => !!auth?.user?.id && pickUpUnknownHere())
+  const settle = useCallback(() => setSettling(false), [])
+  useEffect(() => {
+    if (!settling) return undefined
+    const t = setTimeout(settle, PICKUP_WAIT_MAX_MS)
+    return () => clearTimeout(t)
+  }, [settling, settle])
 
   const change = useCallback((next) => {
     setLocal(next)
@@ -333,8 +346,8 @@ export default function Today() {
           </button>
         </header>
         {/* Lane Y4 (D5): the member's places on their other devices, above everything (renders nothing when none) */}
-        <PickUpCard />
-        <div className={styles.grid}>
+        <PickUpCard onSettled={settle} />
+        <div className={styles.grid} style={settling ? { visibility: 'hidden' } : undefined} data-today-settling={settling ? '' : undefined}>
           {widgets.map((w) => {
             const Body = BODIES[w.id]
             return <Card key={w.id} w={w}><Body /></Card>

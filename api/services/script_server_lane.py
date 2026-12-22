@@ -516,6 +516,15 @@ def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[Lis
     return out
 
 
+def _table_blanks(drawings: Any) -> Any:
+    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read."""
+    try:
+        from api.services import door_table_blanks
+        return door_table_blanks.blanks(drawings)
+    except Exception:                                  # noqa: BLE001 -- nothing is read
+        return None
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -631,9 +640,15 @@ def port_deepvue(source: str) -> Dict[str, Any]:
     return {"source": ported, "notes": [str(n) for n in got.get("notes") or []]}
 
 
+def chart_ticker(sym: Any) -> str:
+    """⭐⭐ (2026-12-21) The symbol a run is for, as the script reads it (``bar.ticker``): the text, trimmed, upper case; ''
+    for anything that is not text. The twin of the chart's ``packBars.js::scriptTicker``."""
+    return sym.strip().upper() if isinstance(sym, str) else ""
+
+
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
-        raw_drawings: bool = False) -> Dict[str, Any]:
+        raw_drawings: bool = False, ticker: Optional[str] = None) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``reads`` (gap #1): ``{"symbols", "timeframes", "read": key -> {"v": [...]} | {"guard", "message"}}``, the declared
@@ -642,7 +657,9 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     those are computed (only those: never the whole declared set unless the rounds run out) and the script runs again,
     every run under the same limits. A read the reader refuses (or one the script did not declare) stops the run under
     its own guard. ``data_columns`` (2026-12-01): ``{id: [value|None per bar]}``, each declared UCT data read as the formula lane
-    computed it on these bars (``bar.data``). Raises ``ScriptRefused`` by name."""
+    computed it on these bars (``bar.data``). ``ticker`` (2026-12-21): the symbol these bars are of, read by the script as
+    ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. Raises ``ScriptRefused``
+    by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
@@ -673,7 +690,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
                "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
-               **({"reads": supplied} if supplied is not None else {})}
+               **({"reads": supplied} if supplied is not None else {}),
+               **({"ticker": chart_ticker(ticker)} if chart_ticker(ticker) else {})}
     for rnd in range(MAX_READ_ROUNDS + 1):
         if supplied is not None and rnd == MAX_READ_ROUNDS:
             for key in allowed:                      # the rounds ran out: every declared read, once, for the last run
@@ -749,6 +767,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
                          "tables": table_reads(drawings),
+                         "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)

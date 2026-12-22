@@ -4233,7 +4233,8 @@
               "custom"
             ],
             "tier": "premium",
-            "repaint": "non-repainting"
+            "repaint": "non-repainting",
+            "freshness": "live"
           },
           "placement": {
             "target": "pane",
@@ -4289,7 +4290,7 @@
             1200,
             392
           ],
-          "expect": 28719
+          "expect": 39896
         },
         {
           "name": "mid_panes",
@@ -4299,7 +4300,7 @@
             1200,
             511
           ],
-          "expect": 61883
+          "expect": 60977
         },
         {
           "name": "osc_strip",
@@ -4309,7 +4310,7 @@
             1200,
             572
           ],
-          "expect": 50323
+          "expect": 49066
         },
         {
           "name": "time_axis",
@@ -4323,9 +4324,9 @@
         }
       ],
       "priceLine": false,
-      "expect": 140925,
+      "expect": 149939,
       "expectManifestChange": true,
-      "_expectFrom": "chart_parity.py --base-a http://localhost:5231 --same-build --repeat 5 --include-placeholders --cases ast_user_formula_sma20 on build 9b7a6dfc8d8a (dev, engine source: present) -- 140925 px, 5/5 runs, zero variance, exit 0. Fail-proof: --perturb-b-instances '{\"color\": \"#ff00ff\", \"lineWidth\": 4}' -> 141551, 5/5, zero variance (+626, all of it in osc_strip).",
+      "_expectFrom": "(re-signed 2026-12-22, look-the-same (d)) chart_parity.py --base-a http://localhost:5191 --same-build --repeat 5 --cases ast_user_formula_sma20 on build 56729337997c (dev, engine source: present) -- 149939 px, 5/5 runs, zero variance; regions price_plot 39896, mid_panes 60977, osc_strip 49066, the rest 0; the manifest change is the one this case has always documented (panes[2] = the formula's Line, pane 0 414 -> 352). Fail-proof: --perturb-b-instances '{\"color\": \"#ff00ff\", \"lineWidth\": 4}' -> 150566, 3/3 (+627, all of it in osc_strip). WHY THE NUMBERS MOVED: the install gate grew a required meta.freshness on the ast lane (GATE 6) after this case was signed, so its definition was refused, the instance was dropped and the case read 0 px on master; it could not be re-measured until the definition declared freshness \"live\" (what the linter measures). The structure is unchanged, the totals are today's build. Rail: app/src/components/chart/engine/__tests__/parityCorpusDefsInstall.test.js. Was: 140925 on build 9b7a6dfc8d8a (fail-proof 141551, +626 in osc_strip).",
       "_regionsFrom": "gen_parity_regions.py -- bands a05c314d8ca0 panes 29d3d39aa247: stackTop=40 chartHeight=532 separatorPx=1 paneHeights bands=[414, 117] panes=[352, 117, 61] -- REUSED VERBATIM by `ast_user_formula_sma20` (Phase D Task 16), and the two build identities above are the ones the RECTANGLES were derived from, which is what this stamp is for. The reuse is legitimate and CHECKED, not assumed: this case produces exactly that geometry pair, verified against its own `window.__paneManifest` on build 9b7a6dfc8d8a -- `panes_a=[414, 117]`, `panes_b=[352, 117, 61]`, stackTop 40, separatorPx 1. `gen_parity_regions.py` is a TWO-BUILD tool (it takes a `bands` URL and a `panes` URL) and this is a same-build engine rehearsal, so there is no cutover to point it at; the alternative was hand-drawing boxes, which is the exact defect this rail exists to refuse. The five `expect` values were MEASURED on this case, not copied from the template: they are 0/28719/61883/50323/0 and they sum to 140925 exactly, where the template reads 0/0/0/11169/0."
     },
     {
