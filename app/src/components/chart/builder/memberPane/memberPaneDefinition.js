@@ -28,7 +28,7 @@ import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpres
 import { withAlphaByte } from '../../designTokens'
 import { DEFAULT_SERIES_COLOUR } from '../../engine/pinePalette'
 import { THEME_FG } from '../../engine/objectTheme'
-import { paneGate, paneObjectsGate, runtimeRouteOf, runtimeFallbackOf, everyOutputAuthorHidden } from '../../engine/ast/paneGate'
+import { paneGate, paneObjectsGate, runtimeRouteOf, runtimeFallbackOf, runtimeConstantOf, everyOutputAuthorHidden } from '../../engine/ast/paneGate'
 import { runtimePaneEnabled } from '../../engine/runtimePaneGate'
 import { strategyBrokerEnabled } from '../../engine/strategyBrokerGate'
 import { registerStrategyBrokerGate } from '../../engine/strategyBrokerGateRegistry'
@@ -744,7 +744,10 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // verbatim (see `runtimeLaneDefinition`).
     if (runtimePaneEnabled()) {
       const routed = runtimeRouteOf(t)
-      if (routed || runtimeFallbackOf(t)) {
+      // ⭐⭐ (2026-12-21) …AND A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF IT TOO (`runtimeConstantOf`): the
+      // host lane translated it and offers no row (a constant is not a column to screen on), while the per-bar lane
+      // draws a constant and computes its colour. Its decline leaves this refusal as it was.
+      if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t)) {
         return runtimeLaneDefinition({
           source, id, name, t, hostReason: gate.reason, hostGuard: gate.guard, routed, no,
         })
