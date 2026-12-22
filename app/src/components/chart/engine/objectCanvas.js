@@ -71,11 +71,12 @@ export const LABEL_ANCHOR = Object.freeze({
   *  adapter reads the SAME vocabulary — a `size = size.small` label on the
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
-import { spreadLabels, leftEdgeShift } from './objectLabelSpread.js'
+import { spreadLabels, leftEdgeShift, paneEdgeShift, fitSideways } from './objectLabelSpread.js'
 import { staggerLabels, STAGGER_CAP } from './objectLabelStagger.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
 import { parseHex, contrastRatio } from './oklab.js'
+import { isClearColour } from './paintPrimitive.js'
 
 /** ⭐⭐ visual step 12 — AUTO-CONTRAST LABEL TEXT. A label that names no text colour is written in white
  *  (TradingView's default), which vanishes on a light body (a yellow or white label). When the body is a
@@ -179,11 +180,26 @@ export const LABEL_GEOMETRY = Object.freeze({
   large: Object.freeze({ px: 18, pitch: 21, bodyH: 37, padW: 24.43, pointerV: 12, pointerH: 9, minW: 42, noneTop: -18, centredTop: -7, glyphTop: -55 }),
   huge: Object.freeze({ px: 24, pitch: 28, bodyH: 50, padW: 32.57, pointerV: 16, pointerH: 12, minW: 56, noneTop: -24, centredTop: -10, glyphTop: -74 }),
 })
-/** ⭐ A LABEL's font, read off `LABEL_GEOMETRY` (one authority). A box's text and a table cell keep
- *  `TEXT_SIZE_PX`, which no capture has measured for them (queue row Q-LB3). */
-const LABEL_FONT_PX = Object.freeze({
-  ...Object.fromEntries(Object.entries(LABEL_GEOMETRY).map(([w, g]) => [w, g.px])), auto: LABEL_GEOMETRY.normal.px,
-})
+/** ⭐⭐ (2026-12-22, read off Deepvue's own charts) A PORTED DEEPVUE LABEL'S SIZE IS PIXELS, AND ITS BODY IS DEEPVUE'S at every size
+ *  (⚰️ 8, 9, 11 and 14 were drawn at 12 px, and 12 in TradingView's body, 24 px tall). Measured: "658.52" at 9 (script 23)
+ *  and at 11 (768) in the ratio of the two; a body its size + 8 tall (10, 11, 12: 73, 768, 76) and its text + 12 wide; a
+ *  pointer 7 long and 5 either side of its point (73, 768). INFERRED, no picture shows them: 8 and every size above 14, and
+ *  at every size the pitch of a second line and the text's top, on the line through the words' own (`LABEL_GEOMETRY`). */
+const AT_POINTS = Object.entries(POINT_SIZE_ANCHORS.label).map(([w, pt]) => [pt, LABEL_GEOMETRY[w]])
+const portedSizes = new Map()
+export function portedGeometry(size) {
+  const px = typeof size === 'number' ? size : POINT_SIZE_ANCHORS.label[size] || POINT_SIZE_ANCHORS.label.normal
+  if (!portedSizes.has(px)) {
+    const i = Math.max(1, Math.min(AT_POINTS.length - 1, AT_POINTS.filter(([pt]) => pt < px).length))
+    const [[p0, a], [p1, b]] = [AT_POINTS[i - 1], AT_POINTS[i]]
+    const on = (k) => a[k] + ((b[k] - a[k]) * (px - p0)) / (p1 - p0)
+    portedSizes.set(px, Object.freeze({ px, pitch: on('pitch'), bodyH: px + 8, padW: 12, minW: 0, pointerV: 7, pointerH: 7, pointerW: 5,
+      noneTop: on('noneTop'), centredTop: on('centredTop'), glyphTop: on('glyphTop') }))
+  }
+  return portedSizes.get(px)
+}
+/** The geometry one label of a state is drawn with, its font included (`px`). */
+const geometryOf = (state, lb) => (state.ported ? portedGeometry(lb.size) : LABEL_GEOMETRY[labelSizeWord(lb.size)])
 /** The measured glyphs' boxes, `[width, height, top]` (top from the anchor), by size word. */
 export const GLYPH_BOX = Object.freeze({
   circle: Object.freeze({ tiny: [18, 18, -8.87], small: [24, 24, -11.87], normal: [30, 30, -14.87], large: [45, 45, -22.37], huge: [60, 60, -29.87] }),
@@ -377,7 +393,7 @@ function levelBars(state) {
   if (!bars.length) return out
   const sides = new Map()
   for (const lb of state.labels || []) {
-    if (!Number.isInteger(lb.bx) || out.has(lb.bx) || !isPointerName(lb) || !Number.isFinite(lb.y)) continue
+    if (!Number.isInteger(lb.bx) || out.has(lb.bx) || !isPointerName(lb) || bareText(lb) || !Number.isFinite(lb.y)) continue
     if (lb.bx > bars.length - 1) { out.add(lb.bx); continue }
     const own = bars[lb.bx]
     if (!own) continue
@@ -400,28 +416,116 @@ function levelBars(state) {
  *  its author chose, and moves only off another label, by as little as it takes (and in from the plot's left edge, as every
  *  label does): every one is the stagger's
  *  (`labelStaggers`), as a level's name is, and none is the spread's (`labelLifts`), which walks a body past the candles
- *  and may put it on its bar's other side. */
+ *  and may put it on its bar's other side. ⭐ (2026-12-22, Deepvue 23 and 754) One with no body to be seen (`bareText`) is
+ *  neither's: it is text its author placed, and Deepvue draws it exactly there, whatever it lies on (`bareShifts`).
+ *  ⭐ (2026-12-22, ruling on N066) Nor is one of the chart's own script's: a label belongs to its bar (`bareFits`), but for
+ *  levels' names (`nameBars`). */
 const EVERY_BAR = Object.freeze({ has: () => true })
+const bareText = (lb) => lb.style === 'none' || isClearColour(lb.color)
+/** ⭐ (2026-12-22, read off Deepvue's own charts: 140's "S1" on its line, 591's crosses 12 px over a high and under a low) A
+ *  PORTED LABEL OF STYLE `none`, one line of text, IS CENTRED ON ITS POINT, as a `text_outline` is; every other `none` label ends
+ *  at it, as TradingView's does (`noneTop`). ⛔ Two lines or more: no Deepvue picture shows one, so it stands as it did. */
+const endsAtPoint = (state, lb, lines) => lb.style === 'none' && !(state.ported && lines === 1)
 const isPointerName = (lb) => !!(lb.text && lb.color && LABEL_ANCHOR[lb.style] && LABEL_ANCHOR[lb.style].dy !== 0 && !SHAPE_STYLES.has(lb.style))
+
+/** ⛔ (2026-12-22, N076: "PDH 515.64" on "PWH 515.64", past the newest bar) THE RULE IS FOR TEXT THAT BELONGS TO A CANDLE. A level's
+ *  name, beside the newest bar or past it, belongs to a price line, and names piled on each other are worse than one moved: two or
+ *  more there are kept apart as names with a body are (`labelStaggers`). The bars that hold them. ⛔ No older bar's: texts written
+ *  on every bar stay on it. ⛔ Never a ported script's (`bareShifts`). */
+function nameBars(state) {
+  const seen = new Map()
+  const of = state.labelSpacing && !state.ported ? (state.labels || []).filter((lb) => lb.text && bareText(lb) && !SHAPE_STYLES.has(lb.style)
+    && Number.isInteger(lb.bx) && (LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center).dy === 0) : []
+  const bars = state.labelBars || []
+  const from = bars.length ? bars.length - 1 : of.reduce((m, lb) => Math.max(m, lb.bx), 0)
+  for (const lb of of) if (lb.bx >= from) seen.set(lb.bx, (seen.get(lb.bx) || 0) + 1)
+  return new Set([...seen].filter(([, n]) => n > 1).map(([bx]) => bx))
+}
+
+/** The first line's top of a text with no body to be seen, from its point: over it, or centred in the body nobody sees. */
+const bareTop = (state, lb, g, rows) => {
+  const { dy } = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+  return (lb.offset_y || 0) + (endsAtPoint(state, lb, rows + 1) ? g.noneTop - rows * g.pitch
+    : dy * ((g.bodyH + rows * g.pitch) / 2 + (POINTER_STYLES.has(lb.style) ? g.pointerV : 0)) + g.centredTop - (rows / 2) * g.pitch)
+}
+/** ⭐⭐ (2026-12-22, N066) The geometry each such text of the chart's own script is written with, where its neighbours leave it less
+ *  room than its size needs (`fitSideways`). A Map, or null. ⛔ One with no other near it is not measured. */
+function bareFits(ctx, state, { xy }) {
+  const near = []
+  for (const lb of state.labels || []) {
+    if (!lb.text || !bareText(lb) || SHAPE_STYLES.has(lb.style)) continue
+    const p = xy(lb.x, lb.y, lb.bx)
+    if (!p || p.y === null) continue
+    const g = geometryOf(state, lb)
+    const lines = labelLines(lb.text)
+    const { dx } = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    const y0 = p.y + bareTop(state, lb, g, lines.length - 1)
+    // a body at its point's side holds its text that far off: the pointer and half the body's own margin
+    const off = lb.style === 'none' || dx === 0 ? 0 : g.pointerH + g.padW / 2
+    const side = lb.style === 'none' ? (lb.textalign === 'left' ? 1 : lb.textalign === 'right' ? -1 : 0) : dx
+    near.push({ lb, g, lines, bar: lb.x, x: p.x + (lb.offset_x || 0) + side * off, side, y0, y1: y0 + (lines.length - 1) * g.pitch + g.px,
+      most: Math.max(...lines.map((t) => t.length)) * g.px })
+  }
+  near.sort((a, b) => a.x - b.x)
+  const widest = Math.max(0, ...near.map((t) => t.most))
+  const meet = near.some((p, a) => {
+    for (let b = a + 1; b < near.length && near[b].x - p.x < p.most + widest; b += 1) {
+      if (p.bar !== near[b].bar && p.y0 < near[b].y1 && near[b].y0 < p.y1) return true
+    }
+    return false
+  })
+  if (!meet || typeof ctx.measureText !== 'function') return null
+  for (const t of near) {
+    ctx.save()
+    ctx.font = `${fontStyleOf(t.lb.text_formatting)}${t.g.px}px -apple-system, Segoe UI, sans-serif`
+    const w = Math.max(...t.lines.map((s) => (s ? ctx.measureText(s).width : 0)))
+    ctx.restore()
+    t.l = t.side > 0 ? 0 : t.side < 0 ? w : w / 2
+    t.r = w - t.l
+  }
+  const out = new Map()
+  fitSideways(near.map((t) => ({ ...t, px: t.g.px }))).forEach((px, i) => {
+    const { lb, g } = near[i]
+    const f = px / g.px
+    if (f < 1) out.set(lb, { ...g, px, pitch: g.pitch * f, noneTop: g.noneTop * f, centredTop: g.centredTop * f })
+  })
+  return out.size ? out : null
+}
 
 /** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
 function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
   const of = []
+  const points = new Map()
   for (const lb of state.labels || []) {
     const anchor = LABEL_ANCHOR[lb.style]
-    if (!lb.color || !anchor || anchor.dy === 0 || SHAPE_STYLES.has(lb.style)) continue
-    const p = xy(lb.x, lb.y, lb.bx)
-    if (!p || p.y === null || (levels.has(lb.bx) && isPointerName(lb))) continue
+    if (!lb.color || bareText(lb) || !anchor || anchor.dy === 0 || SHAPE_STYLES.has(lb.style)) continue
+    const p0 = xy(lb.x, lb.y, lb.bx)
+    if (!p0 || p0.y === null || (levels.has(lb.bx) && isPointerName(lb))) continue
+    // ⭐ (2026-12-22, N023) where the painter draws it: its point, and the script's own nudge from there
+    const nudge = lb.offset_y || 0
+    const p = { x: p0.x + (lb.offset_x || 0), y: p0.y + nudge }
     ctx.save()
-    ctx.font = `${fontStyleOf(lb.text_formatting)}${textSizePx(lb.size, 'label', LABEL_FONT_PX)}px -apple-system, Segoe UI, sans-serif`
-    const r = labelBody(ctx, lb, p.x, p.y, lb.text ? labelLines(lb.text) : [], LABEL_GEOMETRY[labelSizeWord(lb.size)], anchor)
+    ctx.font = `${fontStyleOf(lb.text_formatting)}${geometryOf(state, lb).px}px -apple-system, Segoe UI, sans-serif`
+    const r = labelBody(ctx, lb, p.x, p.y, lb.text ? labelLines(lb.text) : [], geometryOf(state, lb), anchor)
     // the bar's far side, where the label stands at the bar's near one (a label at a price of its own has no other side)
     const own = Number.isInteger(lb.bx) ? (state.labelBars || [])[lb.bx] : null
     const [near, far] = own ? (anchor.dy < 0 ? [own.h, own.l] : [own.l, own.h]).map(priceToY) : []
-    const farY = Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - p.y) <= 3 ? far : null
-    const o = farY === null ? null : labelBody(ctx, lb, p.x, farY, lb.text ? labelLines(lb.text) : [], LABEL_GEOMETRY[labelSizeWord(lb.size)], { ...anchor, dy: -anchor.dy })
-    of.push({ lb, x: p.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, farY, other: o ? { y0: o.by, y1: o.by + o.h } : null })
+    const farY = Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - p0.y) <= 3 ? far - nudge : null
+    const o = farY === null ? null : labelBody(ctx, lb, p.x, farY, lb.text ? labelLines(lb.text) : [], geometryOf(state, lb), { ...anchor, dy: -anchor.dy })
+    const b = { lb, all: [lb], farYs: [farY], nudged: nudge !== 0, x: p0.x, x0: r.bx, x1: r.bx + r.w, y0: r.by, y1: r.by + r.h, dir: anchor.dy, other: o ? { y0: o.by, y1: o.by + o.h } : null }
     ctx.restore()
+    // ⭐⭐ (2026-12-22, N023: "+22.37%", 24 px over its swing's price by the script's own offsetY, was drawn on top of it) LABELS ONE
+    // POINT HOLDS, that the script itself set apart, move as one: its gap is kept. Ones that would lie on each other do not.
+    const key = `${lb.x}|${lb.y}|${anchor.dy}`
+    const at = points.get(key)
+    const own1 = at !== undefined ? of[at] : null
+    if (own1 && (own1.nudged || b.nudged) && (b.y1 <= own1.y0 || b.y0 >= own1.y1) && !own1.other === !b.other) {
+      of[at] = null
+      of.push({ ...b, all: [...own1.all, lb], farYs: [...own1.farYs, farY], nudged: true, x0: Math.min(own1.x0, b.x0), x1: Math.max(own1.x1, b.x1),
+        y0: Math.min(own1.y0, b.y0), y1: Math.max(own1.y1, b.y1),
+        other: b.other && { y0: Math.min(own1.other.y0, b.other.y0), y1: Math.max(own1.other.y1, b.other.y1) } })
+    } else of.push(b)
+    points.set(key, of.length - 1)
   }
   const bars = state.labelBars || []
   const step = dx && dx.dx > 0 ? dx.dx : 0
@@ -437,8 +541,9 @@ function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
     }
     return out
   }
-  const moves = spreadLabels(of, { top, height, blocks })
-  return new Map(of.map((b, i) => [b.lb, { ...moves[i], y: b.farY }]))
+  const kept = of.filter(Boolean)
+  const moves = spreadLabels(kept, { top, height, blocks })
+  return new Map(kept.flatMap((b, i) => b.all.map((lb, k) => [lb, { ...moves[i], y: b.farYs[k] }])))
 }
 
 /** ⭐⭐ (2026-12-21) How far each label AT A PRICE OF ITS OWN moves so that it lies on no other (`objectLabelStagger.js`): the
@@ -446,18 +551,19 @@ function labelLifts(ctx, state, { xy, priceToY, top, height, dx, levels }) {
  *  or with no body (`none`, `text_outline`), and (2026-12-22) one with a body above or below its point on a bar whose labels
  *  are levels' names (`levelBars`). A Map of the labels that move only; null when none does. */
 const STAGGER_REACH_PX = 400
-function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels }) {
+function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels, names }) {
   const all = state.labels || []
   const near = []
   // (the newest `STAGGER_CAP` in view: a script's thousands of labels do not hold up a paint)
   for (let i = all.length - 1; i >= 0 && near.length < STAGGER_CAP; i -= 1) {
     const lb = all[i]
     const anchor = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    if (bareText(lb) && !names.has(lb.bx)) continue
     // (2026-12-22) a body above or below its point is `labelLifts`'s unless its bar's labels are levels' names (`levelBars`)
     if (SHAPE_STYLES.has(lb.style) || !lb.text || (anchor.dy !== 0 && !(levels.has(lb.bx) && isPointerName(lb)))) continue
     const p0 = xy(lb.x, lb.y, lb.bx)
     if (!p0 || p0.y === null || !(p0.x >= -STAGGER_REACH_PX && p0.x <= width + STAGGER_REACH_PX)) continue
-    const g = LABEL_GEOMETRY[labelSizeWord(lb.size)]
+    const g = geometryOf(state, lb)
     const lines = labelLines(lb.text)
     near.push({ lb, at: i, anchor, g, lines, x: p0.x + (lb.offset_x || 0), y: p0.y + (lb.offset_y || 0), tall: g.bodyH + lines.length * g.pitch })
   }
@@ -476,7 +582,7 @@ function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels })
     const { lb, anchor, g, lines, x, y } = c
     const n = lines.length
     ctx.save()
-    ctx.font = `${fontStyleOf(lb.text_formatting)}${textSizePx(lb.size, 'label', LABEL_FONT_PX)}px -apple-system, Segoe UI, sans-serif`
+    ctx.font = `${fontStyleOf(lb.text_formatting)}${geometryOf(state, lb).px}px -apple-system, Segoe UI, sans-serif`
     let box
     if (lb.style === 'none' || lb.style === 'text_outline') {
       const tw = typeof ctx.measureText === 'function' ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) : 0
@@ -498,6 +604,33 @@ function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels })
   const moves = staggerLabels(of, { top, bottom: height })
   const out = new Map()
   of.forEach((b, i) => { if (moves[i]) out.set(b.lb, moves[i]) })
+  return out.size ? out : null
+}
+
+/** ⭐ (2026-12-22, Deepvue 754: "108.9M" over the tallest volume bar ran off the top of its pane) THE ONE MOVE A LABEL WITH
+ *  NO VISIBLE BODY MAKES (a ported script's, and the chart's own script's): in from the pane's top or bottom edge where that
+ *  would cut its text, by the least it takes. The ones that share a point (one bar, one price) move as one, so their own spacing is the script's. A Map, or null. */
+function bareShifts(state, { xy, top, bottom, right, fits, names }) {
+  const at = new Map()
+  for (const lb of state.labels || []) {
+    if (!lb.text || !bareText(lb) || SHAPE_STYLES.has(lb.style) || names.has(lb.bx)) continue
+    const p = xy(lb.x, lb.y, lb.bx)
+    if (!p || p.y === null || !(p.x >= 0 && p.x <= right)) continue
+    const g = (fits && fits.get(lb)) || geometryOf(state, lb)
+    const rows = labelLines(lb.text).length - 1
+    const y0 = p.y + bareTop(state, lb, g, rows)
+    const key = `${lb.x}|${lb.y}`
+    if (!at.has(key)) at.set(key, { y0: Infinity, y1: -Infinity, anchorY: p.y, of: [] })
+    const all = at.get(key)
+    all.y0 = Math.min(all.y0, y0)
+    all.y1 = Math.max(all.y1, y0 + rows * g.pitch + g.px)   // the text itself, not its line's pitch
+    all.of.push(lb)
+  }
+  const out = new Map()
+  for (const { of, ...box } of at.values()) {
+    const by = paneEdgeShift({ ...box, top, bottom })
+    if (by) for (const lb of of) out.set(lb, by)
+  }
   return out.size ? out : null
 }
 
@@ -808,7 +941,15 @@ export function paintObjects(ctx, state, m) {
   const levels = state.labelSpacing ? (state.ported ? EVERY_BAR : levelBars(state)) : null
   const lifts = state.labelSpacing && !state.ported ? labelLifts(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, dx: fr ? spacing(fr.prev, fr.last) : null }) : null
   // ⭐ (2026-12-21) ... and how far each label at a price of its own moves off the others it would lie on (`objectLabelStagger.js`)
-  const work = () => labelStaggers(ctx, state, { levels, xy, priceToY, top: m.band ? m.band.top : 0, height: m.band ? m.band.top + m.band.height : height, width })
+  const paneTop = m.band ? m.band.top : 0
+  const paneEnd = m.band ? m.band.top + m.band.height : height
+  const fits = state.labelSpacing && !state.ported ? bareFits(ctx, state, { xy }) : null
+  const work = () => {
+    const names = nameBars(state)
+    const apart = labelStaggers(ctx, state, { levels, names, xy, priceToY, top: paneTop, height: paneEnd, width })
+    const bare = bareShifts(state, { xy, top: paneTop, bottom: paneEnd, right: plotRight, fits, names })
+    return apart && bare ? new Map([...apart, ...bare]) : apart || bare
+  }
   const staggers = !state.labelSpacing ? null : m.once ? m.once(work) : work()
   /** A label above or below its bar: the bar's own extreme and a marker's gap, where these are the candles' prices. In a
    *  pane of the indicator's own there are no candles, and it keeps the edge the pane has (below). ⭐ A second label on the
@@ -850,12 +991,11 @@ export function paintObjects(ctx, state, m) {
     const standsAtBar = p.y === null && atBar(lb) !== null
     let y = moved && moved.flip ? moved.y : p.y !== null ? p.y : atBar(lb) !== null ? atBar(lb)
       : (m.band ? m.band.top : 0) + (m.band ? m.band.height : height) * (lb.yloc === 'abovebar' ? 0.12 : 0.88)
-    const px = textSizePx(lb.size, 'label', LABEL_FONT_PX)
     const word = labelSizeWord(lb.size)
-    const g = LABEL_GEOMETRY[word]
+    const g = (fits && fits.get(lb)) || geometryOf(state, lb)
     place(p.x, p.x, y, y)
     ctx.save()
-    ctx.font = `${fontStyleOf(lb.text_formatting)}${px}px -apple-system, Segoe UI, sans-serif`
+    ctx.font = `${fontStyleOf(lb.text_formatting)}${g.px}px -apple-system, Segoe UI, sans-serif`
     // ⭐ text is placed by its TOP, as TradingView places it (every measured offset is a top)
     ctx.textBaseline = 'top'
     ctx.textAlign = lb.textalign === 'left' ? 'left' : lb.textalign === 'right' ? 'right' : 'center'
@@ -898,10 +1038,10 @@ export function paintObjects(ctx, state, m) {
     }
     if (lb.style === 'none' || lb.style === 'text_outline') {
       // TEXT ALONE — no body (a `none` label's colour is its shape's, and it has none).
-      // `none`: the block ENDS at the anchor (its last line's top at `noneTop`);
+      // `none`: the block ENDS at the anchor (its last line's top at `noneTop`), but for a port's (`endsAtPoint`);
       // `text_outline`: the block is CENTRED on the anchor (a one-line text's top at `centredTop`)
       if (text) {
-        const lineTop = lb.style === 'none'
+        const lineTop = endsAtPoint(state, lb, n)
           ? (i) => y + stagger + g.noneTop - (n - 1 - i) * g.pitch
           : (i) => y + stagger + g.centredTop + (i - (n - 1) / 2) * g.pitch
         const tx = p.x + textInFromLeft(lines, p.x, ctx.textAlign)
@@ -915,7 +1055,7 @@ export function paintObjects(ctx, state, m) {
       }
       ctx.restore()
       seen(p.x, y)
-      const top = text ? (lb.style === 'none' ? y + g.noneTop - (n - 1) * g.pitch : y + g.centredTop - ((n - 1) / 2) * g.pitch) : y
+      const top = text ? (endsAtPoint(state, lb, n) ? y + g.noneTop - (n - 1) * g.pitch : y + g.centredTop - ((n - 1) / 2) * g.pitch) : y
       takes(lb, Math.min(y, top), Math.max(y, top + (text ? n * g.pitch : 0)))
       drawn.label += 1
       continue
@@ -935,20 +1075,26 @@ export function paintObjects(ctx, state, m) {
     if (lb.color) {
       ctx.fillStyle = lb.color
       ctx.fillRect(bx, by, w, h)
-      // a body moved off its bar stays joined to it
-      if (lift !== 0 && anchor.dy !== 0) ctx.fillRect(p.x - 0.5, Math.min(y, lift < 0 ? by + h : y), 1, Math.abs((lift < 0 ? by + h : by) - y))
+      // a body moved off its bar stays joined to it, across the gap the move opened: a body moved towards its price, or
+      // over it, opened none (2026-12-22, Deepvue 76: the line ran on past the price, away from its label)
+      if (lift !== 0 && anchor.dy !== 0) {
+        if (by > y && (anchor.dy < 0 || lift > 0)) ctx.fillRect(p.x - 0.5, y, 1, by - y)
+        else if (by + h < y && (anchor.dy > 0 || lift < 0)) ctx.fillRect(p.x - 0.5, by + h, 1, y - by - h)
+      }
       if (pointed) {
         // the POINTER: its tip on the anchor, its base on the body's near edge
         ctx.beginPath()
         ctx.moveTo(p.x, y)
         if (anchor.dx === 0) {
-          ctx.lineTo(p.x - pv, y + anchor.dy * pv)
-          ctx.lineTo(p.x + pv, y + anchor.dy * pv)
+          const pw = g.pointerW || pv
+          ctx.lineTo(p.x - pw, y + anchor.dy * pv)
+          ctx.lineTo(p.x + pw, y + anchor.dy * pv)
         } else if (anchor.dy === 0) {
           // (2026-12-21) a body set apart from another stays joined to its price: the pointer's base is on the body
-          const mid = lift === 0 ? y : Math.max(by + ph, Math.min(by + h - ph, y))
-          ctx.lineTo(p.x + anchor.dx * ph, mid - ph)
-          ctx.lineTo(p.x + anchor.dx * ph, mid + ph)
+          const pw = g.pointerW || ph
+          const mid = lift === 0 ? y : Math.max(by + pw, Math.min(by + h - pw, y))
+          ctx.lineTo(p.x + anchor.dx * ph, mid - pw)
+          ctx.lineTo(p.x + anchor.dx * ph, mid + pw)
         } else {
           // ⚠️ a diagonal pointer is not measured: the two lengths, as for the straight ones
           ctx.lineTo(p.x + anchor.dx * ph * 2, y + anchor.dy * pv)
@@ -1067,6 +1213,7 @@ export function layoutTables(state) {
     }
     return {
       id: t.id,
+      ...(state.ported ? { ported: true } : {}),
       anchor: TABLE_ANCHORS[t.position] || TABLE_ANCHORS.top_right,
       position: t.position,
       cols,

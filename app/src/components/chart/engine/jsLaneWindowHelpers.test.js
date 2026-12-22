@@ -36,6 +36,8 @@ const REFERENCE = `
     correlation: function (a, b, len) {
       len = whole(len, "correlation", 1);
       var x = __window(a, len, __i), y = __window(b, len, __i); if (!x || !y) return null;
+      // the one answer changed since (2026-12-22): a window that never moves correlates with nothing; its rounded mean gave 414
+      if (x.every(function (v) { return v === x[0]; }) || y.every(function (v) { return v === y[0]; })) return null;
       var mx = 0, my = 0, mxy = 0; for (var k = 0; k < len; k++) { mx += x[k]; my += y[k]; mxy += x[k] * y[k]; }
       mx /= len; my /= len; mxy /= len;
       var vx = 0, vy = 0; for (var q = 0; q < len; q++) { vx += (x[q] - mx) * (x[q] - mx); vy += (y[q] - my) * (y[q] - my); }

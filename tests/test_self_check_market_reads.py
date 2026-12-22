@@ -78,7 +78,10 @@ def test_CONTROL_switched_off_it_is_skipped_as_before(held, monkeypatch):
 
 def test_which_reads_are_a_market_s():
     assert dsv.market_read("US:A200") and dsv.market_read("NYSE:NETHL")
-    for other in ("EV-FRL-D0", "FRED:DFF", "SPY", "UCTA50", "", None):
+    # (2026-12-20, c087df60ac) an economic series is one too: the chart computes it and the alert lane does not answer it,
+    # so a build reading one is run before it is shown (`dsv.MARKET_FAMILIES`)
+    assert dsv.market_read("FRED:DFF") and dsv.market_read("ECON:UST10Y2Y")
+    for other in ("EV-FRL-D0", "SPY", "UCTA50", "", None):
         assert not dsv.market_read(other), other
 
 

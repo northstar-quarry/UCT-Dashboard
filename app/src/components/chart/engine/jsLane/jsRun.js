@@ -11,7 +11,7 @@ import { PRELUDE } from './prelude.js'
 import { scriptReadPlan, parseReadKey, SCRIPT_READ_BACK_MAX, SCRIPT_READS_UNDECLARED_GUARD as SCRIPT_READS_UNDECLARED } from './scriptReads.js'
 import BOUNDS from './drawingBounds.json'
 import { barTimeMs, scriptTicker } from './packBars.js'
-import { SCRIPT_MAX_BARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
+import { SCRIPT_MAX_BARS, SCRIPT_MAX_SOURCE_CHARS, limitsFor, workSentence, clockSentence } from './scriptLimits.js'
 
 /** ⭐⭐ (2026-11-30, gap #2) the drawing caps every run is handed (`drawingBounds.json`, the one source: the server lane and
  *  the model's contract read the same file). */
@@ -35,7 +35,7 @@ function readKeysOf(reads) {
  *  runs on its newest bars and says so (`scriptWindow.js`). */
 export const MAX_BARS = SCRIPT_MAX_BARS
 /** The longest script accepted. */
-export const MAX_SOURCE_CHARS = 60000
+export const MAX_SOURCE_CHARS = SCRIPT_MAX_SOURCE_CHARS
 
 export { barTimeMs, scriptTicker }
 
@@ -102,7 +102,9 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
       const n = rowsForTotals.length, a = new Array(n)
       for (let j = 0; j < n; j++) {
         const r = rowsForTotals[j]
-        a[j] = name === 'open' ? r[0] : name === 'high' ? r[1] : name === 'low' ? r[2] : name === 'close' ? r[3] : name === 'volume' ? r[4]
+        // (2026-12-22) an average of a missing price is missing, as the sandbox's own ('prelude.js::__run')
+        const gap = (name === 'hl2' || name === 'hlc3' || name === 'ohlc4') && (r[1] === null || r[2] === null || (name !== 'hl2' && r[3] === null) || (name === 'ohlc4' && r[0] === null))
+        a[j] = gap ? null : name === 'open' ? r[0] : name === 'high' ? r[1] : name === 'low' ? r[2] : name === 'close' ? r[3] : name === 'volume' ? r[4]
           : name === 'hl2' ? (r[1] + r[2]) / 2 : name === 'hlc3' ? (r[1] + r[2] + r[3]) / 3 : (r[0] + r[1] + r[2] + r[3]) / 4
       }
       const col = new Float64Array(n).fill(NaN)
