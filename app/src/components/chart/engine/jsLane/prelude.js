@@ -625,6 +625,8 @@ function __dvTable(bar, id, position, cells, o) {
     borderWidth: typeof o.borderWidth === "number" ? Math.max(0, Math.min(10, o.borderWidth)) : undefined,
     frame: o.frameColor, frameWidth: typeof o.frameWidth === "number" ? Math.max(0, Math.min(10, o.frameWidth)) : undefined });
 }
+// (2026-12-22) the definition the deepvue facade made, so a marker size in pixels is read from it and no other
+var __dvMade = null;
 function deepvue(dvOf, h) {
   if (!h || typeof h !== "object") throw new Error("deepvue() takes the program and its declarations");
   var dv = null;
@@ -1036,6 +1038,7 @@ function deepvue(dvOf, h) {
     } };
   if (h.timeframes && h.timeframes.length) def.timeframes = h.timeframes;
   if (h.symbols && h.symbols.length) def.symbols = h.symbols;
+  __dvMade = def;  // (2026-12-22) the one def the projection reads a pixel size from (__dvPx)
   return def;
 }
 // The port's header from the Deepvue definition: what each of its params, outputs and resolve() requirements is here,
@@ -1148,6 +1151,10 @@ function __dvHeaderOf(dv) {
       m.type = "marker"; m.position = loc;
       if (o.shape !== undefined) m.shape = __DV_SHAPES[String(o.shape)] || "circle";
       if (o.size !== undefined) m.size = __dvSize(o.size);
+      // ⭐ (2026-12-22) a size in pixels is also kept as one: Deepvue draws the mark at that scale
+      // (markerPrimitive.dvSide), never at the named size the number falls in
+      // (handed to the lane under a key of its own: a Pine or JavaScript marker names a multiplier and never sets it)
+      if (typeof o.size === "number" && isFinite(o.size) && o.size > 0) m.__dvPx = Math.min(64, o.size);
       h.markers[k] = { absolute: loc === "value" };
     }
     else if (t === "barcolor") m.type = "barcolor";
@@ -4328,6 +4335,8 @@ function __run(IN) {
     if (t3 === "marker" && typeof od.char === "string" && od.char) m3.char = od.char.slice(0, 24);
     // (2026-12-13, M3) a marker's size, and an output drawn shifted (a negative or setting offset; a positive one moved the column)
     if (t3 === "marker" && od.size !== undefined) m3.size = __markerSize(od.size);
+    // ⭐ (2026-12-22) a ported Deepvue program's size in pixels, set only by the deepvue facade above
+    if (t3 === "marker" && __def === __dvMade && typeof od.__dvPx === "number" && isFinite(od.__dvPx) && od.__dvPx > 0) m3.px = od.__dvPx;
     var off3 = od.offset === undefined || od.offset === 0 ? null : __offsetOf(od.offset, decl);
     if (off3 !== null && (typeof off3 === "string" || off3 < 0)) m3.offset = off3;
     // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
