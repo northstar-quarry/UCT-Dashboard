@@ -476,6 +476,7 @@ function __dvAccessor(bar, q) {
   return __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill);
 }
 var __dvTaOnce = {};
+var __dvDays = {};
 function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   var close = at("close");
@@ -489,16 +490,19 @@ function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   // (2026-12-22, community 825) ANOTHER SYMBOL'S DAILY ACCESSOR WALKS THAT SYMBOL'S DAILY BARS the same way, by its own
   // rows: series was not given, so ref.series.close stopped the program. A day it did not trade has index -1.
   if (code === "D" && (inside || sym && __dvResolution().isintraday === true)) {
-    var dcols = null;
+    // the arrays are taken once a run (a run is one context), never once a bar
     var draw = function (f) { return __readsSupplied === null ? [] : __readCol(sym || "", "D", f, "raw"); };
-    var di = __readsSupplied === null ? null : __num(draw("index")[__i]);
+    var days = __dvDays[sym || ""] || (__dvDays[sym || ""] = { index: draw("index"), time: draw("time"), series: null });
+    var di = __num(days.index[__i]);
     acc.index = di === null || di < 0 || close === null ? -1 : di;
-    if (acc.index >= 0 && typeof draw("time")[acc.index] === "number") acc.time = draw("time")[acc.index];
+    if (acc.index >= 0 && typeof days.time[acc.index] === "number") acc.time = days.time[acc.index];
     Object.defineProperty(acc, "series", { enumerable: true, get: function () {
-      if (dcols) return dcols;
-      dcols = {};
-      __READ_FIELDS.concat(["time"]).forEach(function (f) { dcols[f] = draw(f); });
-      return dcols;
+      if (!days.series) {
+        var dcols = { time: days.time };
+        __READ_FIELDS.forEach(function (f) { dcols[f] = draw(f); });
+        days.series = dcols;
+      }
+      return days.series;
     } });
   }
   var own = ownTf;
