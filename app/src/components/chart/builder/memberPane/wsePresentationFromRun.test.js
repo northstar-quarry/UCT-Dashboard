@@ -462,11 +462,13 @@ describe('WS-E 7 — a run\'s fills are named in the document\'s "Not drawn" not
     expect(notDrawn(d) && notDrawn(d).note).toMatch(/a fill between two plots/)
   })
 
-  it('⭐ a SOLID fill from the run is named too (it was dropped with nothing said)', () => {
+  it('⭐ a SOLID fill from the run is DRAWN since engine 129 (it was named, and before that dropped with nothing said)', () => {
     flags()
     const d = door(`${H}${ACC}fill(p1, p2, color = color.new(color.green, 80))\n`)
     expect(d.ok).toBe(true)
-    expect(notDrawn(d) && notDrawn(d).note).toMatch(/a fill between two plots/)
+    expect(d.lane).toBe('runtime')
+    expect(notDrawn(d)).toBeUndefined()
+    expect(d.definition.plots.filter((p) => p.fill)).toHaveLength(1)
   })
 
   it('⛔ CONTROL — the same lines with no fill carry no "Not drawn" note', () => {

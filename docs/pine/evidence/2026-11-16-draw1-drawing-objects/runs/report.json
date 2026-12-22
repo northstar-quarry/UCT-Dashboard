@@ -3,16 +3,16 @@
   "capture": {
    "scripts": 1192,
    "admitted": 955,
-   "runtimeLane": 309,
-   "hostLane": 388,
+   "runtimeLane": 314,
+   "hostLane": 383,
    "refused": 258,
    "coreOnly": 67
   },
   "committed": {
    "scripts": 266,
    "admitted": 205,
-   "runtimeLane": 56,
-   "hostLane": 69,
+   "runtimeLane": 59,
+   "hostLane": 66,
    "refused": 80,
    "coreOnly": 4
   },
@@ -832,7 +832,7 @@
   },
   {
    "capture": "atr-trailing-stop-by-ceyhun-rddt-1d-2026-10-02",
-   "lane": "host",
+   "lane": "runtime",
    "runtimeOn": "MATCH",
    "production": "DIVERGE",
    "caps": [
@@ -848,7 +848,7 @@
   },
   {
    "capture": "atr-trailing-stop-by-ceyhun-spy-1d-2026-10-02",
-   "lane": "host",
+   "lane": "runtime",
    "runtimeOn": "MATCH",
    "production": "DIVERGE",
    "caps": [
@@ -2974,7 +2974,7 @@
   },
   {
    "capture": "keltner-center-of-gravity-channel-rddt-1d-2026-09-30",
-   "lane": "host",
+   "lane": "runtime",
    "runtimeOn": "MATCH",
    "production": "MATCH",
    "caps": [
@@ -2988,7 +2988,7 @@
   },
   {
    "capture": "keltner-center-of-gravity-channel-spy-1d-2026-10-03",
-   "lane": "host",
+   "lane": "runtime",
    "runtimeOn": "MATCH",
    "production": "MATCH",
    "caps": [
@@ -7684,7 +7684,7 @@
   },
   {
    "capture": "support-and-resistance-5f95e90f-rddt-1d-2026-11-13",
-   "lane": "host",
+   "lane": "runtime",
    "runtimeOn": "MATCH",
    "production": "MATCH",
    "caps": [
@@ -21244,7 +21244,7 @@
   },
   {
    "key": "committed:atr-trailing-stop-by-ceyhun__UMldb6tGLd",
-   "lane": "host",
+   "lane": "runtime",
    "caps": [
     "core",
     "fn-multi",
@@ -22193,7 +22193,7 @@
   },
   {
    "key": "committed:keltner-center-of-gravity-channel__e4a81d76f6",
-   "lane": "host",
+   "lane": "runtime",
    "caps": [
     "core",
     "if-block",
@@ -23559,7 +23559,7 @@
   },
   {
    "key": "committed:support-and-resistance__1505",
-   "lane": "host",
+   "lane": "runtime",
    "caps": [
     "core",
     "if-block",

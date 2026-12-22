@@ -270,9 +270,9 @@ describe('⭐⭐ what the broker will not guess', () => {
       + 'if bar_index == 5\n    strategy.close("L")\n    strategy.entry("S", strategy.short, qty = 3)\nplot(strategy.position_size)\n')
     expect([cols[0][5], cols[0][6]]).toEqual([2, -3])
   })
-  it('[Q-S1d] the same two the other way round (the entry placed first) still stop the run', () => {
-    const e = stopOf(`${V5}if bar_index == 2\n    strategy.entry("L", strategy.long)\n`
-      + 'if bar_index == 5\n    strategy.entry("S", strategy.short)\n    strategy.close("L")\nplot(strategy.position_size)\n')
+  it('[Q-S1d] the entry placed first beside a close of PART of the trade still stops the run (a whole close: [B-ENTER-CLOSE], partsUnderCosts)', () => {
+    const e = stopOf(`${V5}if bar_index == 2\n    strategy.entry("L", strategy.long, qty = 2)\n`
+      + 'if bar_index == 5\n    strategy.entry("S", strategy.short)\n    strategy.close("L", qty_percent = 50)\nplot(strategy.position_size)\n')
     expect(e.guard).toBe(BROKER_UNSETTLED_GUARD)
     expect(e.message).toMatch(/Q-S1d/)
   })
