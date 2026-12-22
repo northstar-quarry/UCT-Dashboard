@@ -360,11 +360,13 @@ describe('what a list switch hands the chart library, and what each build of the
     // first date moved with the depth) and the 30-minute switch [13, 0, 2, 13, 2] (the outgoing board re-set first).
     // After #2707:
     expect(got).toEqual({
-      // candles, volume, the four averages; the future-axis line is not set yet (its effect ran before the chart existed)
-      'first load: AAA daily (8,003 bars)': [6, 0, 1, 1, 1],
-      // the future-axis line's first set (40 slots past the newest day: a FULL update), then the board, whose window
-      // starts on the same date for both depths: no second FULL update
-      [STEPS[0][0]]: [7, 0, 1, 7, 1],
+      // candles, volume, the four averages, and the future-axis line's first set (40 slots past the newest day: a FULL
+      // update). Until 2026-12-22 this load was [6, 0, 1, 1, 1] and the AAA -> BBB step below [7, 0, 1, 7, 1]: the line's
+      // effect ran before the chart existed and its first set waited for the next switch. The work MOVED, it did not grow
+      // (2026-12-22, look-the-same (c): a future-axis write that found no chart is OWED and paid by the pass that makes it, `_futureWsOwedRef`)
+      'first load: AAA daily (8,003 bars)': [7, 0, 2, 2, 2],
+      // the board, whose window starts on the same date for both depths: no FULL update
+      [STEPS[0][0]]: [6, 0, 0, 6, 0],
       // the same window: the library's time points do not change, nothing is rebuilt
       [STEPS[1][0]]: [6, 0, 0, 6, 0],
       // 1,200 bars: no window, every bar (older points); and back to a window

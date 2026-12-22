@@ -645,7 +645,7 @@ export function toRenderState(live, opts = {}) {
         })),
       }
       if (opts.tableName) table.name = opts.tableName      // said in the table when it cannot stay in its indicator's pane
-      tables.push(opts.tablePanel === true ? withTableLook(table, shown.map((c) => c.props), theme, opts.tablePosition)
+      tables.push(opts.tablePanel === true ? withTableLook(table, shown.map((c) => c.props), theme, opts.tablePosition, o.props || {})
         : opts.tablePosition ? { ...table, position: opts.tablePosition } : table)
     } else if (o.family === 'linefill') {
       // ⛔ A FILL WITHOUT BOTH ITS LINES IS NOT A FILL. If either reference has
