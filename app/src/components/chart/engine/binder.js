@@ -153,6 +153,7 @@ import { ThinVolumeSeries } from '../thinVolumeSeries'
 import { isRthBar } from '../barTime'
 import { windowedPoints, firstIndexAtOrAfter, PLOT_WINDOW_STEP } from './plotWindow'
 import { FIRST_PAINT_MAX } from '../../../utils/barsBackfill'
+import { tvRunStartSignature } from './tvRunWindow.js'
 import { lwcSafeData } from '../renderPlan'
 
 /** The script a document's run half runs (`compute.runtimeObjects.source`, as `nativeRegistry.js::withRunHalf`
@@ -2969,6 +2970,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         + (strategyWindow !== null ? `|hw${strategyWindow}` : '')
         + (strategyDepth !== null ? `|ld${strategyDepth}` : '')
         + (!frame && ctx.historyFromListing === true ? '|listing' : '')
+        // ⭐⭐ HISTORY PARITY — another first bar is another answer (`tvRunWindow.js`)
+        + (frame ? '' : tvRunStartSignature(ctx.tvRunStart))
         + (!frame && ctx.barIndexFromFirstBar === true ? '|bar0' : '')
         + dailySig
       // ⭐ (e85) the pane, without what the data moves (the other-symbol, live-tail and forming parts of `sig`): a run
@@ -3041,6 +3044,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             ...(!frame && ctx.historyFromListing === true ? { historyFromListing: true } : {}),
             // ⭐⭐ (2026-11-20) and the listing FACT where it is not served (W / M): the same restriction
             ...(!frame && ctx.listingStart === true ? { listingStart: true } : {}),
+            // ⭐⭐ HISTORY PARITY — TradingView's first bar describes the chart's own series only, never a frame's
+            ...(!frame && ctx.tvRunStart ? { tvRunStart: ctx.tvRunStart } : {}),
             // ⭐ C45 — the same restriction, for the same reason: a frame's bars are
             // not the series the caller described.
             ...(!frame && ctx.barIndexFromFirstBar === true ? { barIndexFromFirstBar: true } : {}),

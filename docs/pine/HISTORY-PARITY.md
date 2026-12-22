@@ -1,6 +1,6 @@
 # History parity: start a Pine run on TradingView's first bar
 
-Status: phase 1 (design and the pure helper), 2026-11-27. Nothing here changes a served value. The helper is
+Status: phase 1 (design and the pure helper), 2026-11-27; the intraday run built behind a switch, 2026-12-22 (section 10). The helper is
 `app/src/components/chart/engine/tvRunStart.js`, its rails are `__tests__/tvRunStart.test.js`, and its mutants are
 `ci/mutants/hp1-tv-run-start.json`. Phases 2 and 3 below change served values.
 
@@ -219,3 +219,50 @@ the start can land a chunk late. A 5m ETH week is 960 bars, so a 1,583-bar misma
   the owner and chart-speed tickets, never 13:55-15:05Z.
 - FRED phase 2: scroll and reload do not move the study's first bar, and whether the forming bar counts.
 - 2m/3m/10m chunks, weekend-trading week chunks, and D/W/M beyond 16,333 bars.
+
+## 10. As built: the intraday half, behind a switch (2026-12-22)
+
+Build step 1 of `docs/plans/2026-12-22-pine-after-the-listing.md`. It is draft PR #2944 brought to today's code, with
+stricter doubts. Switch: `PINE_TV_START` (`off` by default, `admins`, `all`), read per request and delivered on the auth
+payload as `pine_tv_start_enabled`, exactly as `PINE_RUNTIME_STAGE` is. Off, no chart stamps a start and every answer is
+what it was. **It must not be turned on before the live comparison beside TradingView.**
+
+- **The stamp**, `engine/tvRunStartStamp.js` (made in `StockChart.jsx`, handed to the binder and to `engineChart` as
+  `ctx.tvRunStart`). It asks `tvRunStart` for this chart and answers "proven" only when the count is not in doubt:
+  - a stock or fund listed on a US exchange, on a measured timeframe; never a replay, a fixed range or the 24-hour view;
+  - the range of the count is widened by every session slot our bars leave empty over the counted stretch, by a missing
+    trading day in full, and by every bar outside a session. The exchange calendar (`sessionCalendar.js`) knows holidays
+    and half days, so those are not gaps. On TradingView's own SPY captures the difference is 0 to 3 bars on 15
+    and 60 minutes and 30 on 5 minutes, against a week of 960 bars; a thin name's is thousands, and it is refused;
+  - the bar is the opening slot of the first trading day of its week, month or year: no older bar of it can exist.
+- **The latch.** A proven start stays while the chart holds its bar: a new bar or a scroll back does not move it, nor does
+  a reload on the same New York day (`sessionStorage`). The next day's load asks again.
+- **The run**, `engine/tvRunWindow.js`, at the top of `computeRuntimeColumns`: `rows.slice(cut)` told its first bar is the
+  first bar, widened back with blanks, its drawings moved to the chart's bars. A run that must begin later all the same
+  (other data it reads starts later) is refused whole, as is everything else. The start is part of every key a run is
+  kept or sent under, and crosses to the worker.
+- **What the member reads.** Started: `Calculated from Jun 22, 2026, the first bar TradingView uses on this chart.`, on the
+  indicator's own strip (`externalReadNotices`). Refused: the reason (`TV_START_WHY`), in the same place as today's.
+- **Beside the ordinary form** (`ordinaryForm.js`). Where the bar is held the run is drawn and the ordinary form is not
+  asked; a run that stops there all the same gives way to it, so nothing a member sees today is lost.
+- **Not taken**: a document whose lines are formulas and whose drawings come from the run (6 in the corpus) answers as
+  before, because its two halves would start on different bars; alerts, scans and every server run have no stamp.
+
+**Does a full chart hold that bar today?** Share of the last 252 trading days (100 on 1 minute), a full session every day,
+at the depths in `barsBackfill.js`, `historyPrepend.js` and `registry.js`. The store counts extended-hours bars whichever
+session is shown.
+
+| Chart | At rest (background load) | Scrolled back to `fullBarsFor` |
+|---|---|---|
+| 1 min, extended or regular | never (20,000) | never (20,000) |
+| 5 min extended | never (20,000) | 89%; the other 11% fall on the edge of a week (30,000) |
+| 5 min regular | never | never |
+| 15 min extended | never (20,000) | 95%; the rest on the edge of a month (30,000) |
+| 15 min regular | never | never |
+| 30 min extended | 99% (40,000) | 99% (32,000) |
+| 30 min regular | never | never |
+| 60 min extended | 98% (50,000) | 98% (32,000) |
+| 60 min regular | 96% (50,000) | never (32,000) |
+
+Rails: `tvRunStartStamp.test.js`, `tvRunWindow.test.js`, `vendorHarness/tvFirstBar.captures.test.js` (TradingView's own
+captures); mutants `ci/mutants/hp2-tv-first-bar.json`; measurements `vendorHarness/tvFirstBar.measure.test.js` (opt-in).
