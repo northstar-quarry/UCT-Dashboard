@@ -1,0 +1,204 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Trade markers when two orders fill on one bar at one price: drawn where the order was measured, that bar alone left out where it was not, and the strip says so (docs/pine/evidence/2026-12-11-mk2-fill-order, 2026-12-11-mk3-fill-order).",
+ "mutants": [
+  {
+   "id": "TIE-1",
+   "mutant": "a tie inside a bar counts as measured",
+   "from": "if (b.fillTick !== 'open' || !Number.isInteger(b.fillSeq)) return false",
+   "to": "if (!Number.isInteger(b.fillSeq)) return false",
+   "expectRed": "inside a bar, or at its close, are not measured",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-2",
+   "mutant": "a limit before a stop counts as measured",
+   "from": "if (ka[0] !== kb[0]) return ka[0] < kb[0]",
+   "to": "if (ka[0] !== kb[0]) return true",
+   "expectRed": "S8 a stop placed before a limit",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-3",
+   "mutant": "any two market orders count as measured",
+   "from": "if (ka[0] === 0) return a.kind === 'close' && b.kind === 'entry' && a.n < b.n",
+   "to": "if (ka[0] === 0) return true",
+   "expectRed": "not measured either",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-4",
+   "mutant": "an entry placed before the close counts as measured",
+   "from": "&& b.kind === 'entry' && a.n < b.n",
+   "to": "&& b.kind === 'entry'",
+   "expectRed": "not measured either",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-5",
+   "mutant": "no two market orders are drawn",
+   "from": "if (ka[0] === 0) return a.kind === 'close' && b.kind === 'entry' && a.n < b.n",
+   "to": "if (ka[0] === 0) return false",
+   "expectRed": "s1q close-and-enter",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-6",
+   "mutant": "the farther level first counts as measured",
+   "from": "a.n < b.n : far(ka) < far(kb)",
+   "to": "a.n < b.n : true",
+   "expectRed": "S4 two levels",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-7",
+   "mutant": "the last placed first counts as measured",
+   "from": "? a.n < b.n :",
+   "to": "? true :",
+   "expectRed": "S0 one level",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-8",
+   "mutant": "one command closing two trades counts as measured",
+   "from": "if (!ka || !kb || (a.kind === b.kind && a.id === b.id)) return false",
+   "to": "if (!ka || !kb) return false",
+   "expectRed": "not measured either",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-9",
+   "mutant": "a trailing stop reads as a take-profit",
+   "from": "o.leg === 'profit' ? lv(o.legs.profit) : null",
+   "to": "lv(o.legs.profit)",
+   "expectRed": "not measured either",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-10",
+   "mutant": "a stop-limit reads as a stop",
+   "from": "    if (stop !== null && limit !== null) return null\n",
+   "to": "",
+   "expectRed": "not measured either",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-11",
+   "mutant": "markers stack in placement order, not fill order",
+   "from": "((a.fillSeq || 0) - (b.fillSeq || 0)) || (a.n - b.n)",
+   "to": "(a.n - b.n)",
+   "expectRed": "P2, placed last and nearest the open",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-12",
+   "mutant": "a tied bar keeps its other markers",
+   "from": "all.filter((m) => !bars.has(m.time))",
+   "to": "all.filter((m) => !ties.some(([k]) => k === `${m.time}|${m.side}|${m.price}`))",
+   "expectRed": "an unmeasured tie leaves ITS bar",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9T12TradeMarkers.test.js"
+  },
+  {
+   "id": "TIE-13",
+   "mutant": "the markers left out are not handed to the layer",
+   "from": "[...result.markers, ...blank]",
+   "to": "[...result.markers]",
+   "expectRed": "an unmeasured tie leaves ITS bar",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9T12TradeMarkers.test.js"
+  },
+  {
+   "id": "TIE-14",
+   "mutant": "the markers left out are drawn",
+   "from": "...(blank.has(m) ? { blank: true } : {}),",
+   "to": "",
+   "expectRed": "an unmeasured tie leaves ITS bar",
+   "file": "app/src/components/chart/engine/runtime/tradeMarkers.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9T12TradeMarkers.test.js"
+  },
+  {
+   "id": "TIE-15",
+   "mutant": "the markers left out are not counted for the text",
+   "from": "count: onPane + blanks",
+   "to": "count: onPane",
+   "expectRed": "blank ones are counted",
+   "file": "app/src/components/chart/engine/tradeMarkerPaint.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-16",
+   "mutant": "one out of view is counted",
+   "from": "if (Number.isFinite(x) && x >= 0 && x <= m.paneWidth) blanks += 1;",
+   "to": "blanks += 1;",
+   "expectRed": "blank ones are counted",
+   "file": "app/src/components/chart/engine/tradeMarkerPaint.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-17",
+   "mutant": "a fill is not numbered",
+   "from": "r.fillSeq = (fillsLogged += 1)",
+   "to": "fillsLogged += 1",
+   "expectRed": "P2, placed last and nearest the open",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-18",
+   "mutant": "a fill at the open says it was inside the bar",
+   "from": "r.fillTick = fillRule === 'B-IMMEDIATELY' ? 'now' : costTick",
+   "to": "r.fillTick = 'path'",
+   "expectRed": "P2, placed last and nearest the open",
+   "file": "app/src/components/chart/engine/runtime/broker.js",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/tradeMarkerTies.test.js"
+  },
+  {
+   "id": "TIE-19",
+   "mutant": "a hidden strategy still speaks",
+   "from": " || inst.hidden || typeof inst.instanceId !== 'string') continue\n    const sentence = tradeMarkerNoteFor",
+   "to": " || typeof inst.instanceId !== 'string') continue\n    const sentence = tradeMarkerNoteFor",
+   "expectRed": "a close of everything and an entry filled together",
+   "file": "app/src/components/chart/pane/AttachedPineDisclosures.jsx",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/w9T12MarkersDoor.test.js"
+  },
+  {
+   "id": "TIE-20",
+   "mutant": "the strip reads the unscoped outcome",
+   "from": "tradeMarkerNoteFor(inst.instanceId, scope)",
+   "to": "tradeMarkerNoteFor(inst.instanceId)",
+   "expectRed": "a close of everything and an entry filled together",
+   "file": "app/src/components/chart/pane/AttachedPineDisclosures.jsx",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/w9T12MarkersDoor.test.js"
+  },
+  {
+   "id": "TIE-21",
+   "mutant": "the strip never re-reads the outcome",
+   "from": "useEffect(() => onTradeMarkersChange(() => setMarkTick((n) => n + 1)), [])",
+   "to": "",
+   "expectRed": "trade markers left off a chart are on the strip",
+   "file": "app/src/components/chart/pane/AttachedPineDisclosures.jsx",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/attachedPineDisclosures.noGuardIds.test.jsx"
+  },
+  {
+   "id": "TIE-22",
+   "mutant": "the strip leaves the note out",
+   "from": "    ...markNotes,\n",
+   "to": "",
+   "expectRed": "trade markers left off a chart are on the strip",
+   "file": "app/src/components/chart/pane/AttachedPineDisclosures.jsx",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/pane/attachedPineDisclosures.noGuardIds.test.jsx"
+  }
+ ]
+}
