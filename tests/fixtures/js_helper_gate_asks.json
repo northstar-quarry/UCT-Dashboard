@@ -1,5 +1,5 @@
 {
- "_doc": "Asks written for the tests of seven helper triggers (helperTable.json gated[<row>].when, with the row's `unless` words taken out first). 'yes' names the helper in the member's own words; 'no' is near in words and wants something else. 'held' lists asks two rows that were NOT widened must keep refusing: a cloud or a ribbon between plotted averages is a `fill` output, not bar.linefill (which shades between two bar.line drawings), and a win rate or a tally is the stats table, not a result per trade. Read by tests/test_js_helper_gate_asks.py and jsLaneHelperGateAsks.test.js, so Python's re and the browser's RegExp are held to one answer.",
+ "_doc": "Asks written for the tests of four helper triggers (helperTable.json gated[<row>].when, with the row's `unless` words taken out first). 'yes' names the helper in the member's own words; 'no' is near in words and wants something else. 'held' lists asks five rows that are NOT widened must keep refusing. linefill: a cloud or a ribbon between plotted averages is a `fill` output, not bar.linefill (which shades between two bar.line drawings). trade.results: a win rate or a tally is the stats table, not a result per trade. eventStats, divergence, volumeProfile: these phrasings were widened and then put back after a build comparison (the writer did as well or better by hand, and a first gated row costs an ask its retrieved example programs); they wait for the helpers themselves to improve. Read by tests/test_js_helper_gate_asks.py and jsLaneHelperGateAsks.test.js, so Python's re and the browser's RegExp are held to one answer.",
  "rows": {
   "trade.stop": {
    "yes": [
@@ -27,56 +27,6 @@
     "mark the entries of a 20 day high breakout and put a dotted line at the stop for each"
    ]
   },
-  "eventStats": {
-   "yes": [
-    "show what happened 10 days after each signal, with the win rate",
-    "after every close over the upper band, what happened over the next 5 and 10 days? average and win rate in a table",
-    "table of what the stock did 3, 5 and 10 days after each earnings report",
-    "count the times it closed up four days running and show the average move on the following day",
-    "average next-day return after a close in the top tenth of the day's range",
-    "compare the average next 5 day return on days above the 20 ema with days below it",
-    "next-day stats for gap ups over 3%: count and percent positive",
-    "what happened next each time volume tripled its average",
-    "median return 20 bars after every golden cross",
-    "the typical gain over the following 10 sessions once a breakout holds"
-   ],
-   "no": [
-    "draw a dot three bars after each cross",
-    "stop drawing the line 20 bars after each signal",
-    "what happened to my indicator? the line is gone",
-    "mark the first up day after three down days in a row",
-    "label how far price moved in the 5 days before each earnings date",
-    "20 day average of volume, and colour the next bar when it doubles",
-    "expected move over the next week from the options chain",
-    "show the average volume for the next earnings week in a label",
-    "extend each gap box until 10 days after the gap, then remove it"
-   ]
-  },
-  "divergence": {
-   "yes": [
-    "flag when rsi diverges from price",
-    "obv diverging from price over the last 60 bars, with a line between the two swings",
-    "show where price and the macd histogram diverged this year",
-    "mark the bars where momentum diverges at new highs",
-    "price makes a lower low but rsi makes a higher low: put a green dot there",
-    "arrow when price prints a higher high while the stochastic prints a lower high",
-    "tell me when price is diverging against the money flow index",
-    "relative volume in a pane, and show when it diverges from price",
-    "when the cci makes a shallower low while price makes a deeper low, label it",
-    "price diverged with the a/d line twice this quarter, mark both"
-   ],
-   "no": [
-    "alert when qqq and spy diverge by more than 1% on the day",
-    "shade the area when the 10 and 20 emas start diverging",
-    "price diverges from its 50 day average by more than 3 atr",
-    "label swings as higher high, lower high, higher low or lower low",
-    "mark when price makes a lower low but closes back above the prior higher low",
-    "colour lower lows red while higher lows are green",
-    "when price makes a higher high and then a lower high, draw a line between them",
-    "the two bands diverge when volatility expands: plot the width between them",
-    "show the spread between xle and crude and flag when the two lines diverge"
-   ]
-  },
   "seasonality": {
    "yes": [
     "table of the average return for each calendar month across all the history",
@@ -101,28 +51,6 @@
     "anchor a vwap at the first bar of the calendar year",
     "the stock's return for the quarter so far, in the corner",
     "show this month's change in percent next to price"
-   ]
-  },
-  "volumeProfile": {
-   "yes": [
-    "work out where the most volume traded over the last 100 days and draw a line at that price",
-    "which price had the most volume this year? mark it",
-    "find the price level with the most volume since the last earnings report",
-    "line at the price where most of the volume changed hands over the last 60 bars",
-    "tell me where most volume was traded this quarter and put a label at that price",
-    "what price level saw the most volume during this base",
-    "show the price at which the most volume traded today",
-    "where the most volume changed hands since the low, which price is it"
-   ],
-   "no": [
-    "mark the day with the most volume this year",
-    "which bar had the most volume in the last 50 bars? put a dot on it",
-    "highlight the session where the most volume traded and label its closing value",
-    "volume bars coloured by whether price closed up or down",
-    "average volume at each time of day as a line",
-    "show the price where the 50 day average sits",
-    "label the highest volume bar of each week with its volume",
-    "what price was the stock at when volume peaked last month"
    ]
   },
   "rank": {
@@ -186,6 +114,40 @@
    "go long above the range, get out by the close, and keep a tally of wins and losses in a table",
    "strategy test of the 10/30 cross with a stats table",
    "how would buying every 4% gap up and holding 5 bars have done? give me the numbers"
+  ],
+  "eventStats": [
+   "show what happened 10 days after each signal, with the win rate",
+   "after every close over the upper band, what happened over the next 5 and 10 days? average and win rate in a table",
+   "table of what the stock did 3, 5 and 10 days after each earnings report",
+   "count the times it closed up four days running and show the average move on the following day",
+   "average next-day return after a close in the top tenth of the day's range",
+   "compare the average next 5 day return on days above the 20 ema with days below it",
+   "next-day stats for gap ups over 3%: count and percent positive",
+   "what happened next each time volume tripled its average",
+   "median return 20 bars after every golden cross",
+   "the typical gain over the following 10 sessions once a breakout holds"
+  ],
+  "divergence": [
+   "flag when rsi diverges from price",
+   "obv diverging from price over the last 60 bars, with a line between the two swings",
+   "show where price and the macd histogram diverged this year",
+   "mark the bars where momentum diverges at new highs",
+   "price makes a lower low but rsi makes a higher low: put a green dot there",
+   "arrow when price prints a higher high while the stochastic prints a lower high",
+   "tell me when price is diverging against the money flow index",
+   "relative volume in a pane, and show when it diverges from price",
+   "when the cci makes a shallower low while price makes a deeper low, label it",
+   "price diverged with the a/d line twice this quarter, mark both"
+  ],
+  "volumeProfile": [
+   "work out where the most volume traded over the last 100 days and draw a line at that price",
+   "which price had the most volume this year? mark it",
+   "find the price level with the most volume since the last earnings report",
+   "line at the price where most of the volume changed hands over the last 60 bars",
+   "tell me where most volume was traded this quarter and put a label at that price",
+   "what price level saw the most volume during this base",
+   "show the price at which the most volume traded today",
+   "where the most volume changed hands since the low, which price is it"
   ]
  }
 }

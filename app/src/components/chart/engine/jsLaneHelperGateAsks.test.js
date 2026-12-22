@@ -1,4 +1,4 @@
-// (2026-12-22) SEVEN HELPER TRIGGERS, read by the browser's RegExp. The server is what reads helperTable.json
+// (2026-12-22) FOUR HELPER TRIGGERS, read by the browser's RegExp. The server is what reads helperTable.json
 // gated[<row>].when (script_js_conversation.gated_tools: Python's `re` on lower-cased text, the row's `unless` words
 // taken out first), but the file ships in the app bundle: every trigger must compile here, hold no lookbehind (a syntax
 // error for the whole chunk on older iPhones), and give the answers the server gives. The asks are
@@ -17,8 +17,9 @@ const named = (row, ask) => {
 }
 
 describe('a helper is offered in the member\'s own words', () => {
-  it('the seven rows, each with enough asks both ways', () => {
-    expect(Object.keys(DOC.rows).sort()).toEqual(['divergence', 'eventStats', 'rank', 'seasonality', 'swings', 'trade.stop', 'volumeProfile'])
+  it('the four rows, each with enough asks both ways', () => {
+    expect(Object.keys(DOC.rows).sort()).toEqual(['rank', 'seasonality', 'swings', 'trade.stop'])
+    expect(Object.keys(DOC.held).sort()).toEqual(['divergence', 'eventStats', 'linefill', 'trade.results', 'volumeProfile'])
     for (const [row, asks] of Object.entries(DOC.rows)) {
       expect(TABLE.gated[row], row).toBeTruthy()
       expect(asks.yes.length, row).toBeGreaterThanOrEqual(8)
@@ -33,7 +34,7 @@ describe('a helper is offered in the member\'s own words', () => {
       expect(asks.no.filter((ask) => named(row, ask))).toEqual([])
     })
   }
-  it('CONTROL: a cloud or a ribbon is no line fill, and a win rate is no result per trade', () => {
+  it('CONTROL: a row that was not widened keeps refusing these (line fill, result per trade, event stats, divergence, volume profile)', () => {
     for (const [row, asks] of Object.entries(DOC.held)) expect(asks.filter((ask) => named(row, ask)), row).toEqual([])
   })
   it('the stop steer is never told without the trade model', () => {
