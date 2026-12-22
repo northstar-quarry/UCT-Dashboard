@@ -1,0 +1,21 @@
+{
+  "description": "THE MARKET BREADTH A PORTED DEEPVUE PROGRAM NAMES AS A SYMBOL, AND THE UCT READ THAT SERVES IT (2026-12-22). One table for both languages: api/services/script_server_lane.py (port_deepvue writes `reads` into the port's own header, which the sandbox, the chart and the alert lane then read) and app/src/components/chart/engine/jsLane/deepvueReads.js (the setting's box, the note on the chart). `reads`: Deepvue-style spelling -> the UCT data read (`bar.data(id)`), only where the name's meaning is certain and UCT holds the same quantity. `fields`: what one read supplies (never volume: a count of issues has none). `listed`: how the note names each exchange's companies. `note` and `intraday`: what the member reads, in the paste reply and on the indicator.",
+  "reads": {
+    "ADV-NYSE": "NYSE:ADV",
+    "DEC-NYSE": "NYSE:DEC",
+    "ADV-NASDAQ": "NASDAQ:ADV",
+    "DEC-NASDAQ": "NASDAQ:DEC"
+  },
+  "fields": [
+    "close",
+    "open",
+    "high",
+    "low"
+  ],
+  "listed": {
+    "NYSE": "NYSE-listed",
+    "NASDAQ": "Nasdaq-listed"
+  },
+  "note": "the advancing and declining counts it reads ({reads}) are UCT's own, over {listed} companies only, and smaller than the official totals, so fixed levels in the script may need lowering",
+  "intraday": "on a chart below a day each bar shows the last finished day's count, so an average of it there counts chart bars, not days"
+}

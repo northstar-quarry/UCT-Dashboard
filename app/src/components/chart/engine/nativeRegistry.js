@@ -84,6 +84,7 @@ function scriptLaneUnavailable(def) {
   return withColumnErrors({}, errs)
 }
 import { withScriptReadings } from './jsLane/scriptReadings.js'
+import { breadthNotice, portReadsOf } from './jsLane/deepvueReads.js'
 import { withMeaningfulReadings } from './memberReadings.js'
 import {
   validateDefinition,
@@ -2464,6 +2465,9 @@ export function externalReadNotices(def, columns) {
     return out
   }
   const other = otherSymbolReport(columns)
+  // ⭐⭐ (2026-12-22) a ported Deepvue program's market breadth is UCT's own count: said on the indicator, never silent
+  const breadth = portReadsOf(def) ? breadthNotice(other && other.served) : null
+  if (breadth) out.push(breadth)
   for (const r of (other && other.refused) || []) {
     if (otherSymbolPending(r)) continue
     out.push({ code: r.code, reason: r.reason })

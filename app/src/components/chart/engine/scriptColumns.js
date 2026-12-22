@@ -31,6 +31,7 @@ import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawing
 import DRAWING_BOUNDS from './jsLane/drawingBounds.json'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
+import { portReadsOf, dataFieldKey, DEEPVUE_READ_FIELDS } from './jsLane/deepvueReads.js'
 import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
 import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS, limitsFor, TICK_STEPS } from './jsLane/scriptLimits.js'
 import { HOST_PENDING_KEY, realignOnTime } from './hostLaneAsync.js'
@@ -98,7 +99,14 @@ function columnKey(cols) {
 // the door makes a formula's (`tf(sym(<id>, close), 'D')`, the last FINISHED day on each bar). Read at the chart's
 // minutes, the chart asked `/api/bars/<id>?tf=60`, the server answered DAILY rows, and the exact time join matched
 // none: the indicator drew nothing (coverage 0/1982). Its daily bars come from `dailyReadSupply.js::treesOf`.
-export function dataReadDefinition(def, id, daily = false) {
+export function dataReadDefinition(def, id, daily = false, field = 'close') {
+  if (field !== 'close') {
+    // (2026-12-22) a breadth read's other prices, read exactly as its close is (a ported Deepvue program's `.open`, `.high`, `.low`)
+    const d = dataReadDefinition(def, id, daily)
+    const leaf = { type: 'sym', value: id, args: [{ type: 'series', name: field }] }
+    return { ...d, id: `${d.id}:${field}`, compute: { ...d.compute, fn: `${d.compute.fn}:${field}`,
+      ast: daily ? { ...d.compute.ast, args: [leaf] } : leaf } }
+  }
   const read = { type: 'sym', value: id, args: [{ type: 'series', name: 'close' }] }
   const tree = daily ? dailyDataTree(id) : read
   return { schemaVersion: 1, id: `__script-data:${def && def.id}:${id}${daily ? ':D' : ''}`, version: 1,
@@ -151,8 +159,11 @@ function dataColumns(def, bars, ctx, computeFor) {
   }
   const out = {}
   const missing = []
-  for (const id of ids) {
-    const cols = computeFor(dataReadDefinition(def, id, daily), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+  const breadth = Object.values(portReadsOf(def) || {})
+  const reads = ids.flatMap((id) => (breadth.includes(id) ? DEEPVUE_READ_FIELDS : ['close']).map((field) => [id, field]))
+  for (const [id, field] of reads) {
+    if (missing.includes(id)) continue                       // settled as absent: blank, once
+    const cols = computeFor(dataReadDefinition(def, id, daily, field), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const report = otherSymbolReport(cols)
     const rows = report && Array.isArray(report.refused) ? report.refused : []
     const settled = rows.find((r) => !otherSymbolPending(r))
@@ -171,7 +182,7 @@ function dataColumns(def, bars, ctx, computeFor) {
     const c = cols.v
     if (rows.length || !c) return { pending: true }
     if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `the data read ${id} could not be computed on this chart` } }
-    out[id] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
+    out[dataFieldKey(id, field)] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
   }
   return { columns: out, missing }
 }
@@ -538,7 +549,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   const at = scriptDocumentAt(def, inputs)
   const whole = scriptHasReads(at) ? scriptReadRefusal(at) : null
   if (whole) return errorColumns(def, whole.guard, whole.message)
-  const dataSupply = dataColumns(def, list, ctx, computeFor)
+  const dataSupply = dataColumns(at, list, ctx, computeFor)   // (2026-12-22) a port's setting may name a data read
   if (dataSupply.refused) return errorColumns(def, dataSupply.refused.guard, dataSupply.refused.message)
   if (dataSupply.pending) return {}
   const data = dataSupply.columns
@@ -604,8 +615,10 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
       ? withColumnErrors(columns, Object.fromEntries(missing.map((k) => [k, { guard: 'script:output-missing',
         message: `the script does not return an output named \`${k}\`` }])))
       : columns
-    if (noData.length) {
-      withOtherSymbolReport(entry.columns, { served: [], refused: noData.map((t) => ({ ticker: t,
+    // (2026-12-22) `breadth`: UCT's own counts a ported program read this run, said on its strip (`externalReadNotices`)
+    const breadth = r.meta && Array.isArray(r.meta.breadth) ? r.meta.breadth : []
+    if (noData.length || breadth.length) {
+      withOtherSymbolReport(entry.columns, { served: breadth, refused: noData.map((t) => ({ ticker: t,
         code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
     }
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them

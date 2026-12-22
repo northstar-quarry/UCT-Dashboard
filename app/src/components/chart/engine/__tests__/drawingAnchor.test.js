@@ -133,7 +133,7 @@ describe('an indicator that only draws keeps a series in its pane', () => {
 describe('the price chart makes room for a script\'s drawings near price', () => {
   const BARS = Array.from({ length: 10 }, (_, i) => ({ t: 1_700_000_000 + i * 86400, o: 100, h: 102, l: 98, c: 100, v: 1000 }))
   const SRC = ['//@version=5', 'indicator("t", overlay=true)', 'r = close - open', 'line.new(bar_index - 1, r[1], bar_index, r)'].join('\n')
-  const start = (src = SRC) => {
+  const start = (src = SRC, asScript = '') => {
     const fake = createFakeChart(); const added = []; const gone = []; const base = fake.chart.timeScale
     fake.chart.timeScale = () => ({ ...base(), timeToCoordinate: () => 5, width: () => 400, getVisibleLogicalRange: () => ({ from: 0, to: 9 }) })
     const add = fake.chart.addSeries.bind(fake.chart); fake.chart.addSeries = (type, options, pane) => { const s = add(type, options, pane); added.push({ s, options, pane }); return s }
@@ -142,9 +142,11 @@ describe('the price chart makes room for a script\'s drawings near price', () =>
     const def = registry.installUserDefinitions([door.definition]).installed[0]; const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
     const cs = addInstance(mergeChartSettings({}), def.id, registry); const instances = cs.indicatorInstances.filter((i) => i.defId === def.id)
     // candles in view run 98 to 102: a drawing counts between 97.2 and 102.8
+    // (the same drawings from a script of the JavaScript lane: only the kind and the text of its compute differ)
+    const reg = !asScript ? registry : { ...registry, getDefinition: (k) => { const d = registry.getDefinition(k); return d && d.id === def.id ? { ...d, compute: { ...d.compute, kind: 'script', source: asScript } } : d } }
     let state = { ...none, lines: [{ x1: 1, y1: 100, x2: 2, y2: 102.6, bx1: 2, bx2: 8 }] }
     const layer = { set() {}, clear() {}, invalidate() {}, state: () => state }
-    const ctx = { enabled: true, cs, instances, registry, bars: BARS, tf: 'D', symbol: { ticker: 'SPY', exchange: 'NYSE Arca' }, newestBarIsForming: false, adjustTime: (x) => x,
+    const ctx = { enabled: true, cs, instances, registry: reg, bars: BARS, tf: 'D', symbol: { ticker: 'SPY', exchange: 'NYSE Arca' }, newestBarIsForming: false, adjustTime: (x) => x,
       applyData: (s, d) => s.setData(d), plan: { fresh: true }, resolvePlacement: () => ({ paneIndex: 0, scaleId: 'right', scaleOptions: {} }), createObjectLayer: () => layer }
     const fits = () => added.filter((x) => x.options.autoscaleInfoProvider && x.options.lineVisible === false && !gone.includes(x.s))
     return { binder, ctx, added, gone, fits, id: instances[0].instanceId, hold: (n) => { state = n }, end: () => registry.uninstallUserDefinition(def.id) }
@@ -166,6 +168,36 @@ describe('the price chart makes room for a script\'s drawings near price', () =>
       t.hold({ ...none, lines: [{ x1: 1, y1: 400, x2: 2, y2: 400, bx1: 0, bx2: 9 }] })
       t.binder.sync(t.ctx)
       expect(t.fits()[0].options.autoscaleInfoProvider()).toBeNull()
+    } finally { t.end() }
+  })
+  // ⭐⭐ (2026-12-22, dev ask N757) candles in view run 98 to 102: a script written for this chart has room for 4 more points
+  const FAR = { ...none, lines: [{ id: 'far', x1: 1, y1: 105.5, x2: 2, y2: 105.5, bx1: 0, bx2: 9 }] }
+  const answer = (t) => t.fits()[0].options.autoscaleInfoProvider()
+  it('⭐⭐ THE CASE: a script written for this chart has its far level in the scale; a Pine script and a Deepvue port do not', () => {
+    for (const [text, want] of [["indicator({ name: 'x' })", { priceRange: { minValue: 105.5, maxValue: 105.5 } }], ['', null], ['indicator(deepvue(function () { return d }, h));', null]]) {
+      const t = start(SRC, text); try { t.hold(FAR); t.binder.sync(t.ctx); expect(answer(t), text).toEqual(want) } finally { t.end() }
+    }
+  })
+  it('⛔ a scale the member set by hand is not widened, and it fits again when they let it go', () => {
+    const t = start(SRC, "indicator({ name: 'x' })"); try {
+      let held = { minValue: 90, maxValue: 101 }
+      const candles = { options: () => ({ autoscaleInfoProvider: (orig) => (held ? { priceRange: held } : orig()) }), priceScale: () => ({ options: () => ({}) }), attachPrimitive() {}, detachPrimitive() {} }
+      t.hold(FAR); t.binder.sync({ ...t.ctx, priceSeries: () => candles })
+      expect(answer(t)).toBeNull()
+      held = null
+      expect(answer(t)).toEqual({ priceRange: { minValue: 105.5, maxValue: 105.5 } })
+    } finally { t.end() }
+  })
+  it('the scale\'s own margins are not the candles\' height, and another symbol starts afresh', () => {
+    const t = start(SRC, "indicator({ name: 'x' })"); try {
+      t.hold(FAR); t.binder.sync(t.ctx)
+      const a = t.fits()[0].s; let margins = { top: 0.2, bottom: 0.2 }
+      a.priceScale = () => ({ options: () => ({ scaleMargins: margins }), applyOptions() {} })
+      expect(answer(t)).toBeNull()                                  // 4 of 7.5 points in three fifths of the pane: a third
+      margins = { top: 0.05, bottom: 0 }
+      expect(answer(t)).toBeNull()                                  // just over half: not back yet
+      t.binder.sync({ ...t.ctx, symbol: { ticker: 'QQQ', exchange: 'NASDAQ' } })
+      expect(answer(t)).toEqual({ priceRange: { minValue: 105.5, maxValue: 105.5 } })
     } finally { t.end() }
   })
   it('an indicator with a plotted line has one too, and a table alone gets none', () => {
