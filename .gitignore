@@ -304,3 +304,7 @@ tools/ui_space_audit_out/
 # (2026-12-17) each symbol's current-run start ships in every build (api/services/bars_symbol_since.py; written by
 # tools/history_lake/symbol_since.py, railed by tests/test_bars_symbol_since.py)
 !/api/data/bars_symbol_since.json
+# (2026-12-22) the first day of each symbol's current company, for the symbols an earlier company's intraday bars sit
+# under (api/services/bars_series_start.py; written by tools/history_lake/series_start.py, railed by
+# tests/test_bars_series_start.py)
+!/api/data/bars_series_start.json

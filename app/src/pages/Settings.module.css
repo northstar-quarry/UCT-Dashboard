@@ -542,7 +542,9 @@
 .voiceCard[data-disabled='true'] { opacity: .45; cursor: default; }
 .voiceCardOn, .voiceCardOn:hover { background: var(--set-selected); border-color: var(--set-outline); }
 .voiceCardTop { display: flex; align-items: center; gap: 8px; min-height: 26px; }
-.voiceName { flex: 1; min-width: 0; font-weight: 650; font-size: 13px; color: var(--set-bright); }
+/* QA L8 (375px): with the 44px Play button in the row the name's box can be narrower than the name, and one
+   unbreakable word painted on under the button. It wraps inside its own box instead. */
+.voiceName { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; font-weight: 650; font-size: 13px; color: var(--set-bright); }
 .voiceCheck { color: var(--ut-gold); font-size: 12px; line-height: 1; } /* gold mix: the chosen ✓ */
 .voicePlay {
   flex: none; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; display: grid; place-items: center;

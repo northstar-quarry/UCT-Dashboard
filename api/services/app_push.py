@@ -13,6 +13,8 @@ This module owns the member side of that channel:
   * `send_to_user`      the send, with pruning by Apple's answer (runs on the executor);
   * `dispatch`          the app-only channel (`alert_taxonomy/channels.py` kind `app_push`).
     Alerts go through `push_fanout.dispatch`, which calls this AND web push, with dedupe.
+  * `send_direct`       one notification the MEMBER sends to their own phones (Send to my phone,
+    `api/services/send_to_phone.py`): not an alert, so no category, no quiet hours, no sound.
 
 ⛔ NEVER BLOCKS OR RAISES INTO THE ALERT PATH (the `web_push` rule): `dispatch` reads env and
 submits to this module's own two-thread executor; the DB read and every HTTP/2 POST run there.
@@ -253,9 +255,13 @@ def list_devices(user_id) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+#: How much of the token hash names a device to its owner (Settings, Send to my phone). Never the token.
+PUBLIC_ID_CHARS = 12
+
+
 def public_devices(user_id) -> list[dict]:
     """What Settings may show: never the token, only a short id."""
-    return [{"id": d["token_hash"][:12], "platform": d["platform"], "app_version": d["app_version"],
+    return [{"id": d["token_hash"][:PUBLIC_ID_CHARS], "platform": d["platform"], "app_version": d["app_version"],
              "last_registered_at": d["last_registered_at"], "last_status": d["last_status"]}
             for d in list_devices(user_id)]
 
@@ -462,31 +468,50 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
         _logger.warning("app push: could not prepare (%s)", type(e).__name__)
         out["failed"] += 1
         return out
+    _deliver(rows, out, cfg=cfg, fcm_cfg=fcm_cfg, apns_payload=payload,
+             fcm_message=lambda d: fcm.build_message(
+                 d["token"], title, body, url=url, category=cat, tag=tag, ttl_seconds=meta["ttl"],
+                 high_priority=fcm_high,
+                 actions=actions if (actions and app_alert_actions.device_draws_buttons(d)) else None),
+             priority=meta["priority"], expiration=expiration, collapse_id=(str(tag)[:64] if tag else None))
+    return out
+
+
+def sendable(d: dict, cfg: Optional[dict], fcm_cfg: Optional[dict]) -> bool:
+    """Can this device row be sent to with these senders? An Android row needs FCM and the package FCM sends to;
+    an iOS row needs APNs, an environment APNs may use and the topic APNs sends to. The ONE rule: `_deliver` skips
+    what this refuses, and Send to my phone counts a member's phones with it."""
+    if d["platform"] == "android":
+        return fcm_cfg is not None and d["bundle_id"] == fcm_cfg["package"]
+    return (cfg is not None and d["platform"] == "ios" and d["environment"] in cfg["environments"]
+            and d["bundle_id"] == cfg["topic"])
+
+
+def _deliver(rows: list, out: dict, *, cfg: Optional[dict], fcm_cfg: Optional[dict], apns_payload: Optional[bytes],
+             fcm_message, priority: int, expiration: int, collapse_id: Optional[str]) -> list[dict]:
+    """One notification to each sendable row: iOS through APNs (`apns_payload`), Android through FCM
+    (`fcm_message(row)` builds that phone's message). Counts into `out` (sent / pruned / failed), prunes a token the
+    vendor says is dead, stamps the rest, and returns the rows that answered 200. Never raises."""
+    from api.services import apns, fcm
+    reached = []
     for d in rows:
         h = d["token_hash"]
         try:
+            if not sendable(d, cfg, fcm_cfg):
+                continue
             if d["platform"] == "android":
-                if fcm_cfg is None or d["bundle_id"] != fcm_cfg["package"]:
-                    continue
-                msg = fcm.build_message(
-                    d["token"], title, body, url=url, category=cat, tag=tag, ttl_seconds=meta["ttl"],
-                    high_priority=fcm_high,
-                    actions=actions if (actions and app_alert_actions.device_draws_buttons(d)) else None)
-                status, reason = fcm.send(fcm_cfg, msg)
+                status, reason = fcm.send(fcm_cfg, fcm_message(d))
                 pruned = reason in fcm.PRUNE_REASONS
                 host = "fcm.googleapis.com"
             else:
-                if cfg is None or d["platform"] != "ios" or d["environment"] not in cfg["environments"] \
-                        or d["bundle_id"] != cfg["topic"]:
-                    continue
-                status, reason = apns.send(cfg, d["token"], d["environment"], payload,
-                                           priority=meta["priority"], expiration=expiration,
-                                           collapse_id=(str(tag)[:64] if tag else None))
+                status, reason = apns.send(cfg, d["token"], d["environment"], apns_payload,
+                                           priority=priority, expiration=expiration, collapse_id=collapse_id)
                 pruned = status == 410 or (status == 400 and reason in PRUNE_400_REASONS)
                 host = apns.HOSTS.get(d["environment"], "?")
             if status == 200:
                 _stamp(h, status, None)
                 out["sent"] += 1
+                reached.append(d)
             elif pruned:
                 _prune(h)
                 out["pruned"] += 1
@@ -497,6 +522,71 @@ def send_to_user(user_id, title: str, body: str, *, url=None, tag=None, category
         except Exception as e:
             out["failed"] += 1
             _logger.warning("app push: send failed (%s)", type(e).__name__)
+    return reached
+
+
+# ── a notification the member sends to themselves ───────────────────────────────────────────────
+
+#: What `uct.kind` / `data.kind` and the iPhone's `thread-id` say for a hand-off. NOT a member category (it has no
+#: switch in Settings and no row in `CATEGORIES`): the member presses a button for each one.
+DIRECT_KIND = "send_to_phone"
+#: The Android channel a hand-off rides on. The app creates one channel per member category and nothing else
+#: (uct-ios UCTChannels, held to `CATEGORIES` by that repo's contract check), so a new channel is a shell release.
+#: "Account and security" is the one about the member's own devices; it is also the channel of the test notification.
+DIRECT_ANDROID_CHANNEL = "account_security"
+#: A hand-off is for now: a phone that was off for longer than this does not get it late.
+DIRECT_TTL_SECONDS = 10 * 60
+
+
+def send_direct(user_id, title: str, body: str, *, url, device: Optional[str] = None, tag: Optional[str] = None,
+                cfg=_UNSET, fcm_cfg=_UNSET, devices: Optional[list] = None) -> dict:
+    """Send one notification the MEMBER asked for (Send to my phone, `api/services/send_to_phone.py`) to their own
+    phones: all of them, or the one whose public id (`public_devices`) is `device`. Never raises.
+
+    It is not an alert, so the alert rules do not apply, by decision:
+      * no category switch: the member pressed a button for this one notification (the switches say which kinds of
+        alert UCT may send on its own);
+      * quiet hours do NOT hold it back: they stop UCT waking the member, and the member is awake and asked;
+      * it makes no sound on an iPhone (`aps.sound` left out), is never Time Sensitive (`active`: the phone's own
+        Focus still holds it), and leaves the icon badge alone (the badge counts unread ALERTS, and this is not one).
+        On Android the channel decides the sound (`DIRECT_ANDROID_CHANNEL`).
+    Everything else is the alert path's own: the same devices, the same senders, the same pruning (`_deliver`).
+
+    Returns {"sent", "pruned", "failed", "skipped", "reached": [device rows that answered 200]}. `skipped`:
+    "inert" (no sender configured), "no_devices" (no phone these senders can reach), "unknown_device"."""
+    from api.services import apns, fcm
+    out = {"sent": 0, "pruned": 0, "failed": 0, "skipped": None, "reached": []}
+    try:
+        if cfg is _UNSET:
+            cfg = apns.config()
+        if fcm_cfg is _UNSET:
+            fcm_cfg = fcm.config()
+        if cfg is None and fcm_cfg is None:
+            out["skipped"] = "inert"
+            return out
+        rows = [d for d in (devices if devices is not None else list_devices(user_id)) if sendable(d, cfg, fcm_cfg)]
+        if not rows:
+            out["skipped"] = "no_devices"
+            return out
+        if device is not None:
+            rows = [d for d in rows if d["token_hash"][:PUBLIC_ID_CHARS] == device]
+            if not rows:
+                out["skipped"] = "unknown_device"
+                return out
+        payload = apns.build_payload(title, body, url=url, category=DIRECT_KIND, interruption_level="active",
+                                     sound=False) if cfg is not None else None
+        expiration = int(time.time()) + DIRECT_TTL_SECONDS
+        collapse = str(tag)[:64] if tag else None
+    except Exception as e:
+        _logger.warning("app push: could not prepare a hand-off (%s)", type(e).__name__)
+        out["failed"] += 1
+        return out
+    out["reached"] = _deliver(
+        rows, out, cfg=cfg, fcm_cfg=fcm_cfg, apns_payload=payload,
+        fcm_message=lambda d: fcm.build_message(
+            d["token"], title, body, url=url, category=DIRECT_KIND, tag=tag, ttl_seconds=DIRECT_TTL_SECONDS,
+            high_priority=True, channel=DIRECT_ANDROID_CHANNEL),
+        priority=10, expiration=expiration, collapse_id=collapse)
     return out
 
 

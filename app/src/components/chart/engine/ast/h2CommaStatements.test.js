@@ -94,9 +94,10 @@ describe('H2 — a comma line of statements is the statements on separate lines'
   }
 
   it('⛔ a segment that is not a statement keeps the whole line whole (all or nothing)', () => {
-    const hs = headersOf('x = 1.0, x := 2, plot(close)')
+    // (a whole CALL is a statement since CALL-RUN, `pine.callRun.test.js`; a bare expression is not)
+    const hs = headersOf('x = 1.0, x := 2, close > open')
     expect(hs.length).toBe(2) // `indicator(…)` and the whole line
-    expect(hs[1]).toMatch(/ , x := 2 , plot \( close \)$/)
+    expect(hs[1]).toMatch(/ , x := 2 , close > open$/)
   })
 
   it('⛔ a block whose opener is NOT in the last segment keeps the line whole', () => {

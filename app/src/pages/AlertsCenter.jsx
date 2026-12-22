@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom'
 import useMobileSWR from '../hooks/useMobileSWR'
 import { chartsLinkPath } from '../lib/chartDeepLink'
 import { deletePriceAlert } from '../hooks/priceAlertEdits'
+import SendToPhone from '../components/SendToPhone'
 import styles from './AlertsCenter.module.css'
 
 export const ALERTS_LIST_KEY = '/api/watchlist-alerts?active_only=false'
@@ -54,6 +55,8 @@ function Row({ r, onRemove, busy }) {
         <span className={styles.sym}>{sym}</span>
         <span className={styles.what}>{describeRow(r)}</span>
       </Link>
+      {/* Send to my phone (Lane P, X8): this alert on its chart, on the member's own phone (nothing on a phone). */}
+      <SendToPhone alert={{ symbol: sym, id: r.id }} iconOnly label={`Send the ${sym} alert to my phone`} />
       <button type="button" className={styles.del} onClick={() => onRemove(r.id)} disabled={busy}
         aria-label={`Delete the ${sym} alert at ${money(r.target_price)}`}>Delete</button>
     </li>

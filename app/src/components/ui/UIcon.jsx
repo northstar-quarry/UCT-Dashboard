@@ -490,6 +490,16 @@ const ICONS = {
       <path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2" />
     </>
   ),
+  // Added 2026-12-21 for "Send to my phone" (components/SendToPhoneButton.jsx): an arrow arriving at a phone. A bare
+  // phone outline read as a plain rectangle at 13-17 px (looked at in the real rows); the arrow is what says "send".
+  sendToPhone: (
+    <>
+      <rect x="10" y="2.5" width="10.5" height="19" rx="2.4" />
+      <path d="M13.7 18.2h3" />
+      <path d="M2.5 12h5.5" />
+      <path d="M5.5 9.2 8.3 12l-2.8 2.8" />
+    </>
+  ),
   popOut: (
     <>
       <path d="M14 4h6v6" />
