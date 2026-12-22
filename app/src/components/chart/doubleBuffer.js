@@ -292,6 +292,49 @@ export function drawnRowsProof(now, report, need = 0) {
   return { cur: false, session: false }
 }
 
+/** (diagnostics, 2026-12-22: the slow-PC rig's remaining 'stale' refusals said only two counts and whether the first and
+ *  the last bar agree) WHAT DIFFERS between the rows a hidden chart DREW and the rows a chart would draw of the store's of
+ *  now (drawnRowsOf both: a regular-hours intraday chart's session rows), walked by bar time. Counts only, read on a
+ *  refusal: `n` [drawn, now] rows drawn; `older` / `newer`: rows of now before the drawn first / after the drawn last;
+ *  `inside`: rows of now between them the chart did not draw; `gone`: drawn rows the store no longer holds; `changed`:
+ *  drawn rows (the newest apart) whose values moved, `price` of them in o/h/l/c (the rest in volume alone), `chgNewest` /
+ *  `chgOldest`: how many bars from the drawn newest the nearest / the farthest of them is; `last`: the drawn newest bar's
+ *  values moved; `vMax`: the largest volume move, a fraction of the drawn volume. null: nothing to compare. */
+export function drawnRowsDiff(now, report) {
+  const drawn = report ? report.bars : null
+  if (!Array.isArray(now) || !Array.isArray(drawn) || !drawn.length || !now.length) return null
+  const a = drawnRowsOf(drawn, report)
+  const b = drawnRowsOf(now, report)
+  if (!Array.isArray(a) || !Array.isArray(b) || !a.length || !b.length) return null
+  const first = a[0].t, lastT = a[a.length - 1].t
+  const out = { session: a !== drawn || b !== now, n: [a.length, b.length], older: 0, newer: 0, inside: 0, gone: 0, changed: 0, price: 0, chgNewest: null, chgOldest: null, last: false, vMax: 0 }
+  let i = 0, j = 0
+  while (i < a.length || j < b.length) {
+    const x = a[i], y = b[j]
+    if (!x || (y && y.t < x.t)) {
+      if (y.t < first) out.older += 1
+      else if (y.t > lastT) out.newer += 1
+      else out.inside += 1
+      j += 1
+    } else if (!y || x.t < y.t) { out.gone += 1; i += 1 } else {
+      if (x !== y && (x.o !== y.o || x.h !== y.h || x.l !== y.l || x.c !== y.c || x.v !== y.v)) {
+        const p = x.o !== y.o || x.h !== y.h || x.l !== y.l || x.c !== y.c
+        if (i === a.length - 1) out.last = true
+        else {
+          out.changed += 1
+          if (p) out.price += 1
+          const back = a.length - 1 - i
+          if (out.chgNewest == null || back < out.chgNewest) out.chgNewest = back
+          if (out.chgOldest == null || back > out.chgOldest) out.chgOldest = back
+        }
+        if (x.v !== y.v && x.v > 0) out.vMax = Math.max(out.vMax, Math.round(1e6 * Math.abs(y.v - x.v) / x.v) / 1e6)
+      }
+      i += 1; j += 1
+    }
+  }
+  return out
+}
+
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
  *  newest bar at the right margin (StockChart pendingTfReframeRef / settlingFrameOf), exactly the pin the hidden chart is
  *  held at. A replay view lock (cleared by a timeframe switch) and a date anchor are refused as before.

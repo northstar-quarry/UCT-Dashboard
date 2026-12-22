@@ -428,7 +428,7 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // ...and one that became HOT while it waits out the long gap takes the short one
     if (cancel && slow && !awayNow(vis) && !keptCurrentNow(vis)
       && (promptNow || (vis.hot === true && dueAt - _hiddenNow() > HIDDEN_FEED_HOT_GAP_MS))) { cancel(); cancel = null }
-    if (cancel) { _hiddenFeed.coalesced += 1; return }
+    if (cancel) { _hiddenFeed.coalesced += 1; const m = _pendingMeta.get(runNow); if (m) m.more = (m.more || 0) + 1; return }
     // the workspace away: no hidden re-render at all; marked pending, so the show catches it up in its own task
     if (awayNow(vis)) { cancel = () => {}; return }
     if (keptCurrentNow(vis)) { cancel = queueKeptCatchUp(vis, keptRun); return }
@@ -446,8 +446,11 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     // (2026-12-14) `idleNotify`'s transition commits plainly on a page whose main thread starves transitions, and one that
     // stays uncommitted HIDDEN_CATCHUP_STARVE_MS is committed plainly (useBarSnapshot, the transition's owner): either way
     // it reports its commit through `settle` here, as ever
+    // (diagnostics: pendingCurrentDetail) this wait's record
+    const meta = { kind: 'feed', path: pressNow ? 'press' : prompt ? 'prompt' : smallNow ? 'small' : 'slow', at: _hiddenNow(), wait: 0, more: 0, ran: null }
     const runIdle = () => {
       lastRun = _hiddenNow()
+      meta.ran = lastRun
       _hiddenFeed.ran += 1
       if (vis.state === 'disposed' || !idleNotify) { cancel = null; pending().delete(runNow); if (vis.state !== 'disposed') notify(); return }
       let settled = false
@@ -503,6 +506,7 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       _hiddenFeed.scheduled += 1
       const wait = Math.max(0, lastRun + (vis.hot === true ? HIDDEN_FEED_HOT_GAP_MS : HIDDEN_FEED_MIN_GAP_MS) - _hiddenNow())
       dueAt = _hiddenNow() + wait
+      meta.wait = wait
       if (wait <= 0) taskCancel = whenInputQuiet(runIdle)
       else {
         let inner = null
@@ -512,6 +516,7 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     }
     cancel = () => { taskCancel(); pending().delete(runNow) }
     pending().add(runNow)
+    _pendingMeta.set(runNow, meta)
   }
   // ⭐ (2026-12-02, rig A/B: flipped presses 28-33 -> 47-77 ms p50 at 4x) A FLIP THAT PROVED THE SHOWN DATA CURRENT
   // CATCHES IT UP AFTER THE PAINT. Two proofs, both required:
@@ -589,6 +594,27 @@ export function syncPassRunning() { return _syncPass > 0 }
 
 /** Does the current layer `vis` have a hidden re-render waiting for idle time (or a split pass still applying: StockChart)? */
 export function hasPendingCurrent(vis) { return !!vis && (_pendingCurrent.get(vis)?.size || 0) > 0 }
+// (diagnostics, 2026-12-22) what each waiting entry IS: the function registered -> { kind, path, at, ... }
+const _pendingMeta = new WeakMap()
+/** (diagnostics: read on a refused press, doubleBufferStats().log[].view.stale.work) THE WORK A CURRENT LAYER HAS WAITING, one
+ *  record each: `kind` 'feed' (a store change its chart has not rendered: forwardWhileCurrent) or 'work' (a hidden pass
+ *  still applying: addPendingCurrent); `age`: ms since it began to wait; a feed's `path` ('press' | 'prompt' | 'small' |
+ *  'slow'), `wait` (the gap it was given, ms), `more` (later store changes folded into it), `ran` (ms since its render was
+ *  asked of React and has not committed; null: not asked yet). Clocks only. */
+export function pendingCurrentDetail(vis) {
+  const set = vis ? _pendingCurrent.get(vis) : null
+  if (!set || !set.size) return []
+  const now = _hiddenNow()
+  const out = []
+  for (const fn of set) {
+    const m = _pendingMeta.get(fn)
+    if (!m) { out.push({ kind: 'work', age: null }); continue }
+    const r = { kind: m.kind, age: Math.round(now - m.at) }
+    if (m.kind === 'feed') { r.path = m.path; r.wait = Math.round(m.wait || 0); r.more = m.more || 0; r.ran = m.ran == null ? null : Math.round(now - m.ran) }
+    out.push(r)
+  }
+  return out
+}
 /** (2026-12-02) Register other waiting work of the layer `vis` (StockChart: a hidden full pass split across tasks, whose
  *  report comes after its last series): `fn` runs it now. Returns the removal (call it when the work is done or dropped). */
 export function addPendingCurrent(vis, fn) {
@@ -596,6 +622,7 @@ export function addPendingCurrent(vis, fn) {
   let set = _pendingCurrent.get(vis)
   if (!set) { set = new Set(); _pendingCurrent.set(vis, set) }
   set.add(fn)
+  _pendingMeta.set(fn, { kind: 'work', at: _hiddenNow() })
   return () => { set.delete(fn) }
 }
 /** Run the current layer's waiting hidden re-renders NOW, in the caller's task (wrap it in flushSync to have React
