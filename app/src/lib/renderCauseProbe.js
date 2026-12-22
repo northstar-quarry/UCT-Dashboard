@@ -4,8 +4,8 @@
 // function with 867 hook calls). CPU profiles show THAT a pass ran, and samples of what was on the stack; they cannot
 // say which state write, which changed prop or which store started it. This names it, on the PRODUCTION build.
 //
-// ⛔ NOT PART OF THE APP. Nothing imports this module (lib/renderCauseProbe.test.jsx holds that), so no bundle carries
-// it. The rig turns `installRenderCause` into text and hands it to the browser as an init script, which runs before
+// ⛔ NOT PART OF THE APP. Nothing imports this module (lib/renderCause.test.jsx holds that for the entry, lib/ and the
+// three call sites), so no bundle carries it. The rig turns `installRenderCause` into text and hands it to the browser as an init script, which runs before
 // the bundle:
 //     Page.addScriptToEvaluateOnNewDocument({ source: `;(${installRenderCause.toString()})(window)` })
 // It is ONE self-contained function for that reason: no imports, no module scope, no `import.meta`.

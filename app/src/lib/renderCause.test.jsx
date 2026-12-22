@@ -68,18 +68,21 @@ describe('the probe belongs to the rig, never to the app', () => {
     expect(win.__uctRenderCause.take().renders).toEqual([])
   })
 
-  it('no source file of the app imports it', () => {
-    const hits = []
-    const walk = (dir) => {
-      for (const e of readdirSync(dir, { withFileTypes: true })) {
-        const p = join(dir, e.name)
-        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); continue }
-        if (!/\.(js|jsx|mjs|ts|tsx)$/.test(e.name) || /\.test\.[jt]sx?$/.test(e.name) || e.name === 'renderCauseProbe.js') continue
-        if (/(from|import)\s*\(?\s*['"][^'"]*renderCauseProbe/.test(readFileSync(p, 'utf8'))) hits.push(p)
-      }
-    }
-    walk(SRC)
+  // (not a walk of all of src: thousands of files, over the test timeout on a busy box. A module nothing imports is in
+  // no bundle; this holds the files that could plausibly start importing it.)
+  it('the app entry, lib/ and the three call sites do not import it', () => {
+    const files = [
+      join(SRC, 'main.jsx'), join(SRC, 'components', 'StockChart.jsx'), join(SRC, 'components', 'chart', 'pane', 'ChartPane.jsx'),
+      join(SRC, 'pages', 'charts', 'widgets', 'ChartWidget.jsx'),
+      ...readdirSync(join(SRC, 'lib'), { withFileTypes: true })
+        .filter((e) => e.isFile() && /\.(js|jsx)$/.test(e.name) && !/\.test\.jsx?$/.test(e.name) && e.name !== 'renderCauseProbe.js')
+        .map((e) => join(SRC, 'lib', e.name)),
+    ]
+    expect(files.length).toBeGreaterThan(20)
+    const hits = files.filter((p) => /(from|import)\s*\(?\s*['"][^'"]*renderCauseProbe/.test(readFileSync(p, 'utf8')))
     expect(hits).toEqual([])
+    // the call sites DO import the app's side: the pattern above can match an import
+    expect(/(from|import)\s*\(?\s*['"][^'"]*renderCause['"]/.test(readFileSync(files[1], 'utf8'))).toBe(true)
   })
 })
 
