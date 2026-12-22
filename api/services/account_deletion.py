@@ -5,7 +5,8 @@ account must let them delete it, in the app, without a support ticket or an emai
 `delete_account_now(conn, user_id, actor=...)` is the whole deletion, in order:
   1. the TOMBSTONE first (`auth._record_deletion_tombstone_or_refuse`): no tombstone, nothing is
      deleted (a restore of an older backup would bring the account back);
-  2. the broker purge (encrypted credentials + a best-effort revoke at SnapTrade), non-fatal;
+  2. the broker purge (encrypted credentials + the revoke at SnapTrade, queued first so a failed
+     call is retried until SnapTrade confirms it: `broker.pending_revokes`), non-fatal;
   3. the journal purge, which also erases the member's community data (PR-7a), non-fatal: the
      tombstone makes a restore's replay finish whatever it could not;
   4. Stripe: the subscription is cancelled now, no proration (owner ruling: no refund), non-fatal;
@@ -134,8 +135,10 @@ def remove_member_files(conn, user_id: str) -> dict:
         `ticket_attachments` row of theirs names (their own uploads, and what staff attached on
         their tickets), plus any file still carrying their id as its prefix (rows already gone).
     The cascade deletes the rows; this deletes the bytes, and must run before it. Idempotent.
-    Returns {ok, avatar, support_attachments, errors}; never raises for a missing file or folder."""
-    out: dict = {"ok": True, "avatar": 0, "support_attachments": 0, "errors": []}
+    Also the member's entries in the retired personal trade log file (`_scrub_legacy_trades`).
+    Returns {ok, avatar, support_attachments, legacy_trades, errors}; never raises for a missing file or
+    folder."""
+    out: dict = {"ok": True, "avatar": 0, "support_attachments": 0, "legacy_trades": 0, "errors": []}
     uid = str(user_id or "")
     if not _SAFE_ID.fullmatch(uid):
         out["ok"] = False
@@ -171,7 +174,34 @@ def remove_member_files(conn, user_id: str) -> dict:
         found.update(p.name for p in folder.glob(f"{uid}_*"))
         for name in sorted(found):
             _unlink(folder / name, "support_attachments")
+    out["legacy_trades"] = _scrub_legacy_trades(uid, out)
     return out
+
+
+def _scrub_legacy_trades(uid: str, out: dict) -> int:
+    """`TRADES_FILE` (default /data/trades.json): the personal trade log retired on 2026-06-02. Nothing
+    writes it any more, but where the file still exists each entry carries its member's `user_id`, and the
+    data export still reads it. The member's entries are removed and the file is rewritten atomically.
+    A missing or unreadable file is left alone."""
+    import json
+    path = Path(os.environ.get("TRADES_FILE", "/data/trades.json"))
+    try:
+        if not path.is_file():
+            return 0
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(rows, list):
+            return 0
+        kept = [r for r in rows if not (isinstance(r, dict) and str(r.get("user_id")) == uid)]
+        removed = len(rows) - len(kept)
+        if removed:
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(kept), encoding="utf-8")
+            os.replace(tmp, path)
+        return removed
+    except (OSError, ValueError) as e:
+        out["ok"] = False
+        out["errors"].append(f"{path.name}: {e}")
+        return 0
 
 
 # ── Stripe ──────────────────────────────────────────────────────────────────────────────
@@ -291,7 +321,9 @@ def schedule(conn, user: dict, reason: str = "", *, now: datetime | None = None)
     conn.commit()
     revoke_access(conn, user["id"])
     set_renewal(conn, user["id"], renew=False)
-    _discord(f"**{user.get('email')}** asked to delete their account "
+    # ⛔ No email address and no member id in this notice (Lane X, 2026-12-21): a message in the staff
+    # channel is a copy the deletion cannot reach afterwards.
+    _discord("A member asked to delete their account "
              + ("now." if days == 0 else f"(erased {when:%Y-%m-%d})."))
     if days == 0:
         result = run_one(conn, rid, now=now)
@@ -380,6 +412,10 @@ def register_jobs(scheduler) -> None:
     from apscheduler.triggers.interval import IntervalTrigger
     scheduler.add_job(execute_due, IntervalTrigger(minutes=15), id="account_deletion_executor",
                       replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=600)
+    # The SnapTrade revokes a deletion queued and SnapTrade has not confirmed yet (every 30 minutes).
+    # Registered here, with the executor that queues them, so the two can never be armed apart.
+    from api.services.journal_two.broker import pending_revokes
+    pending_revokes.register_jobs(scheduler)
 
 
 # ── messages ────────────────────────────────────────────────────────────────────────────

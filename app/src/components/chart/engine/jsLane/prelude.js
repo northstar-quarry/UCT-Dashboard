@@ -422,10 +422,15 @@ function __dvAccessor(bar, q) {
   // 496.19; the morning's own close would have given 495.98). So a daily read here is the day the bar is inside
   // (READ_INSIDE), the forming day's so far; a Pine script's daily read stays the last finished day.
   var inside = code === "D" && !sym && __dvResolution().isintraday === true;
+  // ⭐⭐ (2026-12-21, MEASURED on Deepvue) ANOTHER SYMBOL'S DAILY READ is the day the bar is inside too: an AMD 5 minute
+  // chart's bar.symbol('spy') at '1D' read SPY's same-day close (719.14 on 12-17 10:35, 727.39 on 12-18 10:55), as AMD's
+  // own daily read did. (A WEEKLY read is not: the last completed week, measured; jsLaneWeeksOnDays.test.js.)
+  var insideSym = code === "D" && !!sym && __dvResolution().isintraday === true && __readsSupplied !== null;
   // another symbol at the chart's own timeframe, read as its gaps mode says (__dvSymSeries)
   var fill = !!sym && !code && q.gaps !== "none" && __readsSupplied !== null;
   var at = function (src) {
     if (fill) return __num(__S[__dvSymSeries(sym, src === undefined ? "close" : src, true)][__i]);
+    if (insideSym) return __num(__readCol(sym, "D", src === undefined ? "close" : src, "now")[__i]);
     return sym ? bar.symbol(sym, src, code || undefined) : inside ? __readAt("", __tfOf(code, "bar.tf"), src, "now") : bar.tf(code, src);
   };
   // (2026-12-21) its helpers depend on the symbol and timeframe alone (and the run's one bar object): made once a run for each
@@ -455,7 +460,7 @@ function __dvAccessor(bar, q) {
       if (src !== null && __BUILTIN.indexOf(src) < 0) return null;
       if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) return null;
       if (__readsSupplied === null) return null;
-      return __num(__readCol(sym, f, name + "(" + (src !== null ? src + "," : "") + len + ")", 0)[__i]);
+      return __num(__readCol(sym, f, name + "(" + (src !== null ? src + "," : "") + len + ")", insideSym ? "now" : 0)[__i]);
     };
     __DV_TA_SRC.forEach(function (n) { ta[n] = function (src, len) { return symTa(n, src, len); }; });
     ta.smma = function (src, len) { return symTa("rma", src, len); };
@@ -1233,9 +1238,11 @@ function __dvHeaderOf(dv) {
     });
     // ⭐⭐ (2026-12-20, SEC-15 measured on Deepvue) on an intraday chart a DAILY read of the chart's symbol is the day the
     // bar is inside, exactly as Deepvue draws it (__dvAccessor): no difference, so no note (the reply lists differences).
-    // A weekly or monthly read, or another symbol's, is the last completed period (Deepvue's not yet measured): said
+    // (2026-12-21, measured) another symbol's daily read is too, and a weekly or monthly read of the chart's symbol is the
+    // last completed period on Deepvue as here. Another symbol's weekly or monthly read is the last completed period here
+    // (Deepvue's not measured): said
     var closedIn = [];
-    Object.keys(h.reqs).forEach(function (a) { var q = h.reqs[a]; if (q.tf && !(q.tf === "D" && !q.sym)) closedIn.push("'" + a + "'"); });
+    Object.keys(h.reqs).forEach(function (a) { var q = h.reqs[a]; if (q.tf && q.tf !== "D" && !!q.sym) closedIn.push("'" + a + "'"); });
     if (closedIn.length) notes.push("on an intraday chart its " + closedIn.join(", ") + " read" + (closedIn.length > 1 ? "s use" : " uses") +
       " the last completed period, not the one still forming");
   }
@@ -1327,11 +1334,20 @@ function __window(src, len, j) {
 }
 // ⭐ (2026-12-12) the same sum in the same order as over '__window', without building the list: a 170-bar average of a
 // 11,588-bar chart took a second, most of it in those lists. null where any bar of the window has no value
+var __HOST_TOTAL_SRC = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
+var __HOST_TOTAL_LEN_MAX = 4096, __HOST_TOTAL_COLS_MAX = 64;
+var __hostTotals = {}, __hostTotalsN = 0;
 function __total(src, len, j) {
   len = Math.floor(len);
   if (!(len >= 1)) throw new Error("a length must be a whole number of at least 1");
   if (j - len + 1 < 0) return null;
   if (typeof src === "number") { var w = __window(src, len, j); if (!w) return null; var t = 0; for (var q = 0; q < len; q++) t += w[q]; return t; }
+  // (2026-12-21) the chart's own prices: their window sums made once by the host, the same sums ('jsRun.js::__uctHostTotals')
+  if (__running && len <= __HOST_TOTAL_LEN_MAX && __HOST_TOTAL_SRC.indexOf(src) >= 0 && typeof __uctHostTotals === "function") {
+    var key = src + "|" + len, col = __hostTotals[key];
+    if (col === undefined && __hostTotalsN < __HOST_TOTAL_COLS_MAX) { col = __hostTotals[key] = new Float64Array(__uctHostTotals(src, len)); __hostTotalsN++; }
+    if (col !== undefined) { var hv = col[j]; return hv === undefined || hv !== hv ? null : hv; }
+  }
   var a = __src(src), s = 0;
   for (var k = j - len + 1; k <= j; k++) { var v = a[k]; if (typeof v !== "number" || !isFinite(v)) return null; s += v; }
   return s;

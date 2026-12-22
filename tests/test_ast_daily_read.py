@@ -156,6 +156,21 @@ def test_another_symbol_inside_the_read_is_read_on_its_own_daily_bars():
     assert ai.daily_read_symbols(TF("D", SYM("spy", S("close")))) == ["SPY"]
 
 
+def test_ANOTHER_SYMBOLS_DAILY_READ_FROM_A_DEEPVUE_PROGRAM_IS_THE_DAY_THE_BAR_IS_INSIDE():
+    """⭐⭐ (2026-12-21, measured on Deepvue: an AMD 5 minute chart's bar.symbol('spy') at '1D', gaps 'raw', read SPY's
+    SAME-DAY close: 719.14 on 12-17 10:35, 727.39 on 12-18 10:55) the alert's read of 'SPY|D|<field>|now'
+    (``alert_user_series._script_read_fn(..., inside=True)`` -> ``script_server_lane.read_tree``) is placed on the day
+    each bar is inside, as the chart's (``prelude.js::__dvAccessor`` insideSym); a helper too. Without ``now`` it stays the
+    last completed day (a Pine script's daily read)."""
+    from api.services import script_server_lane as ssl
+    spy = five(symbols={"SPY": SPY})
+    assert ssl.parse_read_key("SPY|D|close|now")["inside"] is True
+    assert run(ssl.read_tree("SPY", "D", "close", 0, True), spy) == each(506.0, 507.0, 508.0)
+    assert run(ssl.read_tree("SPY", "D", "sma(close,3)", 0, True), spy) == each(505.0, 506.0, 507.0)
+    # CONTROL: the same read without 'now' is the last completed day
+    assert run(ssl.read_tree("SPY", "D", "close", 0, False), spy) == each(505.0, 506.0, 507.0)
+
+
 def test_CONTROL_the_newest_daily_bar_not_proven_final_changes_nothing_here():
     assert run(TF("D", S("close")), five(newest_final=False)) == each(105.0, 106.0, 107.0)
 
