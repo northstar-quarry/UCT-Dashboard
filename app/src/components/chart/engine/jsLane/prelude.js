@@ -685,8 +685,12 @@ function deepvue(dvOf, h) {
       return b;
     },
     sessionAt: function (j) { return __dvSessionOf(j === undefined ? __i : Math.floor(j)); },
-    symbolInfo: { symbol: null, name: null, exchange: null, type: "stock", currency: "USD", timezone: "America/New_York",
-      mintick: 0.01, session: "0930-1600", sessionHours: { regular: "0930-1600", preMarket: "0400-0930", postMarket: "1600-2000" } },
+    // (2026-12-22) made for each run ('midOf'), never kept between two: it names the symbol the run is for, bar.ticker's own
+    // spelling, and null (never '') where the host names none. No host hands a run the company's name or its exchange.
+    symbolInfoOf: function (ticker) {
+      return { symbol: ticker || null, ticker: ticker || null, name: null, exchange: null, type: "stock", currency: "USD", timezone: "America/New_York",
+        mintick: 0.01, session: "0930-1600", sessionHours: { regular: "0930-1600", preMarket: "0400-0930", postMarket: "1600-2000" } };
+    },
     createNewSessionCheck: function () {
       return function (ms) {
         if (typeof ms !== "number" || !isFinite(ms)) return false;
@@ -768,7 +772,7 @@ function deepvue(dvOf, h) {
     put("sessionAt", once.sessionAt); put("timepart", __dvTimepart);
     var count = __S.close ? __S.close.length : 0;
     put("barCount", count); put("lastBarIndex", count - 1);
-    put("symbolInfo", once.symbolInfo);
+    put("symbolInfo", once.symbolInfoOf(bar.ticker));
     // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
     // daily or longer chart starts one)
     put("createNewSessionCheck", once.createNewSessionCheck);
