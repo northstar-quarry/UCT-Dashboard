@@ -677,11 +677,15 @@ def clip_before_floor(bars: List[dict], tf: str, floor_iso: str = PACK_FLOOR_ISO
 # history (LXP 8,312 rows), so the next build carries it: by the store's luck, not by a rule.
 # So such a copy is whole only when the stored daily is KNOWN to reach the series' start, by the history route's own
 # rule (routers/bars `_history_known_complete`: the deep graft landed, the deep warm persisted that the series starts
-# there, or the first bar is the listing). Otherwise it is packed PARTIAL: the device joins its history from the server,
-# whose own ask starts the deep warm that proves or deepens it, and a later build names it whole. A copy deeper than
-# one first-paint read keeps the rule above (a deeper read has landed: 320 main dailies sit at the vendor's floor,
-# unproven and as deep as the server serves them). Counted (`unproven`), each named on a line. Read only, no provider
-# call. FFSEED_D_WHOLE_PROOF=0 turns it off (read per build).
+# there, or the first bar is the listing). Otherwise it is packed PARTIAL (the device joins its history from the
+# server), and the build ASKS FOR ITS HISTORY once its packs are built (`ask_history`: the history route's own deep
+# warm, `bars_fetch.kick_history_deep_warm`: bounded, deduped, never waited on, worker only; it persists the proof
+# when the provider's answer proves the start), so a later build names it whole or holds the deeper series. Nothing
+# else would: the route's own ask is behind BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED and the proof backfill behind
+# HISTORY_PROOF_BACKFILL_ENABLED, both unset in production (read 2026-12-21). A copy deeper than one first-paint read
+# keeps the rule above (a deeper read has landed: 320 main dailies sit at the vendor's floor, unproven and as deep as
+# the server serves them). Counted (`unproven`), each named on a line. The pack's own reads make no provider call.
+# FFSEED_D_WHOLE_PROOF=0 turns it off (read per build).
 def d_whole_proof_enabled() -> bool:
     return os.environ.get("FFSEED_D_WHOLE_PROOF", "1").strip() != "0"
 
@@ -693,6 +697,24 @@ def series_start_proven(sym: str) -> bool:
         return bool(_r._history_known_complete(str(sym).upper(), "D"))
     except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
         return False
+
+
+def ask_history(tf: str, stats: Optional[dict]) -> int:
+    """The deep warm asked for each daily `stats` (a D pack's) packed PARTIAL for want of a proven start
+    (`unproven_names`): how many were asked for. The worker only (the store's leader); never raises."""
+    names = (stats or {}).get("unproven_names") or ()
+    if tf != "D" or not names or os.environ.get("WORKER_ENABLED") != "1":
+        return 0
+    asked = 0
+    for s in names:
+        try:
+            from api.services import bars_fetch
+            asked += bool(bars_fetch.kick_history_deep_warm(str(s).upper(), "D"))
+        except Exception:  # noqa: BLE001 - a warm never costs a build
+            pass
+    log.warning("[ffseed] tf=D: %d copies packed PARTIAL for want of a proven start, the deep warm asked for %d: %s",
+                len(names), asked, ",".join(sorted(str(s).upper() for s in names)))
+    return asked
 
 
 def daily_is_full(n: int) -> bool:
@@ -1148,6 +1170,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         whole_proof = series_start_proven
     if whole_proof is not None and tf == "D" and full:
         stats["unproven"] = 0
+        stats["unproven_names"] = []                # WHO, for the deep warm the build asks for (`ask_history`)
     recent = None
     if wm:
         stats["underived"] = 0
@@ -1232,6 +1255,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                     if not proven:
                         whole = False
                         stats["unproven"] += 1
+                        stats["unproven_names"].append(str(sym).upper())
                         log.warning("[ffseed] %s tf=D: %d bars, no deeper than a first-paint read, and the store is not "
                                     "known to reach the series' start: packed PARTIAL (the device joins its history)",
                                     sym, len(bars))
@@ -1788,6 +1812,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
         if add:
             packed |= add
         _note_basis(basis, tf, stats)
+        ask_history(tf, stats)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
         if done is not None:
@@ -1834,6 +1859,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             if xadd:
                 packed |= xadd
             _note_basis(basis, tf, xstats)
+            ask_history(tf, xstats)
             if xstats["symbols"] > 0:
                 xe = ext_entry(tf, bid, xdata, xstats)
                 xv2, xdata, xe = _dual(pool, f"{EXT_DIR}/{tf}", xdata, xstats, xe, bid, ext=True)

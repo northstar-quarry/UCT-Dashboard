@@ -11,6 +11,8 @@ such a copy as the whole series and asks no deep join.
      needs the proof; one row deeper does not (a deeper read has landed: the vendor-floor dailies stay whole)
   W3 the proof is the history route's `_history_known_complete`, read with no provider call; one that raises is no proof
   W4 the default goes with the default read and gate, and FFSEED_D_WHOLE_PROOF=0 turns it off; the version 1 copy alike
+  W5 the build asks for the history of each copy it packed partial for want of the proof (the route's own deep warm),
+     on the worker only, never for another pack's symbols, and a warm that fails costs nothing
 All data synthetic.
 """
 import pytest
@@ -42,7 +44,7 @@ def test_W1_a_first_paint_deep_store_of_unknown_start_is_partial(store, on):  # 
     _seed("OLD", N - 1)                                      # LXP on 2026-12-19: 599 rows, the series starts 1993
     tr, st, data = _pack(["OLD"])
     assert tr["partial"] == ["OLD"] and "OLD" not in fmt.whole_symbols(tr)
-    assert st["unproven"] == 1 and st["partial"] == 1
+    assert st["unproven"] == 1 and st["partial"] == 1 and st["unproven_names"] == ["OLD"]
     assert len(fmt.read_served(data, "OLD", tr)) == N - 1, "every stored row is still packed"
 
 
@@ -88,3 +90,23 @@ def test_W4_the_default_goes_with_the_default_read_and_gate_and_the_switch(store
     # never another timeframe's business
     monkeypatch.setenv("FFSEED_D_WHOLE_PROOF", "1")
     assert "unproven" not in ffseed.build_tf("D", ["OLD"], WED, BUILD, comp="raw", depth=350)[1], "the shallow daily"
+
+
+def test_W5_the_build_asks_for_the_history_it_could_not_prove(store, on, monkeypatch):  # noqa: F811
+    from api.services import bars_fetch as bf
+    for sym, n in (("OLD", 300), ("OLDER", 200), ("DEEP", N + 50)):
+        _seed(sym, n)
+    asked = []
+    monkeypatch.setattr(bf, "kick_history_deep_warm", lambda s, tf: asked.append((s, tf)) or s == "OLD")
+    _tr, st, _d = _pack(["DEEP", "OLD", "OLDER"])
+    assert ffseed.ask_history("D", st) == 0 and asked == [], "not the worker: nothing is asked"
+    monkeypatch.setenv("WORKER_ENABLED", "1")
+    assert ffseed.ask_history("D", st) == 1, "how many warms were taken"
+    assert asked == [("OLD", "D"), ("OLDER", "D")], "each unproven copy, never a proven or deeper one"
+    assert ffseed.ask_history("5", st) == 0 and ffseed.ask_history("D", {}) == 0 and ffseed.ask_history("D", None) == 0
+    monkeypatch.setattr(bf, "kick_history_deep_warm", lambda s, tf: 1 / 0)
+    assert ffseed.ask_history("D", st) == 0, "a warm that fails costs nothing"
+    # the build itself asks, for the main pack's and the ext pack's (ffseed `_build_loop`)
+    import inspect
+    src = inspect.getsource(ffseed._build_loop)
+    assert src.count("ask_history(tf, stats)") == 1 and src.count("ask_history(tf, xstats)") == 1
