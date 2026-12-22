@@ -18,12 +18,15 @@
 //   E5 the asks of one minute are bounded (EARLY_TRIES_MAX) even on a clock that stands still
 //   E6 a file that is there but is not this minute's (another minute's bytes) is not applied and not asked again
 //   E7 the misses are counted IN A ROW: a minute that had its file starts the count again
+//   E8 (review of #5783, C5; red first) the first ask FOLLOWS where the file was last found: EARLY_ADAPT_BACK_MS before
+//      that lag, never before the earliest it can be built, never after the old time (a file that leaves at the
+//      publisher's deadline is no longer three or four certain 404s a minute)
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import { hhmmOfSeq, todayFrames, KIND_ONTIME } from './codec'
 import {
   createMinuteFrameConsumer, DEFAULT_BASE, PUBLISH_MARGIN_MS, EARLY_MISSES_OFF, EARLY_MARGIN_MS, EARLY_JITTER_MS,
-  EARLY_RETRY_MS, EARLY_TRIES_MAX, EARLY_PAUSE_MS, STEP_MIN_MS, TIMED_JITTER_MS,
+  EARLY_RETRY_MS, EARLY_TRIES_MAX, EARLY_PAUSE_MS, EARLY_ADAPT_BACK_MS, STEP_MIN_MS, TIMED_JITTER_MS,
 } from './consumer'
 import { createMemorySink } from './memorySink'
 
@@ -252,6 +255,36 @@ describe('the early file', () => {
     expect(d.c.status().early, 'two again: not three in a row').toMatchObject({ misses: 2, off: false })
     await minute(6, false)
     expect(d.c.status().early.off, 'the third in a row').toBe(true)
+  })
+
+  it('E8 the first ask follows where the file was last found, inside [the earliest, the old time]', async () => {
+    expect(EARLY_ADAPT_BACK_MS).toBe(300)
+    const floor = 1500 + EARLY_MARGIN_MS
+    /** Minute 14:(m-1)'s early file is out `outLag` ms after 14:m:00; returns the lags its asks went at. */
+    const minute = async (d, m, outLag) => {
+      d.state.file = d.state.head = seqAt(14, m - 1)
+      d.state.earlyAt[seqAt(14, m - 1)] = at(14, m, 0) + outLag
+      d.asked.length = 0
+      await d.run(at(14, m, 9))
+      return d.asked.filter((a) => a.file.endsWith('.early.bin')).map((a) => a.at - at(14, m, 0))
+    }
+    // a file that leaves at the publisher's deadline (out ~2.9 s in): found at the fifth ask, then followed
+    const d = await device({ earlyMin: 1500 })
+    expect(await minute(d, 1, 2890)).toEqual([floor, floor + 250, floor + 500, floor + 750, floor + 1000])   // 1950 .. 2950
+    expect(d.c.status().early.outLag).toBe(2950)
+    expect(await minute(d, 2, 2890), 'a step before where it was found').toEqual([2650, 2900])
+    expect(await minute(d, 3, 2890)).toEqual([2600, 2850, 3100])
+    expect(await minute(d, 4, 2890)).toEqual([2800, 3050])
+    // ...and walks back down a step a minute when the files come sooner again
+    expect(await minute(d, 5, 2000)).toEqual([2750])
+    expect(await minute(d, 6, 2000)).toEqual([2450])
+    expect(await minute(d, 7, 2000)).toEqual([2150])
+    expect(await minute(d, 8, 2000), 'never before the earliest it can be built').toEqual([floor, floor + 250])
+    // never after the old time: a file found very late (a slow minute) does not push the next ask past early_ms + 0.7 s
+    const slow = await device({ earlyMin: 1500 })
+    const first = await minute(slow, 1, 4390)
+    expect(first.at(-1), 'NON-VACUITY: found late').toBe(4450)
+    expect((await minute(slow, 2, 0))[0]).toBe(EARLY_MS + PUBLISH_MARGIN_MS)
   })
 
   it('E5 a clock that stands still: the asks of one minute are bounded', async () => {

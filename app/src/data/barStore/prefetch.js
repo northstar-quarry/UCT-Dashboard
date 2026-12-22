@@ -2973,10 +2973,11 @@ export function createPrefetch(o = {}) {
    * the switch held to its guard with the bar on the device.
    * While a switch is held on its newest closed bar (recheckBehind: every look of the hold), the device's copy of the key is
    * looked at (`_deviceTailWatch`: the client's recently-read cache, then its worker, every DEVICE_TAIL_LOOK_MS), and its
-   * closed rows PAST the answer's newest one are added to the entry as push finals (reducer PUSH_FINAL: the action a
-   * stream's final bar is, and the minute feed's, data/barStore/minuteFeed.js; its rank is below a server row and outside
-   * every sealed span, so the server keeps the last word). The store tells its watchers, and the switch's own rule shows
-   * the chart (`settled`: nothing here decides a paint). ONE paint, the whole chart, the closed minute in it.
+   * closed rows PAST the answer's newest one are added to the entry as the minute feed's finals (reducer PUSH_FINAL with
+   * `fromFeed`, exactly data/barStore/minuteFeed.js `_offer`: its rank is below a server row and outside every sealed
+   * span, so the server keeps the last word, and a bar the server called forming is no longer called so once it is
+   * closed). The store tells its watchers, and the switch's own rule shows the chart (`settled`: nothing here decides a
+   * paint). ONE paint, the whole chart, the closed minute in it.
    * ⛔ WHY THE ROW IS THE RIGHT ONE: a device 1m bar is the vendor's own minute bar as stream-ingest received it, the very
    * event bars-api writes its row from (minute_frame_publisher.on_am and bars_live_ingest.on_am are fed the same call).
    * Measured 12-21 over the whole day: 1.75 M early-file rows equal their frame rows field for field, and the frames carried
@@ -2998,10 +2999,14 @@ export function createPrefetch(o = {}) {
    *   tail      the device's rows past the anchor are closed regular-session minutes, 1 to DEVICE_TAIL_ROWS_MAX of them
    *   forming   a forming bar the answer left for a minute that has closed is one of them (it is closed by the device's
    *             bar of that minute, never stepped over: minuteFeed's rule)
-   * and each row must then BE the entry's closed row, with no forming bar at or before it, or the join stops there.
+   * and each row must then BE the entry's newest closed row, VALUE FOR VALUE, with no forming bar at or before it, or the
+   * join stops there (review of #5783, C1: whatever the reducer did with it, a row that is not the device's is never
+   * counted as joined).
+   * `w`: the watch that asks (`_deviceTailWatch`): a device copy it already found wanting against this very answer is
+   * not built into rows and walked again (C4: a look is every DEVICE_TAIL_LOOK_MS).
    * Returns whether it added a row.
    */
-  function _deviceTailJoin(sym, tf, opts = {}) {
+  function _deviceTailJoin(sym, tf, opts = {}, w = null) {
     try {
       const may = _deviceTailMay(sym, tf, opts)
       if (!may) return false
@@ -3018,32 +3023,43 @@ export function createPrefetch(o = {}) {
       if (j < 0 || opened == null || !(held[j].t >= opened)) return false          // anchored: a row of today's session
       const anchor = held[j].t
       if (!(got.lastT > anchor)) return false                                       // (nothing past it: no row is built)
+      // (C4) this same copy was refused against this same answer: nothing has changed
+      const seen = w?.refused
+      if (seen && seen.s === s && seen.through === got.through) return false
+      const refuse = () => { if (w) w.refused = { s, through: got.through }; return false }
       const rows = got.rows || []                                                   // (a 1m copy never ends on a forming row: live.js)
       let i = rows.length - 1
       const tail = []
       while (i >= 0 && rows[i].t > anchor) tail.unshift(rows[i--])
-      if (!tail.length || tail.length > DEVICE_TAIL_ROWS_MAX || tail.some((r) => !(r.t < rollS) || !isRthBar(r.t))) return false
+      if (!tail.length || tail.length > DEVICE_TAIL_ROWS_MAX || tail.some((r) => !(r.t < rollS) || !isRthBar(r.t))) return refuse()
       const dev0 = s.developing
-      if (dev0 && dev0.t < rollS && !tail.some((r) => r.t === dev0.t)) return false  // forming: closed by its own minute's bar
+      if (dev0 && dev0.t < rollS && !tail.some((r) => r.t === dev0.t)) return refuse()  // forming: closed by its own minute's bar
       for (; ; i--, j--) {                                                            // same: today's rows through the anchor
         while (j >= 0 && !isRthBar(held[j].t)) j--
         const a = i >= 0 && rows[i].t >= opened ? rows[i] : null
         const b = j >= 0 && held[j].t >= opened ? held[j] : null
         if (!a && !b) break
-        if (!a || !b || a.t !== b.t || a.o !== b.o || a.h !== b.h || a.l !== b.l || a.c !== b.c || a.v !== b.v) return false
+        if (!a || !b || a.t !== b.t || a.o !== b.o || a.h !== b.h || a.l !== b.l || a.c !== b.c || a.v !== b.v) return refuse()
       }
       const reg = S().registry
       if (typeof reg?.feed !== 'function') return false
       let cur = s
       let added = 0
       for (const r of tail) {
-        // its revision: the earliest instant the bar can have been observed, its minute's end (minuteFeed's). (A forming bar
-        // of that minute stamped at or after it holds the frontier, `_devHoldsFrontier`: such a copy is not behind, and
-        // never reaches this.)
-        const rev = (r.t + 60) * 1000
-        const next = reg.feed(key, { type: ACTION.PUSH_FINAL, event: { sym: p.sym, tf: DEVICE_TAIL_TF, t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, rev } })
+        // its revision: the earliest instant the bar can have been observed, its minute's end (minuteFeed's).
+        // ⛔ (review of #5783, C1) A FORMING bar the entry holds for THAT minute, stamped at or after its end (a pushed
+        // bar left behind, a late seal, a clock that runs ahead), is still a partial observation of it: the closed bar
+        // must outrank it (minuteFeed.js `_feedKey`, the same bump), or the reducer's older-final path closes the bucket
+        // with the PARTIAL values and the device's row loses by revision. (The answer's newest row M-2, a forming M-1
+        // stamped past its end, the device's tail [M-1, M]: M-1 was joined partial, and M after it.)
+        const dv = cur.developing
+        const end = (r.t + 60) * 1000
+        const rev = dv && dv.t === r.t && Number.isFinite(dv.rev) && dv.rev >= end ? dv.rev + 1 : end
+        const next = reg.feed(key, { type: ACTION.PUSH_FINAL, fromFeed: true, event: { sym: p.sym, tf: DEVICE_TAIL_TF, t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, rev } })
         const last = next?.bars?.length ? next.bars[next.bars.length - 1] : null
-        if (!last || last.t !== r.t || (next.developing && next.developing.t <= r.t)) break
+        // ...and the row must now BE the newest closed row, value for value, with no forming bar at or before it
+        if (!last || last.t !== r.t || last.o !== r.o || last.h !== r.h || last.l !== r.l || last.c !== r.c || last.v !== r.v
+          || (next.developing && next.developing.t <= r.t)) break
         if (next !== cur) added++
         cur = next
       }
@@ -3072,8 +3088,14 @@ export function createPrefetch(o = {}) {
    * Look at the device's copy of a held switch's key until it brings the closed bar the answer lacks (`_deviceTailJoin`), the
    * switch stops looking (DEVICE_TAIL_WATCH_MS after its last recheckBehind), or DEVICE_TAIL_LOOKS_MAX looks. Each look reads
    * the device client's recently-read cache, and asks its worker for a copy newer than that one when it has nothing to add
-   * (the answer is looked at the moment it lands). ⛔ Never in the caller's own task (a timer): a join wakes the switch's
-   * watcher, and the switch is in the middle of its own look. ⛔ No server request, ever; nothing with the device store off.
+   * (the answer is looked at the moment it lands; ONE read in flight per watch: a worker busy with a frame answers late,
+   * and the looks behind it would only queue more of the same read). ⛔ Never in the caller's own task (a timer): a join
+   * wakes the switch's watcher, and the switch is in the middle of its own look. ⛔ No server request, ever; nothing with
+   * the device store off.
+   * ⛔ THE ONE DEVICE READ OF A HELD SWITCH'S LOOK (for the merge of open PR #5436): that PR's `_deviceTailNewer` asks the
+   * same worker for the same copy, newer than the one held, at every look of a hold on 'no-proof' / 'proof-short'. With this
+   * watch running that is a second read of the same thing: drop the call there. Its `_deviceTailProof` peeks the client's
+   * recently-read cache, which THIS read fills (the same `read(sym, slot, { newerThan })`, on the background lane).
    */
   function _deviceTailWatch(sym, tf, { showExtended, viewWindow = null } = {}) {
     try {
@@ -3086,7 +3108,7 @@ export function createPrefetch(o = {}) {
       if (!src?.peek) return
       let w = tailWaits.get(key)
       if (!w) {
-        w = { key, sym, tf, opts, dsym: p.sym, dtf, until: 0, looks: 0, timer: null }
+        w = { key, sym, tf, opts, dsym: p.sym, dtf, until: 0, looks: 0, timer: null, reading: false, refused: null }
         tailWaits.set(key, w)
         tailStats.watches++
       }
@@ -3102,15 +3124,19 @@ export function createPrefetch(o = {}) {
       if (steady() > w.until || w.looks >= DEVICE_TAIL_LOOKS_MAX || !_deviceTailMay(w.sym, w.tf, w.opts)) { over(); return }
       w.looks++
       tailStats.looks++
-      if (_deviceTailJoin(w.sym, w.tf, w.opts)) { over(); return }
+      if (_deviceTailJoin(w.sym, w.tf, w.opts, w)) { over(); return }
       const src = (o.deviceSource ?? deviceSource)()
       if (!src?.read) { over(); return }
-      // a copy newer than the one the client holds (background lane: an urgent read pauses the device's own downloads)
-      const heldThrough = src.peek?.(w.dsym, w.dtf)?.through
-      tailStats.reads++
-      Promise.resolve(src.read(w.dsym, w.dtf, Number.isFinite(heldThrough) ? { newerThan: heldThrough } : {}))
-        .then(() => { if (tailWaits.get(w.key) === w && _deviceTailJoin(w.sym, w.tf, w.opts)) { if (w.timer != null) clearTimer(w.timer); w.timer = null; over() } })
-        .catch(() => {})
+      if (!w.reading) {
+        // a copy newer than the one the client holds (background lane: an urgent read pauses the device's own downloads)
+        const heldThrough = src.peek?.(w.dsym, w.dtf)?.through
+        tailStats.reads++
+        w.reading = true
+        Promise.resolve(src.read(w.dsym, w.dtf, Number.isFinite(heldThrough) ? { newerThan: heldThrough } : {}))
+          .then(() => { if (tailWaits.get(w.key) === w && _deviceTailJoin(w.sym, w.tf, w.opts, w)) { if (w.timer != null) clearTimer(w.timer); w.timer = null; over() } })
+          .catch(() => {})
+          .then(() => { w.reading = false })
+      }
       w.timer = setTimer(() => _deviceTailLook(w), DEVICE_TAIL_LOOK_MS)
     } catch { over() }
   }

@@ -23,6 +23,16 @@
 //   R9 a forming bar of a closed minute the device has no bar for    R10 outside the regular session
 //   R11 a device row past the anchor that is not a closed minute (the current one)
 //   R12 the store holds the key for a full re-read (newestBarWhy 'reread')
+// (review of #5783)
+//   T7 (C1, red first) the entry holds a FORMING bar of M-1 stamped PAST its end, the device's tail is [M-1, M]: both are the
+//      device's bars, value for value (the reducer's older-final path would have closed M-1 with the partial values)
+//   T7b (C1) whatever the reducer answers, a row that is not the device's, value for value, is never counted as joined
+//   T5b (C2) the server's row replaces the joined bar BY ITS REVISION: a smaller volume, other prices at an equal volume
+//   T5c the switch's own re-ask, in flight at the join and landing after it still without the minute: the bar stays
+//   T5d an answer whose rows were written BEFORE the minute closed (a partial bar of it) does not replace the joined bar:
+//       its revision is its minute's end, not less
+//   T8 (C4) ONE device read in flight per watch; a copy refused against this answer is not built into rows again until the
+//      copy's stamp or the answer changes
 // Real store, registry, reducer and prefetch; a fake device source; synthetic prices.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -63,26 +73,29 @@ afterEach(() => { vi.useRealTimers() })
  * complete through `dev.through` (default: the same rows plus the minute that just closed, through the roll).
  */
 function page({ answerThrough = M - 60, bars = null, extra = {}, tf = '1', sess = RTH, steady = undefined } = {}) {
-  const state = { bars: bars ?? session(answerThrough), since: [] }
-  const request = vi.fn(async (url) => ({
+  const state = { bars: bars ?? session(answerThrough), since: [], rev: 7000 }
+  const answerOf = (url) => ({
     ticker: 'ACTV', tf, bars: /[?&]since=/.test(String(url)) ? state.since : state.bars, contract: 1, grid: 'eth-clock',
-    session: sess.showExtended ? 'eth' : 'rth', cache_key: `b1:ACTV:${tf}:eth-clock`, series_rev: 7000, history_rev: 7,
+    session: sess.showExtended ? 'eth' : 'rth', cache_key: `b1:ACTV:${tf}:eth-clock`, series_rev: state.rev, history_rev: 7,
     verified_through: M, complete_through: null, tail_status: 'unverified', retry_after: 4, developing: null, ...extra,
-  }))
+  })
+  const request = vi.fn(async (url) => answerOf(url))
   const store = createBarStore({
     request, history: null,
     io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
     stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
-  const dev = { rows: session(M), through: ROLL, formingT: null }
-  const hit = () => (dev.rows ? { rows: dev.rows, n: dev.rows.length, through: dev.through, formingT: dev.formingT, lastT: dev.rows[dev.rows.length - 1].t, savedAt: dev.through * 1000 } : null)
+  const dev = { rows: session(M), through: ROLL, formingT: null, built: 0 }
+  // (`rows` is built when it is read, as the device source's hit does: `dev.built` counts it)
+  const hit = () => (dev.rows ? { n: dev.rows.length, through: dev.through, formingT: dev.formingT, lastT: dev.rows[dev.rows.length - 1].t, savedAt: dev.through * 1000,
+    get rows() { dev.built++; return dev.rows } } : null)
   const src = { peek: vi.fn(() => hit()), read: vi.fn(async () => hit()) }
   const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => sess.showExtended === true, deviceSource: () => src, ...(steady ? { steady } : {}) })
   const key = pf.keyFor('ACTV', tf, sess)
   const answer = async () => { await store.ensure(key, { session: sess.showExtended ? 'eth' : 'rth', until: [] }) }
   const last = () => { const b = store.peek(key).bars; return b[b.length - 1] }
   const look = () => pf.recheckBehind('ACTV', tf, sess)
-  return { pf, store, request, dev, src, key, answer, last, look, state, sess, tf }
+  return { pf, store, request, dev, src, key, answer, last, look, state, sess, tf, answerOf }
 }
 /** An answered page, behind the clock by the minute that just closed (NON-VACUITY checked), its requests counted. */
 async function held(o = {}) {
@@ -237,7 +250,153 @@ describe('the minute that just closed joins a held answer from the device', () =
     const want = w.dev.rows[w.dev.rows.length - 1]
     expect(w.last()).toMatchObject({ t: M, o: want.o, h: want.h, l: want.l, v: want.v, c: want.c })
     expect(w.store.peek(w.key).developing ?? null, 'no partial bar left').toBe(null)
+    // (C3) the closed bar is never left called forming (`fromFeed`, minuteFeed's flag)
+    const nf = w.store.peek(w.key).newestForming
+    expect(!!nf && nf.t === M && nf.forming === true, 'a closed bar called forming').toBe(false)
     expect(w.pf.peekDisplayable('ACTV', '1', RTH)).toBe(true)
+  })
+
+  it('T7 a forming bar of M-1 stamped PAST its end and a tail of two: both are the device\'s bars, value for value', async () => {
+    // the answer's newest closed row is M-2; it left a forming M-1 written a second after M-1 closed (a late seal)
+    const partial = { t: M - 60, o: 10, h: 10.05, l: 9.99, c: 10.01, v: 7 }
+    const w = await held({ answerThrough: M - 120, extra: { developing: partial }, behind: false })
+    w.state.rev = (M + 1) * 1000
+    await w.answer()
+    const s0 = w.store.peek(w.key)
+    expect(s0.developing, 'NON-VACUITY: a forming bar of M-1').toMatchObject({ t: M - 60, v: 7 })
+    expect(s0.developing.rev, 'NON-VACUITY: stamped at or after its minute\'s end').toBeGreaterThanOrEqual(M * 1000)
+    expect(s0.bars[s0.bars.length - 1].t, 'NON-VACUITY: the newest closed row is M-2').toBe(M - 120)
+    expect(w.pf.peekDisplayable('ACTV', '1', RTH), 'NON-VACUITY: behind').toBe(false)
+    w.look()
+    await vi.advanceTimersByTimeAsync(0)
+    const [a, b] = w.dev.rows.slice(-2)
+    const got = w.store.peek(w.key).bars.slice(-2)
+    expect(got[0]).toMatchObject({ t: M - 60, o: a.o, h: a.h, l: a.l, c: a.c, v: a.v })
+    expect(got[1]).toMatchObject({ t: M, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })
+    expect(a.v, 'NON-VACUITY: the device\'s M-1 is not the partial one').not.toBe(7)
+    expect(w.store.peek(w.key).developing ?? null).toBe(null)
+    expect(w.pf.peekDisplayable('ACTV', '1', RTH)).toBe(true)
+    expect(w.pf.deviceTailStats()).toMatchObject({ joins: 1, rows: 2 })
+  })
+
+  it('T7b whatever the reducer answers, a row that is not the device\'s is never counted as joined', async () => {
+    const w = await held()
+    const real = w.store.registry.feed.bind(w.store.registry)
+    // a store that takes the final and answers with OTHER values in that bucket (what the older-final path did)
+    const feed = vi.spyOn(w.store.registry, 'feed').mockImplementation((key, action) => {
+      const next = real(key, action)
+      const bars = next.bars.slice()
+      bars[bars.length - 1] = { ...bars[bars.length - 1], v: 7 }
+      return { ...next, bars }
+    })
+    w.look()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(feed, 'NON-VACUITY: the row was offered').toHaveBeenCalledTimes(1)
+    expect(w.pf.deviceTailStats()).toMatchObject({ joins: 0, rows: 0 })
+    feed.mockRestore()
+  })
+
+  it('T5b the server\'s row replaces the joined bar by its revision: a smaller volume, other prices at an equal volume', async () => {
+    for (const change of [(r) => ({ ...r, v: 3 }), (r) => ({ ...r, c: r.c - 0.07, l: r.l - 0.2 })]) {
+      const w = await held()
+      w.look()
+      await vi.advanceTimersByTimeAsync(0)
+      const joined = w.last()
+      expect(joined).toMatchObject({ t: M, src: 'final' })
+      // bars-api has stored the minute by now: its row, written 4 s after the roll (the series' revision is that write)
+      const server = change({ t: M, o: joined.o, h: joined.h, l: joined.l, c: joined.c, v: joined.v })
+      w.state.rev = (ROLL + 4) * 1000
+      w.state.since = [w.state.bars[w.state.bars.length - 1], server]
+      vi.setSystemTime((ROLL + 5) * 1000)
+      await w.store.ensure(w.key, { session: 'rth', until: [] })
+      expect(w.last()).toMatchObject({ t: M, o: server.o, h: server.h, l: server.l, c: server.c, v: server.v })
+      expect(w.last().src, 'the server\'s row').not.toBe('final')
+    }
+  })
+
+  it('T5d an answer written BEFORE the minute closed (a partial bar of it still in flight) does not replace the joined bar', async () => {
+    const w = await held()
+    w.look()
+    await vi.advanceTimersByTimeAsync(0)
+    const joined = w.last()
+    expect(joined).toMatchObject({ t: M, src: 'final' })
+    // an answer built two seconds before the roll, landing now: its newest row is the minute as it stood then
+    w.state.rev = (ROLL - 2) * 1000
+    w.state.since = [w.state.bars[w.state.bars.length - 1], { t: M, o: joined.o, h: joined.h, l: joined.l, c: joined.c - 0.03, v: 7 }]
+    await w.store.ensure(w.key, { session: 'rth', until: [] })
+    expect(w.request.mock.calls.length, 'NON-VACUITY: the server was asked again').toBeGreaterThan(w.asked)
+    expect(w.last(), 'the closed bar, not the partial one').toMatchObject({ t: M, v: joined.v, c: joined.c })
+    expect(w.pf.peekDisplayable('ACTV', '1', RTH)).toBe(true)
+  })
+
+  it('T5c the switch\'s own re-ask, in flight at the join and landing after it still without the minute: the bar stays', async () => {
+    const w = await held()
+    let land
+    const gate = new Promise((r) => { land = r })
+    w.request.mockImplementationOnce(async (url) => { await gate; return w.answerOf(url) })
+    w.state.since = [w.state.bars[w.state.bars.length - 1]]              // bars-api still lacks the minute
+    const asked = w.pf.recheckTail('ACTV', '1', RTH)                      // the hold's re-ask leaves...
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.request.mock.calls.length, 'NON-VACUITY: the re-ask is in flight').toBe(w.asked + 1)
+    w.look()
+    await vi.advanceTimersByTimeAsync(0)
+    const joined = w.last()
+    expect(joined, 'NON-VACUITY: joined while it was in flight').toMatchObject({ t: M, src: 'final' })
+    land()                                                              // ...and lands after the join
+    await asked
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.last()).toMatchObject({ t: M, v: joined.v, c: joined.c, src: 'final' })
+    expect(w.pf.peekDisplayable('ACTV', '1', RTH)).toBe(true)
+  })
+
+  it('T8 one device read in flight per watch; a refused copy is not built into rows again until its stamp or the answer changes', async () => {
+    // (a) the worker is busy (its answer does not come): the looks go on, the read is not asked again
+    const a = await held()
+    a.dev.rows = a.dev.rows.slice(0, -1)
+    a.dev.through = M
+    let answer
+    a.src.read.mockImplementation(() => new Promise((r) => { answer = r }))
+    a.look()
+    await vi.advanceTimersByTimeAsync(5 * DEVICE_TAIL_LOOK_MS)
+    expect(a.pf.deviceTailStats().looks, 'NON-VACUITY: it kept looking').toBeGreaterThanOrEqual(5)
+    expect(a.src.read, 'one read in flight').toHaveBeenCalledTimes(1)
+    answer(null)                                                        // ...it answers: the next look may ask again
+    await vi.advanceTimersByTimeAsync(DEVICE_TAIL_LOOK_MS)
+    expect(a.src.read).toHaveBeenCalledTimes(2)
+    // (b) a copy that does not agree with the answer: its rows are built ONCE, however many looks
+    const wrong = (rows) => rows.map((r) => (r.t === M - 300 ? { ...r, v: r.v + 1 } : r))
+    const b = await held()
+    const good = b.dev.rows
+    b.dev.rows = wrong(good)
+    b.dev.built = 0
+    b.look()
+    await vi.advanceTimersByTimeAsync(4 * DEVICE_TAIL_LOOK_MS)
+    expect(b.pf.deviceTailStats().looks, 'NON-VACUITY').toBeGreaterThanOrEqual(4)
+    expect(b.dev.built, 'built and walked once').toBe(1)
+    expect(b.last().t).toBe(M - 60)
+    // ...again when the copy's stamp moves (the device applied a minute): now it agrees, and joins
+    b.dev.rows = good
+    b.dev.through = ROLL + 1
+    b.look()
+    await vi.advanceTimersByTimeAsync(DEVICE_TAIL_LOOK_MS)
+    expect(b.dev.built, 'the copy changed: judged again').toBe(2)
+    expect(b.last().t, '...and joined').toBe(M)
+    // (c) ...and again when the ANSWER changes (the same copy against other rows)
+    const c = await held()
+    c.dev.rows = wrong(c.dev.rows)
+    c.dev.built = 0
+    c.look()
+    await vi.advanceTimersByTimeAsync(2 * DEVICE_TAIL_LOOK_MS)
+    expect(c.dev.built).toBe(1)
+    const s0 = c.store.peek(c.key)
+    const tail = c.state.bars[c.state.bars.length - 1]
+    c.state.rev = (ROLL + 3) * 1000
+    c.state.since = [{ ...tail, v: tail.v + 5 }]                        // the server restates its newest row
+    await c.store.ensure(c.key, { session: 'rth', until: [] })
+    expect(c.store.peek(c.key), 'NON-VACUITY: the answer changed the entry').not.toBe(s0)
+    c.look()
+    await vi.advanceTimersByTimeAsync(DEVICE_TAIL_LOOK_MS)
+    expect(c.dev.built, 'the answer changed: judged again').toBe(2)
   })
 })
 

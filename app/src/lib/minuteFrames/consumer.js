@@ -137,7 +137,12 @@
 //   • a minute whose early file never came counts one miss. EARLY_MISSES_OFF of them in a row and it PAUSES for
 //     EARLY_PAUSE_MS, never for the day; the first minute after a pause is asked once, at the old time (`early_ms` +
 //     PUBLISH_MARGIN_MS): there, asking is as before; not there (an edge or a publisher without it), it pauses again, so
-//     a route that does not exist costs one request every EARLY_PAUSE_MS.
+//     a route that does not exist costs one request every EARLY_PAUSE_MS;
+//   • ...and the first ask FOLLOWS WHERE THE FILE WAS LAST FOUND (review of #5783, C5): the file of a minute that leaves at
+//     the publisher's deadline is out ~2.9 s in, and an ask timed from the earliest it CAN be out (~2.0 s) was three or
+//     four certain 404s every such minute. The next minute's first ask goes EARLY_ADAPT_BACK_MS before the lag the last
+//     file was found at (`early.outLag`), never before the earliest it can be built, never after the old time: one or two
+//     asks a minute once it has seen one, and it walks back down a step a minute when the files come sooner again.
 // What is applied, and the frame, are unchanged: the same bytes through the same check, once a minute.
 //
 // ⭐ A FRAME NOT OUT YET IS ASKED AGAIN SOONER (2026-12-21). In the regular session the frame is out 5.9 s after its minute at
@@ -204,6 +209,8 @@ export const EARLY_RETRY_MS = 250
 export const EARLY_TRIES_MAX = 16
 /** ...and, EARLY_MISSES_OFF minutes in a row without one, not asked for this long. */
 export const EARLY_PAUSE_MS = 10 * 60_000
+/** ...its first ask this long BEFORE the lag (after its minute's end) the last one was found at (see the header). */
+export const EARLY_ADAPT_BACK_MS = 300
 /** A minute file that is due and not out: how many times it is asked again before the next minute's read (see the header). */
 export const LATE_TRIES = 6
 /** ...and the longest wait between two of them (ms). */
@@ -317,7 +324,8 @@ export function createMinuteFrameConsumer({
   let earlyFromMs = 0
   // `seq`: the minute being asked for; `tries`: its asks; `done`: applied or given up; `misses`: minutes in a row given up;
   // `pausedUntil`: none is asked before this (`now`); `probe`: the next minute is asked once, at the old time (after a pause)
-  const early = { seq: null, tries: 0, done: false, misses: 0, pausedUntil: 0, probe: false, applied: 0, rows: 0, lastAt: null, asks: 0 }
+  // `outLag`: how long after its minute's end the last file was found (null: none seen since the timing was learnt)
+  const early = { seq: null, tries: 0, done: false, misses: 0, pausedUntil: 0, probe: false, applied: 0, rows: 0, lastAt: null, asks: 0, outLag: null }
   let misses = 0            // asks in a row that found no file (or failed): the first ones again are TIMED_RETRIES_MS when timed
   let day = null            // 'YYYY-MM-DD' being followed
   let lastSeq = null        // newest seq applied (null = none today)
@@ -457,7 +465,7 @@ export function createMinuteFrameConsumer({
     earlyHeld = null
     earlyInGap.clear()
     lastHead = null
-    Object.assign(early, { misses: 0, pausedUntil: 0, probe: false })
+    Object.assign(early, { misses: 0, pausedUntil: 0, probe: false, outLag: null })
     sink.reset?.({ day: d })
   }
 
@@ -567,7 +575,7 @@ export function createMinuteFrameConsumer({
     const e = head?.early_ms
     const ms = !tailOnly && Number.isFinite(e) && e > 0 && e < g ? e : 0
     // (a head naming the same value again does not undo a pause: a new value, or a new day, does)
-    if (ms !== earlyMs) { earlyMs = ms; Object.assign(early, { misses: 0, pausedUntil: 0, probe: false }) }
+    if (ms !== earlyMs) { earlyMs = ms; Object.assign(early, { misses: 0, pausedUntil: 0, probe: false, outLag: null }) }
     // the earliest the publisher builds it (THE BURST: minute_frame_publisher.py), when the head names one below `early_ms`
     const from = head?.early_min_ms
     earlyFromMs = ms > 0 && Number.isFinite(from) && from > 0 && from < ms ? from : ms
@@ -585,7 +593,12 @@ export function createMinuteFrameConsumer({
   const earlyOn = () => earlyMs > 0 && !(now() < early.pausedUntil)
   /** How long after a minute's end its early file is first asked for: the earliest it can be out; after a pause, the old
    *  time (the one ask of a probe: see the header). */
-  const earlyLagMs = () => (early.probe ? earlyMs + PUBLISH_MARGIN_MS : earlyFromMs + EARLY_MARGIN_MS)
+  const earlyLagMs = () => {
+    if (early.probe) return earlyMs + PUBLISH_MARGIN_MS
+    const first = earlyFromMs + EARLY_MARGIN_MS
+    // ...following where the last one was found (see the header): a step before it, inside [the earliest, the old time]
+    return early.outLag == null ? first : Math.max(first, Math.min(early.outLag - EARLY_ADAPT_BACK_MS, earlyMs + PUBLISH_MARGIN_MS))
+  }
   /** The seq whose EARLY file is asked for by `ms` (its minute ended `earlyLagMs` ago), or -1. */
   function earlyDueSeq(ms) {
     const s = etMinuteOfDay(Math.floor((ms - earlyLagMs()) / 1000)) - SESSION_START_MIN - 1
@@ -790,14 +803,15 @@ export function createMinuteFrameConsumer({
       f = decodeFrame(await getBytes(`${base}/${day}/${hhmmOfSeq(seq)}.early.bin`))
     } catch { f = null }
     if (f && applyEarly(f, seq)) {
-      Object.assign(early, { done: true, misses: 0, probe: false })
+      // (`outLag`: this ask's time after the minute's end: an early file is asked for within its minute's next one)
+      Object.assign(early, { done: true, misses: 0, probe: false, outLag: now() % 60_000 })
       return { current: true }
     }
     // not there (a 404, a failed or damaged read): again, unless this is a probe's one ask, the minute's asks are spent, or
     // its frame is due within the step's own least wait (STEP_MIN_MS) of the next ask: the frame's read is not delayed
     if (!f && !early.probe && early.tries < EARLY_TRIES_MAX && dueSeq(now() + EARLY_RETRY_MS + STEP_MIN_MS) < seq) return { current: true, earlyAgain: true }
     early.done = true
-    if (early.probe || ++early.misses >= EARLY_MISSES_OFF) Object.assign(early, { misses: 0, probe: true, pausedUntil: now() + EARLY_PAUSE_MS })
+    if (early.probe || ++early.misses >= EARLY_MISSES_OFF) Object.assign(early, { misses: 0, probe: true, pausedUntil: now() + EARLY_PAUSE_MS, outLag: null })
     return { current: true }
   }
 
