@@ -156,6 +156,8 @@ let _frameAsked = false
 let _armed = false
 let _listening = false
 let _clock = () => performance.now()
+/** `afterSwitchesDrawn`'s waiters: each runs once no switch is waiting for its frame */
+const _drawnWaiters = new Set()
 
 const _bump = (i) => { if (_counters[i] < MAX_SWITCH_COUNT) _counters[i] += 1 }
 
@@ -212,6 +214,7 @@ function _eventInFlight() {
 function _onVisibility() {
   try { if (document.visibilityState !== 'hidden') return } catch { return }
   for (const g of [..._pending.keys()]) { _pending.delete(g); _bump(C_ABANDONED) }
+  _flushDrawn()
 }
 
 /**
@@ -371,6 +374,34 @@ function _onFrame() {
     _pending.delete(g)
     _count(p, now)
   }
+  _flushDrawn()
+}
+
+/**
+ * ⭐ (2026-12-22, the typing hold of PR #5857: a background history window held while a ticker was typed was asked into
+ * idle time AT the press that ended the hold, and a switch whose rows come from a read (the device, the lake, the server)
+ * leaves idle time between its press and its frame: the window's join and its re-derivation, 60-85 ms at 3x CPU, could
+ * run there, in front of the press's own pixels) `cb` ONCE NO SWITCH IS WAITING FOR ITS FRAME: at THE STAMP of the last
+ * one (`_onFrame`, after its count: the clock is read before it), or when the page is hidden (no frame comes).
+ * Looked at first after the current task (a zero timer): a press's capture listeners, where a caller hears the press,
+ * run before the handler that begins its switch. Nothing waiting then: `cb` at that timer. A switch that never draws
+ * holds `cb` until a newer press replaces it, so the caller bounds the wait (data/barStore/network BG_LAND_PRESS_DRAWN_MAX_MS).
+ * Returns the cancel. (A timer per CALL, only when a caller asks: nothing on the path of a switch.)
+ */
+export function afterSwitchesDrawn(cb) {
+  let done = false
+  const fire = () => {
+    if (done) return
+    done = true
+    _drawnWaiters.delete(fire)
+    try { cb() } catch { /* a waiter */ }
+  }
+  const h = setTimeout(() => { if (done) return; if (_pending.size) _drawnWaiters.add(fire); else fire() }, 0)
+  return () => { if (done) return; done = true; clearTimeout(h); _drawnWaiters.delete(fire) }
+}
+function _flushDrawn() {
+  if (_pending.size || !_drawnWaiters.size) return
+  for (const f of [..._drawnWaiters]) f()
 }
 
 function _count(p, now) {
@@ -465,7 +496,8 @@ export function peekSwitchCounts() { return _snapshot(false) }
 
 try {
   // `chart` / `moved` (2026-12-09): a chart's own timeframe / range press, and its view moving (ChartPane, StockChart)
-  if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL] = { take: takeSwitchCounts, peek: peekSwitchCounts, hint: hintSwitchTrigger, env: () => ({ store: _store }), chart: chartPress, moved: viewMoved }
+  // `drawn` (2026-12-22): afterSwitchesDrawn (data/barStore/network afterPressDrawn: a held background window waits on it)
+  if (typeof window !== 'undefined') window[SWITCH_SPEED_GLOBAL] = { take: takeSwitchCounts, peek: peekSwitchCounts, hint: hintSwitchTrigger, env: () => ({ store: _store }), chart: chartPress, moved: viewMoved, drawn: afterSwitchesDrawn }
 } catch { /* a locked-down host: nothing is sent */ }
 
 /** Tests: forget everything counted and waiting. The page's facts (setSwitchEnv) are kept: the handoff sets them
@@ -476,6 +508,7 @@ export function __resetSwitchSpeedForTests() {
   _hint = -1; _rthAt = -Infinity; _rthVal = 0
   _frameAsked = false; _armed = false
   _clock = () => performance.now()
+  _drawnWaiters.clear()
 }
 /** Tests: the clock the frame callback reads. */
 export function __setSwitchClockForTests(fn) { _clock = fn }

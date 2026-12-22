@@ -332,6 +332,20 @@ export function lastTextInput() {
 }
 /** `cb(event)` at the next key or pointer press (the presses that end `lastTextInput`'s text). Returns the release. */
 export function onTextEnd(cb) { return onPress(cb, _KEY_OR_POINTER) }
+// lib/switchSpeed SWITCH_SPEED_GLOBAL, the same literal (network.idleLand.test pins them equal): the instrument is found through
+// the page and never imported (a static import of it made the entry chunk heavier: chart/pane/ChartPane.switchSpeedDoor.test)
+const _SWITCH_SPEED_GLOBAL = '__uctSwitchSpeed'
+/**
+ * `cb` once the press being handled now has drawn: the switch instrument's frame stamp of every switch waiting for its
+ * frame (lib/switchSpeed afterSwitchesDrawn), else after the press's own task. Returns the release.
+ */
+export function afterPressDrawn(cb) {
+  let ss = null
+  try { ss = typeof window !== 'undefined' ? window[_SWITCH_SPEED_GLOBAL] : null } catch { ss = null }
+  if (ss && typeof ss.drawn === 'function') { try { return ss.drawn(cb) } catch { /* the instrument: below */ } }
+  const h = setTimeout(cb, 0)
+  return () => clearTimeout(h)
+}
 
 /** A background deepening's window lands within this long even when the page is never idle. */
 export const DEEPEN_IDLE_TIMEOUT_MS = 1000
@@ -341,6 +355,9 @@ export const DEEPEN_IDLE_TIMEOUT_MS = 1000
 export const BG_LAND_TYPING_QUIET_MS = 600
 /** The longest continuous typing holds a background window back, from its first idle time. */
 export const BG_LAND_TYPING_MAX_MS = 2500
+/** The longest a window whose typing hold a press ended waits for that press's frame (`pressDrawn`) before it asks idle
+ *  time anyway: a switch that never draws (a hang, a stale wait of the instrument's) never holds it longer. */
+export const BG_LAND_PRESS_DRAWN_MAX_MS = 2500
 /** ⭐ (2026-12-01, a 1W press downloaded MRVL's whole 60m lake at +211 ms: the double buffer's hidden pane on the habitual
  *  60m subscribed, and every subscribed chart got the lake's depth) A key whose subscribers are ALL hidden (a double-buffer
  *  shadow, a kept board) gets its first answer as any other, but its DEPTH (the lake's prime, its whole-depth join, the
@@ -422,6 +439,8 @@ export function createNetwork({
   lastText = lastTextInput,
   // (cb) => release: `cb` at the next key or pointer press, the end of a background window's typing hold (tests pass their own)
   pressEnds = onTextEnd,
+  // (cb) => release: `cb` once the press that ended a hold has drawn its frame (afterPressDrawn; tests pass their own)
+  pressDrawn = afterPressDrawn,
   // () => ms of the last key / pointer press / text input (the shown depth's quiet gate; tests pass their own)
   lastPress = lastPagePress,
   // () => ms now, on THEIR clock: the PC's (lib/pressClock). ⛔ Never `now`, which the app's store sets to the server's
@@ -1683,16 +1702,32 @@ export function createNetwork({
       // gap between two keys, so the window waits for the rest of that quiet and for idle time again, BG_LAND_TYPING_MAX_MS
       // at most from its first idle time. What is asked is unchanged, and so is the order: a job queued for the key
       // meanwhile lands it first (`_flushIdle`: `now`), and Enter leaving the key drops it by the rule above.
-      // The hold ENDS at Enter, an arrow or a pointer press (`pressEnds`), not at the rest of the quiet: a window held when
-      // the switch is made gets its next idle time, as it did before the hold (held on, it landed ~0.4 s after Enter, in
-      // the preparation of the member's next press; the double buffer's other layer still holds the old key).
+      // The hold ENDS at Enter, an arrow or a pointer press (`pressEnds`), not at the rest of the quiet (held on, it landed
+      // ~0.4 s after Enter, in the preparation of the member's next press; the double buffer's other layer still holds the
+      // old key, so it is not dropped).
+      // ⭐ (2026-12-22, cloud A/B c-tfr of f98a27a3e6) ...AND LANDS AFTER THAT PRESS'S FRAME, never between the press and
+      // its pixels: asked into idle time AT the press, it got the first idle time of the press's own switch, which a switch
+      // whose rows come from a read (the device, the lake, the server) leaves before its frame: Enter paid the join and the
+      // re-derivation in front of the typed name. It now waits for the press's frame stamp (`pressDrawn`: the switch
+      // instrument's, BG_LAND_PRESS_DRAWN_MAX_MS at most), then for idle time. Nothing visible waits on it: the key is the
+      // one the member left (a double-buffer layer no longer shown) or, after a press that switched nothing, rows older
+      // than every bar on screen; a frame of the press's own never carries it.
       const t0 = pressNow()
-      let timer = null, unpress = null
+      let timer = null, unpress = null, undrawn = null
       const unhold = () => {
         if (timer != null) { clearTimer(timer); timer = null }
         if (unpress) { try { unpress() } catch { /* gone */ } unpress = null }
+        if (undrawn) { try { undrawn() } catch { /* gone */ } undrawn = null }
       }
       const again = () => { unhold(); if (r.idleLand === pending) pending.cancel = idle(pending.run) }
+      const pressed = () => {
+        unhold()
+        if (r.idleLand !== pending) return
+        pending.cancel = unhold
+        timer = setTimer(again, BG_LAND_PRESS_DRAWN_MAX_MS)
+        const release = pressDrawn(again)
+        if (r.idleLand === pending && timer != null) undrawn = release   // (`again` ran already: nothing to release)
+      }
       pending.run = (now = false) => {
         unhold()
         if (r.idleLand !== pending) return
@@ -1700,7 +1735,7 @@ export function createNetwork({
         if (left > 0 && sincePress(t0) < BG_LAND_TYPING_MAX_MS) {
           pending.cancel = unhold
           timer = setTimer(again, left)
-          unpress = pressEnds(again)
+          unpress = pressEnds(pressed)
           return
         }
         r.idleLand = null
