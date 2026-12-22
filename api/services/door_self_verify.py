@@ -837,6 +837,11 @@ def member_level_every_bar(source: Any, meta: Mapping[str, Any], bars: Sequence[
     inputs = meta.get("inputs") if isinstance(meta, Mapping) else None
     if not isinstance(source, str) or not numbers or not isinstance(inputs, Mapping) or len(bars) < EVERY_BAR_MIN:
         return []
+    # ⭐⭐ (2026-12-21, rig P5744n rep 2, ask N041) a setting read through another name is the same setting: the draft
+    # wrote `const i = bar.input` and `bar.volume > i.volMin`, the level was not seen as the member's own 9 million, and
+    # the build was sent back as "fires on nearly every bar" and came back as a crossing that never fired
+    from api.services import door_repair_choice
+    source = door_repair_choice.settings_spelled_out(source)
     found = [(f, op, k) for f, op, k in _FIELD_VS_SETTING_RX.findall(source)]
     found += [(f, _FLIPPED[op], k) for k, op, f in _SETTING_VS_FIELD_RX.findall(source)]
     out: List[Tuple[str, str, str, float, float]] = []
@@ -1751,7 +1756,12 @@ HAND_KEPT_REPAIR = ("A position is never kept by hand in bar.state beside bar.tr
 #: that stops trading after its first exit. Their one repair is started whenever a repair call fits the turn
 #: (`definition_conversation.another_call_fits`), not only inside the 45 s hint budget (`soft_repair_fits`): that first call
 #: took 35 s, and a hint repair may start only by about 30 s.
-MUST_REPAIR = ("trade-hand-kept",)
+#: ⭐⭐ (2026-12-21, set m ask M036: "`Down from high` fired on the bar after `Follow-through cancelled` on 2 of 2 cancels"
+#: shipped under a reply that said "after either cross, the sequence needs a fresh 20% drop") ... and a cancel that arms
+#: again at once: the check's line contradicts the reply's own account of the rule. Its first call took 31.5 s, past the
+#: hint budget, so no repair was started. Seen twice in 60 graded builds of that ask; the repair is one call, and a
+#: repair that comes back worse is not shipped (`door_repair_choice.repair_is_worse`).
+MUST_REPAIR = ("trade-hand-kept", "state-rearms")
 
 
 def must_repair(findings: Sequence[Any]) -> bool:
