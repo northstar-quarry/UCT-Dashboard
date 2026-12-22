@@ -155,18 +155,73 @@ def test_a_root_folded_into_a_shared_chunk_resolves_by_its_unique_name():
 
 
 def test_bytes_over_a_line_breach_and_an_unmeasured_route_breaches():
-    budgets = {"entry": {"max_gz": 100}, "routes": {"/a": {"roots": [], "max_gz": 50}, "/b": {"roots": []}}}
-    ok = {"entry": {"gz": 100, "raw": 1}, "routes": {"/a": {"gz": 50}, "/b": {"gz": 999}}}
+    budgets = {"entry": {"max_gz": 100}, "always_mounted": {"roots": ["x"], "max_gz": 30},
+               "routes": {"/a": {"roots": [], "max_gz": 50}, "/b": {"roots": []}}}
+    am = {"gz": 30, "raw": 1, "chunks": 2, "roots": 1, "largest": [[30, "src/components/voice/GlobalVoiceLayer.jsx"]]}
+    ok = {"entry": {"gz": 100, "raw": 1}, "always_mounted": am, "routes": {"/a": {"gz": 50}, "/b": {"gz": 999}}}
     assert pb.check_bytes(budgets, ok) == []
-    over = {"entry": {"gz": 101, "raw": 1}, "routes": {"/a": {"gz": 51}}}
+    over = {"entry": {"gz": 101, "raw": 1}, "always_mounted": am, "routes": {"/a": {"gz": 51}}}
     b = pb.check_bytes(budgets, over)
     assert any(x.startswith("entry:") for x in b) and any(x.startswith("/a:") for x in b)
     assert any(x.startswith("/b: not measured") for x in b)
 
 
+# ── always-mounted lazy chunks (2026-12-22): what rode along on every page outside every budget line ──
+_VOICE = "src/components/voice/GlobalVoiceLayer.jsx"
+_AM_MANIFEST = {
+    "index.html": {"file": "assets/index.js", "isEntry": True, "imports": ["_vendor.js"], "dynamicImports": [_VOICE]},
+    "_vendor.js": {"file": "assets/vendor.js"},
+    _VOICE: {"file": "assets/Voice.js", "src": _VOICE, "imports": ["_vendor.js", "_orb.js"],
+             "dynamicImports": ["src/components/voice/ChartIndicatorBusListener.jsx"]},
+    "_orb.js": {"file": "assets/orb.js"},
+    "src/components/voice/ChartIndicatorBusListener.jsx": {"file": "assets/Listener.js", "imports": ["_engine.js"]},
+    "_engine.js": {"file": "assets/engine.js"},
+}
+
+
+def _am_dist(tmp_path, manifest):
+    import os
+    (tmp_path / ".vite").mkdir(exist_ok=True)
+    (tmp_path / "assets").mkdir(exist_ok=True)
+    for name, n in {"index.js": 10, "vendor.js": 10, "Voice.js": 10, "orb.js": 10, "Listener.js": 10, "engine.js": 50_000}.items():
+        p = tmp_path / "assets" / name
+        if not p.exists():
+            p.write_bytes(os.urandom(n))                     # random bytes: gzip cannot shrink them
+    (tmp_path / ".vite" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return tmp_path
+
+
+def test_a_static_edge_from_an_always_mounted_chunk_into_heavy_code_moves_the_number(tmp_path):
+    # the 759 KB case in miniature. As shipped: the voice layer reaches the engine only through a lazy listener.
+    budgets = {"routes": {}, "always_mounted": {"roots": [_VOICE]}}
+    lazy = pb.measure_bytes(budgets, _am_dist(tmp_path, _AM_MANIFEST))["always_mounted"]
+    assert lazy["roots"] == 1 and lazy["chunks"] == 2 and lazy["gz"] < 1_000, lazy   # itself + its orb; the entry's vendor is not counted twice
+    # As it was before #5818: the voice layer imports the engine STATICALLY.
+    eager = json.loads(json.dumps(_AM_MANIFEST))
+    eager[_VOICE]["imports"].append("_engine.js")
+    grown = pb.measure_bytes(budgets, _am_dist(tmp_path, eager))["always_mounted"]
+    assert grown["gz"] > 50_000, "a static import of the engine from the voice layer did not move the number"
+    assert grown["largest"][0][1] == _VOICE
+
+
+def test_the_always_mounted_line_breaches_names_the_largest_and_must_exist(tmp_path):
+    am = {"gz": 31, "raw": 1, "chunks": 2, "roots": 1, "largest": [[31, _VOICE]]}
+    m = {"entry": {"gz": 1, "raw": 1}, "always_mounted": am, "routes": {}}
+    b = pb.check_bytes({"entry": {"max_gz": 100}, "always_mounted": {"roots": [_VOICE], "max_gz": 30}, "routes": {}}, m)
+    assert b == [f"always mounted: 31 B gz > max 30 B (largest: {_VOICE} 31 B)"]
+    with pytest.raises(pb.nb.Unevaluable):                   # a line that is missing did not pass
+        pb.check_bytes({"entry": {"max_gz": 100}, "routes": {}}, m)
+    with pytest.raises(pb.nb.Unevaluable):                   # nor did a line with nothing to measure
+        pb.measure_bytes({"routes": {}, "always_mounted": {"roots": []}}, _am_dist(tmp_path, _AM_MANIFEST))
+    with pytest.raises(pb.nb.Unevaluable):                   # nor a root the build no longer has
+        pb.measure_bytes({"routes": {}, "always_mounted": {"roots": ["src/components/Gone.jsx"]}}, _am_dist(tmp_path, _AM_MANIFEST))
+
+
 def test_the_committed_budget_file_is_evaluable():
     budgets = json.loads((ROOT / "docs/test-data/phone-perf-budgets.json").read_text(encoding="utf-8"))
     assert budgets["entry"]["max_gz"] > 0, "entry.max_gz must be a real line, never 0"
+    assert budgets["always_mounted"]["roots"] and budgets["always_mounted"]["max_gz"] > 0
+    assert "src/components/voice/GlobalVoiceLayer.jsx" in budgets["always_mounted"]["roots"], "the chunk the line was added for"
     for route, spec in budgets["routes"].items():
         assert spec["roots"], route
         assert spec.get("max_gz", 0) > 0, route

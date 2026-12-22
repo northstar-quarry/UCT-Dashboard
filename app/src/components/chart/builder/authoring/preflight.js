@@ -64,8 +64,13 @@ const ADJACENT_NOUNS = new Set([
   ...Object.keys(TABLE.series || {}).map((n) => n.toLowerCase()),
 ])
 
+// ⛔ NO LOOKBEHIND (2026-12-22, the iOS 16.0 floor). The split was one shared pattern, `(?<=[.!?;])\s+|\n+`, compiled
+// when this module loads: Safari before 16.4 throws on it, so this chunk never loaded on iOS 16.0 to 16.3. The same
+// split in two steps, on the client and on the server alike (conversation_preflight._clauses): the white space after a
+// sentence end becomes a line break (`clauseEnd`), then the text is cut at line breaks (`clauseSplit`).
+const CLAUSE_END = new RegExp(RULES.questionShape.clauseEnd, 'g')
 function clauses(message) {
-  return message.split(Q.clauseSplit)
+  return message.replace(CLAUSE_END, '$1\n').split(Q.clauseSplit)
     .filter((p) => p && p.trim())
     .map((p) => p.trim().replace(Q.discourse, '').trim())
     .filter(Boolean)
