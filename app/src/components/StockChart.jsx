@@ -13309,8 +13309,11 @@ function StockChartBody({
       //   'append' (a bucket roll, a restated tail) — only the points that changed or are new, from what this series was
       //   last handed (chart/renderPlan.appendSeriesOps). A series with no such record, or whose history moved deeper,
       //   is set in full below (an indicator series: no view change).
+      // ⛔ (2026-12-22, S10e) ...and a series whose last rows the library REFUSED takes neither: it does not hold the rows an
+      // update() would extend (an intraday tick after a refused switch put the new newest bar on the old picture, and answered
+      // drawn). Set in full below.
       const _applied = appliedDataRef.current
-      const ops = _incr && data.length && !isWhitespacePoint(data[data.length - 1]) ? [[data[data.length - 1], false]]
+      const ops = refusedDataRef.current.has(series) ? null : _incr && data.length && !isWhitespacePoint(data[data.length - 1]) ? [[data[data.length - 1], false]]
         : _append ? appendSeriesOps(_applied.get(series), data, () => series.data()) : null
       if (ops) {
         try {
