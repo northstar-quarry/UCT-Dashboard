@@ -152,7 +152,12 @@ export function installRenderCause(win) {
           const chg = !Object.is(h.memoizedState, g.memoizedState)
           if (typeof qu.dispatch === 'function') {
             const cs = pending.get(qu.dispatch)
-            if (cs) { pending.delete(qu.dispatch); for (const c of cs) c.o = [tid, i, chg ? 1 : 0, t] }
+            // A call is tied to the commit its state CHANGE shows in. A setter called in a commit's own layout phase is
+            // seen here before its render (React reports the commit after the layout effects): unchanged, it is only
+            // noted (`changed` 0) and stays pending for the commit that shows the change.
+            if (cs) {
+              if (chg) { pending.delete(qu.dispatch); for (const c of cs) if (t - c.t < 1500) c.o = [tid, i, 1, t] } else for (const c of cs) if (c.o === null) c.o = [tid, i, 0, t]
+            }
             if (chg) st.push(i)
           } else if (typeof qu.getSnapshot === 'function') { if (chg) ses.push(i + '@' + typeId(qu.getSnapshot)) } else if (chg) st.push(i)
         }
