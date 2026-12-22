@@ -22302,7 +22302,7 @@ function StockChartBody({
   }
   useEffect(() => {
     if (typeof onDateNavApi !== 'function') return undefined
-    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, finishSplit, resetView: () => resetViewRef.current?.(), frameRange: (key) => frameRangeRef.current?.(key) === true, setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo })
+    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, finishSplit, resetView: () => resetViewRef.current?.(), frameRange: (key) => frameRangeRef.current?.(key) === true, setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo, barsTail: (n) => (Array.isArray(filteredBarsRef.current) ? filteredBarsRef.current.slice(-Math.max(0, n | 0)) : []) })
     return () => onDateNavApi(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onDateNavApi, barCount, isValidating, fetchDepth, originLoading])

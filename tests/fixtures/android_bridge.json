@@ -2,7 +2,7 @@
   "platform": "android",
   "global": "uctNative",
   "origin": "https://uctintelligence.com",
-  "bridgeVersion": 10,
+  "bridgeVersion": 11,
   "properties": [
     "platform",
     "bridgeVersion",
@@ -56,7 +56,11 @@
     "textSize.onChange",
     "statusBar.onTap",
     "keyCommands.set",
-    "keyCommands.onCommand"
+    "keyCommands.onCommand",
+    "orientation.lockLandscape",
+    "orientation.unlock",
+    "offline.save",
+    "offline.clear"
   ],
   "capabilities": [
     "biometric",
@@ -74,7 +78,9 @@
     "share-target",
     "live-activity",
     "store-review",
-    "text-size"
+    "text-size",
+    "orientation",
+    "offline-snapshot"
   ],
   "unsupported": {
     "badge": "Android has no app icon badge count API; launchers show a dot from delivered notifications",
@@ -172,6 +178,14 @@
     "key-commands": [
       "keyCommands.set",
       "keyCommands.onCommand"
+    ],
+    "orientation": [
+      "orientation.lockLandscape",
+      "orientation.unlock"
+    ],
+    "offline-snapshot": [
+      "offline.save",
+      "offline.clear"
     ]
   },
   "values": {
