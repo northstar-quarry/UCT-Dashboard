@@ -344,6 +344,25 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
 }
 
 /**
+ * ⭐⭐ (2026-12-19) EVERY CLOSING OFFER IS ONE PRESS. A reply that built something and ends "Want the 21-bar EMA plotted on the
+ * chart too?" could only be accepted by typing; a decline's offer already had its button (`offeredBuild`). The step that
+ * accepts the reply's LAST offer question, said as an answer that stands on its own ("Yes, add an alert on the cross"), or
+ * null when the reply closes on no offer.
+ * @param {string} reply everything the dock shows of the reply
+ * @returns {{label: string, message: string}|null}
+ */
+export function offerStep(reply) {
+  const asked = String(reply || '').match(/[^.!?]*\?/g) || []
+  for (let i = asked.length - 1; i >= 0; i -= 1) {
+    const m = asked[i].trim().match(/^(?:Want|Would you like|Should I|Shall I)\s+([^?]{4,240})\?$/)
+    if (!m) continue
+    const rest = m[1].trim().replace(/^(?:me\s+)?to\s+/i, '').replace(/^it\s+to\s+/i, 'it to ')
+    return { label: 'Yes, do that', message: `Yes, ${rest}` }
+  }
+  return null
+}
+
+/**
  * The build a decline offers in its closing question, as the request that accepts it ("Want me to build that estimate?"
  * gives "Yes, build that estimate"; "Want a pane plotting the news count instead?" gives "Yes, build a pane plotting the
  * news count instead"). '' when the reply does not end on such an offer.

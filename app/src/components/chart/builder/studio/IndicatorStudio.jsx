@@ -66,7 +66,7 @@ import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
 import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
 import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
-import { plainText, plainLines, plainSetting, flipWords, numberSwap, looksLikeScript } from './plainWords'
+import { plainText, plainLines, plainSetting, flipWords, numberSwap, looksLikeScript, offerStep } from './plainWords'
 import { choiceHint, dockText, saidParts } from './dockText'
 import { subscribeTableReads, tableReadOf } from '../../engine/tableReads.js'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
@@ -1055,6 +1055,12 @@ function StudioBody({
   }
 
   // ─── ONE REPLY ───
+  /** The step that accepts this reply's closing offer (`plainWords.offerStep`); never for a decline, which has its own. */
+  const offerFor = (t) => {
+    if (!t || t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped' || t.kind === 'offer' || t.kind === 'flip') return null
+    const d = dockText(t, { current: t === buildEntry, words: memberWordsOf(t), tableRows: null })
+    return offerStep([...(d.text || []), d.more || ''].join(' '))
+  }
   const renderUct = (t) => {
     const words = memberWordsOf(t)
     const isBuild = t.kind === 'created' || t.kind === 'patched'
@@ -1472,6 +1478,13 @@ function StudioBody({
                     <div className={styles.nextSteps} data-testid="create-indicator-planned-step">
                       <button type="button" className={styles.stepBtn} disabled={busy || saving}
                         data-testid="create-indicator-planned-step-take" onClick={() => takeStep(t.nextStep)}>{t.nextStep.label}</button>
+                    </div>
+                  )}
+                  {/* ⭐⭐ (2026-12-19) the newest reply's closing offer ("Want an alert on the cross?") is one press */}
+                  {ti === transcript.length - 1 && !busy && !saving && !t.nextStep && offerFor(t) && (
+                    <div className={styles.nextSteps} data-testid="create-indicator-offer-step">
+                      <button type="button" className={styles.stepBtn}
+                        data-testid="create-indicator-offer-take" onClick={() => takeStep(offerFor(t))}>{offerFor(t).label}</button>
                     </div>
                   )}
                   {/* ⭐⭐ (2026-12-12) the words could have meant a new indicator: one quiet way out, on the newest answer only */}
