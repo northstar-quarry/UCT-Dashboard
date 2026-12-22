@@ -186,7 +186,11 @@ describe('the row stylesheet: one column, 860 px at most, hairlines, no card chr
     // 16 px through the token (the Notebook token rail refuses a raw 16px); the token is 16px on every tier
     expect(title['font-size']).toBe('var(--text-xl)')
     const tokens = readFileSync(join(process.cwd(), 'src/styles/tokens.css'), 'utf8')
-    expect([...tokens.matchAll(/--text-xl:\s*([^;]+);/g)].map((m) => m[1].trim())).toEqual(['16px'])
+    // (the phone app's system text size restates it as `calc(16px * var(--uct-text-scale, 1))`, lane A1: still 16 px
+    // at the default size, and styles/systemTextSize.tokens.test.js holds the two equal)
+    const decls = [...tokens.matchAll(/--text-xl:\s*([^;]+);/g)].map((m) => m[1].trim())
+    expect(decls.filter((v) => !v.startsWith('calc('))).toEqual(['16px'])
+    expect(decls.filter((v) => v.startsWith('calc('))).toEqual(['calc(16px * var(--uct-text-scale, 1))'])
     expect(title['white-space']).toBe('nowrap')
     expect(title['text-overflow']).toBe('ellipsis')
     const tag = base(cardCss, '.rowTag')

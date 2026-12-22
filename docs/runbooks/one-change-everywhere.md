@@ -155,6 +155,8 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | share-target | n/a: paste or the browser extension | yes | yes | PWA share_target |
 | notification-actions (View chart / Dismiss / Snooze 1 hour on an alert notification) | yes (0.1.23): the toast draws the same buttons from the bell row's `actions`; the shell runs Dismiss / Snooze on the member's session (`POST /api/alerts/action`) | yes (bridge v6) | conditional: with FCM, like native-push | click opens the alert; bell has Mark read |
 | live-activity (the lock-screen watch: one ticker with price, change and distance to the alert level) | n/a: no Lock Screen surface on a PC | yes (bridge v7): a Live Activity, Lock Screen + Dynamic Island, iOS 16.2+ | yes (bridge v7): one silent ongoing notification, no foreground service | no control is drawn; the chart, the watchlist and the price alert itself |
+| store-review (the store's rating sheet after a success; the site picks the moment, `lib/reviewPrompt.js`) | n/a: distributed outside a store | yes (bridge v8): `AppStore.requestReview`, our cap 120 days / 3 a year | yes (bridge v8): Play In-App Review | nothing asked |
+| text-size (the phone's text size, clamped, on the type tokens; `lib/systemTextSize.js`) | n/a: page zoom scales text and layout together | yes (bridge v8): Dynamic Type | yes (bridge v8): font scale, WebView textZoom pinned to 100 | the browser's zoom |
 
 ### 8b. Shell-only features with no site involvement (not in any contract)
 
