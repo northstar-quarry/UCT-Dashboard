@@ -14,6 +14,9 @@ The production lane has the bar-by-bar pane off, so it refuses all of them there
 | `vw-w6-forin-matrix-rddt-1d-2026-11-16` | `for row in m` | MATCH, 4 plots (refused before) |
 | `one-sided-gaussian-…-loxx-rddt-1d-2026-11-14` | a community script that uses a matrix | MATCH, as before |
 
+The same script's SPY reading (`…-spy-1d-2026-11-17`) is INCONCLUSIVE, as in the committed snapshot: its chart does not
+start at the listing.
+
 `runtime/__tests__/matrixOperations.test.js` asks for more than the harness does: the same double on every bar of every
 plot, except `A27` (`array.stdev`, not a matrix operation, 6e-12 apart).
 
