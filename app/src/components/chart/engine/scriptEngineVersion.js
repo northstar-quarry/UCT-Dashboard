@@ -662,7 +662,17 @@
  *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
  *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
-export const SCRIPT_ENGINE_VERSION = 125
+/** 129 = (pine/biggest-causes-129; 126, 127 and 128 are held by other open work) WHAT THE BAR-BY-BAR RUN COMPUTES IS DRAWN, AND
+ *  NO BAND IS LOST FOR SHARING A PLOT. (1) A runtime document draws the script's solid `fill()`s (`builder/memberPane/runFills.js`):
+ *  each a band between two of the run's own columns, in its one written colour (the host lane's static rule) or in the colour the
+ *  run computed on that bar; a v1-v4 band with no `transp` is 90, per bar too (`supertrend-strategy-deep-*`). What no capture
+ *  settles is named, not drawn. (2) A `barcolor` / `bgcolor` that is `na` only because a setting is off is carried, so switching
+ *  it on paints. (3) A `plotshape` / `plotchar` whose colour changes per bar is drawn with the run's colour. (4) BOTH LANES: two
+ *  bands that share a plot are both drawn (the formula lane kept the first and said nothing), and a formula-lane band whose colour
+ *  is not read says so. (5) The cost route moves three committed scripts whose bands the run now draws (`costRoute.js`).
+ *  Rails: builder/memberPane/runFills.test.js, builder/memberPane/costRoute.test.js,
+ *  engine/__tests__/vendorHarness/vendorHarness.runFills.test.js. */
+export const SCRIPT_ENGINE_VERSION = 129
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

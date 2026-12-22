@@ -13522,7 +13522,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       const bound = env.get(node.name)
       if (bound) return bound.kind === 'expr' ? constantColour(bound.node, scope, depth + 1) : null
-      const hex = colourHexByName(node.name, versionAt(node.tok, pineVersion))
+      const speaks = versionAt(node.tok, pineVersion)   // (an imported library's lines keep its own version's palette)
+      const hex = colourHexByName(node.name, speaks)
       return hex !== null && /^#[0-9a-f]{6}$/i.test(hex) ? { hex: hex.toUpperCase(), t: null } : null
     }
     if (node.type === 'call' && node.name === 'color.new' && !definedNames.has(node.name)) {
