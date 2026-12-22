@@ -148,12 +148,50 @@
 // them first), so every symbol's rows go in the order they came: the sink ends exactly where one
 // frame at a time takes it (rollup.lazy.test.js, liveFeed.lazyReplay.test.js; on production's 12-21 day file, all 96,552
 // symbol-timeframe reads byte-identical).
+//
+// ⭐ THE DAY SNAPSHOT (`snapshot`, 2026-12-21; the device store's feed turns it on: deviceStore/liveFeed.js; the format:
+// api/services/minute_snapshot.py, snapshot.js). With the replay lazy, what was left of a mid-session open was the
+// DOWNLOAD: today.bin, every frame of the day (62 MB at 14:30 ET, 50 MB on the wire, 2-2.5 s on a fast line and far more
+// on a slow one), and until it was down every chart asked the server. A chart needs ONE symbol's rows. So when the head
+// names a snapshot (`snap`) and this device holds nothing of the day, the catch-up reads, in ONE request
+// (`?parts=`), the snapshot's frame CHAIN and the SHARDS of the symbols this device was last asked for (`priority`: the
+// names its charts read, newest first), and at the same time the minute files published since the snapshot:
+//   • the chain is every frame's header in the day file's order. Each goes through the same `applyChecked` as a frame
+//     of the day file (a frame with no rows), so the gaps, the incomplete minutes, the refused frames, the daily trust,
+//     `frameDone` and `through` are found by the very code that reads the day file;
+//   • a shard is its symbols' rows in the order the frames carried them, and their newest daily row. Its rows go into
+//     the rollup's queues (rollup.js `preload`) with each gap where it fell, AHEAD of any row of a later frame that
+//     queued meanwhile: the symbol's queue reads as if every frame had been applied in order;
+//   • ⛔ a symbol whose shard has not landed is HELD (rollup.js `hold`): nothing of it is applied, its read is refused
+//     ('loading': deviceStore/live.js) and asks for its shard, a proof for it waits. `through` is the frames', and a
+//     symbol is handed out through it only once every row of every frame up to it is in its queue;
+//   • the rest of the snapshot streams in behind (the whole object, one request the data center answers from its copy),
+//     a shard taken as its bytes arrive; a shard a read asked for meanwhile is fetched ahead of it.
+// ⭐ ...ALSO FOR A DEVICE THAT FELL BEHIND (review of #5765, F7). A tab hidden or asleep for more than `maxMinuteFetches`
+// minutes holds part of the day and read the day file for the rest (44 MB for twenty minutes of sleep). When the head
+// names a snapshot it now reads the day AGAIN from it: once the snapshot's first answer has proven itself, and not
+// before, what is held is let go (`sink.reset`: the copies were refused stale anyway, they were more than twenty
+// minutes behind) and the chain is applied as on a first open, with the same held / loading guards.
+// ⭐ NOTHING OF IT WAITS FOR EVER (F5). The whole-object stream is given up when no byte came for SNAP_STALL_MS (a
+// connection that stalls without failing held `left` above zero: no drain, no patches, the queues growing), and the
+// requests for shards then bring the rest, each with SNAP_PARTS_DEADLINE_MS to answer.
+// A head that names none (an older publisher, a day being rebuilt after a restart or a repair), a snapshot too far
+// behind the head, an edge without the route (404), bytes that do not prove themselves: the day file, as before. A
+// snapshot that stops answering AFTER its chain was applied (its object gone) is told to the sink (`snapLost`): the
+// feed starts over (liveFeed.js). Frames read this way are never kept across a reload (dayKeep keeps the publisher's
+// own bytes from the first frame, and there are none here).
+// MEASURED (Chromium worker, this consumer + liveFeed + overlay, production's 12-21 day at 14:34 ET, 8 names read, the
+// snapshot one frame behind the head; line = Mbps / round trip): the names read are current after
+//   localhost 46 ms (day file 1,356) · 200/20 ms 86 ms (3,225) · 50/40 ms 187 ms (8,753) · 20/60 ms 324 ms (19,087)
+//   · 8/80 ms 640 ms (45,612), on 0.48 MB of wire (44.0 MB); a name nobody read, 10-190 ms after its first read; every
+// shard in after 0.46 s / 0.48 s / 1.6 s / 3.7 s / 9.2 s on 9.0 MB; all 96,552 symbol-timeframe reads byte-identical.
 
 import {
   KIND_ONTIME, decodeFrame, todayInfo, todayFrames, inflateIfGzip, hhmmOfSeq, dailyRows, FrameError, NO_SEQ, SESSION_MINUTES,
   SESSION_START_MIN,
 } from './codec'
 import { createMinuteRollup } from './rollup'
+import { snapMeta, snapHeader, headerMatches, inflateSection, decodeChain, decodeShard, chainFrame, shardOf } from './snapshot'
 import { keptFrames } from './dayKeep'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 import { isAppVisible } from '../deskVisibility'
@@ -197,9 +235,39 @@ export const PATCH_MISSES_OFF = 3
 export const PATCHES_PER_JOB_MAX = 64
 /** The timed catch-ups `status()` keeps (see the header). */
 export const CATCHUP_LOG = 8
+/** THE DAY SNAPSHOT (see the header): at most this many shards ride the first request (the names last read, newest
+ *  first: ~35 KB a shard at 14:30 ET); the shards of the other names read come right behind it, ahead of the stream... */
+export const SNAP_FIRST_SHARDS = 12
+export const SNAP_NEXT_SHARDS = 36
+/** ...and never more than this many bytes in one request for parts (the edge refuses an ask over 4 MB:
+ *  edge/bars-edge-router/live1m.js SNAP_PARTS_MAX_BYTES). */
+export const SNAP_PARTS_BYTES = 3 * 1024 * 1024
+/** The whole-object stream is given up when no byte arrived for this long (ms); a request for parts when it has not
+ *  answered in SNAP_PARTS_DEADLINE_MS (see the header: NOTHING OF IT WAITS FOR EVER). */
+export const SNAP_STALL_MS = 30_000
+export const SNAP_PARTS_DEADLINE_MS = 120_000
+/** ...and a later request for shards (ones a read asked for, ones the stream did not bring). */
+export const SNAP_BATCH_SHARDS = 32
+/** The waits (ms) before a request for shards that failed is made again; after the last, the snapshot is lost. */
+export const SNAP_RETRY_MS = [1000, 3000, 8000, 20000]
+/** Snapshots the head named that were not there (404: an edge without the route) after which none is asked for again. */
+export const SNAP_MISSES_OFF = 2
 
 class HttpError extends Error {
   constructor(status, url) { super(`${status} ${url}`); this.status = status }
+}
+class StallError extends Error {}
+
+/** The shards of `ks` (in order) one request for parts may carry: at most `max`, and `room` bytes (always one). */
+export function snapBatch(lens, ks, max = SNAP_BATCH_SHARDS, room = SNAP_PARTS_BYTES) {
+  const out = []
+  let n = 0
+  for (const k of ks) {
+    if (out.length >= max || (out.length && n + lens[k] > room)) break
+    out.push(k)
+    n += lens[k]
+  }
+  return out
 }
 class PatchError extends Error {}
 
@@ -253,6 +321,10 @@ export function parsePatch(bytes, id, k) {
  * @param {number} [o.repairCheckMs]       while a publisher gap is held: how often head.json is read for its repair
  * @param {object|null} [o.keep]           today's frames kept across a page reload (dayKeep.js): read before today.bin is,
  *                                         and given every frame read since. Never with `tailOnly`
+ * @param {boolean} [o.snapshot]          a catch-up that holds nothing of the day reads the head's DAY SNAPSHOT in part
+ *                                         (see the header) instead of the day file. Needs `lazyReplay`
+ * @param {() => string[]} [o.priority]    the symbols this device was last asked for, newest first: their shards ride the
+ *                                         snapshot's first request
  * @param {boolean} [o.lazyReplay]        a catch-up's replay QUEUES each symbol's rows (rollup `lazy`) and drains them in
  *                                         the background; a reader asks the rollup for a symbol first (`rollup.ensure`)
  *                                         (see the header: THE REPLAY IS LAZY)
@@ -269,7 +341,7 @@ export function createMinuteFrameConsumer({
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS, keep = null, lazyReplay = false,
-  drainSliceMs = sliceMs,
+  drainSliceMs = sliceMs, snapshot = false, priority = null,
   stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
@@ -314,6 +386,34 @@ export function createMinuteFrameConsumer({
   /** THE REPLAY IS LAZY (see the header): the background drain of the rollup's queues in flight, and whether it may run. */
   let draining = null
   let halted = false
+  /** THE DAY SNAPSHOT (see the header) this day was read from: { meta, chain, loaded (per shard), left, marked (the gaps
+   *  its chain's walk marked), markers, skip, want (shards a read asked for), dailyNewer (symbols a LATER frame gave a
+   *  daily row), dailyDead (a later frame brought a full set) }, or null. `snapOff`: no snapshot is read again here. */
+  let snap = null
+  let snapOff = false
+  /** ...the chain entry being walked ({ i, after }: a gap marked now fell before its rows, or after them). */
+  let walk = null
+  /** ...and the newest head, whose patches are taken once every shard is in. */
+  let patchHead = null
+  const shardCache = new Map()
+  const snapSt = { used: 0, refused: null, lost: null, shards: 0, demanded: 0, retries: 0, misses: 0, stalls: 0, again: 0 }
+
+  /** `p`, or a StallError when it has not settled `ms` from now (`letGo`: drop what the request holds). */
+  function _deadline(p, ms, letGo = null) {
+    let t = null
+    let live = true
+    const late = new Promise((_res, rej) => {
+      t = setTimer(function stalled() {
+        if (!live) return                          // (it answered: a timer nobody cleared says nothing)
+        snapSt.stalls++
+        try { letGo?.() } catch { /* gone already */ }
+        rej(new StallError('no answer in time'))
+      }, ms)
+    })
+    return Promise.race([p, late]).finally(() => { live = false; if (t != null) clearTimer(t) })
+  }
+  const _again = (ms) => new Promise((res) => { setTimer(function again() { res() }, ms) })
+  const _aborter = () => (typeof AbortController === 'function' ? new AbortController() : null)
 
   const visible = () => {
     // A gate that THROWS: the device store's consumer goes on as it always did (its gate is only "is a tab visible").
@@ -345,7 +445,9 @@ export function createMinuteFrameConsumer({
     if (earlyHeld && earlyHeld.seq >= fromSeq && earlyHeld.seq <= toSeq) earlyInGap.set(earlyHeld.minute, earlyHeld.f)
     st.gaps.push(info)
     if (st.gaps.length > 50) st.gaps.shift()
-    rollup.markGap(minuteOf(fromSeq), minuteOf(toSeq), info)
+    const gi = rollup.markGap(minuteOf(fromSeq), minuteOf(toSeq), info)
+    // (the snapshot's chain being walked: where this gap fell among the rows of its frames, for each shard's symbols)
+    if (walk) walk.markers.push([walk.after ? walk.i + 0.5 : walk.i - 0.5, gi])
   }
 
   /** Apply one decoded frame (or a refused one: `{ refused: true, ...header }`) after checking it follows what
@@ -378,16 +480,24 @@ export function createMinuteFrameConsumer({
       st.refused++
     } else {
       rollup.applyFrame(f)
+      if (walk) walk.after = true
       if (!f.complete) gap(f.seq, f.seq, 'incomplete', minuteOf)
       // ⛔ C1 (review of PR 3.4): the publisher's daily feed went quiet, so the rows held here may be frozen while
       // the bar moves. No trust until the publisher's next FULL set (it forgets what it sent when it flags this,
       // so its next section carries every row: `seen` false makes that section the full one).
       if (f.dailyStale) { dly.ok = false; dly.seen = false }
-      if (f.daily) {
+      // (`hasDaily`: a snapshot's chain entry of a frame that carried the section. Its trust is settled here exactly as
+      // the frame's; its rows come with each symbol's shard: _takeShard)
+      if (f.daily || f.hasDaily) {
         const full = !dly.seen && dly.knownStart
         if (full) dly.ok = true
         dly.seen = true
-        sink.daily?.({ day, seq: f.seq, minute: f.minute, full, rows: dailyRows(f) })
+        if (f.daily) {
+          const rows = dailyRows(f)
+          // ⛔ a shard still to come carries daily rows as of the snapshot: never over a row a later frame brought
+          if (snap && snap.left > 0) { if (full) snap.dailyDead = true; else for (const r of rows) snap.dailyNewer.add(r.sym) }
+          sink.daily?.({ day, seq: f.seq, minute: f.minute, full, rows })
+        }
       }
     }
     lastSeq = f.seq
@@ -400,7 +510,7 @@ export function createMinuteFrameConsumer({
     // rows this device holds are the server's current ones (see the header).
     // file: this frame was read as ITS OWN minute file (a step, the catch-up's minute files), not replayed from
     // today.bin. Only such a minute is in the browser's HTTP cache under its own URL (lib/minuteFrames/applied.js).
-    if (keep && f.raw) keep.add(day, f, f.raw)
+    if (keep && f.raw && !snap) keep.add(day, f, f.raw)        // (a day read from a snapshot is not kept: see the header)
     sink.frameDone?.({ day, seq: f.seq, minute: f.minute, withAv: !f.refused && !!f.withAv, dailyOk: dly.ok, file: file === true })
     return true
   }
@@ -421,6 +531,10 @@ export function createMinuteFrameConsumer({
     lastHead = null
     early.off = false
     early.misses = 0
+    snap = null
+    walk = null
+    patchHead = null
+    shardCache.clear()
     sink.reset?.({ day: d })
   }
 
@@ -452,6 +566,8 @@ export function createMinuteFrameConsumer({
   async function takePatches(head) {
     pat.patching = head?.patching === true
     if (tailOnly || pat.off || !head || !Array.isArray(head.patches) || !day) return 0
+    // (THE DAY SNAPSHOT: a proof is of a symbol's whole day, so the patches wait for the last shard: _snapDone)
+    if (snap && snap.left > 0) { patchHead = head; return 0 }
     if (head.day != null && String(head.day) !== day.replaceAll('-', '')) return 0
     const held = pubGaps.filter((g) => PATCH_GAPS.has(g.reason))
     if (!held.length) return 0
@@ -588,12 +704,15 @@ export function createMinuteFrameConsumer({
    *  time (`drainSliceMs`, default `sliceMs`), yielding as the replay does. One drain at a time; a new day (the rollup's reset) or `stop` ends it. Timed on
    *  `ap.drain` (diagnostics): { ms (wall), workMs, symbols (queued at its start) }. */
   function _drainSoon(ap = null) {
-    if (draining || halted || !rollup.queued()) return
-    const dr = { ms: null, workMs: 0, symbols: rollup.queued() }
+    // (THE DAY SNAPSHOT: not while its shards are still coming in. A read applies its own symbol at once (`ensure`); the
+    // drain of everything else would take the thread, slice after slice, from the shards that make symbols readable at
+    // all: measured, every shard was in after 1.1 s without it and 2.4 s with it. It starts with the last shard.)
+    if (draining || halted || (snap && snap.left > 0) || !rollup.drainable()) return
+    const dr = { ms: null, workMs: 0, symbols: rollup.drainable() }
     if (ap) ap.drain = dr
     const d0 = stamp()
     draining = (async () => {
-      while (!halted && rollup.queued()) {
+      while (!halted && rollup.drainable()) {
         const w0 = elapsed()
         rollup.drain(() => elapsed() - w0 < drainSliceMs)
         dr.workMs += elapsed() - w0
@@ -604,6 +723,278 @@ export function createMinuteFrameConsumer({
       dr.workMs = Math.round(dr.workMs)
       draining = null
     })
+  }
+
+  // ── THE DAY SNAPSHOT (see the header) ───────────────────────────────────────────────────────────────────────────
+
+  const _shardOf = (sym, n) => {
+    let k = shardCache.get(sym)
+    if (k === undefined) { k = shardOf(sym, n); shardCache.set(sym, k) }
+    return k
+  }
+  const _snapUrl = (meta) => `${base}/${day}/${meta.name}`
+
+  /** Byte ranges of the snapshot ([[offset, length]]) in ONE request, joined in the order asked. */
+  async function _getParts(meta, ranges, init) {
+    const url = `${_snapUrl(meta)}?parts=${ranges.map(([o, n]) => `${o}:${n}`).join(',')}`
+    const ac = _aborter()
+    const u8 = await _deadline((async () => {
+      const r = await fetchImpl(url, { credentials: 'same-origin', ...(ac ? { signal: ac.signal } : {}), ...init })
+      if (!r.ok) throw new HttpError(r.status, url)
+      return new Uint8Array(await r.arrayBuffer())
+    })(), SNAP_PARTS_DEADLINE_MS, () => ac?.abort())
+    st.bytes += u8.length
+    if (u8.length !== ranges.reduce((n, x) => n + x[1], 0)) throw new FrameError('snapshot parts are not the bytes asked for')
+    return u8
+  }
+
+  /** One shard's rows and daily rows into the rollup and the sink (`raw`: its bytes, inflated). Everything of it is
+   *  read and checked before anything is taken. Throws when the bytes are not that shard of this snapshot. */
+  function _takeShard(mine, k, raw) {
+    if (snap !== mine || mine.loaded[k]) return
+    const n = mine.meta.n
+    const sh = decodeShard(raw, mine.chain, { k, markers: mine.markers, skip: mine.skip, accept: rollupOpts.accept || null })
+    for (const s of sh.symbols) if (_shardOf(s.sym, n) !== k) throw new FrameError(`${s.sym} is not of shard ${k}`)
+    const daily = []
+    try {
+      for (const s of sh.symbols) {
+        if (s.rows) rollup.preload(s.sym, s.rows, mine.marked)
+        if (s.daily && !mine.dailyDead && !mine.dailyNewer.has(s.sym)) daily.push({ sym: s.sym, ...s.daily })
+      }
+    } catch (e) {
+      // ⛔ some of its symbols are queued and some are not: the shard stays out (its symbols held) and the feed starts over
+      _snapLost(mine, 'preload')
+      throw e
+    }
+    if (daily.length) sink.daily?.({ day, seq: mine.meta.seq, minute: mine.minute, full: false, rows: daily })
+    mine.loaded[k] = 1
+    mine.left--
+    mine.want.delete(k)
+    snapSt.shards++
+    if (!mine.left) _snapDone(mine)
+  }
+
+  /** The last shard is in: nothing is held any more, the queues drain, and the patches that waited are taken. */
+  function _snapDone(mine) {
+    rollup.hold(null)
+    sink.snapLoaded?.({ day, seq: mine.meta.seq })      // (liveFeed: a snapshot read whole clears the count of lost ones)
+    mine.doneAt = stamp()
+    if (mine.rec) mine.rec.allMs = Math.round(mine.doneAt - mine.t0)
+    _drainSoon()
+    const h = patchHead
+    patchHead = null
+    if (h) takePatches(h).catch(() => {})
+  }
+
+  /** The snapshot stopped answering after its chain was applied (see the header): the feed starts over. */
+  function _snapLost(mine, reason) {
+    if (snap !== mine || mine.lost) return
+    mine.lost = reason
+    snapSt.lost = reason
+    sink.snapLost?.({ day, seq: mine.meta.seq, reason })
+  }
+
+  /** Shards `ks` of the snapshot in one request (`init`: its priority), each taken as it is inflated. */
+  async function _fetchShards(mine, ks, init) {
+    const meta = mine.meta
+    const u8 = await _getParts(meta, ks.map((k) => [meta.offs[k], meta.lens[k]]), init)
+    let at = 0
+    let bad = null
+    for (const k of ks) {
+      const gz = u8.subarray(at, at + meta.lens[k])
+      at += meta.lens[k]
+      // (a shard that does not prove itself never costs the ones asked with it: it is told once they are taken)
+      try { _takeShard(mine, k, await inflateSection(gz)) } catch (e) { bad ??= e }
+    }
+    if (bad) throw bad
+  }
+
+  /** A read asked for a symbol whose shard is not in yet: that shard next, ahead of the stream. */
+  function _wantShard(k) {
+    const mine = snap
+    if (!mine || mine.loaded[k] || mine.lost) return
+    mine.want.add(k)
+    if (mine.asking) return
+    mine.asking = (async () => {
+      await null                                   // (the reads of one turn ask together)
+      while (snap === mine && !halted && !mine.lost && mine.want.size) {
+        const ks = snapBatch(mine.meta.lens, [...mine.want].filter((x) => !mine.loaded[x]))
+        for (const x of [...mine.want]) if (mine.loaded[x]) mine.want.delete(x)
+        for (const x of ks) mine.want.delete(x)
+        if (!ks.length) break
+        snapSt.demanded += ks.length
+        try { await _fetchShards(mine, ks) } catch { break }      // (the background load brings them, or loses the snapshot)
+      }
+    })().finally(() => { mine.asking = null })
+  }
+
+  /** The whole snapshot as a stream: each shard not in yet is taken as soon as its bytes are. */
+  async function _streamAll(mine) {
+    const meta = mine.meta
+    const url = _snapUrl(meta)
+    // ⛔ NOTHING OF IT WAITS FOR EVER (see the header): the answer, and then every read of its body, has SNAP_STALL_MS
+    const ac = _aborter()
+    const giveUp = () => ac?.abort()
+    const r = await _deadline(fetchImpl(url, { credentials: 'same-origin', priority: FEED_FETCH_PRIORITY, ...(ac ? { signal: ac.signal } : {}) }), SNAP_STALL_MS, giveUp)
+    if (!r.ok) throw new HttpError(r.status, url)
+    const buf = new Uint8Array(meta.bytes)
+    let got = 0, next = 0
+    const take = async () => {
+      while (next < meta.n && meta.offs[next] + meta.lens[next] <= got) {
+        const k = next++
+        if (mine.loaded[k]) continue
+        // (a shard that does not prove itself is left out: _snapLoad asks for it again)
+        try { _takeShard(mine, k, await inflateSection(buf.subarray(meta.offs[k], meta.offs[k] + meta.lens[k]))) } catch { /* again */ }
+      }
+    }
+    const reader = r.body && typeof r.body.getReader === 'function' ? r.body.getReader() : null
+    if (!reader) {
+      const all = new Uint8Array(await _deadline(r.arrayBuffer(), SNAP_PARTS_DEADLINE_MS, giveUp))
+      if (all.length !== meta.bytes) throw new FrameError('snapshot is not the size the head named')
+      buf.set(all)
+      got = all.length
+      st.bytes += got
+    }
+    let headOk = false
+    for (;;) {
+      if (reader) {
+        const { done, value } = await _deadline(reader.read(), SNAP_STALL_MS, () => { try { reader.cancel().catch(() => {}) } catch { /* closed */ } giveUp() })
+        if (done) break
+        if (got + value.length > meta.bytes) { try { await reader.cancel() } catch { /* closed */ } throw new FrameError('snapshot is longer than the head named') }
+        buf.set(value, got)
+        got += value.length
+        st.bytes += value.length
+      }
+      // ⛔ the same object the chain came from, or none of it is taken
+      if (!headOk && got >= meta.hdr) {
+        for (let i = 0; i < meta.hdr; i++) if (buf[i] !== mine.header[i]) { try { await reader?.cancel() } catch { /* closed */ } throw new FrameError('not the snapshot the chain is of') }
+        headOk = true
+      }
+      if (headOk) await take()
+      if (snap !== mine || halted || mine.lost) { if (reader) { try { await reader.cancel() } catch { /* closed */ } } return }
+      if (!reader) break
+    }
+  }
+
+  /** Bring in every shard still out: the stream first, then requests for what it did not bring, tried again
+   *  SNAP_RETRY_MS apart. A snapshot that is gone (404), or that never answers, is lost (see the header). */
+  async function _snapLoad(mine) {
+    try { await _streamAll(mine) } catch (e) { if (e?.status === 404) { _snapLost(mine, 'gone'); return } }
+    let tries = 0
+    while (snap === mine && !halted && !mine.lost && mine.left > 0) {
+      const out = []
+      for (let k = 0; k < mine.meta.n && out.length < SNAP_BATCH_SHARDS; k++) if (!mine.loaded[k]) out.push(k)
+      const ks = snapBatch(mine.meta.lens, out)
+      try {
+        await _fetchShards(mine, ks, { priority: FEED_FETCH_PRIORITY })
+        tries = 0
+      } catch (e) {
+        if (e?.status === 404) { _snapLost(mine, 'gone'); return }
+        if (tries >= SNAP_RETRY_MS.length) { _snapLost(mine, 'unreadable'); return }
+        snapSt.retries++
+        await _again(SNAP_RETRY_MS[tries++])
+      }
+    }
+  }
+
+  /**
+   * ⭐ THE DAY SNAPSHOT (see the header): the day through `head.snap.seq` from the snapshot's chain and the shards last
+   * asked for, when this device holds nothing of the day, or holds part of it and fell far behind (then what it holds is
+   * let go, but only once the snapshot's answer has proven itself). Resolves true when its chain was applied (`lastSeq` is then the
+   * snapshot's, the rest of its shards are on their way), false when it was not used: the caller reads the day file.
+   * Nothing is applied until the first answer has proven itself (the header's CRC and lengths against the head's, the
+   * chain's CRC, each shard's).
+   */
+  async function loadSnap(head, target, rec) {
+    const meta = snapMeta(head)
+    if (!meta || snapOff || !lazyReplay) return false
+    if (meta.seq > target || target - meta.seq > maxMinuteFetches) return false      // too far behind the head: the day file
+    const d = day
+    const t0 = stamp()
+    /** this device holds part of the day (it fell behind): the day again, once the snapshot has proven itself */
+    const again = lastSeq != null
+    const named = []
+    try {
+      for (const name of (typeof priority === 'function' ? priority() : null) || []) {
+        if (typeof name !== 'string' || !name) continue
+        const k = shardOf(name, meta.n)
+        if (!named.includes(k)) named.push(k)
+        if (named.length >= SNAP_FIRST_SHARDS + SNAP_NEXT_SHARDS) break
+      }
+    } catch { /* no names: the chain alone */ }
+    const first = snapBatch(meta.lens, named, SNAP_FIRST_SHARDS, SNAP_PARTS_BYTES - meta.hdr - meta.chain)
+    const next = named.slice(first.length)
+    let chain, header
+    let answered = false
+    const raws = new Map()
+    let t1 = t0, t2 = t0
+    try {
+      const u8 = await _getParts(meta, [[0, meta.hdr + meta.chain], ...first.map((k) => [meta.offs[k], meta.lens[k]])])
+      answered = true
+      t1 = stamp()
+      header = u8.slice(0, meta.hdr)
+      const h = snapHeader(header)
+      if (!headerMatches(h, meta) || h.day !== Number(d.replaceAll('-', ''))) throw new FrameError('not the snapshot the head named')
+      // (the chain and the shards are inflated together: each is its own gzip member)
+      let at = meta.hdr + meta.chain
+      const shards = first.map((k) => { const gz = u8.subarray(at, at + meta.lens[k]); at += meta.lens[k]; return inflateSection(gz).then((raw) => raws.set(k, raw), () => { /* that shard again, with the rest */ }) })
+      chain = decodeChain(await inflateSection(u8.subarray(meta.hdr, meta.hdr + meta.chain)))
+      if (chain.day !== h.day || chain.seq !== meta.seq || !chain.frames.length) throw new FrameError('not the chain of the snapshot named')
+      await Promise.all(shards)
+      t2 = stamp()
+    } catch (e) {
+      // an edge without the route (404), a snapshot gone since the head was written, bytes that do not prove themselves:
+      // the day file now. Bytes that are WRONG (an answer that does not prove itself, or does not inflate) turn the
+      // snapshot off here, and so do SNAP_MISSES_OFF answers of "not there"; the network failing may pass
+      snapSt.refused = String(e?.message || e).slice(0, 120)
+      if (answered || e instanceof FrameError || (e?.status === 404 && ++snapSt.misses >= SNAP_MISSES_OFF)) snapOff = true
+      return false
+    }
+    if (day !== d || halted) return false                             // (the day turned meanwhile)
+    if (lastSeq != null) {
+      if (!again) return false                                         // (frames came another way meanwhile)
+      // ⭐ F7 (see the header): the day AGAIN. What is held is let go only now, with a proven chain in hand
+      day = null
+      startDay(d)
+      lastHead = head
+      snapSt.again++
+    }
+    const rs = rollup.stats()
+    if (rs.gaps.length || rs.symbols) return false                    // (only into a rollup that holds nothing of the day)
+    // ── from here nothing is asked of the network before the chain is applied ──
+    const mine = {
+      meta, chain, header, loaded: new Uint8Array(meta.n), left: meta.n, marked: 0, markers: [], skip: new Uint8Array(chain.frames.length),
+      want: new Set(), asking: null, dailyNewer: new Set(), dailyDead: false, lost: null, t0, rec: null, doneAt: null,
+      minute: chain.frames[chain.frames.length - 1].minute,
+    }
+    snap = mine
+    snapSt.used++
+    rollup.lazy()
+    rollup.hold((sym) => mine.left > 0 && !mine.loaded[_shardOf(sym, meta.n)])
+    // (timed, diagnostics: the request, the inflate, the chain's walk, the first shards; `ms` all of it, `allMs` the last shard)
+    const ap = { ms: 0, reqMs: Math.round(t1 - t0), inflateMs: Math.round(t2 - t1), walkMs: 0, shardMs: 0, frames: 0, shards: 0 }
+    const w0 = stamp()
+    walk = { i: 0, after: false, markers: mine.markers }
+    try {
+      for (let i = 0; i < chain.frames.length; i++) {
+        const f = chainFrame(chain.frames[i])
+        if (f.refused) mine.skip[i] = 1
+        walk.i = i
+        walk.after = false
+        if (applyChecked(f)) ap.frames++
+        else mine.skip[i] = 1                        // (not applied: its rows are not this day's either)
+      }
+    } finally { walk = null }
+    mine.marked = rollup.stats().gaps.length
+    const w1 = stamp()
+    for (const [k, raw] of raws) { try { _takeShard(mine, k, raw); ap.shards++ } catch { /* again, with the rest */ } }
+    ap.walkMs = Math.round(w1 - w0)
+    ap.shardMs = Math.round(stamp() - w1)
+    ap.ms = Math.round(stamp() - t0)
+    if (rec) { rec.snap = { seq: meta.seq, bytes: meta.bytes, first: first.length, ...ap, allMs: null }; rec.worked = true; mine.rec = rec.snap }
+    for (const k of next) _wantShard(k)                 // (the other names read: right behind, ahead of the stream)
+    if (mine.left > 0) _snapLoad(mine).catch(() => {})
+    return true
   }
 
   /** ⭐ (2026-12-10, dayKeep.js) The frames this device kept of today, replayed through the same checks as the day file's: a page
@@ -683,18 +1074,35 @@ export function createMinuteFrameConsumer({
     if (target == null) return { current: true }
     if (lastSeq != null && lastSeq >= target) return newestDue()
     let from = lastSeq == null ? 0 : lastSeq + 1
+    /** minute files already asked for (seq -> its settled read): the ones after the snapshot go out WITH its request */
+    const asked = new Map()
+    const ask = (s) => {
+      let a = asked.get(s)
+      if (!a) { a = fetchFrame(s).then((f) => ({ f }), (e) => ({ e })); asked.set(s, a) }
+      return a
+    }
     if (target - from + 1 > maxMinuteFetches && head.today_seq != null && head.today_seq >= from) {
-      await loadToday(target, rec)
+      // ⭐ THE DAY SNAPSHOT (see the header) when the head names one (nothing of the day held, or far behind); else the day file
+      let took = false
+      if (snapshot) {
+        const meta = snapMeta(head)
+        if (meta && !snapOff && meta.seq <= target && target - meta.seq <= maxMinuteFetches) for (let s = meta.seq + 1; s <= target; s++) ask(s)
+        took = await loadSnap(head, target, rec)
+      }
+      if (!took) await loadToday(target, rec)
       from = lastSeq == null ? 0 : lastSeq + 1
     }
     // Still far behind (no today file yet): only the newest minutes are fetched one by one; the
     // older ones become a gap when the first of these is applied (applyChecked).
     if (target - from + 1 > maxMinuteFetches) from = target - maxMinuteFetches + 1
     const m0 = stamp()
+    // (2026-12-21) asked for together, applied in order: they were read one after the other, a round trip each
+    for (let s = from; s <= target; s++) ask(s)
     for (let s = from; s <= target; s++) {
       if (rec) rec.minutes.n++
-      const f = await fetchFrame(s)
-      if (f) applyChecked(f, true)  // a seq that is not there becomes a gap when the next one lands
+      const a = await ask(s)
+      if (a.e) throw a.e
+      if (a.f) applyChecked(a.f, true)  // a seq that is not there becomes a gap when the next one lands
     }
     if (rec) { rec.minutes.ms = Math.round(stamp() - m0); rec.worked = true }
     return lastSeq != null && lastSeq >= target ? newestDue() : { current: false }
@@ -877,28 +1285,49 @@ export function createMinuteFrameConsumer({
     timer = null
     if (!running) return
     if (!visible()) { schedule(recheck()); return }
+    // ⛔ ONE STEP AT A TIME (review of #5765, F6): a `syncNow` in flight is waited for. Two catch-ups at once both found
+    // nothing held, and the loser read the whole day file (44 MB) for nothing
+    while (busy) await busy.catch(() => {})
+    if (!running) return
     let result = null
+    const p = step()
+    busy = p
     try {
-      busy = step()
-      result = await busy
+      result = await p
       st.lastError = null
     } catch (e) {
       st.errors++
       st.lastError = String(e?.message || e).slice(0, 160)
       result = { retry: e?.status == null || e.status >= 500 }
     } finally {
-      busy = null
+      if (busy === p) busy = null
     }
     schedule(nextDelay(result))
   }
 
   return {
     rollup,
+    /** A reader is about to read `name` (deviceStore/live.js, through liveFeed): the rows the rollup still queues for it are
+     *  applied (rollup.ensure). ⛔ THE DAY SNAPSHOT: a symbol whose shard is not in yet is refused (it throws
+     *  `{ loading: true }`), and its shard is asked for ahead of the rest. */
+    ensure(name) {
+      if (snap && snap.left > 0 && typeof name === 'string') {
+        const k = _shardOf(name, snap.meta.n)
+        if (!snap.loaded[k]) _wantShard(k)
+      }
+      rollup.ensure(name)
+    },
     /** Start following (idempotent). Catches up at once. */
     start() { if (running) return; running = true; halted = false; schedule(0); _drainSoon() },
     stop() { running = false; halted = true; if (timer) clearTimer(timer); timer = null },
     /** Catch up now (e.g. the app became visible). Resolves when done. (tailOnly: the due minute, never a catch-up.) */
-    async syncNow() { if (busy) await busy.catch(() => {}); return tailOnly ? stepTail() : catchUp() },
+    async syncNow() {
+      while (busy) await busy.catch(() => {})
+      // (F6) ...and it is the step in flight itself, so a tick that fires meanwhile waits for it
+      const p = tailOnly ? stepTail() : catchUp()
+      busy = p
+      try { return await p } finally { if (busy === p) busy = null }
+    },
     /** Take the next step now instead of at its timer (the page is visible again). Nothing while a step is in flight
      *  or when stopped. */
     wake() { if (running && !busy) schedule(0) },
@@ -925,6 +1354,7 @@ export function createMinuteFrameConsumer({
     applyFrame: (f) => applyChecked(f),
     status: () => ({ day, lastSeq, lastMinute, running, pollDelayMs, jitterMs, timed, early: { ms: earlyMs, ...early }, ...st, gaps: st.gaps.map((g) => ({ ...g })),
       patches: { fetched: pat.fetched, applied: pat.applied, symbols: pat.symbols, misses: pat.misses, off: pat.off, patching: pat.patching },
+      snap: { ...snapSt, off: snapOff, seq: snap ? snap.meta.seq : null, left: snap ? snap.left : null, n: snap ? snap.meta.n : null },
       rollup: rollup.stats(), catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
     _step: step,
   }
