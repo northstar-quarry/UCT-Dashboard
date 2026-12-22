@@ -264,7 +264,7 @@ def test_a_restart_resumes_today_links_prev_seq_and_never_republishes_a_seq():
     assert json.loads(r2.objects[f"live1m/{DAY}/head.json"])["today_seq"] == 484   # 12:04 rolled
     published_1205 = r2.objects[f"live1m/{DAY}/1205.bin"]
     # a deploy: a new process, a new epoch, 12:06-12:08 never seen; it also hears 12:05 again
-    b = mfp.Publisher(put=r2.put, get=r2.get, live=lambda: True, grace_s=5, roll_every=5, epoch=43,
+    b = mfp.Publisher(put=r2.put, get=r2.get, live=lambda: True, grace_s=5, roll_every=5, epoch=43, grace_max_s=0,
                       now_ms=lambda: clock["ms"], prefix="live1m/", with_av=False)
     clock["ms"] = (m0 + 9) * 60000 + 1000
     b.on_am("AAPL", _am(m0 + 8))
@@ -314,7 +314,7 @@ def test_the_loop_wakes_when_the_next_frame_is_due_not_on_a_one_second_beat():
 def test_head_names_the_grace_the_browser_times_its_read_from():
     r2, clock = R2(), {"ms": 0}
     m0 = fx._unix(DAY, 10, 0) // 60
-    pub = mfp.Publisher(put=r2.put, get=r2.get, live=lambda: True, grace_s=1.5, roll_every=5, epoch=42,
+    pub = mfp.Publisher(put=r2.put, get=r2.get, live=lambda: True, grace_s=1.5, roll_every=5, epoch=42, grace_max_s=0,
                         now_ms=lambda: clock["ms"], prefix="live1m/", with_av=False)
     clock["ms"] = (m0 + 1) * 60000
     pub.on_am("AAPL", _am(m0))
@@ -454,6 +454,20 @@ def _bpub(r2, clock, **kw):
                  ("busy_rows", 4)):
         kw.setdefault(k, v)
     return _pub(r2, clock, **kw)
+
+
+def _frame(r2, hhmm):
+    raw = r2.objects.get(f"live1m/{DAY}/{hhmm}.bin")
+    return None if raw is None else mf.decode_frame(raw)
+
+
+def _unp(pub):
+    """The unproven seqs AFTER the day's unpublished morning (these rails open the day mid-session: 0..k are its)."""
+    s, k = set(pub.unproven), 0
+    while k in s:
+        s.discard(k)
+        k += 1
+    return s
 
 
 def _busy(pub, clock, m0, syms=TEN):
@@ -627,19 +641,437 @@ def test_a_frame_waits_for_a_burst_that_has_not_come_and_carries_it_on_time():
 
 
 def test_a_held_frame_is_built_at_the_bound_whatever_came():
+    """(the never-came rule off, `MINUTE_FRAMES_BURST_MISSING=0`: its own rails are below)"""
     r2, clock = R2(), {"ms": 0}
     m0 = fx._unix(DAY, 10, 0) // 60
-    pub = _bpub(r2, clock, early_s=0)
+    pub = _bpub(r2, clock, early_s=0, burst_missing=False)
     _busy(pub, clock, m0)
     end = (m0 + 1) * 60000
     for ms in range(5000, 15000, 500):
         assert _run_to(pub, clock, end + ms, ms=True) == [], ms
     built = _run_to(pub, clock, end + 15000, ms=True)             # MINUTE_FRAMES_GRACE_MAX_S: as before, empty
-    assert [f["minute"] for f in built] == [m0] and built[0]["blocks"][0][2] == {}
-    assert pub.stats["frames_held"] == 1 and pub.stats["held_ms_max"] == 10000
-    # the minute after an EMPTY one is not held (nothing says a burst is due)
+    assert [f["minute"] for f in built] == [m0] and built[0]["blocks"][0][2] == {} and built[0]["complete"] is True
+    assert pub.stats["frames_held"] == 1 and pub.stats["held_ms_max"] == 10000 and pub.stats["burst_missing"] == 0
+    assert _unp(pub) == set()
+
+
+# ── THE EARLY FILE: "LIKE" THE MINUTE BEFORE, NOT "AT LEAST" (review of #5780, S1) ──────────────────────────────────
+
+def test_the_opens_early_file_is_never_cut_at_a_pause_inside_a_far_bigger_burst():
+    """(red first; 12-21: 09:29 published 1,462 rows and 09:30 10,488. The first 0.3 s pause past 0.9 x 1,462 rows
+    would have cut 09:30's early file at an eighth of its burst; it was whole at 2.5 s before.) The regular session's
+    first minute, and the first after its close, never leave at the burst's end: the deadline, with what arrived."""
+    for hh, mm in ((9, 30), (16, 0)):
+        r2, clock = R2(), {"ms": 0}
+        m0 = fx._unix(DAY, hh, mm) // 60
+        pub = _bpub(r2, clock)
+        _busy(pub, clock, m0, TEN[:4])                            # the minute before: 4 rows
+        end = (m0 + 1) * 60000
+        _arrive(pub, clock, end + 1000, m0, TEN[:4])              # as many as the minute before, then a pause...
+        for ms in range(1500, 2500, 100):
+            _run_to(pub, clock, end + ms, ms=True)
+            if ms == 1900:
+                _arrive(pub, clock, end + 1950, m0, TEN[4:])      # ...and the rest of the burst
+        assert not _earlies(r2), (hh, mm)
+        _run_to(pub, clock, end + 2500, ms=True)
+        assert len(_early_of(r2, f"{hh:02d}{mm:02d}")["blocks"][0]["rows"]) == 10, (hh, mm)
+        assert pub.stats["early_quiet"] == 0, (hh, mm)
+    # CONTROL: any other minute with as many rows as the one before leaves at the burst's end
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m0, TEN[:4])
+    _arrive(pub, clock, (m0 + 1) * 60000 + 1000, m0, TEN[:4])
+    _run_to(pub, clock, (m0 + 1) * 60000 + 1500, ms=True)
+    assert len(_earlies(r2)) == 1 and pub.stats["early_quiet"] == 1
+
+
+def test_a_minute_far_bigger_than_the_one_before_or_after_an_empty_one_leaves_at_the_deadline():
+    m0 = fx._unix(DAY, 10, 0) // 60
+    end = (m0 + 1) * 60000
+    # 6 rows after a minute of 4: past 1.25 x (5 passes: 1.25 exactly)
+    for n, quiet in ((6, False), (5, True)):
+        r2, clock = R2(), {"ms": 0}
+        pub = _bpub(r2, clock)
+        _busy(pub, clock, m0, TEN[:4])
+        _arrive(pub, clock, end + 1000, m0, TEN[:n])
+        _run_to(pub, clock, end + 1500, ms=True)
+        assert bool(_earlies(r2)) is quiet, n
+        _run_to(pub, clock, end + 2500, ms=True)
+        assert len(_earlies(r2)) == 1 and pub.stats["early_quiet"] == int(quiet), n
+    # the minute before published NOTHING (a quiet pre-market minute): one row is not "the burst is in"
+    r2, clock = R2(), {"ms": 0}
+    m8 = fx._unix(DAY, 8, 0) // 60
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m8 - 1, TEN[:2])                            # 07:58 published; 07:59 will be empty
+    _run_to(pub, clock, m8 * 60000 + 5000, ms=True)
+    assert pub.published[m8 - 1] == {} and pub.last_minute == m8 - 1
+    _arrive(pub, clock, (m8 + 1) * 60000 + 1000, m8, TEN[:1])
+    _run_to(pub, clock, (m8 + 1) * 60000 + 1500, ms=True)
+    assert not _earlies(r2)
+    _run_to(pub, clock, (m8 + 1) * 60000 + 2500, ms=True)
+    assert len(_earlies(r2)) == 1 and pub.stats["early_quiet"] == 0
+
+
+# ── A BURST THAT NEVER CAME IS NEVER PUBLISHED AS "NO TRADES" (header, 2026-12-21) ─────────────────────────────────
+
+def test_a_burst_that_never_came_is_a_hole_never_a_complete_empty_frame():
+    """(red first; 12-18: no frame of the 15 minutes after the close carried the closing minute's bars, and its frame
+    said COMPLETE with zero rows: every device held "no trade at 15:59" for every symbol all evening.) At its bound a
+    regular-session minute that still holds (nearly) nothing is NOT published: the next frame links past it, it is
+    unproven, and what comes for it later is the repair's, never a LATE flood. The minute after it has its early file
+    and its frame at their own times."""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock)
+    assert pub.burst_missing_on is True
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    seq0 = mf.seq_of_minute(m0)[1]
+    assert _run_to(pub, clock, end + 14900, ms=True) == [] and pub.held_minute == m0
+    assert _unp(pub) == set()
+    assert _run_to(pub, clock, end + 15000, ms=True) == []        # the bound: no frame
+    assert _frame(r2, "1000") is None and pub.held_minute is None and pub.last_minute == m0
+    assert _unp(pub) == {seq0} and pub.stats["burst_missing"] == 1 and pub.stats["frames"] == 1
+    assert pub.status()["unproven"][-1] == [seq0, seq0] and pub.status()["stalled"] is True
+    assert pub.next_wait_s(end + 15001) != mfp.BURST_LOOK_S       # nothing is held any more
+    _arrive(pub, clock, end + 20000, m0, TEN)                     # its bars, at last: the repair's minute, not late news
+    assert pub.stats["too_late"] == 10 and pub.stats["late"] == 0
+    _arrive(pub, clock, end + 61000, m0 + 1, TEN)
+    _run_to(pub, clock, end + 61400, ms=True)
+    assert not _earlies(r2)                                       # (no word of the minute before: the deadline)
+    _run_to(pub, clock, end + 62500, ms=True)
+    assert _earlies(r2) == [f"live1m/{DAY}/1001.early.bin"]       # the next minute's early file, at its own time
+    assert _run_to(pub, clock, end + 64900, ms=True) == []
+    built = _run_to(pub, clock, end + 65000, ms=True)             # ...and its frame, at its grace
+    assert [f["minute"] for f in built] == [m0 + 1] and pub.status()["stalled"] is False
+    f = _frame(r2, "1001")
+    assert f["prev_seq"] == seq0 - 1 and f["flags"] & mf.FLAG_INCOMPLETE == 0      # links PAST the hole: `not-published`
+    assert [(b["minute"], b["kind"]) for b in f["blocks"]] == [(m0 + 1, mf.KIND_ONTIME)]
+    head = json.loads(r2.objects[f"live1m/{DAY}/head.json"])
+    assert head["unproven"][-1] == [seq0, seq0] and head["hhmm"] == "1001"
+    assert _frame(r2, "1000") is None                             # never written
+
+
+def test_the_few_bars_of_a_burst_that_never_came_are_dropped_and_their_early_file_stays_what_it_is():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m0, [f"T{i:02d}" for i in range(40)])
+    end = (m0 + 1) * 60000
+    _arrive(pub, clock, end + 1100, m0, ["T00"])                  # 1 of ~40: less than a twentieth
+    _run_to(pub, clock, end + 2500, ms=True)
+    e = _early_of(r2, "1000")                                     # what arrived by the deadline went up as the early file
+    assert set(e["blocks"][0]["rows"]) == {"T00"} and e["flags"] & mf.FLAG_INCOMPLETE
+    assert _run_to(pub, clock, end + 15000, ms=True) == []
+    assert _frame(r2, "1000") is None and pub.stats["burst_missing"] == 1 and pub.stats["burst_missing_rows_dropped"] == 1
+    assert pub.pending.get(m0) is None and pub.burst == {} and pub._early_rows == {}
+    assert pub.stats["incomplete_frames"] == 0                    # never an INCOMPLETE frame for it (it would never be patched)
+
+
+def test_a_regular_minute_is_judged_by_an_absolute_floor_not_by_the_minute_before():
+    """(review S2) After a THIN minute (a thin morning's 09:29; a busy count never seen today) and after a minute that
+    published NOTHING, a regular-session minute whose burst has not come is still held, and never published empty."""
+    # 10:00 after a thin 09:59 (3 rows < busy_rows 4): the floor is busy_rows itself
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0, TEN[:3])
+    assert pub.busy_ref is None
+    end = (m0 + 1) * 60000
+    assert _run_to(pub, clock, end + 5000, ms=True) == [] and pub.held_minute == m0
+    assert _run_to(pub, clock, end + 15000, ms=True) == [] and pub.stats["burst_missing"] == 1
+    # ...and its late burst is one complete frame
+    r2, clock = R2(), {"ms": 0}
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0, TEN[:3])
+    assert _run_to(pub, clock, end + 5000, ms=True) == []
+    _arrive(pub, clock, end + 8000, m0, TEN)
+    built = _run_to(pub, clock, end + 8300, ms=True)
+    assert [f["minute"] for f in built] == [m0] and built[0]["complete"] is True and len(built[0]["blocks"][0][2]) == 10
+    assert pub.busy_ref == 10 and pub.stats["burst_missing"] == 0
+    # 09:30 after a 09:29 that published NOTHING (and a thin 09:28)
+    r2, clock = R2(), {"ms": 0}
+    m930 = fx._unix(DAY, 9, 30) // 60
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m930 - 1, TEN[:2])                          # 09:28 thin; 09:29 empty
+    built = _run_to(pub, clock, m930 * 60000 + 5000, ms=True)
+    assert [f["minute"] for f in built] == [m930 - 1] and pub.published[m930 - 1] == {}   # pre-market: not held, complete
+    end = (m930 + 1) * 60000
+    assert _run_to(pub, clock, end + 5000, ms=True) == [] and pub.held_minute == m930
+    assert _run_to(pub, clock, end + 15000, ms=True) == [] and pub.stats["burst_missing"] == 1
+    # the carried count, not the floor, once a busy frame was seen: 1 of ~40 is short although 1 >= 5% of busy_rows (4)
+    r2, clock = R2(), {"ms": 0}
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0 - 1, [f"T{i:02d}" for i in range(40)])   # 09:58 busy (40)
+    _arrive(pub, clock, m0 * 60000 + 1000, m0 - 1, ["T00", "T01"])  # 09:59: 2 rows, a twentieth of 40: built, thin
+    assert len(_run_to(pub, clock, m0 * 60000 + 5000, ms=True)) == 1 and pub.busy_ref == 40
+    _arrive(pub, clock, (m0 + 1) * 60000 + 1000, m0, ["T00"])     # 10:00: 1 row: short of the CARRIED 40
+    assert _run_to(pub, clock, (m0 + 1) * 60000 + 5000, ms=True) == [] and pub.held_minute == m0
+
+
+def test_a_stall_of_several_minutes_is_one_stall_decided_at_the_grace_after_the_first():
+    """Minutes 2..n of a stall are short of the same carried busy count (never published complete because "the minute
+    before published nothing"), and are NOT held to the bound again: each is decided at its grace."""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0)
+    seq0 = mf.seq_of_minute(m0)[1]
+    end = (m0 + 1) * 60000
+    assert _run_to(pub, clock, end + 5000, ms=True) == [] and pub.held_minute == m0   # the first: held...
+    _run_to(pub, clock, end + 15000, ms=True)                                          # ...to its bound
+    assert _unp(pub) == {seq0} and pub.stalled is True
+    for k in (1, 2):
+        end = (m0 + k + 1) * 60000
+        assert _run_to(pub, clock, end + 4900, ms=True) == [] and _unp(pub) == {seq0 + j for j in range(k)}
+        assert _run_to(pub, clock, end + 5000, ms=True) == []     # decided at the grace: a hole, not held
+        assert pub.held_minute is None and _unp(pub) == {seq0 + j for j in range(k + 1)}, k
+    assert pub.stats["burst_missing"] == 3 and pub.stats["frames_held"] == 1 and pub.stats["frames"] == 1
+    # bars still arriving at the grace are waited for even inside a stall (rule a), and are one complete frame
+    end = (m0 + 4) * 60000
+    _arrive(pub, clock, end + 4900, m0 + 3, TEN)
+    assert _run_to(pub, clock, end + 5000, ms=True) == [] and pub.held_minute == m0 + 3
+    built = _run_to(pub, clock, end + 5200, ms=True)
+    assert [f["minute"] for f in built] == [m0 + 3] and built[0]["complete"] is True and pub.stalled is False
+    assert _frame(r2, "1003")["prev_seq"] == seq0 - 1
+    # ...and after a frame, a minute whose burst has not come is HELD again (a new stall starts with a hold)
+    end = (m0 + 5) * 60000
+    assert _run_to(pub, clock, end + 5000, ms=True) == [] and pub.held_minute == m0 + 4
+    _run_to(pub, clock, end + 15000, ms=True)
+    assert pub.stats["burst_missing"] == 4 and pub.stats["frames_held"] == 3
+
+
+def test_the_closing_minutes_late_burst_is_one_complete_frame_and_its_bound_is_its_own():
+    """(the late close: 12-21 the 15:59 bars came 5-10 s after 16:00; 12-15 / 12-16 before 16:01:05.) The regular
+    session's last minute is held to MINUTE_FRAMES_GRACE_MAX_CLOSE_S, not the 15 s of any other minute: its bars at
+    +22 s are ONE complete frame, nothing LATE in the next one, and it is no hole."""
+    m0 = fx._unix(DAY, 15, 59) // 60
+    end = (m0 + 1) * 60000
+    for late_ms in (8000, 22000):
+        r2, clock = R2(), {"ms": 0}
+        pub = _bpub(r2, clock, early_s=0, grace_max_close_s=30)
+        _busy(pub, clock, m0)
+        for ms in range(5000, late_ms, 1000):
+            assert _run_to(pub, clock, end + ms, ms=True) == [], (late_ms, ms)
+        _arrive(pub, clock, end + late_ms, m0, TEN[:6])
+        _arrive(pub, clock, end + late_ms + 250, m0, TEN[6:])
+        assert _run_to(pub, clock, end + late_ms + 400, ms=True) == []               # still arriving
+        built = _run_to(pub, clock, end + late_ms + 550, ms=True)
+        assert [f["minute"] for f in built] == [m0] and built[0]["complete"] is True, late_ms
+        f = _frame(r2, "1559")
+        assert [(b["minute"], b["kind"], len(b["rows"])) for b in f["blocks"]] == [(m0, mf.KIND_ONTIME, 10)]
+        _arrive(pub, clock, end + 61000, m0 + 1, TEN[:4])
+        _run_to(pub, clock, end + 65000, ms=True)
+        assert all(b["kind"] == mf.KIND_ONTIME for b in _frame(r2, "1600")["blocks"])
+        assert pub.stats["late"] == 0 and pub.stats["burst_missing"] == 0 and _unp(pub) == set(), late_ms
+    # nothing by its own bound: the closing minute is a hole too (12-18)
+    r2, clock = R2(), {"ms": 0}
+    pub = _bpub(r2, clock, early_s=0, grace_max_close_s=30)
+    _busy(pub, clock, m0)
+    assert _run_to(pub, clock, end + 29900, ms=True) == [] and _unp(pub) == set()
+    assert _run_to(pub, clock, end + 30000, ms=True) == []
+    assert _unp(pub) == {mf.seq_of_minute(m0)[1]} and _frame(r2, "1559") is None
+    # ...and 16:00, the first post-market minute, is never one: empty after the busy close, it is built complete
+    r2, clock = R2(), {"ms": 0}
+    m16 = fx._unix(DAY, 16, 0) // 60
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m16)
+    built = _run_to(pub, clock, (m16 + 1) * 60000 + 15000, ms=True)
+    assert [f["minute"] for f in built] == [m16] and built[0]["complete"] is True and pub.stats["burst_missing"] == 0
+
+
+def test_a_half_days_closing_minute_is_1259_and_its_afternoon_is_post_market():
+    half = "2026-11-27"                                           # the day after Thanksgiving: the close is 13:00 ET
+    def at(hh, mm):
+        return fx._unix(half, hh, mm) // 60
+    def held_until(m, **kw):
+        r2, clock = R2(), {"ms": 0}
+        pub = _bpub(r2, clock, early_s=0, grace_max_close_s=30, **kw)
+        clock["ms"] = m * 60000 + 1000
+        for sym in TEN:
+            pub.on_am(sym, _am(m - 1))
+        _run_to(pub, clock, m * 60 + 5)
+        end = (m + 1) * 60000
+        for ms in (5000, 15000, 29900, 30000):
+            if _run_to(pub, clock, end + ms, ms=True) or pub.held_minute is None:
+                return ms, pub
+        return None, pub
+    ms, pub = held_until(at(12, 59))
+    assert ms == 30000 and pub.stats["burst_missing"] == 1        # the closing minute: its own bound, then a hole
+    ms, pub = held_until(at(12, 58))
+    assert ms == 15000 and pub.stats["burst_missing"] == 1        # any other regular minute: 15 s
+    ms, pub = held_until(at(13, 0))
+    assert ms == 15000 and pub.stats["burst_missing"] == 0 and pub.stats["frames"] == 2   # post-market: built, complete
+    ms, pub = held_until(at(15, 59))
+    assert ms == 15000 and pub.stats["burst_missing"] == 0        # 15:59 on a half day is an ordinary post-market minute
+
+
+def test_a_quiet_extended_hours_minute_is_complete_as_before():
+    for hh, mm, syms, at_ms in ((8, 0, TEN, 15000), (19, 30, TEN, 15000), (9, 29, TEN, 15000), (8, 0, TEN[:3], 5000)):
+        r2, clock = R2(), {"ms": 0}
+        m0 = fx._unix(DAY, hh, mm) // 60
+        pub = _bpub(r2, clock, early_s=0)
+        _busy(pub, clock, m0, syms)
+        end = (m0 + 1) * 60000
+        assert _run_to(pub, clock, end + at_ms - 100, ms=True) == [], (hh, mm)       # (after a busy minute: held; a thin: not)
+        built = _run_to(pub, clock, end + at_ms, ms=True)
+        assert [f["minute"] for f in built] == [m0] and built[0]["complete"] is True, (hh, mm)
+        assert built[0]["blocks"][0][2] == {} and _unp(pub) == set() and pub.stats["burst_missing"] == 0, (hh, mm)
+    # ...and 09:30, the first regular minute, IS judged
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 9, 30) // 60
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0)
+    assert _run_to(pub, clock, (m0 + 1) * 60000 + 15000, ms=True) == [] and pub.stats["burst_missing"] == 1
+
+
+def test_the_never_came_rule_is_off_by_name_with_the_bound_off_and_on_a_day_that_is_no_session(monkeypatch):
+    m0 = fx._unix(DAY, 10, 0) // 60
+    end = (m0 + 1) * 60000
+    for kw, at_ms in (({"burst_missing": False}, 15000), ({"grace_max_s": 0}, 5000)):
+        r2, clock = R2(), {"ms": 0}
+        pub = _bpub(r2, clock, early_s=0, **kw)
+        _busy(pub, clock, m0)
+        assert _run_to(pub, clock, end + at_ms - 100, ms=True) == []
+        built = _run_to(pub, clock, end + at_ms, ms=True)
+        assert [f["minute"] for f in built] == [m0] and built[0]["complete"] is True, kw
+        assert pub.stats["burst_missing"] == 0 and _unp(pub) == set(), kw
+    r2, clock = R2(), {"ms": 0}                                   # a holiday (the calendar says no session): as before
+    monkeypatch.setattr(mfp, "_is_trading_day", lambda day: False)
+    pub = _bpub(r2, clock, early_s=0)
+    _busy(pub, clock, m0)
+    built = _run_to(pub, clock, end + 15000, ms=True)
+    assert [f["minute"] for f in built] == [m0] and built[0]["complete"] is True and pub.stats["burst_missing"] == 0
+
+
+def test_a_minute_an_earlier_epoch_published_is_never_held_nor_unproved():
+    """A restart inside the minute after a published one: the new epoch gets a late bar of the busy minute before, and
+    nothing for the one the old epoch already published. That seq is proven: not held, not skipped, not unproven."""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    def make(epoch):
+        return mfp.Publisher(put=r2.put, get=r2.get, live=lambda: True, grace_s=5, roll_every=1, epoch=epoch,
+                             now_ms=lambda: clock["ms"], prefix="live1m/", with_av=False, early_s=0, grace_max_s=15,
+                             busy_rows=1)
+    a = make(42)
+    _busy(a, clock, m0)
+    _arrive(a, clock, (m0 + 1) * 60000 + 1000, m0, TEN)
+    _run_to(a, clock, (m0 + 1) * 60000 + 5000, ms=True)
+    seq0 = mf.seq_of_minute(m0)[1]
+    assert mf.decode_today(r2.objects[f"live1m/{DAY}/today.bin"])["seq"] == seq0
+    clock["ms"] = (m0 + 1) * 60000 + 20000
+    b = make(43)
+    b.on_am("S00", _am(m0 - 1, 11.0))                             # late news of 09:59, to the new epoch
+    _run_to(b, clock, (m0 + 1) * 60000 + 21000, ms=True)
+    assert b.floor_seq == seq0 and b.last_minute == m0            # 09:59 and 10:00 passed: nothing held
+    assert b.held_minute is None and _unp(b) == set() and b.stats["burst_missing"] == 0 and b.stats["frames_held"] == 0
+
+
+def test_a_restart_while_a_frame_is_held_leaves_the_minute_never_published_and_unproven():
+    """The publisher dies holding 10:00 for its burst. The new epoch publishes nothing for it (its bars went to the old
+    process, or never came): its first frame links past it and the seq is unproven, exactly a restart's hole."""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    def make(epoch):
+        return mfp.Publisher(put=r2.put, get=r2.get, live=lambda: True, grace_s=5, roll_every=1, epoch=epoch,
+                             now_ms=lambda: clock["ms"], prefix="live1m/", with_av=False, early_s=0, grace_max_s=15,
+                             busy_rows=4)
+    a = make(42)
+    _busy(a, clock, m0)
+    end = (m0 + 1) * 60000
+    seq0 = mf.seq_of_minute(m0)[1]
+    assert _run_to(a, clock, end + 7000, ms=True) == [] and a.held_minute == m0       # held ... and the process is gone
+    clock["ms"] = end + 40000
+    b = make(43)
+    b.note_connected(clock["ms"])
+    _arrive(b, clock, end + 61000, m0 + 1, TEN)
+    _run_to(b, clock, end + 65000, ms=True)                       # (its first frame is incomplete: the socket connected in it)
+    _arrive(b, clock, end + 121000, m0 + 2, TEN)
+    built = _run_to(b, clock, end + 125000, ms=True)
+    assert [f["minute"] for f in built] == [m0 + 2] and built[0]["complete"] is True
+    assert _frame(r2, "1000") is None and _frame(r2, "1001")["prev_seq"] == seq0 - 1
+    assert seq0 in b.unproven and b.stats["burst_missing"] == 0   # a restart's hole: the general repair's
+    assert json.loads(r2.objects[f"live1m/{DAY}/head.json"])["unproven"][-1][0] == seq0
+
+
+def test_a_socket_that_was_not_live_while_a_frame_was_held_makes_it_incomplete():
+    r2, clock = R2(), {"ms": 0}
+    live = {"on": True}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock, early_s=0, live=lambda: live["on"])
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    seq0 = mf.seq_of_minute(m0)[1]
+    assert _run_to(pub, clock, end + 5000, ms=True) == [] and pub.held_minute == m0
+    live["on"] = False
+    assert _run_to(pub, clock, end + 6000, ms=True) == []         # the socket drops while it is held
+    live["on"] = True
+    pub.note_connected(end + 7000)
+    _arrive(pub, clock, end + 8000, m0, TEN)                      # the burst, after the reconnect
+    built = _run_to(pub, clock, end + 8300, ms=True)
+    assert [f["minute"] for f in built] == [m0] and built[0]["complete"] is False
+    assert _frame(r2, "1000")["flags"] & mf.FLAG_INCOMPLETE and _unp(pub) == {seq0}
+    assert pub.stats["burst_missing"] == 0 and pub.stats["incomplete_frames"] == 1
+
+
+def test_a_frame_held_almost_to_its_bound_leaves_the_next_minute_its_own_times_and_the_chain_intact():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _bpub(r2, clock)
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    seq0 = mf.seq_of_minute(m0)[1]
+    for ms in (5000, 10000, 13000):
+        assert _run_to(pub, clock, end + ms, ms=True) == []
+    _arrive(pub, clock, end + 13500, m0, TEN)
+    built = _run_to(pub, clock, end + 13800, ms=True)
+    assert [f["minute"] for f in built] == [m0] and built[0]["complete"] is True
+    assert _earlies(r2) == []                                     # (10:00's early file: nothing had arrived by its deadline)
+    _arrive(pub, clock, end + 61000, m0 + 1, TEN)
+    _run_to(pub, clock, end + 61400, ms=True)
+    assert _earlies(r2) == []
+    _run_to(pub, clock, end + 61500, ms=True)                     # the floor: the burst is in, like the minute before
+    assert _earlies(r2) == [f"live1m/{DAY}/1001.early.bin"]
+    assert _run_to(pub, clock, end + 64900, ms=True) == []
     built = _run_to(pub, clock, end + 65000, ms=True)
-    assert [f["minute"] for f in built] == [m0 + 1] and pub.stats["frames_held"] == 1
+    assert [f["minute"] for f in built] == [m0 + 1]
+    assert _frame(r2, "1001")["prev_seq"] == seq0 and _frame(r2, "1000")["prev_seq"] == seq0 - 1
+    assert _unp(pub) == set() and pub.stats["late"] == 0 and pub.stats["held_ms_max"] == 8800
+
+
+def test_the_log_says_the_burst_numbers_without_a_probe(caplog):
+    """One `[minute-frames] stats` line every STATS_LOG_FRAMES frames, a line for a frame held past the grace, and a
+    warning for a burst that never came."""
+    import logging
+    caplog.set_level(logging.INFO, logger=mfp._log.name)
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 8) // 60                               # seq 368; the stats line goes with seq 369 (10:09)
+    pub = _bpub(r2, clock, early_s=2.5)
+    _busy(pub, clock, m0)
+    end = (m0 + 1) * 60000
+    assert _run_to(pub, clock, end + 5000, ms=True) == []         # 10:08: nothing at the grace: held
+    _arrive(pub, clock, end + 7000, m0, TEN)                      # ...2.3 s, for its burst
+    _run_to(pub, clock, end + 7300, ms=True)
+    assert not [r for r in caplog.records if "stats through" in r.getMessage()]
+    _arrive(pub, clock, end + 61100, m0 + 1, TEN)
+    _run_to(pub, clock, end + 61500, ms=True)                     # its early file, by the burst's end
+    _run_to(pub, clock, end + 65000, ms=True)                     # 10:09: the tenth frame of its ten
+    _run_to(pub, clock, end + 125000, ms=True)
+    _run_to(pub, clock, end + 135000, ms=True)                    # 10:10: never came
+    msgs = [r.getMessage() for r in caplog.records]
+    held = [m for m in msgs if "held" in m and "past the grace" in m]
+    assert held == ["[minute-frames] 1008 held 2.3 s past the grace for its burst (10 rows)"]
+    stats = [m for m in msgs if "stats through" in m]
+    assert len(stats) == 1 and stats[0].startswith("[minute-frames] stats through 1009: ")
+    for part in ("frames=3 ", "held=1 ", "held_ms_max=2300 ", "burst_missing=0 ", "early_quiet=1 ", "early_missed_rows=0 ",
+                 "| burst_end_lag_ms <=1000:1 <=1500:1 <=10000:1 ", "| burst_gap_max_ms <=50:3 ", "| early_at_ms <=1500:1"):
+        assert part in stats[0] + " ", (part, stats[0])
+    warn = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert [w.getMessage() for w in warn] == [
+        "[minute-frames] no burst for 1010 (0 of ~10 rows): NOT published, unproven (the repair proves it)"]
+    assert "burst_missing=1 " in pub.stats_line(370) and f"unproven={len(pub.unproven)} " in pub.stats_line(370)
+    assert pub.status()["burst_missing"] == 1 and pub.status()["burst_missing_on"] is True
 
 
 def test_a_frame_waits_while_its_bars_are_still_arriving_at_the_grace():
@@ -662,11 +1094,12 @@ def test_a_frame_waits_while_its_bars_are_still_arriving_at_the_grace():
 def test_a_frame_is_not_held_after_a_thin_minute_nor_when_its_burst_came_nor_outside_the_session():
     m0 = fx._unix(DAY, 10, 0) // 60
     end = (m0 + 1) * 60000
-    # the minute before was thin (3 rows < busy_rows 4: a pre- or post-market minute): built at the grace, empty
+    # the minute before was thin (3 rows < busy_rows 4) in the PRE-MARKET: built at the grace, empty
     r2, clock = R2(), {"ms": 0}
+    m8 = fx._unix(DAY, 8, 0) // 60
     pub = _bpub(r2, clock, early_s=0)
-    _busy(pub, clock, m0, TEN[:3])
-    assert [f["minute"] for f in _run_to(pub, clock, end + 5000, ms=True)] == [m0] and pub.stats["frames_held"] == 0
+    _busy(pub, clock, m8, TEN[:3])
+    assert [f["minute"] for f in _run_to(pub, clock, (m8 + 1) * 60000 + 5000, ms=True)] == [m8] and pub.stats["frames_held"] == 0
     # a twentieth of the busy minute before came (HOLD_SHARE; here 1 of 10), and went quiet: the burst came
     r2, clock = R2(), {"ms": 0}
     pub = _bpub(r2, clock, early_s=0)
@@ -712,20 +1145,38 @@ def test_status_measures_each_minutes_burst():
 
 def test_the_burst_rules_are_on_by_default_and_named_by_env(monkeypatch):
     for k in ("MINUTE_FRAMES_EARLY_MIN_S", "MINUTE_FRAMES_BURST_QUIET_S", "MINUTE_FRAMES_EARLY_SHARE",
-              "MINUTE_FRAMES_GRACE_MAX_S", "MINUTE_FRAMES_BUSY_ROWS", "MINUTE_FRAMES_EARLY_S", "MINUTE_FRAMES_GRACE_S"):
+              "MINUTE_FRAMES_GRACE_MAX_S", "MINUTE_FRAMES_BUSY_ROWS", "MINUTE_FRAMES_EARLY_S", "MINUTE_FRAMES_GRACE_S",
+              "MINUTE_FRAMES_GRACE_MAX_CLOSE_S", "MINUTE_FRAMES_BURST_MISSING", "MINUTE_FRAMES_REPAIR_MAX_BURST_PER_DAY"):
         monkeypatch.delenv(k, raising=False)
     p = mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0)
     assert (p.early_ms, p.early_min_ms, p.quiet_ms, p.early_share, p.grace_ms, p.grace_max_ms, p.busy_rows) == \
         (2500, 1500, 300, 0.9, 5000, 15000, 1000)
+    assert (p.grace_max_close_ms, p.burst_missing_on, p.repair_max_burst) == (30000, True, 24)
     monkeypatch.setenv("MINUTE_FRAMES_EARLY_MIN_S", "0")
     monkeypatch.setenv("MINUTE_FRAMES_GRACE_MAX_S", "0")
     p = mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0)
     assert p.early_min_ms == 0 and p.grace_max_ms == 0            # each off by name: the fixed times, as before
+    assert p.grace_max_close_ms == 0                              # ...and the closing minute's bound goes with it
     monkeypatch.setenv("MINUTE_FRAMES_EARLY_MIN_S", "2")
     monkeypatch.setenv("MINUTE_FRAMES_GRACE_MAX_S", "5")          # not above the grace: off
     monkeypatch.setenv("MINUTE_FRAMES_BURST_QUIET_S", "0.5")
     p = mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0)
     assert (p.early_min_ms, p.grace_max_ms, p.quiet_ms) == (2000, 0, 500)
+    monkeypatch.setenv("MINUTE_FRAMES_GRACE_MAX_S", "40")         # the closing minute's bound is never below the other
+    monkeypatch.setenv("MINUTE_FRAMES_EARLY_SHARE", "0.8")
+    monkeypatch.setenv("MINUTE_FRAMES_BUSY_ROWS", "500")
+    p = mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0)
+    assert (p.grace_max_ms, p.grace_max_close_ms, p.early_share, p.busy_rows) == (40000, 40000, 0.8, 500)
+    monkeypatch.setenv("MINUTE_FRAMES_GRACE_MAX_CLOSE_S", "60")
+    assert mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0).grace_max_close_ms == 60000
+    for raw, want in (("0", False), (" OFF ", False), ("false", False), ("no", False), ("", True), ("1", True),
+                      ("on", True), ("nonsense", True)):
+        monkeypatch.setenv("MINUTE_FRAMES_BURST_MISSING", raw)
+        assert mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0).burst_missing_on is want, raw
+    monkeypatch.setenv("MINUTE_FRAMES_REPAIR_MAX_BURST_PER_DAY", "3")
+    assert mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0).repair_max_burst == 3
+    monkeypatch.setenv("MINUTE_FRAMES_BUSY_ROWS", "many")         # unparseable: the default
+    assert mfp.Publisher(put=lambda *a: True, now_ms=lambda: 0).busy_rows == 1000
 
 
 def test_status_counts_each_first_am_bar_by_how_late_it_arrived():

@@ -5019,6 +5019,94 @@
       "owner": "owner",
       "owner_decision": "2026-12-19: no free trial anywhere; the web must match the iOS app (UCT iOS app plan v2, PR-0). The 7-day card-required trial (2026-07-12) is retired from every checkout created from now on.",
       "note": "Days of free trial (subscription_data.trial_period_days) a NEW checkout asks Stripe for, only for a member who has never held a Stripe subscription; clamped 0..30, unparseable = 0. Members already trialing in Stripe are untouched (status trialing still maps to plan pro). Way back without a deploy: railway variables --service web --set STRIPE_TRIAL_DAYS=7 (the site copy says Subscribe either way; the trial would be an unadvertised bonus until the copy is reverted). Rails: tests/test_stripe_checkout_trial.py, app/src/pages/noFreeTrial.test.js."
+    },
+    "MINUTE_FRAMES_EARLY_MIN_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 1.5 (seconds; 0, or not below MINUTE_FRAMES_EARLY_S, = the early file at its fixed time, as before)",
+      "owner": "chart speed program (1m roll, PR #5780)",
+      "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
+      "note": "The earliest a minute's EARLY file is built after the minute ends. From then on it is built as soon as the minute's burst of AM bars is in: no new bar for MINUTE_FRAMES_BURST_QUIET_S, and a row count LIKE the minute before's (MINUTE_FRAMES_EARLY_SHARE to 1.25 of what that minute published; never the regular session's first minute nor the first after its close, never after a minute that published nothing). Otherwise at MINUTE_FRAMES_EARLY_S. head.json names it (early_min_ms) and the browser times its first ask from it. Measured 12-21: 80% of a minute's bars arrive 1.0-1.5 s after it ends, and in 788 of 792 minutes all of them by 2.5 s. Rollback: set 0 on stream-ingest (a --set redeploys the service: off hours)."
+    },
+    "MINUTE_FRAMES_BURST_QUIET_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 0.3 (seconds)",
+      "owner": "chart speed program (1m roll, PR #5780)",
+      "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
+      "note": "How long no NEW bar of a minute must have arrived before its burst counts as in: the early file's trigger, and at the grace the frame's (a frame is held while a bar arrived within it). Do not change before reading burst_gap_max_ms in the [minute-frames] stats log line (the longest pause inside a minute's burst)."
+    },
+    "MINUTE_FRAMES_EARLY_SHARE": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 0.9",
+      "owner": "chart speed program (1m roll, PR #5780)",
+      "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
+      "note": "The least share of the previous minute's published rows a minute must hold before its early file may leave at the burst's end (the most is 1.25, a constant: a minute far bigger than the one before is not like it). Outside the band only the MINUTE_FRAMES_EARLY_S deadline builds the file."
+    },
+    "MINUTE_FRAMES_GRACE_MAX_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 15 (seconds; 0, or not above MINUTE_FRAMES_GRACE_S, = every frame at the grace, as before)",
+      "owner": "chart speed program (1m roll, PR #5780)",
+      "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
+      "note": "The longest after a minute's end its frame is held for a burst that is still coming (bars still arriving, or fewer than a twentieth of a busy minute's rows). Past it a regular-session minute whose burst never came is not published (MINUTE_FRAMES_BURST_MISSING). Setting 0 also turns that rule off (nothing then says how long 'never' is). Rollback: set 0 on stream-ingest."
+    },
+    "MINUTE_FRAMES_GRACE_MAX_CLOSE_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 30 (seconds; never below MINUTE_FRAMES_GRACE_MAX_S, and off with it)",
+      "owner": "chart speed program (1m roll, PR #5780)",
+      "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
+      "note": "The same bound for the regular session's LAST minute (15:59 ET, 12:59 on an early close). Its bars arrive late every day (5-10 s after 16:00 on 12-21; on 12-15 and 12-16 some time before 16:01:05), and holding it delays no other frame: 16:00's is due a minute later."
+    },
+    "MINUTE_FRAMES_BUSY_ROWS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 1000 (rows)",
+      "owner": "chart speed program (1m roll, PR #5780)",
+      "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
+      "note": "What a BUSY minute carries at least. A regular-session minute of a session day is judged against the day's newest busy frame, carried forward, and never against less than this (an absolute floor: the lowest regular-session minute of 12-21 carried 3,839 rows); a pre- or post-market minute only when the minute before it published at least this many. A minute holding fewer than a twentieth of that count at its grace is held for its burst."
+    },
+    "MINUTE_FRAMES_BURST_MISSING": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on (0 / false / no / off = off: the minute is published complete with what came, as before 2026-12-21)",
+      "owner": "chart speed program (1m roll, PR #5780)",
+      "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
+      "note": "A REGULAR-SESSION minute whose burst of bars never came by its bound is NOT published: the next frame links past it, every device sees a not-published hole as after a restart, and the publisher's own repair patches it symbol by symbol (members' symbols first) and proves it from the vendor's 1m aggregates. Never an INCOMPLETE frame (its minute would never be patched) and never a complete empty one (12-18: 'no trade at 15:59' for every symbol, all evening). A stall's later minutes are decided at their grace. Never a pre- or post-market minute. Needs MINUTE_FRAMES_REPAIR (default on). Rollback: set 0 on stream-ingest."
+    },
+    "MINUTE_FRAMES_REPAIR_MAX_BURST_PER_DAY": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
+      "kind": "config",
+      "status": "armed",
+      "where": [],
+      "default": "unset = 24 (repair starts a day)",
+      "owner": "chart speed program (1m roll, PR #5780)",
+      "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
+      "note": "The repair starts a day for burst-missing minutes no repair has tried yet, counted apart from MINUTE_FRAMES_REPAIR_MAX_PER_DAY (6), which seven separated minutes would have exhausted. A repair is ~12k paced reads on its own vendor budget, one at a time, MINUTE_FRAMES_REPAIR_RETRY_S apart: 24 is more than a regular session can start. A retry of a repair that failed is the general budget's."
     }
   }
 }
