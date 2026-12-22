@@ -523,6 +523,30 @@ def test_a_results_table_over_a_capped_run_is_pointed_to_and_its_numbers_are_not
     assert whole == "On the last 700 daily bars, the table reads Trades 29, Win rate 34.8% and Profit factor 1.76."
 
 
+def test_an_intraday_runs_table_numbers_are_never_said_as_the_tables():
+    """(2026-12-21, capability N535) The store held 4,019 five-minute bars and the chart calculated 5,000: "the table reads
+    Trades 104" stood over a table reading 128. An intraday run is never known to be the chart's whole window."""
+    from api.services import reply_claims, reply_voice
+    rows = [["Trades", "104"], ["Win rate", "33.65%"], ["Max drawdown", "4.03%"]]
+    ev = [{"label": "Long entry", "count": 46, "last": "11 Dec"}, {"label": "Short entry", "count": 59, "last": "11 Dec"}]
+    for tf in ("1", "5", "15", "30", "60", "240"):
+        said = dsv.verified_line({"sym": "SPY", "tf": tf, "bars": 4019, "to": "2026-12-11", "events": ev, "results": rows})
+        assert said.startswith("On the chart: the table gives Trades, Win rate and Max drawdown, counted over every bar "
+                               "the indicator is calculated on."), (tf, said)
+        assert "104" not in said and "33.65" not in said and "the table reads" not in said
+        assert "fired 46 times" not in said and "fired 59 times" not in said       # this run's count is no second total
+        assert "the newest `Long entry` is on 11 Dec" in said and "4019" in said    # the window is named where a date is
+        assert all(reply_claims.DOOR_LINE.search(x.strip()) for x in reply_voice.sentences(said))
+    assert not dsv.read_whole_history("5", 30) and not dsv.read_whole_history("5", dsv.CONFIRM_INTRADAY_CAP)
+    # CONTROL: a daily, weekly or monthly listing shorter than its cap is the chart's whole history, and its numbers are said
+    for tf, n in (("D", 700), ("W", 300), ("M", 100), ("d", 700)):
+        assert dsv.read_whole_history(tf, n)
+        few = [{"label": "Long entry", "count": 4, "last": "11 Dec"}]
+        whole = dsv.verified_line({"sym": "A", "tf": tf, "bars": n, "events": few, "results": rows})
+        assert "the table reads Trades 104, Win rate 33.65% and Max drawdown 4.03%" in whole and "fired 4 times" in whole
+    assert not dsv.read_whole_history("D", dsv.CONFIRM_CAP["D"] - 1) and not dsv.read_whole_history("W", dsv.CONFIRM_CAP["W"])
+
+
 def test_a_drawing_only_build_whose_newest_drawing_is_off_the_first_view_says_where_it_is():
     """(2026-12-16, capability J001) labels by a rule that rarely fires: none in the months first shown, and no word of it."""
     from api.services import reply_claims, script_server_lane as ssl
