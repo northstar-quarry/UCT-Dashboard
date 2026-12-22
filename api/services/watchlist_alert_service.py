@@ -51,8 +51,20 @@ def _delivery_report(claimed: bool, channels: dict, errors: dict) -> dict:
     }
 
 
+def _alert_actions(**kw) -> dict | None:
+    """The buttons a phone may draw on this alert's notification (`app_alert_actions.describe`), or None.
+    Guarded like the push itself: a broken module costs the buttons, never the alert."""
+    try:
+        from api.services import app_alert_actions
+        return app_alert_actions.describe(**kw)
+    except Exception as e:  # noqa: BLE001
+        _logger.warning("alert actions unavailable (%s)", type(e).__name__)
+        return None
+
+
 def _push_channel(user_id, title: str, message: str, url: str | None,
-                  tag: str | None = None, category: str | None = None) -> None:
+                  tag: str | None = None, category: str | None = None,
+                  actions: dict | None = None) -> None:
     """BRK-04 + iOS PR-8: push (the phone app AND web push), AFTER every other channel.
     Fire-and-forget, through the ONE push door `push_fanout.dispatch` (app first, web push
     second, home-screen web push on an iPhone with the app skipped). `category` is the
@@ -66,7 +78,10 @@ def _push_channel(user_id, title: str, message: str, url: str | None,
     """
     try:
         from api.services import push_fanout
-        push_fanout.dispatch(user_id, title, message, url=url, tag=tag, category=category)
+        # `actions` (uct-ios lane N) is passed only when there are some, so a notification without
+        # buttons makes exactly the call it always made.
+        extra = {"actions": actions} if actions else {}
+        push_fanout.dispatch(user_id, title, message, url=url, tag=tag, category=category, **extra)
     except Exception as e:
         _logger.warning("push channel failed (%s: %s)", type(e).__name__, e)
 
@@ -478,8 +493,10 @@ def _deliver_notice(user_id: str, title: str, message: str, data: dict, lines: l
     channels: dict[str, str] = {}
     errors: dict[str, str] = {}
     raised = False
+    bell = None
     try:
-        add_alert("price_alert", title, message, severity="warning", data=data, user_id=user_id, channels=channels)
+        bell = add_alert("price_alert", title, message, severity="warning", data=data, user_id=user_id,
+                         channels=channels)
     except Exception as e:  # noqa: BLE001
         raised = True
         _logger.warning("AlertBell delivery failed: %s", e)
@@ -505,8 +522,15 @@ def _deliver_notice(user_id: str, title: str, message: str, data: dict, lines: l
         channels[CHANNEL_EMAIL] = CHANNEL_FAILED
         errors[CHANNEL_EMAIL] = f"{type(e).__name__}: {e}"
     if channels_allowed is None or "push" in channels_allowed:
+        # Buttons (uct-ios lane N) only for ONE name: a multi-name notice has no single chart to open.
+        extra = {}
+        if data.get("symbol"):
+            actions = _alert_actions(source="price_alert", alert=bell, sym=data.get("symbol"),
+                                     chart=data.get("research_url"))
+            if actions:
+                extra["actions"] = actions
         _push_channel(user_id, title, message, data.get("research_url") or "/charts", tag=tag,
-                      category="price_alerts")
+                      category="price_alerts", **extra)
     return _delivery_report(True, channels, errors)
 
 
@@ -643,8 +667,9 @@ def _deliver_alert(alert: dict, current_price: float, *,
     # itself (see the note at the foot of this function). `channels` is its
     # out-dict; this layer never restates what that function said.
     in_app_raised = False
+    bell = None
     try:
-        add_alert(
+        bell = add_alert(
             "price_alert",
             f"Alert: {sym} {price_text(sym, current_price)}",
             msg,
@@ -736,8 +761,12 @@ def _deliver_alert(alert: dict, current_price: float, *,
     # 4. Web Push (BRK-04, dark) — last, off-thread, never raises.
     if channels_allowed is not None and "push" not in channels_allowed:
         return _delivery_report(True, channels, errors)
+    # Buttons on the phone's notification (uct-ios lane N): View chart + Dismiss. No Snooze: this alert
+    # switched itself off when it fired, so there is nothing left to silence.
+    actions = _alert_actions(source="price_alert", alert=bell, sym=sym, chart=_price_alert_url(alert))
+    extra = {"actions": actions} if actions else {}
     _push_channel(alert["user_id"], f"Alert: {sym} {price_text(sym, current_price)}", msg,
-                  _price_alert_url(alert), tag=f"price-{alert.get('id')}", category="price_alerts")
+                  _price_alert_url(alert), tag=f"price-{alert.get('id')}", category="price_alerts", **extra)
     return _delivery_report(True, channels, errors)
 
 
@@ -876,8 +905,9 @@ def deliver_alert_payload(
     # calendar alerts and the awareness engine all pass one. Passing it through
     # is what makes this alert the member's instead of the whole membership's.
     in_app_raised = False
+    bell = None
     try:
-        add_alert(
+        bell = add_alert(
             source,
             title,
             message,
@@ -968,8 +998,12 @@ def deliver_alert_payload(
     if channels_allowed is not None and "push" not in channels_allowed:
         return _delivery_report(True, channels, errors)
     from api.services.push_fanout import category_for_source
+    # Buttons on the phone's notification (uct-ios lane N): View chart + Dismiss for an alert about one real
+    # ticker, plus Snooze 1 hour when it is an indicator alert (the one kind the server can snooze).
+    actions = _alert_actions(source=source, alert=bell, sym=sym, data=data)
+    extra = {"actions": actions} if actions else {}
     _push_channel(user_id, title, message, data.get("research_url"),
-                  tag=str(data.get("alert_id") or "") or None, category=category_for_source(source))
+                  tag=str(data.get("alert_id") or "") or None, category=category_for_source(source), **extra)
     return _delivery_report(True, channels, errors)
 
 

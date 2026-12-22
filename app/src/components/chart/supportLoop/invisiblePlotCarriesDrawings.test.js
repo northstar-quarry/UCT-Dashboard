@@ -6,7 +6,13 @@
 // wrote also drew the value the drawing is made from, as a faint visible line. That is something the
 // member did not ask for (the script contract's rule 11). The plot is worth keeping, though: a script
 // with a plot works in alerts and one without does not. So rule 11 (`api/services/pine_authoring.py`)
-// now says: keep that plot, and make it invisible with a fully transparent colour.
+// said: keep that plot, and make it invisible with a fully transparent colour.
+//
+// ⭐ (2026-12-21) RULE 11 NOW SAYS THE OPPOSITE: add no plot to a drawing-only build. The helper plot
+// showed in the settings window as a "(not drawn)" row nobody asked for, and claim 3 below (the
+// drawing runs with no plot) is what makes that safe; the self-check's half is
+// `builder/doorVerify/doorVerifyDrawings.objectsOnly.test.js`. Claims 1 and 2 still hold for the many
+// saved scripts that carry the old invisible plot.
 //
 // ⛔ THAT SENTENCE IS THREE CLAIMS ABOUT THE ENGINE, each held here on the member's own path:
 //   1. with the invisible plot the script runs AND is offered in alerts, its drawing is made, and the

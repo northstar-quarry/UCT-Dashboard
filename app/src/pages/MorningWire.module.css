@@ -213,6 +213,8 @@
   font-size: var(--text-sm);
   letter-spacing: 0.3px;
 }
+/* The quote's room while it loads (MorningWire.jsx QuoteOfTheDay): a two-line quote, its author and Save. */
+.quoteHold { min-height: 110px; }
 .quoteAuthor {
   font-family: var(--font-mono);
   font-size: var(--text-base);

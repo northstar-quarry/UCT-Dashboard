@@ -10,9 +10,10 @@ held bytes cost about 0.003 ms.
 
 HOW. A module that holds an answer calls `remember(answer)` on the thread that built it (never the request), and
 `forget(answer)` when it drops it. A route returns `response(answer)`: the bytes made for that very object, else the
-bytes made now on the route's own thread (never the event loop) and not kept. `render` IS FastAPI's own path for a
-returned dict (`jsonable_encoder`, then `JSONResponse`), so the answer is byte for byte the one the route gave before,
-with the same `application/json` type.
+bytes made now on the route's own thread (never the event loop) and not kept. `render` IS the process's own path for a
+returned dict (`fast_json_response.encode`: orjson where api.main installed it, else `jsonable_encoder` then
+`JSONResponse`), so the answer is byte for byte the one the route gave before, with the same `application/json` type.
+(2026-12-21: it was the old path only, so in production a held answer said `1e-07` where its route says `1e-7`.)
 
 BOUNDED. At most `MAX_ANSWERS` answers and `MAX_BYTES` bytes; past either, the oldest is dropped (its route then makes
 its bytes on the request, as before). An entry keeps its answer object alive with it, so its identity is never reused.
@@ -23,8 +24,7 @@ import threading
 from collections import OrderedDict
 from typing import Any, Optional
 
-from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 
 MAX_ANSWERS = 640
 MAX_BYTES = 16_000_000
@@ -36,10 +36,11 @@ renders = 0                                                      # bytes made (t
 
 
 def render(answer: Any) -> bytes:
-    """The bytes FastAPI sends for `answer` returned from a route: `jsonable_encoder`, then `JSONResponse`."""
+    """The bytes FastAPI sends for `answer` returned from a route, in this process (`fast_json_response.encode`)."""
+    from api.services import fast_json_response
     global renders
     renders += 1
-    return JSONResponse(content=jsonable_encoder(answer)).body
+    return fast_json_response.encode(answer)
 
 
 def _drop(key: int) -> None:
