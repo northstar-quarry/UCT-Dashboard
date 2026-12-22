@@ -465,6 +465,9 @@ EXEMPT = {
     "api/services/journal_two/evidence_candidates.py": _NOTE_ITSELF,
     "api/services/journal_two/enrichment.py": "the import arrival screen's ticker offer, for notes the member names",
     "api/services/journal_two/stage_a_validation.py": "an offline validation tool, not a member surface",
+    "api/services/member_drafts.py": "reads ONE note the member is editing, by id: that it is theirs, and whether a "
+                                     "draft's words already equal it (then the draft is not kept); no count, "
+                                     "grade, alert or chip is made from it",
     "api/services/journal_two/note_daily.py": "the daily note door: which folder the member's newest daily note "
                                               "sits in, and whether today's daily note exists; a folder and a "
                                               "yes/no about daily notes (daily_date), which the sample never "

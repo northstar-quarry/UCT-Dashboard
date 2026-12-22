@@ -110,6 +110,7 @@ src/components/chart/engine/__tests__/listingSeedServerParity.test.js
 src/components/chart/engine/__tests__/markerHost.test.js
 src/components/chart/engine/__tests__/memberPaneGate.test.js
 src/components/chart/engine/__tests__/objectTableDom.test.js
+src/components/chart/engine/__tests__/parityCorpusDefsInstall.test.js
 src/components/chart/engine/__tests__/parityGateBlindness.test.js
 src/components/chart/engine/__tests__/pineRuntimeFrontendGate.test.js
 src/components/chart/engine/__tests__/priceLineStyleSweep.test.js

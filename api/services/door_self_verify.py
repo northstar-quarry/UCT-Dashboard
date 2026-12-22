@@ -871,6 +871,11 @@ def member_level_every_bar(source: Any, meta: Mapping[str, Any], bars: Sequence[
     inputs = meta.get("inputs") if isinstance(meta, Mapping) else None
     if not isinstance(source, str) or not numbers or not isinstance(inputs, Mapping) or len(bars) < EVERY_BAR_MIN:
         return []
+    # ⭐⭐ (2026-12-21, rig P5744n rep 2, ask N041) a setting read through another name is the same setting: the draft
+    # wrote `const i = bar.input` and `bar.volume > i.volMin`, the level was not seen as the member's own 9 million, and
+    # the build was sent back as "fires on nearly every bar" and came back as a crossing that never fired
+    from api.services import door_repair_choice
+    source = door_repair_choice.settings_spelled_out(source)
     found = [(f, op, k) for f, op, k in _FIELD_VS_SETTING_RX.findall(source)]
     found += [(f, _FLIPPED[op], k) for k, op, f in _SETTING_VS_FIELD_RX.findall(source)]
     out: List[Tuple[str, str, str, float, float]] = []
@@ -1567,7 +1572,7 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
-            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked")}
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank")}
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}
@@ -1785,7 +1790,12 @@ HAND_KEPT_REPAIR = ("A position is never kept by hand in bar.state beside bar.tr
 #: that stops trading after its first exit. Their one repair is started whenever a repair call fits the turn
 #: (`definition_conversation.another_call_fits`), not only inside the 45 s hint budget (`soft_repair_fits`): that first call
 #: took 35 s, and a hint repair may start only by about 30 s.
-MUST_REPAIR = ("trade-hand-kept",)
+#: ⭐⭐ (2026-12-21, set m ask M036: "`Down from high` fired on the bar after `Follow-through cancelled` on 2 of 2 cancels"
+#: shipped under a reply that said "after either cross, the sequence needs a fresh 20% drop") ... and a cancel that arms
+#: again at once: the check's line contradicts the reply's own account of the rule. Its first call took 31.5 s, past the
+#: hint budget, so no repair was started. Seen twice in 60 graded builds of that ask; the repair is one call, and a
+#: repair that comes back worse is not shipped (`door_repair_choice.repair_is_worse`).
+MUST_REPAIR = ("trade-hand-kept", "state-rearms")
 
 
 def must_repair(findings: Sequence[Any]) -> bool:
@@ -2288,6 +2298,8 @@ def verified_line(facts: Mapping[str, Any]) -> Optional[str]:
 REFUSED_SAID = "the chart cannot draw this script as it is written, so none of it shows on the chart"
 
 
+from api.services import door_finding_words  # noqa: E402 -- the member's words for a finding whose sentence holds code
+
 #: ⭐⭐ (2026-12-12, canary BATCH multi_part-008: "... or leave it out and say so in `reply` and `not_built`" was shown to a
 #: member) THE ONE DOOR FROM A CHECK TO A MEMBER. A finding's ``sentence`` is a plain FACT about the chart; what the assistant
 #: should do about it lives in `repair_note` alone. Every code a check can raise is listed here, with the member's words for
@@ -2302,13 +2314,15 @@ MEMBER_FACTS: Dict[str, Any] = {
     "condition-missing": lambda f: f.sentence.replace("the member named", "you named"),
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
-        "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "from-high-lagged",
+        "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
         "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         # advice: the look the member may choose to change
         "marks-crowded", "raw-digits", "level-off-view", "labels-overlap", "candle-colours", TEXT_UNREADABLE,
         LEVEL_EVERY_BAR)},
+    # ⭐⭐ (2026-12-21, set m ask M024) said in the member's terms, never as code: these win over a None above
+    **door_finding_words.MEMBER_WORDS,
 }
 #: said in place of a fact that still reads like a note to the assistant
 NOT_AS_EXPECTED = "one part of it did not come out as expected"
@@ -3356,8 +3370,10 @@ def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
                     empty.add(str(key).split("|")[0] or str(key).split("|")[1] or str(key))
                 return ans
             out["reads"] = {**reads, "read": read}
+        from api.services import door_chart_reads as der
         for did, col in (out.get("data_columns") or {}).items():
-            if _all_empty(col):
+            # (2026-12-21) a column the chart's own document answers with nothing is the build's silence, not a gap here
+            if _all_empty(col) and not isinstance(col, der.HeldNone):
                 empty.add(str(did))
         return out
     except Exception:                                  # noqa: BLE001

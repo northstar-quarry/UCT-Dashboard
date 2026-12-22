@@ -4,6 +4,9 @@ The workflow moves the heavy, licence-free Pine verification off the dev PC onto
 What must stay true, each a test below:
 
   * it is advisory CI on PRs: no secrets, no pull_request_target, read-only token, never a master push
+  * (2026-12-22) the NIGHTLY: a weekday schedule over master runs every leg, and the `nightly` job, the only job
+    with write access (issues alone), runs ONLY on a scheduled run; tools/ci_pine_heavy_nightly.py opens, updates
+    and closes the one issue, EXECUTED here against a fake `gh`
   * licence-held stores are pinned to empty directories, and every test command runs under the
     no-network wrapper (tools/ci_offline.sh)
   * every job fits the 30-minute budget
@@ -46,6 +49,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import ci_mutant_runner as M  # noqa: E402
+import ci_pine_heavy_nightly as N  # noqa: E402
 import ci_vitest_union as U  # noqa: E402
 import run_gate_pine_rails as G  # noqa: E402
 
@@ -67,15 +71,128 @@ def _runs(job: dict) -> list[str]:
 
 # ── trigger and trust ─────────────────────────────────────────────────────────
 
-def test_it_is_pr_and_dispatch_only_with_no_secrets_and_a_read_only_token():
+def test_it_is_pr_dispatch_and_schedule_only_with_no_secrets_and_a_read_only_token():
     text = WF_PATH.read_text(encoding="utf-8")
     on = _on(_wf())
-    assert set(on) == {"pull_request", "workflow_dispatch"}, sorted(on)
+    # (2026-12-22) + `schedule`, the nightly over master; still never a push
+    assert set(on) == {"pull_request", "workflow_dispatch", "schedule"}, sorted(on)
     code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
     assert "pull_request_target" not in code
     assert "secrets." not in text and "secrets." not in ACTION.read_text(encoding="utf-8")
     assert _wf()["permissions"] == {"contents": "read"}
     assert text.splitlines()[0].startswith("# promotion-gate: no")
+
+
+# ── the nightly (2026-12-22) ──────────────────────────────────────────────────
+
+def test_the_nightly_schedule_exists_and_targets_weekdays():
+    sched = _on(_wf()).get("schedule")
+    assert isinstance(sched, list) and len(sched) == 1, sched
+    minute, hour, dom, month, dow = sched[0]["cron"].split()
+    assert dow == "1-5", f"weekdays only, Monday to Friday: {sched[0]['cron']!r}"
+    assert (dom, month) == ("*", "*"), sched[0]["cron"]
+    assert hour == "8" and minute.isdigit() and 0 <= int(minute) < 60, f"about 08:00 UTC: {sched[0]['cron']!r}"
+
+
+def test_the_pr_trigger_keeps_its_shape_beside_the_schedule():
+    """The schedule adds a trigger and changes none: the PR trigger is still master's PRs, paths-filtered."""
+    pr = _on(_wf())["pull_request"]
+    assert set(pr) == {"branches", "paths"}, sorted(pr)
+    assert pr["branches"] == ["master"]
+    assert len(pr["paths"]) > 50 and len(set(pr["paths"])) == len(pr["paths"])
+
+
+def test_only_a_scheduled_run_notifies_and_only_the_notifier_can_write():
+    jobs = _wf()["jobs"]
+    job = jobs["nightly"]
+    cond = re.sub(r"\s+", " ", str(job["if"]))
+    assert "github.event_name == 'schedule'" in cond, cond
+    # a conjunction with the guard, never an alternative to it
+    assert "||" not in cond and "!=" not in cond and "!(" not in cond.replace("${{", ""), cond
+    assert job["needs"] == ["verdict"]
+    assert job["permissions"] == {"contents": "read", "issues": "write", "actions": "read"}
+    others = {n: j["permissions"] for n, j in jobs.items() if n != "nightly" and "permissions" in j}
+    assert others == {}, f"only the nightly job widens the read-only token: {others}"
+    runs = "\n".join(_runs(job))
+    assert "tools/ci_pine_heavy_nightly.py" in runs and "set -euo pipefail" in runs
+    env = next(s for s in job["steps"] if "ci_pine_heavy_nightly" in str(s.get("run")))["env"]
+    assert env["VERDICT"] == "${{ needs.verdict.result }}" and env["GH_TOKEN"] == "${{ github.token }}"
+
+
+class _FakeGh:
+    """`gh` as the notifier calls it: an open-issue list, the run's jobs, each job's log; every call recorded."""
+
+    def __init__(self, issues=(), jobs=(), logs=None):
+        self.issues, self.jobs, self.logs, self.calls = list(issues), list(jobs), dict(logs or {}), []
+
+    def __call__(self, args):
+        self.calls.append(args)
+        if args[:2] == ["issue", "list"]:
+            return json.dumps(self.issues)
+        if args[0] == "api" and args[1].endswith("/jobs?per_page=100"):
+            return json.dumps(self.jobs)
+        if args[0] == "api" and args[1].endswith("/logs"):
+            return self.logs.get(int(args[1].split("/")[-2]), "")
+        return ""
+
+    def writes(self):
+        return [c[:2] for c in self.calls if c[0] == "issue" and c[1] != "list"]
+
+
+JOBS = [{"id": 1, "name": "vitest engine-tests-1", "conclusion": "failure"},
+        {"id": 2, "name": "pytest pine-twins", "conclusion": "failure"},
+        {"id": 3, "name": "vitest builder-1", "conclusion": "success"},
+        {"id": 4, "name": "pine heavy", "conclusion": "failure"},
+        {"id": 5, "name": "mutants", "conclusion": "skipped"}]
+LOGS = {1: "2026-12-22T08:30:01.1Z \x1b[31m FAIL \x1b[39m src/a.test.jsx > B1 > it\n"
+           "2026-12-22T08:30:01.2Z  FAIL  src/a.test.jsx > B1 > it\n",
+        2: "2026-12-22T08:31:00.0Z FAILED tests/test_pine_x.py::test_y - AssertionError: no\n"
+           "2026-12-22T08:31:00.1Z ERROR tests/test_pine_z.py\n"}
+OPEN = [{"number": 41, "title": N.ISSUE_TITLE}, {"number": 7, "title": N.ISSUE_TITLE + " (old copy)"}]
+
+
+def test_a_red_night_opens_the_issue_with_the_legs_tests_and_url():
+    gh = _FakeGh(jobs=JOBS, logs=LOGS)
+    assert N.run("failure", "99", "https://x/runs/99", gh, "o/r") == "opened"
+    create = next(c for c in gh.calls if c[:2] == ["issue", "create"])
+    assert create[create.index("--title") + 1] == "pine-heavy nightly red on master"
+    body = create[create.index("--body") + 1]
+    assert "https://x/runs/99" in body
+    assert "vitest engine-tests-1" in body and "pytest pine-twins" in body
+    assert "`src/a.test.jsx > B1 > it`" in body and body.count("B1 > it") == 1     # ANSI and stamps stripped, once
+    assert "`tests/test_pine_x.py::test_y`" in body and "`tests/test_pine_z.py`" in body
+    assert "builder-1" not in body and "pine heavy**" not in body and "mutants" not in body
+    assert gh.writes() == [["issue", "create"]]
+
+
+def test_a_red_night_comments_on_the_open_issue_instead_of_opening_another():
+    gh = _FakeGh(issues=OPEN, jobs=JOBS, logs=LOGS)
+    assert N.run("failure", "99", "https://x/runs/99", gh, "o/r") == "commented on #41"
+    assert gh.writes() == [["issue", "comment"]]
+    assert [c for c in gh.calls if c[:2] == ["issue", "comment"]][0][2] == "41"
+
+
+def test_a_green_night_closes_the_open_issue_with_a_comment():
+    gh = _FakeGh(issues=OPEN)
+    assert N.run("success", "100", "https://x/runs/100", gh, "o/r") == "closed #41"
+    assert gh.writes() == [["issue", "comment"], ["issue", "close"]]
+    assert "https://x/runs/100" in gh.calls[1][gh.calls[1].index("--body") + 1]
+
+
+@pytest.mark.parametrize("verdict,issues", [("success", []), ("cancelled", OPEN), ("cancelled", []), ("skipped", OPEN)])
+def test_a_green_night_with_nothing_open_and_a_run_that_proved_nothing_write_nothing(verdict, issues):
+    gh = _FakeGh(issues=issues, jobs=JOBS, logs=LOGS)
+    N.run(verdict, "1", "u", gh, "o/r")
+    assert gh.writes() == []
+
+
+def test_the_log_reader_finds_both_runners_failures_and_nothing_else():
+    log = ("2026-12-22T08:00:00Z  ✓ src/ok.test.js (3 tests)\n"
+           "2026-12-22T08:00:01Z  FAIL  src/b.test.js > one\n"
+           "FAILED tests/test_q.py::test_r - boom\n"
+           "   Tests  1 failed | 2 passed\n")
+    assert N.failing_tests(log) == ["src/b.test.js > one", "tests/test_q.py::test_r"]
+    assert N.failing_tests("") == []
 
 
 def test_the_pr_trigger_covers_the_heavy_paths():
@@ -112,7 +229,9 @@ def test_every_test_command_runs_offline():
         if job.get("uses"):
             continue
         steps = job.get("steps") or []
-        if any(str(s.get("uses", "")).endswith("pine-heavy-setup") for s in steps) is False and name not in ("rails", "verdict"):
+        # (2026-12-22) `nightly` runs no test: it reads its own run and writes one issue through GitHub's API, so it
+        # needs the network the wrapper refuses (its rails: the nightly section below)
+        if any(str(s.get("uses", "")).endswith("pine-heavy-setup") for s in steps) is False and name not in ("rails", "verdict", "nightly"):
             bad.append(f"{name}: no pine-heavy-setup step")
         for run in _runs(job):
             for line in run.splitlines():
@@ -794,7 +913,8 @@ def test_skip_legs_is_an_off_by_default_dispatch_input_and_every_leg_honours_it(
     inp = _on(_wf())["workflow_dispatch"]["inputs"]["skip_legs"]
     assert inp["type"] == "boolean" and inp["default"] is False
     jobs = _wf()["jobs"]
-    assert set(jobs) == set(LEG_JOBS) | {"mutants", "verdict"}, sorted(jobs)     # a new job must pick a side
+    # a new job must pick a side; (2026-12-22) `nightly` is no leg: it runs on a scheduled run only, after the verdict
+    assert set(jobs) == set(LEG_JOBS) | {"mutants", "verdict", "nightly"}, sorted(jobs)
     for name in LEG_JOBS:
         assert f"!({SKIP_EXPR})" in str(jobs[name].get("if", "")), f"{name}: if={jobs[name].get('if')!r}"
     # a PR run can never skip: the expression is false unless the event is a dispatch

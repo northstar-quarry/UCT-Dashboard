@@ -85,6 +85,10 @@
 // QUEUE a symbol's rows (its bars here are not all applied yet) while `through` is already the newest frame's: every read
 // (and `why`) first asks `ensure(sym)` (liveFeed: that consumer's rollup.ensure), which applies them, so a read never sees
 // a symbol short of the frames `through` names. A symbol whose rows could not be applied is refused ('replay').
+// ⭐ ...AND THE DAY CAN COME AS A SNAPSHOT (consumer.js "THE DAY SNAPSHOT"): the frames' chain at once, each symbol's rows
+// with its shard. `ensure` then THROWS for a symbol whose shard is not in yet (`loading`): refused here ('loading'), so a
+// symbol is never read through a `through` its rows do not reach. Its daily row comes with its shard too (`daily`, not
+// `full`), and the consumer's `dailyOk` is the chain's: the same word a device that read every frame has.
 //
 // ⭐ JOINED ONLY ACROSS ONE NIGHT. A symbol's overlay is appended only when its seed window ends at the
 // session right before the overlay's day (the seed entry's `asof`); a seed built after today's close
@@ -461,7 +465,8 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
   function _any(sym, tf, seedAsof) {
     if (ensure) {
       // ⛔ a symbol whose queued rows could not be applied is never read: what it holds may be half of them
-      try { ensure(sym) } catch { return { res: null, why: 'replay' } }
+      // (`loading`: the day came as a snapshot and this symbol's shard is not in yet, lib/minuteFrames/consumer.js)
+      try { ensure(sym) } catch (e) { return { res: null, why: e?.loading === true ? 'loading' : 'replay' } }
     }
     return isEthSlot(tf) ? _readEth(sym, tf.slice(1), seedAsof) : _read(sym, tf, seedAsof)
   }
@@ -486,7 +491,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
      * with `cols` null) when the server's whole daily set has no row dated today for it and the minutes agree (header).
      */
     read: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).res,
-    /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series | replay. */
+    /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series | replay | loading. */
     why: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).why,
     /** Are `sym`'s extended-hours bars kept today? (the rollup's `only`: the one list, `ethList`) */
     ethKeeps(sym) { if (!ethOn) return false; const name = nameOf(sym); return !!name && _listed(name) },

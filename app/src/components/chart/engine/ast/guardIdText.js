@@ -47,9 +47,16 @@ export const GUARD_NAMESPACES = Object.freeze([
 const GUARD_NS_ALT = GUARD_NAMESPACES.join('|')
 /** A guard id: a known namespace, a colon, then an id that may carry `.`, `_`, `-`, `:` and the
  *  uppercase of an `err.name` (`runtime:runtime.error`, `runtime:TypeError`). Never `3:2`. */
-export const GUARD_ID_SOURCE = String.raw`(?<![\w:-])(?:${GUARD_NS_ALT}):[A-Za-z0-9](?:[A-Za-z0-9._:-]*[A-Za-z0-9])?`
+const GUARD_ID_BODY = String.raw`(?:${GUARD_NS_ALT}):[A-Za-z0-9](?:[A-Za-z0-9._:-]*[A-Za-z0-9])?`
+/* ⛔ NO LOOKBEHIND (2026-12-22, the iOS 16.0 floor). This read `(?<![\w:-])` + the id, and the four patterns below
+   were compiled from it WHEN THIS MODULE LOADS: on Safari before 16.4 `new RegExp` throws on a lookbehind, so the whole
+   chunk (and every chart page that imports it) failed to load on iOS 16.0 to 16.3. The boundary "not after a word
+   character, a colon or a hyphen" is now a consumed, non-capturing prefix: start of text, or one such character. A
+   caller that wants the id's own text drops that one leading character. The four patterns below never needed the
+   boundary: each already puts `(`, `,`, `;`, a space or a backtick right before the id. */
+export const GUARD_ID_SOURCE = String.raw`(?:^|[^\w:-])` + GUARD_ID_BODY
 
-const GUARD_ID_RE_SRC = GUARD_ID_SOURCE
+const GUARD_ID_RE_SRC = GUARD_ID_BODY
 const GUARD_WHOLE_PAREN = new RegExp(String.raw`\s*\(\s*${GUARD_ID_RE_SRC}\s*\)`, 'g')           // " (pine:x)"
 const GUARD_TRAILING_IN_PAREN = new RegExp(String.raw`\s*[,;]\s*${GUARD_ID_RE_SRC}(?=\s*\))`, 'g') // "(row 3, pine:x)"
 const GUARD_LEADING_IN_PAREN = new RegExp(String.raw`\(\s*${GUARD_ID_RE_SRC}\s*[,;:]\s*`, 'g')     // "(pine:x, row 3)"
