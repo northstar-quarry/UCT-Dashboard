@@ -8,7 +8,8 @@
 // asks it lives in `nativeRegistry.js`, which `objectColumns.js` imports: an import the other
 // way would be a cycle through the whole chart door. So, as `objectRuntimeSeam.js` does for the
 // runtime lane's values, the slot lives here, in a module that imports nothing: the rail module
-// writes it on import (`binder.js` imports it, so every chart has it) and the bind reads it.
+// writes it on import and the bind reads it. (2026-12-22) The runtime lane (`runtime/runtimeAsync.js`) imports the rail,
+// so every client that can run a run half has it, a chart or not (`binder.js` imports it too).
 //
 // ⛔ AN UNREGISTERED RAIL IS A REFUSAL, NEVER A PASS: `withRunHalf` refuses
 // `run-half:rail-not-loaded` and the host picture stays.

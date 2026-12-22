@@ -206,12 +206,18 @@ describe('⭐⭐ the member door worker resolves named imports to the pure modul
     expect(missing, 'registrations the page makes and the member door\'s worker would not').toEqual([])
     // every page-only row is still a real difference (a stale row is a hole in the check)
     expect(Object.keys(pageOnly).filter((m) => !loadTimeEffects(page, work).includes(m))).toEqual([])
-    // ⛔ THE CONTROL: the chart door alone, as a worker resolves it (no handler, so without the run half's rail), must
-    // be reported
-    const bare = graph('src/components/chart/builder/memberPane/memberPaneDefinition.js', true)
-    const caught = loadTimeEffects(page, bare).filter((m) => !Object.prototype.hasOwnProperty.call(pageOnly, m))
-    expect(caught).toEqual(expect.arrayContaining([
-      'src/components/chart/engine/runHalfObjectRail.js', 'src/components/chart/engine/runtimeErrorStop.js']))
+    // ⛔ THE CONTROL: a worker graph that lacks two modules that register when they load must be reported missing both.
+    // (2026-12-22) Until then the control was the chart door alone, which lacked the run half's rail; the runtime lane
+    // now imports the rail itself (engine/__tests__/runHalfLoadsItsRail.test.js), so the door alone has it, and the
+    // control cuts the two modules out of the worker's own graph instead
+    const RAIL = 'src/components/chart/engine/runHalfObjectRail.js'
+    const STOP = 'src/components/chart/engine/runtimeErrorStop.js'
+    expect(work.has(RAIL) && work.has(STOP) && page.has(RAIL) && page.has(STOP), 'both are in both graphs').toBe(true)
+    const cut = new Map(work)
+    cut.delete(RAIL)
+    cut.delete(STOP)
+    const caught = loadTimeEffects(page, cut).filter((m) => !Object.prototype.hasOwnProperty.call(pageOnly, m))
+    expect(caught).toEqual([RAIL, STOP].sort())
   })
 
 })
