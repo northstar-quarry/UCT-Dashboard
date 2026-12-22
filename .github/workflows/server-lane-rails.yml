@@ -37,7 +37,6 @@ on:
       - 'api/services/ast_interpret.py'
       - 'api/services/conversation_preflight.py'
       - 'api/services/data_registry.py'
-      - 'api/services/door_table_blanks.py'
       - 'api/services/member_own_data.py'
       # the chart's half: the prelude's folder, and the engine modules and tables it imports
       - 'app/src/components/chart/engine/jsLane/**'
@@ -51,11 +50,10 @@ on:
       - 'app/src/components/chart/engine/scriptColumns.js'
       - 'app/src/components/chart/builder/authoring/crossContext.json'
       - 'app/src/components/chart/builder/authoring/dataRegistry.json'
-      # the lane's callers
+      # the lane's callers. Every door_* file starts `plan`, which decides whether a shard runs: a new caller among them is
+      # then never missing here (door_dropped_drawings.py was, 2026-12-22, and every PR touching the lane went red)
       - 'api/services/definition_recheck.py'
-      - 'api/services/door_build_rules.py'
-      - 'api/services/door_followup_choices.py'
-      - 'api/services/door_self*.py'
+      - 'api/services/door_*.py'
       - 'api/services/picture_compare.py'
       - 'api/services/screener/scan_evaluator.py'
       - 'api/services/screener/scan_script.py'
