@@ -294,9 +294,13 @@ def run_aa(pairs, device, minutes):
         return 2, lines, {"verdict": "NOISE-NOT-MEASURED", "valid": len(good)}
     D = diffs_of(good)
     sd_d = {key: rms(v) for key, v in D.items()}
-    bias = {key: sum(v) / len(v) for key, v in D.items()}
-    lines += ["same build on both sides of every pair; d = side 2 - side 1 of one pair; sd_d = rms(d) = the noise of one run against one run",
-              "", "| trigger | metric | sd_d | mean d (slot bias) | tol k=4 | k=8 | k=12 | k=16 | k for the goal (95% one-sided) |", "|---|---|---|---|---|---|---|---|---|"]
+    # the SLOT's own effect: slot 2 (the second bench account, the second browser started) minus slot 1, pair by pair. It is
+    # why the sides alternate slots; it is inside sd_d (an rms), so the tolerance already pays for it
+    S = diffs_of([{"base": p["cand"] if (p["meta"].get("slots") or {}).get("cand") == 1 else p["base"],
+                   "cand": p["base"] if (p["meta"].get("slots") or {}).get("cand") == 1 else p["cand"]} for p in good])
+    bias = {key: sum(v) / len(v) for key, v in S.items()}
+    lines += ["same build on both sides of every pair; d = one side minus the other; sd_d = rms(d) = the noise of one run against one run",
+              "", "| trigger | metric | sd_d | slot 2 - slot 1, mean | tol k=4 | k=8 | k=12 | k=16 | k for the goal (95% one-sided) |", "|---|---|---|---|---|---|---|---|---|"]
     need = {}
     for t in TRIGGERS:
         for k in METRICS:
@@ -314,13 +318,13 @@ def run_aa(pairs, device, minutes):
               f" (per metric: {', '.join(f'{t} {k} {v}' for (t, k), v in sorted(need.items()))})"]
     B, C = pooled_diff(good)
     lines += ["", "| pooled | typed n / p50 / p90 / <=60 | click | arrow | staged | stub | hang | wrong bar | rig error |", "|---|---|---|---|---|---|---|---|---|"]
-    for lab, X in (("side 1", B), ("side 2", C)):
+    for lab, X in (("named base", B), ("named cand", C)):
         lines.append(f"| {lab} | " + " | ".join(side_cell(X[t]) for t in TRIGGERS) + f" | {X['staged']} | {X['stub']} | {X['hang']} | {X['wrongBar']} | {X['rigError']} |")
     mt = matched(good)
     lines += ["", "matched switches (the same ticker by the same trigger on both sides): " + "; ".join(
         f"{t} n {mt[t]['n']}, median d {mt[t].get('median', 0):+.0f} ms [{f0(mt[t].get('lo'))}, {f0(mt[t].get('hi'))}]" for t in TRIGGERS if mt[t]["n"])]
     out = {"verdict": "NOISE", "valid": len(good), "pairsNeeded": kmax,
-           "noise": {"pairs": len(good), "minutes": minutes, "sd": {f"{t}|{k}": round(v, 3) for (t, k), v in sd_d.items()}, "bias": {f"{t}|{k}": round(v, 3) for (t, k), v in bias.items()}},
+           "noise": {"pairs": len(good), "minutes": minutes, "sd": {f"{t}|{k}": round(v, 3) for (t, k), v in sd_d.items()}, "slot2MinusSlot1": {f"{t}|{k}": round(v, 3) for (t, k), v in bias.items()}},
            "load": load_facts(pairs)}
     return 0, lines, out
 
