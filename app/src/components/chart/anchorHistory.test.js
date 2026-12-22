@@ -58,6 +58,30 @@ describe('anchorHistoryDone', () => {
     expect(say({ settledRows: null, ownRows: HOURS }), '...intraday ones prove nothing').toBe(false)
     expect(say({ ...d, dateMs: at('2016-05-14'), settledRows: () => DAYS }), 'a weekend').toBe(false)
   })
+  // (2026-12-22, goal scorecard OFFHRS1222) BEZ 1m at 5/19/2023: the window's rows are Baldor's, ending 1/27/2011; today's BEZ
+  // first traded 2/10/2026 and its days start 2/11/2026. No day before the date, so only the listing can prove the gap.
+  it('anchorGapProved: a date before the symbol FIRST TRADED (a reused symbol), its final first-trade day the witness', () => {
+    const at = (iso) => Date.parse(`${iso}T00:00:00Z`)
+    const MIN = [{ t: at('2011-01-27') / 1000 + 20 * 3600 }]
+    const NEW_DAYS = [{ t: '2026-02-11' }, { t: '2026-02-12' }]
+    const say = (o) => anchorGapProved({ dateMs: at('2023-05-19'), barMs: at('2011-01-27') + 20 * 3600e3, tf: '1',
+      toMs: (v) => (typeof v === 'number' ? v * 1000 : at(v)), settledRows: (tf) => (tf === 'D' ? NEW_DAYS : MIN), listedMs: at('2026-02-10'), ...o })
+    expect(say({}), 'BEZ 1m').toBe(true)
+    expect(say({ tf: '5' }), 'BTQ 5m').toBe(true)
+    expect(say({ listedMs: null }), 'no listing known: the days alone cannot prove it (the rule before)').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? null : MIN) , listedMs: null }), '...nor with no days held').toBe(false)
+    expect(say({ listedMs: at('1996-12-05') }), 'a listing before the date (MGLD) proves nothing').toBe(false)
+    expect(say({ listedMs: at('2023-05-19') }), 'listed ON the date: not after it').toBe(false)
+    expect(say({ settledRows: (tf) => (tf === 'D' ? NEW_DAYS : null) }), 'its window filling, failed or a saved copy').toBe(false)
+    expect(say({ barMs: at('2023-05-17') + 20 * 3600e3 }), 'a bar days before the date: no gap, nothing said').toBe(false)
+    expect(say({ settledRows: null, ownRows: MIN }), 'a host\'s own intraday bars, with the listing').toBe(true)
+  })
+  it('StockChart passes the symbol\'s FINAL first-trade day to the gap proof and names it in the note', () => {
+    const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+    expect(src).toMatch(/const _listedMs = _firstTradeDate \? _dateToMs\(_firstTradeDate\) : null/)
+    expect(src).toMatch(/anchorGapProved\(\{[^}]*listedMs: _listedMs,/)
+    expect(src).toMatch(/first traded \$\{_mdy\(_firstTradeDate\)\}/)
+  })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {
     const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
     expect(src).toMatch(/const _anchorHistoryDone = anchorHistoryDone\(\{/)

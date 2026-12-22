@@ -199,6 +199,29 @@ describe('StockChart: the date the member went to (the date box anchor, owner 20
     await waitFor(() => expect(note(), 'the present').toBe(null))
     view.unmount()
   })
+  // ⛔ (2026-12-22, goal scorecard OFFHRS1222) BEZ 1m at 5/19/2023 drew Baldor's bars of 1/27/2011 (the symbol's earlier company)
+  // and BTQ 5m at 5/1/2012 those of 12/15/2010, with no word: no day is held before the date (the days start at the current
+  // listing), so the gap was never proved. The symbol's FINAL first-trade day after the date proves it, and the note names it.
+  it('V3e a date before a reused symbol FIRST TRADED: the earlier rows shown, and the chart says so, naming the listing', async () => {
+    const OLD = quarterHoursOf('2005-06-27', '2005-06-30')
+    const note = () => document.querySelector('[data-view-date-note]')
+    const IPO = { list_date: '2010-01-04', first_trade_date: '2010-01-04', first_trade_final: true }
+    localStorage.setItem('tipo:REUSE', JSON.stringify({ t: Date.now(), d: IPO }))   // (useTickerIpo's own seed)
+    vi.stubGlobal('fetch', vi.fn((u) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(u).includes('/api/ticker-ipo/REUSE') ? { symbol: 'REUSE', ...IPO } : {}) })))
+    const view = render(<Chart sym="REUSE" tf="15" bars={OLD} width={78} />)
+    await framedAt(OLD, '2005-06-30', 78)
+    const n = await waitFor(() => { const x = note(); expect(x).toBeTruthy(); return x })
+    expect(n.textContent).toMatch(/^No 15\S* bars at 1\/3\/2006 \(REUSE first traded 1\/4\/2010\): showing the last before it, 6\/30\/2005$/)
+    view.unmount()
+  })
+  it('V3e CONTROL the same rows with no listing known: an intraday host\'s rows alone prove nothing, nothing is said', async () => {
+    const OLD = quarterHoursOf('2005-06-27', '2005-06-30')
+    const view = render(<Chart sym="NOLIST" tf="15" bars={OLD} width={78} />)
+    await framedAt(OLD, '2005-06-30', 78)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(document.querySelector('[data-view-date-note]')).toBe(null)
+    view.unmount()
+  })
   it('V3d CONTROL rows that end before the date while more are on their way: nothing is said yet', async () => {
     const view = render(<Chart sym="AAA" bars={dailyOf('2005-01-03', '2005-06-30')} pending />)
     await new Promise((r) => setTimeout(r, 300))

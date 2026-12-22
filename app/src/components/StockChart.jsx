@@ -22267,11 +22267,15 @@ function StockChartBody({
   // (2026-12-10) ...and a date the symbol did not trade at (anchorInGap): the last bars before it are shown, and the chart
   // says so. Only where that is proved (anchorGapProved): never from a read still out, failed or short.
   const _gapBar = _anchorBox && _anchorFound >= 0 ? __heavy.filteredBars[_anchorFound] : null
+  // (2026-12-22) ...and a date before the symbol FIRST TRADED (its final first-trade day, `_firstTradeDate`): a reused
+  // symbol's intraday rows of an earlier company are the last before it, and its days start at the listing (anchorGapProved)
+  const _listedMs = _firstTradeDate ? _dateToMs(_firstTradeDate) : null
   const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
-    dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs,
+    dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
     ownRows: barsOverride ? __heavy.filteredBars : null,
     settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow } : {}) } catch { return null } },
   })
+  const _gapBeforeListing = _anchorGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
   const _anchorHistoryDone = anchorHistoryDone({
     anchorEarliest: !!anchorEarliest, hasOverride: !!barsOverride, overridePending: !!barsOverridePending, intraday: !!isIntraday,
     validating: !!isValidating, fetchDepth, fullTarget: _fullTarget, store: !!BARSTORE, deepPending: () => storeDeepPending(sym, resolvedTf),
@@ -22284,7 +22288,7 @@ function StockChartBody({
       data-live-badge={liveBadge}>
       {_anchorGap && (
         <div className={styles.replayBadge} role="status" data-view-date-note="">
-          {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
+          {`No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}${_gapBeforeListing ? ` (${sym} first traded ${_mdy(_firstTradeDate)})` : ''}: showing the last before it, ${_mdy(_gapBar.t)}`}
         </div>
       )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (

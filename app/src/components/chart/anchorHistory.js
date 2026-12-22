@@ -60,12 +60,21 @@ export function anchorInGap(dateMs, barMs, tf) {
  * @param {Array|null} o.ownRows  a host's own bars, all of them in (no store), or null
  * @param {(tf: string) => Array|null} o.settledRows  the rows held for a timeframe, only where settled (prefetch settledRows)
  * @param {(t: any) => number} o.toMs  a bar's time in ms
+ * @param {number|null} [o.listedMs]  the symbol's FINAL first-trade day (`/api/ticker-ipo`, first_trade_final), in ms, or null
  */
-export function anchorGapProved({ dateMs, barMs, tf, ownRows = null, settledRows, toMs }) {
+export function anchorGapProved({ dateMs, barMs, tf, ownRows = null, settledRows, toMs, listedMs = null }) {
   const intraday = !['days', 'weeks', 'months'].includes(parseTf(tf)?.unit)   // (a custom one too: 2h, 4h)
   if (!anchorInGap(dateMs, barMs, tf)) return false
   const own = ownRows ?? settledRows?.(tf)
   if (!own?.length) return false
+  // ⭐ (2026-12-22, the goal scorecard OFFHRS1222: BEZ 1m at 5/19/2023 drew 1/27/2011, BTQ 5m at 5/1/2012 drew 12/15/2010, and
+  // said nothing) A DATE BEFORE THE SYMBOL FIRST TRADED. A reused symbol's intraday rows run on under it from an EARLIER
+  // company (Baldor's BEZ, gone 2011; today's BEZ listed 2/10/2026), while its days start at the current listing
+  // (listing_break): no day is held before the date, so the rule below can never prove the gap and the chart drew the earlier
+  // company's last bars as if they were the date's. The listing is the second witness: the company on the chart had not
+  // traded yet, so no row of it can be missing at the date. Only a FINAL first-trade day (never a provisional list_date),
+  // and only after the date (a listing before it, MGLD's 1996 over bars from 2022, proves nothing). The rows settled, as above.
+  if (Number.isFinite(listedMs) && listedMs > dateMs) return true
   const days = !intraday ? own : ownRows ? null : settledRows?.('D')
   if (!days?.length) return false
   let before = NaN
