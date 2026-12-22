@@ -935,8 +935,12 @@ export function paintObjects(ctx, state, m) {
     if (lb.color) {
       ctx.fillStyle = lb.color
       ctx.fillRect(bx, by, w, h)
-      // a body moved off its bar stays joined to it
-      if (lift !== 0 && anchor.dy !== 0) ctx.fillRect(p.x - 0.5, Math.min(y, lift < 0 ? by + h : y), 1, Math.abs((lift < 0 ? by + h : by) - y))
+      // a body moved off its bar stays joined to it, across the gap the move opened: a body moved towards its price, or
+      // over it, opened none (2026-12-22, Deepvue 76: the line ran on past the price, away from its label)
+      if (lift !== 0 && anchor.dy !== 0) {
+        if (by > y && (anchor.dy < 0 || lift > 0)) ctx.fillRect(p.x - 0.5, y, 1, by - y)
+        else if (by + h < y && (anchor.dy > 0 || lift < 0)) ctx.fillRect(p.x - 0.5, by + h, 1, y - by - h)
+      }
       if (pointed) {
         // the POINTER: its tip on the anchor, its base on the body's near edge
         ctx.beginPath()
