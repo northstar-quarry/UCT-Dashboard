@@ -2523,6 +2523,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 from api.services import door_selfcheck_followup   # noqa: PLC0415 -- read where it is used
                 verdicts[source] = door_selfcheck_followup.with_changed_parts(
                     verdicts[source], source, (prior or {}).get("source") if prior else None)
+                # (2026-12-22) each option a choice setting newly offers is tried too (`door_followup_choices`)
+                from api.services import door_followup_choices   # noqa: PLC0415 -- read where it is used
+                verdicts[source] = door_followup_choices.with_new_choices(
+                    verdicts[source], source, (prior or {}).get("source") if prior else None)
                 trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
                 door_self_verify.trace_skip(trace["js"], verdicts[source])
             return verdicts[source]
