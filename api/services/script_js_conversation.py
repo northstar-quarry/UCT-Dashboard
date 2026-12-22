@@ -2875,8 +2875,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # ⭐⭐ (2026-12-21, rig set d impossible_refuse-D002) a decline that offers a served stand-in is sent back
                 # ONCE to build it now, while a call is left and fits the turn (`door_stand_in`: what comes back is the
                 # answer only when its run on the chart's bars draws; otherwise this decline is)
-                if (extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits("js_repair")
-                        and door_stand_in.asks(said_no, reply, new_ask=not (prior or picture or refused))):
+                # ((2026-12-22) and only when the door already holds values of the series the offer names for this symbol:
+                # with none of it, the decline is answered now with its offer cut; not known, as written)
+                said_no = door_stand_in.decided(
+                    said_no, reply, chart, new_ask=not (prior or picture or refused),
+                    room=extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits("js_repair"), note=trace["js"])
+                if said_no is None:
                     trace["js"]["stand_in"] = "asked"
                     messages = _with_repair(messages, tool_use_id, answer, door_stand_in.REPAIR)
                     continue
@@ -2893,6 +2897,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             hint_fits = dconv.soft_repair_fits("js_repair")   # (2026-12-06 exam class A) a hint never runs a turn long
             # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it ((2026-12-21) but a stand-in built in place of
             # a decline is held only once its run is seen to draw: `door_stand_in.holds`)
+            # ⭐⭐ (2026-12-22, rig drive of #5873: two first-call stand-ins shipped over a chart that drew nothing) a
+            # stand-in whose every read is the symbol's own none, and whose run drew nothing, is answered as a decline
+            empty = (door_stand_in.empty_build(answer, source, chart, lambda: verified(source),
+                                               new_ask=not (prior or picture or refused)) if problem is None else None)
+            if empty:
+                trace["js"].update({"stand_in": "empty-first", "declined": True})
+                return _refused(DECLINED_GATE, empty, disposition="unsupported", **extra())
             if problem is None and door_stand_in.holds(lambda: verified(source)):
                 hold(answer, reply, source)
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:

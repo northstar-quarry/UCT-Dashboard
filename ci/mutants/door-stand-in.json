@@ -1,13 +1,13 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-21) a decline that offers a served stand-in builds it in the same turn, only when its run on the chart's bars draws (door_stand_in).",
+ "about": "(2026-12-21) a decline that offers a served stand-in builds it in the same turn, only when its run on the chart's bars draws (door_stand_in). (2026-12-22) Decided first from the symbol's own document: only a named series held with values is built.",
  "mutants": [
   {
    "id": "SI-1",
    "mutant": "a decline that offers a stand-in is answered at once, never sent back to be built",
    "file": "api/services/script_js_conversation.py",
-   "from": "and door_stand_in.asks(said_no, reply, new_ask=not (prior or picture or refused))):",
-   "to": "and False):",
+   "from": "                if said_no is None:\n                    trace[\"js\"][\"stand_in\"] = \"asked\"",
+   "to": "                if False:\n                    trace[\"js\"][\"stand_in\"] = \"asked\"",
    "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_THE_CASE_a_decline_with_an_offer\"",
    "expectRed": "test_THE_CASE_a_decline_with_an_offer"
   },
@@ -15,8 +15,8 @@
    "id": "SI-2",
    "mutant": "an edit of a working program is sent back like a new ask",
    "file": "api/services/script_js_conversation.py",
-   "from": "new_ask=not (prior or picture or refused)",
-   "to": "new_ask=True",
+   "from": "said_no, reply, chart, new_ask=not (prior or picture or refused),",
+   "to": "said_no, reply, chart, new_ask=True,",
    "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_an_edit\"",
    "expectRed": "test_CONTROL_an_edit"
   },
@@ -24,8 +24,8 @@
    "id": "SI-3",
    "mutant": "the decline is sent back with no room in the turn for another call",
    "file": "api/services/script_js_conversation.py",
-   "from": "if (extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\")\n                        and door_stand_in.asks(",
-   "to": "if (extra_state[\"attempts\"] < MAX_CALLS\n                        and door_stand_in.asks(",
+   "from": "room=extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits(\"js_repair\"), note=trace[\"js\"])",
+   "to": "room=extra_state[\"attempts\"] < MAX_CALLS, note=trace[\"js\"])",
    "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_with_no_room\"",
    "expectRed": "test_CONTROL_with_no_room"
   },
@@ -78,8 +78,8 @@
    "id": "SI-9",
    "mutant": "the kill switch is not read",
    "file": "api/services/door_stand_in.py",
-   "from": "or not new_ask or not enabled():",
-   "to": "or not new_ask:",
+   "from": "or not new_ask or not enabled()\n            or not isinstance(decline, Mapping)",
+   "to": "or not new_ask\n            or not isinstance(decline, Mapping)",
    "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_switched_off\"",
    "expectRed": "test_CONTROL_switched_off"
   },
@@ -127,6 +127,105 @@
    "to": "return sjs.offers_yes_no(reply)",
    "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_what_counts_as_an_offer\"",
    "expectRed": "test_what_counts_as_an_offer"
+  },
+  {
+   "id": "SI-15",
+   "mutant": "a stand-in the door cannot place is sent back for a second call",
+   "file": "api/services/door_stand_in.py",
+   "from": "    if state != \"held\" or not room:\n        return decline",
+   "to": "    if not room:\n        return decline",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_THE_CASE_a_stand_in_nobody_can_place or test_an_offer_that_names_no_series\"",
+   "expectRed": "test_THE_CASE_a_stand_in_nobody_can_place"
+  },
+  {
+   "id": "SI-16",
+   "mutant": "a stand-in over data the symbol lacks is still offered",
+   "file": "api/services/door_stand_in.py",
+   "from": "    if state == \"none\":\n        said = ",
+   "to": "    if False:\n        said = ",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_THE_CASE_a_stand_in_the_symbol_has_no_data\"",
+   "expectRed": "test_THE_CASE_a_stand_in_the_symbol_has_no_data"
+  },
+  {
+   "id": "SI-17",
+   "mutant": "the symbol's own none is read as not known",
+   "file": "api/services/door_stand_in.py",
+   "from": "                out[t] = \"none\"\n",
+   "to": "                out[t] = \"unknown\"\n",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_the_three_states\"",
+   "expectRed": "test_the_three_states"
+  },
+  {
+   "id": "SI-18",
+   "mutant": "a read that is not supplied is read as the symbol's none",
+   "file": "api/services/door_stand_in.py",
+   "from": "            except der.NotSupplied:\n                continue",
+   "to": "            except der.NotSupplied:\n                out[t] = \"none\"\n                continue",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_the_three_states\"",
+   "expectRed": "test_the_three_states"
+  },
+  {
+   "id": "SI-19",
+   "mutant": "a series with no value in the member's window counts as held",
+   "file": "api/services/door_stand_in.py",
+   "from": "            elif any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in col):",
+   "to": "            else:",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_what_the_door_cannot_place\"",
+   "expectRed": "test_CONTROL_what_the_door_cannot_place"
+  },
+  {
+   "id": "SI-20",
+   "mutant": "one read with nothing is enough to withhold a first-call build",
+   "file": "api/services/door_stand_in.py",
+   "from": "set(states(reads, chart).values()) != {\"none\"}",
+   "to": "\"none\" not in states(reads, chart).values()",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_every_other_first_call\"",
+   "expectRed": "test_CONTROL_every_other_first_call"
+  },
+  {
+   "id": "SI-21",
+   "mutant": "a first-call build is withheld without its run showing it drew nothing",
+   "file": "api/services/door_stand_in.py",
+   "from": "        if drew(dsv.public_facts(verdict), getattr(verdict, \"record\", None)) != \"nothing\":\n            return None\n        catalogue",
+   "to": "        if False:\n            return None\n        catalogue",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_every_other_first_call\"",
+   "expectRed": "test_CONTROL_every_other_first_call"
+  },
+  {
+   "id": "SI-22",
+   "mutant": "a first-call stand-in over data the symbol lacks ships",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if empty:\n                trace[\"js\"].update(",
+   "to": "            if False:\n                trace[\"js\"].update(",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_THE_CASE_a_first_call\"",
+   "expectRed": "test_THE_CASE_a_first_call"
+  },
+  {
+   "id": "SI-23",
+   "mutant": "one held series among the named ones does not let the build go on",
+   "file": "api/services/door_stand_in.py",
+   "from": "    if \"held\" in seen.values():",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_the_standing_of_an_offer\"",
+   "expectRed": "test_the_standing_of_an_offer"
+  },
+  {
+   "id": "SI-24",
+   "mutant": "a daily figure is placed on an hourly chart",
+   "file": "api/services/door_stand_in.py",
+   "from": "if not out or where is None or where[1] != \"D\":",
+   "to": "if not out or where is None:",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_what_the_door_cannot_place\"",
+   "expectRed": "test_CONTROL_what_the_door_cannot_place"
+  },
+  {
+   "id": "SI-25",
+   "mutant": "a build that left nothing out is withheld as a stand-in",
+   "file": "api/services/door_stand_in.py",
+   "from": "if not left_out or not reads or",
+   "to": "if not reads or",
+   "rail": "python -m pytest tests/test_door_stand_in.py -q -p no:cacheprovider -k \"test_CONTROL_every_other_first_call\"",
+   "expectRed": "test_CONTROL_every_other_first_call"
   }
  ]
 }
