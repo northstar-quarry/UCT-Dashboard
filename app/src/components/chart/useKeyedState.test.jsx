@@ -37,6 +37,19 @@ describe('useKeyedState', () => {
     expect(seen).toEqual([['BBB|D', null]])
   })
 
+  it('a value does not come back when the key returns, with no write in between (the armed tool: AAA -> BBB -> AAA)', () => {
+    const { view, seen } = mount()
+    act(() => { view.result.current.set('ray') })
+    act(() => { view.rerender({ k: 'BBB|D' }) })
+    seen.length = 0
+    act(() => { view.rerender({ k: 'AAA|D' }) })
+    expect(seen).toEqual([['AAA|D', null]])
+    act(() => { view.result.current.set('box') })
+    expect(view.result.current.v).toBe('box')
+    act(() => { view.rerender({ k: 'AAA|D' }) })          // the same key again: the value stays
+    expect(view.result.current.v).toBe('box')
+  })
+
   it('a value does not come back with its key', () => {
     const { view } = mount()
     act(() => { view.result.current.set('ray') })

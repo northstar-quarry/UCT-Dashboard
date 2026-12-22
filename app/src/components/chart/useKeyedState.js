@@ -10,9 +10,9 @@
 // (a transition, an update of the pass before) each one schedules a render of the whole body, which then finds nothing
 // changed. Two tools, so the write is never made:
 //
-// `useKeyedState(key, initial)`: the value is held WITH the key it was written under. Under another key it reads
-// `initial` in the very render that changed the key: no effect, no second render, and never a frame that shows the last
-// symbol's value. A write is stored under the key of the newest render.
+// `useKeyedState(key, initial)`: the value belongs to the key it was written under. When the key changes it reads
+// `initial` in the very render that changed it: no effect, no second render, and never a frame that shows the last
+// symbol's value. It does not come back if the key later returns (each change of key is a new epoch).
 //
 // `useQuietState(initial)`: useState whose setter calls React only when the value changes. It compares with the value
 // last WRITTEN (kept in a ref that only the setter moves), which is the value React's queue will end on, so skipping an
@@ -47,22 +47,27 @@ export function useQuietState(initial) {
  * @returns {[T, (next: T | ((cur: T) => T)) => void]}  the setter is one function for the component's life
  */
 export function useKeyedState(key, initial = null) {
-  const [box, setBox] = useState(() => ({ key, value: initial }))
+  // THE KEY'S EPOCH: one more each time the key changes. A value belongs to the epoch it was written in, not to the
+  // key's text, so it does not come back when a later render returns to an earlier key (AAA, armed -> BBB -> AAA reads
+  // `initial`, as the clearing effect left it).
+  const epochRef = useRef(0)
   const keyRef = useRef(key)
-  keyRef.current = key
+  if (keyRef.current !== key) { keyRef.current = key; epochRef.current += 1 }
+  const epoch = epochRef.current
+  const [box, setBox] = useState(() => ({ epoch, value: initial }))
   const initialRef = useRef(initial)
   initialRef.current = initial
   // the box last written (see useQuietState: only the setter moves it)
   const writtenRef = useRef(box)
-  const value = box.key === key ? box.value : initial
+  const value = box.epoch === epoch ? box.value : initial
   const set = useCallback((next) => {
     const prev = writtenRef.current
-    const k = keyRef.current
-    const cur = prev.key === k ? prev.value : initialRef.current
+    const e = epochRef.current
+    const cur = prev.epoch === e ? prev.value : initialRef.current
     const v = typeof next === 'function' ? next(cur) : next
-    // nothing to change (a box written under an older key already reads `initial`): React is not called
+    // nothing to change (a box written in an older epoch already reads `initial`): React is not called
     if (Object.is(v, cur)) return
-    const nextBox = { key: k, value: v }
+    const nextBox = { epoch: e, value: v }
     writtenRef.current = nextBox
     setBox(nextBox)
   }, [])
