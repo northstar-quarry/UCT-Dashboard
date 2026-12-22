@@ -27,7 +27,9 @@ DECLARED = {
     "api/services/screener/backtest.py": ("inherits", 1),
     # e95 unit 2: +1, ``builtin_witness_mask`` reads an anchored VWAP's anchor as the chart can know it
     # U-DAILY (e96): +2, a daily read's child on the daily bars and the tree with its leaves, both on the caller's opts
-    "api/services/ast_interpret.py": ("inherits", 7),
+    # (2026-12-21) +1: a read of the day the bar is inside, each of today's bars on the finished days plus its own day so far
+    # (``today_values``), the same daily read's child on the caller's opts
+    "api/services/ast_interpret.py": ("inherits", 8),
     "api/services/definition_concierge.py": ("native", 1),
     # SETH (#2491): the fixed LIBRARY's hand-built screen trees (the persisted native shape), never a Pine document
     "api/services/setup_history_calc.py": ("native", 1),
