@@ -52,6 +52,12 @@ const NATIVE_FEATURE_METHODS = {
   // bridge v9 (uct-ios lane S): the member tapped the iOS status bar ("scroll to the top"). iOS only (Android has no
   // such gesture); the page scrolls its top-most scroller, because the document itself never scrolls.
   'status-bar-tap': ['statusBar.onTap'],
+  // bridge v11 (uct-ios lane R3): the chart's full screen turns the phone sideways and holds it (iPhone: never on iPad;
+  // Android: system bars hidden); the shell also lets go on background and on every new document.
+  'orientation': ['orientation.lockLandscape', 'orientation.unlock'],
+  // bridge v11: the member's last-seen pages (display-only, lib/offlineSnapshot.js) for an offline cold start; the shell
+  // draws them read-only, marked as old, until the live site loads.
+  'offline-snapshot': ['offline.save', 'offline.clear'],
 }
 
 const noop = () => {}
@@ -317,3 +323,16 @@ export const onStatusBarTap = (cb) => listen('status-bar-tap', 'statusBar.onTap'
  * subscribes from v4 (`quick-actions`), so an older shell keeps its fallback load. Returns an unsubscribe.
  */
 export const onNativeRoute = (cb) => (isDesktopApp() ? onDesktopOpenPath(cb) : listen('quick-actions', 'onRoute', cb))
+
+// Landscape chart (bridge v11, capability `orientation`, iOS + Android). `null` / a no-op in a browser, the desktop app
+// and a phone app older than v11: the caller keeps its CSS full screen (and the browser's Fullscreen API).
+/** Turn the phone sideways and hold it: { locked, reason } ('ipad' | 'multiwindow' | 'background' | 'unavailable'). */
+export const lockLandscape = () => ask('orientation', 'orientation.lockLandscape')
+/** Let the phone turn freely again (upright). Safe at any time. */
+export const unlockOrientation = () => fire('orientation', 'orientation.unlock')
+
+// Offline snapshot (bridge v11, capability `offline-snapshot`). Callers go through lib/offlineSnapshot.js.
+/** Keep one display-only page ({ account, page }) for an offline cold start: { saved } or null. */
+export const saveOfflinePage = (req) => ask('offline-snapshot', 'offline.save', [req])
+/** Forget every saved page (sign-out, account deletion). */
+export const clearOfflinePages = () => fire('offline-snapshot', 'offline.clear')
