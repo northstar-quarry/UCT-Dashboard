@@ -2176,7 +2176,7 @@ export function financialDecision(ticker, ctx = {}) {
   const placed = placeFinancial(read.gaps, lagged, bars, tfCode, { latestOnly: read.series === LATEST_ONLY_SERIES })
   if (placed.why) return { code: R.FINANCIAL_ARGUMENT, reason: `${label} cannot be placed: ${placed.why}` }
   // ⭐⭐ E107 — the days since a report: each bar's own day less the report date carried there
-  if (read.derive === 'daysSince') deriveDaysSince(placed.series, tfCode)
+  if (read.derive === 'daysSince') deriveDaysSince(placed.series, tfCode, typeof ctx.today === 'string' ? ctx.today : undefined)
   const first = placed.series.length ? isoDay(placed.series[0].t) : null
   return { series: markFinancialSeries(placed.series, { ticker, symbol: who, field: read.field, period: read.period,
     knownFrom: typeof field.knownFrom === 'string' ? field.knownFrom : null, from: first, unknown: placed.unknown || null }) }
