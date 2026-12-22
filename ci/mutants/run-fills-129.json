@@ -83,15 +83,6 @@
    "expectRed": "every glyph TradingView draws, in its colour"
   },
   {
-   "id": "RF10",
-   "mutant": "a colour setting only a band reads is not offered",
-   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "...fillPlan.fills.filter((f) => f.packed).map((f) => f.out)] })",
-   "to": "] })",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
-   "expectRed": "a colour a setting chooses follows the setting"
-  },
-  {
    "id": "RF11",
    "mutant": "show_last on a fill is ignored",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",

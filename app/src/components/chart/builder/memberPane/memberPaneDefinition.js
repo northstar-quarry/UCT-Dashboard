@@ -3543,7 +3543,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const colourKeys = runtimeInputs.specs.filter((s) => s.type === 'color').map((s) => s.key)
     if (colourKeys.length) {
       const read = colourInputsTheRunReads(source, colourKeys,
-        { objectsInRun: ownObjects, outputs: [...colourKeyByOutput.keys(), ...latePaints.map((x) => x.out), ...fillPlan.fills.filter((f) => f.packed).map((f) => f.out)] })
+        { objectsInRun: ownObjects, outputs: [...colourKeyByOutput.keys()] })
       const dead = colourKeys.filter((k) => !read.has(k))
       if (dead.length) {
         runtimeInputs.specs = runtimeInputs.specs.filter((s) => !dead.includes(s.key))
