@@ -299,3 +299,43 @@ def test_the_lake_as_built_is_compared_bar_for_bar_and_a_repaired_high_shows(tmp
     recs = ITP.compare_pieces(rows["AAA"], day, held)
     bad = [(r["tf"], r["class"]) for r in recs if r["class"] != "equal"]
     assert bad == [("15", "price_extreme")]
+
+
+def test_the_half_up_price_rule_is_decimal_and_the_server_rule_is_pythons_round():
+    assert [ITP.grain_price(x, "halfup") for x in (123_450, 123_449, 123_451, 2_000_050, 700_000)] == \
+        [0.1235, 0.1234, 0.1235, 2.0001, 0.7]
+    assert ITP.grain_price(123_450, "server") == round(0.12345, 4)
+    # the rules part on a half-tick whose binary float sits below it: the measured i2 shape
+    halves = [x for x in range(100_050, 1_000_000, 100) if ITP.grain_price(x, "server") != ITP.grain_price(x, "halfup")]
+    assert halves and all(x % 100 == 50 for x in halves)
+    with pytest.raises(ValueError):
+        ITP.grain_price(1, "bankers")
+
+
+def test_a_day_bar_stamped_the_evening_before_belongs_to_the_next_day():
+    mid = ts(date(2026, 12, 8), 0, 0) * 1000
+    eve = ts(date(2026, 12, 7), 21, 0) * 1000                             # the overnight-era stamp of 12-08's bar
+    assert ITP.vendor_day(mid, "D") == ITP.vendor_day(eve, "D") == "2026-12-08"
+    assert ITP.vendor_day(eve, "60") == "2026-12-07"                      # an intraday bar keeps its own date
+
+
+def test_the_early_close_afternoon_and_the_rules():
+    d = "2026-11-27"                                                      # a 13:00 close
+    assert ITP.early_close_afternoon(ts(date(2026, 11, 27), 13, 30), d)
+    assert not ITP.early_close_afternoon(ts(date(2026, 11, 27), 12, 59), d)
+    assert not ITP.early_close_afternoon(ts(date(2026, 11, 27), 16, 0), d)
+    assert not ITP.early_close_afternoon(ts(date(2026, 11, 25), 13, 30), "2026-11-25")
+    rec = lambda tf, h, m, cls="equal", day=d, **k: dict(tf=tf, t=ts(date.fromisoformat(day), h, m), day=day,  # noqa
+                                                          **{"class": cls}, **k)
+    assert ITP.rule_exclusion(rec("60", 12, 30)) == "early_close_13_16"   # 12:30-13:30 overlaps the close
+    assert ITP.rule_exclusion(rec("5", 12, 55)) is None
+    assert ITP.rule_exclusion(rec("1", 2, 0, "vendor_outside_session")) == "outside_session"
+    assert ITP.rule_exclusion(rec("D", 0, 0)) == "day_bar"
+    assert ITP.rule_exclusion(rec("15", 10, 0, day="2026-12-21"), unsettled_from="2026-12-21") == "unsettled"
+    recs = [rec("15", 10, 0), rec("15", 10, 15, "price_extreme", attribution="minute"),
+            rec("30", 10, 0, "volume_grain", v_alt_equal=True), rec("30", 10, 30, "volume_grain", v_alt_equal=False),
+            rec("15", 14, 0, "file_gap_early_close")]
+    w = ITP.with_rules(recs)
+    assert (w["15"]["compared"], w["15"]["equal"], w["15"]["residual"], w["15"]["left_out"]) == \
+        (2, 1, {"price_extreme/minute": 1}, {"early_close_13_16": 1})
+    assert (w["30"]["equal"], w["30"]["residual"]) == (1, {"volume_grain": 1})

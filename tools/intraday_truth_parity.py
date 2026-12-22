@@ -25,6 +25,7 @@ Every bucket of the union is classified (`classify`):
     equal                    every field equal at the grain
     vendor_outside_session   a REST bucket starting outside 04:00..close+4h (bars-api and the lake keep none)
     vendor_only              a REST bucket inside the session with no minute in the file
+    file_gap_early_close     the same, between a 13:00 early close and 16:00 (the files hold no minute there)
     lake_only                a file bucket REST does not have
     rounding                 prices differ at 4 dp but by under 1e-4 raw (a 4th-decimal rounding edge)
     price_extreme            only the high and/or low differ (an extreme print kept by one side)
@@ -200,11 +201,27 @@ def day_bar(rows: np.ndarray, day: str, rth_only: bool = False) -> Optional[np.n
 # the server's grain
 # --------------------------------------------------------------------------------------------------------------------
 
-def lake_grain(bar: Sequence[int], v_whole: Optional[int] = None) -> dict:
-    """A lake bar at the server's grain: prices round(x, 4), volume truncated once (or `v_whole` when given)."""
+#: how a lake price at 1e-6 becomes a 4-decimal price. `server`: Python's round of the float, what bars-api and
+#: the device do (`bars_fetch`, `deviceStore/price.js serverPrice`); `halfup`: decimal half-up on the exact integer,
+#: what the vendor's own REST bars carry (measured 2026-12-22: REST prices are at 4 decimals, the files at up to 6).
+PRICE_RULES = ("server", "halfup")
+
+
+def grain_price(x: int, rule: str = "server") -> float:
+    """A 1e-6 integer price at 4 decimals under `rule` (PRICE_RULES)."""
+    if rule == "server":
+        return round(x / SCALE, 4)
+    if rule == "halfup":
+        return ((int(x) + 50) // 100) / 10 ** 4
+    raise ValueError(f"unknown price rule {rule!r}")
+
+
+def lake_grain(bar: Sequence[int], v_whole: Optional[int] = None, price_rule: str = "server") -> dict:
+    """A lake bar at the server's grain: prices at 4 decimals (`price_rule`), volume truncated once (or `v_whole`)."""
     t, o, h, l, c, v, n = (int(x) for x in bar)
-    return {"t": t, "o": round(o / SCALE, 4), "h": round(h / SCALE, 4), "l": round(l / SCALE, 4),
-            "c": round(c / SCALE, 4), "v": v // SCALE if v_whole is None else int(v_whole), "n": n,
+    gp = lambda x: grain_price(x, price_rule)  # noqa: E731
+    return {"t": t, "o": gp(o), "h": gp(h), "l": gp(l), "c": gp(c),
+            "v": v // SCALE if v_whole is None else int(v_whole), "n": n,
             "raw": {"o": o, "h": h, "l": l, "c": c}}
 
 
@@ -275,7 +292,25 @@ def et_day(ts_s: int) -> str:
     return datetime.fromtimestamp(int(ts_s), bucketing.ET).strftime("%Y-%m-%d")
 
 
-def compare_ticker_day(minutes: np.ndarray, day: str, vendor: Dict[str, List[dict]]) -> List[dict]:
+def early_close_afternoon(bucket_t: int, day: str) -> bool:
+    """A bucket starting between a 13:00 early close and 16:00: measured 2026-12-22, the vendor's day FILES of
+    early-close days hold no minute there (AAPL 2024-11-29: one at 13:00, then 16:00 on) while its REST bars do."""
+    if bucketing.rth_close_minute(day) != bucketing.EARLY_CLOSE_MIN:
+        return False
+    mod = int(bucketing.et_minute_of_day([bucket_t], day)[0])
+    return bucketing.EARLY_CLOSE_MIN <= mod < bucketing.RTH_CLOSE_MIN
+
+
+def vendor_day(t_ms: int, tf: str) -> str:
+    """The ET trading day a REST bar belongs to. An intraday bar: the ET date of its start. A DAY bar: the vendor
+    stamps it at the ET midnight of its day, and since the overnight session (measured 2026-12-22: bars of 12-07 on)
+    at 21:00 ET of the evening BEFORE it, so its day is the ET date 12 hours after its stamp."""
+    s = int(t_ms) // 1000
+    return et_day(s + 12 * 3600 if tf == "D" else s)
+
+
+def compare_ticker_day(minutes: np.ndarray, day: str, vendor: Dict[str, List[dict]],
+                       price_rule: str = "server") -> List[dict]:
     """Every bucket of every tf for one ticker-day: [{tf, t, class, fields, attribution, v_alt_equal, n_equal}].
     `minutes`: the file's session minutes; `vendor`: {tf: REST bars of that ET day} (absent tf = not compared)."""
     out: List[dict] = []
@@ -296,16 +331,16 @@ def compare_ticker_day(minutes: np.ndarray, day: str, vendor: Dict[str, List[dic
                     vb[ctx.mid0] = vb.pop(k)
             if full is not None:
                 pv = sum(int(r[5]) // SCALE for r in minutes)
-                lb[ctx.mid0] = lake_grain(full)
+                lb[ctx.mid0] = lake_grain(full, price_rule=price_rule)
                 lb[ctx.mid0]["v_parts"] = pv
-                lb[ctx.mid0]["rth"] = lake_grain(rth) if rth is not None else None
+                lb[ctx.mid0]["rth"] = lake_grain(rth, price_rule=price_rule) if rth is not None else None
             counts = {}
         else:
             bars = resample(minutes, series, day)
             pv = parts_volume(minutes, series, day, PARTS_OF[tf]) if tf in PARTS_OF else {}
             lb = {}
             for r in bars:
-                g = lake_grain(r)
+                g = lake_grain(r, price_rule=price_rule)
                 g["v_parts"] = pv.get(int(r[0]), g["v"]) if pv else g["v"]
                 lb[g["t"]] = g
             counts = {}
@@ -324,6 +359,8 @@ def compare_ticker_day(minutes: np.ndarray, day: str, vendor: Dict[str, List[dic
             if lake is not None and rule_parts:
                 lake = dict(lake, v=lake["v_parts"], v_exact=lake["v"])
             cls, fields = classify(lake, ven, inside=inside.get(k, True), minutes=counts.get(k, 1))
+            if cls == "vendor_only" and tf != "D" and early_close_afternoon(k, day):
+                cls = "file_gap_early_close"
             rec = {"tf": tf, "t": k, "class": cls, "fields": fields}
             if lake is not None and ven is not None:
                 alt = lake["v_exact"] if rule_parts else lake["v_parts"]
@@ -341,6 +378,52 @@ def compare_ticker_day(minutes: np.ndarray, day: str, vendor: Dict[str, List[dic
                 rec["attribution"] = attribute(k, tf, day, minute_cls, vmin)
             out.append(rec)
     return out
+
+
+#: tf -> bucket length in minutes (the early-close span rule asks whether a bucket overlaps 13:00-16:00)
+TF_MINUTES = {"1": 1, "5": 5, "15": 15, "30": 30, "60": 60}
+
+
+def rule_exclusion(rec: dict, unsettled_from: Optional[str] = None) -> Optional[str]:
+    """Which resample rule leaves a bucket out of the arbiter's span (None: the arbiter answers for it).
+    R1 `outside_session`: a REST bucket outside 04:00..close+4h (bars-api keeps none either). R2 `early_close_13_16`:
+    a bucket of an early-close day overlapping 13:00-16:00 (the day files hold no minute 13:01-15:59, and their 13:00
+    minute is the closing cross alone). R3 `unsettled`: a day on or after `unsettled_from` (REST re-rounds a day's
+    prices to 4 decimals about a day after it; until then it carries the files' 5-6 decimals). D is never in the
+    arbiter's span (R4: the vendor's day bar is not a resample of its minutes)."""
+    if rec["tf"] == "D":
+        return "day_bar"
+    if rec["class"] == "vendor_outside_session":
+        return "outside_session"
+    if unsettled_from and rec["day"] >= unsettled_from:
+        return "unsettled"
+    if bucketing.rth_close_minute(rec["day"]) == bucketing.EARLY_CLOSE_MIN:
+        mod = int(bucketing.et_minute_of_day([rec["t"]], rec["day"])[0])
+        if mod + TF_MINUTES[rec["tf"]] > bucketing.EARLY_CLOSE_MIN and mod < bucketing.RTH_CLOSE_MIN:
+            return "early_close_13_16"
+    return None
+
+
+def with_rules(records: Iterable[dict], unsettled_from: Optional[str] = None) -> dict:
+    """Agreement per tf once the rules leave their spans out, the 30m / 60m volume read at the vendor's grain (the
+    exact sum truncated once: `v_alt_equal`, since bars-api's own rule is a deliberate per-15m truncation)."""
+    out: Dict[str, dict] = {}
+    for r in records:
+        why = rule_exclusion(r, unsettled_from)
+        s = out.setdefault(r["tf"], {"compared": 0, "equal": 0, "left_out": Counter(), "residual": Counter()})
+        if why:
+            s["left_out"][why] += 1
+            continue
+        s["compared"] += 1
+        ok = r["class"] == "equal" or (r["tf"] in ("30", "60") and r["class"] == "volume_grain"
+                                       and r.get("v_alt_equal"))
+        if ok:
+            s["equal"] += 1
+        else:
+            s["residual"][r["class"] + (f"/{r['attribution']}" if r.get("attribution") else "")] += 1
+    return {tf: {"compared": v["compared"], "equal": v["equal"],
+                 "agreement": round(v["equal"] / v["compared"], 6) if v["compared"] else None,
+                 "left_out": dict(v["left_out"]), "residual": dict(v["residual"])} for tf, v in out.items()}
 
 
 def summarize(records: Iterable[dict]) -> dict:
@@ -510,7 +593,11 @@ def cmd_extract(args) -> int:
                 continue
             want = None if i == 0 else frozenset(t for t, _ in entry["tickers"])
             t0 = time.time()
-            dd = build.read_day(raw / day[:4] / f"{day}.csv.gz", day, symbols=want, foreign_rows="drop")
+            try:
+                dd = build.read_day(raw / day[:4] / f"{day}.csv.gz", day, symbols=want, foreign_rows="drop")
+            except build.BuildError as exc:
+                print(f"{wid} {day}: the lake builder refuses this file ({str(exc)[:160]})", flush=True)
+                continue
             rows = {}
             for j, nm in enumerate(dd.names):
                 a, b = int(dd.offs[j]), int(dd.offs[j + 1])
@@ -567,7 +654,7 @@ def load_vendor_day(cache: Path, ticker: str, days: List[str]) -> Dict[str, Dict
         for d in days:
             out[d][tf] = []
         for b in rows:
-            d = et_day(int(b["t"]) // 1000)
+            d = vendor_day(int(b["t"]), tf)
             if d in out:
                 out[d][tf].append(b)
     return out
@@ -588,7 +675,7 @@ def cmd_compare(args) -> int:
                 minutes = np.array(doc["rows"].get(t, []), dtype=np.int64).reshape(-1, 7)
                 if minutes.shape[0] == 0 and not any(vend[d].values()):
                     continue
-                recs = compare_ticker_day(minutes, d, vend[d])
+                recs = compare_ticker_day(minutes, d, vend[d], price_rule=args.price_rule)
                 for r in recs:
                     r.update(ticker=t, day=d, stratum=stratum, window=wid)
                 records.extend(recs)
@@ -606,6 +693,7 @@ def cmd_compare(args) -> int:
         "top_disagreeing": Counter(f"{r['ticker']} {r['tf']}" for r in records
                                    if r["class"] not in ("equal", "vendor_outside_session")).most_common(25),
     }
+    summary["with_rules"] = with_rules(records, args.unsettled_from)
     # counts only: no vendor row leaves the cache
     examples = defaultdict(list)
     for r in records:
@@ -715,6 +803,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     c.add_argument("--cache", required=True)
     c.add_argument("--json")
     c.add_argument("--records", help="every bucket's record (local only: carries no prices)")
+    c.add_argument("--price-rule", choices=PRICE_RULES, default="server")
+    c.add_argument("--unsettled-from", help="YYYY-MM-DD: days from this one on are not settled (left out by the rules)")
     pc = sub.add_parser("pieces")
     pc.add_argument("--cache", required=True)
     pc.add_argument("--packs", default="C:/D-drive/uct-history/packs-7")
