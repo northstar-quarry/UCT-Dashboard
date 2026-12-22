@@ -253,7 +253,7 @@ function __inputSymbols(decl, vals) {
     var d = decl[k];
     if (!d || typeof d !== "object" || d.type !== "symbol") continue;
     var v = vals && Object.prototype.hasOwnProperty.call(vals, k) ? vals[k] : d["default"];
-    if (typeof v === "string" && v.trim()) out.push(v.trim());
+    if (typeof v === "string" && v.trim() && !__dvReadOf(v)) out.push(v.trim());   // (a port's breadth is a data read)
   }
   return out;
 }
@@ -315,6 +315,7 @@ function __isDay(v) {
 // the member's value of a choice or source setting, held to the setting's own list (else its default)
 function __inputValue(d, has, v) {
   if (!has) return d["default"];
+  if (d && d.type === "symbol") return __dvReadOf(v) || v;   // a port's setting holds the name of what is read
   if (d && d.type === "choice") return (__choiceOptions(d) || []).indexOf(v) >= 0 ? v : d["default"];
   if (d && d.type === "source") return __BUILTIN.indexOf(v) >= 0 ? v : d["default"];
   if (d && d.type === "session") return typeof v === "string" && __SESSION_RX.test(v.trim()) ? v.trim() : d["default"];
@@ -388,10 +389,44 @@ function __dvFilled(col) {
   for (var j = 0; j < col.length; j++) { var v = __num(col[j]); if (v !== null) last = v; out[j] = last; }
   return out;
 }
+// ⭐⭐ (2026-12-22) MARKET BREADTH A DEEPVUE PROGRAM NAMES AS A SYMBOL ('ADV-NYSE') IS A UCT DATA READ ('NYSE:ADV'): the
+// columns bar.data reads, handed by the host ('IN.data': the id is its close, '<id>|open' and so on its other prices). The
+// table is deepvueReads.json, written into the port's header ('reads'); a program that is no port has none. A session with
+// no value is a gap whatever the requirement's gaps mode: never zero, never the day before's number.
+var __dvReads = {}, __dvData = {}, __dvRead = [];
+function __dvReadOf(v) {
+  var t = typeof v === "string" ? v.trim().toUpperCase() : "";
+  if (Object.prototype.hasOwnProperty.call(__dvReads, t)) return __dvReads[t];
+  for (var k in __dvReads) if (__dvReads[k] === t) return t;
+  return null;
+}
+function __dvDataCol(id, f) {
+  var c = __dvData[f === "close" ? id : id + "|" + f];
+  return Array.isArray(c) ? c : new Array(__n).fill(null);
+}
+function __dvDataAccessor(bar, id) {
+  if (__declaredData.indexOf(id) < 0) throw new Error("UCT-READS-UNDECLARED: the script reads " + id + ", which this indicator was not saved with");
+  if (__dvRead.indexOf(id) < 0) __dvRead.push(id);
+  var s = function (src) { return __dvSymSeries(id, src === undefined ? "close" : src, false); };
+  var at = function (f) { return __num(__S[s(f)][__i]); };
+  var held = __dvTaOnce[id];
+  if (!held || held.bar !== bar) {
+    var ta = {}, cols = { time: __S.time };
+    __DV_TA_SRC.concat(["smma"]).forEach(function (n) { ta[n] = function (src, len) { return bar.ta[n === "smma" ? "rma" : n](s(src), len); }; });
+    __DV_TA_LEN.forEach(function (n) { ta[n] = function (len) { return n === "atr" ? bar.ta.rma(s("__tr"), len) : null; }; });
+    __READ_FIELDS.forEach(function (f) { cols[f] = __dvDataCol(id, f); });
+    held = __dvTaOnce[id] = { bar: bar, ta: ta, series: cols };
+  }
+  var close = at("close");
+  return { index: close === null ? -1 : __i, open: at("open"), high: at("high"), low: at("low"), close: close, volume: null,
+    time: bar.time, ta: held.ta, series: held.series };
+}
 function __dvSymSeries(sym, src, fill) {
   var name = "__dv:" + sym + ":" + src + (fill ? ":ff" : "");
   if (__S[name]) return name;
+  var data = __dvReadOf(sym);
   var col = function (f) {
+    if (data) return __dvDataCol(data, f);
     if (!fill) return __readCol(sym, "", f, 0);
     var fk = "__dv:" + sym + ":" + f + ":ffcol";
     return __S[fk] || (__S[fk] = __dvFilled(__readCol(sym, "", f, 0)));
@@ -415,6 +450,7 @@ function __dvSymSeries(sym, src, fill) {
   return name;
 }
 function __dvAccessor(bar, q) {
+  if (q.data) return __dvDataAccessor(bar, q.data);
   var code = q.tf, sym = q.sym;
   // ⭐⭐⭐ (2026-12-20, SEC-15 MEASURED on Deepvue: AMD, 5 minute vs daily, the ATR% cloud's seven levels backed out to its
   // SMA and ATR) ON AN INTRADAY CHART DEEPVUE'S DAILY ACCESSOR HOLDS THE DAY THE BAR IS INSIDE: the line steps at each
@@ -642,7 +678,8 @@ function __dvTable(bar, id, position, cells, o) {
 var __dvMade = null;
 function deepvue(dvOf, h) {
   if (!h || typeof h !== "object") throw new Error("deepvue() takes the program and its declarations");
-  var dv = null;
+  if (h.reads) __dvReads = h.reads;
+  var dv = null, listedData = h.data;
   var program = function () {
     if (dv) return dv;
     dv = typeof dvOf === "function" ? dvOf() : dvOf;
@@ -1057,6 +1094,7 @@ function deepvue(dvOf, h) {
     } };
   if (h.timeframes && h.timeframes.length) def.timeframes = h.timeframes;
   if (h.symbols && h.symbols.length) def.symbols = h.symbols;
+  if (listedData && listedData.length) def.data = listedData;
   __dvMade = def;  // (2026-12-22) the one def the projection reads a pixel size from (__dvPx)
   return def;
 }
@@ -1065,7 +1103,7 @@ function deepvue(dvOf, h) {
 function __dvHeaderOf(dv) {
   var notes = [];
   var h = { name: String(dv.name || dv.shortName || "Indicator"), pane: dv.panel === "overlay" || dv.panel === "price" ? "price" : "own",
-    timeframes: [], symbols: [], inputs: {}, outputs: {}, chars: {}, tables: {}, markers: {}, palettes: {}, fillPairs: {}, columns: {}, drawOuts: {}, bands: {}, reqs: {}, consts: {}, choiceValues: {}, unread: [] };
+    timeframes: [], symbols: [], inputs: {}, outputs: {}, chars: {}, tables: {}, markers: {}, palettes: {}, fillPairs: {}, columns: {}, drawOuts: {}, bands: {}, reqs: {}, consts: {}, choiceValues: {}, unread: [], data: [], symbolSetting: false };
   var params = dv.params && typeof dv.params === "object" ? dv.params : {};
   var defaults = {};
   // (SEC-06) a program that walks ANOTHER read's own bars (ref.series.time, not bar.series) is given those at the chart's
@@ -1094,6 +1132,8 @@ function __dvHeaderOf(dv) {
       q.options.forEach(function (o) {
         var text = o && typeof o === "object" ? String(o.label !== undefined ? o.label : o.value) : String(o);
         var val = o && typeof o === "object" ? o.value : o;
+        if (text === d) def0 = __dvReadOf(text) || text;
+        text = __dvReadOf(text) || text;   // the list names what is really read
         opts.push(text); map[text] = val;
         if (val === d || text === d) def0 = text;
       });
@@ -1104,7 +1144,7 @@ function __dvHeaderOf(dv) {
       if (hx) h.inputs[k] = { type: "color", "default": hx, label: label };
       else { h.consts[k] = d; notes.push("the setting '" + label + "' keeps its default colour (" + JSON.stringify(d) + ")"); }
     } else if ((t === "text" || t === "string") && typeof d === "string" && d.length <= __TEXT_INPUT_MAX) {
-      h.inputs[k] = { type: "text", "default": d, label: label };
+      h.inputs[k] = { type: "text", "default": __dvReadOf(d) || d, label: label };
     } else if (t === "source" && d === "hlcc4") {
       // Deepvue's (high + low + 2 close) / 4: a series by that name here (__dvSeries), so its TA reads it; not on the
       // chart's own source list, so the setting keeps it
@@ -1113,7 +1153,9 @@ function __dvHeaderOf(dv) {
     } else if (t === "source") {
       h.inputs[k] = { type: "source", "default": __BUILTIN.indexOf(d) >= 0 ? d : "close", label: label };
     } else if (t === "symbol") {
-      h.inputs[k] = { type: "symbol", "default": typeof d === "string" ? d : "SPY", label: label };
+      h.symbolSetting = true;
+      h.inputs[k] = { type: "symbol", "default": typeof d === "string" ? __dvReadOf(d) || d : "SPY", label: label };
+      if (Object.keys(__dvReads).length) h.inputs[k].uctReads = true;   // its box takes a breadth name too (jsScriptAnswer.js)
     } else if (t === "timeframe" && __dvTfCode(d) && walksRaw) {
       h.consts[k] = d;
       notes.push("the setting '" + label + "' stays at " + JSON.stringify(d) + ": the indicator walks that timeframe's own bars one by one, which this chart gives at its own timeframe and, below a day, for the daily bars, never for weekly or monthly ones");
@@ -1265,6 +1307,7 @@ function __dvHeaderOf(dv) {
         var q = got.reqs[alias];
         if (q.tf && h.timeframes.indexOf(q.tf) < 0) h.timeframes.push(q.tf);
         if (q.sym && h.symbols.indexOf(q.sym) < 0) h.symbols.push(q.sym);
+        if (q.data && h.data.indexOf(q.data) < 0) h.data.push(q.data);
         if (ti === 0 || !Object.prototype.hasOwnProperty.call(h.reqs, alias)) h.reqs[alias] = q;
       });
     });
@@ -1288,6 +1331,13 @@ function __dvReqsOf(got) {
     var r = got[alias] || {}, code = __dvTfCode(r.timeframe);
     var sym = typeof r.symbol === "string" && r.symbol.trim() ? r.symbol.trim().toUpperCase() : null;
     if (r.timeframe !== undefined && !code) { unread.push(alias); notes.push("its read '" + alias + "' at " + JSON.stringify(r.timeframe) + " is not a timeframe this chart reads yet"); return; }
+    var data = __dvReadOf(sym);
+    if (data) {
+      // UCT holds one breadth value a day: no weekly or monthly one is made up from it
+      if (code && code !== "D") { unread.push(alias); notes.push("its read '" + alias + "' of " + data + " at " + JSON.stringify(r.timeframe) + " is not one UCT holds: its breadth is one value a day"); return; }
+      out[alias] = { tf: "", sym: null, data: data };
+      return;
+    }
     out[alias] = { tf: code || "", sym: sym };
     // (2026-12-21) its gaps mode, when it names one other than Deepvue's default ('fill_forward'): 'raw' or 'none'
     if (r.gaps === "raw" || r.gaps === "none") out[alias].gaps = r.gaps;
@@ -1310,8 +1360,11 @@ function __dvHeaderText(dv) {
   var r = __dvHeaderOf(dv), h = r.header;
   var head = { name: h.name, pane: h.pane, timeframes: h.timeframes, symbols: h.symbols, reqs: h.reqs };
   if (h.unread.length) head.unread = h.unread;
+  if (h.data.length) head.data = h.data;
+  // the table goes with a program that reads breadth, or whose symbol setting the member may point at it
+  if ((h.data.length || h.symbolSetting) && Object.keys(__dvReads).length) head.reads = __dvReads;
   return JSON.stringify({ text: __dvLiteral(head),
-    notes: r.notes });
+    notes: r.notes, data: h.data });
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
 // averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
@@ -4150,7 +4203,12 @@ function __run(IN) {
   for (var name in decl) inputs[name] = __inputValue(decl[name], Object.prototype.hasOwnProperty.call(IN.inputs || {}, name), (IN.inputs || {})[name]);
   var data = IN.data || {};
   var declaredData = Array.isArray(__def.data) ? __def.data : [];
+  for (var dk in decl) {
+    var dr = decl[dk] && decl[dk].type === "symbol" ? __dvReadOf(inputs[dk]) : null;   // a port's setting names breadth
+    if (dr && declaredData.indexOf(dr) < 0) declaredData = declaredData.concat([dr]);
+  }
   __declaredData = declaredData.map(String);
+  __dvData = data; __dvRead = [];
   var userSet = Object.create(null);
   __pending = Object.create(null); __running = false;
   __dataSeries = Object.create(null);
@@ -4437,6 +4495,7 @@ function __run(IN) {
   if (__refused) throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
   var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData,
     symbols: __syms, timeframes: __tfs };
+  if (__dvRead.length) meta.breadth = __dvRead;   // the breadth this run read, for the note on the indicator
   // ⭐⭐ (2026-12-20, headline HL1220 relative_strength-D005, long_conversation-D001, lane_specific-D004: a 0-100 reading
   // auto-scaled to 40-60, or ran to 120) 'scale: { min, max }' frames the indicator's own pane to that range, as the chart's
   // own RSI is ('placement.scale'): it widens for a value outside it, never clips. Refused by name on the price pane.
