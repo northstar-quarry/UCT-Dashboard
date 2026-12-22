@@ -288,6 +288,20 @@ def take_state(meta_items: list) -> dict:
     young symbol's W / M is left out (`_wm_listing_start`)."""
     from api.services import bars_fetch
     got = {k: v for k, v, _e in bars_fetch._proven_cache.items_with_expiry()}
+    # (2026-12-19) and the proofs this store holds (`proven_span_store`: the fill pass's, any process's, any boot's),
+    # checked once here, joined with this process's own
+    try:
+        from api.services import proven_span_store
+        for k, spans in proven_span_store.snapshot().items():
+            merged: list = []
+            for a, b in sorted(list(got.get(k) or ()) + list(spans)):
+                if merged and a <= merged[-1][1] + 1:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+                else:
+                    merged.append((a, b))
+            got[k] = merged
+    except Exception:  # noqa: BLE001 - no stored proof: the build reads with this process's, as before
+        pass
     got.update({k: v for k, v, _e in bars_fetch.cache.items_with_expiry() if k.startswith("wmlisting_")})
     return {"meta": {k: v for k, v, _e in meta_items}, "proofs": got, "at": time.time()}
 

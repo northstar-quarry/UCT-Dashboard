@@ -219,6 +219,39 @@ def day_bounds(d: date) -> Tuple[int, int]:
             int(datetime(n.year, n.month, n.day, tzinfo=ffseed.ET).timestamp()))
 
 
+#: ⭐ THE PASS PROVES WHAT IT ASKED (2026-12-19). A newest-N read of a thin series is cut at its first gap of over 7 days
+#: that no provider span proves empty (`bars_fetch._contiguous_tail`), and a build reads only the proofs it began with
+#: (`ffseed_parallel.take_state`). This pass asks the provider for whole ET days and stores the answer, yet it noted no
+#: span: so every thin name's pack copy was cut at its newest long gap, read as "not every stored row" (`ffseed.CUT`), and
+#: could never be named whole (`rth_whole`), however far back the store held it (L0-A: 47 slow switches on 2026-12-18,
+#: each a device copy current but short, waiting on the server). Each stored answer now proves its days, durably
+#: (`proven_span_store`), and the nightly answers join the depth request's into one span.
+def proven_days(frm: date, asof: date) -> Tuple[int, int]:
+    """[lo, hi] (unix seconds) that a request for the whole ET days [frm, asof], answered after the as-of session's
+    extended close (`cannot_run`) and stored, proves: from the calendar day after the session before `frm` (the days
+    between two sessions hold no session row, so the spans of consecutive nights touch and join) through the end of the
+    as-of day."""
+    lo = day_bounds(onemin.prev_session(frm) + timedelta(days=1))[0]
+    return lo, day_bounds(asof)[1] - 1
+
+
+def _prove(sym: str, tf: str, frm: date, asof: date) -> None:
+    from api.services import bars_fetch
+    lo, hi = proven_days(frm, asof)
+    bars_fetch.note_provider_span(sym, tf, lo, hi)
+
+
+def _span_reaches(sym: str, tf: str, began: date, asof: date) -> bool:
+    """Does a standing stored proof of (sym, tf) run from a depth request's first day through the session before
+    `asof`? True when proofs are not stored at all (`BARS_PROVEN_SPAN_PERSIST=0`): nothing is asked again for them."""
+    from api.services import proven_span_store as pss
+    if not pss.enabled():
+        return True
+    lo = proven_days(began, asof)[0]
+    through = day_bounds(onemin.prev_session(asof))[1] - 1
+    return any(a <= lo and b >= through for a, b in pss.spans(sym, tf))
+
+
 def last_bar_of_day(rows: list, d: date) -> Optional[int]:
     """Start of the newest bar of `rows` that lies in the ET day `d`, or None."""
     lo, hi = day_bounds(d)
@@ -753,7 +786,9 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
                      now: Optional[float] = None, reread: Optional[Iterable[str]] = None,
-                     reask: Optional[Iterable[str]] = None) -> dict:
+                     reask: Optional[Iterable[str]] = None,
+                     prove: Optional[Callable[[str, str, date, date], None]] = None,
+                     span_reaches: Optional[Callable[[str, str, date, date], bool]] = None) -> dict:
     """Bring every universe symbol's 5m / 15m / 30m / 60m for `asof` to completeness and record the proof.
     Never raises for a symbol. Returns the pass's stats; `requests` is the provider calls made, and
     `skipped` (with nothing fetched and nothing proved) says why the pass could not run now.
@@ -763,6 +798,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     `ffseed_preopen`: late prints reported after the night's read; `reask` counts them). Proven by the same rules; an
     answer the rules turn down writes nothing, so the proof the series had stands."""
     fetch, derive, store = fetch or _fetch, derive or _derive, store or _store
+    prove, span_reaches = prove or _prove, span_reaches or _span_reaches
     rev, last_ts, day_tail = rev or _store_rev, last_ts or _stored_last_ts, day_tail or _stored_day_tail
     seal_checked = seal_checked or _seal_checked
     stored_bar = stored_bar or _stored_bar
@@ -823,7 +859,10 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         with lock:
             was = [asked.get(t, {}).get(sym) for t in fed]
         try:
-            if all(w is not None and date.fromisoformat(w) <= start for w in was):
+            # ...and its days stand PROVEN in the store (`_span_reaches`): a request made before the pass proved what it
+            # asked (2026-12-19), or one whose proof a lost row voided, is made once more
+            if all(w is not None and date.fromisoformat(w) <= start
+                   and span_reaches(sym, t, date.fromisoformat(w), asof) for t, w in zip(fed, was)):
                 return None
         except ValueError:
             pass
@@ -1184,6 +1223,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     bump(tf, "failed")            # the provider answered and nothing reached the store
                     continue
                 mark(tf, sym, frm, checked)
+                prove(sym, tf, frm, asof)         # the days asked, answered and stored (`proven_days`)
                 if deep is not None:
                     # asked that far back and stored: a symbol that trades little is not asked that far back again
                     note_depth(sym, tf, deep)
@@ -1256,6 +1296,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     bump(tf, "failed")
                     continue
                 mark(tf, sym, base_from, base_checked)
+                prove(sym, tf, base_from, asof)   # the resample of a base proven over the same days
                 deep_base = deep_days.get(derived_base, 0)
                 if deep_base > 0 and base_from <= asof - timedelta(days=deep_base):
                     note_depth(sym, tf, base_from)     # re-derived over the whole range of its base's depth request
