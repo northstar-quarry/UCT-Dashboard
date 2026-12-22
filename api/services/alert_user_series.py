@@ -1900,6 +1900,9 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
         k_own = ssl.parse_read_key(key)
         if k_own and k_own.get("raw"):
             return _daily_raw_read(k_own, read_fns, bars, tf, sym)
+        if k_own and k_own.get("start"):
+            # (2026-12-22) the start of the finished week or month whose values the same read gives, as the chart reads it
+            return _period_start_read(k_own, read_fns, bars, tf, sym)
         if k_own and k_own["tf"] in ("W", "M") and not k_own["sym"] and k_own.get("inside") and k_own["base"] in read_fns:
             # (2026-12-21) a Deepvue weekly / monthly read: the period the bar is inside, as the chart reads it
             got = _periods_inside_read(k_own, bars, tf, sym)
@@ -1965,6 +1968,25 @@ def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: lis
         return {"guard": why[0], "message": why[1]}
     return {"v": ssl.daily_raw_column(k["field"], frame["bars"], list(bars or []), tf, frame.get("newestFinal") is True,
                                       frame["symbols"][other] if other else None)}
+
+
+def _period_start_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list, tf: Optional[str],
+                       sym: Optional[str]) -> dict:
+    """⭐⭐ (2026-12-22) ``bar.tf('W', 'time', k)`` (``script_server_lane.period_starts``): on the alert's own bars from a day
+    up, below a day on the symbol's daily bars."""
+    from api.services import script_server_lane as ssl
+    from api.services import ast_interpret as _lane
+    from api.services import alert_daily_supply
+    if k["base"] not in read_fns:
+        return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the start of a period is read without declaring the timeframe '{k['tf']}'"}
+    frame = None
+    if _lane.is_below_a_day(tf) and sym:
+        frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
+        frame = None if why is not None else frame
+    try:
+        return {"v": ssl.period_starts(k["tf"], k["back"], list(bars or []), tf, frame)}
+    except _lane.TableRefusal as exc:
+        return {"guard": getattr(exc, "guard", None) or ssl.GUARD_RUN, "message": str(exc)[:300]}
 
 
 def _weeks_on_days_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> Optional[dict]:

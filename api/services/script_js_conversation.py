@@ -447,7 +447,7 @@ def with_pane_note(reply: str, source: Any) -> str:
 
 # ⭐⭐ (2026-12-06 exam class D) A DRAWING LIMIT THE LANE DOES NOT HAVE IS NEVER SAID. A reply claimed a cap ("only
 # the last 50 labels are kept") for a program that keeps every one: the JavaScript lane's ONE cap is
-# `drawingBounds.json`'s maxDrawings (alive at once). A FACT read off the reply and the program: a sentence stating a
+# `drawingBounds.json`'s maxDrawings (the newest kept, of each kind). A FACT read off the reply and the program: a sentence stating a
 # number as a cap on drawings is dropped when that number is neither the lane's cap nor written in the program (a
 # member-asked "keep the last 20" is in the source as 20).
 _DRAW_NOUN = r"(?:labels?|lines?|boxes|box|drawings?|shapes?|markers?|objects?|arrows?|tables?)"
@@ -2595,8 +2595,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             from api.services import script_conversation as _sc
             offer = reply_voice.closing_offer(said)    # (2026-12-20) kept last, after every door line below
             # ⭐⭐ (2026-12-09, communication audit D2 / D3) how to read it, and the numbers chosen on a first build
-            drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source")))   # an edit: only what is new
-            legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source)
+            drawn_before = set(reply_voice.legend_items_js((prior or {}).get("source"), turns))   # an edit: only what is new
+            legend = reply_voice.legend_line(reply, [i for i in reply_voice.legend_items_js(source, turns)
                                                      if i not in drawn_before])
             if legend:
                 trace["js"]["legend"] = True

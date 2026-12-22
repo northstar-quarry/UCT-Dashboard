@@ -159,6 +159,16 @@
    ⛔ THE LINE ITSELF IS NOT THE ANSWER EITHER — a +1px lift under the pointer
    was tried and retired the same day, because pointing at a label must not
    redraw the chart. */
+/* (2026-12-22) the name of ONE value on a row that prints several: the twin of `IndicatorChip.module.css` `.chipValName`. A phone's
+   pane has no room for them, so its row keeps the numbers alone, as it was. */
+.vValName {
+  color: var(--legend-ink-muted, var(--text-muted));
+  font-weight: 400;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .vValName { display: none; }
+}
 .vVal {
   /* ⚰ `text-align: right` WENT WITH THE COLUMN. There is no column to align
      into; the value simply follows its own label. */

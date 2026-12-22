@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, set N capability-N070 / N045) The \"On the chart:\" key says only what a member can check: the colour word is the colour by eye (a lavender is purple, never silver or grey), a colour given bar by bar or by a colour setting is the one the program draws in, a copy that is off or clear at the default settings is not listed, a colour that cannot be read for certain is not guessed, and the writer's own word is taken only when it is fair for the colour. Every rule, broken once, must turn its rail red; the controls (a plain red line, a build with nothing special, the kill switch) stay green.",
+ "mutants": [
+  {
+   "id": "CK-1",
+   "mutant": "a colour with a hue is called grey (the lavender line reads grey again)",
+   "file": "api/services/chart_key.py",
+   "from": "    if chroma < 10 or (chroma < 17 and 170 <= hue < 265):\n",
+   "to": "    if chroma < 60 or (chroma < 17 and 170 <= hue < 265):\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_lavender_line_is_purple_never_silver\"",
+   "expectRed": "test_a_lavender_line_is_purple_never_silver"
+  },
+  {
+   "id": "CK-2",
+   "mutant": "a colour given bar by bar is not read: the line is named by its base colour",
+   "file": "api/services/chart_key.py",
+   "from": "                return self.colours(colour[-1], env, depth + 1)\n",
+   "to": "                return [_PLAIN]\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_line_coloured_bar_by_bar_is_named_by_the_colours_it_takes\"",
+   "expectRed": "test_a_line_coloured_bar_by_bar_is_named_by_the_colours_it_takes"
+  },
+  {
+   "id": "CK-3",
+   "mutant": "a colour setting's default is not read",
+   "file": "api/services/chart_key.py",
+   "from": "                if setting[\"type\"] == \"color\" and isinstance(setting[\"default\"], str) else [_UNSURE]\n",
+   "to": "                if False else [_PLAIN]\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_colour_that_comes_from_a_setting_is_that_settings_default\"",
+   "expectRed": "test_a_colour_that_comes_from_a_setting_is_that_settings_default"
+  },
+  {
+   "id": "CK-4",
+   "mutant": "an output a setting switches on is listed while the setting is off",
+   "file": "api/services/chart_key.py",
+   "from": "            if o[\"show_when\"] and program.inputs.get(o[\"show_when\"], {}).get(\"default\") is not True:\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_an_output_shown_only_while_a_setting_is_on\"",
+   "expectRed": "test_an_output_shown_only_while_a_setting_is_on"
+  },
+  {
+   "id": "CK-5",
+   "mutant": "a hidden or never drawn output is listed",
+   "file": "api/services/chart_key.py",
+   "from": "            if _MAYBE_HIDDEN in leaves or not (colours or unsure):\n",
+   "to": "            if _MAYBE_HIDDEN in leaves:\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_hidden_or_fully_clear_output_is_never_listed\"",
+   "expectRed": "test_a_hidden_or_fully_clear_output_is_never_listed"
+  },
+  {
+   "id": "CK-6",
+   "mutant": "a condition over settings is never settled: every copy keeps every colour",
+   "file": "api/services/chart_key.py",
+   "from": "        if cond is not _UNKNOWN:\n            return read(t[1] if cond else t[2], env, depth + 1)\n",
+   "to": "        if False:\n            return read(t[1] if cond else t[2], env, depth + 1)\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_copy_drawn_clear_for_the_default_choice_is_not_on_the_chart\"",
+   "expectRed": "test_a_copy_drawn_clear_for_the_default_choice_is_not_on_the_chart"
+  },
+  {
+   "id": "CK-7",
+   "mutant": "a copy that an unread setting may have switched off is claimed",
+   "file": "api/services/chart_key.py",
+   "from": "        if any(all(x == _CLEAR for x in s) for s in sides) and self._setting_test(t[0], env):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_copy_a_setting_may_have_switched_off_is_left_out\"",
+   "expectRed": "test_a_copy_a_setting_may_have_switched_off_is_left_out"
+  },
+  {
+   "id": "CK-8",
+   "mutant": "a colour that is not sure is guessed from the part that could be read",
+   "file": "api/services/chart_key.py",
+   "from": "            if unsure or not 1 <= len(words) <= MOST_COLOURS:\n",
+   "to": "            if not 1 <= len(words) <= MOST_COLOURS:\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_colour_that_cannot_be_read_for_certain_is_named_without_a_colour\"",
+   "expectRed": "test_a_colour_that_cannot_be_read_for_certain_is_named_without_a_colour"
+  },
+  {
+   "id": "CK-9",
+   "mutant": "any colour word the writer used is taken, fair for the colour or not",
+   "file": "api/services/chart_key.py",
+   "from": "        fair = FAIR_WORDS.get(fam, (fam,))\n",
+   "to": "        fair = tuple(w for ws in FAIR_WORDS.values() for w in ws)\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_CONTROL_a_word_that_is_not_fair_for_the_colour_is_never_taken\"",
+   "expectRed": "test_CONTROL_a_word_that_is_not_fair_for_the_colour_is_never_taken"
+  },
+  {
+   "id": "CK-10",
+   "mutant": "UCT's own earlier key is read as the writer's word",
+   "file": "api/services/chart_key.py",
+   "from": "                       if s.strip() and not reply_claims.DOOR_LINE.search(s.strip()))\n",
+   "to": "                       if s.strip())\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_CONTROL_a_word_that_is_not_fair_for_the_colour_is_never_taken\"",
+   "expectRed": "test_CONTROL_a_word_that_is_not_fair_for_the_colour_is_never_taken"
+  },
+  {
+   "id": "CK-11",
+   "mutant": "the word said about this output does not win over a newer word about another",
+   "file": "api/services/chart_key.py",
+   "from": "        for s in named + sentences:\n",
+   "to": "        for s in sentences:\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_the_word_said_about_this_output_wins\"",
+   "expectRed": "test_the_word_said_about_this_output_wins"
+  },
+  {
+   "id": "CK-12",
+   "mutant": "a line of more colours than a reader can hold lists them all",
+   "file": "api/services/chart_key.py",
+   "from": "MOST_COLOURS = 3\n",
+   "to": "MOST_COLOURS = 9\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_line_that_takes_more_colours\"",
+   "expectRed": "test_a_line_that_takes_more_colours"
+  },
+  {
+   "id": "CK-13",
+   "mutant": "the kill switch does not switch the key back",
+   "file": "api/services/chart_key.py",
+   "from": "not in (\"0\", \"off\", \"false\", \"no\")\n",
+   "to": "not in (\"0\",)\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_CONTROL_the_fixture_is_the_one_the_old_key_called_silver\"",
+   "expectRed": "test_CONTROL_the_fixture_is_the_one_the_old_key_called_silver"
+  },
+  {
+   "id": "CK-14",
+   "mutant": "the Pine key still names a hex by the nearest of sixteen points",
+   "file": "api/services/reply_voice.py",
+   "from": "        return chart_key.family(hexstr if hexstr.startswith(\"#\") else \"#\" + hexstr)\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_the_pine_key_names_a_hex_by_eye_too\"",
+   "expectRed": "test_the_pine_key_names_a_hex_by_eye_too"
+  },
+  {
+   "id": "CK-15",
+   "mutant": "the JavaScript key is not given the conversation: the writer's word is never heard",
+   "file": "api/services/reply_voice.py",
+   "from": "        return chart_key.js_items(source, chart_key.said_texts(turns))\n",
+   "to": "        return chart_key.js_items(source)\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_the_key_agrees_with_the_writers_own_fair_word\"",
+   "expectRed": "test_the_key_agrees_with_the_writers_own_fair_word"
+  },
+  {
+   "id": "CK-16",
+   "mutant": "a value handed back only while a setting is on is listed while it is off",
+   "file": "api/services/chart_key.py",
+   "from": "            if any(self.const(p, env, depth + 1) is False for p in parts[:-1]):\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_chart_key_true_colours.py -q -p no:cacheprovider -k \"test_a_value_handed_back_only_while_a_setting_is_on\"",
+   "expectRed": "test_a_value_handed_back_only_while_a_setting_is_on"
+  }
+ ]
+}

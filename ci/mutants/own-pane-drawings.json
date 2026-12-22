@@ -1,0 +1,105 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22, set d long_conversation-D005 and challenge-X011) a marker stands on its line's value now, and a price-chart program's drawings with pane: 'own' stand in its own pane.",
+ "mutants": [
+  {
+   "id": "OP-1",
+   "mutant": "the painter never hears that its line's data changed (the shipped defect)",
+   "file": "app/src/components/chart/engine/markerPrimitive.js",
+   "from": "const onData = () => { values = null }",
+   "to": "const onData = () => {}",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerFollowsItsLine.test.js",
+   "expectRed": "THE CASE: the deep history lands"
+  },
+  {
+   "id": "OP-2",
+   "mutant": "the line is read again on every paint",
+   "file": "app/src/components/chart/engine/markerPrimitive.js",
+   "from": "if (listens && values) return values",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerFollowsItsLine.test.js",
+   "expectRed": "a pan or a zoom reads nothing again"
+  },
+  {
+   "id": "OP-3",
+   "mutant": "pane: 'own' by name is not said (the shipped defect)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return v === \"own\" && __def.pane === \"price\" ? true : undefined;",
+   "to": "return undefined;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "OP-4",
+   "mutant": "a program whose home is its own pane says it too",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return v === \"own\" && __def.pane === \"price\" ? true : undefined;",
+   "to": "return v === \"own\" ? true : undefined;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "says nothing new"
+  },
+  {
+   "id": "OP-5",
+   "mutant": "a line drawn ahead of the newest bar stays on the price chart",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "own_pane: __ownPane(odL.pane)",
+   "to": "own_pane: undefined",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "drawn past the newest bar goes with its line"
+  },
+  {
+   "id": "OP-6",
+   "mutant": "both parts draw every drawing",
+   "file": "app/src/components/chart/engine/paneParts.js",
+   "from": "named.has(o && o.id) !== of.home",
+   "to": "true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "OP-7",
+   "mutant": "a fill stays behind when its lines go",
+   "file": "app/src/components/chart/engine/paneParts.js",
+   "from": "o.family === 'linefill' && named.has",
+   "to": "o.family === 'none' && named.has",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "OP-8",
+   "mutant": "with no own pane the drawing is lost",
+   "file": "app/src/components/chart/engine/paneParts.js",
+   "from": "&& panePartsOf(wholeOfPart(part)).includes('own')",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "no output made an own pane"
+  },
+  {
+   "id": "OP-9",
+   "mutant": "the notes are said twice",
+   "file": "app/src/components/chart/engine/paneParts.js",
+   "from": "...(of.home && notes ? { notes } : {})",
+   "to": "...(notes ? { notes } : {})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "OP-10",
+   "mutant": "the browser's check ignores the drawings (the shipped defect)",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "    if (drawnIn.has(part)) continue\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "nothing is empty, and the check passes it"
+  },
+  {
+   "id": "OP-11",
+   "mutant": "any drawing fills every pane",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "if (drawnIn.has(part)) continue",
+   "to": "if (drawnIn.size) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneOwnPaneDrawings.test.js",
+   "expectRed": "still refused, by name"
+  }
+ ]
+}

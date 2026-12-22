@@ -1,0 +1,168 @@
+/* Watchlist "Edit order" mode (ReorderList.jsx). Rows the size of a finger, a handle at the right edge (where the
+   thumb is on a phone), no animation that runs on its own: rows slide only while a drag moves them. */
+.wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: var(--widget-bg, var(--bg-elevated, #111214));
+  border-bottom: 1px solid var(--widget-divider-strong, var(--border, #2a2b30));
+}
+
+.barText {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted, #a9a59b);
+}
+
+.done {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--ut-gold, #c9a84c);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ut-gold, #c9a84c);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.status {
+  font-size: 12px;
+  color: var(--text-muted, #a9a59b);
+  padding: 0 10px;
+}
+.status:empty { display: none; }
+.status[data-failed] {
+  padding: 6px 10px;
+  color: var(--danger-ink, #f87171);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: relative;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--widget-divider-strong, var(--border, #2a2b30));
+  background: var(--widget-bg, var(--bg-elevated, #111214));
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.rowShifting {
+  transition: transform 0.15s ease;
+}
+
+.rowDragging {
+  z-index: 3;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  background: var(--widget-bg-raised, #1a1b1f);
+}
+
+.sym {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text, #ededed);
+  flex: none;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted, #a9a59b);
+}
+
+.quote {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text, #ededed);
+  flex: none;
+}
+/* text inks, never the candle hues (--gain/--loss fail AA as text in some themes: terminalReachableContrast) */
+.up { color: var(--success-ink); }
+.down { color: var(--danger-ink); }
+
+.handle {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, #a9a59b);
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.handle:active { cursor: grabbing; }
+.handle:focus-visible {
+  outline: 2px solid var(--ut-gold, #c9a84c);
+  outline-offset: -4px;
+  border-radius: 6px;
+}
+
+.remove {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: -10px;
+  margin-right: -10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.remove > span {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  /* an outlined glyph in the danger ink: a filled circle put dark text on a dark red in the light themes */
+  border: 1.5px solid var(--danger-ink);
+  background: transparent;
+  color: var(--danger-ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rowShifting { transition: none; }
+}

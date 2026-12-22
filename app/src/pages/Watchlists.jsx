@@ -195,7 +195,8 @@ import useLongPress, { LONG_PRESS_MS } from '../components/mobile/useLongPress'
 import MoreDoor from '../components/mobile/MoreDoor'
 import useSwipeAction, { mergeHandlers } from '../components/mobile/useSwipeAction'
 import { CHG_MODES, chgDisplay } from './watchlist/chgDisplay'
-import { haptic } from '../lib/nativeBridge'
+import { haptic, reloadNativeWidgets } from '../lib/nativeBridge'
+import ReorderList from './watchlist/ReorderList'
 import { publishWatchlistOrder } from '../lib/watchlistOrder'
 import useBreadthSymbols from '../hooks/useBreadthSymbols'
 import { useFlagged } from '../hooks/useFlagged'
@@ -228,7 +229,7 @@ import { sendCaptureToJournal } from './journal-2-0/lib/sendToJournal'
 import { buildWatchlistCapture } from './charts/widgets/captures/watchlistCapture'
 import { useJournalToast, JournalToast } from './journal-2-0/lib/useJournalToast'
 import CaptureMenu from './journal-2-0/components/CaptureMenu'
-import { writeListIntoCaches, addItemInCaches, removeItemInCaches } from '../lib/watchlistCache'
+import { writeListIntoCaches, addItemInCaches, removeItemInCaches, reorderItemsInCaches } from '../lib/watchlistCache'
 import { menuThemeVars } from '../utils/dividerColor'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
@@ -1543,8 +1544,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const [starred, setStarred] = useState(new Set()) // "listId:SYM" keys
   const [expandedNote, setExpandedNote] = useState(null) // item ID with note open
   const [noteText, setNoteText] = useState('')
-  const [dragItemId, setDragItemId] = useState(null)
-  const [dragOverId, setDragOverId] = useState(null)
+  // Top-tier audit #2: the list whose "Edit order" mode is open (its rows drawn by ReorderList, with drag handles), or null.
+  const [reorderingId, setReorderingId] = useState(null)
   const [importListId, setImportListId] = useState(null)
   const [importText, setImportText] = useState('')
   // TERM-077: the list whose "Save to My Lists" (copy or link) dialog is open.
@@ -1696,21 +1697,32 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     mutateMine()
   }
 
-  function handleDrop(wlId, items) {
-    if (!dragItemId || !dragOverId || dragItemId === dragOverId) { setDragItemId(null); setDragOverId(null); return }
-    const ids = items.map(i => i.id)
-    const fromIdx = ids.indexOf(dragItemId)
-    const toIdx = ids.indexOf(dragOverId)
-    if (fromIdx < 0 || toIdx < 0) { setDragItemId(null); setDragOverId(null); return }
-    ids.splice(fromIdx, 1)
-    ids.splice(toIdx, 0, dragItemId)
-    setDragItemId(null)
-    setDragOverId(null)
-    fetch(`/api/watchlists/${wlId}/reorder`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ item_ids: ids }),
-    }).then(() => mutateMine()).catch(() => {})
+  // ⭐ Top-tier audit #2 (2026-12-22): REORDER WORKS ON EVERY DEVICE. ⚰️ A `handleDrop` lived here that nothing called and
+  // whose drag state nothing set, so PUT /api/watchlists/{id}/reorder had no door and no member could reorder a list.
+  // The "Edit order" mode (list menu) draws the list's rows through ReorderList, which owns the gesture and the optimistic
+  // order on screen; this is its write: every cached read of the lists takes the new order at once (so the list does not
+  // jump back when the mode closes), the server is asked, and on a refusal the caches go back to the old order. The first
+  // successful move also turns the column sort off, so the list then SHOWS the order the member made (a list sorted by
+  // % Chg would hide it); their sort pick is a click away in the header, as before.
+  async function commitReorder(wlId, ids) {
+    const wl = (myLists || []).find(w => w.id === wlId)
+    const before = (wl?.items || []).map(i => i.id)
+    reorderItemsInCaches(wlId, ids)
+    try {
+      const res = await fetch(`/api/watchlists/${wlId}/reorder`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item_ids: ids }),
+      })
+      if (!res || !res.ok) throw new Error(`reorder ${res?.status}`)
+    } catch {
+      if (before.length) reorderItemsInCaches(wlId, before)
+      mutateMine()
+      return false
+    }
+    if (colSort) saveColCfg({ ...colCfg, sort: null })
+    reloadNativeWidgets()   // a Home Screen widget showing this list redraws in the new order
+    return true
   }
 
   function saveNote(wlId, itemId, text) {
@@ -4155,7 +4167,21 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         </div>
         {isOwner && <ListOrigin origin={wl.origin} />}
 
-        {open && (() => {
+        {open && editable && reorderingId === wl.id && (
+          // Top-tier audit #2: Edit order mode. The rows in the list's OWN order (the server's sort_order), with handles.
+          <div className={styles.wlItems}>
+            <ReorderList
+              items={items.map(i => (i.name || !metaData[i.sym]?.name ? i : { ...i, name: metaData[i.sym].name }))}
+              quoteFor={(sym) => sessionQuote(prices[sym])}
+              onCommit={(ids) => commitReorder(wl.id, ids)}
+              onRemove={(sym) => onRowSwipeRemove(sym, wl.id)}   // the same remove-with-Undo a swipe right does
+              onDone={() => setReorderingId(null)}
+              sortNote={colSort ? `Sorted by ${COL_LABELS[colSort.key]?.[0] || 'a column'}. Moving a row switches this list to your own order.` : null}
+              listName={wl.name}
+            />
+          </div>
+        )}
+        {open && !(editable && reorderingId === wl.id) && (() => {
           // ⭐ ONE sort, shared with arrow-key navigation. This used to re-sort the
           // whole list inline on every render — which under a live feed is every
           // quote tick — and its reorder was an O(n²) `find`-in-loop (~3.5M
@@ -5131,6 +5157,18 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 setCtxMenu(null)
               }}>Rename</button>
             )}
+            {ctxMenu.isOwner && ctxMenu.id !== 'flagged' && (() => {
+              const wl = myLists?.find(w => w.id === ctxMenu.id)
+              if (!wl || isLinkedList(wl) || (wl.items || []).length < 2) return null
+              return (
+                <button className={styles.ctxItem} data-menu-id="edit-order" data-testid="watchlist-edit-order" onClick={() => {
+                  setExpandedLists(prev => new Set(prev).add(wl.id))
+                  setAddingToList(null)
+                  setReorderingId(wl.id)
+                  setCtxMenu(null)
+                }}>Edit order</button>
+              )
+            })()}
             <button className={styles.ctxItem} onClick={() => handleCopyList(ctxMenu.symbols)}>
               Copy list to clipboard
             </button>
