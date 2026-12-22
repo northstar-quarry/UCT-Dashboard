@@ -373,6 +373,17 @@ def test_keys_without_the_push_flag_send_nothing(apple, monkeypatch):
     assert svc.send("u1", "/charts?sym=NVDA")["reason"] == "push_off" and apple.calls == []
 
 
+def test_send_direct_on_its_own_is_inert_without_a_sender_and_skips_what_it_cannot_reach(monkeypatch):
+    # the push channel's own answers, for any caller that is not the route (nothing configured: fixture default)
+    assert ap.send_direct("u1", "T", "B", url="/alerts") == {
+        "sent": 0, "pruned": 0, "failed": 0, "skipped": "inert", "reached": []}
+    _arm_apns(monkeypatch)
+    monkeypatch.setattr(apns, "_post", lambda *a, **k: pytest.fail("nothing to send to"))
+    assert ap.send_direct("u1", "T", "B", url="/alerts")["skipped"] == "no_devices"
+    _iphone()
+    assert ap.send_direct("u1", "T", "B", url="/alerts", device="000000000000")["skipped"] == "unknown_device"
+
+
 def test_no_phone_registered_is_a_clear_answer(apple):
     st = svc.status("u1", paid=True)
     assert st["available"] is False and st["reason"] == "no_phone" and st["phones"] == []

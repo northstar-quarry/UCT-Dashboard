@@ -13,11 +13,14 @@ export function phoneNames(phones) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
+// The card's paragraphs have no space of their own; this one starts a second subject.
+const APART = { marginTop: 12 }
+
 export default function SendToPhoneNote() {
   const { can, status } = useSendToPhone({ fresh: true })
   if (can) {
     return (
-      <p data-testid="send-to-phone-note">
+      <p data-testid="send-to-phone-note" style={APART}>
         <strong>Send to my phone</strong> is connected to your {phoneNames(status.phones)}. Use it from a chart&rsquo;s
         Share menu, a ticker&rsquo;s menu, a price alert, a Morning Wire section, a research page or a note&rsquo;s
         Share sheet: your phone gets a notification that opens it in the UCT app. Nothing about what you send is kept.
@@ -26,7 +29,7 @@ export default function SendToPhoneNote() {
   }
   if (status?.reason === 'no_phone') {
     return (
-      <p data-testid="send-to-phone-note">
+      <p data-testid="send-to-phone-note" style={APART}>
         <strong>Send to my phone</strong> opens what you are looking at here in the UCT app on your phone.{' '}
         {status.message}
       </p>

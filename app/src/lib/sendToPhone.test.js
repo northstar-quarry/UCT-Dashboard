@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SEND_TO_PHONE_URL, SENT_FAILED, STATUS_FRESH_MS, canSend, getSendToPhoneStatus, isSenderDevice,
-  loadSendToPhoneStatus, resetSendToPhoneForTests, resolveTarget, sendToPhone, sentSentence, subscribeSendToPhone,
+  loadSendToPhoneStatus, ownStatus, resetSendToPhoneForTests, resolveTarget, sendToPhone, sentSentence, subscribeSendToPhone,
   __setSendToPhoneStatusOffForTests,
 } from './sendToPhone'
 import { setPlaceDetail } from './places'
@@ -100,7 +100,7 @@ describe('the status store', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
     expect(fetchImpl).toHaveBeenCalledWith(SEND_TO_PHONE_URL, { credentials: 'same-origin' })
     expect(a).toBe(b)
-    expect(canSend(a, 'u1')).toBe(true)
+    expect(canSend(a)).toBe(true)
     expect(seen).toHaveLength(1)
     await loadSendToPhoneStatus('u1', { fetchImpl, now: 1000 + STATUS_FRESH_MS - 1 })
     expect(fetchImpl).toHaveBeenCalledTimes(1)
@@ -115,25 +115,35 @@ describe('the status store', () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
   it("another member's answer is never this member's", async () => {
-    await loadSendToPhoneStatus('u1', { fetchImpl: async () => json(YES), now: 1 })
-    expect(canSend(getSendToPhoneStatus(), 'u2')).toBe(false)
+    const first = await loadSendToPhoneStatus('u1', { fetchImpl: async () => json(YES), now: 1 })
+    expect(canSend(first)).toBe(true)
+    expect(ownStatus(getSendToPhoneStatus(), 'u1')).toBe(first)
+    expect(ownStatus(getSendToPhoneStatus(), 'u2')).toBe(null)
+    expect(ownStatus(getSendToPhoneStatus(), null)).toBe(null)
     const fetchImpl = vi.fn(async () => json({ available: false, reason: 'no_phone', message: 'x', phones: [] }))
     const mine = await loadSendToPhoneStatus('u2', { fetchImpl, now: 2 })
     expect(fetchImpl).toHaveBeenCalledTimes(1)
-    expect(canSend(mine, 'u2')).toBe(false)
+    expect(canSend(mine)).toBe(false)
   })
   it.each([
     ['push is not armed', { available: false, reason: 'push_off', message: 'not yet', phones: [] }],
     ['no phone', { available: false, reason: 'no_phone', message: 'none', phones: [] }],
     ['the flag is off', { available: false, reason: 'off', message: 'off', phones: [] }],
     ['available but no phone listed', { available: true, phones: [] }],
+    ['a phone listed but not available (no paid plan)', { available: false, reason: 'plan', phones: [IPHONE] }],
     ['junk', { phones: 'x' }],
   ])('cannot send: %s', async (_name, body) => {
-    expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => json(body) }), 'u1')).toBe(false)
+    expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => json(body) }))).toBe(false)
+  })
+  it('a failed read after a good one keeps the last answer ("not known" is never "no phone")', async () => {
+    await loadSendToPhoneStatus('u1', { fetchImpl: async () => json(YES), now: 1 })
+    const again = await loadSendToPhoneStatus('u1', { fetchImpl: async () => { throw new Error('offline') }, now: 2, force: true })
+    expect(canSend(again)).toBe(true)
+    expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => json({}, 503), now: 3, force: true }))).toBe(true)
   })
   it('a read that fails leaves the control hidden and throws nothing', async () => {
-    expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => { throw new Error('offline') } }), 'u1')).toBe(false)
-    expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => json({}, 503) }), 'u1')).toBe(false)
+    expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => { throw new Error('offline') } }))).toBe(false)
+    expect(canSend(await loadSendToPhoneStatus('u1', { fetchImpl: async () => json({}, 503) }))).toBe(false)
     expect(getSendToPhoneStatus()).toBe(null)
   })
 })

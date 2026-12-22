@@ -92,30 +92,43 @@ function normalize(uid, j, now) {
   }
 }
 
+async function readStatus(uid, fetchImpl, now) {
+  let answer = null
+  try {
+    const r = await fetchImpl(SEND_TO_PHONE_URL, { credentials: 'same-origin' })
+    if (r && r.ok) answer = await r.json()
+  } catch {
+    // ⛔ A read that FAILED is "not known", never "no phone": nothing is stored from it and nothing is said from it.
+    // The last answer this member had stands; with none, the control stays undrawn (it cannot work unconfirmed).
+    answer = null
+  }
+  if (answer) { snap = normalize(uid, answer, now); emit() }
+  return ownStatus(snap, uid)
+}
+
 /**
  * The member's status, asked once and shared: a fresh answer for this member is returned as is, a request already in
- * flight is joined. An answer that could not be read leaves the control hidden (never an error on the page).
+ * flight is joined. Resolves the member's latest answer, or null when there is none (signed out, or never read).
+ * Never rejects.
  */
 export function loadSendToPhoneStatus(uid, { force = false, fetchImpl = fetch, now = Date.now() } = {}) {
   if (!uid || statusOff()) return Promise.resolve(null)
   if (!force && snap && snap.uid === uid && now - snap.at < STATUS_FRESH_MS) return Promise.resolve(snap)
   if (inflight && inflight.uid === uid) return inflight.promise
-  const promise = Promise.resolve()
-    .then(() => fetchImpl(SEND_TO_PHONE_URL, { credentials: 'same-origin' }))
-    .then((r) => (r && r.ok ? r.json() : null))
-    .then((j) => {
-      if (j) { snap = normalize(uid, j, now); emit() }
-      return snap && snap.uid === uid ? snap : null
-    })
-    .catch(() => null)
+  const promise = readStatus(uid, fetchImpl, now)
     .finally(() => { if (inflight && inflight.promise === promise) inflight = null })
   inflight = { uid, promise }
   return promise
 }
 
-/** Can this member send right now? (`status` = the store's snapshot.) Pure. */
-export function canSend(status, uid) {
-  return !!(uid && status && status.uid === uid && status.available && status.phones.length > 0)
+/** The answer that belongs to `uid`, or null: another member's answer is never this member's (a shared computer). Pure. */
+export function ownStatus(status, uid) {
+  return uid && status && status.uid === uid ? status : null
+}
+
+/** Can the member this answer belongs to send right now? `normalize` is where "available" is decided. Pure. */
+export function canSend(status) {
+  return !!status?.available
 }
 
 // ── the send ──────────────────────────────────────────────────────────────────────────────────────
@@ -141,9 +154,13 @@ export async function sendToPhone(target, { device, fetchImpl = fetch } = {}) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: target.url, title: target.title || undefined, device: device || undefined }),
     })
-    j = await r.json().catch(() => null)
   } catch {
     return { ok: false, tone: 'error', message: SENT_FAILED, result: null }
+  }
+  try {
+    j = await r.json()
+  } catch {
+    j = null      // a body that is not JSON (a proxy's error page): the status alone decides, as "could not send"
   }
   if (r.ok && j?.sent === true) return { ok: true, tone: 'info', message: sentSentence(j), result: j }
   if (r.ok && j?.queued === true) return { ok: true, tone: 'info', message: j.message || 'Sending to your phone.', result: j }

@@ -32,7 +32,7 @@ export default function WireSectionSend({ rootRef, html }) {
     if (!root || !html || !can) return undefined
     // A child's effect runs before the page's own: the segment ids may not be written yet. Idempotent.
     markSegmentHeadings(root)
-    const icon = uiconSvgString('phone', { size: 14 })
+    const icon = uiconSvgString('sendToPhone', { size: 14 })
     root.querySelectorAll('.rd-seg-label[id]').forEach((label) => {
       if (label.querySelector(`[${BAR}]`)) return
       label.insertAdjacentHTML('beforeend',

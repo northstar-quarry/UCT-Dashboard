@@ -86,13 +86,17 @@ describe('where it shows', () => {
     expect(await screen.findByRole('button', { name: 'Send to my phone' })).toBeTruthy()
   })
 
-  it('a member change never shows the last member\'s answer', async () => {
+  it('a member change never shows the last member\'s answer, not even while the new one is being read', async () => {
     ui()
     await screen.findByRole('button', { name: 'Send to my phone' })
-    status = () => json({ available: false, reason: 'no_phone', message: 'x', phones: [] })
+    let answer
+    status = () => new Promise((r) => { answer = () => r(json({ available: false, reason: 'no_phone', message: 'x', phones: [] })) })
     act(() => { publishPrefsUser('u2') })
-    await waitFor(() => expect(screen.queryByTestId('send-to-phone')).toBe(null))
-    expect(reads()).toHaveLength(2)
+    // the read for u2 has not answered: u1's "yes" must already be gone
+    expect(screen.queryByTestId('send-to-phone')).toBe(null)
+    await waitFor(() => expect(reads()).toHaveLength(2))
+    await act(async () => { answer() })
+    expect(screen.queryByTestId('send-to-phone')).toBe(null)
   })
 
   it('on a phone: nothing, and no request', async () => {
@@ -213,9 +217,10 @@ describe('where it is placed', () => {
   const read = (rel) => fs.readFileSync(path.join(here, rel), 'utf8')
   it.each([
     ['the ticker menu (right-click, long-press, the hub\'s more door)', './TickerActions.jsx', /<SendToPhone ticker=\{sym\}/],
+    ['the ticker hub, as one more action tile', './mobile/TickerHubSheet.jsx', /<SendToPhone ticker=\{sym\} className=\{styles\.action\}/],
     ['the chart\'s Share menu', './chart/ScreenshotPopover.jsx', /<SendToPhone chart=\{phone\}/],
     ['a price alert\'s row', '../pages/AlertsCenter.jsx', /<SendToPhone alert=\{\{ symbol: sym, id: r\.id \}\}/],
-    ['each Morning Wire segment', '../pages/MorningWire.jsx', /<WireSectionSend rootRef=\{rundownRef\}/],
+    ['each Morning Wire segment', '../pages/MorningWire.jsx', /<SendToPhoneWire rootRef=\{rundownRef\}/],
     ['a research page', '../pages/research/ResearchHeader.jsx', /<SendToPhone path=\{`\/research\//],
     ['a Notebook note\'s Share sheet', '../pages/journal-2-0/components/notebook/NoteSharePanel.jsx', /<SendToPhone path=\{`\/journal\/notebook\?note=/],
   ])('%s', (_name, file, mount) => {
@@ -225,9 +230,10 @@ describe('where it is placed', () => {
     expect(read('./StockChart.jsx')).toMatch(/phone=\{\{ symbol: sym, tf: resolvedTf \}\}/)
   })
   it('no host imports the control itself: only the lazy mount', () => {
-    for (const f of ['./TickerActions.jsx', './chart/ScreenshotPopover.jsx', '../pages/AlertsCenter.jsx',
-      '../pages/research/ResearchHeader.jsx', '../pages/journal-2-0/components/notebook/NoteSharePanel.jsx']) {
-      expect(read(f)).not.toMatch(/from '[^']*SendToPhoneButton'/)
+    for (const f of ['./TickerActions.jsx', './mobile/TickerHubSheet.jsx', './chart/ScreenshotPopover.jsx', '../pages/AlertsCenter.jsx',
+      '../pages/MorningWire.jsx', '../pages/research/ResearchHeader.jsx',
+      '../pages/journal-2-0/components/notebook/NoteSharePanel.jsx']) {
+      expect(read(f)).not.toMatch(/from '[^']*(SendToPhoneButton|WireSectionSend)'/)
     }
   })
 })

@@ -14,7 +14,7 @@ import UIcon from './ui/UIcon'
 import { showAppToast } from '../lib/appToast'
 import { onPrefsUserChange, prefsUser } from '../lib/prefsSession'
 import {
-  canSend, getSendToPhoneStatus, isSenderDevice, loadSendToPhoneStatus, resolveTarget, sendToPhone,
+  canSend, getSendToPhoneStatus, isSenderDevice, loadSendToPhoneStatus, ownStatus, resolveTarget, sendToPhone,
   subscribeSendToPhone,
 } from '../lib/sendToPhone'
 import styles from './SendToPhoneButton.module.css'
@@ -40,8 +40,8 @@ export function useSendToPhone({ fresh = false } = {}) {
   useEffect(() => {
     if (uid && sender) loadSendToPhoneStatus(uid, { force: fresh })
   }, [uid, sender, fresh])
-  const mine = sender && uid && status && status.uid === uid ? status : null
-  return { can: !!mine && canSend(mine, uid), status: mine }
+  const mine = sender ? ownStatus(status, uid) : null
+  return { can: canSend(mine), status: mine }
 }
 
 /** True when the control may be drawn for the signed-in member on this device. */
@@ -54,7 +54,7 @@ export const useCanSendToPhone = () => useSendToPhone().can
  * `iconOnly` hides the words (the name stays for a screen reader). `onSent` runs after a send that went.
  */
 export default function SendToPhoneButton({
-  ticker, chart, alert, path, title, label = LABEL, ariaLabel, className, iconClassName, iconSize = 14, iconStyle,
+  ticker, chart, alert, path, title, label = LABEL, ariaLabel, className, iconClassName, iconSize, iconStyle,
   iconOnly = false, onSent, testId = 'send-to-phone',
 }) {
   const uid = useMemberId()
@@ -78,7 +78,8 @@ export default function SendToPhoneButton({
     }
   }
 
-  const icon = <UIcon name="phone" size={iconSize} style={iconStyle} />
+  // alone in a list row the glyph is the whole cue, so it is drawn a little larger than beside its words
+  const icon = <UIcon name="sendToPhone" size={iconSize || (iconOnly ? 17 : 14)} style={iconStyle} />
   return (
     <button
       type="button"
