@@ -9,15 +9,21 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
+import { createRequire } from 'node:module'
 import { installRenderCause } from './renderCauseProbe'
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-// ONE probe for the file, installed as the rig does (before anything of the app is imported). vitest loads react-dom
-// outside its module registry, already evaluated, so React never calls the hook by itself here: the tests hand the
-// probe what react-dom hands it in a browser (`inject` with React's dispatcher holder, each commit's root).
+// ONE probe for the file, installed as the rig does: before react-dom evaluates. vitest's own react-dom was evaluated
+// by the setup file, before any hook existed, so the probe tests load a FRESH react-dom (Node's module cache cleared of
+// it) that finds the hook and reports to it by itself, exactly as the bundle's does in the rig's browser.
 const PROBE = installRenderCause(window)
-const HOOK = window.__REACT_DEVTOOLS_GLOBAL_HOOK__
+globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__ = window.__REACT_DEVTOOLS_GLOBAL_HOOK__
+const nodeRequire = createRequire(import.meta.url)
+for (const k of Object.keys(nodeRequire.cache)) if (/[\\/]node_modules[\\/](react-dom|scheduler)[\\/]/.test(k)) delete nodeRequire.cache[k]
+const React = nodeRequire('react')
+const { createRoot } = nodeRequire('react-dom/client')
+const { flushSync } = nodeRequire('react-dom')
 
 beforeEach(() => { vi.resetModules(); delete window.__uctRenderCause })
 afterEach(() => { delete window.__uctRenderCause })
@@ -80,22 +86,11 @@ describe('the probe belongs to the rig, never to the app', () => {
 describe('the probe on real React', () => {
   // a stack by its row: each take carries the rows recorded since the one before (`sBase` = the first row's number)
   const stackOf = (takes, id) => { for (const t of takes) if (id >= t.sBase && id < t.sBase + t.s.length) return t.s[id - t.sBase]; return undefined }
-  let injected = false
   async function boot() {
     window.__uctRenderCause = PROBE
     PROBE.start(); PROBE.take()
-    const React = await import('react')
-    const { createRoot } = await import('react-dom/client')
-    const { flushSync } = await import('react-dom')
     const { noteRender } = await import('./renderCause')
-    if (!injected) { HOOK.inject({ currentDispatcherRef: React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE }); injected = true }
-    const mk = () => {
-      const el = document.createElement('div'), root = createRoot(el)
-      const fiberRoot = el[Object.keys(el).find((k) => k.startsWith('__reactContainer$'))].stateNode
-      // one synchronous update = one commit, handed to the probe as react-dom does after it
-      const sync = (fn) => { flushSync(fn); HOOK.onCommitFiberRoot(1, fiberRoot, 2) }
-      return { el, root, sync }
-    }
+    const mk = () => { const el = document.createElement('div'); return { el, root: createRoot(el), sync: flushSync } }
     return { RC: PROBE, React, mk, noteRender }
   }
 
