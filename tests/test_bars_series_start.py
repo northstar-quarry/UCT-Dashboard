@@ -57,7 +57,7 @@ def reused(store, monkeypatch):
     bars_series_start._reset_for_tests()
 
 
-_REAL_HW = (bars_series_start.high_water, bars_series_start._raise_hw)
+_REAL_HW = (bars_series_start.high_water, bars_series_start._raise_hw, bars_series_start.floor)
 
 
 @pytest.fixture(autouse=True)
@@ -67,12 +67,14 @@ def _no_high_water(monkeypatch, tmp_path):
     monkeypatch.setenv(bars_series_start.HW_ENV, str(tmp_path / "hw.json"))
     monkeypatch.setattr(bars_series_start, "high_water", lambda: 0)
     monkeypatch.setattr(bars_series_start, "_raise_hw", lambda t: None)
+    monkeypatch.setattr(bars_series_start, "floor", lambda: 0)        # (the table's floor too: r2, F2)
 
 
 @pytest.fixture
 def hw(monkeypatch, tmp_path):
     monkeypatch.setattr(bars_series_start, "high_water", _REAL_HW[0])
     monkeypatch.setattr(bars_series_start, "_raise_hw", _REAL_HW[1])
+    monkeypatch.setattr(bars_series_start, "floor", _REAL_HW[2])
     bars_series_start._reset_for_tests()
     return tmp_path / "hw.json"
 
