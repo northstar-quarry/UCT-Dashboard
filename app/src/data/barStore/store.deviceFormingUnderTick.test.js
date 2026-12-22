@@ -124,18 +124,21 @@ describe('the device\'s forming row is never lost to a flat tick bar of its own 
 
   it('FT4 a PUSHED bar of that bucket, newer than the device\'s last minute, is not a tick\'s: this rule leaves it the push\'s', async () => {
     // (the frame's newest trade is 10:07:25, the device's copy complete through 10:07:00: the push is the newer of the two.
-    // Which wins when a pushed bar is OLDER than the device's row is another rule's, not judged here.)
+    // Which wins when a pushed bar is OLDER than the device's row is another rule's, not judged here: reducer
+    // `_pushedBehind`, store.deviceStalePushedBar. That rule reads the frame's `rev`, the broadcaster's millisecond clock
+    // (api/services/bar_broadcaster.py), so the frame here carries one: a `rev` that is not a time proves nothing there.)
+    const REV = (NOW_S + 30) * 1000
     const { store } = boot()
     const key = keyOf({ sym: 'FTK', tf: '5' })
     store.registry.acquire(key)
     vi.setSystemTime((NOW_S + 30) * 1000)
-    store.registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: 'FTK', t: T5, o: 52, h: 52.8, l: 51.6, c: 52.4, v: 1500, rev: 3, trade_ts: (NOW_S + 25) * 1000 } })
+    store.registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: 'FTK', t: T5, o: 52, h: 52.8, l: 51.6, c: 52.4, v: 1500, rev: REV, trade_ts: (NOW_S + 25) * 1000 } })
     expect(store.peek(key).developing?.src, 'NON-VACUITY: the frame was taken').toBe(DEV_SRC.PUSH)
     await store.persist.refreshDevice(key, { urgent: true })
     const s = store.peek(key)
     expect(s.source).toBe('device')
     expect(ohlcv(s.developing)).toEqual({ t: T5, o: 52, h: 52.8, l: 51.6, c: 52.4, v: 1500 })
-    expect([s.developing.src, s.developing.rev, s.developing.ticked]).toEqual([DEV_SRC.PUSH, 3, undefined])
+    expect([s.developing.src, s.developing.rev, s.developing.ticked]).toEqual([DEV_SRC.PUSH, REV, undefined])
     store.dispose()
   })
 

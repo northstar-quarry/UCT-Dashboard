@@ -128,7 +128,7 @@ import { CLEAN } from './engine/repaintVerdict'
 // ⭐ UCT SIGNATURE (owner 11-15, the approved Chart Settings Lab). The tab's look lives in its OWN
 // module.
 import ui from './ChartSettingsIndicators.module.css'
-import { kindOf as definitionKindOf, copyVerdict } from './builder/definitionActions'
+import { kindOf as definitionKindOf, copyVerdict, editDoorOf } from './builder/definitionActions'
 import { SEED_MAX } from './builder/agentSeams'
 import { plainWordsNotSent } from './pane/modifyDoor'
 import { indicatorTemplatesEnabled } from './builder/indicatorTemplates'
@@ -283,7 +283,9 @@ import { panePartsOf, hiddenPanesOf, partInstanceId, expandPaneKeys, PANE_PART_L
 import { moveSeriesWithinPane, moveSeriesTo, canMoveSeries } from './engine/paneSeriesOrder'
 import { safeCssColour } from './engine/objectColour'
 import { tagRestatesName } from './shortTag'
-import YourIndicatorActions from './YourIndicatorActions'
+import YourIndicatorActions, { nameOfDefinition } from './YourIndicatorActions'
+import YourIndicatorManage from './YourIndicatorManage'
+import { isStoredIndicator } from './builder/ownIndicator'
 import IndicatorVersionHistory from './IndicatorVersionHistory'
 
 /** A number input's width: 70px floor, wider for a longer value (its characters plus the spinner and padding). */
@@ -3113,10 +3115,10 @@ export default function ChartSettingsIndicators({
                   <span>Change it with the UCT Agent</span><Icon name="spark" size={13} className={styles.spark} />
                 </button>
               )}
-              {doorKind === 'user' && (
+              {doorKind === 'user' && editDoorOf(def) && (
                 <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-edit-formula"
                   onClick={() => { setMoreOpen(false); definitionDoors.editFormula(def.id) }}>
-                  <span>Open in formula builder</span>
+                  <span>{editDoorOf(def) === 'script' ? 'Open in script editor' : 'Open in formula builder'}</span>
                 </button>
               )}
               <button type="button" role="menuitem" className={styles.menuItem} data-testid="inspector-custom-copy"
@@ -4278,11 +4280,21 @@ export default function ChartSettingsIndicators({
               click from also adding the row. */}
           {row.userDefined && definitionDoors && (() => {
             const d = registry?.getDefinition?.(row.id) || null
-            if (!d || definitionKindOf(d) !== 'user') return null
+            if (!d) return null
+            // ⭐⭐ (2026-12-21) RENAME AND DELETE, on every indicator the member has saved (`YourIndicatorManage`): this is
+            // the list the full-list refusal sends them to ("Delete one under Your indicators"), and it had no delete.
+            const manage = isStoredIndicator(d.id) ? (
+              <YourIndicatorManage key={d.id} defId={d.id} name={nameOfDefinition(d) || row.name || ''}
+                actionClassName={styles.resAction} askClassName={styles.resAsk} inputClassName={styles.resNameInput}
+                problemClassName={styles.resProblem} />
+            ) : null
+            if (definitionKindOf(d) !== 'user') {
+              return manage ? <span className={styles.resActions} data-testid="your-indicator-manage">{manage}</span> : null
+            }
             // ⭐ R1 (2026-11-17) — the doors are `YourIndicatorActions` (its own tested file), which adds
             // "Run over a list": the Screener's existing run flow, opened on this indicator.
             return <YourIndicatorActions def={d} doors={definitionDoors}
-              className={styles.resActions} actionClassName={styles.resAction} />
+              className={styles.resActions} actionClassName={styles.resAction}>{manage}</YourIndicatorActions>
           })()}
           {/* ⚠️⚠️ EXCEPT FOR A SECURITY, WHERE THE "DESCRIPTION" IS THE INSTRUMENT'S
               NAME. `securityResults` builds a ticker row as `name: QQQ`,

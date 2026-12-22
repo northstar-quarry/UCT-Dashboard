@@ -112,6 +112,7 @@ import { detectDialect } from '../engine/ast/dialect'
 import {
   useUserDefinitions, saveUserDefinition, deleteUserDefinition, recordStatusHeadline, dismissRecheck,
 } from '../../../hooks/useUserDefinitions'
+import { notDeletedLine } from './ownIndicator'
 import FormulaField, { evaluateFormula, canSaveFormula, SHEET } from './FormulaField'
 import { manifestFromPlacements } from './pineParamManifest'
 import { carryPriorParamIds, savedParamManifest, carryNotice, inputPlaces } from './paramCarry'
@@ -2137,9 +2138,14 @@ export default function BuilderSheet({
   // member needs to see WHICH formula they are about to lose. `pendingDelete`
   // holds that row's id, so exactly one row can be armed at a time.
   const [pendingDelete, setPendingDelete] = useState(null)
+  // ⭐⭐ (2026-12-21) A DELETE THAT DID NOT HAPPEN SAYS SO, in the row it was asked on. The answer used to be ignored:
+  // the question closed and the formula simply stayed, with no word about why.
+  const [deleteProblem, setDeleteProblem] = useState(null)
   const remove = useCallback(async (defId) => {
-    await deleteUserDefinition(defId)
+    let res = null
+    try { res = await deleteUserDefinition(defId) } catch { res = null }
     setPendingDelete(null)
+    setDeleteProblem(res && res.ok ? null : { defId, text: notDeletedLine(res) })
   }, [])
 
 
@@ -2788,8 +2794,11 @@ export default function BuilderSheet({
                             type="button"
                             className={styles.rowBtn}
                             aria-label={`Delete ${rowName}`}
-                            onClick={() => setPendingDelete(row.def_id)}
+                            onClick={() => { setDeleteProblem(null); setPendingDelete(row.def_id) }}
                           ><UIcon name="trash" size={14} /></button>
+                        )}
+                        {deleteProblem && deleteProblem.defId === row.def_id && (
+                          <span className={styles.deleteAsk} role="alert" data-testid="builder-delete-problem">{deleteProblem.text}</span>
                         )}
                       </li>
                     )
