@@ -117,6 +117,16 @@ _DROP_REL_FACTOR = 0.5
 _BASELINE_WINDOW = 20        # trailing non-null readings used for the median
 _HISTORY_RETENTION_DAYS = 30
 
+# A per-ticker field is read on 25 names, about half of them redrawn at random, so one reading moves by several
+# points around the true rate: ticker_name really sits near 92% against a 95% floor, and its single readings ran
+# 84..100%, crossing the floor both ways all day (~120 alerts in 48 h, 2026-12-22). The FLOOR is therefore judged
+# on the sample-weighted rate of the last few readings; `blank`, `drop` and a reading more than _FLOOR_FAR_PP under
+# the floor stay on the single reading, so an outage still alerts on its first cycle.
+_FLOOR_POOL = 12
+_FLOOR_FAR_PP = 0.15
+_SAMPLED_FIELDS = frozenset({"price_target", "consensus", "beat_history", "ticker_name", "ticker_industry",
+                             "transcript", "analyst_actions"})
+
 # Always-audited liquid names — a degradation on these is impossible to miss.
 _PRIORITY = (
     "AAPL", "NVDA", "MSFT", "AMZN", "META", "GOOGL", "AVGO", "TSLA", "JPM", "WMT",
@@ -264,6 +274,25 @@ def _recent_baseline(field: str, k: int | None = None) -> float | None:
     return (vals[mid - 1] + vals[mid]) / 2.0
 
 
+def _pooled_rate(field: str, observed: float | None, sample: int) -> float | None:
+    """This reading and up to `_FLOOR_POOL - 1` before it, weighted by sample. None = this cycle measured nothing.
+    An outage-level reading (more than _FLOOR_FAR_PP under the floor) ends the pool: it was judged on its own, and
+    counting it would keep a healed field in defect, so its next real breach would be silent."""
+    if observed is None or sample <= 0:
+        return None
+    try:
+        with _connect_history() as conn:
+            rows = conn.execute(
+                "SELECT observed, sample FROM coverage_history WHERE field = ? AND observed IS NOT NULL "
+                "AND sample > 0 ORDER BY ts DESC LIMIT ?", (field, _FLOOR_POOL - 1)).fetchall()
+    except Exception:  # pragma: no cover - no history: the reading speaks for itself
+        rows = []
+    far = (_FIELD_SPECS[field]["floor"] or 0.0) - _FLOOR_FAR_PP
+    healthy = next((i for i, (o, _n) in enumerate(rows) if o < far), len(rows))
+    rows = [(observed, sample), *rows[:healthy]]
+    return sum(o * n for o, n in rows) / sum(n for _o, n in rows)
+
+
 def _load_prev_defect_fields() -> set[str]:
     """The set of fields that were already in defect as of the last cycle —
     from disk, so a redeploy doesn't turn a standing defect back into news."""
@@ -313,7 +342,8 @@ def _prune_history() -> None:
 
 # ── Defect classification (pure — the primary unit-test surface) ──────────────
 def _evaluate_field(field: str, observed: float | None, sample: int,
-                     baseline: float | None, provider_moved: bool) -> dict | None:
+                     baseline: float | None, provider_moved: bool,
+                     pooled: float | None = None) -> dict | None:
     """Decide whether `field`'s reading this cycle is a defect.
 
     `observed`/`sample` of (None, 0) means "not measured" — NEVER treated as
@@ -327,10 +357,14 @@ def _evaluate_field(field: str, observed: float | None, sample: int,
         return None
     spec = _FIELD_SPECS[field]
 
+    # the floor's reading: pooled where the caller has one, the single reading otherwise (see _FLOOR_POOL)
+    floor_rate = observed
+    if pooled is not None and spec["floor"] is not None and observed >= spec["floor"] - _FLOOR_FAR_PP:
+        floor_rate = pooled
     kind = None
     if observed == 0.0:
         kind = "blank"
-    elif spec["floor"] is not None and observed < spec["floor"]:
+    elif spec["floor"] is not None and floor_rate < spec["floor"]:
         kind = "floor_breach"
     elif (baseline is not None
           and (baseline - observed) >= _DROP_ABS_PP
@@ -343,7 +377,7 @@ def _evaluate_field(field: str, observed: float | None, sample: int,
     provider = "provider_throttled" if provider_moved else "data_missing"
     return {
         "field": field,
-        "observed": round(observed, 4),
+        "observed": round(floor_rate if kind == "floor_breach" else observed, 4),
         "floor": spec["floor"],
         "sample": sample,
         "provider": provider,
@@ -563,8 +597,8 @@ def _calendar_forward_multisource_rate(today: object = None) -> dict:
 
     Reads two ALREADY-COMPUTED things and nothing else — `_days_for_date` (a
     pure cache lookup, same idiom as `_calendar_hour_rate`) for the denominator,
-    and `calendar._LAST_LIVE_COVERAGE`, the report the merge itself writes, for
-    the numerator. No network, and it never triggers a calendar build.
+    and `calendar.live_coverage_report()`, the report the merge itself writes
+    (kept across a restart with the week it measured), for the numerator. No network, and it never triggers a calendar build.
 
     Splitting them that way is deliberate: the denominator does NOT come from
     the merge's own report, so **the merge being unwired reads as 0%**
@@ -580,7 +614,7 @@ def _calendar_forward_multisource_rate(today: object = None) -> dict:
         today = datetime.now(_ET).date()
     try:
         week = _cal._week_dates()
-        report = (_cal._LAST_LIVE_COVERAGE or {}).get("days") or {}
+        report = _cal.live_coverage_report().get("days") or {}
     except Exception:  # pragma: no cover — never break the cycle on this
         return {"observed": None, "sample": 0}
 
@@ -796,7 +830,8 @@ def run_cycle(now=None) -> dict:
         baseline = _recent_baseline(field)
         provider_moved = bool(spec["finnhub_touching"] and "finnhub" in moved)
 
-        defect = _evaluate_field(field, observed, sample, baseline, provider_moved)
+        pooled = _pooled_rate(field, observed, sample) if field in _SAMPLED_FIELDS else None
+        defect = _evaluate_field(field, observed, sample, baseline, provider_moved, pooled)
         _record_history(field, observed, sample, ts)  # AFTER baseline lookup
         fields_state[field] = {"observed": observed, "sample": sample, "floor": spec["floor"]}
 

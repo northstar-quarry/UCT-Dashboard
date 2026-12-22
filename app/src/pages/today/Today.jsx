@@ -51,6 +51,14 @@ function greeting(now = new Date()) {
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
 const fmtPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
 const fmtPx = (v) => (v == null ? '—' : v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(2))
+/** What VoiceOver / TalkBack reads for a quote row: "NVDA, 181.20, up 2.30 percent" (", delayed" when stale). */
+export function quoteLabel(sym, px, chg, stale = false) {
+  const parts = [sym]
+  if (px != null) parts.push(fmtPx(px))
+  if (chg != null) parts.push(chg === 0 ? 'unchanged' : `${chg > 0 ? 'up' : 'down'} ${Math.abs(chg).toFixed(2)} percent`)
+  if (stale) parts.push('delayed')
+  return parts.join(', ')
+}
 
 /** The Wire's lead, as text: the first paragraph of the rundown with real words in it. */
 export function wireLead(html) {
@@ -180,16 +188,20 @@ export function alertLevelText(x) {
 
 function QuoteRows({ syms, empty }) {
   const navigate = useNavigate()
-  const { prices } = useRealtimePrices(syms)
+  const { prices, staleSymbols } = useRealtimePrices(syms)
   if (!syms.length) return <p className={styles.muted}>{empty}</p>
   return (
     <ul className={styles.list}>
       {syms.map((s) => {
         const q = prices?.[s]
         const chg = num(q?.change_pct)
+        // Top-tier audit #5: a symbol the stream reports stale (every live source quiet during the session; never when the
+        // market is closed) is dimmed, so an old number never reads as live. #14: the row reads as one sentence.
+        const stale = !!staleSymbols?.has(s)
         return (
           <li key={s}>
-            <button type="button" className={styles.row} onClick={() => navigate(`/charts?sym=${encodeURIComponent(s)}`)}>
+            <button type="button" className={styles.row} onClick={() => navigate(`/charts?sym=${encodeURIComponent(s)}`)}
+              aria-label={quoteLabel(s, num(q?.price), chg, stale)} data-stale={stale ? '' : undefined}>
               <span className={styles.sym}>{s}</span>
               <span className={styles.px}>{fmtPx(num(q?.price))}</span>
               <span className={`${styles.chg} ${chg == null ? '' : chg >= 0 ? styles.up : styles.down}`}>{fmtPct(chg)}</span>

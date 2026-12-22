@@ -96,7 +96,7 @@ import { toRenderState } from './objectRenderState'
 import { createPortedUnderlay } from './portedUnderlay.js'
 import { drawingHosts } from './objectPriceMap.js'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
-import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, fitsFarDrawings, drawingsRangeWithRoom, priceRangeHeld, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
+import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, boxTextInView, fitsFarDrawings, drawingsRangeWithRoom, priceRangeHeld, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
 // ⭐ C43 — a script whose own `runtime.error` is reached draws nothing; the
 // binder is where that is known per INSTANCE, so it publishes the sentence for
 // the disclosure strip (`runtimeErrorNotice.js`), exactly as the object layer
@@ -1999,6 +1999,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
         // a Deepvue port's drawings lie under the candles (`portedUnderlay.js`), and its labels do not avoid them (`objectCanvas.js`)
         if (fitsWholeLines(def)) rstate0.ported = true
+        if (boxTextInView(def)) rstate0.boxTextInView = true
         let rstate = rstate0
         let rIds = payload.live.map((o) => o.id)
         let rBars = payload.live.map((o) => o.createdBar)
