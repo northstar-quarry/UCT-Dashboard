@@ -40,8 +40,6 @@ import re
 import sys
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
-
 OUT_DIR = Path(__file__).parent / "mobile_audit_out"
 
 VIEWPORTS = {
@@ -751,6 +749,9 @@ def main():
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     report = {"base": base, "results": []}
+
+    # here, not at the top: the pure rails (tests/test_mobile_quality_gates.py) run where no browser is installed
+    from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
         if args.engine == "webkit":
