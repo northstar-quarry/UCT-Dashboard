@@ -82,6 +82,10 @@ def test_the_read_door_starts_a_reused_symbol_at_its_current_company(reused, mon
     # ... and nothing else moves: a symbol outside the table (the same hole), the daily series, a raw read
     assert len(_all("PLAIN")) == whole
     assert len(bars_sqlite.get_bars("REUSED", "D", 1000)) == len(OLD + NEW)
+    stored = [(START_KEY - 86400, 1.0, 1.0, 1.0, 1.0, 1), (START_KEY + 86400, 1.0, 1.0, 1.0, 1.0, 1)]
+    for tf in ("D", "W", "M", "240"):                    # the rule's own guard, asked directly: intraday series only
+        assert bars_series_start.clip("REUSED", tf, stored) is stored, tf
+    assert bars_series_start.clip("REUSED", "15", stored) == stored[1:]
     with bars_corrections.raw_reads():
         assert len(_all("REUSED")) == whole
         assert bars_sqlite.get_bars_first("REUSED", "15", 1)[0][0] < START_KEY
@@ -101,11 +105,14 @@ def test_dry_is_the_default_changes_nothing_and_names_the_symbol(reused, monkeyp
     said = [r.getMessage() for r in caplog.records if "[series-start] (dry)" in r.getMessage()]
     assert said and f"REUSED:1/{len(OLD) * ROWS_A_DAY}" in said[0] and "PLAIN" not in said[0], said
     assert bars_series_start.cut_key("REUSED", "15") is None and bars_series_start.cut_day("REUSED", "15") is None
-    # off: the same rows, and nothing is counted
+    # off: the same rows, and nothing is counted or said
     _on(monkeypatch, "0")
     bars_series_start._reset_for_tests()
     monkeypatch.setattr(bars_series_start, "_table", lambda: {"REUSED": (START, START_KEY)})
-    assert len(_all("REUSED")) == whole and bars_series_start._dry == {}
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger=bars_series_start.log.name):
+        assert len(_all("REUSED")) == whole
+    assert bars_series_start._dry == {} and not caplog.records
 
 
 def test_a_dated_window_before_the_current_company_settles_empty_with_the_listings_first_rows(reused, monkeypatch):

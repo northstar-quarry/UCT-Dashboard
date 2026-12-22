@@ -98,9 +98,6 @@ def test_only_a_symbol_dark_before_its_current_run_is_dark():
         "2003-09": e("2003-09-10", "2003-09-30"), "2024Q1": e("2024-01-02", "2024-03-29"),
         "2024-12": e("2024-12-02", "2024-12-31")}}}}
     assert I.dark_symbols(spans, [MMA]) == {}
-    # a run the vendor dates on its own archive floor says nothing
-    floor = dict(MMA, events=[{"date": "2003-09-10", "ticker": "MMA"}])
-    assert I.dark_symbols(lake(), [floor]) == {}
     # a stitched entry is another symbol's piece: it is never read as this symbol's own bars
     stitched = lake()
     stitched["MMA"]["series"]["1"] = {"2024-03": e("2024-03-28", "2024-03-28"),

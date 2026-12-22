@@ -65,7 +65,8 @@ HOLDERS_FILE = Path(__file__).resolve().parent / "prior_holders.json"
 #: A symbol nobody traded for this many calendar days before its current run starts a new listing
 #: (api/services/listing_break.GAP_STANDALONE_DAYS: tests/test_history_lake_identity.py pins them equal).
 DARK_DAYS = 150
-#: The vendor's events begin on its own archive floor (2003-09-10): a run dated there says nothing.
+#: The vendor's events begin on its own archive floor (2003-09-10): a run dated there says nothing a dated window
+#: could use (symbol_since.py). The lake holds no bar before that floor, so the proofs below need no such bound.
 MIN_SINCE = "2003-10-01"
 #: The series whose entries say where a symbol's bars are (the finest pieces first: a month, a quarter, a year).
 _SPAN_SERIES = ("1", "5", "15", "30", "60", "60e")
@@ -159,14 +160,14 @@ def _own_spans(doc: dict) -> List[tuple]:
 
 def dark_symbols(indexes: Dict[str, dict], records: Iterable[dict], days: int = DARK_DAYS) -> Dict[str, dict]:
     """{symbol: {"last": epoch of its last bar before the run, "first": epoch of the run's first bar or None}} for
-    every symbol with a usable run start (`current_since`, after the vendor's floor) that holds bars before the
-    run and NONE in the `days` before the run's first bar. An entry that spans the run's first day hides where
+    every symbol with a usable run start (`current_since`) that holds bars before the run and NONE in the `days`
+    before the run's first bar. An entry that spans the run's first day hides where
     its bars stop: the symbol is not dark (never cut on doubt)."""
     out: Dict[str, dict] = {}
     for r in records:
         t, since = r.get("ticker"), current_since(r)
         doc = indexes.get(t)
-        if doc is None or since is None or since < MIN_SINCE:
+        if doc is None or since is None:
             continue
         vf = et_midnight(since)
         spans = _own_spans(doc)
@@ -212,7 +213,7 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
         since = ev[i][0]
         cut = any(d < since and t != T and _same_company(w, me) is False for d, w, t in claims.get(T, ()))
         proof = None
-        if not cut and since >= MIN_SINCE:
+        if not cut:
             h = holders.get(T)
             if h is not None and h["asof"] < since and _same_company(
                     (h.get("cik") or None, h.get("composite_figi") or None), me) is False:
