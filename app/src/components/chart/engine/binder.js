@@ -93,7 +93,7 @@ import { startLatchedOf } from './runtime/startLatched.js'
 import { drawsTradeMarkers, memberTradeMarkers, tradeMarkerObjects, publishTradeMarkers, markersWithheldWith,
   joinMarkersToState } from './runtime/tradeMarkers.js'
 import { toRenderState } from './objectRenderState'
-import { createLabelUnderlay } from './labelUnderlay.js'
+import { createPortedUnderlay } from './portedUnderlay.js'
 import { drawingHosts } from './objectPriceMap.js'
 import { drawsHouseTable, tableNameOf, tablePanelOn, tablePositionOf } from './objectTableLook.js'
 import { anchorOptions, drawingsRange, needsScale, drawingsRangeNearPrice, candlesInView, linesRangeNearPrice, fitsLinesNearPrice, fitsWholeLines, NEAR_PRICE_REACH, rangesTogether } from './drawingAnchor.js'
@@ -1997,8 +1997,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           rstate0.labelSpacing = true
           if (def.placement && def.placement.target === 'price') rstate0.labelBars = bars
         }
-        // a Deepvue port's labels do not avoid candles (`objectCanvas.js`) and are drawn under them (`labelUnderlay.js`)
-        if (fitsWholeLines(def) && rstate0.labels.length) rstate0.portedLabels = true
+        // a Deepvue port's drawings lie under the candles (`portedUnderlay.js`), and its labels do not avoid them (`objectCanvas.js`)
+        if (fitsWholeLines(def)) rstate0.ported = true
         let rstate = rstate0
         let rIds = payload.live.map((o) => o.id)
         let rBars = payload.live.map((o) => o.createdBar)
@@ -4104,7 +4104,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     // ⛔ A failure here costs the shading and nothing else.
     const paintsDrawn = attempt(() => syncPaints(ctx, instances, columns, bars, adjustTime, next)).value || null
     // …and after them, so a script's labels lie over its own background
-    attempt(() => syncLabelUnderlays(ctx, adjustTime))
+    attempt(() => syncPortedUnderlays(ctx, adjustTime))
 
     // ── ⭐⭐ THE NOTES CHANNEL: A FILL WITH NO VISIBLE HOST IS SAID, NOT DROPPED ──
     //
@@ -4309,23 +4309,23 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     for (const id of [...drawingAnchors.keys()]) if (!keep.has(id)) dropAnchor(id)
   }
 
-  /** (2026-12-22) A PASTED DEEPVUE INDICATOR'S LABELS HANG UNDER THE CANDLES (`labelUnderlay.js`): on the series that places
+  /** (2026-12-22) A PASTED DEEPVUE INDICATOR'S DRAWINGS HANG UNDER THE CANDLES (`portedUnderlay.js`): on the series that places
    *  its drawings, once every series and anchor of this sync exists. An instance with none makes nothing. The object layer
-   *  takes them off again (hidden, deleted, no labels, torn down). */
+   *  takes them off again (hidden, deleted, nothing to draw, torn down). */
   const hangUnderlay = (series, onPainted) => {
-    const u = createLabelUnderlay(onPainted)
+    const u = createPortedUnderlay(onPainted)
     series.attachPrimitive(u.primitive)
     return { ...u, series, release: () => { attempt(() => series.detachPrimitive(u.primitive)) } }
   }
-  function syncLabelUnderlays(ctx, adjustTime) {
+  function syncPortedUnderlays(ctx, adjustTime) {
     for (const [id, layer] of objectLayers) {
-      if (typeof layer.hasPortedLabels !== 'function' || !layer.hasPortedLabels()) continue
+      if (typeof layer.hasPorted !== 'function' || !layer.hasPorted()) continue
       const candles = typeof ctx.priceSeries === 'function' ? attempt(() => ctx.priceSeries()).value : null
       const mine = held.filter((b) => b.instanceId === id && b.series)
       const anchor = mine.length ? null : drawingAnchorOf(id)
       if (anchor) mine.push({ instanceId: id, series: anchor })
       const hosts = candles ? drawingHosts(mine, candles) : null
-      attempt(() => layer.hangLabels(hosts, adjustTime, hangUnderlay))
+      attempt(() => layer.hangPorted(hosts, adjustTime, hangUnderlay))
     }
   }
 
