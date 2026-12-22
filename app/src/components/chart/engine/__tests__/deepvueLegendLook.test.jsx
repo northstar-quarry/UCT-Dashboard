@@ -4,8 +4,8 @@
 //   311 (ATR-adjusted outperformance arrows): its marker's base colour is rgba(0, 0, 0, 0) (each arrow takes its band's
 //     colour), and Deepvue's legend shows the name with NO colour swatch.
 //   238 at its defaults draws nothing, and Deepvue's legend shows its swatch, the name and one grey placeholder (an
-//     empty-set sign): never a number, never an error. UCT shows the swatch and the name and leaves the value empty: the
-//     one difference is the placeholder glyph.
+//     empty-set sign): never a number, never an error. ⭐ (2026-12-22, owner ruling) UCT prints the same muted ∅ in the
+//     value cell (`IndicatorChip`'s na mark); it was an empty cell.
 // The binder harness is `deepvueLegendCarry.test.js`'s.
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
@@ -84,6 +84,11 @@ const painted = (container) => [...container.querySelectorAll('[style]')].map((e
   .filter((s) => /--chip-color|background/.test(s))
 
 describe("a Deepvue program's legend row", () => {
+  it('CONTROL: a line with a value on the bar prints its number, never the na mark', () => {
+    const { container } = rowOf(deepvue('Exit Levels', `{ stop: { type: 'line', color: '#FF5252', label: 'Stop' } }`, '{ stop: 100 + bar.index }'), 'u_dvlegend05')
+    expect(valueCell(container).textContent).toMatch(/^\d+\.\d+$/)
+    expect(container.querySelector('[data-na-value]')).toBeNull()
+  })
   it('311: a program that only draws markers (base colour transparent) shows its name alone: no swatch, no value', () => {
     const src = deepvue('Outperformance Arrows',
       `{ arrow: { type: 'marker', shape: 'arrow_up', color: 'rgba(0, 0, 0, 0)', size: 7, location: 'absolute' } }`,
@@ -92,7 +97,8 @@ describe("a Deepvue program's legend row", () => {
     expect(def.plots.find((p) => p.key === 'arrow').color).toMatch(/^(rgba\(0, ?0, ?0, ?0\)|#0{6}00|transparent)$/i)
     expect(container.textContent).toContain('Outperformance Arrows')
     expect(painted(container), 'no swatch').toEqual([])
-    expect(valueCell(container).textContent).toBe('')
+    expect(valueCell(container).textContent, 'a name-only chip has no value, and no na mark').toBe('')
+    expect(container.querySelector('[data-na-value]')).toBeNull()
   })
   it('CONTROLS: a line row does paint its swatch, and a line whose colour is transparent does not', () => {
     const line = (colour, id) => rowOf(deepvue('Level', `{ lvl: { type: 'line', color: '${colour}', label: 'Level' } }`, '{ lvl: 100 + bar.index }'), id).container
@@ -100,11 +106,12 @@ describe("a Deepvue program's legend row", () => {
     cleanup()
     expect(painted(line('rgba(0, 0, 0, 0)', 'u_dvlegend04'))).toEqual([])
   })
-  it('238: a line that draws nothing shows its swatch and name, and an empty value: no number, no error', () => {
+  it('⭐ 238: a line that draws nothing shows its swatch, its name and a muted ∅: no number, no error', () => {
     const { container } = rowOf(deepvue('Exit Levels', `{ stop: { type: 'line', color: '#FF5252', label: 'Stop' } }`, '{ stop: null }'), 'u_dvlegend03')
     expect(container.textContent).toContain('Exit Levels')
     expect(painted(container).length).toBeGreaterThan(0)
-    expect(valueCell(container).textContent).toBe('')
+    expect(valueCell(container).textContent).toBe('\u2205')
+    expect(valueCell(container).querySelector('[data-na-value]').className).toMatch(/chipValNa/)
     expect(container.textContent).not.toMatch(/\d/)
     expect(container.textContent).not.toMatch(/error|unavailable|failed/i)
   })
