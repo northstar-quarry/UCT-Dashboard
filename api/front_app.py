@@ -113,6 +113,63 @@ BROKEN_CONNECTION_ERRORS = (httpx.ReadError, httpx.RemoteProtocolError, httpx.Wr
 #: learn that `web` is away.
 HOLD_EXEMPT_PREFIXES = ("/api/stream/", "/api/live-prices", "/api/live/", "/api/bars", "/api/health")
 
+#: ⭐ A HELD READ GIVES UP BEFORE A DRAINING FRONT DOOR IS CUT OFF (Lane V, 2026-12-22). When this replica is told to
+#: stop (its own deploy), uvicorn waits `--timeout-graceful-shutdown` (front/service.json; this constant, railed
+#: equal) and then CANCELS every request still running: a read held for `web` became a bare 500 with no
+#: `X-Front-Gap`, so the SPA's ride-through could not retry it. Measured: 09:50:28.7Z SIGTERM to the old replica,
+#: 09:50:58 "Cancel 3 running task(s), timeout graceful shutdown exceeded", a member read answered 500 after 30 s;
+#: the same at 12:00:50.6Z -> 12:01:18. From the stop signal on, a held read stops holding in time for its last
+#: connect attempt (up to CONNECT_TIMEOUT_S, after a pause of up to HOLD_RETRY_S[1]) to end before the cut, and
+#: answers the ordinary 502 + `X-Front-Gap` + `Retry-After`, which the page retries against the replica that stays.
+FRONT_GRACEFUL_SHUTDOWN_S = 25.0
+DRAIN_GIVE_UP_MARGIN_S = CONNECT_TIMEOUT_S + HOLD_RETRY_S[1] + 1.0
+#: "at": time.perf_counter() of this process's first SIGTERM/SIGINT (the clock `proxy` measures with).
+_drain: dict = {}
+_wrapped_drain_signals: dict = {}
+
+
+def begin_drain(now: float | None = None) -> None:
+    """The stop signal arrived: note its instant (the first one only). Safe from a signal handler."""
+    _drain.setdefault("at", time.perf_counter() if now is None else now)
+
+
+def drain_hold_limit() -> float | None:
+    """The perf_counter instant after which no read may be held any longer, or None while not draining."""
+    at = _drain.get("at")
+    return None if at is None else at + FRONT_GRACEFUL_SHUTDOWN_S - DRAIN_GIVE_UP_MARGIN_S
+
+
+def watch_drain_signals() -> None:
+    """Called in the lifespan (uvicorn has installed its signal handlers by then): wrap them so the first
+    SIGTERM/SIGINT is noted; uvicorn's own handler still runs. A no-op off the main thread (tests run the app in a
+    thread). Idempotent."""
+    import signal
+    for name in ("SIGTERM", "SIGINT", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        if sig is None or sig in _wrapped_drain_signals:
+            continue
+        try:
+            prev = signal.getsignal(sig)
+            if not callable(prev):
+                continue
+
+            def _noted(signum, frame, _prev=prev):
+                begin_drain()
+                _prev(signum, frame)
+
+            signal.signal(sig, _noted)
+            _wrapped_drain_signals[sig] = (prev, _noted)
+        except (ValueError, OSError, TypeError):          # not the main thread / not settable here
+            continue
+
+
+def _held_until(hold_until: float | None) -> float | None:
+    """The hold's end, brought forward to `drain_hold_limit()` while this replica drains."""
+    limit = drain_hold_limit()
+    if hold_until is None or limit is None:
+        return hold_until
+    return min(hold_until, limit)
+
 
 def hold_exempt(path: str) -> bool:
     """A path in HOLD_EXEMPT_PREFIXES, matched on a PATH-SEGMENT boundary: the prefix itself, or the prefix followed
@@ -361,6 +418,7 @@ def create_app(dist: str | None = None, upstream: str | None = None,
             app.state.client.headers.pop(_default, None)
         app.state.held = 0
         app.state.buffered_bytes = 0
+        watch_drain_signals()
         logger.info("[front] serving %s, passing the rest to %s", dist, app.state.upstream)
         try:
             yield
@@ -463,12 +521,14 @@ def create_app(dist: str | None = None, upstream: str | None = None,
                         if budget > 0 and app_state.held < hold_max():
                             app_state.held += 1
                             hold_until = started + budget
-                    if hold_until is not None and now < hold_until and not await request.is_disconnected():
-                        await asyncio.sleep(min(random.uniform(*HOLD_RETRY_S), max(hold_until - now, 0.05)))
+                    until = _held_until(hold_until)
+                    if until is not None and now < until and not await request.is_disconnected():
+                        await asyncio.sleep(min(random.uniform(*HOLD_RETRY_S), max(until - now, 0.05)))
                         continue
                     logger.warning("[front] %s %s -> unreachable (%s) after %.0f ms%s", request.method,
                                    path_class(scope["path"]), type(exc).__name__, (now - started) * 1000,
-                                   " (held)" if hold_until is not None else "")
+                                   (" (held, this replica is draining)" if until != hold_until else " (held)")
+                                   if hold_until is not None else "")
                     # X-Front-Gap: this 502 is the FRONT DOOR's (web not reachable, nothing sent), not the app's: the SPA's
                     # ride-through and the "Updating" banner key on it; Retry-After tells a client when to ask again.
                     gave_up = {"X-UCT-Front": "upstream-unreachable", "Cache-Control": "no-store", "X-Front-Gap": "1",
@@ -487,10 +547,11 @@ def create_app(dist: str | None = None, upstream: str | None = None,
                             if budget > 0 and app_state.held < hold_max():
                                 app_state.held += 1
                                 hold_until = started + budget
-                        if hold_until is not None and now < hold_until and not await request.is_disconnected():
+                        until = _held_until(hold_until)
+                        if until is not None and now < until and not await request.is_disconnected():
                             logger.info("[front] %s %s connection broke before an answer (%s): held",
                                         request.method, path_class(scope["path"]), type(exc).__name__)
-                            await asyncio.sleep(min(random.uniform(*HOLD_RETRY_S), max(hold_until - now, 0.05)))
+                            await asyncio.sleep(min(random.uniform(*HOLD_RETRY_S), max(until - now, 0.05)))
                             continue
                     logger.warning("[front] %s %s -> upstream error (%s)", request.method,
                                    path_class(scope["path"]), type(exc).__name__)
