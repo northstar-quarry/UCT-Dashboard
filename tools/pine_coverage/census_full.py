@@ -702,6 +702,8 @@ def member_served_rows(rows, rt_rows, paths):
     A row whose runtime-on row or source is missing keeps its host verdict (no runtime credit without evidence).
     ⭐ 2026-12-09 (coordinator): a runtime-on row whose RUN HALF served (`cleanByRunHalf`) is credited too, on the
     same admission, `servedBy: runtime-run-half` (`coverage_map.served_by`).
+    ⭐ 2026-12-21: and a host document whose withheld paint colours its run reads and draws, bound
+    (`coverage_map.host_run_paints_served`), `servedBy: host-run-colour`, on the run half's gates.
     {key: jsonl line} in, the same out."""
     import coverage_map as cm
     import parity_roadmap as prm
@@ -721,7 +723,8 @@ def member_served_rows(rows, rt_rows, paths):
         by = "host" if host_only else None
         p = paths.get(key)
         rt_row = rt_rows.get(key)
-        if not host_only and rt_row and p and (cm.runtime_own_clean(rt_row) or rt_row.get("cleanByRunHalf")):
+        if not host_only and rt_row and p and (cm.host_run_paints_served(r, rt_row)
+                                               or cm.runtime_own_clean(rt_row) or rt_row.get("cleanByRunHalf")):
             src = read_text(p)
             by = cm.served_by(r, rt_row, cm.order_usage_of(src), src,
                               prm._admission(src, admitted, allow, history_only), cm.is_host_listed(src))

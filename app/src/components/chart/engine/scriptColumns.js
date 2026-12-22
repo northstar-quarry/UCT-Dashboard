@@ -249,6 +249,35 @@ export function readSupply(def, bars, ctx, computeFor) {
     const placed = frame.place(Float64Array.from(c, (v) => (Number.isFinite(v) ? v : NaN)), bars, String(ctx.tf), { inside: true })
     return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
   }
+  // ⭐⭐⭐ (2026-12-21, MEASURED on Deepvue's real chart: community 284 on AMD daily read the week holding the bar) A DEEPVUE
+  // WEEKLY OR MONTHLY READ OF THE CHART'S SYMBOL IS THE PERIOD THE BAR IS INSIDE, on a daily chart and below a day: the
+  // daily bars (the chart's own on a daily chart, else the daily frame) grouped into weeks or months as the engine buckets
+  // them (`tfBucket`), the read computed on those periods (a past one complete, the forming one so far), each day given its
+  // own period's value, and each chart bar below a day the day it is inside. Server twin: script_server_lane.periods_inside.
+  const periodsInside = (tf, field, rows, placeOn) => {
+    if (!rows || !rows.length) return null
+    const periods = [], periodOf = new Array(rows.length)
+    let last = null
+    rows.forEach((row, j) => {
+      const k = tfBucket(isoDay(row.t), tf)
+      if (!last || last.k !== k) { last = { k, t: row.t, o: row.o, h: row.h, l: row.l, c: row.c, v: 0 }; periods.push(last) }
+      if (Number.isFinite(row.h)) last.h = Number.isFinite(last.h) ? Math.max(last.h, row.h) : row.h
+      if (Number.isFinite(row.l)) last.l = Number.isFinite(last.l) ? Math.min(last.l, row.l) : row.l
+      if (Number.isFinite(row.c)) last.c = row.c
+      if (Number.isFinite(row.v)) last.v += row.v
+      periodOf[j] = periods.length - 1
+    })
+    const pbars = periods.map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v }))
+    const cols = computeFor(readDefinition(def, '', '', field, 0, false), pbars, {},
+      { ...(ctx || {}), tf, hostPane: undefined, dailyFrame: undefined, intrabarDays: undefined }) || {}
+    const err = columnErrors(cols).v
+    if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${tf} could not be computed` }
+    const c = cols.v
+    if (!c || c.length !== pbars.length) return null
+    const perDay = Float64Array.from(rows, (_, j) => (Number.isFinite(c[periodOf[j]]) ? c[periodOf[j]] : NaN))
+    const placed = placeOn ? placeOn(perDay) : perDay
+    return placed && placed.length === bars.length ? { v: Array.from(placed, (v) => (Number.isFinite(v) ? v : null)) } : null
+  }
   const read = (key) => {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
@@ -278,6 +307,22 @@ export function readSupply(def, bars, ctx, computeFor) {
     if (frame && !sym && tf === SCRIPT_DAILY_READ && back > 0 && DAY_FIELD[field] && typeof frame.place === 'function') {
       const v = dailyBack(field, back)
       if (v.length === bars.length) return { v }
+    }
+    if (!sym && (tf === 'W' || tf === 'M') && inside) {
+      let w = null
+      if (isBelowADay(ctx && ctx.tf)) {
+        if (!frame || typeof frame.place !== 'function') {
+          return { guard: DAILY_READ_NO_DAILY_BARS, message: `This indicator reads the ${tf === 'W' ? 'week' : 'month'} each bar is `
+            + 'in, built from the daily bars, and this view holds no daily bars beside the chart\'s, so it is not computed' }
+        }
+        w = periodsInside(tf, field, frame.bars, (perDay) => frame.place(perDay, bars, String(ctx.tf), { inside: true }))
+      } else if (String(ctx && ctx.tf).toUpperCase() === SCRIPT_DAILY_READ) {
+        w = periodsInside(tf, field, bars, null)                  // a daily chart: its own bars are the days
+      }
+      if (w) return w
+      if (isBelowADay(ctx && ctx.tf) || String(ctx && ctx.tf).toUpperCase() === SCRIPT_DAILY_READ) {
+        return { guard: 'script:runtime', message: `the read ${key} could not be computed on this chart` }
+      }
     }
     if (frame && !sym && (tf === 'W' || tf === 'M') && !inside && typeof frame.place === 'function') {
       const w = weeksOnDays(tf, field, back)

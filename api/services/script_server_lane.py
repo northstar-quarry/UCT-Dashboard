@@ -242,8 +242,9 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
             return None
         return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": 0, "raw": True}
     if len(parts) == 4 and parts[3] == READ_INSIDE:
-        # (2026-12-20) the day the bar is inside: a daily read only (``scriptReads.js::parseReadKey``)
-        if tf != "D":
+        # (2026-12-20) the day the bar is inside: a daily read (any symbol), or (2026-12-21) a weekly or monthly read of the
+        # chart's own symbol, the period the bar is inside (``scriptReads.js::parseReadKey``)
+        if not (tf == "D" or (not sym and tf in ("W", "M"))):
             return None
         base = f"{sym}|{tf}|close" if read_helper(field) else f"{sym}|{tf}|{field}"
         return {"base": base, "sym": sym, "tf": tf, "field": field, "back": 0, "inside": True,
@@ -289,6 +290,52 @@ def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str
         v = col[j] if isinstance(j, int) and 0 <= j < len(col) else None
         out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
     return out
+
+
+def periods_on_rows(code: str, field: str, rows: List[Mapping[str, Any]]) -> List[Any]:
+    """⭐⭐⭐ (2026-12-21, MEASURED on Deepvue's real chart: community 284 on AMD daily read the week holding the bar) a
+    Deepvue weekly or monthly read of the chart's symbol, one value per DAILY row: the rows grouped into weeks or months as
+    the resamplers bucket them (``ast_interpret._tf_bucket``), the read computed on those periods (a past one complete, the
+    forming one so far), each day its own period's value (``scriptColumns.js::periodsInside``, the twin)."""
+    from api.services import ast_interpret
+    periods: List[Dict[str, Any]] = []
+    period_of: List[int] = []
+    last_key: Any = object()
+    for row in rows:
+        iso = ast_interpret._iso_day(row.get("t"))
+        key = None if iso is None else ast_interpret._tf_bucket(iso, code)
+        if not periods or key != last_key:
+            periods.append({"t": row.get("t"), "o": row.get("o"), "h": row.get("h"), "l": row.get("l"), "c": row.get("c"), "v": 0})
+            last_key = key
+        p = periods[-1]
+        h, lo, c, v = row.get("h"), row.get("l"), row.get("c"), row.get("v")
+        if isinstance(h, (int, float)) and math.isfinite(h):
+            p["h"] = h if not (isinstance(p["h"], (int, float)) and math.isfinite(p["h"])) else max(p["h"], h)
+        if isinstance(lo, (int, float)) and math.isfinite(lo):
+            p["l"] = lo if not (isinstance(p["l"], (int, float)) and math.isfinite(p["l"])) else min(p["l"], lo)
+        if isinstance(c, (int, float)) and math.isfinite(c):
+            p["c"] = c
+        if isinstance(v, (int, float)) and math.isfinite(v):
+            p["v"] += v
+        period_of.append(len(periods) - 1)
+    if not periods:
+        return []
+    col = ast_interpret.interpret(read_tree("", "", field, 0), periods, opts={"tf": code})
+    out: List[Any] = []
+    for k in period_of:
+        v = col[k] if k < len(col) else None
+        out.append(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None)
+    return out
+
+
+def periods_inside(code: str, field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
+                   chart_tf: Any, newest_final: bool) -> List[Any]:
+    """The same read below a day: each chart bar the value of the day it is inside (``periods_on_rows``)."""
+    from api.services import ast_interpret
+    rows = [dict(b) for b in frame_bars]
+    per_day = periods_on_rows(code, field, rows)
+    at, _stale = ast_interpret.daily_read_placement(rows, list(chart_bars), chart_tf, newest_final, inside=True)
+    return [per_day[j] if isinstance(j, int) and 0 <= j < len(per_day) else None for j in at]
 
 
 _SOURCE_PARTS = {"hl2": ["high", "low"], "hlc3": ["high", "low", "close"], "ohlc4": ["open", "high", "low", "close"]}
@@ -660,6 +707,13 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     else:
         raise ScriptRefused(GUARD_READ_ROUNDS, "the script kept asking for reads it had already been given")
     parsed = json.loads(out)
+    # (2026-12-21, capability N535) the run's bar.trade book as the engine kept it: the closed trades (their entry and exit
+    # bars, newest 500) and the one still open, so a check can tell the bars a position was held on
+    try:
+        book = json.loads(ctx.eval("JSON.stringify(typeof __trades === 'object' ? "
+                                   "{closed: __trades.api.trades(500), open: __trades.api.open} : null)"))
+    except Exception:  # noqa: BLE001 -- a book the context cannot hand over is no book
+        book = None
     cols = {}
     for k, col in (parsed.get("columns") or {}).items():
         cols[k] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
@@ -674,6 +728,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     alerts = {int(k): [str(m) for m in said] for k, said in said_by_bar.items()
               if str(k).isdigit() and isinstance(said, list)}
     return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
+            "trades": book if isinstance(book, dict) else None,
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
