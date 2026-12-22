@@ -44,3 +44,20 @@ def test_THE_REPLY_is_not_corrected_over_a_part_that_really_is_on_the_candles():
     assert sjs.PANE_OWN_NOTE in sjs.with_pane_note(said, BOTH.replace(", pane: 'price'", ""))   # CONTROL: one pane
     assert not [p for p in sjs.reply_fidelity_problems("The RSI is drawn in its own pane below.", PRICE_WITH_RSI)
                 if "pane" in p["why"]]
+
+
+OWN = BOTH.replace(", pane: 'price'", "")          # the RSI and its markers, all in the indicator's own pane
+M028_FIRST = ("A purple RSI line sits in its own pane below the price chart, framed 0 to 100, with grey dashed guide lines "
+              "at 70 and 30. Want markers on the candles when RSI crosses back up through 30?")
+
+
+def test_THE_REPLY_is_not_corrected_over_an_offer_that_names_the_candles():
+    """(2026-12-21, rig M028) the first reply said where the RSI draws, then offered markers "on the candles": the
+    offer is a question about a NEXT change, not a claim about this program, and the note said the pane twice."""
+    assert sjs.with_pane_note(M028_FIRST, OWN) == M028_FIRST
+    # CONTROLS: the same words said as a statement are still corrected, and so is a statement before an offer
+    stated = M028_FIRST.replace("Want markers on the candles when RSI crosses back up through 30?",
+                                "Markers sit on the candles when RSI crosses back up through 30.")
+    assert sjs.with_pane_note(stated, OWN) == f"{stated} {sjs.PANE_OWN_NOTE}"
+    claimed = "The RSI levels are drawn on the price chart. Want a fill between them?"
+    assert sjs.with_pane_note(claimed, OWN) == f"{claimed} {sjs.PANE_OWN_NOTE}"
