@@ -206,13 +206,12 @@ export const HIDDEN_FEED_MIN_GAP_MS = 2000
 /** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
 export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0, showSync: 0, starved: 0, plain: 0, passHeld: 0, passHeldMs: 0, passCapped: 0 }
+const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0, showSync: 0, starved: 0, plain: 0 }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
 /** (rails, the rig) the hidden current layers' feed on this page: re-renders `scheduled` (rate limited), updates
  *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`;
  *  (2026-12-14) catch-up transitions that `starved` (HIDDEN_CATCHUP_STARVE_MS) and catch-ups committed `plain`ly
- *  (useBarSnapshot counts both through `noteHiddenCatchUp`); (2026-12-22) re-renders that waited for a pass of their
- *  layer still applying (`passHeld`, for `passHeldMs` in all; `passCapped`: let go at HIDDEN_PASS_WAIT_MS). */
+ *  (useBarSnapshot counts both through `noteHiddenCatchUp`). */
 export function hiddenFeedStats() { return { ..._hiddenFeed } }
 /** (useBarSnapshot) a hidden catch-up's transition starved ('starved') or a catch-up was committed plainly ('plain'). */
 export function noteHiddenCatchUp(kind) { if (kind === 'starved' || kind === 'plain') _hiddenFeed[kind] += 1 }
@@ -364,61 +363,6 @@ export function timePressRender(fn) {
   try { return fn() } finally { notePressRenderCost(_hiddenNow() - t0) }
 }
 
-// ⭐⭐ (2026-12-22, the slow-PC rig, off hours, #5802's build: every one of 17 arrow presses refused 'stale' had a hidden
-// re-render waiting, and its layer had reported ONCE since it was set to the row, 17 to 2,984 ms before the press) A HIDDEN
-// LAYER'S PASS THAT STARTED IS FINISHED BEFORE ITS NEXT RE-RENDER IS ASKED. A hidden layer's full pass is split over tasks
-// and reports after the last (StockChart updateChart `_split`: 400-600 ms at 3x CPU), and any pass with new bars that
-// finds a split applying CANCELS it, reports nothing, and starts a full split pass again (`_endSplit` / `_splitCancelled`:
-// never an append or a one-bar update, whatever the change). So a store change that landed while the layer was applying
-// its pass (the server's answer behind a device copy, the pre-market rows behind the regular ones, each step of the deep
-// history, in market hours every bucket roll and every live frame that is not developing-only) threw away the pass
-// that was nearly done, and a row whose store changed again within each pass reported nothing until the changes stopped.
-// Now the re-render such a change asks for waits until no pass of the layer is applying (StockChart registers a split as
-// the layer's waiting work: addPendingCurrent), HIDDEN_PASS_WAIT_MS at most, and then takes every rule it took before
-// (input quiet, the gap). The pass finishes and REPORTS: the flip's proof reads that report against the store's of now
-// (the same rows, older rows joined in front, rows a regular-hours view hides, the developing bar: doubleBuffer
-// drawnRowsProof), and the change that waited is then drawn from a finished chart: an append or a one-bar update where
-// the plan allows one (chart/renderPlan), a full pass where it does not.
-// ⛔ Nothing is lost and no flip shows older bars: the waiting re-render is registered as ever (`pending`: a press's flush
-// and the show run it at once), and the flip's proof is untouched. Not for a layer a press just aimed (`pressUntil`: the
-// click is ~100 ms away, its draw is unsplit and at once, as before).
-// (fast PC: a split is a few tasks, 20-40 ms; the wait is that long at most)
-/** The longest a hidden layer's re-render waits for a pass of that layer still applying. */
-export const HIDDEN_PASS_WAIT_MS = 1000
-const _passWaiters = new WeakMap()   // layer handle -> Set of callbacks told when a pass of the layer stopped applying
-/** Is a hidden pass of the layer `vis` still applying (work registered with addPendingCurrent)? */
-export function passApplying(vis) {
-  const set = vis ? _pendingCurrent.get(vis) : null
-  if (!set || !set.size) return false
-  for (const fn of set) if (_pendingMeta.get(fn)?.kind === 'work') return true
-  return false
-}
-/** Run `start()` once no hidden pass of `vis` is applying: at once when none is; else in a task of its own after the task
- *  that ended the last one (its report is made there), HIDDEN_PASS_WAIT_MS at most. `start` returns its own cancel (or
- *  nothing). Returns the cancel of the wait and of what it started. */
-export function whenPassApplied(vis, start) {
-  let inner = null
-  if (!passApplying(vis)) { inner = start(); return () => { if (typeof inner === 'function') inner() } }
-  let live = true
-  let soon = 0
-  const t0 = _hiddenNow()
-  let set = _passWaiters.get(vis)
-  if (!set) { set = new Set(); _passWaiters.set(vis, set) }
-  const finish = (capped) => {
-    if (!live) return
-    live = false
-    clearTimeout(cap); clearTimeout(soon); set.delete(told)
-    _hiddenFeed.passHeld += 1; _hiddenFeed.passHeldMs += Math.round(_hiddenNow() - t0)
-    if (capped) _hiddenFeed.passCapped += 1
-    inner = start()
-  }
-  // (a newer pass can begin in the very task that ended the last one: asked again in a task of its own)
-  const told = () => { clearTimeout(soon); soon = setTimeout(() => { if (live && !passApplying(vis)) finish(false) }, 0) }
-  const cap = setTimeout(() => finish(true), HIDDEN_PASS_WAIT_MS)
-  set.add(told)
-  return () => { if (live) { live = false; clearTimeout(cap); clearTimeout(soon); set.delete(told) } else if (typeof inner === 'function') inner() }
-}
-
 /** The bar store's BASE feed on a CURRENT layer (the double-buffered row): forwarded while the board is shown, as ever;
  *  while it is hidden forwarded TOO, coalesced into one call in an idle task (never in a key or input task), so the
  *  slot holds the current bars when it is flipped in; the show flushes a pending call in its own task. Any other handle:
@@ -534,15 +478,15 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       }
       if (typeof document !== 'undefined' && document.hidden === true) { const t = setTimeout(go, 0); taskCancel = () => clearTimeout(t) }
       else taskCancel = afterPaintCancelable(go)
-    } else if (prompt) { slow = false; taskCancel = whenPassApplied(vis, () => whenInputQuiet(run)) }
+    } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
     else if (smallNow) {
       // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small
       // change (a bar closing at the minute is one for each of them at once), and a plain notify() rendered each in the
       // sync lane, ahead of any key queued behind it. It is the rate-limited path's own transition (`runIdle`: pending
       // until it commits), started at once instead of after input quiet and the gap.
-      // (HIDDEN_PASS_WAIT_MS) ...once no pass of the layer is applying: a pass cancelled here starts again in FULL
       slow = false
-      taskCancel = whenPassApplied(vis, () => { const t = setTimeout(() => { _hiddenFeed.small += 1; runIdle() }, 0); return () => clearTimeout(t) })
+      const t = setTimeout(() => { _hiddenFeed.small += 1; runIdle() }, 0)
+      taskCancel = () => clearTimeout(t)
     } else {
       // ⭐⭐ (2026-12-02, the owner's board at rest: idle 1% of the time, long frames 761 ms of every second, 150 hidden
       // canvases) A HIDDEN LAYER'S RE-RENDER IS RATE LIMITED, AND NEVER WAITS FOR IDLE TIME. It was asked of an idle
@@ -563,12 +507,10 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
       const wait = Math.max(0, lastRun + (vis.hot === true ? HIDDEN_FEED_HOT_GAP_MS : HIDDEN_FEED_MIN_GAP_MS) - _hiddenNow())
       dueAt = _hiddenNow() + wait
       meta.wait = wait
-      // (HIDDEN_PASS_WAIT_MS) ...and once no pass of the layer is still applying
-      const startSlow = () => whenPassApplied(vis, () => whenInputQuiet(runIdle))
-      if (wait <= 0) taskCancel = startSlow()
+      if (wait <= 0) taskCancel = whenInputQuiet(runIdle)
       else {
         let inner = null
-        const t = setTimeout(() => { inner = startSlow() }, wait)
+        const t = setTimeout(() => { inner = whenInputQuiet(runIdle) }, wait)
         taskCancel = () => { clearTimeout(t); if (inner) inner() }
       }
     }
@@ -652,8 +594,7 @@ export function syncPassRunning() { return _syncPass > 0 }
 
 /** Does the current layer `vis` have a hidden re-render waiting for idle time (or a split pass still applying: StockChart)? */
 export function hasPendingCurrent(vis) { return !!vis && (_pendingCurrent.get(vis)?.size || 0) > 0 }
-// (2026-12-22) what each waiting entry IS: the function registered -> { kind, path, at, ... } (`kind` 'work' is read by
-// passApplying; the rest is diagnostics)
+// (diagnostics, 2026-12-22) what each waiting entry IS: the function registered -> { kind, path, at, ... }
 const _pendingMeta = new WeakMap()
 /** (diagnostics: read on a refused press, doubleBufferStats().log[].view.stale.work) THE WORK A CURRENT LAYER HAS WAITING, one
  *  record each: `kind` 'feed' (a store change its chart has not rendered: forwardWhileCurrent) or 'work' (a hidden pass
@@ -682,12 +623,7 @@ export function addPendingCurrent(vis, fn) {
   if (!set) { set = new Set(); _pendingCurrent.set(vis, set) }
   set.add(fn)
   _pendingMeta.set(fn, { kind: 'work', at: _hiddenNow() })
-  // (HIDDEN_PASS_WAIT_MS) a re-render that waited for this pass is told when it stops applying
-  return () => {
-    if (!set.delete(fn)) return
-    const ws = _passWaiters.get(vis)
-    if (ws && ws.size && !passApplying(vis)) for (const w of [...ws]) { try { w() } catch { /* a waiter never stops the pass's own end */ } }
-  }
+  return () => { set.delete(fn) }
 }
 /** Run the current layer's waiting hidden re-renders NOW, in the caller's task (wrap it in flushSync to have React
  *  commit them before it returns). Returns how many ran. */

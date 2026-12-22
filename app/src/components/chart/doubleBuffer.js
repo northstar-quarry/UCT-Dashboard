@@ -27,7 +27,7 @@ import { lastCandlePos } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
-import { whenInputQuiet, noteTransitionStarved, transitionsStarve, hiddenFeedStats, __resetTransitionStarveForTests } from './boardVisibility'
+import { whenInputQuiet, noteTransitionStarved, transitionsStarve, __resetTransitionStarveForTests } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
 import { sessionBarsOf } from './chartDerived'
 
@@ -734,11 +734,7 @@ export function noteDecision(d, sym, extra = {}) {
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
   // (2026-12-02) the stage clocks: `sinceSched` the widget's re-target scheduled, `sinceAsk` issued for that layer, `sinceSet`
   // committed, `sinceReport` its chart reported, `sincePress` the press before; `view`: what a refusal compared
-  // (2026-12-22) `ph`: the page's hidden re-renders that waited for a pass still applying, so far [held, capped, ms in all]
-  // (boardVisibility HIDDEN_PASS_WAIT_MS); only once there is one
-  let ph = null
-  try { const f = hiddenFeedStats(); if (f.passHeld) ph = [f.passHeld, f.passCapped, f.passHeldMs] } catch { ph = null }
-  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}), ...(ph ? { ph } : {}) })
+  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}) })
   if (_stats.log.length > 64) _stats.log.splice(0, _stats.log.length - 64)
   try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
   // (2026-12-02) ...and counted for every member (lib/interactionSpeed.js `buf`: flip or the refusal's reason, per press
