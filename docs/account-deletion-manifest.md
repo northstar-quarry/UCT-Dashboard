@@ -49,7 +49,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 
 <!-- BEGIN GENERATED: python tools/account_deletion_manifest.py --write (derived from api/services/journal_two/account_purge.py) -- never hand-edit -->
 
-**172 tables in auth.db** (157 direct by `user_id`, 3 direct by another member key, 3 direct by a key derived from the member's id, 9 indirect).
+**173 tables in auth.db** (158 direct by `user_id`, 3 direct by another member key, 3 direct by a key derived from the member's id, 9 indirect).
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -218,6 +218,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `session_evictions` | `user_id` | Direct | `DELETE FROM session_evictions WHERE user_id = ?` |
 | `app_extension_tokens` | `user_id` | Direct | `DELETE FROM app_extension_tokens WHERE user_id = ?` |
 | `app_share_receipts` | `user_id` | Direct | `DELETE FROM app_share_receipts WHERE user_id = ?` |
+| `app_live_activities` | `user_id` | Direct | `DELETE FROM app_live_activities WHERE user_id = ?` |
 | `j2_data_version` | `user_id` | Direct | `DELETE FROM j2_data_version WHERE user_id = ?` |
 | `daily_usage_counters` | `subject` (the member's id) | Direct | `DELETE FROM daily_usage_counters WHERE subject = ?` |
 | `j2_gallery_follows` | `follower_id` (the member's id) | Direct | `DELETE FROM j2_gallery_follows WHERE follower_id = ?` |
