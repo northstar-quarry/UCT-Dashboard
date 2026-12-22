@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-21, P5599 rework after a 13/30 against 8/30 rig drive) bar.ta.bases answers with the newest base and where it stands: a base stays armed after a high over its peak, the same cup is not bought twice, the shape's corners are handed over, and the steer keeps the asked shape and the asked parts.",
+ "mutants": [
+  {
+   "id": "BASE-1",
+   "mutant": "a base the detector does not find on this bar is over (the first cut: one high over the peak dropped it)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "        else cur.end = e;\n",
+   "to": "        else cur.status = \"failed\";\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBases.test.js",
+   "expectRed": "a high over the peak with no close above leaves the base armed"
+  },
+  {
+   "id": "BASE-2",
+   "mutant": "after a breakout the old peak may start a base again: the same cup is bought off every new handle",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "cur.breakoutBar = t; st.minStart = t; breakout = true;",
+   "to": "cur.breakoutBar = t; breakout = true;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBases.test.js",
+   "expectRed": "the same cup is not bought twice off a second handle"
+  },
+  {
+   "id": "BASE-3",
+   "mutant": "a cup whose handle is unsettled for a bar is relabelled a flat base off the old peak",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "found.out.kind === \"flat\" && found.P === cur.start) found = null;",
+   "to": "found.out.kind === \"flat\" && found.P === cur.start) found = found;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBases.test.js",
+   "expectRed": "a cup whose handle is poked stays a cup"
+  },
+  {
+   "id": "BASE-4",
+   "mutant": "a finished base reads as age 0, the same as one still forming",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "age: cur.status === \"forming\" ? 0 : t - cur.end,",
+   "to": "age: 0,",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBases.test.js",
+   "expectRed": "the base stays the answer after it ends"
+  },
+  {
+   "id": "BASE-5",
+   "mutant": "the prior advance is read over 12 weeks again (an index fund: one base in six years)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "priorWeeks = num(opts.priorWeeks, 26, \"priorWeeks\")",
+   "to": "priorWeeks = num(opts.priorWeeks, 12, \"priorWeeks\")",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBases.test.js",
+   "expectRed": "the prior advance is read over half a year"
+  },
+  {
+   "id": "BASE-6",
+   "mutant": "a close under the low of a base that is no longer found does not fail it",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "        if (e - cur.start + 1 > maxLen || (ce !== null && ce < cur.low)) cur.status = \"failed\";\n",
+   "to": "        if (e - cur.start + 1 > maxLen) cur.status = \"failed\";\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBases.test.js",
+   "expectRed": "a close under the base low fails it"
+  },
+  {
+   "id": "BASE-7",
+   "mutant": "a cup's shape is handed over without its right side and handle",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "pts: [[P, H], [Li, L], [Ri, R], [hli, hl]] };",
+   "to": "pts: [[P, H], [Li, L]] };",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBases.test.js",
+   "expectRed": "a cup with handle: the peak, the cup low, the right side high, the handle low"
+  },
+  {
+   "id": "BASE-8",
+   "mutant": "the supply and demand wording no longer takes the base helper away",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "(drop|rally).{0,3}base.{0,3}(drop|rally)|supply (and|&|/|or) ?demand|",
+   "to": "",
+   "rail": "python -m pytest tests/test_js_bases_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_base_that_is_not_a_growth_stock_base_does_not_name_the_helper"
+  },
+  {
+   "id": "BASE-9",
+   "mutant": "the steer says again that a base is drawn as a box whatever its kind",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "through its peak, lows and handle, never as a box;",
+   "to": "or as one box;",
+   "rail": "python -m pytest tests/test_js_bases_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_the_steer_keeps_the_asked_shape_the_asked_parts_and_never_points_at_an_older_base"
+  }
+ ]
+}
