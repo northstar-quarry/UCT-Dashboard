@@ -1,0 +1,191 @@
+"""Where a symbol's intraday series starts when an earlier company held the symbol (2026-12-22; identity.py).
+
+Two outputs, both from the lake's per-symbol indexes and the vendor's ticker events:
+
+  holders   tools/history_lake/prior_holders.json: for every symbol whose bars stop at least HOLDER_MIN_DAYS (21)
+            but under identity.DARK_DAYS (150) calendar days before its current run (the handovers DARK cannot
+            settle: B, COHR, AI), who held it on the day of its last bar before the run, per the vendor's
+            reference AS OF that day (/v3/reference/tickers/{ticker}?date=). identity.plan cuts the symbol only
+            when that record names ANOTHER company. Read-only; the key is read from --env and never printed.
+  table     api/data/bars_series_start.json: every symbol identity.plan cuts (the events' own cuts, DARK,
+            HOLDER) that holds bars before its run, keyed by the run's first day. bars-api reads it
+            (api/services/bars_series_start.py): a symbol's intraday rows before that day are never served as
+            its own. The lake's publish makes the same plans from the same inputs (publish.proven_plans), so a
+            device's pieces and the server's rows start on the same day.
+
+    python tools/history_lake/series_start.py holders --index D:/uct-history/publish/v1/index \
+        --events D:/uct-history/ref/ticker_events.jsonl --env C:/Users/Patrick/uct-intelligence/.env
+    python tools/history_lake/series_start.py table --index D:/uct-history/publish/v1/index \
+        --events D:/uct-history/ref/ticker_events.jsonl
+
+Run `holders` first (the table reads its file). An index already published with a cut keeps saying so in its
+`identity` block, so the table does not shrink once the lake applies the cuts.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Callable, Dict, Iterable, List, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.history_lake import identity  # noqa: E402
+
+TABLE = Path(__file__).resolve().parents[2] / "api" / "data" / "bars_series_start.json"
+#: The shortest dark stretch a prior-holder record is read for: the daily chart's own smallest listing gap
+#: (api/services/listing_break.GAP_DAYS, pinned by test). Under it, a quiet symbol is not a handover.
+HOLDER_MIN_DAYS = 21
+BASE = "https://api.massive.com"
+
+
+def read_indexes(root: Path) -> Dict[str, dict]:
+    """{symbol: index document} of a published `v1/index` folder."""
+    out = {}
+    for e in os.scandir(root):
+        if e.name.endswith(".json"):
+            try:
+                doc = json.loads(Path(e.path).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(doc.get("symbol"), str):
+                out[doc["symbol"]] = doc
+    return out
+
+
+def et_day(epoch: int) -> str:
+    return _dt.datetime.fromtimestamp(int(epoch), identity.NY).strftime("%Y-%m-%d")
+
+
+def holder_candidates(indexes: Dict[str, dict], records: Iterable[dict]) -> Dict[str, str]:
+    """{symbol: the ET day of its last bar before the run} for the symbols dark at least HOLDER_MIN_DAYS and
+    under identity.DARK_DAYS before their current run."""
+    records = list(records)
+    long_dark = identity.dark_symbols(indexes, records)
+    short = identity.dark_symbols(indexes, records, days=HOLDER_MIN_DAYS)
+    return {t: et_day(d["last"]) for t, d in sorted(short.items()) if t not in long_dark}
+
+
+def _key(env: Path) -> str:
+    for line in open(env, encoding="utf-8", errors="ignore"):
+        m = re.match(r"^MASSIVE_API_KEY=(.*)$", line.strip())
+        if m:
+            return m.group(1).strip().strip('"').strip("'")
+    raise SystemExit("MASSIVE_API_KEY not found in --env")
+
+
+def vendor_asof(key: str) -> Callable[[str, str], Optional[dict]]:
+    """read(symbol, day) -> the vendor's reference record of `symbol` as of `day`; None when it has none (404).
+    Raises on anything else after 4 tries (reported without the URL)."""
+    def read(sym: str, day: str) -> Optional[dict]:
+        url = f"{BASE}/v3/reference/tickers/{urllib.parse.quote(sym, safe='')}?date={day}"
+        for attempt in range(4):
+            try:
+                req = urllib.request.Request(url, headers={"Authorization": "Bearer " + key,
+                                                           "User-Agent": "history-lake/1"})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return json.loads(r.read()).get("results") or None
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return None
+                err = f"HTTP {e.code}"
+            except Exception as e:  # noqa: BLE001 - retried, then reported without the URL
+                err = type(e).__name__
+            time.sleep(1 + 2 * attempt)
+        raise RuntimeError(f"reference read failed for {sym} as of {day}: {err}")
+    return read
+
+
+def holders_doc(candidates: Dict[str, str], read: Callable[[str, str], Optional[dict]], today: str) -> dict:
+    """The prior-holder document: one record per candidate the vendor answered for."""
+    holders = {}
+    for sym, day in candidates.items():
+        res = read(sym, day)
+        if res:
+            holders[sym] = {"asof": day, "name": res.get("name"), "cik": res.get("cik") or None,
+                            "composite_figi": res.get("composite_figi") or None}
+    return {"version": 1, "generated": today,
+            "how": "tools/history_lake/series_start.py holders: who held each symbol on the day of its last bar "
+                   "before its current run, per the vendor's reference as of that day. Only symbols dark "
+                   f"{HOLDER_MIN_DAYS} to {identity.DARK_DAYS} days before the run are read. identity.plan cuts a "
+                   "symbol only when this record names another company (CIK, or FIGI where a CIK is missing).",
+            "holders": holders}
+
+
+def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str, dict]) -> Dict[str, dict]:
+    """{symbol: {"since": day, "proof": "events" | "holder" | "dark"}} for every symbol whose own bars before its
+    run are another company's: the plans that cut (and hold such bars), and the indexes already published cut."""
+    records = list(records)
+    out: Dict[str, dict] = {}
+    plans = identity.plan(records, have=indexes.keys(), holders=holders,
+                          dark=identity.dark_symbols(indexes, records))
+    for t, p in plans.items():
+        if p["cut"] and any(first < identity.et_midnight(p["since"]) for first, _l in identity._own_spans(indexes[t])):
+            out[t] = {"since": p["since"], "proof": p.get("proof") or "events"}
+    for t, doc in indexes.items():
+        ident = doc.get("identity") or {}
+        if t not in out and ident.get("cut") and isinstance(ident.get("since"), str):
+            out[t] = {"since": ident["since"], "proof": ident.get("proof") or "events"}
+    return dict(sorted(out.items()))
+
+
+def table_doc(found: Dict[str, dict], today: str) -> dict:
+    by_day: Dict[str, List[str]] = {}
+    for t, s in found.items():
+        by_day.setdefault(s["since"], []).append(t)
+    n = {k: sum(1 for s in found.values() if s["proof"] == k) for k in ("events", "holder", "dark")}
+    return {"version": 1, "generated": today,
+            "how": "tools/history_lake/series_start.py table over the lake's indexes, the vendor's ticker events and "
+                   "prior_holders.json: the first day of each symbol's current company, for the symbols an EARLIER "
+                   "company's bars sit under (identity.py: the events name the other company, or the symbol was "
+                   f"dark {identity.DARK_DAYS} days before the run, or a prior-holder record names another company). "
+                   "Keyed by day, the vendor's spelling (BRK.B), symbols space-separated. Read by "
+                   "api/services/bars_series_start.py.",
+            "counts": n,
+            "start": {d: " ".join(sorted(v)) for d, v in sorted(by_day.items())}}
+
+
+def _write(path: Path, doc: dict, indent=None) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(doc, indent=indent, separators=None if indent else (",", ":"), sort_keys=False) + "\n")
+    os.replace(tmp, path)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("what", choices=("holders", "table"))
+    ap.add_argument("--index", type=Path, required=True, help="the published v1/index folder")
+    ap.add_argument("--events", type=Path, required=True, help="ref/ticker_events.jsonl")
+    ap.add_argument("--env", type=Path, help="holders: the .env holding MASSIVE_API_KEY")
+    ap.add_argument("--out", type=Path, help="write here (default: the file the repo reads)")
+    args = ap.parse_args(argv)
+    indexes = read_indexes(args.index)
+    records = identity.load_records(args.events)
+    today = _dt.date.today().isoformat()
+    if args.what == "holders":
+        if not args.env:
+            raise SystemExit("holders needs --env")
+        cands = holder_candidates(indexes, records)
+        doc = holders_doc(cands, vendor_asof(_key(args.env)), today)
+        out = args.out or identity.HOLDERS_FILE
+        _write(out, doc, indent=1)
+        print(f"{len(cands)} symbols asked, {len(doc['holders'])} answered -> {out}")
+        return 0
+    found = starts(indexes, records, identity.load_holders())
+    doc = table_doc(found, today)
+    out = args.out or TABLE
+    _write(out, doc, indent=0)
+    print(f"{len(found)} symbols {doc['counts']} over {len(doc['start'])} days -> {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,231 @@
+"""A reused symbol's intraday series starts at its current company (2026-12-22, bars_series_start).
+
+MMA 15m held Municipal Mortgage & Equity's 2003-2008 bars in front of Mixed Martial Arts Group's (listed 2024-03-28):
+a chart sent to 2006, or to a date in the empty years between, drew them as MMA's. The table
+(api/data/bars_series_start.json) names the first day of the current company; under BARS_SERIES_START=1 the store's
+read door reads no intraday row before it, a dated window before it settles empty with the listing's first rows,
+and a window fill stops at it. "dry" (the default) changes nothing and counts; a symbol outside the table, D / W / M
+and a `raw_reads()` caller are never touched.
+Synthetic store and fake vendor only; every price is an invented number.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import logging
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from api.routers import bars as bars_router
+from api.services import bars_corrections, bars_fetch, bars_series_start, bars_sqlite, bars_symbol_since
+from tests.bars_window_waits import _bars_window_waits_as_the_rails_were_written  # noqa: F401 - autouse
+from tests.test_bars_to_window_short import _body, _rth, _sessions, store  # noqa: F401
+
+ET = ZoneInfo("America/New_York")
+START = "2016-01-04"                                     # the current company's first day under the symbol
+START_KEY = int(_dt.datetime(2016, 1, 4, tzinfo=ET).timestamp())
+OLD = _sessions(_dt.date(2008, 2, 5), 12)                # the earlier holder: 12 sessions ending 2008-02-05
+NEW = _sessions(_dt.date(2016, 1, 29), 19)               # the current company: 2016-01-04 .. 2016-01-29
+assert NEW[0].isoformat() == START
+ROWS_A_DAY = 26
+ASK = 300
+
+
+def _put(sym, days, tf="15"):
+    bars_sqlite.put_bars(sym, tf, [b for d in days for b in _rth(d)])
+
+
+@pytest.fixture
+def reused(store, monkeypatch):
+    """REUSED holds an earlier company's 2008 rows and its own from 2016-01-04; PLAIN holds the same rows and is in
+    no table (the hole proves nothing by itself)."""
+    bars_series_start._reset_for_tests()
+    monkeypatch.setattr(bars_series_start, "_table", lambda: {"REUSED": (START, START_KEY)})
+    for sym in ("REUSED", "PLAIN"):
+        _put(sym, OLD)
+        _put(sym, NEW)
+    bars_sqlite.put_bars("REUSED", "D", [{"t": d.isoformat(), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1}
+                                         for d in OLD + NEW], date_tf=True)
+    calls = []
+
+    def fetch(ticker, tf, lo, hi, raise_errors=False):
+        calls.append((ticker, tf, lo, hi))
+        return []
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", fetch)
+    yield calls
+    bars_series_start._reset_for_tests()
+
+
+def _on(monkeypatch, value="1"):
+    monkeypatch.setenv(bars_series_start.ENV, value)
+
+
+def _all(sym, tf="15"):
+    return bars_sqlite.get_bars(sym, tf, 100000)
+
+
+def test_the_read_door_starts_a_reused_symbol_at_its_current_company(reused, monkeypatch):
+    _on(monkeypatch)
+    whole = len(OLD + NEW) * ROWS_A_DAY
+    for read in (lambda: _all("REUSED"),
+                 lambda: bars_sqlite.get_bars_before("REUSED", "15", 100000, START_KEY + 40 * 86400),
+                 lambda: bars_sqlite.get_bars_since("REUSED", "15", 0),
+                 lambda: bars_sqlite.get_bars_fast("REUSED", "15", 100000)):
+        rows = read()
+        assert len(rows) == len(NEW) * ROWS_A_DAY and rows[0][0] >= START_KEY, (len(rows), rows[0][0])
+    # the OLDEST rows are the listing's first, never the earlier holder's (a bound in the read, not a cut after it)
+    first = bars_sqlite.get_bars_first("REUSED", "15", 5)
+    assert [r[0] for r in first] == [r[0] for r in _all("REUSED")[:5]] and first[0][0] >= START_KEY
+    # a window that ends inside the earlier holder's years reads nothing
+    assert bars_sqlite.get_bars_before("REUSED", "15", 100, START_KEY - 86400) == []
+    # ... and nothing else moves: a symbol outside the table (the same hole), the daily series, a raw read
+    assert len(_all("PLAIN")) == whole
+    assert len(bars_sqlite.get_bars("REUSED", "D", 1000)) == len(OLD + NEW)
+    with bars_corrections.raw_reads():
+        assert len(_all("REUSED")) == whole
+        assert bars_sqlite.get_bars_first("REUSED", "15", 1)[0][0] < START_KEY
+    # the stored first key is the store's own bookkeeping: as stored
+    assert bars_sqlite.get_first_ts("REUSED", "15") < START_KEY
+
+
+def test_dry_is_the_default_changes_nothing_and_names_the_symbol(reused, monkeypatch, caplog):
+    monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    monkeypatch.setattr(bars_series_start, "LOG_EVERY_S", 0.0)      # every count is said at once
+    assert bars_series_start.mode() == "dry"
+    whole = len(OLD + NEW) * ROWS_A_DAY
+    with caplog.at_level(logging.WARNING, logger=bars_series_start.log.name):
+        assert len(_all("REUSED")) == whole
+        assert bars_sqlite.get_bars_first("REUSED", "15", 1)[0][0] < START_KEY
+        assert len(_all("PLAIN")) == whole
+    said = [r.getMessage() for r in caplog.records if "[series-start] (dry)" in r.getMessage()]
+    assert said and f"REUSED:1/{len(OLD) * ROWS_A_DAY}" in said[0] and "PLAIN" not in said[0], said
+    assert bars_series_start.cut_key("REUSED", "15") is None and bars_series_start.cut_day("REUSED", "15") is None
+    # off: the same rows, and nothing is counted
+    _on(monkeypatch, "0")
+    bars_series_start._reset_for_tests()
+    monkeypatch.setattr(bars_series_start, "_table", lambda: {"REUSED": (START, START_KEY)})
+    assert len(_all("REUSED")) == whole and bars_series_start._dry == {}
+
+
+def test_a_dated_window_before_the_current_company_settles_empty_with_the_listings_first_rows(reused, monkeypatch):
+    _on(monkeypatch)
+    for to in ("2008-02-05",          # inside the earlier holder's bars
+               "2010-03-02"):         # in the empty years between the two companies
+        r = bars_fetch._get_bars_to_response("REUSED", "15", ASK, to)
+        b = _body(r)
+        assert r.status_code == 200 and b["bars"] == [] and b["no_data"] is True, (to, r.status_code, b.keys())
+        assert b["reason"] == "no_intraday_history" and b["window_complete"] is True
+        assert b["series_first_t"] >= START_KEY
+        early = b["earliest"]["bars"]
+        assert early and min(x["t"] for x in early) >= START_KEY and len(early) == ASK
+    assert reused == []               # the vendor was never asked for the earlier holder's days
+
+
+def test_without_the_rule_the_earlier_holders_rows_are_still_served(reused, monkeypatch):
+    """The control: the same ask with the switch dry answers the earlier holder's rows (what members saw)."""
+    monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    b = _body(bars_fetch._get_bars_to_response("REUSED", "15", 200, "2008-02-05"))
+    assert len(b["bars"]) == 200 and max(x["t"] for x in b["bars"]) < START_KEY
+
+
+def test_a_window_fill_never_asks_for_days_before_the_listing_and_ends_there(reused, monkeypatch):
+    _on(monkeypatch)
+    to_key = START_KEY + 30 * 86400
+    why, n = bars_fetch._fill_to_window(bars_fetch._fetch_intraday_range, "REUSED", "15", 5000, to_key,
+                                        "2015-06-01", "2016-01-29")
+    assert (why, n) == ("listing", len(NEW) * ROWS_A_DAY)
+    assert reused == [("REUSED", "15", START, "2016-01-29")]
+    # a symbol outside the table walks back as before (four rounds, older each time)
+    reused.clear()
+    why, _n = bars_fetch._fill_to_window(bars_fetch._fetch_intraday_range, "PLAIN", "15", 5000, to_key,
+                                         "2015-06-01", "2016-01-29")
+    assert why != "listing" or len(reused) > 1
+    assert reused[0][2] == "2015-06-01" and min(c[2] for c in reused) < "2015-06-01"
+
+
+def test_the_whole_window_answer_is_the_listings_rows_and_says_complete(reused, monkeypatch):
+    _on(monkeypatch)
+    r = bars_fetch._get_bars_to_response("REUSED", "15", 5000, "2016-01-29")
+    deadline = _dt.datetime.now() + _dt.timedelta(seconds=10)
+    while _body(r).get("filling") and _dt.datetime.now() < deadline:      # the fill is a background job
+        r = bars_fetch._get_bars_to_response("REUSED", "15", 5000, "2016-01-29")
+    b = _body(r)
+    assert r.status_code == 200 and len(b["bars"]) == len(NEW) * ROWS_A_DAY
+    assert min(x["t"] for x in b["bars"]) >= START_KEY and b["window_complete"] is True
+    assert all(lo >= START for _t, _tf, lo, _hi in reused)
+
+
+def test_the_run_start_probe_is_not_asked_about_a_window_the_listing_settles(reused, monkeypatch):
+    _on(monkeypatch)
+    bars_symbol_since._reset_for_tests()
+    monkeypatch.setattr(bars_symbol_since, "_table", lambda: {"REUSED": START})
+    asked = []                        # (the probe runs on its own thread: a raise there would be swallowed)
+    monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", lambda *a, **k: asked.append(a) or True)
+    r = bars_router.serve_bars_http("REUSED", "15", ASK, to="2010-03-02")
+    assert r.status_code == 200 and _body(r)["reason"] == "no_intraday_history"
+    assert asked == [], "the vendor was asked about another company's bars"
+    # the control: with the rule dry, a window before every stored row reaches the probe (so the list above can fill)
+    monkeypatch.delenv(bars_series_start.ENV, raising=False)
+    bars_symbol_since._reset_for_tests()
+    monkeypatch.setattr(bars_symbol_since, "_table", lambda: {"REUSED": START})
+    monkeypatch.setattr(bars_router, "_get_bars_to_response",
+                        lambda t, tf, n, to, warm=False: bars_fetch._replay_warming_response(t.upper(), tf))
+    bars_router.serve_bars_http("REUSED", "15", ASK, to="2005-03-02")
+    assert len(asked) == 1
+    bars_symbol_since._reset_for_tests()
+
+
+def test_the_rule_never_deletes_a_stored_row(reused, monkeypatch):
+    """The 60m grid rebuild REPLACES a whole series with what it read: it reads the rows as stored, so the earlier
+    holder's rows are still in the store after it (kept under the old identity, never served as this one)."""
+    _on(monkeypatch)
+    hourly = [{"t": b["t"], "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 4} for d in OLD + NEW for b in _rth(d)[::4]]
+    bars_sqlite.put_bars("REUSED", "60", hourly)
+    with bars_corrections.raw_reads():
+        before = len(bars_sqlite.get_bars_since("REUSED", "60", 0))
+        old_before = sum(1 for r in bars_sqlite.get_bars_since("REUSED", "60", 0) if r[0] < START_KEY)
+    assert old_before > 0
+    out = bars_fetch.rebuild_sixty_min_grid("REUSED")
+    assert out["days"] == len(OLD + NEW) and out["dropped_days"] == 0
+    with bars_corrections.raw_reads():
+        after = bars_sqlite.get_bars_since("REUSED", "60", 0)
+    assert sum(1 for r in after if r[0] < START_KEY) == old_before and len(after) == before
+    assert all(r[0] >= START_KEY for r in bars_sqlite.get_bars_since("REUSED", "60", 0))     # and still not served
+
+
+def test_the_table_reads_both_spellings_and_only_intraday(monkeypatch, tmp_path):
+    p = tmp_path / "t.json"
+    p.write_text(json.dumps({"start": {"2016-01-04": "BRK.B REUSED", "not-a-day": "BAD"}}), encoding="utf-8")
+    bars_series_start._reset_for_tests()
+    monkeypatch.setattr(bars_series_start, "TABLE", p)
+    _on(monkeypatch)
+    try:
+        assert bars_series_start.start_of("brk-b") == bars_series_start.start_of("BRK.B") == (START, START_KEY)
+        assert bars_series_start.start_of("BAD") is None and bars_series_start.start_of("AAPL") is None
+        assert [bars_series_start.cut_key("REUSED", tf) for tf in ("1", "5", "15", "30", "60")] == [START_KEY] * 5
+        assert [bars_series_start.cut_key("REUSED", tf) for tf in ("D", "W", "M")] == [None] * 3
+        monkeypatch.setattr(bars_series_start, "TABLE", tmp_path / "missing.json")
+        bars_series_start._reset_for_tests()
+        assert bars_series_start.start_of("REUSED") is None       # no table: nothing is cut
+    finally:
+        bars_series_start._reset_for_tests()
+
+
+def test_the_shipped_table_names_the_measured_cases_and_leaves_the_same_company_alone():
+    """Real records, 2026-12-21. Cut: MMA (dark 16 years), SFD, B and AI (a prior-holder record names Barnes Group,
+    Arlington Asset), META (the events name the Roundhill ETF). Untouched: WEN, RL and GEVO (the vendor dates a
+    rename or a reverse split of the SAME security), RGA and SPRB (a short dark stretch, the same company before
+    it), AA (a same-day handover: these sources cannot tell it from a rename), AAPL."""
+    doc = json.loads(bars_series_start.TABLE.read_text(encoding="utf-8"))
+    by_sym = {}
+    for day, syms in doc["start"].items():
+        _dt.date.fromisoformat(day)
+        for s in syms.split():
+            assert s not in by_sym, s
+            by_sym[s] = day
+    assert sum(doc["counts"].values()) == len(by_sym) >= 900
+    assert {s: by_sym[s] for s in ("MMA", "SFD", "B", "AI", "META")} == {
+        "MMA": "2024-03-28", "SFD": "2025-01-28", "B": "2025-05-09", "AI": "2020-12-08", "META": "2022-06-09"}
+    for same in ("WEN", "RL", "GEVO", "RGA", "SPRB", "AA", "AAPL", "SPY"):
+        assert same not in by_sym, same

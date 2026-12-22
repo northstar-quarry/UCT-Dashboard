@@ -6576,7 +6576,12 @@ def rebuild_sixty_min_grid(ticker: str) -> dict:
     Atomic: readers see the old set or the rebuilt one."""
     tkr = ticker.upper()
     et = _ZI("America/New_York")
-    rows60 = _sqlite.get_bars_since(tkr, "60", -(1 << 62))
+    # ⛔ (2026-12-22) THE ROWS AS STORED (`raw_reads`): this REPLACES the whole 60m series with what it read, and the
+    # read door leaves out another company's rows under a reused symbol (`bars_series_start`). Rebuilt from a read
+    # through the door, those rows would be DELETED; a serve rule never deletes a stored row.
+    from api.services import bars_corrections as _cor_raw
+    with _cor_raw.raw_reads():
+        rows60 = _sqlite.get_bars_since(tkr, "60", -(1 << 62))
     if not rows60:
         return {"days": 0, "rebuilt": 0, "dropped_days": 0}
 
@@ -6597,7 +6602,8 @@ def rebuild_sixty_min_grid(ticker: str) -> dict:
                 out.setdefault(dd, []).append({"t": int(ts), "o": o, "h": h, "l": l, "c": c, "v": v})
         return out
 
-    src15, src30 = _by_day("15"), _by_day("30")
+    with _cor_raw.raw_reads():
+        src15, src30 = _by_day("15"), _by_day("30")
     rebuilt: list[dict] = []
     dropped = 0
     for dd in sorted(days):
@@ -7734,6 +7740,16 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
     or no DAILY bar before the run's oldest row: the series starts there), "gap" (two empty rounds and the daily says
     the series traded before, or the provider faulted: proves nothing), "rounds" (rounds used up)."""
     lo_ymd, hi_ymd = str(from_ymd), str(to_ymd)
+    # ⭐ (2026-12-22) THE FILL STOPS AT THE SYMBOL'S CURRENT COMPANY (`bars_series_start`: another company's bars sit
+    # under a reused symbol, and the store's read door no longer reads them). Asked for the days before, the vendor
+    # answers with the earlier holder's bars, the run never grows, and the window would fill for good. The listing day
+    # is the floor: nothing before it is asked for, and reaching it ends the fill "listing" (final).
+    from api.services import bars_series_start as _series_start
+    floor_ymd, floor_why = _INTRADAY_FLOOR_YMD, "floor"
+    _listed = _series_start.cut_day(ticker_up, tf)
+    if _listed and _listed > floor_ymd:
+        floor_ymd, floor_why = _listed, "listing"
+    lo_ymd = max(lo_ymd, floor_ymd)
     empty_rounds = 0
     empty_days = 0
     run = []
@@ -7759,8 +7775,8 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
         run = _contiguous_tail(ticker_up, tf, _sqlite.get_bars_before(ticker_up, tf, bars, to_key))
         if len(run) >= int(bars):
             return "count", len(run)
-        if lo_ymd <= _INTRADAY_FLOOR_YMD:
-            return "floor", len(run)
+        if lo_ymd <= floor_ymd:
+            return floor_why, len(run)
         if empty_rounds >= 2:
             if empty_days >= _TO_LISTING_EMPTY_DAYS:
                 return "listing", len(run)
@@ -7790,8 +7806,8 @@ def _fill_to_window(fetch, ticker_up: str, tf: str, bars: int, to_key: int,
         if empty_rounds:
             days = min(_TO_FILL_ROUND_MAX_DAYS, max(days, span * 2))
         hi_ymd = lo_ymd
-        lo_ymd = max(_INTRADAY_FLOOR_YMD, (datetime.strptime(hi_ymd, "%Y-%m-%d")
-                                           - timedelta(days=days)).strftime("%Y-%m-%d"))
+        lo_ymd = max(floor_ymd, (datetime.strptime(hi_ymd, "%Y-%m-%d")
+                                 - timedelta(days=days)).strftime("%Y-%m-%d"))
     return "rounds", len(run)
 
 
@@ -8083,6 +8099,15 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
     # era symbol); the response is still labeled with what the client requested (resp_ticker).
     resp_ticker = ticker_up
     ticker_up = _replay_effective_symbol(ticker_up, to_str)
+    if not date_tf:
+        # ⭐ (2026-12-22) A CUTOFF BEFORE THE SYMBOL'S CURRENT COMPANY SETTLES AT ONCE (`bars_series_start`: MMA at 2006
+        # drew Municipal Mortgage & Equity's bars, and at 2010, in the hole between the two companies, the same bars
+        # as "the last before the date"). Nothing of this company exists there: the settled empty answer, with the
+        # listing's first rows as `earliest` (the read door starts the series at the listing).
+        from api.services import bars_series_start as _series_start
+        _start_key = _series_start.cut_key(ticker_up, tf)
+        if _start_key is not None and to_key < _start_key:
+            return _no_intraday_response(resp_ticker, tf, ticker_up, bars, "no_intraday_history")
     _trimmed = False        # `_contiguous_tail` cut older stored rows at an unproven gap: the answer is not all there is
     try:
         # ⛔ Never an older island spliced in and counted as coverage (see `_contiguous_tail`).

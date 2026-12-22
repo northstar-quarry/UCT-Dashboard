@@ -427,6 +427,31 @@ def forced_keys(packs: Dict[tuple, Path], since: float, *, prefix: str = "") -> 
             if path.stat().st_mtime >= since}
 
 
+#: An earlier holder the events cannot name (identity.py, DARK / HOLDER): "dry" (the default: the symbols are
+#: printed, nothing changes) | "1" (their indexes start at the current listing) | "0" (not looked at).
+PROVEN_ENV = "LAKE_IDENTITY_PROVEN"
+
+
+def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[str], say=print) -> Dict[str, dict]:
+    """The identity plans this publish applies. The events' own cuts and stitches always; the cuts only DARK or
+    HOLDER prove (identity.py) under `mode` "1". Under "dry" (and anything unknown) they are listed on ONE line,
+    `identity (dry): ...`, each with the day its series would start, and left out."""
+    mode = str(mode or "dry").strip().lower()
+    base = identity.plan(records, have=indexes.keys())
+    if mode == "0":
+        return base
+    full = identity.plan(records, have=indexes.keys(), holders=identity.load_holders(),
+                         dark=identity.dark_symbols(indexes, records))
+    more = {t: p for t, p in full.items() if p.get("proof")}
+    n_dark = sum(1 for p in more.values() if p["proof"] == "dark")
+    label = "identity" if mode == "1" else "identity (dry)"
+    names = " ".join(t + "@" + p["since"] for t, p in more.items())
+    say(f"{label}: {len(more)} symbols held by an earlier company the events cannot name "
+        f"({n_dark} dark {identity.DARK_DAYS} days before the run, {len(more) - n_dark} by a prior-holder record)"
+        + (": " + names if names else ""))
+    return full if mode == "1" else base
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--from", dest="roots", action="append", default=[], type=Path, required=True)
@@ -477,7 +502,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"{stamp_indexes(indexes, rows, args.as_of):,} symbols with splits")
         if args.ticker_events:
             # after the splits: the split tables follow the same windows as the pieces
-            plans = identity.plan(identity.load_records(args.ticker_events), have=indexes.keys())
+            plans = proven_plans(indexes, identity.load_records(args.ticker_events), os.environ.get(PROVEN_ENV))
             st = identity.apply(indexes, plans)
             print(f"identity: {st['cut']} symbols cut, {st['stitched']} stitched "
                   f"({st['entries_added']:,} entries added, {st['entries_dropped']:,} dropped)")

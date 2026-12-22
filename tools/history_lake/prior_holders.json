@@ -1,0 +1,163 @@
+{
+ "version": 1,
+ "generated": "2026-12-21",
+ "how": "tools/history_lake/series_start.py holders: who held each symbol on the day of its last bar before its current run, per the vendor's reference as of that day. Only symbols dark 21 to 150 days before the run are read. identity.plan cuts a symbol only when this record names another company (CIK, or FIGI where a CIK is missing).",
+ "holders": {
+  "AACI": {
+   "asof": "2025-10-29",
+   "name": "Armada Acquisition Corp. II Class A Ordinary Shares",
+   "cik": "0002044009",
+   "composite_figi": null
+  },
+  "AI": {
+   "asof": "2020-10-23",
+   "name": "Arlington Asset Investment Corp.",
+   "cik": "0001209028",
+   "composite_figi": "BBG000BD1373"
+  },
+  "AIM": {
+   "asof": "2025-04-04",
+   "name": "AIM ImmunoTech Inc.",
+   "cik": "0000946644",
+   "composite_figi": "BBG000JL6Z80"
+  },
+  "B": {
+   "asof": "2025-01-24",
+   "name": "Barnes Group Inc.",
+   "cik": "0000009984",
+   "composite_figi": "BBG000BCSCB1"
+  },
+  "BURU": {
+   "asof": "2026-07-17",
+   "name": "Nuburu, Inc.",
+   "cik": "0001814215",
+   "composite_figi": "BBG00XY98XV5"
+  },
+  "BV": {
+   "asof": "2018-01-31",
+   "name": "Bazaarvoice, Inc.",
+   "cik": "0001330421",
+   "composite_figi": null
+  },
+  "CAMP": {
+   "asof": "2024-06-11",
+   "name": "CalAmp Corp.",
+   "cik": "0000730255",
+   "composite_figi": "BBG000BDYB06"
+  },
+  "COHR": {
+   "asof": "2022-06-30",
+   "name": "Coherent Inc",
+   "cik": "0000021510",
+   "composite_figi": "BBG000BG1DH3"
+  },
+  "CQP": {
+   "asof": "2006-10-27",
+   "name": "CITIGROUP FDG INC PREM MAND ADR LKD PETRO CHINA EXP 10/30/08",
+   "cik": null,
+   "composite_figi": null
+  },
+  "DBD": {
+   "asof": "2023-05-30",
+   "name": "Diebold Nixdorf Incorporated",
+   "cik": "0000028823",
+   "composite_figi": "BBG000BGYDX9"
+  },
+  "DSI": {
+   "asof": "2006-06-26",
+   "name": "MERRILL STRAT RET NTS INDL 2006",
+   "cik": null,
+   "composite_figi": null
+  },
+  "DXF": {
+   "asof": "2024-09-16",
+   "name": "Dunxin Financial Holdings Limited American Depositary Shares, each representing four hundred and eighty (480) Ordinary Shares",
+   "cik": "0001499494",
+   "composite_figi": "BBG0018LQMW0"
+  },
+  "EVG": {
+   "asof": "2004-09-28",
+   "name": "EVERGREEN RESOURCES INC",
+   "cik": "0000353943",
+   "composite_figi": null
+  },
+  "EZM": {
+   "asof": "2006-10-31",
+   "name": "EUROZINC MINING CORP",
+   "cik": "0001092840",
+   "composite_figi": null
+  },
+  "FIG": {
+   "asof": "2025-05-23",
+   "name": "Simplify Macro Strategy ETF",
+   "cik": "0001810747",
+   "composite_figi": "BBG017H2K4B7"
+  },
+  "LEA": {
+   "asof": "2009-07-02",
+   "name": "LEAR CORP",
+   "cik": "0000842162",
+   "composite_figi": null
+  },
+  "MUSA": {
+   "asof": "2013-04-12",
+   "name": "METALS USA HOLDINGS CORP COM",
+   "cik": "0001362491",
+   "composite_figi": null
+  },
+  "NINE": {
+   "asof": "2026-02-02",
+   "name": "Nine Energy Service, Inc.",
+   "cik": "0001532286",
+   "composite_figi": "BBG004M28MF9"
+  },
+  "PFH": {
+   "asof": "2020-05-18",
+   "name": "Corporate Asset Backed Corporation CABCO Trust for J.C. Penney Debentures (7 5/8% Debentures due Mar",
+   "cik": null,
+   "composite_figi": null
+  },
+  "RGA": {
+   "asof": "2008-09-12",
+   "name": "REINSURANCE GROUP OF AMER INC",
+   "cik": "0000898174",
+   "composite_figi": null
+  },
+  "SPRB": {
+   "asof": "2025-04-28",
+   "name": "Spruce Biosciences, Inc. Common Stock",
+   "cik": "0001683553",
+   "composite_figi": "BBG00HYZ1522"
+  },
+  "VBR": {
+   "asof": "2003-09-24",
+   "name": "VARSITY BRANDS INC.",
+   "cik": null,
+   "composite_figi": null
+  },
+  "VRM": {
+   "asof": "2024-11-29",
+   "name": "Vroom, Inc. Common Stock",
+   "cik": "0001580864",
+   "composite_figi": "BBG009NGKQ45"
+  },
+  "WBUY": {
+   "asof": "2025-01-28",
+   "name": "WEBUY GLOBAL LTD. Ordinary Shares",
+   "cik": "0001946703",
+   "composite_figi": null
+  },
+  "WF": {
+   "asof": "2019-01-10",
+   "name": "Woori Bank",
+   "cik": null,
+   "composite_figi": null
+  },
+  "WW": {
+   "asof": "2025-05-15",
+   "name": "WW International, Inc. Common Stock",
+   "cik": "0000105319",
+   "composite_figi": "BBG000DY6735"
+  }
+ }
+}
