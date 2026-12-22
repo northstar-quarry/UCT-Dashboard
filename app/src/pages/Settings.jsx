@@ -1689,7 +1689,7 @@ const SEARCH_INDEX = [
   { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
   { card: 'notifyLists',    section: 'notifications', title: 'Screener and list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
   { card: 'aiConsent',      section: 'privacy',     title: 'AI features',                keywords: 'ai artificial intelligence consent anthropic openai perplexity claude providers send content compass voice share data allow' },
-  { card: 'places',         section: 'privacy',     title: 'Pick up where you left off', keywords: 'pick up where you left off continue last place places viewing other devices handoff recent history track record privacy delete' },
+  { card: 'places',         section: 'privacy',     title: 'Pick up where you left off', keywords: 'pick up where you left off continue last place places viewing other devices handoff recent history track record privacy delete send to my phone iphone ipad android' },
   { card: 'privacy',        section: 'privacy',     title: 'Download my data',           keywords: 'export download my data json terms privacy policy' },
   { card: 'deviceSync',     section: 'privacy',     title: 'What syncs across your devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
   { card: 'prefsBackup',    section: 'privacy',     title: 'Back up your settings',        keywords: 'backup restore prefs preferences export import json theme chart tag' },

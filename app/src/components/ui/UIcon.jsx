@@ -490,6 +490,13 @@ const ICONS = {
       <path d="M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2" />
     </>
   ),
+  // Added 2026-12-21 for "Send to my phone" (components/SendToPhoneButton.jsx): a phone, with its home bar.
+  phone: (
+    <>
+      <rect x="7" y="2.5" width="10" height="19" rx="2.2" />
+      <path d="M10.5 18h3" />
+    </>
+  ),
   popOut: (
     <>
       <path d="M14 4h6v6" />

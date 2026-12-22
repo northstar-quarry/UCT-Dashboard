@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef } from 'react'
 import { markSegmentHeadings } from '../components/wire/segmentHeadings'
 import { findWireSection } from '../lib/wireLink'
 import useSWR, { useSWRConfig } from 'swr'
@@ -31,6 +31,10 @@ import MemberInterestNotice from '../components/memberInterest/MemberInterestNot
 import { useMemberInterestSurface } from '../lib/memberInterest'
 import styles from './MorningWire.module.css'
 import NativeShareButton from '../components/NativeShareButton'
+import { hasNativeCapability } from '../lib/nativeBridge'
+// Send to my phone (Lane P, X8), one small button per segment of the brief: a lazy chunk, never fetched in an app that
+// receives the member's notifications itself (components/wire/WireSectionSend.jsx).
+const WireSectionSend = lazy(() => import('../components/wire/WireSectionSend').catch(() => ({ default: () => null })))
 import jsonFetcher from '../utils/jsonFetcher'
 import { formatPercent } from '../lib/presentation/presentationPrimitives'
 
@@ -461,6 +465,11 @@ export default function MorningWire() {
             {/* the iOS app only (renders nothing in a browser or the desktop app) */}
             <NativeShareButton title="The Morning Wire" text={rundown?.date ? `The Morning Wire, ${rundown.date}` : 'The Morning Wire'}
               path="/morning-wire" className={styles.wireShare} testId="morning-wire-share" />
+            {/* Send to my phone (Lane P, X8): the counterpart of the phone's Share above, per SEGMENT of the brief.
+                Renders nothing itself; it adds a small button to each segment title once a phone is connected. */}
+            {!hasNativeCapability('native-push') && (
+              <Suspense fallback={null}><WireSectionSend rootRef={rundownRef} html={rundown?.html} /></Suspense>
+            )}
           </div>
           {rundown?.html && pickSyms.length > 0 && (
             <MemberInterestNotice enabled={interestOn} syms={pickSyms}
