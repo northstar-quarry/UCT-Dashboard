@@ -2048,7 +2048,7 @@ var __parts = (function () {
     part = __num(part); whole = __num(whole);
     return part === null || whole === null || whole === 0 ? null : (part / whole) * 100;
   }
-  // ── whole shares that lose 'riskPct' of the account at the stop, never more than the account buys
+  // ── whole shares that lose 'riskPct' of the account at the stop ('cap: true': never more than the account buys)
   function size(o) {
     if (!o || typeof o !== "object") throw new Error("bar.size({ account, riskPct, stop }) takes one object");
     if (o.side !== undefined && o.side !== "long" && o.side !== "short") throw new Error("bar.size: side is 'long' or 'short', not " + JSON.stringify(o.side));
@@ -2058,10 +2058,13 @@ var __parts = (function () {
     if (!(per > 0)) return null;
     // (a count a rounding error short of a whole number is that number: 1000 / (50.1 - 50) is 10,000 shares)
     function whole(v) { var r = Math.round(v); return Math.abs(v - r) < 1e-6 * Math.max(1, Math.abs(v)) ? r : Math.floor(v); }
-    // ⭐ (2026-12-20, set N N506: the cap quietly overrode the risk-based count) 'cap: false' returns the risk count alone;
-    // the default keeps the buying-power cap, and the writer is told to say when it binds
+    // ⭐ (2026-12-20, set N N506: the cap quietly overrode the risk-based count) 'cap: false' returns the risk count alone.
+    // ⭐⭐ (2026-12-21, set N N602 / N435 / N506: 19 more builds whose "shares for 1% risk" was the account's buying power,
+    // three risk levels reading one count, a reply saying the stop loses the risk it does not) THE RISK COUNT IS THE
+    // ANSWER: a helper that returns a bare number cannot say it was capped, so it is capped only when asked ('cap: true',
+    // a member who trades without margin). ⚰️ Capped by default, and the writer told to say when it binds.
     var byRisk = whole((acct * risk / 100) / per);
-    return o.cap === false ? byRisk : Math.min(byRisk, whole(acct / entry));
+    return o.cap === true ? Math.min(byRisk, whole(acct / entry)) : byRisk;
   }
   // ── ⭐⭐ (2026-12-13, path-69-to-99 rank 7, state_machine-023: a reset on 'EV-FRL-D0', the LATEST report only, painted
   // nothing in 19 years) EACH EARNINGS REPORT, read once from the every-report days-since read 'EV-FRD-D0' by the

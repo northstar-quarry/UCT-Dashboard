@@ -86,7 +86,12 @@ describe('bar.size', () => {
   const size = (o) => { const v = run(`indicator({ outputs: { x: {} }, compute(bar) { return { x: bar.size(${o}) } } })`, [bar('2026-06-01', 50)]).columns.x[0]; return Number.isFinite(v) ? v : null }
   it.each([
     ['1% of 100,000 at risk, 2 a share', '{ account: 100000, riskPct: 1, stop: 48 }', 500],
-    ['never more than the account buys', '{ account: 100000, riskPct: 1, stop: 49.9 }', 2000],
+    // ⭐⭐ (2026-12-21, set N N602 / N435 / N506) the risk count is the answer; the account's buying power only when asked
+    ['THE CASE: a tight stop sizes above the account, and is not cut to it', '{ account: 100000, riskPct: 1, stop: 49.9 }', 10000],
+    ['three risk levels are three counts (0.25%)', '{ account: 100000, riskPct: 0.25, stop: 49.9 }', 2500],
+    ['three risk levels are three counts (0.5%)', '{ account: 100000, riskPct: 0.5, stop: 49.9 }', 5000],
+    ['cap: true is never more than the account buys', '{ account: 100000, riskPct: 1, stop: 49.9, cap: true }', 2000],
+    ['CONTROL: cap: true leaves a count the account can buy alone', '{ account: 100000, riskPct: 1, stop: 48, cap: true }', 500],
     ['cap: false is the risk count alone (2026-12-20, set N N506)', '{ account: 100000, riskPct: 1, stop: 49.9, cap: false }', 10000],
     ['a given entry', '{ account: 100000, riskPct: 1, entry: 60, stop: 48 }', 83],
     ['a short', '{ account: 100000, riskPct: 1, stop: 52.5, side: "short" }', 400],
