@@ -7,6 +7,8 @@
    "run": "50941088359",
    "sd": {
     "all|staged": 5.523,
+    "all|stub": 0.0,
+    "all|wrongBar": 0.791,
     "arrow|le60": 8.11,
     "arrow|p50": 20.437,
     "arrow|p90": 87.656,
@@ -19,6 +21,8 @@
    },
    "slot2MinusSlot1": {
     "all|staged": -0.5,
+    "all|stub": 0.0,
+    "all|wrongBar": 0.125,
     "arrow|le60": -3.853,
     "arrow|p50": -5.125,
     "arrow|p90": -5.125,

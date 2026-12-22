@@ -201,6 +201,8 @@ export function parseReadKey(key) {
     back = Number(parts[3])
     if (back > SCRIPT_READ_BACK_MAX || !tf) return null
   }
+  // (2026-12-22) the start of a finished week or month of the chart's own symbol: allowed wherever its values are
+  if (field === 'time') return !sym && (tf === 'W' || tf === 'M') ? { base: `|${tf}|close`, sym, tf, field, back, start: true } : null
   return { base: `${sym}|${tf}|${field}`, sym, tf, field, back }
 }
 

@@ -174,19 +174,19 @@ def drawing_topics() -> List[Dict[str, Any]]:
          "formula": _cell(LIMITED, "a marker carries fixed text" + (" or another output's value (textFrom)"
                                                                     if f["marker_text_from"] else "")
                           + "; no free text label"),
-         "js": yn(h["bar.label("], f"bar.label(id, x, y, text, ...): up to {js['max_drawings']} drawings alive, "
+         "js": yn(h["bar.label("], f"bar.label(id, x, y, text, ...): the newest {js['max_drawings']} labels are kept, "
                                    f"{js['max_text_chars']} characters each"),
          "pine": yn("obj:label" in adm, "label.new(...)")},
         {"id": "boxes", "feature": "boxes and rectangles (zones, ranges, a volume profile)",
          "words": r"\bbox(?:es)?\b|\brectangles?\b",
          "formula": _cell(NO, "no box"),
-         "js": yn(h["bar.box("], f"bar.box(id, x1, y1, x2, y2, ...): up to {js['max_drawings']} drawings alive"),
+         "js": yn(h["bar.box("], f"bar.box(id, x1, y1, x2, y2, ...): the newest {js['max_drawings']} boxes are kept"),
          "pine": yn("obj:box" in adm, "box.new(...)")},
         {"id": "drawn_lines", "feature": "drawn line segments (trendlines, rays, levels from one bar to another)",
          "words": r"\btrend\s*lines?\b|\bline\s+segments?\b|\bdrawn\s+lines?\b|\bvertical\s+lines?\b|\brays?\b",
          "formula": _cell(LIMITED, f"horizontal levels at fixed values (set_levels, at most {f['max_levels']}); no "
                                    "segment between two bars"),
-         "js": yn(h["bar.line("], f"bar.line(id, x1, y1, x2, y2, ...): up to {js['max_drawings']} drawings alive"),
+         "js": yn(h["bar.line("], f"bar.line(id, x1, y1, x2, y2, ...): the newest {js['max_drawings']} lines are kept"),
          "pine": yn("obj:line" in adm, "line.new(...)")},
         {"id": "tables", "feature": "a table drawn on the chart",
          "words": r"\btables?\b",

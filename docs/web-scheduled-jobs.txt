@@ -277,10 +277,7 @@ api/main.py::transcript_index_boot | leader | registered in web's lifespan (api/
 api/main.py::transcript_keyword_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::tsdr_lessons_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::tweet_cleanup_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::tweet_poll_burst_amc | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::tweet_poll_burst_close | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::tweet_poll_burst_premarket | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::tweet_poll_regular_midday | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tweet_poll_minute | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::tweet_poll_slow | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::voice_audio_cache_purge | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::watchlist_daily_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved

@@ -2179,7 +2179,10 @@ def _carry_weekly(payload: dict) -> None:
             return
         tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            _json.dump({"payload": payload, "built_at": time.time()}, fh, separators=(",", ":"))
+            # the coverage report travels with the week it measured: a boot that re-seeds the week without it
+            # reads as "the merge never ran" (provider_coverage_monitor: calendar_forward_multisource 0%)
+            _json.dump({"payload": payload, "built_at": time.time(), "coverage": _LAST_LIVE_COVERAGE},
+                       fh, separators=(",", ":"))
         os.replace(tmp, path)
     except Exception:  # noqa: BLE001 - the week is already served from memory
         _logger.debug("Calendar: could not carry the week", exc_info=True)
@@ -2216,6 +2219,24 @@ def _seed_weekly_from_carry() -> None:
     if payload.get("week_start") != _week_dates()[0].isoformat() or not _weekly_payload_is_good(payload):
         return
     _WEEKLY_STALE.remember("current", payload, at=float(built_at))
+
+
+def live_coverage_report() -> dict:
+    """What the last live-window merge measured, across a restart.
+
+    `_LAST_LIVE_COVERAGE` is this process's own, while the week itself comes back from disk after a deploy
+    (`cache_snapshot`, the carry above). Between that boot and the first rebuild the week was there and its report
+    was not, which the coverage monitor read as "the merge never ran": 0%, one false alert per deploy (2026-12-22).
+    So an empty report falls back to the one saved with the week, for the same day only. A build whose merge wrote
+    nothing saves an EMPTY report, so an unwired merge still reads as 0%."""
+    if _LAST_LIVE_COVERAGE:
+        return dict(_LAST_LIVE_COVERAGE)
+    if not _weekly_carry_enabled():
+        return {}
+    coverage = (_read_weekly_carry() or {}).get("coverage")
+    if not isinstance(coverage, dict) or coverage.get("today") != _today_et().isoformat():
+        return {}
+    return coverage
 
 
 def _weekly_payload_is_good(payload: dict | None) -> bool:

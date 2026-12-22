@@ -126,6 +126,8 @@ STAGE_COHORT = "cohort"
 STAGES = (STAGE_OFF, STAGE_ADMINS, STAGE_COHORT, STAGE_ALL)
 #: W5 T12 (owner ruling Q4, 2026-11-02): the stage of the SERVER lanes. Same ladder, own variable.
 SERVER_STAGE_ENV = "PINE_RUNTIME_SERVER_STAGE"
+#: Who sees a script run from TradingView's first bar on an intraday chart (`tv_start_permitted`): off, admins, all.
+TV_START_ENV = "PINE_TV_START"
 
 #: ⭐ DECLARED AS A MODE TABLE so `feature_flag_index.mode_flags()` derives it
 #: (the stage carries no ENABLED marker, so `gates()` cannot see it). The
@@ -141,9 +143,12 @@ PINE_RUNTIME_MODE_FLAGS = {
     # U5 (2026-11-14): the capability detector in its own process (pine_capability_worker), off
     # the request GIL. Off: in-process, byte for byte as before.
     "PINE_CAPABILITY_DETECTOR_WORKER": ("off", ("off", "on")),
+    # 2026-12-22: an intraday chart runs a script from TradingView's first bar where that bar is held and certain.
+    "PINE_TV_START": (STAGE_OFF, (STAGE_OFF, STAGE_ADMINS, STAGE_ALL)),
 }
 assert STAGE_ENV in PINE_RUNTIME_MODE_FLAGS
 assert SERVER_STAGE_ENV in PINE_RUNTIME_MODE_FLAGS
+assert TV_START_ENV in PINE_RUNTIME_MODE_FLAGS
 
 # ─── WS-I Part 2: admission by capability (both variables read per call) ─────
 CAPABILITY_ADMISSION_ENV = "PINE_RUNTIME_CAPABILITY_ADMISSION"
@@ -336,6 +341,15 @@ def pane_permitted(role: Any, user_id: Any = None) -> bool:
         return bool(rollout_gate.pine_runtime_cohort_enabled_for(
             str(user_id) if user_id else None))
     return False
+
+
+def tv_start_permitted(role: Any) -> bool:
+    """May THIS member's intraday charts run a script from TradingView's first bar? `PINE_TV_START`, read PER CALL.
+
+    ``all`` -> everyone; ``admins`` -> ``role == "admin"`` only; anything else, unset or misspelt included -> nobody.
+    It opens nothing on its own: a script reaches the per-bar lane only where `pane_permitted` says so."""
+    v = os.environ.get(TV_START_ENV, STAGE_OFF).strip().lower()
+    return v == STAGE_ALL or (v == STAGE_ADMINS and role == "admin")
 
 
 # --- W5 T12: the SERVER lanes' admission (docs/pine/SERVER-RUNTIME-DESIGN.md, 3.5) ---

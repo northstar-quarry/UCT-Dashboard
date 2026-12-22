@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, cleanup, act, waitFor } from '@testing-library/react'
 
-const lw = vi.hoisted(() => ({ created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 }))
+const lw = vi.hoisted(() => ({ updates: 0, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 }))
 // every adaptive frame loop made under the chart, with the options it was made with
 const loops = vi.hoisted(() => [])
 vi.mock('./chart/adaptiveFrameLoop', async (orig) => {
@@ -31,7 +31,7 @@ const track = vi.hoisted(() => (obj) => {
 
 vi.mock('lightweight-charts', () => {
   const series = {
-    setData: () => { lw.setData++; if (lw.throwSetData) throw new Error('setData refused') }, update: () => {}, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
+    setData: () => { lw.setData++; if (lw.throwSetData) throw new Error('setData refused') }, update: () => { lw.updates++ }, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
     createPriceLine: () => ({}), removePriceLine: () => {}, setMarkers: () => {}, attachPrimitive: () => {},
     detachPrimitive: () => {}, priceToCoordinate: () => 0, coordinateToPrice: () => 0, options: () => ({}),
     dataByIndex: () => { lw.reads++; return null }, getPane: () => { lw.reads++; return { getHeight: () => 300, paneIndex: () => 0 } },
@@ -102,7 +102,7 @@ const FIXTURE_BARS = BAR_DATES.map((t, i) => ({ t, o: 10 + i, h: 11 + i, l: 9 + 
 
 beforeEach(() => {
   cleanup()
-  Object.assign(lw, { throwSetData: false, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
+  Object.assign(lw, { throwSetData: false, updates: 0, created: 0, removed: 0, setData: 0, autoSize: [], resize: [], last: null, subs: new Map(), reads: 0 })
   loops.length = 0
   try { localStorage.clear() } catch { /* jsdom always has it */ }
   vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({
@@ -404,6 +404,53 @@ describe('StockChart on a layer keep-alive board', () => {
     act(() => { pass(160) })
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(lw.setData, 'CONTROL: rows the series holds are not written again').toBe(held)
+    act(() => { vis.dispose(); view.unmount() })
+    delete window.__uctChartDebug['layer-hide']
+  })
+
+  // (2026-12-22) S10d's refused series written again on a pass with nothing new; S10e the same series on a pass whose
+  // newest bar moved (the plan reads incremental): set in full, never update()d on top of rows it does not hold. An intraday
+  // chart: a D chart's candles end in the load reserve's whitespace, so its candle series never takes the update().
+  it('S10e a series whose setData threw takes no incremental update(): set again in full; the identity moves only once it is accepted', async () => {
+    const { PaintMemberContext, onChartPaint } = await import('./chart/paintLog')
+    const seen = []
+    onChartPaint((member, sym, bars, mode) => { seen.push({ member, mode }) })
+    const t0 = Date.UTC(2026, 10, 9, 15, 0, 0) / 1000   // 10:00 ET, then every 5 minutes to 14:00
+    const bars0 = Array.from({ length: 49 }, (_, i) => ({ t: t0 + i * 300, o: 20, h: 20.3, l: 19.7, c: 20, v: 1000 + i }))
+    const newest = (c) => bars0.map((b, i) => (i === bars0.length - 1 ? { ...b, c } : b))
+    const vis = createBoardVisibility({ layer: true })
+    const at = (member, bars) => (
+      <PaintMemberContext.Provider value={member}><Host vis={vis} extra={{ tf: '5', barsOverride: bars }} /></PaintMemberContext.Provider>
+    )
+    // a pass made on purpose: the paint member moves with the bars, so the pass names the plan it read
+    const pass = async (view, member, bars) => {
+      const before = { setData: lw.setData, updates: lw.updates }
+      view.rerender(at(member, bars))
+      await waitFor(() => expect(seen.some((x) => x.member === member), 'NON-VACUITY: the pass ran').toBe(true))
+      return { mode: seen.find((x) => x.member === member).mode, wrote: lw.setData - before.setData, updated: lw.updates - before.updates }
+    }
+    lw.throwSetData = true
+    const view = render(at({ m: 'mount' }, bars0))
+    await waitFor(() => expect(lw.created).toBe(1))
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    const h = window.__uctChartDebug?.['layer-hide']
+    expect(h, 'NON-VACUITY: the chart registers its handle').toBeTruthy()
+    expect(lw.setData, 'NON-VACUITY: the series were handed rows (and refused them)').toBeGreaterThan(0)
+    expect(h.drawnSeries()).toBe(null)
+    const p1 = await pass(view, { m: 'tick' }, newest(20.25))
+    expect(p1.mode, 'NON-VACUITY: an incremental plan').toBe('incr')
+    expect(p1.wrote, 'a refused series was not set again in full').toBeGreaterThan(0)
+    expect(h.drawnSeries(), 'an update() on a refused series was taken as drawn').toBe(null)
+    lw.throwSetData = false
+    const p2 = await pass(view, { m: 'accepted' }, newest(20.5))
+    expect(p2.mode).toBe('incr')
+    expect(p2.wrote, 'the refused series was set again in full').toBeGreaterThan(0)
+    expect(h.drawnSeries()).toEqual({ sym: 'AAPL', tf: '5' })
+    const p3 = await pass(view, { m: 'held' }, newest(20.75))
+    expect(p3.mode).toBe('incr')
+    // (the counter also sees the developing bar's own re-top writes: the update()s of updateChart are the difference)
+    expect(p3.updated, 'CONTROL: a series that holds its rows takes the incremental update(), a refused one does not').toBeGreaterThan(p1.updated)
+    onChartPaint(null)
     act(() => { vis.dispose(); view.unmount() })
     delete window.__uctChartDebug['layer-hide']
   })
