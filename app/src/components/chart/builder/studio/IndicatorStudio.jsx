@@ -41,6 +41,8 @@ import { emptyOnThisChart, emptyOnChartWords, watchEmptyOnChart } from '../autho
 import { settingsTurn, readingTurn } from '../authoring/authoringSession'
 import { useMarkCompute } from '../inspect/markCompute'
 import MessageLength from '../authoring/MessageLength'
+import { messageLengthNote } from '../authoring/converseClient'
+import { memoryNote } from '../limitWords'
 import { LazyVariants } from '../../proof/variantsDoor'
 import { tryAskOf } from '../../proof/variants'
 import useReportsConfig from '../../supportLoop/useReportsConfig'
@@ -1262,6 +1264,9 @@ export default function IndicatorStudio({
     </div>
   )
 
+  // (2026-12-21) a message over the limit is held here, with the count under the box saying by how much: it was sent
+  // whole and refused by the server, after the wait
+  const tooLong = !!(messageLengthNote(message) || {}).over
   const sheetPx = stacked ? (dragH ?? sheetHeight(snap, hostSize)) : null
   const columnStyle = floating ? { top: rect.top, left: rect.left, height: rect.height } : (stacked ? { height: sheetPx } : undefined)
   const peekLine = busy ? 'Working on it…'
@@ -1465,14 +1470,14 @@ export default function IndicatorStudio({
           aria-label="Message the UCT Agent" data-testid="create-indicator-input"
           onFocus={() => { if (stacked && snap === 'peek') setSnap('half') }}
           onChange={(e) => setMessage(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!tooLong) submit() } }} />
         <MicButton value={message} onChange={setMessage} disabled={busy || saving || blocked} />
         <input ref={pictureInputRef} type="file" accept={PICTURE_ACCEPT} hidden data-testid="create-indicator-picture-input" onChange={pickPicture} />
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-attach-picture" disabled={busy || saving || blocked}
           title="Attach a picture of a chart: the UCT Agent builds what it shows" onClick={() => pictureInputRef.current?.click()}>
           {picture ? 'Change picture' : 'Picture'}</button>
         <button type="button" className={styles.send} data-testid="create-indicator-send"
-          disabled={busy || saving || blocked || !(message.trim() || picture)} onClick={() => submit()}>Send</button>
+          disabled={busy || saving || blocked || tooLong || !(message.trim() || picture)} onClick={() => submit()}>Send</button>
       </div>}
       {!(view === 'code' && state.working) && (picture || pictureNote) && (
         <p className={styles.replyNote} style={{ padding: '0 14px' }} data-testid="create-indicator-picture" role="status">
@@ -1480,6 +1485,10 @@ export default function IndicatorStudio({
         </p>
       )}
       {view !== 'code' && <MessageLength message={message} testId="create-indicator-length" style={{ padding: '0 14px' }} />}
+      {/* (2026-12-21) a long conversation: what is still being read, said once it is no longer all of it */}
+      {view !== 'code' && memoryNote(transcript.length) && (
+        <p className={styles.replyNote} style={{ padding: '0 14px' }} role="note" data-testid="create-indicator-memory-note">{memoryNote(transcript.length)}</p>
+      )}
       <div className={styles.foot}>
         <span className={styles.footHint}>{!started && !editMode && onOpenScript ? 'You can also paste a TradingView script.' : ''}</span>
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-undo" disabled={!conv.canUndo} onClick={conv.undo}>Undo</button>
