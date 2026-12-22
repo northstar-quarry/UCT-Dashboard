@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) A follow-up that refers to what the conversation already holds (the program's own words, the strings it writes, the member's earlier asks) is an edit; a request of its own, an indicator asked for by that word and a built-in by name stay new.",
+ "mutants": [
+  {
+   "id": "RF-1",
+   "mutant": "a message that opens on \"it\" is no longer read as about the script",
+   "file": "api/services/followup_edits.py",
+   "from": "        if _IT_OPENS.match(said):\n            return \"it_opens\"",
+   "to": "        if False:\n            return \"it_opens\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_THE_RULE_words_that_refer_to_what_is_there_change_the_script_on_screen"
+  },
+  {
+   "id": "RF-2",
+   "mutant": "a thing shown in a table needs no evidence that it is there",
+   "file": "api/services/followup_edits.py",
+   "from": "        if shown and any(_held(w, holds) or _singular(w.lower()) in _READ_OUT for w in _WORD.findall(shown.group(1))):",
+   "to": "        if shown:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_the_evidence_is_the_conversations_own_words"
+  },
+  {
+   "id": "RF-3",
+   "mutant": "a verb that also builds takes the program's word as its object",
+   "file": "api/services/followup_edits.py",
+   "from": "            m = None if _ALSO_BUILDS.search(opens.group(0)) else _POINTED.match(said, opens.end())",
+   "to": "            m = _POINTED.match(said, opens.end())",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_CONTROL_a_request_of_its_own_stays_a_new_indicator"
+  },
+  {
+   "id": "RF-4",
+   "mutant": "\"itself\" anywhere in a request counts, a list's \"the low itself\" included",
+   "file": "api/services/followup_edits.py",
+   "from": "        if opens and _ITSELF.match(said, opens.end()):",
+   "to": "        if _ITSELF.search(said):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_the_evidence_is_the_conversations_own_words"
+  },
+  {
+   "id": "RF-5",
+   "mutant": "the strings a program writes are no evidence",
+   "file": "api/services/followup_edits.py",
+   "from": "        return frozenset(w for m in _STRING.finditer(str(source or \"\")) for w in _words_of(m.group(1) or m.group(2)))",
+   "to": "        return frozenset()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_THE_RULE_words_that_refer_to_what_is_there_change_the_script_on_screen"
+  },
+  {
+   "id": "RF-6",
+   "mutant": "the switch no longer turns the rule off",
+   "file": "api/services/followup_edits.py",
+   "from": "        return on() and (os.environ.get(REFERS_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return on()",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_THE_RULE_words_that_refer_to_what_is_there_change_the_script_on_screen"
+  },
+  {
+   "id": "RF-7",
+   "mutant": "a part added with one shared word is an edit",
+   "file": "api/services/followup_edits.py",
+   "from": "for w in _WORD.findall(said) if _held(w, holds)}) >= 2:",
+   "to": "for w in _WORD.findall(said) if _held(w, holds)}) >= 0:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_the_evidence_is_the_conversations_own_words"
+  },
+  {
+   "id": "RF-8",
+   "mutant": "a built-in shown by name is read as a change of the script",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if rule in (\"shows_it_in\", \"itself\", \"part_of_its_own\") and _names_another_indicator(words, chart, can_add):\n                return False",
+   "to": "            if rule in (\"shows_it_in\", \"itself\", \"part_of_its_own\") and _names_another_indicator(words, chart, can_add):\n                return True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_CONTROL_a_request_of_its_own_stays_a_new_indicator"
+  },
+  {
+   "id": "RF-9",
+   "mutant": "the member's earlier words never reach the read",
+   "file": "api/services/definition_conversation.py",
+   "from": "        intent = (carried_intent(message, stand_in, chart, can_add, earlier=snippets) if stand_in is not None",
+   "to": "        intent = (carried_intent(message, stand_in, chart, can_add, earlier=None) if stand_in is not None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_THE_TURN_the_members_earlier_words_reach_the_read_and_the_working_script_is_sent"
+  },
+  {
+   "id": "RF-10",
+   "mutant": "the caller no longer asks what the conversation holds",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if rule is None:\n            # ⭐⭐ (2026-12-22) ...and the words read against what the conversation HOLDS",
+   "to": "        if False:\n            # ⭐⭐ (2026-12-22) ...and the words read against what the conversation HOLDS",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_followups_refer_to_what_is_there.py",
+   "expectRed": "test_THE_RULE_words_that_refer_to_what_is_there_change_the_script_on_screen"
+  }
+ ]
+}

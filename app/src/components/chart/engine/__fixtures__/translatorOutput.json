@@ -17,7 +17,9 @@
   "120": "c425cc4211cba384",
   "121": "c425cc4211cba384",
   "122": "09e6a610ac8582d2",
-  "123": "4952b9c8b741434f"
+  "123": "4952b9c8b741434f",
+  "124": "c0e4803c39714282",
+  "125": "34044defabd5a988"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -429,7 +431,7 @@
    "refused:runtime:library"
   ],
   "committed/keltner-center-of-gravity-channel__e4a81d76f6.pine": [
-   "64683a17c591d724",
+   "5fe2fafd7fc70506",
    "bdb1838de21f7d4d"
   ],
   "committed/keltner-channels-bands__T5FsnX45Dn.pine": [
@@ -457,7 +459,7 @@
    "refused:pine:window-dependent"
   ],
   "committed/liquidation-levels__pi4nVOJgbV.pine": [
-   "eb471ad2123ceab7",
+   "3e9819fcf2b30544",
    "refused:runtime:call-text-state"
   ],
   "committed/liquidity-engulfing-candles-upslidedown__0a521d089c.pine": [
@@ -633,7 +635,7 @@
    "refused:pine:function"
   ],
   "committed/opening-range-initial-balance-opening-price__4a7416ab01.pine": [
-   "b1f386edc37748a3",
+   "fda78a15c163856a",
    "refused:pine:function"
   ],
   "committed/optimized-keltner-channels-sltp-strategy-for-btc__48bc69cf84.pine": [
@@ -689,7 +691,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/position-size-calculator__28sGm8JqI3.pine": [
-   "39b93908422b66e9",
+   "5a51d5f15b40d9ea",
    "refused:runtime:call-text-state"
   ],
   "committed/power-of-3-ict-01-tradingfinder-amd-ict-smc-accumulations__c8dd500862.pine": [
@@ -1339,6 +1341,10 @@
   "probe/window-held-colour": [
    "6729798ea39a09d0",
    "4966bc513c112b36"
+  ],
+  "probe/panel-text-run": [
+   "refused:null",
+   "77710e25c683e00a"
   ]
  }
 }
