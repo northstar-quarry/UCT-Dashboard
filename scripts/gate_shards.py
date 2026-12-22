@@ -359,6 +359,10 @@ GATE_READ_PATHS = (
     # READ BY app/src/components/chart/builder/doorVerify/doorVerifyDrawings.dayLow.test.js (7a3f14b7bd, 2026-12-12),
     # which readFileSync's this file for the day-low rule text: a rule change here CAN change a suite result. Exact path.
     "api/services/door_build_rules.py",
+    # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#5834, 2026-12-21), which reads
+    # HELPER_SAID, the script lane's `bar.ta` helpers as a member is told them: a change here CAN change a suite result.
+    # It landed unlisted and the read-set rail went red on master (2026-12-22). Exact path.
+    "api/services/door_finding_words.py",
     # READ BY app/src/components/chart/engine/jsLaneRankedTable.test.js and jsLaneChartPatterns.test.js (2026-12-16),
     # which run the worked examples the writer is handed: a change to an example CAN change a suite result. Exact path.
     "api/data/js_capability_examples.json",
