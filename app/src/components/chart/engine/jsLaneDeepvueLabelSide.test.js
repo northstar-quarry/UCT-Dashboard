@@ -10,7 +10,7 @@ import * as registry from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane } from './scriptColumns'
 import { runtimeObjectsOf } from './runtime/runtimeObjects.js'
 import { toRenderState } from './objectRenderState'
-import { paintObjects, LABEL_GEOMETRY } from './objectCanvas'
+import { paintObjects, LABEL_GEOMETRY, portedGeometry } from './objectCanvas'
 import { createBinder } from './binder'
 import { addInstance, setInstanceLabelSpacing } from './instanceControls'
 import { mergeChartSettings } from '../chartDefaults'
@@ -120,7 +120,8 @@ describe("a ported Deepvue label does not avoid candles", () => {
   const at = (calls) => deepvue(`if (bar.isLast) { ${calls} } return {}`)
   const DOWN = "{ labelStyle: 'label_down', color: '#333333' }"
   const Y = 400 - (300 - 4 * 10)                                          // the high of bar 10
-  const g = LABEL_GEOMETRY.normal
+  const g = portedGeometry(10)                                            // a label that names no size (Deepvue 73)
+  const mine = LABEL_GEOMETRY.normal                                      // the chart's own script's, and Pine's
 
   it("768's shape: a label under a high, over the candles, keeps its normal pointer distance", () => {
     const [[, , top, bottom]] = onChart(at(`bar.label(10, ${300 - 4 * 10}, '658.52', ${DOWN})`))
@@ -136,10 +137,10 @@ describe("a ported Deepvue label does not avoid candles", () => {
   })
   it('two that would overlap are both readable, each moved half the overlap, on the side each was given; spacing off leaves them', () => {
     const src = at(`bar.label(10, 260, 'one', ${DOWN}); bar.label(11, 256, 'two', ${DOWN})`)
-    const [one, two] = onChart(src)
+    const [one, two] = onChart(src); const half = (g.bodyH + 2 - 4) / 2
     expect(two[2]).toBeGreaterThanOrEqual(one[3])                         // apart, in price order
-    expect(one[2] - (400 - 260 + g.pointerV)).toBe(-11)                   // 24 px tall, 4 px apart, a gap of 2: 22 px, half each
-    expect(two[2] - (400 - 256 + g.pointerV)).toBe(11)
+    expect(one[2] - (400 - 260 + g.pointerV)).toBe(-half)                 // 4 px apart, a gap of 2: the rest of a body's height, half each
+    expect(two[2] - (400 - 256 + g.pointerV)).toBe(half)
     const off = onChart(src, { spacing: false })
     expect(off.map((b) => b[2])).toEqual([400 - 260 + g.pointerV, 400 - 256 + g.pointerV])
   })
@@ -159,6 +160,7 @@ describe("a ported Deepvue label does not avoid candles", () => {
   describe('a ported label with no visible body stays where the script puts it', () => {
     const clear = (dy, more = "labelStyle: 'label_center'", color = "'#00000000'") => `{ ${more}, color: ${color}, textColor: '#ffffff', offsetY: ${dy} }`
     const put = (y, dy) => 400 - y + dy + g.bodyH / 2 + g.centredTop - g.bodyH / 2        // a centred body's text top
+    const putMine = (y, dy) => put(y, dy) - g.centredTop + mine.centredTop
     const ys = (src, o) => onChart(src, { texts: true, ...o }).map(([t, , y]) => [t, y])
 
     it('two at one point, each nudged by its own offset (23): both exact', () => {
@@ -180,7 +182,7 @@ describe("a ported Deepvue label does not avoid candles", () => {
       const boxed = (y, t) => `bar.label(10, ${y}, '${t}', { labelStyle: 'label_center', color: '#333333' })`
       expect(ys(at(`${boxed(200, 'box')}; bar.label(10, 200, 'text', ${clear(3)})`))).toEqual([['box', put(200, 0)], ['text', put(200, 3)]])
       const both = ys(at(`${boxed(200, 'one')}; bar.label(10, 198, 'text', ${clear(0)}); ${boxed(196, 'two')}`))
-      expect(both).toEqual([['one', put(200, -11)], ['text', put(198, 0)], ['two', put(196, 11)]])
+      expect(both).toEqual([['one', put(200, -(g.bodyH - 2) / 2)], ['text', put(198, 0)], ['two', put(196, (g.bodyH - 2) / 2)]])
       expect(both.filter(([t]) => t !== 'text')).toEqual(ys(at(`${boxed(200, 'one')}; ${boxed(196, 'two')}`)))
     })
     // (2026-12-22, Deepvue 754: "108.9M" and "87.7M", over the tallest volume bars, ran off the top of their pane)
@@ -204,7 +206,9 @@ describe("a ported Deepvue label does not avoid candles", () => {
       expect(ys(at(`bar.label(10, 395, 'x', ${clear(up - 1)})`))).toEqual([['x', EDGE_PAD]])
     })
     it('two lines in one label come in with both', () => {
-      expect(ys(at(`bar.label(10, 398, 'a\\nb', ${clear(-10)})`))).toEqual([['a', EDGE_PAD], ['b', EDGE_PAD + g.pitch]])
+      const [[, a], [, b]] = ys(at(`bar.label(10, 398, 'a\\nb', ${clear(-10)})`))
+      expect(a).toBeCloseTo(EDGE_PAD, 6)
+      expect(b).toBeCloseTo(EDGE_PAD + g.pitch, 6)
     })
     it('its point off the pane, above, below or to the side: where the script puts it, nothing sticks to an edge', () => {
       expect(ys(pair(401, -16, -2))).toEqual([['87.7M', put(401, -16)], ['+96%', put(401, -2)]])
@@ -221,7 +225,7 @@ describe("a ported Deepvue label does not avoid candles", () => {
       expect(ys(at("bar.label(10, 398, 'box', { labelStyle: 'label_center', color: '#333333', offsetY: -10 })"))).toEqual([['box', put(398, -10)]])
       expect(ys(`indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) {
         if (bar.index === bar.count - 1) bar.label('a', 10, 398, 'a', { style: 'center', color: '#00000000', offsetY: -10 })
-        return { c: bar.close } } })`)).toEqual([['a', put(398, -10)]])
+        return { c: bar.close } } })`)).toEqual([['a', putMine(398, -10)]])
     })
     it('a faint body is a body: spaced', () => {
       const [a, b] = ys(at(`bar.label(10, 200, 'a', ${clear(0, undefined, "'#33333301'")}); bar.label(10, 200, 'b', ${clear(4, undefined, "'#33333301'")})`))
@@ -231,8 +235,8 @@ describe("a ported Deepvue label does not avoid candles", () => {
       const [a, b] = ys(`indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) {
         if (bar.index === bar.count - 1) { bar.label('a', 10, 200, 'a', { style: 'center', color: '#00000000', offsetY: 9 }); bar.label('b', 10, 200, 'b', { style: 'center', color: '#00000000', offsetY: 23 }) }
         return { c: bar.close } } })`)
-      expect(b[1] - a[1]).toBe(g.bodyH + 2)
-      expect([a[1], b[1]]).toEqual([put(200, 9) - 6, put(200, 23) + 6])
+      expect(b[1] - a[1]).toBe(mine.bodyH + 2)
+      expect([a[1], b[1]]).toEqual([putMine(200, 9) - 6, putMine(200, 23) + 6])
     })
   })
   // ⭐⭐ (2026-12-22, read off Deepvue: 140's "S1" stands ON its line, its capitals centred on it, from the line's first
@@ -256,12 +260,12 @@ describe("a ported Deepvue label does not avoid candles", () => {
       expect(drawn(at(`bar.label(10, 200, 'a\\nb', ${none()})`)).map((a) => a[2])).toEqual([200 + g.noneTop - g.pitch, 200 + g.noneTop])
     })
     it("CONTROL: the chart's own script's and a Pine script's end at the point, as they did", () => {
-      expect(drawn(own('none')).map((a) => a[2])).toEqual([200 + g.noneTop])
+      expect(drawn(own('none')).map((a) => a[2])).toEqual([200 + mine.noneTop])
       const words = []
       const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 20 }) : (...a) => { if (k === 'fillText') words.push(a) }), set: () => true })
       const pine = toRenderState([{ id: 1, family: 'label', props: { x: 29, y: PRICE, yloc: 'price', text: 'S1', style: 'none', color: '#00000000' } }], { bars: BARS, tf: 'D' })
       paintObjects(ctx, pine, { timeToX: () => 300, priceToY: () => 300, width: 600, height: 600 })
-      expect(words).toEqual([['S1', 300, 300 + g.noneTop]])
+      expect(words).toEqual([['S1', 300, 300 + mine.noneTop]])
     })
   })
 })
