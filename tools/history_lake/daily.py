@@ -385,7 +385,7 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
     status["step"] = "build"
     t0 = now()
     build = [sys.executable, str(HERE / "build.py"), "--raw", str(root / "raw"), "--out", str(tree_dir),
-             "--days", ",".join(days), "--packs", "--jobs", "4"]
+             "--days", ",".join(days), "--packs", "--jobs", "4", "--digests"]
     if rebuild:
         build.append("--rebuild")       # --refold: the asked days are held at their size; fold them again anyway
     if spike_dir is not None:
@@ -399,13 +399,15 @@ def _work(root, tree, bucket, prefix, tree_dir, days, lake_last, status, finish,
         ledger_last = days[-1]
     return _publish_and_verify(root, tree, bucket, prefix, max(ledger_last, days[-1]), t0, status, finish,
                                runner=runner, read_index=read_index, log=log, now=now, dry_run=dry_run,
-                               state=state)
+                               state=state, digest_days=days)
 
 
 def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through: str, built_at: Optional[float],
                         status: dict, finish: Callable, *, runner: Callable, read_index: Callable,
-                        log: Callable, now: Callable, dry_run: bool, state=None) -> int:
-    """Publish every tree, read the reference index back, and only then record what the bucket holds."""
+                        log: Callable, now: Callable, dry_run: bool, state=None,
+                        digest_days: Optional[List[str]] = None) -> int:
+    """Publish every tree, read the reference index back, and only then record what the bucket holds (then send the
+    day digests of `digest_days`, the days this run folded)."""
     status["step"] = "publish"
     local_ledger = json.loads((root / tree / "ledger.json").read_text(encoding="utf-8"))
     if state is not None and not dry_run:
@@ -459,6 +461,7 @@ def _publish_and_verify(root: Path, tree: str, bucket: str, prefix: str, through
         except lake_state.LeaseBusy as e:
             return finish(EXIT_FAILED, reason=f"lease lost before the ledger: {e}")
         state.put_json(lake_state.LEDGER, local_ledger)          # the shared ledger: what the bucket now holds
+        state.put_digests(root / tree / "digests", digest_days or [], log=log)   # day_digest.py, never served
     tmp = root / "daily-state.json.tmp"
     tmp.write_text(json.dumps({"published_through": through, "at": now()}), encoding="utf-8")
     os.replace(tmp, root / "daily-state.json")

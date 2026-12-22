@@ -14,7 +14,7 @@
 import { PieceError, T_UNIT, encodeSymbol } from './piece'
 import { sharedLakeDecoder } from './decoder'
 import { createLakeLane } from './lane'
-import { adjustColumns, cleanSplitTable } from './adjust'
+import { adjustColumns, cleanSplitTable, etMidnightEpoch } from './adjust'
 
 // (the lake's paths, index URL and switch: ./lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HIST_BASE, lakeSymbol } from './lakeIndex'
@@ -316,7 +316,10 @@ export function createHistorySource(o = {}) {
       const out = join(parts)
       const splits = raw ? [] : cleanSplitTable(index.splits)
       if (splits.length) adjustColumns(out, splits)
-      return { symbol, series, ...out, pieces: want.length, adjusted: !raw }
+      // `rawFrom` (2026-12-22, R5 of one intraday truth): bars from the newest split's ET midnight on are on the raw basis
+      // (factor 1), the ones before it split-adjusted; barStore/historyFeed.js lakeBar rounds only the raw ones half-up
+      const rawFrom = splits.length ? etMidnightEpoch(splits[splits.length - 1][0]) : null
+      return { symbol, series, ...out, pieces: want.length, adjusted: !raw, rawFrom }
     }
   }
 

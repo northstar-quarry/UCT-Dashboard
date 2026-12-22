@@ -26,6 +26,8 @@ const STORE = path.join(process.cwd(), 'src/components/chart/engine/__fixtures__
 const DIRS = ['corpus/committed', 'app/src/components/chart/engine/runtime/__fixtures__/hostParity/corpus', 'app/src/components/chart/engine/ast/__fixtures__/e96GetterArith']
 /** Constructs the corpus does not hold: add a line when a change would otherwise move nothing here. */
 const PROBES = {
+  'probe/request-through-parameter': '//@version=5\nindicator("t")\ns1 = input.symbol("SPY")\nchg(sym) => request.security(sym, timeframe.period, close / close[1] - 1)\nplot(chg(s1))\nplot(chg("QQQ"))\n',
+  'probe/map-walk-mode-correlation': '//@version=5\nindicator("t")\np = map.new<string, float>()\np.put("a", close)\np.put("b", open)\nfloat b = 0\nfor [k, v] in p\n    b := b + v\na = array.from(open, close, close)\nplot(array.mode(a) + b)\nplot(ta.correlation(b, close, 20))\n',
   'probe/call-run-comma-line': '//@version=4\nstudy("t")\na = 2, plot(close * a)\nhline(70), hline(30), \nplot(sma(close, 5)), plot(open)\n',
   'probe/pivot-in-own-function-in-block': '//@version=6\nindicator("t")\nown(x) => ta.pivothigh(x, 2, 2)\nfloat b = na\nif close > open\n    b := own(high)\nplot(b)\n',
   'probe/top-level-call-in-block': '//@version=6\nindicator("t")\nn = ta.barssince(close > close[5])\nfloat v = na\nif close > open\n    v := n\nplot(v)\n',

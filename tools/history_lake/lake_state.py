@@ -161,6 +161,31 @@ class LakeState:
         self.s3.put_object(Bucket=self.bucket, Key=self.key(name), Body=json.dumps(doc).encode(),
                            ContentType="application/json")
 
+    def put_digest(self, day: str, blob: bytes) -> None:
+        """The arbiter's day digest (day_digest.py) at `state/digests/<day>.json.gz`: never served (the edge reads only
+        packs/ and v1/index/), read by bars-api's parity pass."""
+        self.s3.put_object(Bucket=self.bucket, Key=self.key(f"digests/{day}.json.gz"), Body=blob,
+                           ContentType="application/gzip")
+
+    def put_digests(self, folder, days, log=None) -> int:
+        """Upload the digests `folder` holds for `days`; a missing or failed one is counted, never fatal (the lake's
+        publish is already verified: a digest the parity pass lacks is a day it skips). Returns the number sent."""
+        from pathlib import Path
+        sent = failed = 0
+        for d in sorted(days):
+            p = Path(folder) / f"{d}.json.gz"
+            if not p.exists():
+                failed += 1
+                continue
+            try:
+                self.put_digest(d, p.read_bytes())
+                sent += 1
+            except Exception:                        # noqa: BLE001 - counted; the next fold of the day sends it again
+                failed += 1
+        if log is not None:
+            log(f"[lake-digest] {sent} day digests sent, {failed} missing or failed")
+        return sent
+
     def pack_keys(self) -> list:
         """Every pack the bucket holds, '<series>/<period>.pack'."""
         out, token, head = [], None, f"{self.prefix}packs/"

@@ -402,6 +402,12 @@ function periodReadItems(pane) {
 function chartDoorRefusals(pane) {
   if (!pane || pane.ok !== false) return []
   const t = isObj(pane.translation) ? pane.translation : null
+  // ⭐⭐ ENGINE 130: where the bar-by-bar lane's reason is the one that would have to change (`decisiveReason.js`),
+  // it is the item: the formula lane's own lines name walls that lane has and the other does not.
+  if (isObj(pane.decisive) && pane.decisive.replaces) {
+    return [item({ severity: SEVERITY.WITHHELD, kind: 'chart', name: 'On a chart', guard: pane.decisive.guard,
+      reason: pane.reason, line: pane.decisive.line })]
+  }
   const items = []
   const carried = new Set()
   const outs = (t && Array.isArray(t.outputs)) ? t.outputs : []

@@ -129,6 +129,9 @@ def _loop():
 #: How many stale-here charts are asked of the tier per check, and how long that may take in all.
 SERVED_PROBES = 15
 SERVED_BUDGET_S = 30.0
+#: A share of fewer viewed tickers than this is no verdict on the pipeline, so it is logged and not paged. The viewed
+#: set starts empty at every boot: "80% of ACTIVELY-VIEWED charts (4/5)" on 2026-12-22 was ONE ticker, minutes after one.
+MIN_VIEWED_TICKERS = 5
 
 
 def _served_last_ts(ticker: str, tf: str):
@@ -293,7 +296,9 @@ def _run_5min_check():
                     f"{hot_checked} cold as served, {stale_here} in this store ({hot_ratio:.0%}) over {len(hot)} "
                     f"recently-viewed tickers"
                 )
-                if hot_ratio >= 0.20:
+                if len(hot) < MIN_VIEWED_TICKERS:
+                    pass                                 # logged above
+                elif hot_ratio >= 0.20:
                     _alerts.emit(
                         "intraday_hotset_stale", "critical",
                         f"{hot_ratio:.0%} of ACTIVELY-VIEWED intraday charts "

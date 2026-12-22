@@ -41,6 +41,7 @@ import { checkBudget, documentBudget } from '../../engine/ast/budget'
 import { pineNaConditionIsFalse } from '../../engine/ast/interpret'
 import { probeRuntimeProgram, probeObjectRuntime, runtimeVersionStamp, colourInputsTheRunReads, libraryPinsOf, withMemberDoorClock } from '../../engine/runtime/runtimeColumns'
 import { requestTargetsUnservable } from '../../engine/runtime/requestSupply'
+import { decisiveReasonOf } from './decisiveReason.js'
 import { STRATEGY_WINDOW_HISTORY } from '../../engine/runtime/strategyRecord'
 import { runtimeRepaintOf } from '../../engine/runtime/runtimeRepaint'
 import { OHLC_DEF_STYLES } from '../../engine/defSchema'
@@ -57,7 +58,7 @@ import { runtimeFamilyLedger, FAMILY_WORDS } from './runtimeFamilyLedger'
 import { pairRunRows } from './runRowPairing'
 import { outputDrawArgPlan } from './outputDrawArgs'
 import { runtimeInputSpecsOf, plotColourInputAt } from '../../engine/runtime/runtimeInputs'
-import { runtimeKillOf, runtimeNotGradedOf, runtimeSourceHash, runtimeFormingRefusalOf } from '../../engine/runtimeKill'
+import { runtimeKillOf, runtimeNotGradedOf, runtimeAdmissionOf, runtimeSourceHash, runtimeFormingRefusalOf } from '../../engine/runtimeKill'
 import { hostKnownDivergenceOf } from '../../engine/hostKnownDivergence'
 import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamiliesOf, HELD_DIVERGENCE_GUARD,
   HELD_WITHHOLDS_STAMP, heldWithholdsStamp, heldRefusalReason } from '../../engine/heldWithholds'
@@ -1735,6 +1736,10 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // (a held drawing family is never made by the run half instead: withheld is withheld)
   const runHalf = heldHostFamilies.length ? null
     : hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, routeHostPartial })
+  // ⭐ ENGINE 130 — the symbols the chart fetches for this document: the trees' own and, with a run half, any its run
+  // reads through a function's parameter (`otherSymbolsOfRun`), which the translation cannot name.
+  const otherSymbolRows = runHalf && runHalf.runtimeObjects ? runHalf.otherSymbols
+    : (Array.isArray(t.otherSymbols) ? t.otherSymbols : [])
   if (runHalf && runHalf.runtimeObjects) {
     definition.compute = { ...definition.compute, runtimeObjects: runHalf.runtimeObjects }
     // the document's own script, by hash: what the bind and the store check the run half against
@@ -1800,7 +1805,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   }
   // ⭐⭐ (2026-11-20, the SPX data gap) — AN OTHER SYMBOL'S BARS ARE UCT'S OWN, AND THAT IS SAID SO, BY NAME
   // (`symbolSubstitution.js::otherSymbolSourceNotesFor`, the same sentence the runtime document says).
-  for (const n of otherSymbolSourceNotesFor(t.otherSymbols)) {
+  for (const n of otherSymbolSourceNotesFor(otherSymbolRows)) {
     if (seen.has(`${n.name} :: ${n.note}`)) continue
     seen.add(`${n.name} :: ${n.note}`)
     notes.push(n)
@@ -1950,7 +1955,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // (`translatePine`'s `otherSymbols`). The bind decides from it which listing
     // TradingView means (`engine/otherSymbols.js`); absent for every script that
     // reads no other symbol, so no other document changes.
-    ...(Array.isArray(t.otherSymbols) && t.otherSymbols.length ? { otherSymbols: t.otherSymbols } : {}),
+    ...(otherSymbolRows.length ? { otherSymbols: otherSymbolRows } : {}),
     // ⭐ SETTINGS PARITY (symbol) — an other symbol the trees read through ONE input
     // (`translatePine`'s `symbolInputs`): the member's choice of it is a setting
     // (`engine/symbolInputs.js`). Absent for every other script.
@@ -2005,8 +2010,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     docOut = withRunHalfProgramStamps(definition)
     const bytes = storedBytesOf(docOut)
     if (bytes > DOCUMENT_BYTE_BUDGET) {
-      docOut = withoutRunHalf(definition)
-      notesOut = notes.map(withoutRunHalfSentence)
+      docOut = withoutRunHalf(definition, t)
+      notesOut = notes.filter(notOnlyTheRunHalfs(definition, t)).map(withoutRunHalfSentence)
       // ⭐ A6 — THE SENTENCE NAMES THE TRUE CAUSE. ⚰️ It always blamed the run half: vdubus-pattern-gen-v2 read
       // "with the run half the document is 4095605 bytes", when its host document alone is 4,077,043 bytes (its
       // `objects` program) and the run half adds 18,539. The host share is the store's own measure of the document
@@ -2401,7 +2406,7 @@ function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, 
   // (`runtime/requestSupply.js`), so a run half is minted when every request is one those rules
   // can serve on some chart (the host's reading of it settled, look-ahead off, the chart's own
   // timeframe or a weekly / monthly merge). Which chart serves it is the bind's, per chart, by
-  // name. The host document's own `meta.otherSymbols` makes the chart fetch what it reads.
+  // name. The host document's `meta.otherSymbols` makes the chart fetch what it reads (`otherSymbols`, below).
   if (probe.requests > 0) {
     const why = requestTargetsUnservable(probe.requestTargets, probe.requests)
     if (why) return declined('runtime:request', why)
@@ -2434,7 +2439,8 @@ function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, 
   if (!sites.ok) return declined('run-half:site-unpaired', sites.why)
   // ⛔ The store's 64 KiB cap is asked of the FINISHED document, as the store will count it
   // (`storedBytes.js`), at the end of `memberPaneDefinition` (`runHalfOverCap`).
-  return { runtimeObjects: { source, outputs, sites: sites.sites, ...runtimeVersionStamp(probe.outputs) } }
+  return { runtimeObjects: { source, outputs, sites: sites.sites, ...runtimeVersionStamp(probe.outputs) },
+    otherSymbols: otherSymbolsOfRun(t, probe.requestTargets) }
 }
 
 /** ⭐⭐ ENGINE 54 — `{host site id: source call}` for every create op of the host object program
@@ -2484,13 +2490,25 @@ function withRunHalfProgramStamps(definition) {
 /** ⭐ ENGINE 53 — the document with its run half taken out again: the compute key, the
  *  source stamp and the drawing note's sentence, so it is byte for byte the document the
  *  door writes when it never asks (`routeHostPartial: false`). */
-function withoutRunHalf(definition) {
+function withoutRunHalf(definition, t) {
   const compute = { ...definition.compute }
   delete compute.runtimeObjects
   const meta = { ...(definition.meta || {}) }
   delete meta[RUN_HALF_SOURCE_STAMP]
-  if (Array.isArray(meta.disclosures)) meta.disclosures = meta.disclosures.map(withoutRunHalfSentence)
+  if (Array.isArray(meta.disclosures)) {
+    meta.disclosures = meta.disclosures.filter(notOnlyTheRunHalfs(definition, t)).map(withoutRunHalfSentence)
+  }
+  // ⭐ ENGINE 130 — and the symbols only the run half reads
+  if (Array.isArray(t.otherSymbols) && t.otherSymbols.length) meta.otherSymbols = t.otherSymbols
+  else delete meta.otherSymbols
   return { ...definition, compute, meta }
+}
+/** ⭐ ENGINE 130 — keeps every note but the ones naming a symbol only the run half reads. */
+const notOnlyTheRunHalfs = (definition, t) => {
+  const own = new Set(otherSymbolSourceNotesFor(t.otherSymbols).map((n) => n.name))
+  const extra = new Set(otherSymbolSourceNotesFor((definition.meta || {}).otherSymbols)
+    .filter((n) => !own.has(n.name)).map((n) => `${n.name} :: ${n.note}`))
+  return (n) => !extra.has(`${n.name} :: ${n.note}`)
 }
 const withoutRunHalfSentence = (n) => (n && typeof n.note === 'string' && n.note.endsWith(` ${RUN_HALF_DRAWING_SENTENCE}`)
   ? { ...n, note: n.note.slice(0, -(RUN_HALF_DRAWING_SENTENCE.length + 1)) } : n)
@@ -2988,6 +3006,9 @@ function runtimeShiftContext(source, version, specs) {
  * (`routed`, `runtimeRouteOf`) or, since RT1, any refusal at all
  * (`runtimeFallbackOf`) — the runtime lane is the member door's general fallback.
  *
+ * ⭐⭐ ENGINE 130 — WHICH SENTENCE A MEMBER READS WHEN THIS LANE DECLINES is `decisiveReason.js`'s rule: the
+ * host's, unless this lane stopped at something else that would have to change. The RT1 decision it amends:
+ *
  * ⭐⭐ RT1 — WHICH SENTENCE A MEMBER READS WHEN THIS LANE DECLINES (integrator
  * decision, stated): the HOST lane's refusal, verbatim, with its own guard. It is
  * the more informative of the two — it names the construct the member WROTE, in
@@ -3041,12 +3062,46 @@ function heldRefusalOf({ source, t, no }, narrowed) {
   }
 }
 
+/** ⭐⭐ ENGINE 130 — which call hands a function's request a value that is not fixed for the whole run
+ *  (`pineRuntimeFrontend.js`, `diagnostics.requestParamsUnfixed`): the function, its parameters and the line. */
+function unfixedRequestSentence(calls) {
+  const { fn, params, line } = calls[0]
+  const names = params.map((p) => `\`${p}\``).join(' and ')
+  return `\`${fn}\` uses ${names} in its \`request.security\`, and the call on line ${line} passes a value that is not fixed `
+    + 'for the whole chart. There it has to be one symbol, one timeframe, or a number or text set before the first bar'
+}
+
+/** ⭐⭐ ENGINE 130 — THE SPELLING TABLE OF EVERY OTHER SYMBOL THE RUN READS: the host translation's own rows, plus what
+ *  the run's requests name that the host never resolved. A request whose symbol is a function's parameter
+ *  (`chg(sym) => request.security(sym, …)`) is refused by the host lane before it records a spelling, and is read by
+ *  the per-bar lane at each call (`pineRuntimeFrontend.js::requestSpecialisation`) with the SAME reader
+ *  (`pine.js::otherSymbolOf`), which keeps the ticker and the spelling on the request's target. The same rows, in the
+ *  same shape and order; the host's own table unchanged (the same object) when the run names nothing new. */
+function otherSymbolsOfRun(t, targets) {
+  const rows = Array.isArray(t && t.otherSymbols) ? t.otherSymbols : []
+  const byTicker = new Map(rows.map((o) => [String(o.ticker).trim().toUpperCase(), new Set(o.spellings || [])]))
+  let added = false
+  for (const r of targets || []) {
+    if (!r || !r.ticker) continue
+    const ticker = String(r.ticker).trim().toUpperCase()
+    const spelling = r.venue == null ? '?' : r.venue
+    if (!byTicker.has(ticker)) byTicker.set(ticker, new Set())
+    if (!byTicker.get(ticker).has(spelling)) { byTicker.get(ticker).add(spelling); added = true }
+  }
+  if (!added) return rows
+  return [...byTicker.keys()].sort().map((ticker) => ({ ticker, spellings: [...byTicker.get(ticker)].sort() }))
+}
+
 function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null, routed = true, no, drawnBecause = null, ignoreHeld = false }) {
-  const decline = (code, why) => {
+  const decline = (code, why, line = null) => {
     const refusal = routed
       ? no(`${hostReason} — and the per-bar lane that could draw it declined: ${why}`, 'pine:state', t)
       : no(hostReason, hostGuard, t)
-    return { ...refusal, runtimeDeclined: { code, why } }
+    // ⭐⭐ ENGINE 130 — the sentence names the reason that would have to change (`decisiveReason.js`); the refusal's
+    // guard and `runtimeDeclined` stay what they were. `decisive` says which code that reason is, where it differs.
+    const decisive = routed ? null : decisiveReasonOf({ hostGuard, hostReason, code, why, line,
+      missing: (code === 'runtime:not-yet-graded' && (runtimeAdmissionOf({ source }) || {}).missing) || [] })
+    return { ...refusal, ...(decisive ? { reason: decisive.reason, decisive, hostReason } : {}), runtimeDeclined: { code, why } }
   }
   // ⛔ RT1 — THE PER-SCRIPT KILL SWITCH, FIRST. A script the server lists
   // (`PINE_RUNTIME_KILL_LIST`, delivered on the auth payload) falls back off this
@@ -3088,7 +3143,12 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // RT5: a drawing the value build cannot hold is the drawing build's to explain.
     // ⭐ W3W4-D2 — and `runtime:no-output`: a script that only draws has no output in the value build.
     if (valueBuildDefersToDrawing(r.guard) && own.guard) return decline(own.guard, own.why)
-    return decline(r.guard || 'runtime', `${r.guard || 'runtime'}${r.message ? ` — ${r.message}` : ''}`)
+    // ⭐ ENGINE 130 — a request in a function this call hands a value not fixed for the whole run: the call, by name
+    if (/^runtime:request/.test(String(r.guard)) && probe.requestParamsUnfixed) {
+      return decline(r.guard, unfixedRequestSentence(probe.requestParamsUnfixed))
+    }
+    return decline(r.guard || 'runtime', `${r.guard || 'runtime'}${r.message ? ` — ${r.message}` : ''}`,
+      Number.isInteger(r.line) ? r.line : null)
   }
   // ⛔ RT2 — A REQUEST OF OTHER BARS, by name. A request this lane does not fold
   // into its own expression (another symbol, or a timeframe that is not the
@@ -3104,14 +3164,17 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // (`otherSymbols.js::fetchableOtherSymbols`), and the supply decides each read by the host bind's rules per chart
   // (`requestSupply.js::decideOther`: served, still loading, or refused by name). A ticker whose spelling the
   // translation did not record keeps this decline, named.
+  // ⭐ ENGINE 130 — and a symbol only the run could resolve is recorded from the request itself (`otherSymbolsOfRun`).
+  const otherSymbols = otherSymbolsOfRun(t, probe.requestTargets)
   if (probe.requests > 0) {
-    const spelled = new Set(((t && t.otherSymbols) || [])
+    const spelled = new Set(otherSymbols
       .filter((o) => o && typeof o.ticker === 'string' && Array.isArray(o.spellings) && o.spellings.length)
       .map((o) => o.ticker.trim().toUpperCase()))
     const why = requestTargetsUnservable(probe.requestTargets, probe.requests)
       || ((probe.requestTargets || []).some((r) => r && r.ticker && !spelled.has(String(r.ticker).trim().toUpperCase()))
         ? 'it reads another symbol whose spelling the translation did not record, so the chart has nothing to fetch it by'
         : null)
+    if (why && probe.requestParamsUnfixed) return decline('runtime:request', unfixedRequestSentence(probe.requestParamsUnfixed))
     if (why) {
       return decline('runtime:request', `${probe.requests} \`request.security\` ${probe.requests === 1 ? 'reads' : 'read'} `
         + `another symbol or timeframe: ${why}, so it is not drawn bar by bar`)
@@ -3831,7 +3894,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // ⭐⭐ RS RATING L3 — the substituted-value disclosure, the same sentence the host document says.
   notes.push(...substitutionNotesFor(source))
   // ⭐⭐ (2026-11-20) — and an other symbol's bars are UCT's own, said by name, as the host document says it
-  notes.push(...otherSymbolSourceNotesFor(t && t.otherSymbols))
+  notes.push(...otherSymbolSourceNotesFor(otherSymbols))
   if (drawingNote) notes.unshift(drawingNote)
   if (!ownObjects && own.hostWithheld && hostWouldDraw) {
     notes.push({
@@ -3865,7 +3928,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     lane: 'runtime',
     // ⭐⭐ (2026-12-10) the spelling table of every other symbol the run reads (the host translation's own), so the chart
     // fetches its bars for the run's supply (`otherSymbols.js::fetchableOtherSymbols`)
-    ...(Array.isArray(t && t.otherSymbols) && t.otherSymbols.length ? { otherSymbols: t.otherSymbols } : {}),
+    ...(otherSymbols.length ? { otherSymbols } : {}),
     // ⭐⭐ THE HOST'S OBJECT PROGRAM RIDES HERE WITH THE FACTS ITS TREES ARE EVALUATED UNDER
     // (`pineTreeStamps`): without them its `var` recurrences ran as 250-bar windows and drew
     // trades on the wrong bars. Only when the program rides (`drawsObjects`): a runtime

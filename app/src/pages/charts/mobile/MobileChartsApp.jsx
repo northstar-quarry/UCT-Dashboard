@@ -39,7 +39,8 @@ import { useVersionHistoryAvailable } from '../VersionHistory'
 import useTracings from '../../../components/chart/useTracings'
 import { tracingLabel } from '../../../components/chart/drawingsStore'
 import { listRecents, pushRecent } from './mobileRecents'
-import { setQuickActionSymbols, haptic } from '../../../lib/nativeBridge'
+import { setQuickActionSymbols, haptic, hasNativeCapability, lockLandscape, unlockOrientation } from '../../../lib/nativeBridge'
+import { registerOfflineChart } from '../../../lib/offlineSnapshot'
 import { watchlistOrder, stepThrough } from '../../../lib/watchlistOrder'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { isInstanceTombstone } from '../../../components/chart/instanceShape'
@@ -330,7 +331,14 @@ export default function MobileChartsApp({
   // guard every timeframe switch uses), so the new interval's first paint is already the range: never a default frame
   // first and the range after it. The last range picked is remembered on this device.
   const dateNavRef = useRef(null)
-  const onDateNavApi = useCallback((api) => { dateNavRef.current = api }, [])
+  const barsApiRef = useRef(null) // the last chart api, kept past the chart's own unmount for the offline copy below
+  const onDateNavApi = useCallback((api) => { dateNavRef.current = api; if (api) barsApiRef.current = api }, [])
+  // The phone app's offline copy of this chart (lib/offlineSnapshot.js; a no-op without `offline-snapshot`).
+  // Registered once and read through refs: the copy kept on leaving the chart is taken at unmount, never mid-switch
+  // (a symbol switch's commit can still hold the last symbol's candles).
+  const offlineChartRef = useRef(null)
+  offlineChartRef.current = { symbol: sym, tf }
+  useEffect(() => registerOfflineChart(() => ({ ...offlineChartRef.current, bars: barsApiRef.current?.barsTail?.(300) || [] })), [])
   const rangeFrameRef = useRef(null)
   const [rangeKey, setRangeKey] = useState(() => loadRange())
   const shownRange = activeRange(rangeKey, tf)
@@ -366,11 +374,14 @@ export default function MobileChartsApp({
 
   // Full screen: the chart takes the whole screen (CSS, every device). Where the browser can (Android Chrome), the
   // page also goes full screen and asks for landscape; leaving the browser's full screen (back, a swipe) leaves ours.
+  // In the phone app (uct-ios v11 `orientation`) the app turns the screen to landscape itself (a WebView refuses the
+  // Fullscreen API and the orientation lock), and lets go on exit, on leaving the chart and when the app is put away.
   const [fullscreen, setFullscreen] = useState(false)
   const toggleFullscreen = useCallback(() => {
     const d = typeof document !== 'undefined' ? document : null
     if (fullscreen) { setFullscreen(false); return }
     setFullscreen(true)
+    if (hasNativeCapability('orientation')) { lockLandscape(); return }
     try {
       const el = d?.documentElement
       if (d?.fullscreenEnabled && !d.fullscreenElement && typeof el?.requestFullscreen === 'function') {
@@ -385,8 +396,12 @@ export default function MobileChartsApp({
     const d = document
     const onFs = () => { if (!d.fullscreenElement) setFullscreen(false) }
     d.addEventListener('fullscreenchange', onFs)
+    const inApp = hasNativeCapability('orientation')
+    const onHidden = () => { if (d.visibilityState === 'hidden') setFullscreen(false) }
+    if (inApp) d.addEventListener('visibilitychange', onHidden)
     return () => {
       d.removeEventListener('fullscreenchange', onFs)
+      if (inApp) { d.removeEventListener('visibilitychange', onHidden); unlockOrientation() }
       try { window.screen?.orientation?.unlock?.() } catch { /* not locked */ }
       try { if (d.fullscreenElement) Promise.resolve(d.exitFullscreen?.()).catch(() => {}) } catch { /* already out */ }
     }
