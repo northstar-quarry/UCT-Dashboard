@@ -11,6 +11,9 @@
    inside the body. Late content fills space that is already there. Rail:
    `mobile/TickerHubSheet.stableHeight.test.jsx`. */
 .panel { height: min(92vh, 92dvh, 960px); }
+/* Docked (the iPad two-pane, lane R2): the panel is the full height of the dock, top bar to tab bar; the same rule
+   holds, its height never depends on what loads. */
+.panelDocked { height: 100%; }
 
 .body { display: flex; flex-direction: column; gap: var(--space-md); }
 
@@ -176,3 +179,8 @@
 /* The stock page's chart block, held while its chunk loads (StockPage.module.css .session / .ranges). */
 .sessionReserve { min-height: 20px; }
 .rangeReserve { min-height: 44px; }
+
+/* A pointer that hovers (an iPad trackpad): the action tile under it lifts its edge (lane R2). */
+@media (hover: hover) {
+  .action:not(:disabled):hover { border-color: var(--border-accent); background: var(--bg-hover, var(--bg-elevated)); }
+}
