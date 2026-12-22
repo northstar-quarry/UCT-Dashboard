@@ -75,12 +75,12 @@ import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
 import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
-import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
+import { deviceTfOf, deviceSlotFor, noteChartSession } from '../deviceStore/extHours'
 import { deviceSource } from '../deviceStore/source'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
-import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
+import { bucketStartUnix, etDateOf, etMinuteOfDay, isRthBar, rthRowCount, rthWalk } from '../../components/chart/barTime'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -2860,10 +2860,68 @@ export function createPrefetch(o = {}) {
    */
   function onlyNewestUnproven(sym, tf, opts = {}) { return newestBarWhy(sym, tf, opts) === null }
   /**
+   * ⭐⭐ (2026-12-19, the 12-18 market-hours sweep: all 11 click / typed hangs held 'proof-short' / 'no-proof' to the 4 s guard,
+   * the device holding the name's bars) THE DEVICE MINUTE FEED'S PROOF OF A QUIET NAME'S TAIL: the unix second through which
+   * the device's copy of the key says the answer held is complete, or null. The server proves a quiet name's tail only after a
+   * provider probe (api/services/bars_fetch.py: never the live stream's watermark, which runs ahead of REST). The device's
+   * copy is built from the universe minute frames (deviceStore/live.js), complete through `through` (the newest minute
+   * applied): a name that printed nothing after its newest row through then did not trade (the frame's per-minute no-trade
+   * watermark). That is the proof, only when ALL hold:
+   *   (1) the feed covers the name and the session: a fresh copy is the only proof of it. The overlay hands a symbol out only
+   *       while it vouches for every bar (no regular-session hole today, `gapRth`, which a publisher's unrepaired
+   *       'not-published' hole makes; no bad series; the seed holds the name and ends the session before), else the copy is
+   *       the seed alone, stamped through its as-of day, and refused by (2). A name the device does not hold: no copy.
+   *   (2) the copy is fresh (deviceStore/fresh.deviceCopyFresh, the one rule: complete through the last DEVICE_FRESH_MS),
+   *       in the regular session, on a regular-hours view (the device's copy is that session's rows), no kill seen;
+   *   (3) the copy's closed rows EQUAL the rows held over today's session and the newest row of either (the same t, o, h, l,
+   *       c, v: the store's own `_restates` rule; the device's prices are the server's grain, deviceStore/price.js). A bar the
+   *       device has that the answer lacks (the stream ahead of REST) or a value that differs: no proof.
+   * Only what the device client already holds is read (its recently-read cache, source.peek): never a request. The
+   * newestBarWhy rules after the proof ('open', 'gap', 'active', 'printing') apply unchanged.
+   */
+  function _deviceTailProof(key, p, s, showExtended) {
+    try {
+      const nowMs = now()
+      if (_viewExt(key, showExtended) || !_rthView(p, false) || !inRegularSession(nowMs) || deviceStoreKillSeen()) return null
+      const dtf = deviceSlotFor(p.cacheTf, false)
+      const src = dtf == null ? null : (o.deviceSource ?? deviceSource)()
+      const got = src?.peek?.(p.sym, dtf)
+      if (!got || !deviceCopyFresh(got.through, p.tf, nowMs)) return null
+      const rows = got.rows || []
+      const dn = Number.isFinite(got.formingT) && rows.length && rows[rows.length - 1].t === got.formingT ? rows.length - 1 : rows.length
+      const held = s.bars
+      let hn = held.length
+      while (hn > 0 && !isRthBar(held[hn - 1].t)) hn--
+      if (!dn || !hn) return null
+      const from = Math.min(_sessionOpenUnix(nowMs, false) ?? Infinity, rows[dn - 1].t, held[hn - 1].t)
+      for (let i = dn - 1, j = hn - 1; ; i--, j--) {
+        while (j >= 0 && !isRthBar(held[j].t)) j--
+        const a = i >= 0 && rows[i].t >= from ? rows[i] : null
+        const b = j >= 0 && held[j].t >= from ? held[j] : null
+        if (!a && !b) return got.through
+        if (!a || !b || a.t !== b.t || a.o !== b.o || a.h !== b.h || a.l !== b.l || a.c !== b.c || a.v !== b.v) return null
+      }
+    } catch { return null }
+  }
+  /** Read the device's copy of `key` again, newer than the one its client holds (urgent: a switch waits on it), so the next
+   *  look's _deviceTailProof may find the minute that just landed. Only where that proof could be read; never rejects. */
+  function _deviceTailNewer(key, showExtended) {
+    try {
+      const p = key ? parseKey(key) : null
+      if (!p || p.window || _viewExt(key, showExtended) || !_rthView(p, false) || deviceStoreKillSeen()) return
+      const dtf = deviceSlotFor(p.cacheTf, false)
+      const src = dtf == null ? null : (o.deviceSource ?? deviceSource)()
+      if (!src?.read) return
+      const held = src.peek?.(p.sym, dtf)?.through
+      Promise.resolve(src.read(p.sym, dtf, Number.isFinite(held) ? { urgent: true, newerThan: held } : { urgent: true })).catch(() => null)
+    } catch { /* a speed-up only */ }
+  }
+  /**
    * The rule of onlyNewestUnproven that refuses (the switch's record: `hold`), or null when it holds:
    *   'unserved'   D / W / M, a dated window     'unanswered'  no server answer on this page
    *   'reread'     a full read of it is due, or it failed
    *   'no-proof'   the server proved nothing     'proof-short' its proof stops a minute or more before the newest bar closed
+   *                (the proof: the server's, or past it the device minute feed's where that holds: _deviceTailProof)
    *   ⛔ (review of #4554: a name that IS printing would show one bar short, and the bar pop in: the staged paint)
    *   'open'       the newest closed bar is the session's FIRST: a copy ending last session lacks it and the overnight gap
    *                (#2733), and the opening price can rescale the chart
@@ -2895,8 +2953,11 @@ export function createPrefetch(o = {}) {
     const at = roll.out ? (S().network?.lastAnsweredAt?.(key) ?? null) : null
     const settled = roll.out && at != null && at >= rollMs + CLOSED_ANSWER_SETTLE_MS
     if (!settled) {
-      if (!Number.isFinite(s.verifiedThrough)) return 'no-proof'
-      if (s.verifiedThrough * 1000 <= rollMs - 60_000) return 'proof-short'   // (verifiedThrough: unix s; it subsumes `< newest`)
+      // (the proof is the server's, or the device minute feed's where the server's falls short: _deviceTailProof. unix s)
+      const vt = Number.isFinite(s.verifiedThrough) ? s.verifiedThrough : -Infinity
+      const proof = vt * 1000 > rollMs - 60_000 ? vt : Math.max(vt, _deviceTailProof(key, p, s, showExtended) ?? -Infinity)
+      if (!Number.isFinite(proof)) return 'no-proof'
+      if (proof * 1000 <= rollMs - 60_000) return 'proof-short'   // (it subsumes `< newest`)
     }
     const opened = _sessionOpenUnix(now(), _viewExt(key, showExtended))
     if (opened != null && newest <= opened) return 'open'
@@ -2926,6 +2987,9 @@ export function createPrefetch(o = {}) {
   // proof through the roll: _ownGrace), when either is sooner than RECHECK_MS.
   function recheckBehind(sym, tf, { showExtended, viewWindow = null } = {}) {
     const why = newestBarWhy(sym, tf, { showExtended, viewWindow })
+    // (2026-12-19) a proof short of the roll may come from the device's next minute frame: its copy is read again now, so the
+    // look after this one finds it (_deviceTailProof reads only the copy already read)
+    if (why === 'no-proof' || why === 'proof-short') _deviceTailNewer(keyFor(sym, tf, { showExtended, window: viewWindow }), showExtended)
     if (why !== null && !RECHECK_WHY.has(why)) return null
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const roll = _proofRoll(key, parseKey(key).tf, showExtended)
