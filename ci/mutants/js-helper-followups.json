@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) bar.ta.eventStats measured from the close before the event (an earnings report placed by its reaction session, below a day too), and bar.ta.divergence on the swings of a higher timeframe's finished periods.",
+ "mutants": [
+  {
+   "id": "EB-1",
+   "mutant": "base 'before' is taken and ignored: the event's own move is left out again",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "base === \"before\" ? eventBase(e) : e)",
+   "to": "e)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "from the close before the event"
+  },
+  {
+   "id": "EB-2",
+   "mutant": "the default measures from the bar before",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "opts.base === null ? \"event\" : opts.base;",
+   "to": "opts.base === null ? \"before\" : opts.base;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "is the default"
+  },
+  {
+   "id": "EB-3",
+   "mutant": "below a day a report is measured from the bar before the one it is known on: the reaction's own last bar",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (!__dvResolution().isintraday || !__parts.reportedAt(e)) return e - 1;",
+   "to": "return e - 1;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "the last regular close before the reaction session"
+  },
+  {
+   "id": "EB-4",
+   "mutant": "the evening after the report counts as a close that did not know",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return __tradeRegular(s) ? s.day : null; };\n    var own",
+   "to": "return s ? s.day : null; };\n    var own",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "the evening of a report after the close already knows it"
+  },
+  {
+   "id": "EB-5",
+   "mutant": "a half day's bars after 13:00 count as its regular close",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return __tradeRegular(s) ? s.day : null; };\n    var own",
+   "to": "return s && s.regular ? s.day : null; };\n    var own",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "a half day ends at 13:00"
+  },
+  {
+   "id": "EB-6",
+   "mutant": "every event below a day is taken for a report",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "|| !__parts.reportedAt(e)) return e - 1;",
+   "to": ") return e - 1;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "an event that is no report keeps the bar before it"
+  },
+  {
+   "id": "EB-7",
+   "mutant": "the return ends one bar early: the window counted from the base, not from the event",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "eventBase(e) : e), b = __at(\"close\", t);",
+   "to": "eventBase(e) : e), b = __at(\"close\", base === \"before\" ? t - 1 : t);",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "from the close before the event"
+  },
+  {
+   "id": "EB-8",
+   "mutant": "a horizon of 0 is taken by default, where it is always 0%",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "base === \"before\" ? 0 : 1);",
+   "to": "0);",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "a horizon of 0 is the event bar's own move"
+  },
+  {
+   "id": "EB-9",
+   "mutant": "an unknown option is taken in silence",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (on !== \"base\") throw",
+   "to": "if (on === \"x\") throw",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEventStatsBase.test.js",
+   "expectRed": "any other base or option is refused by name"
+  },
+  {
+   "id": "DT-1",
+   "mutant": "tf is taken and ignored: the swings are the chart's own bars'",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "last: null }; }, tf ? onPeriods : onChart);",
+   "to": "last: null }; }, onChart);",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDivergenceTf.test.js",
+   "expectRed": "one bull divergence, of the DAILY swings"
+  },
+  {
+   "id": "DT-2",
+   "mutant": "a swing is told one period before it is confirmed",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "var j = st.all.length - 1 - right;",
+   "to": "var j = st.all.length - right;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDivergenceTf.test.js",
+   "expectRed": "one bull divergence, of the DAILY swings"
+  },
+  {
+   "id": "DT-3",
+   "mutant": "a swing's confirmed time is its own period's",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "time: w.time, confirmed: __S.time[t], confirmedIndex: t };",
+   "to": "time: w.time, confirmed: w.time, confirmedIndex: t };",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDivergenceTf.test.js",
+   "expectRed": "one bull divergence, of the DAILY swings"
+  },
+  {
+   "id": "DT-4",
+   "mutant": "a swing is drawn on a pre-market print",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (at.regular && !s.regular) return;\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDivergenceTf.test.js",
+   "expectRed": "one bull divergence, of the DAILY swings"
+  },
+  {
+   "id": "DT-5",
+   "mutant": "a period the chart has no bar after is lost",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (p.time !== null) fresh.unshift(p);\n      }\n      st.last",
+   "to": "if (p.time === 0) fresh.unshift(p);\n      }\n      st.last",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
+   "expectRed": "one day missing from the chart"
+  },
+  {
+   "id": "DT-6",
+   "mutant": "the periods before the chart are not read, so its first swings are missed",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (st.last === null) for (k = 1; k <= left; k++) {",
+   "to": "if (st.last === 0) for (k = 1; k <= left; k++) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
+   "expectRed": "days on 30-minute bars with extended hours"
+  },
+  {
+   "id": "DT-7",
+   "mutant": "the oscillator is read on the bar before the period is known",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "now.osc = __at(osc, t);",
+   "to": "now.osc = __at(osc, t - 1);",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDivergenceTf.test.js",
+   "expectRed": "one bull divergence, of the DAILY swings"
+  },
+  {
+   "id": "DT-8",
+   "mutant": "a timeframe whose periods have no date is taken",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (tf && tf !== \"D\" && tf !== \"W\" && tf !== \"M\") throw",
+   "to": "if (tf === \"X\") throw",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDivergenceTf.test.js",
+   "expectRed": "refuses a timeframe it was not declared with"
+  },
+  {
+   "id": "DT-9",
+   "mutant": "a call that first asks later reads every earlier period as this bar does",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "var was = __i; __i = t;\n      try {\n        var time",
+   "to": "var was = __i;\n      try {\n        var time",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
+   "expectRed": "days on 30-minute bars with extended hours"
+  },
+  {
+   "id": "DT-10",
+   "mutant": "a period the chart has no bar of starts a pair with nowhere to draw it",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (pt.index !== null && pt.price !== null",
+   "to": "if (pt.price !== null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReferenceStructures.test.js",
+   "expectRed": "one day missing from the chart"
+  }
+ ]
+}

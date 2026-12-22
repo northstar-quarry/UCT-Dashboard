@@ -2519,6 +2519,16 @@ var __lib = (function () {
   // decline from the uptrend's high: the shading stopped with the low never touched. exit: 'rallyLow' drops that second way
   // out for an uptrend a follow-through day began (and only for it: the opening uptrend and a recovered one have no
   // follow-through day's low to wait for, so they still correct on the decline, and every state still has an exit).
+  // ⭐⭐ (2026-12-22, the drive of that option) WITH 'rallyLow' THE CYCLE KEPT NO COUNT WHILE THE SIGNAL WAS ON: no later decline
+  // of pct% began a correction, so in a rising market the first follow-through day's signal stayed on for years. The count now
+  // runs underneath exactly as with 'any' (one machine, 'cycle' below); the option only says what is ON over it. A SIGNAL is an
+  // uptrend a follow-through day began. It is on from that day until the first of two ends:
+  //   its own rally low is undercut ('failed'), or
+  //   a later correction's new attempt gets its own follow-through day: that signal takes over, on its own, higher, low ('ftd').
+  // While a signal is on over a later correction the state stays 'uptrend' or 'pressure' and 'newCount' is that count:
+  // { state 'correction' | 'rally', daysInRally, day1Bar, rallyLow, rallyLowBar, correction, day1, failed, lapsed } (the last four
+  // true on the bar they happen), else null. It ends in a follow-through day, a recovery, or with the signal.
+  // 'signalLow' and 'signalLowBar' are the low that ends the signal, given exactly while one is on, whatever 'exit' is.
   var MC_OPTS = ["symbol", "pct", "highLen", "minDay", "maxDay", "gain", "volume", "waive", "exit", "distPct", "distLen", "distGain", "distMax"];
   function marketCycle(o) {
     o = o === undefined ? {} : o;
@@ -2555,8 +2565,10 @@ var __lib = (function () {
       var ss = __sessionAt ? __sessionAt(t) : null;
       return !!ss && __parts.closeMinute(ss.day) < 960;
     }
-    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, exit, distPct, distLen, distGain, distMax].join("|");
-    var r = walk(key, __i, function () {
+    var key = "__mc|" + [sym, pct, highLen, minDay, maxDay, gain, vol, waive, distPct, distLen, distGain, distMax].join("|");
+    // the distribution days still live on bar t, out of 'list' ([bar, close] pairs)
+    function live(list, t, c) { return list.filter(function (d) { return t - d[0] < distLen && (distGain === null || c < d[1] * (1 + distGain / 100)); }); }
+    var cycle = walk(key, __i, function () {
       return { state: "uptrend", low: null, lowBar: null, floor: 0, top: null, day: null, d1: null, ftdAt: null, wait: false, dist: [], changed: null, pc: null, pv: null };
     }, function (s, t) {
       var h = rd("high", t), l = rd("low", t), c = rd("close", t), v = rd("volume", t);
@@ -2573,8 +2585,7 @@ var __lib = (function () {
       if (was === "uptrend" || was === "pressure") {
         s.top = highOf(Math.max(t - highLen + 1, s.floor), t);
         var under = s.low !== null && l < s.low;
-        var lowOnly = exit === "rallyLow" && s.ftdAt !== null;
-        if (under || (!lowOnly && s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
+        if (under || (s.top !== null && l <= s.top * (1 - pct / 100))) { s.state = "correction"; lowAt(); s.ftdAt = null; ev.correction = true; ev.failed = under; }
         else if (s.day !== null) s.day += 1;
       } else if (was === "rally") {
         if (l < s.low) { s.state = "correction"; lowAt(); ev.failed = true; }
@@ -2593,24 +2604,55 @@ var __lib = (function () {
         else if (up) { s.state = "rally"; s.day = 1; s.d1 = t; ev.day1 = true; }
       }
       if (chg !== null && chg <= -distPct && volUp) { ev.distDay = true; s.dist.push([t, c]); }
-      s.dist = s.dist.filter(function (d) { return t - d[0] < distLen && (distGain === null || c < d[1] * (1 + distGain / 100)); });
+      s.dist = live(s.dist, t, c);
       if (s.state === "uptrend" && s.dist.length >= distMax) { s.state = "pressure"; ev.pressure = true; }
       else if (s.state === "pressure" && s.dist.length < distMax) s.state = "uptrend";
       if (s.state !== was) s.changed = t;
       return mcSnap(s, ev);
     });
-    var e = r ? r.ev : {};
+    // exit 'rallyLow': the signal held over the cycle, bar by bar ('sig'; its distribution list is its own, since a new count
+    // under it is not a new uptrend)
+    var r = exit === "any" ? cycle : walk(key + "|rallyLow", __i, function () { return { sig: null, state: "uptrend", changed: null }; }, function (h, t) {
+      var m = __memo[key].vals[t], l = rd("low", t), c = rd("close", t);
+      if (rd("high", t) === null || l === null || c === null) return heldSnap(h, m, m.ev);
+      var was = h.state, sig = h.sig, ev = copy(m.ev);
+      if (sig && l < sig.low) { h.sig = null; ev.correction = ev.failed = true; }
+      else if (sig) {
+        sig.day += 1;
+        if (m.ev.distDay) sig.dist.push([t, c]);
+        sig.dist = live(sig.dist, t, c);
+        // what happens to the count under a signal is said in newCount, never as the state's own; a new day 1 is one either way
+        ev.correction = ev.failed = ev.lapsed = ev.recovered = false;
+      }
+      if (m.ev.ftd) h.sig = { low: m.low, lowBar: m.lowBar, day: m.day, d1: m.d1, ftdAt: t, dist: [] };
+      h.state = !h.sig ? m.state : h.sig.dist.length >= distMax ? "pressure" : "uptrend";
+      if (h.sig) ev.pressure = h.state === "pressure" && was !== "pressure";
+      if (h.state !== was) h.changed = t;
+      return heldSnap(h, m, ev);
+    });
+    var e = r ? r.ev : {}, signal = !!r && r.ftdAt !== null;
     return { state: r ? r.state : "uptrend", daysInRally: r ? r.day : null, day1Bar: r ? r.d1 : null, rallyLow: r ? r.low : null,
       rallyLowBar: r ? r.lowBar : null, ftdBar: r ? r.ftdAt : null, high: r ? r.top : null,
       distributionCount: r ? r.dist.length : 0, distributionBars: r ? r.dist.slice() : [], lastChange: r ? r.changed : null,
       correction: !!e.correction, day1: !!e.day1, ftd: !!e.ftd, ftdWaived: !!e.ftdWaived, failed: !!e.failed, lapsed: !!e.lapsed,
-      recovered: !!e.recovered, pressure: !!e.pressure, distDay: !!e.distDay };
+      recovered: !!e.recovered, pressure: !!e.pressure, distDay: !!e.distDay,
+      signalLow: signal ? r.low : null, signalLowBar: signal ? r.lowBar : null, newCount: r && r.count ? copy(r.count) : null };
+  }
+  // the cycle's answer 'm' with the signal held over it
+  function heldSnap(h, m, ev) {
+    var g = h.sig, o = copy(m);
+    o.state = h.state; o.changed = h.changed; o.ev = ev; o.count = null;
+    if (!g) return o;
+    o.day = g.day; o.d1 = g.d1; o.low = g.low; o.lowBar = g.lowBar; o.ftdAt = g.ftdAt; o.dist = g.dist.map(function (d) { return d[0]; });
+    if (m.state === "correction" || m.state === "rally") o.count = { state: m.state, daysInRally: m.day, day1Bar: m.d1, rallyLow: m.sLow, rallyLowBar: m.sLowBar,
+      correction: m.ev.correction, day1: m.ev.day1, failed: m.ev.failed && !m.ev.correction, lapsed: m.ev.lapsed };
+    return o;
   }
   // one bar's answer: the rally's own fields only while there is a rally (an attempt, or the uptrend it became)
   function mcSnap(s, ev) {
     var on = s.state === "rally" || s.state === "uptrend" || s.state === "pressure";
     return { state: s.state, day: on ? s.day : null, d1: on ? s.d1 : null, low: on ? s.low : null, lowBar: on ? s.lowBar : null,
-      ftdAt: s.state === "uptrend" || s.state === "pressure" ? s.ftdAt : null, top: s.top,
+      sLow: s.low, sLowBar: s.lowBar, ftdAt: s.state === "uptrend" || s.state === "pressure" ? s.ftdAt : null, top: s.top,
       dist: s.dist.map(function (d) { return d[0]; }), changed: s.changed, ev: ev };
   }
   // ── TradingView's ta.dmi(diLength, adxSmoothing): +DI, -DI and ADX (Wilder's averages; a DI with no value keeps its last)

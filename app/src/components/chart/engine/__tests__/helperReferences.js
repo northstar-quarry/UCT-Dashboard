@@ -396,8 +396,26 @@ function marketCycle(S, o) {
     }
     const on = m.state !== 'correction', up = m.state === 'uptrend' || m.state === 'pressure'
     return { state: m.state, daysInRally: on ? m.day : null, day1Bar: on ? m.day1 : null, rallyLow: on ? m.low : null, rallyLowBar: on ? m.lowBar : null, ftdBar: up ? m.ftd : null,
-      high: m.high, distributionCount: m.dist.length, distributionBars: m.dist.slice(), lastChange: m.changed, ...e } })
+      high: m.high, distributionCount: m.dist.length, distributionBars: m.dist.slice(), lastChange: m.changed, ...e,
+      signalLow: up && m.ftd !== null ? m.low : null, signalLowBar: up && m.ftd !== null ? m.lowBar : null, newCount: null, bare: { low: m.low, bar: m.lowBar } } })
 }
+/** exit 'rallyLow', from its definition over the cycle's own answers: each follow-through day starts a signal, which ends on the
+ *  first bar whose low is under its rally low, or where the next follow-through day takes over. */
+function marketCycleHeld(S, o) {
+  const O = { distPct: 0.2, distLen: 25, distGain: 5, distMax: 6, ...o }, M = marketCycle(S, o), whole = (i) => S.high[i] !== null && S.low[i] !== null && S.close[i] !== null, starts = times(S.n, (i) => i).filter((i) => M[i].ftd)
+  let state = 'uptrend', changed = null
+  return M.map((m, i) => {
+    const { bare, ...said } = m, at = last(starts.filter((k) => k <= i)), low = at === undefined ? null : M[at].rallyLow
+    const cut = at === undefined ? -1 : times(i - at, (k) => at + 1 + k).findIndex((k) => whole(k) && S.low[k] < low), on = at !== undefined && cut < 0, ends = cut >= 0 && at + 1 + cut === i
+    const dist = on ? times(i - at, (k) => at + 1 + k).filter((d) => M[d].distDay && times(i - d + 1, (k) => d + k).every((k) => !whole(k) || (k - d < O.distLen && S.close[k] < S.close[d] * (1 + O.distGain / 100)))) : m.distributionBars
+    const was = state; state = !on ? m.state : dist.length >= O.distMax ? 'pressure' : 'uptrend'; if (state !== was) changed = i
+    if (!on) return { ...said, state, lastChange: changed, ...(ends ? { correction: true, failed: true } : {}) }
+    const count = m.state === 'correction' || m.state === 'rally'
+    return { ...said, state, lastChange: changed, daysInRally: M[at].daysInRally + times(i - at, (k) => at + 1 + k).filter(whole).length, day1Bar: M[at].day1Bar, rallyLow: low, rallyLowBar: M[at].rallyLowBar, ftdBar: at,
+      distributionCount: dist.length, distributionBars: dist, correction: false, failed: false, lapsed: false, recovered: false, pressure: state === 'pressure' && was !== 'pressure', signalLow: low, signalLowBar: M[at].rallyLowBar,
+      newCount: count ? { state: m.state, daysInRally: m.daysInRally, day1Bar: m.day1Bar, rallyLow: bare.low, rallyLowBar: bare.bar, correction: m.correction, day1: m.day1, failed: m.failed && !m.correction, lapsed: m.lapsed } : null } })
+}
+const cycleSaid = (S, o) => marketCycle(S, o).map(({ bare, ...said }) => said)
 
 // ── bases: the shape rules, then the newest base's life
 function baseFrom(S, P, e, wk, o) {                                                       // the base from the peak at P, read over the bars to e
@@ -596,7 +614,9 @@ export const STRUCTURES = [
   asked('fvg', { '': (S) => fvg(S, 0, 10), '0.5, 2': (S) => fvg(S, 0.5, 2) }, () => 1e-9),
   asked('divergence', { "'x'": (S) => divergence(S, S.x, DIV), "'x', { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }": (S) => divergence(S, S.x, { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }), "'g', { left: 2 }": (S) => divergence(S, S.g, { ...DIV, left: 2, right: 2 }) }),
   asked('chartPatterns', { '': (S) => chartPatterns(S, 5, 5, 3), '2, 2, 6': (S) => chartPatterns(S, 2, 2, 6) }, price),
-  asked('marketCycle', { '': (S) => marketCycle(S, {}), '{ pct: 4, highLen: 30, minDay: 2, maxDay: 6, gain: 0.5, distMax: 3, distLen: 9 }': (S) => marketCycle(S, { pct: 4, highLen: 30, minDay: 2, maxDay: 6, gain: 0.5, distMax: 3, distLen: 9 }), '{ pct: 3, volume: false }': (S) => marketCycle(S, { pct: 3, volume: false }) }),
+  asked('marketCycle', (() => { const FAST = { pct: 4, highLen: 30, minDay: 2, maxDay: 6, gain: 0.5, distMax: 3, distLen: 9 }, js = (o) => (Object.keys(o).length ? `{ ${Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(', ')} }` : '')
+    const held = (o) => js({ ...o, exit: "'rallyLow'" }), LOOSE = { pct: 3, volume: false }, SHORT = { pct: 3, highLen: 12, minDay: 2, gain: 0.5, volume: false, distMax: 2 }
+    return { ...Object.fromEntries([{}, FAST, LOOSE].map((o) => [js(o), (S) => cycleSaid(S, o)])), ...Object.fromEntries([{}, FAST, LOOSE, SHORT].map((o) => [held(o), (S) => marketCycleHeld(S, o)])) } })()),
   asked('bases', { '': (S) => bases(S, S.weekly ? 1 : 5, {}), '{ flatWeeks: 2, flatDepth: 20, cupWeeks: 3, cupDepth: [8, 50], priorGain: 5, priorWeeks: 6, maxWeeks: 12 }': (S) => bases(S, S.weekly ? 1 : 5, { flatWeeks: 2, flatDepth: 20, cupWeeks: 3, cupDepth: [8, 50], priorGain: 5, priorWeeks: 6, maxWeeks: 12 }) }, () => 1e-9),
 ]
 
