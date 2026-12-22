@@ -57,12 +57,18 @@ def _restart():
 
 
 def _settled_jobs(timeout=5.0):
+    """Every window fill finished, its deferred bars.db writes included (they run after the request is released)."""
+    import threading
     import time
     end = time.time() + timeout
     while time.time() < end:
         with bars_fetch._inflight_lock:
-            if not any(str(k).startswith("replayto") for k in bars_fetch._inflight):
-                return
+            busy = any(str(k).startswith("replayto") for k in bars_fetch._inflight)
+        if not busy:
+            for t in threading.enumerate():
+                if t.name.startswith("bars-replaycold-"):
+                    t.join(max(0.0, end - time.time()))
+            return
         time.sleep(0.02)
 
 
