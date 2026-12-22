@@ -87,7 +87,10 @@ describe('history-lake source: a split-adjusted 30 / 60 / 60e bar carries bars-a
 })
 
 describe('adjust.rolledVolumes', () => {
-  const cols = (t, v) => ({ t: Float64Array.from(t), v: Float64Array.from(v) })
+  const cols = (t, v) => {
+    const px = () => Float64Array.from(t, () => 4)
+    return { t: Float64Array.from(t), o: px(), h: px(), l: px(), c: px(), v: Float64Array.from(v) }
+  }
   const SPLIT = [['2020-01-10', 0.1]]
   const T0 = 1578061800              // 2020-01-03 09:30 ET, before the split
 
