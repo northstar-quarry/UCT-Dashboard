@@ -40,17 +40,20 @@ def store(tmp_path, monkeypatch):
     bs.init_db()
     bs.reset_meta_state_for_tests()
     yield tmp_path
-    _drain_lagging()
+    _lagging_done()
+    with bs._prefetch_pool_lock:
+        del bs._prefetch_lagging[:]                       # test hygiene only: nothing is left for the next test
     bs.reset_meta_state_for_tests()
     bs.bump_db_epoch()
 
 
-def _drain_lagging(timeout: float = 5.0) -> None:
+def _lagging_done(timeout: float = 5.0) -> None:
+    """Wait until every slice of a timed-out prefetch has finished. ⛔ It only WAITS: forgetting the finished ones is
+    the product's job (`prefetch_write_pages`), and a helper that pruned the list would pass with that removed."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         with bs._prefetch_pool_lock:
-            bs._prefetch_lagging[:] = [f for f in bs._prefetch_lagging if not f.done()]
-            if not bs._prefetch_lagging:
+            if all(f.done() for f in bs._prefetch_lagging):
                 return
         time.sleep(0.01)
 
@@ -203,7 +206,7 @@ def _golden_run(path, monkeypatch, mode: str, nudge: float = 0.0) -> tuple:
     n0 = bs.prefetch_stats()["neighbour_series"]
     for tf, rows in _golden_script(nudge):
         bls._write_rows(tf, rows)
-    _drain_lagging()
+    _lagging_done()
     neighbours = bs.prefetch_stats()["neighbour_series"] - n0
     c = sqlite3.connect(str(path))
     try:
@@ -277,8 +280,10 @@ def test_a_write_does_not_wait_behind_a_prefetch_that_ran_out_of_time(store, mon
         assert bs.prefetch_stats()["skipped_lagging"] == s0["skipped_lagging"] + 2
     finally:
         gate.set()
-    _drain_lagging()
+    _lagging_done()
+    assert bs._prefetch_lagging                                           # still listed: only the next write forgets
     assert bs.prefetch_write_pages("5", tickers) is not None              # they finished: the next write prefetches
+    assert bs._prefetch_lagging == []
     assert len(calls) > made
     assert bs._series_ends(bs._conn(), "5", ["T063"], newest=True) == {"T063": _T0 + 900}
 

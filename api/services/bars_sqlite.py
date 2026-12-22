@@ -4392,7 +4392,8 @@ PREFETCH_TIMEOUT_S = float(os.environ.get("BARS_WRITE_PREFETCH_TIMEOUT_S", "3.0"
 #: `WHERE (ticker, tf) > (w.t, ?) ORDER BY ticker, tf, ts LIMIT ?`, whose plan line reads `SEARCH ... ((ticker,tf)>(?,?))`.
 #: SQLite seeks a row-value range INCLUSIVELY (OP_SeekGE, to the first key of the series being written) and tests the
 #: comparison on each row it then steps over, so the statement walked that WHOLE series before the first row it
-#: wanted: 6,007 VM steps for a 300-row series, 303,003 for a 30,000-row one, the same 128 rows counted. The 12-18
+#: wanted: 6,007 VM steps for a 300-row series, 303,003 for a 30,000-row one, the same 128 rows counted (bars-api
+#: holds 73,386 5m rows and 165,671 1m rows of AAPL: megabytes read for one new key, per series, per roll). The 12-18
 #: rail bounded the steps by a share of the TABLE, with a series 0.17% of it, so it could not see a walk of the series.
 #: bars-api, 2026-12-21 23:52Z (per-thread /proc io, a 230-row post-market push): the 8 prefetch threads asked for
 #: 11-86 MB each in 8 s (up to 21,034 page reads a thread), the volume's readahead (64 MB windows) made 60-70 MB/s of it,
