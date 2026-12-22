@@ -1,9 +1,10 @@
 """⭐⭐ (2026-12-22, community program 825) ANOTHER SYMBOL'S DAILY BARS, WALKED ON AN INTRADAY RUN, ON THE SERVER.
 
-``bar.symbol('ref').series.close[ref.index]`` with QQQ at '1D': ``QQQ|D|<field>|raw`` is one value per finished daily bar of
+``bar.symbol('ref').series.close[ref.index]`` with QQQ at '1D': ``QQQ|D|<field>|raw`` is one value per daily bar of
 QQQ and ``QQQ|D|index|raw`` QQQ's own row of the day each bar is inside, -1 on a day it did not trade
-(``scriptColumns.js``, the twin; ``jsLaneOtherSymbolDailySeries.test.js``). The forming day is never in the array, and an
-alert that reads another symbol's day AS IT FORMS is still refused by name (it holds only its own symbol's bars).
+(``scriptColumns.js``, the twin; ``jsLaneOtherSymbolDailySeries.test.js``). Its forming day has a place and no price
+(tests/test_alert_raw_daily_walk.py), and an alert that reads another symbol's day AS IT FORMS is still refused by name
+(it holds only its own symbol's bars).
 """
 from __future__ import annotations
 
@@ -57,10 +58,10 @@ def test_the_key_is_the_charts_spelling():
 def test_the_index_is_its_own_row_of_the_day_and_none_on_a_day_it_did_not_trade(store):
     five = _five(DAYS[1:4] + ["2026-12-21"])
     read = _supply(five)["read"]
-    assert read("QQQ|D|index|raw")["v"] == [3, 3, -1, -1, 4, 4, -1, -1]      # the 16th; and today, not yet finished
-    assert read("QQQ|D|close|raw")["v"] == [r["c"] for r in QQQ]
+    assert read("QQQ|D|index|raw")["v"] == [3, 3, -1, -1, 4, 4, 6, 6]        # the 16th has none; today has a place
+    assert read("QQQ|D|close|raw")["v"] == [r["c"] for r in QQQ] + [None]    # and no price: each bar's own is the program's
     assert read("QQQ|D|time|raw")["v"][0] == datetime(2026, 12, 10, tzinfo=timezone.utc).timestamp() * 1000.0
-    assert read("|D|index|raw")["v"] == [1, 1, 2, 2, 3, 3, -1, -1]            # CONTROL: the chart symbol's own rows
+    assert read("|D|index|raw")["v"] == [1, 1, 2, 2, 3, 3, 5, 5]              # CONTROL: the chart symbol's own rows, today's too
 
 
 def test_a_later_day_never_moves_an_earlier_bar(store, monkeypatch):
@@ -70,7 +71,7 @@ def test_a_later_day_never_moves_an_earlier_bar(store, monkeypatch):
     monkeypatch.setattr(ads, "daily_rows", lambda ticker, depth: spiked if ticker == "QQQ" else OWN)
     read = _supply(five)["read"]
     assert read("QQQ|D|index|raw")["v"] == before
-    assert read("QQQ|D|close|raw")["v"][:-1] == [r["c"] for r in QQQ[:-1]]
+    assert read("QQQ|D|close|raw")["v"][:5] == [r["c"] for r in QQQ[:5]]
 
 
 def test_a_program_walks_the_other_symbols_days(store):

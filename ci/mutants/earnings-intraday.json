@@ -105,7 +105,7 @@
    "id": "JS-4",
    "mutant": "a field derived on daily bars is served on a weekly chart",
    "file": "app/src/components/chart/engine/otherSymbols.js",
-   "from": "  if (Array.isArray(read.charts) && !read.charts.includes(tfCode)) {",
+   "from": "  if (!financialChartsOf(read).includes(tfCode)) {",
    "to": "  if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/earningsEventsIntraday.test.js",
    "expectRed": "weekly chart"

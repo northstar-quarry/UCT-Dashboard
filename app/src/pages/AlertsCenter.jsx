@@ -9,7 +9,10 @@
 // row says its options ("every time", "until Dec 29") in the phone sheet's words (lib/alertKinds.js).
 // Lane R1 #2: an alert whose expiry passed before it went off is listed as EXPIRED (never silently gone, and never
 // "went off"), with a one-tap Renew: the same alert again with a fresh expiry, and the expired row cleared.
-import { useMemo, useState } from 'react'
+// ⭐ Two panes in a landscape tablet window (lane R2, the iPad): a row opens that stock's page DOCKED on the right
+// (TickerHubSheet, MQ.dockPane), the row stays marked as the one shown, ↑/↓ walk the rows and show each in turn, and
+// Edit opens the alert on its chart as a row does everywhere else.
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import useMobileSWR from '../hooks/useMobileSWR'
@@ -20,6 +23,9 @@ import { alertRefusal } from '../lib/priceAlert'
 import { ALL_ALERTS_KEY, alertState, expiredOn, isMoveAlert, fmtPct, optionTags, renewBody } from '../lib/alertKinds'
 import SendToPhone from '../components/SendToPhone'
 import PullToRefresh from '../components/PullToRefresh'
+import { useTickerHub } from '../components/mobile/TickerHubContext'
+import useMediaQuery from '../hooks/useMediaQuery'
+import { MQ } from '../styles/breakpoints'
 import styles from './AlertsCenter.module.css'
 
 export const ALERTS_LIST_KEY = ALL_ALERTS_KEY
@@ -73,15 +79,22 @@ export function describeRow(r, now = new Date()) {
   return `${side === 'above' ? 'Crossed above' : 'Dropped below'} ${money(r.target_price)}${on ? ` on ${on}` : ''}`
 }
 
-function Row({ r, onRemove, onRenew, busy }) {
+function Row({ r, onRemove, onRenew, busy, docked, shown, onShow }) {
   const sym = String(r.sym).toUpperCase()
+  const chart = chartsLinkPath({ symbol: sym, alert: r.id })
   return (
-    <li className={styles.row}>
-      <Link className={styles.open} to={chartsLinkPath({ symbol: sym, alert: r.id })}
-        aria-label={`${sym}: ${describeRow(r)}. Open on the chart`}>
+    <li className={`${styles.row} ${shown ? styles.shown : ''}`}>
+      <Link className={styles.open} to={chart} data-alert-row=""
+        aria-current={shown ? 'true' : undefined}
+        onClick={docked ? (e) => { e.preventDefault(); onShow(sym) } : undefined}
+        aria-label={`${sym}: ${describeRow(r)}. ${docked ? 'Show its stock page' : 'Open on the chart'}`}>
         <span className={styles.sym}>{sym}</span>
         <span className={styles.what}>{describeRow(r)}</span>
       </Link>
+      {/* Two panes: the row shows the stock beside the list, so the chart (where an alert is changed) is its own door. */}
+      {docked && (
+        <Link className={styles.del} to={chart} aria-label={`Edit the ${sym} alert on its chart`}>Edit</Link>
+      )}
       {/* Send to my phone (Lane P, X8): this alert on its chart, on the member's own phone (nothing on a phone). */}
       <SendToPhone alert={{ symbol: sym, id: r.id }} iconOnly label={`Send the ${sym} alert to my phone`} />
       {onRenew && (
@@ -102,6 +115,25 @@ export default function AlertsCenter() {
   const { armed, fired, expired } = useMemo(() => splitAlerts(data), [data])
   const [busy, setBusy] = useState(null)
   const [note, setNote] = useState(null)
+  const docked = useMediaQuery(MQ.dockPane)
+  const { sym: hubSym, openTicker } = useTickerHub()
+  // The row whose stock the docked panel shows: the first one with that symbol (two alerts can name one stock).
+  const shownId = docked && hubSym
+    ? [...armed, ...fired, ...expired].find((r) => String(r.sym).toUpperCase() === hubSym)?.id
+    : null
+  const pageRef = useRef(null)
+  // ↑/↓ on a row move to the next or previous row (and, in two panes, show it), Home/End to the first and last. An
+  // element key handler: it acts only while focus is on a row of this list, so it can take no key from anything else.
+  const onRowKey = (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !e.target.matches?.('[data-alert-row]')) return
+    const rows = [...(pageRef.current?.querySelectorAll('[data-alert-row]') || [])]
+    const i = rows.indexOf(e.target)
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1 }[e.key]
+    if (to == null || i < 0 || to < 0 || to >= rows.length) return
+    e.preventDefault()
+    rows[to].focus()
+    if (docked) rows[to].click()
+  }
 
   async function onRemove(id) {
     setBusy(id)
@@ -130,7 +162,7 @@ export default function AlertsCenter() {
 
   return (
     <PullToRefresh onRefresh={refresh}>
-    <div className={styles.page} data-testid="alerts-center">
+    <div className={styles.page} data-testid="alerts-center" ref={pageRef} onKeyDown={onRowKey}>
       <h1 className={styles.title}>Price alerts</h1>
       <p className={styles.sub}>Open an alert on its chart to change it or set it again.</p>
       {note && <p className={styles.note} role="status">{note}</p>}
@@ -143,7 +175,8 @@ export default function AlertsCenter() {
         <section aria-labelledby="alerts-armed">
           <h2 id="alerts-armed" className={styles.h2}>Armed ({armed.length})</h2>
           <ul className={styles.list}>
-            {armed.map((r) => <Row key={r.id} r={r} onRemove={onRemove} busy={busy === r.id} />)}
+            {armed.map((r) => <Row key={r.id} r={r} onRemove={onRemove} busy={busy === r.id}
+              docked={docked} shown={shownId === r.id} onShow={openTicker} />)}
           </ul>
         </section>
       )}
@@ -151,7 +184,8 @@ export default function AlertsCenter() {
         <section aria-labelledby="alerts-fired">
           <h2 id="alerts-fired" className={styles.h2}>Went off ({fired.length})</h2>
           <ul className={styles.list}>
-            {fired.map((r) => <Row key={r.id} r={r} onRemove={onRemove} busy={busy === r.id} />)}
+            {fired.map((r) => <Row key={r.id} r={r} onRemove={onRemove} busy={busy === r.id}
+              docked={docked} shown={shownId === r.id} onShow={openTicker} />)}
           </ul>
         </section>
       )}
@@ -159,7 +193,8 @@ export default function AlertsCenter() {
         <section aria-labelledby="alerts-expired">
           <h2 id="alerts-expired" className={styles.h2}>Expired ({expired.length})</h2>
           <ul className={styles.list}>
-            {expired.map((r) => <Row key={r.id} r={r} onRemove={onRemove} onRenew={onRenew} busy={busy === r.id} />)}
+            {expired.map((r) => <Row key={r.id} r={r} onRemove={onRemove} onRenew={onRenew} busy={busy === r.id}
+              docked={docked} shown={shownId === r.id} onShow={openTicker} />)}
           </ul>
         </section>
       )}

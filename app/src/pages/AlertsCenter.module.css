@@ -46,6 +46,17 @@
   cursor: pointer;
 }
 .renew:disabled { opacity: 0.5; cursor: default; }
+/* Edit (two panes only) is a link styled as the Delete button beside it. */
+a.del { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* The row the docked stock page shows (two panes, lane R2): a gold edge, the house "current" mark. */
+.shown { background: var(--bg-hover, rgba(255, 255, 255, 0.04)); box-shadow: inset 3px 0 0 var(--ut-gold, #c9a84c); }
+
+/* A pointer that hovers (a mouse, an iPad trackpad): the row under it lights, as a list row does in a desktop app. */
+@media (hover: hover) {
+  .row:hover { background: var(--bg-hover, rgba(255, 255, 255, 0.04)); }
+  .del:not(:disabled):hover { color: var(--text-bright, #e8e6df); border-color: var(--border-accent, #3a4656); }
+}
 
 @media (max-width: 1024px) {
   .page { padding: 16px var(--m-gutter, 16px) 24px; }

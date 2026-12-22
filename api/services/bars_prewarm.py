@@ -767,9 +767,14 @@ def _collect_watchlist_and_tag_tickers() -> set:
     (`api/services/member_list.py`, 2026-12-01): web reads its live auth.db; the WORKER, whose auth.db is a stale copy,
     reads the list web publishes to R2 (a loud fallback to its own auth.db only when R2 cannot answer). The X24 history
     (a dead `auth_db` import swallowed for months) lives with the reader there, and
-    `tests/test_auth_db_names_are_real.py` still guards it."""
+    `tests/test_auth_db_names_are_real.py` still guards it.
+
+    ⛔ OUR OWN SYMBOLS ARE LEFT OUT (2026-12-22): a list also holds theme indexes (`$IDX:STAPLES`) and breadth symbols
+    (UCTA50), which no provider carries and no bars.db row serves. The warm asked Massive, FMP and yfinance for each on
+    every timeframe: 2,346 of the worker's 3,465 log lines in 22 minutes, and it paused yfinance for the real names."""
     from api.services import member_list
-    return member_list.member_symbols()
+    from api.services.watchlist_prebuilt import _is_synthetic_ticker
+    return {s for s in member_list.member_symbols() if not _is_synthetic_ticker(s)}
 
 
 def _partition_reference_universe(rows, *, instant_enabled: bool):
