@@ -1,7 +1,8 @@
 {
- "version": 1,
+ "version": 2,
  "generated": "2026-12-22",
- "how": "The reviewed SAME-company returns: symbols whose current run follows 150+ days with no bars and whose prior-holder record (tools/history_lake/prior_holders.json, as of the last bar before the run) is the current company itself. Their intraday history is KEPT (owner decision 2026-12-22: keep true same-company history, do not match the daily chart's listing_break cut). identity.plan never cuts a listed symbol by HOLDER or DARK while its record is of the listed `asof` day; series_coverage.py counts it as covered. An entry whose `asof` no longer matches (a new gap, a new holder read) stops applying. Add an entry only with its evidence, in a reviewed PR.",
+ "policy": "IDENTITY FOLLOWS THE BUSINESS, NOT THE CIK (owner decision 2026-12-22, review of #6041). A same-company return keeps its intraday history however long it was away and whatever its ids became (HTZ, DG, LAUR, SSNC, HLT, JRVR); a new CIK alone never proves a reuse. A different business behind the same symbol is cut, even under the same CIK (CAPS, a reverse-merger shell). The daily chart's listing_break cut is NOT matched on intraday.",
+ "how": "The reviewed returns after 150+ days with no bars, each with its evidence: the prior-holder record (tools/history_lake/prior_holders.json, as of the last bar before the run, `asof`) and the current record. An entry KEEPS the symbol's history (identity.plan never cuts it by HOLDER or DARK while its record is of the listed `asof` day; series_coverage.py counts it as kept); an entry with \"verdict\": \"cut\" CUTS it at its run (a different business the ids cannot tell apart). An entry whose `asof` no longer matches (a new gap, a new holder read) stops applying. The rule itself leaves every same-name record it cannot prove as DOUBT (never cut, named every night by the coverage check) until it is reviewed here. Add an entry only with its evidence, in a reviewed PR.",
  "keep": {
   "ACFN": {
    "asof": "2015-07-23",
@@ -12,7 +13,7 @@
    "holder_type": null,
    "current": "Acorn Energy, Inc. Common Stock",
    "current_cik": "0000880984",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "ASTI": {
    "asof": "2016-02-24",
@@ -23,7 +24,7 @@
    "holder_type": null,
    "current": "Ascent Solar Technologies, Inc. Common Stock",
    "current_cik": "0001350102",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "AZUL": {
    "asof": "2025-05-28",
@@ -67,7 +68,7 @@
    "holder_type": null,
    "current": "Credit Acceptance Corp",
    "current_cik": "0000885550",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "CAPS": {
    "asof": "2011-07-20",
@@ -78,7 +79,8 @@
    "holder_type": null,
    "current": "Capstone Holding Corp. Common Stock",
    "current_cik": "0000887151",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "owner policy 2026-12-22 (review of #6041 M4): the same CIK and name start, a DIFFERENT business. Capstone Therapeutics, a biotech shell dark from 2011, renamed Capstone Holding in 2022, back in 2025 as a building-products distributor (TotalStone): its 2011 bars are not this company's chart. Cut at its run.",
+   "verdict": "cut"
   },
   "CBL": {
    "asof": "2020-11-02",
@@ -100,7 +102,7 @@
    "holder_type": null,
    "current": "Charter Comm Inc Del CL A New",
    "current_cik": "0001091667",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "COHN": {
    "asof": "2011-01-21",
@@ -177,7 +179,7 @@
    "holder_type": null,
    "current": "Energy Focus, Inc.",
    "current_cik": "0000924168",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "ELOX": {
    "asof": "2023-10-13",
@@ -221,7 +223,7 @@
    "holder_type": null,
    "current": "Globalstar, Inc. Common Stock",
    "current_cik": "0001366868",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "HHS": {
    "asof": "2020-07-10",
@@ -233,6 +235,17 @@
    "current": "Harte-Hanks, Inc. Common Stock",
    "current_cik": "0000045919",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
+  },
+  "HLT": {
+   "asof": "2007-10-24",
+   "back": "2013-12-12",
+   "dark_days": 2241,
+   "holder": "HILTON HOTELS CORP",
+   "holder_cik": "0000047580",
+   "holder_type": "CS",
+   "current": "Hilton Worldwide Holdings Inc. Common Stock",
+   "current_cik": "0001585689",
+   "basis": "owner policy 2026-12-22 (review of #6041): the same business back under a NEW CIK after an LBO / re-IPO keeps its history (identity follows the business, not the CIK)"
   },
   "HTZ": {
    "asof": "2020-10-29",
@@ -254,7 +267,7 @@
    "holder_type": null,
    "current": "Intrusion Inc New",
    "current_cik": "0000736012",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "IPDN": {
    "asof": "2019-11-26",
@@ -267,6 +280,17 @@
    "current_cik": "0001546296",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "JRVR": {
+   "asof": "2007-12-11",
+   "back": "2014-12-12",
+   "dark_days": 2558,
+   "holder": "JAMES RIVER GROUP, INC.",
+   "holder_cik": "0001325177",
+   "holder_type": null,
+   "current": "James River Group Holdings, Inc. Common Stock",
+   "current_cik": "0001620459",
+   "basis": "owner policy 2026-12-22 (review of #6041): the same business back under a NEW CIK after an LBO / re-IPO keeps its history (identity follows the business, not the CIK)"
+  },
   "LAUR": {
    "asof": "2007-08-17",
    "back": "2017-02-01",
@@ -276,7 +300,7 @@
    "holder_type": null,
    "current": "Laureate Education, Inc. Common Stock",
    "current_cik": "0000912766",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "LTM": {
    "asof": "2020-06-09",
@@ -298,7 +322,7 @@
    "holder_type": null,
    "current": "Nature's Sunshine Products Inc.",
    "current_cik": "0000275053",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "NLST": {
    "asof": "2018-09-26",
@@ -331,7 +355,7 @@
    "holder_type": null,
    "current": "Oncolytics Biotech, Inc. Common Shares",
    "current_cik": "0001129928",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "OPI": {
    "asof": "2025-10-06",
@@ -353,7 +377,7 @@
    "holder_type": null,
    "current": "Precision Optics Corporation, Inc. Common Stock",
    "current_cik": "0000867840",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   },
   "PPC": {
    "asof": "2008-12-01",
@@ -443,6 +467,17 @@
    "current_cik": "0001375365",
    "basis": "rule: holder_says True (the company's own shares, same CIK/FIGI, same name, listed by that day)"
   },
+  "SSNC": {
+   "asof": "2005-11-23",
+   "back": "2010-03-31",
+   "dark_days": 1589,
+   "holder": "SS & C TECHNOLOGIES INC",
+   "holder_cik": "0001011661",
+   "holder_type": null,
+   "current": "SS&C Technologies Inc",
+   "current_cik": "0001402436",
+   "basis": "owner policy 2026-12-22 (review of #6041): the same business back under a NEW CIK after an LBO / re-IPO keeps its history (identity follows the business, not the CIK)"
+  },
   "TGEN": {
    "asof": "2020-06-18",
    "back": "2025-05-06",
@@ -518,7 +553,7 @@
    "holder_type": null,
    "current": "XTL Biopharmaceuticals Ltd. American Depositary Shares",
    "current_cik": "0001023549",
-   "basis": "reviewed: same CIK and name; the as-of record carries no share type, so the rule cannot say (DARK would cut)"
+   "basis": "reviewed (review of #6041 M4): same CIK and name, the as-of record carries no share type (the rule says DOUBT); the same security returning (OTC / delisting, then relisted; CHTR: post-Chapter-11 equity, like HTZ)"
   }
  }
 }

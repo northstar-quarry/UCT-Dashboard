@@ -227,14 +227,23 @@ def test_the_same_company_keeps_its_history_however_long_it_was_away():
     # the same ids are not yet the same company: INT's CURRENT record carries World Fuel Services' ids
     assert I.holder_says(INT_THEN, INT) is None
     assert p == {"INT": {"since": "2026-07-10", "cut": True, "segments": [], "proof": "dark"}}
-    # ... and each condition of "the same company" is needed: its own shares, the same name, listed by that day
-    for change in ({"type": "ETF"}, {"type": None}, {"name": "Rental Car Intermediate Holdings"}, {"name": None},
-                   {"list_date": "2021-06-30"}):
+    # ... and each condition of "the same company" is needed: its own shares, the same name, listed by that day.
+    # Another NAME, or a record not listed by that day, cannot say: DARK cuts.
+    for change in ({"name": "Rental Car Intermediate Holdings"}, {"name": None}, {"list_date": "2021-06-30"}):
         h = dict(HTZ_THEN, **change)
         assert I.holder_says(h, HTZ) is None, change
         assert full(recs, idx, holders={"HTZ": h})["HTZ"]["proof"] == "dark", change
+    # The same NAME with ids that cannot prove it (no share type, a fund's type, ANOTHER CIK: identity follows the
+    # business, not the CIK, review of #6041) is DOUBT: never cut, listed.
+    for change in ({"type": "ETF"}, {"type": None}, {"cik": "0000047129"}, {"cik": "0000047129", "type": None}):
+        h = dict(HTZ_THEN, **change)
+        assert I.holder_says(h, HTZ) == I.DOUBT, change
+        doubts = {}
+        assert "HTZ" not in full(recs, idx, holders={"HTZ": h}, doubts=doubts), change
+        assert doubts["HTZ"]["asof"] == "2020-10-29" and "same name" in doubts["HTZ"]["why"], change
     assert I.holder_says(dict(HTZ_THEN, list_date="2006-11-16"), HTZ) is True
-    assert I.holder_says(dict(HTZ_THEN, cik="0000047129"), HTZ) is False        # another CIK: another company
+    # another CIK AND another name: another company
+    assert I.holder_says(dict(HTZ_THEN, cik="0000047129", name="Rental Car Intermediate Holdings"), HTZ) is False
     assert I.holder_says(None, HTZ) is None
 
 

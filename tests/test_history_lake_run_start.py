@@ -14,6 +14,7 @@ Numbers-only fixtures for the cases the coverage audit measured (C:/uct-runs/bui
   WI    a when-issued event day inside the dark stretch: the cut stays on the event day (the same rows either way).
   NOREC a symbol with no events record: judged on its holder record against the ids read for it now.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -130,8 +131,12 @@ def test_a_record_of_another_day_proves_nothing():
 def test_the_same_company_keeps_its_history_and_the_keep_list_is_per_day():
     mine = held("2019-06-28", "0000000042", "Samecorp Holdings Inc")
     assert "SAME" not in full(lake(), holders={"SAME": mine})                      # names itself: kept
-    # the record cannot say (no share type), 400 days dark: DARK cuts ...
-    vague = dict(mine, type=None)
+    # the same ids and the same name with no share type: DOUBT, never cut, listed (review of #6041 M4)
+    doubts = {}
+    assert "SAME" not in full(lake(), holders={"SAME": dict(mine, type=None)}, doubts=doubts)
+    assert doubts["SAME"]["back"] == "2020-08-03"
+    # a record that cannot say (no ids, another name), 400 days dark: DARK cuts ...
+    vague = held("2019-06-28", None, "SC HLDGS", None)
     assert full(lake(), holders={"SAME": vague})["SAME"] == {"since": "2020-08-03", "cut": True, "segments": [],
                                                               "proof": "dark"}
     # ... unless the reviewed keep list names it for THAT day
@@ -144,14 +149,81 @@ def test_the_same_company_keeps_its_history_and_the_keep_list_is_per_day():
     assert full(lake(), records=claims, keep={"SAME": {"asof": "2019-06-28"}})["SAME"]["cut"] is True
 
 
+def test_a_new_cik_alone_never_proves_a_reuse():
+    """Identity follows the BUSINESS (owner policy, review of #6041): SSNC / HLT / JRVR came back under a new CIK after
+    an LBO and keep their history; the same name under other ids is DOUBT."""
+    reipo = held("2019-06-28", "0000000777", "SAMECORP HLDGS INC COM STK", None)
+    doubts = {}
+    assert "SAME" not in full(lake(), holders={"SAME": reipo}, doubts=doubts)
+    assert "same name" in doubts["SAME"]["why"]
+    # another name AND other ids, 400 days dark: another company
+    assert full(lake(), holders={"SAME": held("2019-06-28", "0000000777")})["SAME"]["proof"] == "holder"
+
+
+def test_a_reviewed_different_business_behind_the_same_ids_is_cut():
+    """CAPS: Capstone Therapeutics (a biotech shell, dark from 2011) became Capstone Holding (building products): the
+    same CIK and the same name start, so the rule says DOUBT; the reviewed `"verdict": "cut"` cuts it at its run."""
+    shell = held("2019-06-28", "0000000042", "Samecorp Therapeutics", None)
+    assert "SAME" not in full(lake(), holders={"SAME": shell})
+    cut = {"SAME": {"asof": "2019-06-28", "verdict": "cut"}}
+    assert full(lake(), holders={"SAME": shell}, keep=cut)["SAME"] == {"since": "2020-08-03", "cut": True,
+                                                                      "segments": [], "proof": "holder"}
+    assert "SAME" not in full(lake(), holders={"SAME": shell}, keep={"SAME": {"asof": "2018-01-02", "verdict": "cut"}})
+
+
 def test_a_thin_names_short_gap_picks_the_run_and_proves_nothing():
     thin = lake()
     assert I.et_day_of(I.current_runs(thin, RECORDS)["THIN"]["first"]) == "2024-03-26"
     assert "THIN" not in full(thin)                                                       # nobody asked: nothing
     assert "THIN" not in full(thin, holders={"THIN": held("2024-03-01", "0000000077", "Thinly Traded Inc")})
     assert "THIN" not in full(thin, holders={"THIN": held("2024-03-01", None, None, None)})   # 25 days: not DARK
-    # the reuse evidence is what cuts: a record of that day naming ANOTHER company
-    assert full(thin, holders={"THIN": held("2024-03-01", "0000000001")})["THIN"]["since"] == "2024-03-26"
+    # other ids over a 25-day gap the vendor dates no change at (its event day is 2026-06-01): DOUBT, not a reuse
+    # dated to the quiet stretch (review of #6041 H1)
+    doubts = {}
+    assert "THIN" not in full(thin, holders={"THIN": held("2024-03-01", "0000000001")}, doubts=doubts)
+    assert "25-day gap" in doubts["THIN"]["why"]
+    # ... and where the vendor DOES date the change at that gap (the run starts within 21 days of the event day: B)
+    at_gap = [dict(THIN, events=[{"date": "2024-04-10", "ticker": "THIN"}]) if r is THIN else r for r in RECORDS]
+    assert full(thin, records=at_gap, holders={"THIN": held("2024-03-01", "0000000001")})["THIN"]["since"] == "2024-03-26"
+    late = [dict(THIN, events=[{"date": "2024-04-17", "ticker": "THIN"}]) if r is THIN else r for r in RECORDS]
+    assert "THIN" not in full(thin, records=late, holders={"THIN": held("2024-03-01", "0000000001")})
+
+
+def shapes():
+    """The review's verified false cuts, as numbers (review of #6041 H1)."""
+    idx = {
+        # FPXE: a fund since 2018, no events record, quiet 23 days in 2019; the as-of record is its own name, other ids
+        "FPXE": doc("FPXE", ("2018-10-04", "2019-09-30"), ("2019-10-23", "2026-12-21")),
+        # LSBK: listed 2006, quiet 32 days in 2011; its only event is the 2025-07-21 second-step conversion
+        "LSBK": doc("LSBK", ("2006-04-04", "2011-08-12"), ("2011-09-13", "2026-12-21")),
+        # PBTP: quiet 40 days in 2018; its event is the 2018-06-04 PowerShares -> Invesco rename, 28 days after the run
+        "PBTP": doc("PBTP", ("2017-09-21", "2018-03-28"), ("2018-05-07", "2026-12-21")),
+    }
+    recs = [rec("LSBK", "0001341318", "2025-07-21", name="Lake Shore Bancorp, Inc."),
+            rec("PBTP", "0001209466", "2018-06-04", name="Invesco PureBeta 0-5 Yr US TIPS ETF")]
+    holders = {
+        "FPXE": held("2019-09-30", "0001383496", "First Trust IPOX Europe Equity Opportunities ETF", "ETF",
+                     current={"name": "First Trust IPOX Europe Equity Opportunities ETF", "cik": "0001424212",
+                              "list_date": "2018-10-04"}),
+        "LSBK": held("2011-08-12", "0001341318x", "LAKE SHORE BANCORP INC COM STK", None),
+        "PBTP": held("2018-03-28", "0001224696", "PowerShares PureBeta 0-5 Yr US TIPS Portfolio", "ETF"),
+    }
+    return idx, recs, holders
+
+
+def test_the_reviews_false_cuts_are_doubt():
+    idx, recs, holders = shapes()
+    doubts = {}
+    assert full(idx, records=recs, holders=holders, doubts=doubts) == {}
+    assert set(doubts) == {"FPXE", "LSBK", "PBTP"}
+    assert "same name" in doubts["FPXE"]["why"] and "same name" in doubts["LSBK"]["why"]
+    assert "40-day gap" in doubts["PBTP"]["why"]
+    # FPXE under ANOTHER name: still doubt, its current listing (2018-10-04) dates no change at the 2019 gap ...
+    other = dict(holders["FPXE"], name="Some Other Fund")
+    assert full(idx, records=recs, holders=dict(holders, FPXE=other)) == {}
+    # ... and a listing that starts at the gap is the witness that lets HOLDER cut there
+    listed = dict(other, current=dict(other["current"], list_date="2019-10-22"))
+    assert full(idx, records=recs, holders=dict(holders, FPXE=listed))["FPXE"]["since"] == "2019-10-23"
 
 
 def test_a_when_issued_day_inside_the_dark_stretch_stays_the_cut_day():
@@ -195,8 +267,28 @@ def test_the_holder_read_stores_the_current_record_only_for_symbols_with_no_even
 
 def test_the_shipped_keep_list_is_readable_and_carries_its_evidence():
     keep = I.load_keep()
-    for sym in ("HTZ", "DAL", "CBL", "FISV", "CHTR"):
-        assert sym in keep, sym
+    for sym in ("HTZ", "DAL", "CBL", "FISV", "CHTR", "SSNC", "HLT", "JRVR"):
+        assert sym in keep and keep[sym].get("verdict") != "cut", sym
+    assert keep["CAPS"]["verdict"] == "cut"                       # a different business behind the same CIK
+    assert "NOT THE CIK" in json.loads(I.KEEP_FILE.read_text(encoding="utf-8"))["policy"]
     for sym, k in keep.items():
         assert len(k["asof"]) == 10 and k["holder"] and k["current"] and k["basis"], sym
         assert k["dark_days"] >= I.DARK_DAYS, sym
+
+
+def test_the_same_business_is_its_name_not_its_first_letters():
+    """The DOUBT name test is the whole business name, not the first 5 letters: a SPAC series, Actuate the software
+    company and Actuate Therapeutics, Allegiant Bancorp and Allegion are other companies; an LBO's re-IPO is not."""
+    other, same = [], []
+    for old, new in (("Armada Acquisition Corp. II Class A Ordinary Shares", "Armada Acquisition Corp. III Class A"),
+                     ("ACTUATE CORPORATION", "Actuate Therapeutics, Inc. Common stock"),
+                     ("ALLEGIANT BANCORP INC", "Allegion Public Limited Company")):
+        other.append(I.holder_says(held("2010-01-04", "1", old), {"name": new, "cik": "2"}))
+    for old, new in (("SS & C TECHNOLOGIES INC", "SS&C Technologies Holdings, Inc."),
+                     ("SEANERGY MARITIME  HLDG CORP COM STK (MH )", "Seanergy Maritime Holdings Corp."),
+                     ("KINDER MORGAN,INC", "Kinder Morgan, Inc.")):
+        same.append(I.holder_says(held("2010-01-04", "1", old), {"name": new, "cik": "2"}))
+    assert other == [False, False, False] and same == [I.DOUBT] * 3
+    # a fund or a note under its issuer's CIK, another name: the CIK is the issuer's, the record cannot say (DARK)
+    fund = held("2016-03-29", "1100663", "ISHARES IBONDS MAR 2016 CORPORATE EX-FINANCIALS ETF", "INDEX")
+    assert I.holder_says(fund, {"name": "iShares iBonds Dec 2036 Term Corporate ETF", "cik": "1100663"}) is None

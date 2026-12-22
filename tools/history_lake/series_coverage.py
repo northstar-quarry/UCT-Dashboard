@@ -11,10 +11,13 @@ THE RULE IT CHECKS. Every lake symbol whose own bars reach the last RECENT_DAYS 
   covered  in the table, with a day after the last bar before that stretch (the earlier rows are not served);
   kept     in same_company_keep.json (identity.KEEP_FILE): a reviewed return of the SAME company, with its evidence.
 Anything else is a MISS. A miss already seen (the state file's `known`) is reported in the count; a NEW one alerts.
+A miss the plan left as DOUBT (identity.py: the same name under other ids, the same ids with no share type, a short
+gap the vendor dates no change at) carries its `why`: it is FLAGGED for review, never cut silently (review of #6041).
 It also reports:
   cuts_run      a table day after the first bar of the symbol's current run (it would hide the current company's own
-                rows: the BEZ shape the other way round);
-  events_stale  ref/ticker_events.jsonl older than EVENTS_MAX_AGE_DAYS (7): new listings and reassignments are unseen.
+                rows: the BEZ shape the other way round); a new one alerts (the state's `known_cuts`);
+  events_stale  the newest SUCCESSFUL read in ref/ticker_events.jsonl (its records' `fetched`; the file's mtime only
+                when no record carries one) is older than EVENTS_MAX_AGE_DAYS (7).
 
 Off with LAKE_SERIES_COVERAGE=0 (daily.py reads it). Read-only: it writes only its report and its state beside the lake.
 
@@ -93,9 +96,11 @@ def table_days(doc: dict) -> Dict[str, str]:
     return out
 
 
-def check(indexes: Dict[str, dict], table: dict, keep: Dict[str, dict], *, events_mtime: Optional[float],
-          now: float, known: Iterable[str] = ()) -> dict:
-    """The report (pure: tests/test_history_lake_series_coverage.py)."""
+def check(indexes: Dict[str, dict], table: dict, keep: Dict[str, dict], *, events_read_at: Optional[float],
+          now: float, known: Iterable[str] = (), known_cuts: Iterable[str] = (),
+          reasons: Optional[Dict[str, dict]] = None) -> dict:
+    """The report (pure: tests/test_history_lake_series_coverage.py). `reasons`: identity.plan's doubts."""
+    reasons = reasons or {}
     starts = table_days(table)
     spans_of = {t: _spans(d) for t, d in indexes.items()}
     newest = max((s[-1][1] for s in spans_of.values() if s), default=0)
@@ -120,29 +125,37 @@ def check(indexes: Dict[str, dict], table: dict, keep: Dict[str, dict], *, event
                "dark_days": round((long_gap[1] - long_gap[0]) / 86400)}
         if day is not None and identity.et_midnight(day) > long_gap[0]:
             covered.append(t)
-        elif t in keep:
+        elif t in keep and keep[t].get("verdict") != "cut":
             kept.append(t)
         else:
+            if t in reasons:
+                row["doubt"] = reasons[t].get("why")
             misses.append(row)
     known = set(known)
     new = [m for m in misses if m["t"] not in known]
-    age = None if events_mtime is None else round((now - events_mtime) / 86400, 1)
+    known_cuts = set(known_cuts)
+    new_cuts = [c for c in cuts_run if c["t"] not in known_cuts]
+    age = None if events_read_at is None else round((now - events_read_at) / 86400, 1)
     stale = age is None or age > EVENTS_MAX_AGE_DAYS
     return {"at": round(now), "newest_bar": identity.et_day_of(newest) if newest else None,
             "long_dark_recent": len(covered) + len(kept) + len(misses), "covered": len(covered), "kept": len(kept),
             "misses": len(misses), "new_misses": new, "miss_symbols": [m["t"] for m in misses],
-            "cuts_run": cuts_run, "events_age_days": age, "events_stale": stale,
-            "alert": bool(new or cuts_run or stale)}
+            "doubts": [m for m in misses if m.get("doubt")],
+            "cuts_run": cuts_run, "new_cuts_run": new_cuts, "events_age_days": age, "events_stale": stale,
+            "alert": bool(new or new_cuts or stale)}
 
 
 def summary(rep: dict) -> str:
     bits = [f"series-start coverage {rep['newest_bar']}: {rep['long_dark_recent']} recent runs after "
             f"{LONG_DAYS}+ dark days, {rep['covered']} in the table, {rep['kept']} kept, {rep['misses']} missing"]
     if rep["new_misses"]:
-        bits.append(f"NEW misses ({len(rep['new_misses'])}): " + " ".join(m["t"] for m in rep["new_misses"][:25]))
-    if rep["cuts_run"]:
-        bits.append(f"table days inside a current run ({len(rep['cuts_run'])}): "
-                    + " ".join(f"{c['t']}@{c['table']}" for c in rep["cuts_run"][:10]))
+        bits.append(f"NEW misses ({len(rep['new_misses'])}): "
+                    + " ".join(m["t"] + ("(doubt)" if m.get("doubt") else "") for m in rep["new_misses"][:25]))
+    if rep.get("doubts"):
+        bits.append(f"{len(rep['doubts'])} left as DOUBT for review (same name, ids that cannot prove another company)")
+    if rep["new_cuts_run"]:
+        bits.append(f"table days inside a current run ({len(rep['new_cuts_run'])} new): "
+                    + " ".join(f"{c['t']}@{c['table']}" for c in rep["new_cuts_run"][:10]))
     if rep["events_stale"]:
         bits.append(f"ticker_events.jsonl is {rep['events_age_days']} days old (over {EVENTS_MAX_AGE_DAYS})")
     return "; ".join(bits)
@@ -167,26 +180,44 @@ def _write(path: Path, doc: dict) -> None:
 
 def run(root: Path, indexes: Dict[str, dict], table: dict, *, now: Optional[float] = None,
         log: Callable[[str], None] = print, poster: Callable[[str], bool] = post,
-        keep: Optional[Dict[str, dict]] = None) -> dict:
-    """Check, write <root>/series-coverage.json, remember the misses, alert on new ones. Never raises on the alert."""
+        keep: Optional[Dict[str, dict]] = None, holders: Optional[Dict[str, dict]] = None) -> dict:
+    """Check, write <root>/series-coverage.json, remember the misses, alert on new ones. Never raises on the alert.
+    `holders` (identity.load_holders()): the plan's doubts are named on the misses (None: the shipped records)."""
+    if __package__ in (None, ""):
+        import ticker_events  # type: ignore[no-redef]
+    else:
+        from . import ticker_events
     root = Path(root)
     now = time.time() if now is None else now
+    keep = identity.load_keep() if keep is None else keep
     events = root / "ref" / identity.EVENTS_FILE
     try:
         state = json.loads((root / STATE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = None
-    rep = check(indexes, table, identity.load_keep() if keep is None else keep, now=now, known=(state or {}).get("known") or (),
-                events_mtime=events.stat().st_mtime if events.exists() else None)
+    doubts: Dict[str, dict] = {}
+    try:
+        records = identity.load_records(events) if events.exists() else []
+        runs = identity.current_runs(indexes, records)
+        identity.plan(records, have=indexes.keys(), holders=identity.load_holders() if holders is None else holders,
+                      runs=runs, keep=keep, dark=identity.dark_symbols(indexes, records, runs=runs), doubts=doubts)
+    except Exception as e:  # noqa: BLE001 - the misses are still counted; only their reasons are missing
+        log(f"[lake-daily] coverage: doubts not computed ({type(e).__name__})")
+    rep = check(indexes, table, keep, now=now, known=(state or {}).get("known") or (),
+                known_cuts=(state or {}).get("known_cuts") or (), reasons=doubts,
+                events_read_at=ticker_events.newest_read(events))
     if state is None:
         # the first run: today's misses are the baseline (they are the audit's, already reported); only later ones alert
         rep["baseline_seeded"] = True
-        rep["new_misses"] = []
-        rep["alert"] = bool(rep["cuts_run"] or rep["events_stale"])
+        rep["new_misses"], rep["new_cuts_run"] = [], []
+        rep["alert"] = bool(rep["events_stale"])
     _write(root / REPORT, rep)
     _write(root / STATE, {"known": sorted(set((state or {}).get("known") or ()) | set(rep["miss_symbols"])),
+                          "known_cuts": sorted(set((state or {}).get("known_cuts") or ())
+                                               | {c["t"] for c in rep["cuts_run"]}),
                           "at": round(now)})
     text = summary(rep)
+    rep["line"] = text
     log(("[lake-daily] ALERT " if rep["alert"] else "[lake-daily] ") + text)
     if rep["alert"]:
         try:
