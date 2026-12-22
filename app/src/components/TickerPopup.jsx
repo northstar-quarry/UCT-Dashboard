@@ -11,6 +11,7 @@ import { useFlagged } from '../hooks/useFlagged'
 import useTickerTags from '../hooks/useTickerTags'
 import useFilingWatch from '../hooks/useFilingWatch'
 import { TAG_BY_KEY } from '../constants/tagColors'
+import TickerTagDot from './TickerTagDot'
 import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
 import MoreDoor from './mobile/MoreDoor'
@@ -524,7 +525,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
         aria-label={`View chart for ${sym}`}
         data-testid={`ticker-${sym}`}
       >
-        {tagColor && <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: TAG_BY_KEY[tagColor]?.hex, marginRight: 3, verticalAlign: 'middle' }} />}
+        <TickerTagDot color={tagColor} />
         {children ?? sym}
       </Tag>
       )}
