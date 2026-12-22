@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { createRef } from 'react'
 import { describe, it, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch, { TYPED_CANDIDATES_DEBOUNCE_MS, TYPED_CANDIDATES_K } from './SymbolSearch'
-import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS } from './typedLocal'
+import { createTypedLocal, publishTypedLocal, typedLocalList, typedDecided, typedNameable, typedPredicted, typedDominant, TYPED_DOMINANT_RATIO, TYPED_LOCAL_K, TYPED_LOCAL_DELAY_MS, TYPED_LOCAL_SETTLE_MS, TYPED_EXACT_HOLD_MS, TYPED_LINKED_WAIT_MS, TYPED_CACHE_WAIT_MS } from './typedLocal'
 import { setTypedPaceBusyProbe, noteTypedText, __resetTypedPaceForTests } from './typedPace'
 // (2026-12-11) every intent and candidate list carries its text's origin gate (`{ originGate }`): what was TOLD, without it
 // (2026-12-14) ...and its `exact` flag (the text IS the ticker told: the switch tails leave at once, ChartPane tailExact)
@@ -593,22 +593,24 @@ describe('TP the predicted name', () => {
     const r = rig({ deviceAhead: vi.fn((s, tf, o) => { ahead.push([s, tf, o]); return new Promise((res) => gates.push(res)) }) })
     const X = (o = {}) => CTX({ center: 'SPY', ...o })
     r.tl.report(['AAP', 'AAPL'], X({ ahead: 'AAPL', alsoTfs: ['60', 'D'] }))
-    expect(r.urgent.map((u) => u[0]), 'the top one first, on the urgent lane').toEqual(['AAP'])
+    // (2026-12-22, TS below) an undecided top's own copy goes to the device's cache first: its store read leaves from there
+    expect(r.urgent.map((u) => u[0]), "the top one's store read waits for its copy").toEqual([])
     // (2026-12-17) the top at the linked timeframe first (TLK1), then the guess; every such read on the device's urgent lane
     const U = { showExtended: false, urgent: true }
-    expect(ahead, 'the guess, at this timeframe and the linked ones').toEqual([['AAP', '60', U], ['AAPL', 'D', U], ['AAPL', '60', U]])
+    expect(ahead, 'the top at the linked timeframe and at its own, then the guess at this timeframe and the linked ones')
+      .toEqual([['AAP', '60', U], ['AAP', 'D', U], ['AAPL', 'D', U], ['AAPL', '60', U]])
     r.tl.report(['GOO', 'GOOG'], X({ ahead: 'GOOG' }))
     r.tl.report(['GOOG', 'GOOGL'], X({ ahead: 'GOOGL' }))
-    expect(ahead.length, 'a second guess read while one is in the worker').toBe(3)
+    expect(ahead.slice(4).map((a) => a[0]), "a second guess read while one is in the worker (only the tops' own copies)").toEqual(['GOO', 'GOOG'])
     for (const g of gates.splice(0)) g(true)
     await flush()
-    expect(ahead.slice(3), 'the newest guess, the waiting one replaced').toEqual([['GOOGL', 'D', U]])
+    expect(ahead.slice(6), 'the newest guess, the waiting one replaced').toEqual([['GOOGL', 'D', U]])
     r.tl.report(['MSFT'], X())                                     // a text with no guess empties the slot
     r.tl.report(['MS', 'MSTR'], X({ ahead: 'MSTR' }))
     r.tl.report(['MSF', 'MSFT'], X())
     for (const g of gates.splice(0)) g(true)
     await flush()
-    expect(ahead.length, 'a guess the next text did not keep was read').toBe(4)
+    expect(ahead.slice(7).map((a) => a[0]), "a guess the next text did not keep was read (only the tops' own copies)").toEqual(['MSFT', 'MS', 'MSF'])
     expect(r.publish, 'a guess is never named').not.toHaveBeenCalled()
   })
   it('TP3 SymbolSearch tells the guess with the list for an exact ticker longer ones extend', async () => {
@@ -640,8 +642,10 @@ describe("TK the keystroke's own task, the letter's cache read", () => {
     const r = rig({ deviceAhead: vi.fn((s, tf) => { ahead.push([s, tf]); return Promise.resolve(true) }) })
     const X = (o = {}) => CTX({ center: 'SPY', ...o })
     r.tl.report(['FA'], X())
+    await flush()                                                 // (TS) its copy is in the device's cache: the store's read leaves
     await r.land('FA'); await r.settle()
     expect(r.publish.mock.calls, 'NON-VACUITY: two letters named').toEqual([['SPY', 'FA']])
+    ahead.length = 0
     r.tl.report(['F'], X({ alsoTfs: ['60'] }))
     expect(r.urgent.map((u) => u[0]), 'the letter on the urgent lane').toEqual(['FA'])
     expect(ahead).toEqual([['F', 'D'], ['F', '60']])
@@ -684,6 +688,68 @@ describe('TDm a dominant ticker is decided', () => {
     expect(onTypedLocal.mock.calls.at(-1)).toEqual([['GLD', 'GLDM'], { decided: true }])
   })
 })
+// ⚡ (2026-12-22, typed switches at 3x CPU: ~32 ms of store work for the prefixes typed THROUGH sat in front of the device read of
+// the name the member stopped on) AN UNDECIDED TOP'S STORE ENTRY IS MADE ONLY WHILE ITS TEXT IS STILL THE NEWEST: its copy is read
+// into the device's cache at the key, and the store's read leaves from that copy's landing (or TYPED_CACHE_WAIT_MS after the key).
+// Mutation proof (remote runs): see the PR.
+describe("TS an undecided top's store read", () => {
+  /** A rig whose cache reads land when the test says so: `cache` the reads asked, `landCache(sym)`. */
+  const cacheRig = () => {
+    const cache = []
+    const gates = new Map()
+    const r = rig({ deviceAhead: vi.fn((s, tf, o) => { cache.push([s, tf, o?.urgent === true]); return new Promise((res) => gates.set(s, res)) }) })
+    return { ...r, cache, landCache: async (s) => { gates.get(s)?.(true); await flush() } }
+  }
+  const X = (o = {}) => CTX({ center: 'SPY', ...o })
+  it('TS1 the copy is read into the cache at the key (urgent lane); the store read leaves when it lands, and the name is told as before', async () => {
+    const r = cacheRig()
+    r.tl.report(['CRM', 'CRWD'], X())
+    expect(r.cache, 'at the key').toEqual([['CRM', 'D', true]])
+    expect(r.urgent, 'no store read yet').toEqual([])
+    await r.landCache('CRM')
+    expect(r.urgent.map((u) => [u[0], u[1]]), 'from the copy landing').toEqual([['CRM', 'D']])
+    await r.land('CRM'); await r.settle()
+    expect(r.publish.mock.calls).toEqual([['SPY', 'CRM']])
+  })
+  it('TS2 a text typed through makes no store entry: its copy lands after the next text, and only the newest text reads the store', async () => {
+    const r = cacheRig()
+    r.tl.report(['AMD', 'AMAT'], X())                             // AM
+    r.tl.report(['AMZN'], X())                                    // AMZ (not told decided here: the same undecided path)
+    await r.landCache('AMD')
+    expect(r.urgent, 'the prefix typed through: its copy is in the cache, nothing else').toEqual([])
+    await r.landCache('AMZN')
+    expect(r.urgent.map((u) => u[0])).toEqual(['AMZN'])
+    await r.land('AMZN'); await r.settle()
+    expect(r.publish.mock.calls).toEqual([['SPY', 'AMZN']])
+  })
+  it('TS3 a slow worker: the store read leaves TYPED_CACHE_WAIT_MS after the key, once, for a text still the newest', async () => {
+    const r = cacheRig()
+    r.tl.report(['CRM', 'CRWD'], X())
+    const wait = r.timers.find((t) => t.ms === TYPED_CACHE_WAIT_MS)
+    expect(wait, 'the bound is armed at the key').toBeTruthy()
+    wait.fn(); await flush()
+    expect(r.urgent.map((u) => u[0]), 'the copy never came: the store read leaves anyway').toEqual(['CRM'])
+    await r.landCache('CRM')
+    expect(r.urgent.length, 'not asked a second time when the copy lands').toBe(1)
+    // ...and never for a text the member typed past before the bound
+    const r2 = cacheRig()
+    r2.tl.report(['AMD', 'AMAT'], X())
+    const w2 = r2.timers.find((t) => t.ms === TYPED_CACHE_WAIT_MS)
+    r2.tl.report(['AMZN'], X())
+    w2.fn(); await flush()
+    expect(r2.urgent, 'superseded before the bound').toEqual([])
+  })
+  it('TS4 CONTROL: a decided top, and a lane with no cache read, read the store at the key', async () => {
+    const r = cacheRig()
+    r.tl.report(['CRWD'], X({ decided: true }))
+    expect(r.urgent.map((u) => u[0]), 'decided: straight into the store').toEqual(['CRWD'])
+    expect(r.cache, 'and no cache read of its own key').toEqual([])
+    const plain = rig()
+    plain.tl.report(['CRM', 'CRWD'], X())
+    expect(plain.urgent.map((u) => u[0]), 'no cache read to wait for').toEqual(['CRM'])
+  })
+})
+
 // ⭐ (2026-12-17, the slow-PC typed sweeps: the linked 60m chart's copy of the decided name joined the store 250-450 ms after the
 // name, its read having left only at the deciding key; the name re-targeted every layer in the task of its own read, and the
 // linked layer drew it only after Enter) THE LINKED CHARTS' READS GO EARLIER AND THE DECIDED NAME WAITS FOR THEM.
@@ -696,8 +762,10 @@ describe('TLK the linked charts of a typed name', () => {
     const urgentPush = r.urgent.push.bind(r.urgent)
     r.urgent.push = (x) => { order.push(['store', x[0], x[1]]); return urgentPush(x) }
     r.tl.report(['CRM', 'CRWD'], X())
+    await flush()
+    // (2026-12-22, TS) ...its own copy into the cache too, and the store's read from that copy's landing
     expect(order, 'the linked copies first, cache only, urgent lane; then the top at this timeframe').toEqual([
-      ['cache', 'CRM', '60', true], ['cache', 'CRM', '5', true], ['store', 'CRM', 'D']])
+      ['cache', 'CRM', '60', true], ['cache', 'CRM', '5', true], ['cache', 'CRM', 'D', true], ['store', 'CRM', 'D']])
     order.length = 0
     r.tl.report(['CRWD'], X({ decided: true }))
     expect(order, 'CONTROL: a decided top reads only its own key here').toEqual([['store', 'CRWD', 'D']])
