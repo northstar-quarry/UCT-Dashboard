@@ -6,7 +6,8 @@
 // developing-bar channel's show catch-up dropped the store's newest developing bar ("left to the render that brings its
 // base"): the first frame held the t0 forming bar.
 //   SD1 (red first) the show paints the store's t1 developing bar IN ITS OWN TASK (before any frame), and the next tick
-//   SD2 CONTROL a CLOSED drawn bar differs in the store's base: the channel takes nothing at the show (the render brings it)
+//   SD2 CONTROL the bar forming at t0 CLOSED since and a new one forms: the channel takes nothing at the show (the render
+//       brings it; the row ahead's press is refused on it: doubleBuffer drawnRowsProof, sessionView V9)
 // The show is the double buffer's (`flip`: a QUIET show, its React readers told after the next paint); what the show's own
 // task left is read by a listener subscribed after the chart's (`atShow`), before React renders anything.
 //   SD3 devFlushTakes on the very snapshots: taken on the chart's regular-hours view; CONTROLS no view (the rule before)
@@ -120,17 +121,18 @@ describe('a session flip: the developing bar the show paints', () => {
     expect(devRef.current, 'the next tick is painted').toMatchObject({ c: 11.45 })
   })
 
-  it('SD2 CONTROL: a closed drawn bar differs in the store\'s base: nothing is taken at the show', async () => {
+  it('SD2 CONTROL: the drawn forming bar closed since, a new one forms: nothing is taken at the show', async () => {
     const vis = createBoardVisibility({ layer: true })
     const { devRef } = prepared(vis)
     push(et(13, 20), { h: 11.2, l: 9, c: 11.1, v: 120 }, Date.now() + 1)
     await frame()
     act(() => { vis.set('hidden') })
-    const rth = RTH()
-    rth[5] = { ...rth[5], c: 10.6, v: 101 }   // the 09:55 bar, closed, restated
-    await joinBothSessions(rth)
-    const held = legacyBars(getBarStore().getBaseSnapshot(K)).find((x) => x.t === et(9, 55))
-    expect(held, 'NON-VACUITY: the store holds the restated bar').toMatchObject({ c: 10.6, v: 101 })
+    await joinBothSessions()
+    push(et(13, 25), { h: 11.7, l: 9, c: 11.6, v: 9 }, Date.now() + 30)   // 13:20 closed, 13:25 forms: a base change
+    await frame()
+    const rows = legacyBars(getBarStore().getBaseSnapshot(K))
+    expect(rows[rows.length - 1], 'NON-VACUITY: the store\'s newest is the new bucket').toMatchObject({ t: et(13, 25) })
+    expect(devRef.current.c, 'NON-VACUITY: the hidden layer still holds its t0 forming bar').toBe(11.1)
     const atShow = watchShow(vis, devRef)
     act(() => { vis.flip('visible') })
     expect(atShow.length, 'NON-VACUITY: the show was seen').toBe(1)
