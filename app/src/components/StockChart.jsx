@@ -10847,10 +10847,20 @@ function StockChartBody({
   // (a function, so a landed earnings estimate between renders extends the axis too: `_onMetaLanded`)
   const _futureWsSigRef = useRef(null)   // what the future-axis series holds (`_applyFutureWs`)
   const _futureWsHeldRef = useRef(null)  // ...as times: { key: sym|tf|slot, next, last } (an append extends it)
+  // ⭐⭐ (2026-12-22, look-the-same (c)) A WRITE THAT FOUND NO CHART IS OWED, NOT DROPPED. The chart is made by the first
+  // `updateChart` pass that has bars, and the effect below that writes this axis is declared ABOVE it: on the commit where
+  // the bars land it ran first, found no chart and returned, nothing re-fired it, and the axis landed only if a metadata
+  // answer happened to re-call it later (1 run in 5 on /r/chart?fixedbars=, whose fixture lands after mount: the first
+  // frame flipped by one series). The pass that makes the chart pays the debt at its end, after its own series (the order
+  // a chart that existed first writes them in). Rail: `StockChart.futureAxisOwed.test.jsx`.
+  const _futureWsOwedRef = useRef(false)
   const _applyFutureWs = (events) => {
     const chart = chartRef.current
+    _futureWsOwedRef.current = !chart
     if (!chart) return
-    const clear = () => { _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
+    // (2026-12-22) a line that holds nothing (`_futureWsSigRef` null: never written, or cleared) is not cleared again: one
+    // library call per empty pass of a switch, and how many empty passes a switch makes is timing, not intent.
+    const clear = () => { if (_futureWsSigRef.current === null) return; _futureWsSigRef.current = null; try { futureWsSeriesRef.current?.setData([]) } catch { /* series gone */ } }
     // ⛔ (2026-11-29, master red StockChart.libraryWork: AAA D -> 30m, 7 -> 8 setData, after #3156) A TIMEFRAME HOLD KEEPS
     // THE OLD FRAME, AXIS INCLUDED. While a switch holds, the chart is handed no bars and updateChart keeps the previous
     // timeframe's series on screen; clearing the future-axis line there was one wasted FULL update (the time scale rebuilt)
@@ -16534,6 +16544,10 @@ function StockChartBody({
     prevBarsTfRef.current = resolvedTf   // …and of which timeframe (the same render's own tf)
     // Baseline for the next render plan — the bars this paint actually put on screen.
     prevPaintBarsRef.current = __heavy.committed.displayBars
+    // (the future axis a call before this chart existed could not write: `_futureWsOwedRef`). Only a pass WITH bars pays it:
+    // with none there is no axis to write, the call would only clear an empty line (one more library call per switch,
+    // StockChart.closeSkip / libraryWork / metaSettle / windowAnchor pin them), and the bars' own effect finds the chart.
+    if (_futureWsOwedRef.current && __heavy.committed.filteredBars?.length) { try { _applyFutureWsRef.current?.(_metaNowRef.current().earningsEvents) } catch { /* the next pass */ } }
     // ⚠️ `userDefsGeneration` IS A DEPENDENCY ON MODULE STATE, AND IT IS
     // REDUNDANT TODAY. This body resolves every instance through
     // `engineRegistry.getDefinition`, and a user's saved definition is installed
