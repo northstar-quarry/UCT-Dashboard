@@ -225,8 +225,12 @@ def _without(st: dict, sym: str, why: str) -> None:
     st["main"]["without"].setdefault(why, []).append(sym)
 
 
+class OverBudget(Exception):
+    """The packs were not built by the caller's deadline (`before_publish`: the manifest goes out without them)."""
+
+
 def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: frozenset, *, older=older_rows,
-          floor: Optional[str] = None, left: Optional[dict] = None) -> dict:
+          floor: Optional[str] = None, left: Optional[dict] = None, deadline: Optional[float] = None) -> dict:
     """{tf: (pack bytes, stats)}. `dailies()`: the D packs of build `m`, main then ext, one at a time (each is large).
     `splits`: the vendor's names with a recent split (ffseed.wm_recent_splits). `floor`: the oldest row a pack may hold
     (default the format's; ffseed.V1_FLOOR_ISO for the version 1 copy, from the version 1 D packs).
@@ -246,6 +250,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
         main = hashlib.sha256(data).hexdigest() in shas if shas else at == 0
         whole = fmt.whole_symbols(tr)
         for sym in sorted(tr["symbols"] if main else whole):
+            if deadline is not None and time.monotonic() > deadline:
+                raise OverBudget(f"at {sym}, {sum(st['tickers'] for st in stats.values()) // len(stats)} tickers in")
             if sym not in whole:                           # (main only) a D copy that is not the whole series: no W / M
                 for st in stats.values():
                     _without(st, sym, "d-partial")
@@ -321,17 +327,19 @@ def main_coverage(m: dict, tf: str, ver: str, st: dict, *, judged: bool = True) 
     return pct
 
 
-def _packs(m: dict, dailies: Callable[[], List[bytes]],
-           dailies_v2: Optional[Callable[[], List[bytes]]] = None) -> Optional[Tuple[dict, dict]]:
+def _packs(m: dict, dailies: Callable[[], List[bytes]], dailies_v2: Optional[Callable[[], List[bytes]]] = None,
+           deadline: Optional[float] = None) -> Optional[Tuple[dict, dict]]:
     """Build and UPLOAD the packs of build `m`: ({tf: its manifest entry}, {tf: its version 2 entry, where the bytes
     differ}), or None (it has said why) when bars-api's rows of the session, or the split list, are not there, or a
-    pack would be empty. No manifest is read or written here.
+    pack would be empty. No manifest is read or written here. `deadline` (time.monotonic): the builds raise OverBudget
+    past it, before anything is uploaded. A step that ends well is timed for the next one's room (ffseed.note_wm_secs).
 
     DUAL-PUBLISH (ffseed.V2_DIR): with FFSEED_V1 on, the packs are built TWICE, exactly as before from `dailies()` (the
     version 1 D packs, every row from 1970 on: ffseed.V1_FLOOR_ISO) at the old keys, and from `dailies_v2()` (the version
     2 D packs; `dailies` when none) at `.../v2/<tf>.ffs`, named under the manifest's `v2` field only when their bytes
     differ. With it off, once, from `dailies_v2()`, at the old keys."""
     from api.services import data_sync, wm_served
+    t0 = time.monotonic()
     tails = _tails(lambda tf: data_sync.get_bytes(wm_served.KEY.format(tf=tf)), m["asof"])
     if tails is None:
         return None
@@ -342,8 +350,8 @@ def _packs(m: dict, dailies: Callable[[], List[bytes]],
     left = _left_out(data_sync.get_bytes, m["asof"])
     v1: Dict[str, Tuple[bytes, dict]] = {}
     if dual:
-        v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left)
-    v2 = build(m, dailies_v2 or dailies, tails, splits, left=left)
+        v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left, deadline=deadline)
+    v2 = build(m, dailies_v2 or dailies, tails, splits, left=left, deadline=deadline)
     entries, over = {}, {}
     for tf in v2:
         for ver, (data, st) in (("v1", v1[tf]), ("v2", v2[tf])) if dual else (("v2", v2[tf]),):
@@ -362,6 +370,7 @@ def _packs(m: dict, dailies: Callable[[], List[bytes]],
             ffseed._upload_pack(over[tf], v2[tf][0])
         entries[tf] = _entry(m, tf, *(v1 if dual else v2)[tf])
         ffseed._upload_pack(entries[tf], (v1 if dual else v2)[tf][0])
+    ffseed.note_wm_secs(time.monotonic() - t0, m.get("build"))
     return entries, over
 
 
@@ -382,7 +391,7 @@ def _name(now: dict, entries: dict, over: dict) -> dict:
 
 
 def before_publish(m: dict, dailies: Callable[[], List[bytes]],
-                   dailies_v2: Optional[Callable[[], List[bytes]]] = None) -> bool:
+                   dailies_v2: Optional[Callable[[], List[bytes]]] = None, deadline: Optional[float] = None) -> bool:
     """⭐ (2026-12-22) THE MANIFEST'S FIRST WORD OF A BUILD NAMES ITS W / M (ffseed.build_and_publish, `m` its manifest, the D
     packs uploaded, NOT yet published). Returns whether `m` now names them. NEVER RAISES: on any failure `m` is as it
     was, the build is published without them, and `after_publish` (ffseed.wm_step) adds them later, as before.
@@ -393,15 +402,20 @@ def before_publish(m: dict, dailies: Callable[[], List[bytes]],
     sent every weekly / monthly chart to the server until it read the manifest again (workerCore
     MANIFEST_RECHECK_MIN_MS, 25 min) and downloaded them: up to an hour, every night, and again after the pre-open
     build. A manifest that names D and its W / M together leaves no such window: until then a device keeps the build
-    before, D and W / M of one build, which serve as they did all day."""
+    before, D and W / M of one build, which serve as they did all day. `deadline` (time.monotonic,
+    ffseed.wm_first_budget): past it the builds stop and the manifest goes out without them."""
     t0 = time.monotonic()
     try:
-        got = _packs(m, dailies, dailies_v2)
+        got = _packs(m, dailies, dailies_v2, deadline)
         if got is None:
             return False
         _name(m, *got)
         log.warning("[ffseed-wm] named in %s's first manifest, in %.0f s", m["build"], time.monotonic() - t0)
         return True
+    except OverBudget as e:
+        log.warning("[ffseed-wm] not built within the budget before %s's manifest (%s, %.0f s): the build is published "
+                    "without W / M; added later", m.get("build"), e, time.monotonic() - t0)
+        return False
     except Exception:  # noqa: BLE001
         log.exception("[ffseed-wm] failed before the publish (the build is published without W / M; added later)")
         return False

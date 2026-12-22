@@ -120,10 +120,6 @@ MAX_TRIES = 2
 OPEN_MARGIN_S = 12 * 60
 #: the main build and publish (measured 25.2 min on 20261212T2131Z, see THE BUDGET)
 MAIN_PUBLISH_S = 30 * 60
-#: the W / M exceptions of a main build, when they are built BEFORE its manifest (ffseed_wm_exceptions.before_publish:
-#: 1,869 s on build 20261222T0422Z). Not part of the reserve: a republish with no such room goes out as before, its
-#: W / M after both publishes (`wm_now`)
-WM_PUBLISH_S = 35 * 60
 #: the extended build and publish (its 270 s read, 45 s grace, the 330 s delta window)
 ETH_PUBLISH_S = 8 * 60
 #: never begun with less than this much reading left
@@ -608,14 +604,16 @@ def reread(asof: date, symbols: Optional[Iterable[str]] = None, *, main: Optiona
             "samples": samples, "secs": round(time.time() - t0, 1), "tfs": totals}
 
 
-def _publish_main(asof: date, wm_first: bool = False) -> dict:
-    """The main build again, as a gated retry rebuilds a published session (`ffseed.retry_gated`). `wm_first`: its
-    W / M exceptions are built before its manifest goes out (`run` says whether the night has the room)."""
+def _publish_main(asof: date, wm_reserve_s: float = 0.0) -> dict:
+    """The main build again, as a gated retry rebuilds a published session (`ffseed.retry_gated`). `wm_reserve_s`: what
+    this turn still has to publish after it (the extended packs). The build names its W / M exceptions in its first
+    manifest only where the night has the room for them beside that (`ffseed.wm_first_budget`, from the LAST MEASURED
+    W / M step: not part of this pass's reserve); otherwise as before, W / M after both publishes (`wm_now`)."""
     from api.services import ffseed_parallel
     ffseed._building.set()             # (the history pre-warm waits for a build: ffseed.building)
     try:
         with ffseed_parallel.nightly_packs():
-            m = ffseed.build_and_publish(asof=asof, wm_first=wm_first)
+            m = ffseed.build_and_publish(asof=asof, wm_reserve_s=wm_reserve_s)
     finally:
         ffseed._building.clear()
     ffseed.note_refused(asof, m)
@@ -666,12 +664,11 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
     # THE EXT PACKS' SYMBOLS TOO: the ext packs are built again when a row of theirs changed, else CARRIED (unmoved)
     ext_built = bool(st["changed"].get("ext"))
     # (2026-12-22) D AND ITS W / M IN ONE MANIFEST, where the night has the room for it beside every publish still owed
-    # (weekends, holidays, a weekday pass that read quickly); else as before, W / M after both publishes (`wm_now`)
+    # (weekends, holidays, a weekday pass that read quickly: `_publish_main`); else as before (`wm_now`)
     eth_owed = (eth_publish_s() if ext_built else ETH_PUBLISH_S) if (
         ffseed_eth.enabled() and (st["changed"].get("eth") or ext_built) and not pub.get("eth")) else 0
-    wm_first = gap_end - time.time() >= MAIN_PUBLISH_S + WM_PUBLISH_S + eth_owed + OPEN_MARGIN_S
     for part, need, publish in (
-            ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof, wm_first)),
+            ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof, eth_owed)),
             ("eth", eth_publish_s() if ext_built else ETH_PUBLISH_S,
              lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
                                         ext="build" if ext_built else "carry"))):
