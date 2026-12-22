@@ -644,7 +644,12 @@
  *  (`builder/memberPane/outputDrawArgs.js`): neither was read there before, so a constant written with `show_last = 1`
  *  was a line across the whole chart. Rails: builder/memberPane/constantOnlyRuntime.test.js,
  *  builder/memberPane/runtimeOutputArguments.test.js. */
-export const SCRIPT_ENGINE_VERSION = 122
+/** 123 = (pine/window-held-colour-function) RUNTIME LANE: A COLOUR RETURNED BY A FUNCTION WHOSE PARAMETER SIZES A WINDOW IS A
+ *  COLOUR (`pineRuntimeFrontend.js::colourSpecialisedColour`): `tone(len) => hh = ta.highest(high, len)` ... is held until a call
+ *  fixes `len`, and `color = tone(20)` was withheld "not an expression this lane reads as a colour" because only a hold for an
+ *  untyped colour parameter was asked. The copy the call compiles answers now; asking is not a call (`simpleSpecialisation`'s
+ *  `asked`). Rails: builder/memberPane/windowHeldColourFunction.test.js. */
+export const SCRIPT_ENGINE_VERSION = 123
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
