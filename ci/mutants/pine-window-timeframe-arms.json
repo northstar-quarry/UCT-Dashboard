@@ -1,0 +1,15 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "PINE WINDOW TIMEFRAME ARMS: `foldWindow` folds each arm of a timeframe choice, so `timeframe.isweekly ? wk : math.round(wk * 5 / 2)` reaches the bind-time escape as a choice between two whole numbers instead of refusing at `pine:window` (rig P5755, pine_edit-D005).",
+ "mutants": [
+  {
+   "id": "TA1",
+   "mutant": "the arms of a timeframe choice are no longer folded (the computed arm refuses the whole length again)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  if (v === null && node && node.type === 'op' && node.name === '?:' && (node.args || []).length === 3) {",
+   "to": "  if (false) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pine.windowTimeframeArms.test.js",
+   "expectRed": "translates, and each chart reads its own arm"
+  }
+ ]
+}

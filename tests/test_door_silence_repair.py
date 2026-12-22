@@ -56,7 +56,8 @@ def test_THE_CASE_an_output_that_shows_nothing_is_repaired_past_the_hint_budget(
     assert "has no value on any bar" not in out["reply"]               # the repaired build ships without the note
 
 
-@pytest.mark.parametrize("code", ["plots-sparse", "drawings-none", "plots-flat", "fires-every-bar", "state-stuck"])
+# (`drawings-none` has its own guard and its own tests: `door_selfcheck_slots`, tests/test_door_selfcheck_slots.py)
+@pytest.mark.parametrize("code", ["plots-sparse", "drawings-lost", "plots-flat", "fires-every-bar", "state-stuck"])
 def test_CONTROL_any_other_finding_keeps_the_hint_budget(model, check, monkeypatch, code):  # noqa: F811
     check(code)
     _room(monkeypatch, hint=False, call=True)

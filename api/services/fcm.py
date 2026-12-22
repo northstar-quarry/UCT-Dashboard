@@ -209,8 +209,12 @@ def _reset_token_cache_for_tests() -> None:
 
 def build_message(token: str, title: str, body: str, *, url=None, category: str = "general",
                   tag=None, ttl_seconds: int = 3600, high_priority: bool = True,
-                  actions: Optional[dict] = None) -> dict:
+                  actions: Optional[dict] = None, channel: Optional[str] = None) -> dict:
     """The FCM v1 `message` (the caller wraps it as {"message": ...}). Truncated, never refused.
+
+    `channel`: the Android notification channel when it is not the category's own. The app creates one channel per
+    member category and nothing else (uct-ios UCTChannels), so a notification that is not one of those categories
+    (Send to my phone) names the existing channel it rides on; `data.kind` still says what it is.
 
     `actions` (lane N, `app_alert_actions.describe`) makes it a DATA-ONLY message: no `notification` block at all,
     and the words, the channel, the tag and the buttons' ids ride in `data` for the app to draw (uct-ios
@@ -245,7 +249,7 @@ def build_message(token: str, title: str, body: str, *, url=None, category: str 
             if acts.get(key):
                 data[key] = str(acts[key])
     else:
-        android_note: dict = {"channel_id": kind}
+        android_note: dict = {"channel_id": str(channel)[:64] if channel else kind}
         if t:
             android_note["tag"] = t
         android["notification"] = android_note

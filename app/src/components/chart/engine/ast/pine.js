@@ -134,6 +134,7 @@ import {
   guardIsLastBarOnly, oneExecutionTokens, taCallIn, historyCallIn, callHistoryFunctions, isHistoryCallName,
   isTaCallName, setLegacyTaCall,
   readFunctionDefs, objectCollections, drawingFunctions, callOwnedSeriesFor, mutableRootGlobalsFor, chartSeriesFor,
+  TEXT_LOOP_MAX_PASSES,
 } from './objectFnInline.js'
 import { legacyTaCallFor } from './legacyTaNames.js'
 import { barConstantTree } from './barConstant.js'
@@ -4107,7 +4108,25 @@ export function blockStatements(toks, indents, indent) {
     // exactly as a binding one does. Pine runs the comma-joined statements of a
     // line left to right, which is what two lines do; the all-or-nothing rule
     // above is unchanged (one segment of any other shape and nothing splits).
-    if (parts.length > 1 && parts.every((p) => isBindingSegment(p) || isReassignSegment(p))) {
+    //
+    // ⭐⭐ CALL-RUN — `hline(70), hline(30), plot(x)` AND `len = input(14), plot(sma(close, len))`:
+    // ONE WHOLE CALL is a statement segment too (`isCallSegment`). Pine runs a comma line's
+    // statements left to right (User Manual, "Script structure": statements on one line are
+    // separated by commas). ⚰️ Left whole, the value walk dispatched the line by its FIRST word
+    // and never saw the rest: `hline(70), plot(x)` lost its plot with no refusal naming it
+    // (`pine:no-output` on a script that plots), and a line ending in a comma (`hline(70),
+    // hline(30),`, as published v1-v4 scripts end theirs) took the NEXT line's `plot` with it,
+    // because a trailing comma keeps the statement open (`danglesIntoNextLine`). The drawing
+    // reader already runs such a line as its statements (`objectFnInline.js::splitCommaStatements`,
+    // measured against TradingView's label count), and so does the per-bar lane; this is the same
+    // reading for the walk that collects outputs. ⛔ Still all or nothing: an arrow, a method chain,
+    // a bare expression or an empty segment, and the line is left exactly as it was.
+    // ⛔ GLOBAL SCOPE ONLY (`indent === 0`), which is where a plot can be written at all. Inside a block
+    // or a function body the line is left to the lanes that run statements, under their own gates: a
+    // function ending `a = x, g(a)` returns its LAST statement, and the drawing door refuses that
+    // shape by name until it is proven (`__tests__/p3WsaDarkGate.test.js`, `fnComma`).
+    const callRun = indent === 0
+    if (parts.length > 1 && parts.every((p) => (callRun && isCallSegment(p)) || isBindingSegment(p) || isReassignSegment(p))) {
       for (const part of parts) out.push({ header: part, body: [], sub: [] })
       continue
     }
@@ -4293,6 +4312,25 @@ function isBindingSegment(toks) {
 function isReassignSegment(toks) {
   if (toks.length < 3 || toks[0].kind !== 'ident') return false
   return toks[1].kind === 'punct' && MUTATORS.has(toks[1].value)
+}
+
+/** ⭐⭐ CALL-RUN — is this token run ONE WHOLE CALL, `name(…)` and nothing after its closing
+ *  bracket? `hline(70)`, `label.delete(l)`, `plot(x, color = c)`. ⛔ Not a call with anything
+ *  after it (`f(x).g()`, `f(x) + 1`, `f(x) => x`): that is not a statement this split can name.
+ *  (A block word cannot reach here: its line carries a block, and such a line never splits.) */
+function isCallSegment(toks) {
+  if (toks.length < 3 || toks[0].kind !== 'ident' || !isPunct(toks[1], '(')) return false
+  let depth = 0
+  for (let i = 1; i < toks.length; i += 1) {
+    const tok = toks[i]
+    if (tok.kind !== 'punct') continue
+    if (tok.value === '(' || tok.value === '[') depth += 1
+    else if (tok.value === ')' || tok.value === ']') {
+      depth -= 1
+      if (depth === 0) return i === toks.length - 1
+    }
+  }
+  return false
 }
 
 /** The index of the first token at bracket depth 0 matching `pred`, or -1. */
@@ -7299,6 +7337,20 @@ function historyReadBufferOf(source) {
 
 function foldWindow(node) {
   const v = constantValueOf(node)
+  // ⭐⭐ (2026-12-21, rig P5755 pine_edit-D005) A TIMEFRAME CHOICE BETWEEN COMPUTED WHOLE NUMBERS. `ta.highest(high,
+  // timeframe.isweekly ? wk : math.round(wk * 252 / 52))` (wk an input) cannot fold here: the selector is a clock
+  // name, known only once a chart is chosen. Each ARM can: an input is folded to its default, so an arm worked out from
+  // it is a fixed number. Folding the arms leaves `isweekly ? 52 : 252`, which the bind-time escape below accepts
+  // (`isBindFoldableLength`: a clock selector over two literals). Before this, only an arm that was ALREADY a bare
+  // literal or input passed, and an arm such as `math.round(...)` or `math.max(1, ...)` refused the whole length with
+  // "a Pine length has to reach the engine as a plain whole number", which TradingView compiles. An arm that does not
+  // fold to a whole number of at least 0 is left as it was, so it meets the same refusal as before.
+  if (v === null && node && node.type === 'op' && node.name === '?:' && (node.args || []).length === 3) {
+    const [selector, whenTrue, whenFalse] = node.args
+    const a = foldWindow(whenTrue)
+    const b = foldWindow(whenFalse)
+    return a === whenTrue && b === whenFalse ? node : cOp('?:', [selector, a, b])
+  }
   if (v === null || !Number.isInteger(v) || v < 0) return node
   const out = cNum(v)
   // ⭐⭐ TRACK F (DEC-006) — CARRY A PARAMETER TAG THROUGH THE FOLD, WHEN THE
@@ -21848,8 +21900,8 @@ function loopWrites(toks, env) {
 /** How many passes a folded text loop may take. A WORK bound on the walk, not a
  *  semantic: past it the loop is stepped over and its writes refuse by name, as
  *  any other unfolded loop's do. The evaluator's own node cap still applies to
- *  whatever a fold builds. */
-const TEXT_LOOP_MAX_PASSES = 64
+ *  whatever a fold builds. One number with the inliner's text runs: it is declared
+ *  in `objectFnInline.js` (which this file imports, never the reverse). */
 
 /** ⭐⭐ C31 — A COUNTED `for` THAT ONLY APPENDS TO TEXT, FOLDED EXACTLY.
  *
@@ -24019,6 +24071,10 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
   // ⭐ C42 — calls inlined as they read on their ONE execution (`inlineCall`).
   if (collected.diagnostics && collected.diagnostics.oneExecutionCalls) {
     diagnostics.oneExecutionCalls = collected.diagnostics.oneExecutionCalls
+  }
+  // text runs a function body builds, folded to one text per call site (`objectFnInline.js::foldTextRuns`)
+  if (collected.diagnostics && collected.diagnostics.textRunsFolded) {
+    diagnostics.textRunsFolded = collected.diagnostics.textRunsFolded
   }
   if (collected.diagnostics && collected.diagnostics.inlinedCalls) {
     diagnostics.inlinedCalls = collected.diagnostics.inlinedCalls
@@ -31641,6 +31697,9 @@ function translatePineResult(source, opts = {}) {
     if (!callTok || callTok.kind !== 'ident' || !OUTPUT_PRESENTATION_CALLS.has(callTok.value)
       || !isPunct(h[k + 1], '(')) continue
     for (const argName of OUTPUT_PRESENTATION_UNCARRIED) {
+      // ⭐ (pine/show-last-drawn) a plot's, a shape's and a char's `show_last` is CARRIED (`outputShowLast`): the row
+      // draws its last bars only. It is named here only where the row builder could not read it (below, by the row).
+      if (argName === 'show_last' && Object.hasOwn(SHOW_LAST_POSITION, callTok.value)) continue
       const a = callNamedArgToks(h.slice(k), argName)
       if (!a) continue
       notes.push(noteOf('pine:chart-only', chartOnlyNote(callTok.value, { arg: argName }), a.nameTok))
@@ -33181,6 +33240,13 @@ function translatePineResult(source, opts = {}) {
       // reads is a presentation input too (declared as the member's control by the same proof, `withColourInputs`,
       // which counts a row's `lineStyleWhen` as one of its rules)
       const lineStyle = out.kind === 'plot' ? resolver.outputLineStyleOf(args) : {}
+      // ⭐⭐ (pine/show-last-drawn) `show_last`, read in the same window: an input only it reads is a presentation
+      // input, never one of the value's. A whole number is carried on the row and drawn by the binder
+      // (`binder.js::lastBarsColumn`); one that does not fold is named as not carried, as every one was before.
+      const showLast = out.role ? null : outputShowLast(args, out.kind, resolver)
+      if (showLast && showLast.unread) {
+        notes.push(noteOf('pine:chart-only', chartOnlyNote(out.kind, { arg: 'show_last' }), showLast.tok || out.tok))
+      }
       // the inputs ONLY the display read: kept out of the value's list (`inputsFolded`), so they reach the door as
       // presentation inputs (`_colourInputs`), exactly as an input only a colour reads does
       const displayOnlyKeys = new Set([...resolver.usedInputs.keys()].filter((k) => !keysBeforeDisplay.has(k)))
@@ -33238,6 +33304,10 @@ function translatePineResult(source, opts = {}) {
         // recording it here too would be the same fact in two places and a
         // renderer would shift a column that has already been shifted.
         displace: shift < 0 && !displaceSetting ? shift : 0,
+        // ⭐⭐ (pine/show-last-drawn) `show_last = N`: the drawing is the last N bars of the loaded series, the values
+        // every bar's (a scan, an alert and the legend read the column, which is not touched). A DRAWING fact, like
+        // `displace`; the member door carries it as `plots[].showLast`.
+        ...(showLast && Number.isInteger(showLast.value) ? { showLast: showLast.value } : {}),
         // ⭐⭐ e98 E3 — a displacement a SETTING decides: `{name, scale, add, at}` (the drawing sits `scale * <name> + add`
         // bars right, `at` at the defaults; negative = left). The member door carries it as `plots[].displaceInput`.
         ...(displaceSetting ? { displaceSetting: { ...displaceSetting, at: shift } } : {}),
@@ -37955,6 +38025,37 @@ function declarationTimeframe(toks) {
  *  rather than left to discover it by comparing two charts. */
 const DECLARATION_PRESENTATION_ARGS = Object.freeze(['format', 'precision', 'scale'])
 const OUTPUT_PRESENTATION_UNCARRIED = Object.freeze(['show_last', 'trackprice'])
+
+/** ⭐⭐ (pine/show-last-drawn) WHERE `show_last` SITS BY POSITION in `plot`, `plotshape` and `plotchar`.
+ *  v5 / v6: plot(series, title, color, linewidth, style, trackprice, histbase, offset, join, editable, show_last, …),
+ *  plotshape(series, title, style, location, color, offset, text, textcolor, editable, size, show_last, …) and
+ *  plotchar(series, title, char, location, color, offset, text, textcolor, editable, size, show_last, …): the
+ *  eleventh argument of each. v1-v4 carry `transp` after the colour / style, one place later.
+ *  ⛔ A candle and a bar are not here: theirs is a fact of the candle (`candleFactsOf`), withheld by name. */
+const SHOW_LAST_POSITION = Object.freeze({
+  plot: Object.freeze({ modern: 10, legacy: 11 }),
+  plotshape: Object.freeze({ modern: 10, legacy: 11 }),
+  plotchar: Object.freeze({ modern: 10, legacy: 11 }),
+})
+
+/** ⭐⭐ (pine/show-last-drawn) An output's `show_last`: `null` (not written, or `na`), `{value}` (a whole number
+ *  ≥ 0, folded the way a paint's is: a literal, or constants and inputs at their values, `paintFoldedOffset`),
+ *  or `{unread, tok}` (written, and not a whole number this engine can fold: named, never guessed).
+ *  Pine types it `input int`, so it cannot read a bar; an input it reads is recorded displacement-bound, as a
+ *  paint's is, so it is never offered as a setting that would move nothing. */
+function outputShowLast(args, kind, resolver) {
+  const at = SHOW_LAST_POSITION[kind]
+  if (!at || !Array.isArray(args)) return null
+  let a = args.find((x) => x && x.name === 'show_last')
+  if (!a) {
+    const positional = args.filter((x) => x && !x.name)
+    a = positional[isLegacyPineVersion(resolver && resolver.pineVersion) ? at.legacy : at.modern]
+  }
+  if (!a || !a.value || isNaColourLeaf(a.value)) return null
+  const v = paintIntLiteral(a.value) ?? paintFoldedOffset(a.value, { resolver })
+  if (v === null || v < 0) return { unread: true, tok: a.tok || null }
+  return { value: v }
+}
 const OUTPUT_PRESENTATION_CALLS = Object.freeze(new Set(['plot', 'plotshape', 'plotchar', 'plotcandle', 'plotbar']))
 
 const _BAR_READERS_FOR_TABLE = new WeakMap()

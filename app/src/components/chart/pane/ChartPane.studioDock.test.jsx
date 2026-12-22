@@ -183,11 +183,16 @@ describe('Create Indicator docks on the RIGHT of the whole chart section', () =>
     try {
       render(<ChartPane sym="NVDA" tf="D" onSymbolChange={() => {}} onTfChange={() => {}} />)
       openStudio()
-      for (const key of ['ArrowDown', 'ArrowUp', 'Escape', 'a', 'Enter']) {
+      for (const key of ['ArrowDown', 'ArrowUp', 'a', 'Enter']) {
         fireEvent.keyDown(screen.getByTestId('create-indicator-input'), { key, shiftKey: key === 'Enter' })
       }
       expect(seen).toEqual([])
-      expect(screen.getByTestId('create-indicator')).toBeTruthy()   // Escape did not close anything
+      expect(screen.getByTestId('create-indicator')).toBeTruthy()   // none of them closed anything
+      // (2026-12-21) Escape closes the dock, as its close button does (IndicatorStudio.keyboard.test.jsx): the key
+      // still reaches no document handler, so nothing behind the dock answers it too
+      fireEvent.keyDown(screen.getByTestId('create-indicator-input'), { key: 'Escape' })
+      expect(seen).toEqual([])
+      expect(screen.queryByTestId('create-indicator')).toBeNull()
     } finally { document.removeEventListener('keydown', onDoc) }
   })
 })

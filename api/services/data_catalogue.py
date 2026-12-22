@@ -29,6 +29,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from api.services import claim_about_build
+
 #: A quarter-by-quarter (or report-by-report) variant of a base read: said once, as a rule, never listed.
 VARIANT = re.compile(r"-(?:QB|TB|YB|DB)\d+$")
 #: Families counted, never listed (too many to name one by one, and each asked for by what it is).
@@ -276,9 +278,18 @@ def _left_by_choice(s: str, m: "re.Match[str]") -> Optional[str]:
     part = _PART_AFTER.match(after)
     if not (_CHOICE_AFTER.search(after) or _CHOICE_BEFORE.search(before)
             or (_LEFT_BEFORE.search(before) and _OUT_AFTER.match(after))
-            or (part and _ABSENT_BEFORE.search(before[-_BEFORE_CHARS:]))):          # "no RS Rating rule"
+            or (part and _ABSENT_BEFORE.search(before[-_BEFORE_CHARS:]))            # "no RS Rating rule"
+            or claim_about_build.not_among_the_rules(after)):                        # "... is not one of the rules"
         return None
     return re.sub(r"s$", "", part.group(1).lower()) if part and part.group(1).lower() != "criteria" else "part"
+
+
+def _about_the_build(s: str, m: "re.Match[str]") -> bool:
+    """⭐⭐ (2026-12-22) Is the clause holding the thing matched at `m` about how the BUILD works (a number it does not
+    cap, the bars where it draws nothing), with no word about what UCT holds (`claim_about_build.how_it_is_built`)?"""
+    end = _CLAUSE_END.search(s, m.end())
+    before, after = s[_clause_start(s, m.start()):m.start()], s[m.end():end.start() if end else len(s)]
+    return claim_about_build.how_it_is_built(before, after, _HOLDING)
 
 
 def reads() -> Dict[str, Mapping[str, Any]]:
@@ -598,7 +609,9 @@ def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", Optional[str
     hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s)
                 if _claims_absence(s, m, ticker in _HOLDINGS_CLAIMS)
                 # (2026-12-19, dev ask M024) a part left out of the build by choice is no claim about UCT's data
-                and _left_by_choice(s, m) is None),
+                and _left_by_choice(s, m) is None
+                # ⭐⭐ (2026-12-22) nor is what the build does with a number, or where it draws nothing (`claim_about_build`)
+                and not _about_the_build(s, m)),
                None)
     # a claim with no proving read (a feed not being updated, `claim_reads`) is a TRUE absence: no claim at all
     return hit if hit is None or hit[1] is not None else None
@@ -747,7 +760,7 @@ def repair_note(claims: List[Mapping[str, str]], vocabulary: Optional[Mapping[st
     parts = [f"\"{c['sentence'][:160]}\" is false: UCT serves {c['ticker']} ({short_words(vocabulary[c['ticker']].get('words'))})"
              for c in claims if c["ticker"] in vocabulary]
     return ("; ".join(parts) + ". Read it (list it in data: [...] and read it with bar.data), build what the member "
-            "asked with it, and never say UCT does not have it.")
+            "asked with it, and never say UCT does not have it." + claim_about_build.short_history_rule())
 
 
 

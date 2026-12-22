@@ -23,7 +23,7 @@ import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolRepor
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/interpret'
-import { barTimeMs } from './jsLane/packBars.js'
+import { barTimeMs, scriptTicker } from './jsLane/packBars.js'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf, storeTickerOf, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { formulaDataReadOf } from './ast/parse.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
@@ -46,6 +46,22 @@ let _install = null             // {load} -> a promise of {Q, run, ScriptLaneErr
 /** ⭐⭐ (2026-12-12) the background worker, where the host installed one and it still starts: a run then reads every bar the
  *  chart loads and never freezes it. Without one (a test, a browser that cannot start it) a run is the page's. */
 const workerClient = () => (_install && _install.client && _install.client.usable() ? _install.client : null)
+// ⭐⭐ (2026-12-22) A SANDBOX THAT CANNOT LOAD ENDS IN ITS REFUSAL, in a bounded number of asks, and a later load clears it.
+//  · the worker answering `unavailable` is asked again at most SANDBOX_WORKER_TRIES times for one run; then that run is the
+//    page's, whatever the worker client says of itself (its own count of lost workers is not this lane's bound);
+//  · the page's load is tried once more after SANDBOX_RETRY_MS, then the run is refused (`script:sandbox-unavailable`,
+//    said to the member by `jsLane/scriptStops.js`);
+//  · a load that succeeds later (another chart's run, `warmScriptLane`) drops every refusal it made, and the chart asks again.
+export const SANDBOX_WORKER_TRIES = 2
+export const SANDBOX_RETRY_MS = 1500
+const workerLost = new Map()       // memo key -> times the worker answered `unavailable` for that run
+let _loadFailures = 0              // page loads that failed in a row
+function sandboxLoaded(S) {
+  _sandbox = S                     // (loaded once, it is never loaded again: the failure count no longer matters)
+  let dropped = false
+  for (const [k, e] of memo) if (e.error && e.error.code === SCRIPT_SANDBOX_FAILED_GUARD) { memo.delete(k); dropped = true }
+  return dropped
+}
 export function installScriptSandbox(install) { _install = install && typeof install.load === 'function' ? install : null }
 /** The bars a run on the page reads. ⭐ (2026-12-20) a host with no frame to keep (the rig's node oracle) installs
  *  `maxBars` and reads as deep as the worker does; the member's page keeps `SCRIPT_PAGE_BARS`.
@@ -523,7 +539,10 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   const noData = [...(dataSupply.missing || []), ...(reads.missing || [])]
   // (whether the newest bar is forming joins the key: a drawing written on it is marked by it, gap #2)
   const forming = ctx && typeof ctx.newestBarIsForming === 'boolean' ? ctx.newestBarIsForming : null
-  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}`
+  // ⭐⭐ (2026-12-21) the chart's own symbol, the run's `bar.ticker`. It is part of what a run answers, so it is part of the
+  // key: two symbols whose bars agree at both ends never share a run.
+  const ticker = scriptTicker(ctx && ctx.sym)
+  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}|s:${ticker}`
   const hit = memo.get(key)
   if (hit && hit.state === 'done') return hit.error ? errorColumns(def, hit.error.code, hit.error.message) : hit.columns
   if (hit) return pendingPicture(paneOf(def, inputs, ctx), list)
@@ -535,17 +554,18 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: 'a JavaScript indicator is drawn on the chart, and this view does not run one' }
     return errorColumns(def, entry.error.code, entry.error.message)
   }
-  const client = workerClient()
+  const client = (workerLost.get(key) || 0) < SANDBOX_WORKER_TRIES ? workerClient() : null
   if (client) {
     const pane = paneOf(def, inputs, ctx)
     // ⛔ a waiting run gives way only to a newer one of the SAME chart picture (a new bar, a moved setting), never to the
     // same instance on another symbol or timeframe: the binder prepares neighbours under the instance's own pane
     // (`binder.js`, `prepare`), and one of those must not take the visible chart's place in the queue
     const slot = JSON.stringify([ctx && ctx.hostPane, def.id, ctx && ctx.sym, ctx && ctx.tf])
-    client.run({ pane: slot, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data,
+    client.run({ pane: slot, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data, ticker,
       reads: reads.supply ? { symbols: reads.supply.symbols, timeframes: reads.supply.timeframes } : null,
       read: reads.supply ? reads.supply.read : null }).then((a) => {
       // a newer run of this pane took its place, or the worker is gone: the key is asked again (then on the page)
+      if (a.unavailable) { if (workerLost.size > 4 * MEMO_MAX) workerLost.clear(); workerLost.set(key, (workerLost.get(key) || 0) + 1) }
       if (a.superseded || a.unavailable) memo.delete(key)
       else { entry.state = 'done'; if (a.error) { entry.error = a.error; fitAfterStop(def, inputs, ctx, list.length, a.error) } else landed(a); if (entry.columns) rememberPicture(pane, list, entry.columns) }
       if (!a.superseded) notifyColumnsLanded()
@@ -554,7 +574,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   }
   const finish = (S) => {
     try {
-      landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) }))
+      landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ticker, ...(reads.supply ? { reads: reads.supply } : {}) }))
     } catch (e) {
       entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message, ...(Number.isInteger(e.reached) ? { reached: e.reached } : {}) }
         : { code: 'script:runtime', message: String((e && e.message) || e) }
@@ -585,10 +605,17 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     finish(_sandbox)                     // loaded: the run is synchronous and bounded by its deadline
     return entry.error ? errorColumns(def, entry.error.code, entry.error.message) : entry.columns
   }
-  _install.load().then((S) => { _sandbox = S; finish(S); notifyColumnsLanded() }).catch((e) => {
-    entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: `the script sandbox could not load (${(e && e.message) || e})` }
-    entry.state = 'done'
-    notifyColumnsLanded()
+  const load = () => _install.load().then((S) => { sandboxLoaded(S); finish(S); notifyColumnsLanded() })
+  load().catch((e) => {
+    _loadFailures += 1
+    const refuse = (err) => {
+      entry.error = { code: SCRIPT_SANDBOX_FAILED_GUARD, message: `the script sandbox could not load (${(err && err.message) || err})` }
+      entry.state = 'done'
+      notifyColumnsLanded()
+    }
+    if (_loadFailures > 1) return refuse(e)
+    // once more, after a moment: a load can fail for a reason that passes (a dropped chunk, a busy tab)
+    setTimeout(() => { load().catch((e2) => { _loadFailures += 1; refuse(e2) }) }, SANDBOX_RETRY_MS)
   })
   return {}
 }
@@ -603,10 +630,12 @@ export function scriptRunPendingOf(def, cols) {
 }
 
 /** For tests: forget every memoised run (the loaded sandbox is kept). */
-export function resetScriptColumns() { memo.clear(); pictures.clear(); fitted.clear() }
+export function resetScriptColumns() { memo.clear(); pictures.clear(); fitted.clear(); workerLost.clear(); _loadFailures = 0 }
+/** For tests: forget the loaded sandbox too, so a load can be made to fail again. */
+export function forgetScriptSandboxForTests() { _sandbox = null }
 /** For tests and the warm path: load the sandbox now, so the next ask runs synchronously. */
 export async function warmScriptLane() {
   if (!_install) throw new Error('the script sandbox is not installed (jsLane/install.js)')
-  _sandbox = await _install.load()
+  if (sandboxLoaded(await _install.load())) notifyColumnsLanded()
   return _sandbox
 }

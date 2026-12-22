@@ -380,6 +380,7 @@ from api.routers import etf as etf_router
 from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON capture
 from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
 from api.routers import member_places as member_places_router  # Lane Y4: last places, "Pick up where you left off" (D5)
+from api.routers import send_to_phone as send_to_phone_router  # Lane P (X8): send what I am looking at to my phone
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
 # calls and the /admin/landing-analytics page had no backend at all.
@@ -5480,41 +5481,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] Admin promotion (non-fatal): {e}")
 
-    # 7/8 one-shot migration — purge any reconcile_* rows from flow.db. These
-    # were inserted via the (now-removed) /api/flow-reconcile/insert endpoint
-    # as manual BBS backfills. Principle established 7/7 session: Massive is
-    # the source of truth for LiveFlow migration; every reconcile row papers
-    # over a real pipeline gap. Router mount + source_clause read paths were
-    # removed in the same commit as this migration. Idempotent — DELETE with
-    # no matches on subsequent boots is a no-op. Safe to leave in indefinitely
-    # as a defensive belt against any accidental future reinsertion.
+    # 7/8 one-shot migration — purge any reconcile_* rows from flow.db (rows the removed
+    # /api/flow-reconcile/insert endpoint wrote as manual BBS backfills).
+    # ⚰️ It ran HERE, inline, on every boot until 2026-12-22, and its `LIKE` count walks the whole
+    # `idx_flow_source` index scattered across the 1.65 GB file: cold, that held the leader (and so
+    # every follower, and so the whole deploy) for up to 65 s and members saw 502s (Lane V).
+    # Now: once per volume, off the boot path, recorded by a marker beside flow.db.
+    # `api/services/flow_reconcile_purge.py` holds the evidence; rails: tests/test_flow_reconcile_purge.py.
     try:
-        import sqlite3 as _sq
-        # ⛔ `FLOW_DB_PATH`, NOT THE LITERAL. About twenty flow modules read this
-        # var; this one call site did not, so a local backend connected to the
-        # owner's live `C:\\data\\flow.db` on boot and left `-wal`/`-shm` beside
-        # it. Caught by a runtime probe, not by the census -- the census had
-        # already counted the literal as pinned, because another module reads
-        # the var. A defensive one-shot is exactly where a literal survives.
-        _flow_db = os.environ.get("FLOW_DB_PATH", "/data/flow.db")
-        with _sq.connect(_flow_db, timeout=30) as _conn:
-            _cur = _conn.execute(
-                "SELECT COUNT(*) FROM flow WHERE source LIKE 'reconcile_%'"
-            )
-            _n_before = _cur.fetchone()[0]
-            if _n_before:
-                _cur = _conn.execute(
-                    "DELETE FROM flow WHERE source LIKE 'reconcile_%'"
-                )
-                _conn.commit()
-                print(f"[startup] Purged {_cur.rowcount} reconcile_* row(s) "
-                      f"from flow.db (one-shot 7/8 migration)")
-            else:
-                # Post-first-run steady state — leave a quiet trace to confirm
-                # the migration is still wired without spamming logs.
-                pass
+        from api.services import flow_reconcile_purge as _frp
+        _frp.start()
     except Exception as e:
-        print(f"[startup] Reconcile purge migration (non-fatal): {e}")
+        print(f"[startup] Reconcile purge scheduling (non-fatal): {e}")
+    _boot_mark("store-inits")
 
     # Initialize tweets.db schema unconditionally -- the schema is tiny and
     # idempotent. Frontend tweet UI (VITE_TWITTER_UI_ENABLED, default ON)
@@ -13238,6 +13217,7 @@ app.include_router(auth_router.router)
 app.include_router(waitlist_router.router)
 app.include_router(ai_consent_router.router)
 app.include_router(member_places_router.router)
+app.include_router(send_to_phone_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)

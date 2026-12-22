@@ -62,6 +62,50 @@ describe('identity: one id is one drawing', () => {
   })
 })
 
+// ⭐⭐ (2026-12-22, rig P5599 r2: a base boxed while flat and traced as a cup once it deepened stopped the whole script)
+describe('an id drawn again as another kind', () => {
+  const REKIND = (extra = '') => `indicator({ outputs: { c: {} }, compute(bar) {
+    if (bar.index < 5) bar.box('z', 0, 2, bar.index, 1, { text: 'flat' })
+    else bar.polyline('z', [[0, 1], [bar.index, 2]])
+    ${extra}
+    return { c: 1 } } })`
+  it('on a LATER bar it is a redraw: the old drawing goes and the new one is born there', () => {
+    const r = run(REKIND())
+    expect(r.drawings).toHaveLength(1)
+    expect(r.drawings[0]).toMatchObject({ id: 'z', kind: 'polyline', born: 5, at: BARS.length - 1 })
+    expect(r.drawings[0].props.text).toBeUndefined()                   // nothing of the box is left on it
+  })
+  it('CONTROL: the same kind again keeps the drawing it was (born on its first bar)', () => {
+    const r = run("indicator({ outputs: { c: {} }, compute(bar) { bar.box('z', 0, 2, bar.index, 1); return { c: 1 } } })")
+    expect(r.drawings[0]).toMatchObject({ id: 'z', kind: 'box', born: 0, at: BARS.length - 1 })
+  })
+  it('⛔ CONTROL: two kinds under one id on the SAME bar are still refused by name, on a later bar too', () => {
+    const e = refusedAs("indicator({ outputs: { c: {} }, compute(bar) { if (bar.index >= 3) { bar.label('z', bar.index, 1, 'a'); bar.line('z', 0, 1, bar.index, 1) } return { c: 1 } } })")
+    expect(e.code).toBe(SCRIPT_DRAWING_GUARDS.object)
+    expect(e.message).toContain("the id 'z' already names a label")
+  })
+  it('a line redrawn as another kind takes its fill with it, as bar.remove does; a table gives its cells back', () => {
+    const fill = run(`indicator({ outputs: { c: {} }, compute(bar) {
+      if (bar.index === 0) { bar.line('a', 0, 1, 1, 1); bar.line('b', 0, 2, 1, 2); bar.linefill('f', 'a', 'b') }
+      if (bar.index === 2) bar.label('a', bar.index, 1, 'now a label')
+      return { c: 1 } } })`)
+    expect(fill.drawings.map((d) => `${d.kind}:${d.id}`).sort()).toEqual(['label:a', 'line:b'])
+    const cells = run(`indicator({ outputs: { c: {} }, compute(bar) {
+      if (bar.index === 0) bar.table('t', 'top_right', [['a', 'b'], ['c', 'd']])
+      if (bar.index === 1) bar.label('t', bar.index, 1, 'x')
+      if (bar.index === 2) bar.table('u', 'top_right', [['a']])
+      return { c: 1 } } })`)
+    expect(cells.drawings.map((d) => `${d.kind}:${d.id}`).sort()).toEqual(['label:t', 'table:u'])
+  })
+  it('⭐ across runs the chart holds one drawing under the id, of the newer kind', () => {
+    const d = doc(REKIND(), run(REKIND()).meta)
+    const a = runtimeObjectsOf(computeFor(d, BARS.slice(0, 4), {}, { newestBarIsForming: false }))
+    const b = runtimeObjectsOf(computeFor(d, BARS, {}, { newestBarIsForming: false }))
+    expect(a.live.map((o) => [o.id, o.family])).toEqual([['js:z', 'box']])
+    expect(b.live.map((o) => [o.id, o.family])).toEqual([['js:z', 'polyline']])
+  })
+})
+
 describe('no look-ahead', () => {
   // (2026-12-16) a drawing may be PLACED ahead, up to the bound (`drawingBounds.json` maxFutureBars): nothing is read there
   it('⭐ a drawing placed ahead of the bar is kept, the space right of the last bar included', () => {

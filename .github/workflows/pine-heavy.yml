@@ -1,4 +1,5 @@
-# promotion-gate: no — ADVISORY, PR-only verification. It never runs on a master push and never decides promotion.
+# promotion-gate: no — ADVISORY verification on PRs, plus a weekday schedule over master. It never runs on a master push
+# and never decides promotion.
 # ─── THE HEAVY PINE VERIFICATION, IN PARALLEL ON GITHUB RUNNERS ──────────────────
 #
 # ⚰️ WHY (2026-11-15). The licence-free Pine verification (the engine and builder vitest roots, the
@@ -47,7 +48,17 @@
 # app/src/test-read-capture.cjs), and `union` fails when a test reading outside this trigger's paths is missing
 # from tools/whole_app_engine_rails.txt (tools/ci_whole_app_rails.py).
 #
-# No secrets, no pull_request_target, read-only token. tests/test_ci_pine_heavy.py rails this file.
+# ⭐ THE NIGHTLY (2026-12-22, owner approved). A PR runs this only when it touches the paths below, and the merge queue
+# does not require it, so a red that only showed on master went unseen until the next Pine PR tripped over it. A
+# weekday schedule (`on.schedule`, about 08:00 UTC, after the evening jobs) runs every leg over master, and the
+# `nightly` job, on a SCHEDULED run only, says a red night by name (the failing legs, the tests their logs name, the
+# run's URL): this repository has Issues off, so on the run's own page (its step summary and one `::error::` per
+# failing leg) with the job red; with Issues on, in the issue "pine-heavy nightly red on master", closed on the next
+# green scheduled run (tools/ci_pine_heavy_nightly.py). It never acts on a PR or a dispatched run. Cost: about 200 runner-minutes a run
+# (22 jobs; 193 to 208 minutes, each job rounded up, over five runs of 2026-12-22), five runs a week.
+#
+# No secrets, no pull_request_target, read-only token: the `nightly` job alone adds `issues: write` (and
+# `actions: read`, to read its own run's jobs and logs). tests/test_ci_pine_heavy.py rails this file.
 name: pine heavy (PR, parallel)
 
 on:
@@ -115,6 +126,8 @@ on:
       - 'api/services/named_indicators.py'
       # (2026-12-12) tests/test_house_gallery_builds.py, a census file, imports the door's self-check (#4909)
       - 'api/services/door_self_verify.py'
+      # (2026-12-22) tests/test_door_selfcheck_data.py, a census file, imports the self-check's data reads (#5772)
+      - 'api/services/door_selfcheck_data.py'
       # (2026-12-12) tests/test_door_chart_reads.py, a census file, imports the door's chart-read placer (#5081)
       - 'api/services/door_chart_reads.py'
       - 'api/routers/bars.py'
@@ -169,6 +182,10 @@ on:
       - 'tools/whole_app_engine_rails.txt'
       - '.github/workflows/whole-app-engine-rails.yml'
       - 'tests/test_ci_whole_app_rails.py'
+  # ⭐ the nightly over master: weekdays at 08:17 UTC (off the top of the hour, when GitHub's scheduler is busiest).
+  # No paths: a scheduled run runs every leg. The pull_request trigger above is unchanged.
+  schedule:
+    - cron: '17 8 * * 1-5'
   workflow_dispatch:
     inputs:
       ref:
@@ -691,3 +708,37 @@ jobs:
           else
             case "$MUTANTS" in success|skipped) ;; *) exit 1 ;; esac
           fi
+
+  # ── the nightly's notice: ONLY a scheduled run, never a PR or a dispatch ───────────────────────
+  # Red: the failing legs, the tests their logs name and the run's URL, on this run's page (step summary, `::error::`
+  # annotations, the job exits 1) while the repository has Issues off; with Issues on, in the issue "pine-heavy nightly
+  # red on master". Green: quiet (an open issue is closed). Cancelled or skipped: nothing (it proved nothing). A `gh`
+  # failure is one `::warning::` line and the run's page, never a traceback. The only job with write access to
+  # anything, and only to issues; tests/test_ci_pine_heavy.py rails the guard.
+  nightly:
+    name: nightly
+    needs: [verdict]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools
+      - name: Say the night's result by name (the run's page, or the issue)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERDICT: ${{ needs.verdict.result }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # no pipe: the tool writes the step summary itself, and its exit (1 on a red night) is the step's
+          python3 tools/ci_pine_heavy_nightly.py --verdict "$VERDICT" --run-id "$RUN_ID" --run-url "$RUN_URL" \
+            --repo "$GH_REPO"

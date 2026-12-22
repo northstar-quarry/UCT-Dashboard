@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-21) a self-check finding is said to a member in the member's terms, never as code.",
+ "mutants": [
+  {
+   "id": "FW-1",
+   "mutant": "the member's words for a finding are not read: the sentence written for the repair call is shown",
+   "file": "api/services/door_self_verify.py",
+   "from": "    **door_finding_words.MEMBER_WORDS,\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_finding_words.py",
+   "expectRed": "test_a_fixed_length_is_named_by_its_number_and_what_it_measures"
+  },
+  {
+   "id": "FW-2",
+   "mutant": "a fixed length is shown to the member as the call that holds it",
+   "file": "api/services/door_finding_words.py",
+   "from": "    \"hardcoded-length\": hardcoded_length,",
+   "to": "    \"hardcoded-length\": lambda f: f.sentence,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_finding_words.py",
+   "expectRed": "test_the_check_line_of_a_reply_holds_no_code"
+  },
+  {
+   "id": "FW-3",
+   "mutant": "the distance-from-high finding keeps its series index",
+   "file": "api/services/door_finding_words.py",
+   "from": "    \"from-high-lagged\": lambda f: FROM_HIGH_SAID,",
+   "to": "    \"from-high-lagged\": lambda f: f.sentence,",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_finding_words.py",
+   "expectRed": "test_the_distance_from_high_finding_is_said_without_the_index"
+  },
+  {
+   "id": "FW-4",
+   "mutant": "a part the chart does not draw is explained with the chart door's own reason",
+   "file": "api/services/door_finding_words.py",
+   "from": "        return f\"{WITHHELD_GENERAL}: {part}\" if part else WITHHELD_GENERAL",
+   "to": "        return getattr(f, \"sentence\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_finding_words.py",
+   "expectRed": "test_a_part_the_chart_does_not_draw_is_named_by_what_the_member_would_see"
+  }
+ ]
+}

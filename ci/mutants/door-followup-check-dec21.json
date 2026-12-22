@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-21, rig P5782 on sets m and n) On a follow-up every part the change added or altered is checked; a part that works is never said to the member, and one that is not working is said once, in a sentence that carries its own bars.",
+ "mutants": [
+  {
+   "id": "FU-1",
+   "mutant": "a part of the change that works is said to the member as if it did not",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "        silent = [p for p in facts[\"changed\"] if isinstance(p, Mapping) and not p.get(\"ok\", works(p))]",
+   "to": "        silent = [p for p in facts[\"changed\"] if isinstance(p, Mapping)]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_followup.py",
+   "expectRed": "test_CONTROL_a_part_that_works_is_never_said"
+  },
+  {
+   "id": "FU-2",
+   "mutant": "a silent part the check's own line has named is said a second time",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "for p in silent if not _already_said(p, above, facts)))",
+   "to": "for p in silent))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_followup.py",
+   "expectRed": "test_CONTROL_a_silent_part_the_line_has_already_named_is_not_said_again"
+  },
+  {
+   "id": "FU-3",
+   "mutant": "the sentence leans on the check's count sentence, which the dock takes out",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "return dsv._checked_on(facts) + \"from this change: \" + listed + \".\"",
+   "to": "return \"Checked on the same bars for this change: \" + listed + \".\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_followup.py",
+   "expectRed": "test_a_part_that_is_not_working_and_that_the_line_has_not_named_is_said_in_one_sentence_with_its_own_bars"
+  },
+  {
+   "id": "FU-4",
+   "mutant": "a changed marker that is not working is not put before the working ones",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "    return (head + [e for e in rest if e.get(\"key\") in keys and e.get(\"key\") in silent]",
+   "to": "    return (head + []",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_followup.py",
+   "expectRed": "test_changed_markers_go_first_and_an_asked_alert_stays_first"
+  },
+  {
+   "id": "FU-5",
+   "mutant": "an alert made only where the chart ends is called silent",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "        return bool(part.get(\"on\")) or bool(part.get(\"live_only\"))",
+   "to": "        return bool(part.get(\"on\"))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_followup.py",
+   "expectRed": "test_which_parts_work"
+  },
+  {
+   "id": "FU-6",
+   "mutant": "a marker that fired on no bar counts as working",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "    if kind == \"event\":\n        return bool(part.get(\"on\"))",
+   "to": "    if kind == \"event\":\n        return True",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_followup.py",
+   "expectRed": "test_THE_CASE_an_added_marker_that_never_fires_is_said_first_and_once"
+  },
+  {
+   "id": "FU-7",
+   "mutant": "a name the member would not say is said",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "    plain = bool(label.strip()) and not dsv._RAW_NAME.search(label)",
+   "to": "    plain = bool(label.strip())",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_selfcheck_followup.py",
+   "expectRed": "test_a_part_that_is_not_working_and_that_the_line_has_not_named_is_said_in_one_sentence_with_its_own_bars"
+  }
+ ]
+}
