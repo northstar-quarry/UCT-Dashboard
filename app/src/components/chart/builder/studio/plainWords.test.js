@@ -91,8 +91,7 @@ describe('refusals always offer a next step', () => {
     const many = friendlyRefusal({ gate: 'internal:timeout', words: 'A MACD in its own pane, a table of the last five crosses, and an alert', lines: [] })
     expect(many.steps[1]).toEqual({ label: 'Just this first: A MACD in its own pane', message: 'A MACD in its own pane' })
     const why = friendlyRefusal({ gate: 'envelope:one-sided-distance', words, lines: ['I tested the distance on both sides of the line, and you asked for one side only, so I changed nothing. Ask again: a second try can get it right.'] })
-    // (2026-12-21) still the door's own reason, no longer as a confession: the plain outcome, then what the check found
-    expect(why.text).toBe('That build did not pass UCT’s checks, so nothing on your chart changed. What the check found: it tested the distance on both sides of the line, and you asked for one side only.')
+    expect(why.text).toBe('I tested the distance on both sides of the line, and you asked for one side only, so I changed nothing.')
     expect(why.steps[0].label).toBe('Try again')
     expect(friendlyRefusal({ gate: null, words, lines: ['"strip" is a yes/no; show it through candle or background colours, or a marker, instead.'] }).text)
       .toBe('I couldn’t build that this time, so nothing changed.')

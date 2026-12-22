@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "Member-experience audit of 2026-12-21, item 8 (copy only): each failure state has one sentence and a next step that can work. A lost connection is named; no plan, no access and an ended session offer no Try again; a build our checks refused is not voiced as a confession (run over every sentence the door can send); the helper is the UCT Agent in every failure line.",
+ "about": "Member-experience audit of 2026-12-21, item 8 (copy only): each failure state has one sentence and a next step that can work. A lost connection is named; no plan, no access and an ended session offer no Try again, nor does a build the door says asking again will not help; the helper is the UCT Agent in every failure line.",
  "mutants": [
   {
    "id": "FW-1",
@@ -22,21 +22,21 @@
   },
   {
    "id": "FW-3",
-   "mutant": "a refused build keeps the first person inside what the check found",
-   "file": "app/src/components/chart/builder/authoring/failureWords.js",
-   "from": "  return t.replace(/\\bI\\b/g, 'it').replace(/\\bmy\\b/g, 'its').replace(/\\bMy\\b/g, 'Its')",
-   "to": "  return t",
+   "mutant": "data that is not being served is offered a Try again",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "    const stuck = Boolean(g) && retryCannotHelp(first)",
+   "to": "    const stuck = false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/failureWords.test.js",
-   "expectRed": "envelope:"
+   "expectRed": "not being served"
   },
   {
    "id": "FW-4",
-   "mutant": "data that is not being served is offered a Try again",
-   "file": "app/src/components/chart/builder/authoring/failureWords.js",
-   "from": "    return { text: [FAILURE_WORDS.dataNotServed, instead].filter(Boolean).join(' '), retryHelps: false }",
-   "to": "    return { text: [FAILURE_WORDS.dataNotServed, instead].filter(Boolean).join(' '), retryHelps: true }",
+   "mutant": "the door's \"asking again will not help\" is cut off the dock's reply",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "Asking again\\b(?! will not help)",
+   "to": "Asking again\\b",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/failureWords.test.js",
-   "expectRed": "not being served"
+   "expectRed": "the dock keeps the sentence that says so"
   },
   {
    "id": "FW-5",
@@ -46,15 +46,6 @@
    "to": "  if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/failureWords.test.js",
    "expectRed": "no plan"
-  },
-  {
-   "id": "FW-6",
-   "mutant": "the dock voices a refused build as the door's confession",
-   "file": "app/src/components/chart/builder/studio/plainWords.js",
-   "from": "    const check = g ? (plainCheckFailure(first) || plainCheckFailure(plainText(reason))) : null",
-   "to": "    const check = null",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/failureWords.test.js",
-   "expectRed": "not being served"
   },
   {
    "id": "FW-7",

@@ -39,14 +39,10 @@ describe('internal:error in member words', () => {
     for (const gate of ['model:transport', 'model:unavailable']) expect(memberRefusal(gate, own)).toMatch(/briefly unavailable/)
     expect(memberRefusal('model:js-shape', 'compute(): ReferenceError x')).not.toMatch(/ReferenceError/)
   })
-  // (2026-12-21, member-experience audit item 8) the door's sentence for a build OUR CHECKS refused is still what the
-  // member is told (audit D10), but no longer as a confession: the plain outcome first, then what the check found
-  // (`failureWords.plainCheckFailure`; every door sentence is run in `failureWords.test.js`)
-  it('a refused build says the plain outcome, then what the check found, from the server’s own sentence', () => {
+  it('a refused build whose server sentence is already first person is said as it is (audit D10)', () => {
     const own = "I looked back one bar more than the number of bars you asked for, so I changed nothing. Ask again and I'll build it as you described; if it fails again, ask for one part at a time."
-    expect(memberRefusal('envelope:within-off-by-one', own)).toBe('That build did not pass UCT’s checks, so nothing on your chart changed. What the check found: it looked back one bar more than the number of bars you asked for.')
-    expect(memberRefusal('envelope:reference', 'My change named a part of the indicator that does not exist, so I changed nothing.'))
-      .toBe('That build did not pass UCT’s checks, so nothing on your chart changed. What the check found: its change named a part of the indicator that does not exist.')
+    expect(memberRefusal('envelope:within-off-by-one', own)).toBe(own)
+    expect(memberRefusal('envelope:reference', 'My change named a part of the indicator that does not exist, so I changed nothing.')).toMatch(/^My change/)
     // CONTROL: a third-person or plumbing reason on the same gates is never shown
     expect(memberRefusal('envelope:within-off-by-one', 'the assistant looked back one bar more')).toMatch(/Try rephrasing it/)
     expect(memberRefusal('model:no-tool', 'I x')).toMatch(/Try rephrasing it/)
