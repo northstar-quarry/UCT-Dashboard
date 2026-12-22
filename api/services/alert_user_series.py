@@ -1977,7 +1977,8 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
                         _script_reads_supply(definition, read_fns, rows, tf, sym),
                         _script_data_supply(data_fns, rows, tf, None))
     except ssl.ScriptRefused as exc:
-        raise AdmissionRefused("lane", f"{def_id!r}: {exc.sentence}") from exc
+        said = ssl.ALERT_TOO_MUCH_WORK if exc.guard == ssl.GUARD_DEADLINE else exc.sentence
+        raise AdmissionRefused("lane", f"{def_id!r}: {said}") from exc
     out = []
     for plot in definition.get("plots") or []:
         key = str((plot or {}).get("key") or "")
@@ -2047,8 +2048,13 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
         if why is not None:
             return [None] * len(rows)
         reads = read_fns if at is definition else _reads_at(at)
-        r = ssl.run(source, rows, script_inputs_for(definition, params), _script_reads_supply(at, reads, rows, tf, sym),
-                    _script_data_supply(data_fns, rows, tf, sym) if data is None else data)
+        try:
+            r = ssl.run(source, rows, script_inputs_for(definition, params), _script_reads_supply(at, reads, rows, tf, sym),
+                        _script_data_supply(data_fns, rows, tf, sym) if data is None else data)
+        except ssl.ScriptRefused as exc:
+            if exc.guard != ssl.GUARD_DEADLINE:
+                raise
+            raise ssl.ScriptRefused(ssl.GUARD_DEADLINE, ssl.ALERT_TOO_MUCH_WORK) from exc
         if plot_key == ALERT_CALLS_KEY:
             # (coverage item 2) 1.0 on a bar the script called bar.alert() on, else 0.0, with each bar's message
             ran = min(len(rows), ssl.MAX_BARS)
