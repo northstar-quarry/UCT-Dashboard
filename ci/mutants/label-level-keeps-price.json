@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Deepvue 76 (2026-12-22): a JavaScript indicator's labels with a pointer up or down on a bar that holds levels' names (objectCanvas.js::levelBars) are the stagger's: each stays on its level, in price order. They were walked as their bar's labels (spreadLabels) into a column that no longer read as its prices. A signal's label stays its bar's.",
+ "mutants": [
+  {
+   "id": "LP-1",
+   "mutant": "no bar holds levels' names (the old column)",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "  if (!bars.length) return out\n  const sides",
+   "to": "  return out\n  const sides",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+   "expectRed": "76's six names"
+  },
+  {
+   "id": "LP-2",
+   "mutant": "the stagger still refuses a body above or below its point",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "(anchor.dy !== 0 && !(levels.has(lb.bx) && isPointerName(lb)))",
+   "to": "anchor.dy !== 0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+   "expectRed": "76's six names"
+  },
+  {
+   "id": "LP-3",
+   "mutant": "the spread still takes a level's name",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "if (!p || p.y === null || (levels.has(lb.bx) && isPointerName(lb))) continue",
+   "to": "if (!p || p.y === null) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+   "expectRed": "76's six names"
+  },
+  {
+   "id": "LP-4",
+   "mutant": "by the label, not the bar: a name on the newest bar's own high is walked",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "    if (!p || p.y === null || (levels.has(lb.bx) && isPointerName(lb))) continue",
+   "to": "    if (!p || p.y === null || (levels.has(lb.bx) && isPointerName(lb) && lb.y !== ((state.labelBars || [])[lb.bx] || {}).h)) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+   "expectRed": "and today's high with them"
+  },
+  {
+   "id": "LP-5",
+   "mutant": "a signal just outside its bar is taken for a level",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "if (itsOwn && (up ? lb.y < own.l : lb.y > own.h))",
+   "to": "if (itsOwn)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+   "expectRed": "a signal written a little outside its bar"
+  },
+  {
+   "id": "LP-6",
+   "mutant": "a name past the newest bar is walked",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "if (lb.bx > bars.length - 1) { out.add(lb.bx); continue }",
+   "to": "if (lb.bx > bars.length - 1) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectLabelStagger.test.js",
+   "expectRed": "names past the newest bar"
+  }
+ ]
+}
