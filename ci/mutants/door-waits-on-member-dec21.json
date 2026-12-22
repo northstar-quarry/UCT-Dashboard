@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A build whose silence waits on what the member types (trade slots that start empty) is run once more with a sample typed in (`door_selfcheck_slots.waiting_on_member`): a silence the sample ends is no finding and the member is told what to fill in; a silence it does not end stays a finding.",
+ "mutants": [
+  {
+   "id": "W-1",
+   "mutant": "a silence the sample did not end is dropped all the same",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        ended = [f for f in silent if (f.code, f.key) not in still]\n        if not ended:",
+   "to": "        ended = list(silent)\n        if not ended:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_only_the_silence_the_sample_ends_is_dropped"
+  },
+  {
+   "id": "W-2",
+   "mutant": "the chart's symbol is supplied whatever kind of setting holds the ticker",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        if not name or not typed:",
+   "to": "        if not name:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_the_charts_own_symbol_is_supplied_only_for_a_symbol_setting_that_holds_it"
+  },
+  {
+   "id": "W-3",
+   "mutant": "the member is not told what the build waits on",
+   "file": "api/services/door_self_verify.py",
+   "from": "(found, door_selfcheck_slots.waits_line(verdict.facts), look)",
+   "to": "(found, None, look)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_THE_RUN_empty_slots_are_no_finding_once_a_sample_draws"
+  },
+  {
+   "id": "W-4",
+   "mutant": "the check never runs the sample",
+   "file": "api/services/door_self_verify.py",
+   "from": "        v.findings, waits = slots.waiting_on_member(v.findings, meta.get(\"inputs\"), sym, rows, with_sample)",
+   "to": "        waits = None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_THE_RUN_empty_slots_are_no_finding_once_a_sample_draws"
+  },
+  {
+   "id": "W-5",
+   "mutant": "the sample overwrites settings that already hold a value",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "            if not _blank(default):\n                continue\n            if kind == \"symbol\"",
+   "to": "            if kind == \"symbol\"",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_the_sample_is_a_trade_a_member_could_have_typed_on_this_chart"
+  },
+  {
+   "id": "W-6",
+   "mutant": "a silence looked for in a few held sessions is put to the sample too",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "if getattr(f, \"code\", None) in WAITS_CODES and not getattr(f, \"sessions\", 0)]",
+   "to": "if getattr(f, \"code\", None) in WAITS_CODES]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_CONTROL_no_silence_or_nothing_empty_means_no_second_run"
+  },
+  {
+   "id": "W-7",
+   "mutant": "a build that starts on the chart's ticker is not run with that read in hand",
+   "file": "api/services/door_selfcheck_slots.py",
+   "from": "        if reads_chart_symbol(inputs, sym):\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_waits_on_member.py",
+   "expectRed": "test_a_build_that_starts_on_this_charts_ticker_is_run_as_it_stands_and_nothing_is_said"
+  }
+ ]
+}

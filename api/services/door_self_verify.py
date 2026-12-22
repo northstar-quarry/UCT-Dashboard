@@ -2305,7 +2305,9 @@ def line_for(verdict: Optional[Verdict]) -> Optional[str]:
         return None
     if verdict.findings:
         return off_line(verdict.facts, verdict.findings)
-    return " ".join(x for x in (verified_line(verdict.facts), advice_line(verdict)) if x) or None
+    from api.services import door_selfcheck_slots   # (2026-12-21) a build that waits on what the member types
+    found, look = (verified_line(verdict.facts), advice_line(verdict))
+    return " ".join(x for x in (found, door_selfcheck_slots.waits_line(verdict.facts), look) if x) or None
 
 
 # ------------------------------------------------------------------------------------------------------------- bars
@@ -3233,6 +3235,23 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                                    member_numbers(message, *(earlier or ())),
                                                    lambda on: ssl.run(source, rows, inputs=on, **given))
         v.advice = held_level + v.advice
+        # ⭐⭐ (2026-12-21, rig P5784 ask N044: a trade planner told "its lines, labels, boxes and tables draw nothing" on its
+        # empty slots, 3 of 3 in both arms) a silence that may wait on what the member types is run once more with a
+        # sample typed in (`door_selfcheck_slots.waiting_on_member`): a silence the sample ends is no finding, and the
+        # record is of the run that drew. No silence, or nothing that starts empty: no run.
+        from api.services import door_selfcheck_slots as slots
+        sampled: Dict[str, Any] = {}
+
+        def with_sample(on: Dict[str, Any]) -> List[Finding]:
+            full3 = ssl.run(source, rows, inputs=on, **slots.with_chart_symbol(given, meta.get("inputs"), on, sym, rows))
+            sampled["run"] = full3
+            return js_checks(source, full3.get("meta") or {}, full3.get("columns") or {}, rows, intent_of(message),
+                             None, full3.get("drawings"))
+        v.findings, waits = slots.waiting_on_member(v.findings, meta.get("inputs"), sym, rows, with_sample)
+        if waits:
+            v.facts = {**v.facts, "waits_on": waits}
+            v.record = run_record(sampled["run"].get("meta") or {}, sampled["run"].get("columns") or {},
+                                  sampled["run"].get("drawings"))
         unread(v, empty)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
