@@ -230,6 +230,7 @@
       "api/services/ffseed_known_wrong.py",
       "api/services/ffseed_norows.py",
       "api/services/ffseed_onemin.py",
+      "api/services/ffseed_onemin_depth.py",
       "api/services/ffseed_pack_child.py",
       "api/services/ffseed_parallel.py",
       "api/services/finnhub_client.py",
