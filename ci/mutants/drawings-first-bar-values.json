@@ -1,0 +1,141 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(engine 131) a value begun before the chart is TradingView's number or nothing, with the reason, in a plot and in a drawing alike; a `var` whose last reset lies on the loaded bars is known.",
+ "mutants": [
+  {
+   "id": "FBV-1",
+   "mutant": "a small document's drawings are evaluated without the `var` declaration",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "...pineCompareOptsOf(evalOpts), ...varOriginOpts(evalOpts),",
+   "to": "...pineCompareOptsOf(evalOpts),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsFirstBarValues.test.js",
+   "expectRed": "the first close: right from the listing"
+  },
+  {
+   "id": "FBV-2",
+   "mutant": "a document saved as a graph is evaluated without it",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "...pineCompareOptsOf(opts), ...varOriginOpts(opts),",
+   "to": "...pineCompareOptsOf(opts),",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsFirstBarValues.test.js",
+   "expectRed": "the first close: right from the listing"
+  },
+  {
+   "id": "FBV-3",
+   "mutant": "the note of the chart's first bars is said whoever asked",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "        const on = ASKED_NOTES.includes(code) ? bars.get(code) : null",
+   "to": "        const on = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsFirstBarValues.test.js",
+   "expectRed": "a drawing made on the newest bar is not told about the chart's first bars"
+  },
+  {
+   "id": "FBV-4",
+   "mutant": "a note that waits is never said",
+   "file": "app/src/components/chart/engine/objectColumns.js",
+   "from": "    asked(node, bar) { for (const [code, reason, on] of waiting.get(node) || []) if (on[bar]) say(code, reason) } }",
+   "to": "    asked() {} }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsFirstBarValues.test.js",
+   "expectRed": "a drawing made before the first event this chart holds is left out by name"
+  },
+  {
+   "id": "FBV-5",
+   "mutant": "a table with no cell in it counts as drawn",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": "  if (tablesEmpty) drawnFams.delete('table')\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsFirstBarValues.test.js",
+   "expectRed": "a table whose every cell hangs on a list begun before the chart says so"
+  },
+  {
+   "id": "FBV-6",
+   "mutant": "an empty table is not called not computable",
+   "file": "app/src/components/chart/engine/objectRuntime.js",
+   "from": " || (fam === 'table' && tablesEmpty)) notShown",
+   "to": ") notShown",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/drawingsFirstBarValues.test.js",
+   "expectRed": "a table whose every cell hangs on a list begun before the chart says so"
+  },
+  {
+   "id": "FBV-7",
+   "mutant": "a value is held from a reset whatever that reset wrote",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "if (fresh[i] > since[i] && Number.isFinite(state[0]))",
+   "to": "if (Number.isFinite(state[0]))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/varHeldFromReset.test.js",
+   "expectRed": "a jump copies a value nothing here set"
+  },
+  {
+   "id": "FBV-8",
+   "mutant": "a test with no answer here counts as false",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "          if (fresh[i] > i - warmup && unknown[i] >= fresh[i]) lose(i)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/varHeldFromReset.test.js",
+   "expectRed": "a jump, or a close under a 200-bar average by 8%"
+  },
+  {
+   "id": "FBV-9",
+   "mutant": "max of a time and the first bar's time answers the chart's own first bar",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (floor) { found.push({ node, under, kind: 'floor' }); stack.push([floor.a, under]); continue }\n",
+   "to": "    if (floor) { stack.push([floor.a, under]); continue }\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/varHeldFromReset.test.js",
+   "expectRed": "the later of 700 bars ago and the first bar"
+  },
+  {
+   "id": "FBV-10",
+   "mutant": "a smoothed average copied by a reset needs no time to settle",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "const SMOOTHED_WINDOWS = 14",
+   "to": "const SMOOTHED_WINDOWS = 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/varHeldFromReset.test.js",
+   "expectRed": "a jump copies a 20-bar smoothed average"
+  },
+  {
+   "id": "FBV-11",
+   "mutant": "a test of anything against the running value counts as a reset",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "((isSelf(x.args[0]) && same(x.args[1], price)) || (isSelf(x.args[1]) && same(x.args[0], price)))",
+   "to": "(isSelf(x.args[0]) || isSelf(x.args[1]))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/varHeldFromReset.test.js",
+   "expectRed": "a jump sets it unless it is something else"
+  },
+  {
+   "id": "FBV-12",
+   "mutant": "a formula's own accum is held past its window too",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "opts.varOriginAbsolute === true && opts.historyFromListing !== true\n/** How many",
+   "to": "opts.historyFromListing !== true\n/** How many",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/varHeldFromReset.test.js",
+   "expectRed": "a formula's own accum is its 250-bar window still"
+  },
+  {
+   "id": "FBV-13",
+   "mutant": "false and an unanswered test is unanswered",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "      const decided = (v) => (pineBool(v) === 1) === settles\n",
+   "to": "      const decided = () => false\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/varHeldFromReset.test.js",
+   "expectRed": "the fixture the server lane is held to"
+  },
+  {
+   "id": "FBV-14",
+   "mutant": "an unknown bar reaches the whole lookback of the tree",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    if (own(RECURRENCES, node.name)) return resetsOf(node, bars, inputs, budget, scalars, opts).lost\n",
+   "to": "    if (own(RECURRENCES, node.name)) { const l = resetsOf(node, bars, inputs, budget, scalars, opts).lost; return l && l.map((_, i) => (l.lastIndexOf(1) + 250 >= i ? 1 : 0)) }\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/varHeldFromReset.test.js",
+   "expectRed": "the fixture the server lane is held to"
+  },
+  {
+   "id": "FBV-15",
+   "mutant": "a drawing's reads are held to a plot's rule about bars before the chart",
+   "file": "app/src/components/chart/engine/ast/interpret.js",
+   "from": "    const masked = maskOf(node, column, asked)\n",
+   "to": "    const masked = maskOf(node, column, strict)\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c12sSwitched.test.js",
+   "expectRed": "behind the curtain: every"
+  }
+ ]
+}

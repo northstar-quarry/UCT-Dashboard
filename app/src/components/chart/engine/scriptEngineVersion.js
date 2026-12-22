@@ -662,7 +662,15 @@
  *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
  *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
-export const SCRIPT_ENGINE_VERSION = 125
+/** 131 = (pine/drawings-first-bar-values) A VALUE BEGUN BEFORE THE CHART IS TRADINGVIEW'S NUMBER OR NOTHING, IN A DRAWING AS IN A
+ *  PLOT. The drawing lane never handed the document's `var` declaration to the evaluation: off the listing `var float f =
+ *  close` was the close 250 bars back in a label ("since start 0.90" where TradingView says 1.51), with no word, beside a
+ *  plot that withheld it by name. And in both: a `var` whose last reset lies on the loaded bars is KNOWN however far back
+ *  that is (`interpret.js::heldColumn`); a test over a read that has no value here is unanswered, not false
+ *  (`unansweredMask`); `max(a, the first bar's time)` is `a` from the oldest loaded bar on (`firstBarTimeFloor`); a table
+ *  with no cell in it says why. No document moves. Rails: engine/__tests__/drawingsFirstBarValues.test.js,
+ *  engine/ast/varHeldFromReset.test.js, tests/test_ast_var_held_from_reset.py. */
+export const SCRIPT_ENGINE_VERSION = 131
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

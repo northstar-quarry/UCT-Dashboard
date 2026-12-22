@@ -30,6 +30,7 @@ import { graphNodesReferenced, bindObjectProgram, runtimeAtIndex, withBarIndexHe
 import {
   interpret, maxLookback, readsSwitchedState, probeValuesOf, PREFIX_PROBE, switchedDependencyMask,
   symAlignmentMask, withheldReadMask, lowerTfMask, treeReadsLowerTf, chartClockSentence, historyBeforeFirstKnown,
+  VAR_ORIGIN_BARS,
 } from './ast/interpret'
 import { barIndexClass } from './ast/barIndexShift'
 import { RECURRENCES } from './ast/parse.js'
@@ -421,6 +422,19 @@ function withholdBlockRuns(program, pass, evaluate) {
 const barIndexOpts = (opts) => (opts.barIndexAbsolute === true && opts.historyFromListing !== true
   ? { barIndexAbsolute: true, barIndexUse: 'position' } : null)
 
+/** ⭐⭐ (engine 131) THE `var` DECLARATION, HANDED TO THE EVALUATION. `varOriginAbsolute` was read here and never passed on,
+ *  so off the listing a drawing used the close 250 bars back as "the first bar's" with no word, where the plot of the same
+ *  value was withheld by name (`interpret.js::varOriginMask`). One rule for a plot and the drawing beside it
+ *  (`drawingsFirstBarValues.test.js`).
+ *  ⛔ THE `var` RULE ALONE (`varOriginOnly`): a plot's other rule, a read of a bar before the chart's first
+ *  (`historyBeforeChartMask`), blanks the first bars of a plot. On a drawing it took away ones that were right (measured
+ *  over the committed scripts on daily, 60m and 5m: 150 of 166 it removed). */
+const varOriginOpts = (opts) => (opts.varOriginAbsolute === true ? { varOriginAbsolute: true, varOriginOnly: true } : null)
+
+/** ⭐ (engine 131) THE NOTE SAID ONLY WHERE A DRAWING ASKED FOR ONE OF ITS BARS: it withholds the first bars this chart
+ *  holds, and a label made on the newest bar reads none of them. */
+const ASKED_NOTES = [VAR_ORIGIN_BARS]
+
 /** The ops a bar index reaches as a VALUE, held (`objectProgram.js::withBarIndexHeld`),
  *  and the reason added to the pass's named withholdings. */
 function holdBarIndexOps(program, indexClass, chartClock, tf, opts) {
@@ -441,10 +455,30 @@ function holdBarIndexOps(program, indexClass, chartClock, tf, opts) {
  *  ⚰️ The object lane answered `na` there, so `label.new(bar_index, close[k])` put
  *  a label at `na` on 225 of `vw-mbb-auto`'s 300 bars where TradingView's own
  *  column reads a price on every one. */
-const makeReadUnknown = (unknown, fromListing) => (node, bar) => {
+const makeReadUnknown = (unknown, fromListing, clock = null) => (node, bar) => {
   if (bar < 0) return !historyBeforeFirstKnown(fromListing)
   const m = unknown.get(node)
-  return !!m && m[bar] === 1
+  const is = !!m && m[bar] === 1
+  if (is && clock) clock.asked(node, bar)
+  return is
+}
+
+/** ⭐ The pass's named withholdings as `rows` (`[{code, reason}]`, what the member is told). `ASKED_NOTES` join the rows
+ *  when the run reads a bar they withhold, so `rows` is read AFTER the run. */
+function clockNotes() {
+  const map = new Map()
+  const rows = []
+  const waiting = new Map()          // node → [[code, reason, bars]]
+  const say = (code, reason) => { if (!map.has(code)) { map.set(code, reason); rows.push({ code, reason }) } }
+  return { rows, has: (code) => map.has(code), set: say,
+    take(node, sink, bars) {
+      for (const [code, reason] of sink) {
+        const on = ASKED_NOTES.includes(code) ? bars.get(code) : null
+        if (!on) say(code, reason)
+        else waiting.set(node, [...(waiting.get(node) || []), [code, reason, on]])
+      }
+    },
+    asked(node, bar) { for (const [code, reason, on] of waiting.get(node) || []) if (on[bar]) say(code, reason) } }
 }
 
 /** ⭐⭐ OZ r1 — WHICH UNKNOWN WITHHELD IT. A node whose `time(<timeframe>)` the chart
@@ -456,9 +490,10 @@ const makeReadUnknown = (unknown, fromListing) => (node, bar) => {
  *  for a reason the clock note does not give. */
 function clockSplitMask(base, full, withoutClock, chartClock, otherUnknown, node) {
   const sink = new Map()
-  const mask = full(sink)
+  const perBar = new Map()
+  const mask = full(sink, perBar)
   if (sink.size) {
-    for (const [k, v] of sink) if (!chartClock.has(k)) chartClock.set(k, v)
+    chartClock.take(node, sink, perBar)
     const other = withoutClock()
     otherUnknown.set(node, other || null)
   }
@@ -498,7 +533,7 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
   const probeMemos = new Map()
   // ⭐ C36 — why a tree's `time(<timeframe>)` is withheld on this chart (code →
   // sentence), written by `periodAnchorMask` as it decides; one Map per pass.
-  const chartClock = new Map()
+  const chartClock = clockNotes()
   // ⭐ OZ r1 — per node withheld by the chart clock, its mask WITHOUT that channel.
   const otherUnknown = new Map()
   // ⭐ C12r — one object per distinct subtree for the whole pass (`makeInterner`).
@@ -520,7 +555,7 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
         continue
       }
       const iopts = { tf: opts.tf, newestBarIsForming: opts.newestBarIsForming ?? null,
-        ...pineCompareOptsOf(opts),
+        ...pineCompareOptsOf(opts), ...varOriginOpts(opts),
         ...(opts.historyFromListing === true ? { historyFromListing: true } : {}),
         ...(opts.listingStart === true && opts.historyFromListing !== true ? { listingStart: true } : {}),
         ...(opts.historyFromListing === true && opts.naConditionFalse === true ? { naConditionFalse: true } : {}),
@@ -533,7 +568,7 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
       // ⭐ C19 — a probe reads the columns no probe value can move from THIS
       // pass's memo (`interpret.js::passView`) instead of recomputing them.
       const base = withSymMask(unknownMask(tree, col, bars, opts.inputs || {}, opts.budget, { ...iopts, probeBase: crossMemo }, probeMemos), tree, bars, iopts)
-      const mask = clockSplitMask(base, (sink) => withLowerTfMask(withPeriodAnchorMask(base, tree, bars, opts.inputs || {}, opts.budget, { ...iopts, chartClockSink: sink }), tree, bars, iopts),
+      const mask = clockSplitMask(base, (sink, perBar) => withLowerTfMask(withPeriodAnchorMask(base, tree, bars, opts.inputs || {}, opts.budget, { ...iopts, chartClockSink: sink, withheldBarsSink: perBar }), tree, bars, iopts),
         () => withLowerTfMask(base, tree, bars, iopts), chartClock, otherUnknown, node)
       if (mask) unknown.set(node, mask)
     } catch (err) {
@@ -568,15 +603,10 @@ export function computeObjectColumns(graph, program, bars, opts = {}) {
     const v = col[bar]
     return v === undefined ? NaN : v
   }
-  const readUnknown = makeReadUnknown(unknown, opts.historyFromListing === true)
+  const readUnknown = makeReadUnknown(unknown, opts.historyFromListing === true, chartClock)
   const held = holdBarIndexOps(program, indexClass, chartClock, opts.tf, opts)
-  return { readNode, readUnknown, readUnknownOther: makeReadUnknownOther(readUnknown, otherUnknown), unknown, columns, failed, refusals, wanted, chartClock: chartClockRows(chartClock),
+  return { readNode, readUnknown, readUnknownOther: makeReadUnknownOther(readUnknown, otherUnknown), unknown, columns, failed, refusals, wanted, chartClock: chartClock.rows,
     program: held, indexClass }
-}
-
-/** ⭐ C36 — the pass's `time(<timeframe>)` withholdings as `[{code, reason}]`. */
-function chartClockRows(map) {
-  return [...map].map(([code, reason]) => ({ code, reason }))
 }
 
 /**
@@ -823,7 +853,7 @@ function objectReaderOf(definition, bars, opts = {}) {
   const crossMemo = new Map()
   const unknown = new Map()
   const probeMemos = new Map()
-  const chartClock = new Map()
+  const chartClock = clockNotes()
   const otherUnknown = new Map()
   const intern = makeInterner()
   const bix = barIndexOpts(evalOpts)
@@ -854,7 +884,7 @@ function objectReaderOf(definition, bars, opts = {}) {
         continue
       }
       const iopts = { tf: evalOpts.tf, newestBarIsForming: evalOpts.newestBarIsForming,
-        ...pineCompareOptsOf(evalOpts),
+        ...pineCompareOptsOf(evalOpts), ...varOriginOpts(evalOpts),
         ...(evalOpts.historyFromListing === true ? { historyFromListing: true } : {}),
         ...(evalOpts.listingStart === true && evalOpts.historyFromListing !== true ? { listingStart: true } : {}),
         ...(evalOpts.naConditionFalse === true ? { naConditionFalse: true } : {}),
@@ -865,7 +895,7 @@ function objectReaderOf(definition, bars, opts = {}) {
       const col = interpret(tree, bars, evalOpts.inputs, evalOpts.budget, undefined, { ...iopts, crossMemo, switchedAgreement: false })
       columns.set(i, col)
       const base = withSymMask(unknownMask(tree, col, bars, evalOpts.inputs, evalOpts.budget, { ...iopts, probeBase: crossMemo }, probeMemos), tree, bars, iopts)
-      const mask = clockSplitMask(base, (sink) => withLowerTfMask(withPeriodAnchorMask(base, tree, bars, evalOpts.inputs, evalOpts.budget, { ...iopts, chartClockSink: sink }), tree, bars, iopts),
+      const mask = clockSplitMask(base, (sink, perBar) => withLowerTfMask(withPeriodAnchorMask(base, tree, bars, evalOpts.inputs, evalOpts.budget, { ...iopts, chartClockSink: sink, withheldBarsSink: perBar }), tree, bars, iopts),
         () => withLowerTfMask(base, tree, bars, iopts), chartClock, otherUnknown, i)
       if (mask) unknown.set(i, mask)
     } catch (err) {
@@ -911,7 +941,7 @@ function objectReaderOf(definition, bars, opts = {}) {
     const v = col[bar]
     return v === undefined ? NaN : v
   }
-  const readUnknown = makeReadUnknown(unknown, evalOpts.historyFromListing === true)
+  const readUnknown = makeReadUnknown(unknown, evalOpts.historyFromListing === true, chartClock)
   const held = holdBarIndexOps(bound, indexClass, chartClock, evalOpts.tf, evalOpts)
   return {
     program: held, readNode, readUnknown, readUnknownOther: makeReadUnknownOther(readUnknown, otherUnknown), readTime, failed, refusals, form: 'trees', otherSymbols,
@@ -919,7 +949,7 @@ function objectReaderOf(definition, bars, opts = {}) {
     historyFromListing: evalOpts.historyFromListing === true,
     // ⭐ C36 — why every bar of a tree reading `time(<timeframe>)` is withheld on
     // this chart (`interpret.js::CHART_CLOCK_WITHHELD`), `[]` when none is.
-    chartClock: chartClockRows(chartClock),
+    chartClock: chartClock.rows,
     // ⭐ C18 — whether the runtime values were served, and if not, why (named).
     ...(runtime ? { runtime: { served: runtime.served, reason: runtime.reason } } : {}),
   }

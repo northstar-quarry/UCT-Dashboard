@@ -5306,6 +5306,7 @@ def interpret(ast: Any, bars: List[dict],
     # (``interpret.js::interpret``)
     if tree_reads_daily(ast):
         return _interpret_daily_reads(ast, bars, inputs, budget, scalars, opts)
+    opts = _with_resets_kept(opts)
     probe = (opts or {}).get("prefixProbe")
     probing = isinstance(probe, (int, float)) and not isinstance(probe, bool)
     # C36 -- a tree whose ``time(<tf>)`` / ``time_close(<tf>)`` cannot be answered
@@ -7859,6 +7860,352 @@ def _var_origin_keeps_itself(body: Any, bind: Any, inputs) -> bool:
             and (len(a) < 2 or _var_origin_seed_invariant(a[1], inputs)))
 
 
+def _held_from_reset(opts: Optional[Mapping[str, Any]]) -> bool:
+    """``interpret.js::heldFromReset`` (engine 131) -- a Pine document off the listing: a ``var`` whose last reset lies on
+    the loaded bars is that reset carried forward, however far back it is."""
+    o = opts or {}
+    return o.get("varOriginAbsolute") is True and o.get("historyFromListing") is not True
+
+
+def _fresh_bars_of(body: Any, reads: Callable[[Any], bool], column_of: Callable[[Any], Any],
+                   pick: Callable[[float, float, float], float], length: int) -> Optional[List[int]]:
+    """``interpret.js::freshBarsOf`` over one update: for each bar the newest one at or before it whose step reads no
+    running value (-1: none), or ``None`` when there is never one."""
+    def marks_of(x: Any) -> Any:                 # True: on every bar; None: on none this can tell; else a mark a bar
+        if not reads(x):
+            return True
+        a = x.get("args") if isinstance(x, dict) else None
+        if not isinstance(x, dict) or x.get("type") not in ("op", "call") or not isinstance(a, list) or not a:
+            return None
+        if x.get("type") == "call" or x.get("name") != _TERNARY_NAME or len(a) != 3 or reads(a[0]):
+            parts = []
+            for c in a:
+                m = marks_of(c)
+                if m is None:
+                    return None
+                if m is not True:
+                    parts.append(m)
+            return [all(m[j] for m in parts) for j in range(length)] if parts else None
+        yes, no = marks_of(a[1]), marks_of(a[2])
+        if yes is None and no is None:
+            return None
+        test = column_of(a[0])
+        if test is None:
+            return None
+
+        def at(m: Any, j: int) -> bool:
+            return m is True or (m is not None and bool(m[j]))
+
+        out = []
+        for j in range(length):
+            arm = pick(test[j], 1.0, 2.0)
+            out.append(at(yes, j) if arm == 1.0 else at(no, j) if arm == 2.0 else True)
+        return out
+
+    marks = marks_of(body)
+    if marks is None:
+        return None
+    last: List[int] = []
+    newest = -1
+    for j in range(length):
+        if marks is True or marks[j]:
+            newest = j
+        last.append(newest)
+    return None if newest < 0 else last
+
+
+def _withheld_read_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts, column: List[float]) -> List[bool]:
+    """``interpret.js::withheldReadMask`` -- every mask ``interpret`` applies, as one."""
+    n = len(bars)
+    out = [False] * n
+
+    def add(mask: Any) -> None:
+        if mask:
+            for i in range(min(n, len(mask))):
+                if mask[i]:
+                    out[i] = True
+
+    for ask in (period_anchor_mask, history_read_mask, bar_index_mask, var_origin_mask, builtin_witness_mask,
+                window_hole_mask, bool_na_mask, arg_extreme_tie_mask):
+        add(ask(tree, bars, inputs, budget, scalars, opts))
+    for ask in (tf_merge_mask, tf_live_mask, htf_venue_calendar_mask):
+        add(ask(tree, bars, opts, inputs, budget, scalars))
+    if any(not out[i] and not math.isnan(column[i]) for i in range(n)):
+        add(history_before_chart_mask(tree, bars, inputs, budget, scalars, opts, column))
+    return out
+
+
+#: The reads of a bar itself (``interpret.js::OWN_BAR_READS``).
+_OWN_BAR_READS = frozenset(("open", "high", "low", "close", "volume", "time", "hl2", "hlc3", "ohlc4", "hlcc4"))
+#: ``interpret.js::SMOOTHED_WINDOWS`` -- how many of its own windows a smoothed input is given to forget its start.
+_SMOOTHED_WINDOWS = 14
+
+
+def _pine_true(v: float) -> bool:
+    return not math.isnan(v) and v != 0
+
+
+def _unanswered_mask(node: Any, n: int, ctx: Mapping[str, Any]) -> Optional[List[bool]]:
+    """``interpret.js::unansweredMask`` -- the bars where a read has no answer on this chart, or ``None``: an atom's own
+    (``ctx["atom"]``), then operator by operator as Pine reads them (``false and ?`` is false, ``true or ?`` is true, a
+    test with no answer over two equal arms is that arm)."""
+    if not isinstance(node, dict) or node.get("type") == "num" or (
+            node.get("type") == "series" and node.get("name") in _OWN_BAR_READS):
+        return None
+    memo = ctx["memo"]
+    if id(node) in memo:
+        return memo[id(node)][1]
+    kind, name, args = node.get("type"), node.get("name"), node.get("args")
+    out: Optional[List[bool]] = None
+    if not isinstance(args, list) or not (kind in ("op", "offset") or (kind == "call" and name in _POINTWISE)):
+        out = ctx["atom"](node)
+    else:
+        kids = [_unanswered_mask(x, n, ctx) for x in args]
+        if kind == "offset":
+            k, early = int(node.get("value", 0)), ctx.get("warm") is not False
+            if kids[0] is not None or early:
+                out = [early if i < k else kids[0] is not None and kids[0][i - k] for i in range(n)]
+        elif any(k is not None for k in kids):
+            def at(k: int, i: int) -> bool:
+                return kids[k] is not None and kids[k][i]
+
+            if kind == "op" and name in ("&&", "||"):
+                a, b = (_to_column(ctx["value_of"](x), n) for x in args)
+                settles = name == "||"
+                out = []
+                for i in range(n):
+                    u, w = at(0, i), at(1, i)
+                    out.append((u and w) or (u and _pine_true(b[i]) != settles) or (w and _pine_true(a[i]) != settles))
+            elif kind == "op" and name == _TERNARY_NAME and len(args) == 3:
+                t, a, b = (_to_column(ctx["value_of"](x), n) for x in args)
+                out = [at(1 if _pine_true(t[i]) else 2, i) if not at(0, i) else at(1, i) or at(2, i) or a[i] != b[i]
+                       for i in range(n)]
+            else:
+                out = [any(k is not None and k[i] for k in kids) for i in range(n)]
+    memo[id(node)] = (node, out)                 # (the node too: an id names it only while it lives)
+    return out
+
+
+def _with_resets_kept(opts: Optional[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+    """The pass's own store for ``_resets_of`` / ``_unanswered_mask`` (``interpret.js``'s ``switchedKept``), opened once a
+    pass. Keyed by object: ``alive`` holds what a key names for as long as the store lives."""
+    if not _held_from_reset(opts) or isinstance((opts or {}).get("resetsKept"), dict):
+        return opts
+    return dict(opts or {}, resetsKept={"alive": []})
+
+
+def _resets_key(node: Any, bars: List[dict]) -> tuple:
+    """``interpret.js::resetsKey`` -- one body under a number and under anything else is two answers."""
+    rec = RECURRENCES[node["name"]]
+    seed = node["args"][rec["seed"]]
+    number = isinstance(seed, dict) and seed.get("type") == "num" and _is_finite_number(seed.get("value"))
+    return ("resets", id(bars), id(node["args"][rec["body"]]), number)
+
+
+def _is_finite_number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _resets_of(node: Any, bars: List[dict], inputs, budget, scalars, opts) -> tuple:
+    """``interpret.js::resetsOf`` -- what the recurrence's last resets answer on these bars: ``(held, lost)``."""
+    kept = (opts or {}).get("resetsKept")
+    key = _resets_key(node, bars)
+    if isinstance(kept, dict) and key in kept:
+        return kept[key]
+    lost = _interpret_column(node, bars, inputs, budget, scalars,
+                             dict(opts or {}, chartClockSink=None, prefixProbe=None, lostOnly=node))
+    if isinstance(kept, dict) and key in kept:
+        return kept[key]
+    return None, ([v == 1 for v in lost] if any(v == 1 for v in lost) else None)
+
+
+def _memo_of(opts: Optional[Mapping[str, Any]], name: str, bars: List[dict]) -> dict:
+    kept = (opts or {}).get("resetsKept")
+    if not isinstance(kept, dict):
+        return {}
+    kept["alive"].append(bars)
+    return kept.setdefault((name, id(bars)), {})
+
+
+def _lost_mask(tree: Any, bars: List[dict], inputs, budget, scalars, opts,
+               value_of: Callable[[Any], Any]) -> Optional[List[bool]]:
+    """``interpret.js::lostMask`` -- the bars of a read that hang on a ``var`` whose last reset is followed by something with
+    no answer, or ``None``."""
+    n = len(bars)
+    ctx: Dict[str, Any] = {"value_of": value_of, "memo": _memo_of(opts, "lost", bars), "warm": False}
+
+    def atom(node: Any) -> Optional[List[bool]]:
+        if node.get("type") != "call" or not isinstance(node.get("args"), list):
+            return None
+        if node.get("name") in RECURRENCES:
+            return _resets_of(node, bars, inputs, budget, scalars, opts)[1]
+        out = [False] * n
+        for x in node["args"]:
+            kid = _unanswered_mask(x, n, ctx)
+            if kid is None:
+                continue
+            reach = max(0, max_lookback(node) - max_lookback(x))
+            last = -math.inf
+            for i in range(n):
+                if kid[i]:
+                    last = i
+                if i - last <= reach:
+                    out[i] = True
+        return out if any(out) else None
+
+    ctx["atom"] = atom
+    return _unanswered_mask(tree, n, ctx)
+
+
+def _settled_from(node: Any) -> float:
+    """``interpret.js::settledFrom`` -- the first bar an input of a held value is settled on: its lookback, and
+    ``_SMOOTHED_WINDOWS`` of every smoother under it; never, for a multi-state recurrence."""
+    smoothed = 0
+    stack, seen = [node], set()
+    while stack:
+        x = stack.pop()
+        if not isinstance(x, dict) or id(x) in seen:
+            continue
+        seen.add(id(x))
+        if x.get("type") == "call" and x.get("name") in MULTI_STATES:
+            return math.inf
+        if x.get("type") == "call" and x.get("name") in _HOLE_CARRIED_CALLS:
+            smoothed = max(smoothed, max_lookback(x))
+        if isinstance(x.get("args"), list):
+            stack.extend(x["args"])
+    return max_lookback(node) + (_SMOOTHED_WINDOWS - 1) * smoothed
+
+
+def _last_unsettled(read: List[tuple], bars: List[dict], inputs, budget, scalars, opts,
+                    value_of: Callable[[Any], Any]) -> tuple:
+    """``interpret.js::lastUnsettled`` -- ``(unsettled, unknown)``: for each bar, the newest one at or before it where
+    something a step reads is not settled on these bars (-1: none), and the newest where one has no answer here at all."""
+    n = len(bars)
+    bad, unknown = [False] * n, [False] * n
+    asked = dict(opts or {}, chartClockSink=None, prefixProbe=None, lostOnly=None, barIndexAbsolute=True)
+
+    def held_of(node: Any) -> Optional[List[float]]:
+        return (_resets_of(node, bars, inputs, budget, scalars, asked)[0]
+                if node.get("type") == "call" and node.get("name") in RECURRENCES else None)
+
+    def mask_of(node: Any, column: List[float]) -> List[bool]:
+        withheld = _withheld_read_mask(node, bars, inputs, budget, scalars, asked, column)
+        aligned = sym_alignment_mask(node, bars, asked)
+        return withheld if aligned is None else [w or bool(a) for w, a in zip(withheld, aligned)]
+
+    def atom(node: Any) -> List[bool]:
+        column = _to_column(value_of(node), n)
+        held, masked, reach = held_of(node), mask_of(node, column), max_lookback(node)
+        return [not (held is not None and math.isfinite(held[i])) and (masked[i] or (i < reach and math.isnan(column[i])))
+                for i in range(n)]
+
+    ctx = {"value_of": value_of, "memo": _memo_of(opts, "unanswered", bars), "atom": atom}
+    for node, column in read:
+        if not isinstance(node, dict) or node.get("type") == "num":
+            continue
+        held, start = held_of(node), _settled_from(node)
+        masked = None if start >= n else mask_of(node, _to_column(column, n))
+        lost = _unanswered_mask(node, n, ctx)
+        for i in range(n):
+            if lost is not None and lost[i]:
+                unknown[i] = True
+            if (masked is None or i < start or masked[i]) and not (held is not None and math.isfinite(held[i])):
+                bad[i] = True
+
+    def newest(col: List[bool]) -> List[int]:
+        out: List[int] = []
+        last = -1
+        for i in range(n):
+            if col[i]:
+                last = i
+            out.append(last)
+        return out
+
+    return newest(bad), newest(unknown)
+
+
+def _restated_reset(node: Any, reads: Callable[[Any], bool]) -> Optional[dict]:
+    """``interpret.js::restatedReset`` -- ``event and price != last ? price : last`` as ``event ? price : last``, or ``None``."""
+    rec = RECURRENCES[node["name"]]
+    bind, body, seed = rec["binds"], node["args"][rec["body"]], node["args"][rec["seed"]]
+    if not (isinstance(seed, dict) and seed.get("type") == "num" and _is_finite_number(seed.get("value"))):
+        return None
+
+    def is_self(x: Any) -> bool:
+        return isinstance(x, dict) and x.get("type") == "series" and x.get("name") == bind
+
+    def is_op(x: Any, name: str, size: int) -> bool:
+        return (isinstance(x, dict) and x.get("type") == "op" and x.get("name") == name
+                and isinstance(x.get("args"), list) and len(x["args"]) == size)
+
+    parts: List[Any] = []
+
+    def split(x: Any) -> None:
+        if isinstance(x, dict) and x.get("type") == "op" and x.get("name") == "&&":
+            for y in x["args"]:
+                split(y)
+        else:
+            parts.append(x)
+
+    price = body
+    while is_op(price, _TERNARY_NAME, 3) and is_self(price["args"][2]):
+        split(price["args"][0])
+        price = price["args"][1]
+    if price is body or reads(price):
+        return None
+    rest = [x for x in parts if not (is_op(x, "!=", 2) and (
+        (is_self(x["args"][0]) and x["args"][1] == price) or (is_self(x["args"][1]) and x["args"][0] == price)))]
+    if not rest or len(rest) == len(parts) or any(reads(x) for x in rest):
+        return None
+    event = rest[0]
+    for x in rest[1:]:
+        event = {"type": "op", "name": "&&", "args": [event, x]}
+    return {"type": "op", "name": _TERNARY_NAME, "args": [event, price, {"type": "series", "name": bind}]}
+
+
+def first_bar_time_floor(n: Any) -> Optional[tuple]:
+    """``interpret.js::firstBarTimeFloor`` -- ``max(a, <the time of the symbol's first bar>)`` as ``(a, time)``, or ``None``.
+    The first bar is never later than the oldest bar loaded, so where ``a`` is at or past THAT bar's time the answer is
+    ``a``. ``min`` has no such rule: it answers the first bar's own time, which is unknown."""
+    a = n.get("args") if isinstance(n, dict) else None
+    if not isinstance(n, dict) or n.get("type") != "call" or n.get("name") != "max" or not isinstance(a, list) or len(a) != 2:
+        return None
+
+    def is_time(x: Any) -> bool:
+        if not isinstance(x, dict):
+            return False
+        if x.get("type") == "series":
+            return x.get("name") == "time"
+        b = x.get("args")
+        return (x.get("type") == "op" and x.get("name") == "*" and isinstance(b, list) and len(b) == 2 and is_time(b[0])
+                and isinstance(b[1], dict) and b[1].get("type") == "num" and b[1].get("value", 0) > 0)
+
+    def first_time(x: Any) -> Any:
+        b = x.get("args") if isinstance(x, dict) else None
+        if not isinstance(b, list) or x.get("type") != "call" or x.get("name") not in RECURRENCES:
+            return None
+        rec = RECURRENCES[x["name"]]
+        seed, body = b[rec["seed"]], b[rec["body"]]
+
+        def is_self(y: Any) -> bool:
+            return isinstance(y, dict) and y.get("type") == "series" and y.get("name") == rec["binds"]
+
+        if not is_time(seed):
+            return None
+        if is_self(body):
+            return seed
+        c = body.get("args") if isinstance(body, dict) else None
+        if (isinstance(c, list) and len(c) == 3 and body.get("type") == "op" and body.get("name") == _TERNARY_NAME
+                and isinstance(c[0], dict) and c[0].get("type") == "series" and c[0].get("name") == "isfirst"
+                and is_self(c[2]) and c[1] == seed):
+            return seed
+        return None
+
+    right = first_time(a[1])
+    time = right or first_time(a[0])
+    return ((a[0] if right else a[1]), time) if time else None
+
+
 def var_origin_mask(tree: Any, bars: List[dict],
                     inputs: Optional[Mapping[str, Any]] = None,
                     budget: Optional[Mapping[str, Any]] = None,
@@ -7870,10 +8217,12 @@ def var_origin_mask(tree: Any, bars: List[dict],
     before its bounded window began (1 = withheld), or ``None``. Named
     ``var-origin:window`` when every bar is withheld, else ``var-origin:bars``."""
     o = opts or {}
-    if o.get("varOriginAbsolute") is not True or o.get("historyFromListing") is True:
+    if not _held_from_reset(o):
         return None
+    opts = o = dict(_with_resets_kept(o) or {})
     n = len(bars)
     found: List[tuple] = []
+    has_var = False
     stack = [(tree, False)]
     seen = set()
     while stack:
@@ -7882,6 +8231,11 @@ def var_origin_mask(tree: Any, bars: List[dict],
             continue
         seen.add(id(node))
         args = node.get("args")
+        floor = first_bar_time_floor(node)
+        if floor is not None:
+            found.append((node, under, "floor", None))
+            stack.append((floor[0], under))
+            continue
         if node.get("type") == "call" and node.get("name") in RECURRENCES and isinstance(args, list):
             rec = RECURRENCES[node["name"]]
             seed_at, body_at, bind = rec.get("seed"), rec.get("body"), rec.get("binds")
@@ -7896,11 +8250,12 @@ def var_origin_mask(tree: Any, bars: List[dict],
                             found.append((node, under, "held", None))
                     elif _var_origin_holds(shape, bind) or _var_origin_self_decides_branch(shape, bind):
                         found.append((node, under, "probe", shape))
+                has_var = has_var or not under
         into = under or node.get("type") in ("tf", "tf_live", "tf_merge", "sym", "ltf")
         if isinstance(args, list):
             for a in args:
                 stack.append((a, into))
-    if not found:
+    if not found and not has_var:
         return None
     if any(under or kind == "held" for _node, under, kind, _shape in found):
         _name_chart_clock(opts, ["var-origin:window"])
@@ -7911,7 +8266,7 @@ def var_origin_mask(tree: Any, bars: List[dict],
     held = False
     for node, _under, kind, shape in found:
         reach = max(0, root_reach - max_lookback(node))
-        if kind == "switched":
+        if kind in ("switched", "floor"):
             a = _interpret_column(node, bars, inputs, budget, scalars, dict(inner, prefixProbe=PREFIX_PROBE))
             b = _interpret_column(node, bars, inputs, budget, scalars, dict(inner, prefixProbe=-PREFIX_PROBE))
             unknown = [not (x == y or (math.isnan(x) and math.isnan(y))) for x, y in zip(a, b)]
@@ -7932,6 +8287,12 @@ def var_origin_mask(tree: Any, bars: List[dict],
             if i - last <= reach:
                 mask[i] = 1
                 held = True
+    lost = _lost_mask(tree, bars, inputs, budget, scalars, inner,
+                      lambda x: _interpret_column(x, bars, inputs, budget, scalars, inner)) if has_var else None
+    for i in range(n):
+        if lost is not None and lost[i]:
+            mask[i] = 1
+            held = True
     if not held:
         return None
     _name_chart_clock(opts, ["var-origin:window" if all(mask) else "var-origin:bars"])
@@ -9078,6 +9439,7 @@ def _interpret_column(ast: Any, bars: List[dict],
         # wrote, and the bars are the caller's. Conflating the two would let a
         # wiring bug read as "the formula was rejected" on a chip's tooltip.
         raise TypeError(f"interpret(ast, bars): bars must be a list, got {type(bars).__name__}")
+    opts = _with_resets_kept(opts)
     # ⭐ P0G -- decided ONCE per evaluation from the caller's opts (``semantics_v2``).
     binary = binary_for(opts)
     v2_fn = semantics_v2(opts)
@@ -9660,6 +10022,12 @@ def _interpret_column(ast: Any, bars: List[dict],
             # ⭐ 2026-10-30 -- and an ``accumK`` carries K per-bar UPDATES.
             if n["name"] in MULTI_STATES:
                 return run_multi_state(n, spec)
+            floor = first_bar_time_floor(n) if n["name"] == "max" and _held_from_reset(opts) else None
+            if floor is not None:
+                asked, times = _to_column(eval_node(floor[0]), length), _to_column(eval_node(floor[1]), length)
+                probe = (opts or {}).get("prefixProbe")
+                unsaid = float(probe) if isinstance(probe, (int, float)) and not isinstance(probe, bool) else math.nan
+                return [v if length and v >= times[0] else unsaid for v in asked]
             args: List[Any] = []
             for i in range(len(n["args"])):
                 if spec["args"][i] == "int":
@@ -9852,6 +10220,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             return ("obj", id(x)) if got is None else got
 
         columns: Dict[Any, Any] = {}
+        input_nodes: List[tuple] = []
         planned = set()
 
         def plan(x: Any) -> None:
@@ -9860,6 +10229,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             planned.add(sk(x))
             if not reads(x):
                 columns[sk(x)] = eval_node(x)
+                input_nodes.append((x, columns[sk(x)]))
                 return
             if is_bind(x):
                 return
@@ -9942,6 +10312,69 @@ def _interpret_column(ast: Any, bars: List[dict],
         probe = (opts or {}).get("prefixProbe")
         fill = (float(probe) if isinstance(probe, (int, float)) and not isinstance(probe, bool)
                 else math.nan)
+
+        def column_of(x: Any) -> Any:
+            got = columns.get(sk(x), _MISSING)
+            return got if got is not _MISSING and _is_column(got) else None
+
+        def pick_arm(t: float, a: float, b: float) -> float:
+            return apply_op_step({"type": "op", "name": _TERNARY_NAME, "args": [None] * 3}, [t, a, b])
+
+        def held_column() -> tuple:
+            """``interpret.js::heldColumn`` -- ``(held, lost)``: the value this ``var``'s last reset carries to each bar (NaN where
+            none on these bars proves one), and the bars whose last reset is followed by something with no answer."""
+            if not _held_from_reset(opts) or lag["max"] > 0:
+                return None, None
+            kept = opts.get("resetsKept")
+            key = _resets_key(node, bars)
+            if isinstance(kept, dict) and key in kept:
+                return kept[key]
+            lost = [False] * length
+            held: List[float] = _nan_col(length)
+            restated = _restated_reset(node, reads)
+            if restated is not None:
+                if isinstance(kept, dict):
+                    kept["alive"].append(restated)
+                plan(restated)
+            source = restated or body
+            fresh = _fresh_bars_of(source, reads, column_of, pick_arm, length)
+            if fresh is not None:
+                since, unknown = _last_unsettled(input_nodes, bars, inputs, budget, scalars, opts, eval_node)
+                v = math.nan
+                for i in range(length):
+                    if fresh[i] < 0:
+                        continue
+                    step_memo.clear()
+                    v = step(source, i, [v])
+                    if fresh[i] > i - warmup and unknown[i] >= fresh[i]:
+                        lost[i] = True
+                    if fresh[i] > since[i] and math.isfinite(v):
+                        held[i] = v
+            nested = [m for m in (_lost_mask(x, bars, inputs, budget, scalars, opts, eval_node)
+                                  for x, _col in input_nodes) if m is not None]
+            if nested:
+                last = -math.inf
+                for i in range(length):
+                    if any(m[i] for m in nested):
+                        last = i
+                    if last > i - warmup and not (fresh is not None and fresh[i] > i - warmup) and not math.isfinite(held[i]):
+                        lost[i] = True
+            answer = (held if any(math.isfinite(v) for v in held) else None, lost if any(lost) else None)
+            if isinstance(kept, dict):
+                kept["alive"].extend((bars, body))
+                kept[key] = answer
+            return answer
+
+        held_col, lost_bars = held_column()
+        if (opts or {}).get("lostOnly") is node:
+            return [1.0 if lost_bars is not None and lost_bars[i] else 0.0 for i in range(length)]
+
+        def held_at(i: int) -> bool:
+            return held_col is not None and math.isfinite(held_col[i])
+
+        def without_lost(col: List[float]) -> List[float]:
+            """Something read since the last reset has no value here: the test it answered ``false`` may have fired."""
+            return col if lost_bars is None else [fill if lost_bars[i] else v for i, v in enumerate(col)]
 
         if switched_real is not None:
             if lag["max"] > 0:
@@ -10152,8 +10585,9 @@ def _interpret_column(ast: Any, bars: List[dict],
                     if v is not None and latest_start[t] > latest_in_segment:
                         latest_in_segment = latest_start[t]
                     known = v
-                    col[t] = v if (v is not None and latest_in_segment >= t - warmup + 1) else fill
-                return col
+                    col[t] = (v if (v is not None and latest_in_segment >= t - warmup + 1)
+                              else held_col[t] if held_at(t) else fill)
+                return without_lost(col)
 
             col = _nan_col(length)
             state: Any = _UNKNOWN
@@ -10168,15 +10602,19 @@ def _interpret_column(ast: Any, bars: List[dict],
                 else:
                     v = step_unknown(body, j, state)
                 state = v
-                col[j] = v if (v is not _UNKNOWN and last_forget > j - warmup) else fill
-            return col
+                col[j] = (v if v is not _UNKNOWN and last_forget > j - warmup
+                          else held_col[j] if held_at(j) else fill)
+            return without_lost(col)
 
         out = _nan_col(length)
         # ⭐ C12s -- the probe the root agreement asks with fills the not-computable
         # prefix, exactly as ``interpret.js``'s ``opts.prefixProbe`` does.
         for i in range(min(warmup, length)):
-            out[i] = fill
+            out[i] = held_col[i] if held_at(i) else fill
         for i in range(warmup, length):
+            if held_at(i):
+                out[i] = held_col[i]
+                continue
             # ⭐ THE SEED FILLS EVERY LAG. Before a single step has run there is no
             # "two bars ago", and the seed is the only defined value in scope -- the
             # initial condition Pine spells by hand as ``nz(x[1], x)``. ⛔ NOT zero:
@@ -10190,7 +10628,7 @@ def _interpret_column(ast: Any, bars: List[dict],
                     history[k] = history[k - 1]
                 history[0] = nxt
             out[i] = history[0]
-        return out
+        return without_lost(out)
 
     def run_multi_state(node: dict, spec: Mapping[str, Any]) -> Any:
         """⭐⭐ 2026-10-30 -- a declared MULTI-STATE recurrence (``accum2``…``accum4``),
