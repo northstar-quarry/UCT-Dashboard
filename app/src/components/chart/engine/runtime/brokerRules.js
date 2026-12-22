@@ -143,6 +143,11 @@ export const BROKER_RULES = Object.freeze({
   'B-TRAIL-PLACED': Object.freeze({ capture: 'W9-X1', what: 'a strategy.exit trailing stop placed on a bar whose close is already at or past its activation level starts there: its best price is that close, and the stop is live from the next tick (the next open)' }),
   'B-EXIT-GAP-ORDER': Object.freeze({ capture: 'W9-X2', what: 'the take-profits of several exit commands on one trade, each with its reserved part, that one opening tick gaps through fill the last-placed command first; served only where that is also the level nearest the open first' }),
   'B-EXIT-QTY-BASE': Object.freeze({ capture: 'W9-X2', what: 'strategy.exit qty_percent on a trade another exit command has already partly closed is a percentage of the trade size at its entry fill, capped at what is left' }),
+  // ── 2026-12-22, a percent size and a partial exit under costs, and a part of a unit. APPENDED, never inserted.
+  'B-QTY-COST': Object.freeze({ capture: 'W9-K1', what: 'with no trade open, a market entry\'s percent-of-equity size under a percent commission and a slippage together: equity share / ((signal close plus the slippage for a long, less it for a short) x (1 + commission)), rounded down' }),
+  'B-QTY-PART': Object.freeze({ capture: 'W9-X2', what: 'qty_percent of one whole trade that is not a whole number of units is rounded down, never under one unit (strategy.exit and strategy.close, a symbol whose minimum contract is 1)' }),
+  'B-SAME-STOP': Object.freeze({ capture: 'Q-S1d', what: 'several exit commands on one long trade, each holding its reserved part, whose stop-losses stand at one level are all filled there (or at the open past it), each its own part, the last-placed command first' }),
+  'B-PART-COST': Object.freeze({ capture: 'W9-K4', what: 'a qty_percent part closed under a percent commission and a slippage together: a limit part does not slip, a stop or market part does, and each closed part carries the entry fee of its units plus its own exit fee' }),
 })
 
 export const BROKER_RULE_IDS = Object.freeze(Object.keys(BROKER_RULES))

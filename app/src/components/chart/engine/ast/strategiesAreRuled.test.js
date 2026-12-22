@@ -233,7 +233,8 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // + 15 (dated 2026-12-12, ordinary strategies on a stock that has split, engine 110): B-TICK-PRICES, B-PAST-AT-ENTRY,
     // B-ROUND-QTY, B-ROUND-LONG, B-ROUND-ENTRY, B-ROUND-LIMIT, B-LIMIT-ENTRY, B-LEVEL-TICK, B-QTY-OPEN, B-QTY-COMM,
     // B-QTY-LEVEL, B-QTY-SLIP, B-CLOSE-ENTER, B-SLIP-PRICE, B-IMMEDIATE-MISS
-    expect(BROKER_RULE_IDS.length).toBe(83)
+    // + 4 (dated 2026-12-22, engine 128): B-QTY-COST, B-QTY-PART, B-SAME-STOP, B-PART-COST
+    expect(BROKER_RULE_IDS.length).toBe(87)
   })
 
   it('counts a pin only when the ledger holds it, and only for a rule the broker names', () => {

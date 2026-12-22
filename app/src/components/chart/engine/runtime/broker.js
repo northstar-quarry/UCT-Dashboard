@@ -233,6 +233,8 @@ export function makeBroker(cfg, data) {
   const comm = cfg.commission && typeof cfg.commission === 'object' ? cfg.commission : { type: 'percent', value: 0 }
   const costOn = finite(comm.value) && comm.value > 0
   const slipTicks = Number.isInteger(cfg.slippage) && cfg.slippage > 0 ? cfg.slippage : 0
+  /** a percent commission AND a slippage: the pair the 2026-12-22 captures ran ([B-QTY-COST], [B-PART-COST], [B-SAME-STOP]) */
+  const bothCosts = costOn && comm.type === 'percent' && slipTicks > 0
   const commRules = commissionRulesOf(comm)
   /** every figure that reads a commission (a net profit, equity, the fee itself) asks this */
   const askCommission = () => { for (const r of commRules) rule(r) }
@@ -536,11 +538,16 @@ export function makeBroker(cfg, data) {
    *  the open one keeps the rest, its entry price, bar and id). [B-EXIT-QTY] [B-CLOSE-QTY] [B-ORDER] */
   const closePart = (t, units, price, bar, exact) => {
     if (units >= t.qty) { closeTrade(t, price, bar, exact); return }
+    if (costOn && t.dir < 0) {
+      throw new BrokerRefusal(`part of the short \`${t.entryId}\` closes under a commission and a slippage, and only a long's part is witnessed`, 'W9-K4')
+    }
     // (W9-T8: no fill count here - a partial size is a T7 kind, refused beside a risk command, `t7DefaultTimingOnly`)
-    // (W9-T5: a partial size is a T7 kind, and a T7 kind with a cost refuses at its call, `t7DefaultTimingOnly`,
-    // so no fee is ever split here)
+    // ⭐⭐ [B-PART-COST] (2026-12-22) the trade's entry fee is split by units: the part closed takes its share and its own exit
+    // fee, the rest stays with what is open. 0 with no commission (`t.fee` is 0 and `feeOf` asks nothing)
+    const share = t.fee * units / t.qty
     closed.push({ ...t, qty: units, exitPrice: price, exitBar: bar, exitRule: fillRule, exact: t.exact && exact,
-      profit: (price - t.price) * t.dir * units, commission: 0, xid: closingRow })
+      profit: (price - t.price) * t.dir * units, commission: share + feeOf(units, price), xid: closingRow })
+    t.fee -= share
     t.qty -= units
   }
   /** ⭐ W9-T7 — close `units` of the position, OLDEST trade first ([B-FIFO]; R6 `strategy.close`
@@ -1029,6 +1036,17 @@ export function makeBroker(cfg, data) {
     logBracket(x, t)
   }
   /**
+   * ⭐⭐ [B-QTY-PART] (2026-12-22) a percentage of ONE whole trade that is not a whole number of units is rounded DOWN, never under
+   * one unit (size-check-2, NYSE:RDDT 1D, 34 of 34 turns: 50% of 1, 3, 5, 7, 9 and 49, 25% of 3, 5, 7 and 10; 50% of 1 sells the 1),
+   * `strategy.exit` and `strategy.close` alike. ⛔ Not witnessed, refused by name: a short, a symbol whose smallest unit is not 1, a trade
+   * another order has already partly closed, a size over more than one trade.
+   */
+  const wholePart = (want, t) => {
+    if (!t || t.dir < 0 || minContract !== 1 || (entrySize.has(t) && entrySize.get(t) !== t.qty)) return null
+    rule('B-QTY-PART')
+    return Math.max(1, Math.floor(want))
+  }
+  /**
    * ⭐⭐ W9-T7 [B-EXIT-QTY] — how much of trade `t` exit `x` may close. R6 `strategy.exit`: "Each call to
    * this command reserves a portion of the position to close until the strategy fills or cancels its
    * orders. For example, if there is an open position of 50 contracts and a strategy.exit() call
@@ -1073,11 +1091,12 @@ export function makeBroker(cfg, data) {
       const base = entrySize.has(t) ? entrySize.get(t) : t.qty
       if (base !== t.qty) rule('B-EXIT-QTY-BASE')
       want = base * x.qtySpec.pct / 100
-      if (Math.abs(want - Math.round(want)) > 1e-9) {
-        throw new BrokerRefusal(`\`strategy.exit\` \`${x.id}\` closes ${x.qtySpec.pct}% of ${t.qty}, which is not a whole `
+      const whole = Math.abs(want - Math.round(want)) > 1e-9 ? wholePart(want, t) : Math.round(want)
+      if (whole === null) {
+        throw new BrokerRefusal(`\`strategy.exit\` \`${x.id}\` closes ${x.qtySpec.pct}% of ${base}, which is not a whole `
           + 'number of units, and how TradingView rounds it is not stated', 'W9-X2')
       }
-      want = Math.round(want)
+      want = whole
     }
     const taken = sum(others, (y) => (y.res.has(t) ? y.res.get(t) : t.qty))
     x.res.set(t, Math.max(0, Math.min(want, t.qty - taken)))
@@ -1287,6 +1306,18 @@ export function makeBroker(cfg, data) {
     }
   }
 
+  /**
+   * ⭐⭐ [B-SAME-STOP] (2026-12-22) two or more exit commands on ONE long trade, each holding its own reserved part, whose stop-losses
+   * stand at one level: that level (or the open past it) closes them all, each its own part (size-check-3, NYSE:RDDT 1D: 9 trades with a
+   * half and a rest on one stop, 8 of them stopped out at one price in two parts). The LAST-PLACED fills first, as [B-EXIT-GAP-ORDER].
+   * Served under a commission and a slippage together, which is what the capture ran. Returns the orders in fill order, or null.
+   */
+  const sameStop = (list) => {
+    if (!(bothCosts && list.length > 1 && list.every((g) => g.kind === 'exit' && g.leg === 'sl' && !g.maybe && g.t.dir > 0
+      && g.t === list[0].t && g.level === list[0].level && g.x.res.has(g.t)) && new Set(list.map((g) => g.x)).size === list.length)) return null
+    rule('B-SAME-STOP')
+    return list.slice().sort((a, b) => exits.indexOf(b.x) - exits.indexOf(a.x))
+  }
   /** ⭐⭐ W9-T6 — ONE TICK'S FILLS, for the three ticks a market order can fill on:
    *  - `open`: the next bar's open ([B-FILL] / [B-MARKET], [B-GAP], [B-IMMEDIATE]);
    *  - `poc`: the bar's own close, for the orders its close execution placed ([B-POC], [B-POC-PRICE]);
@@ -1347,13 +1378,14 @@ export function makeBroker(cfg, data) {
       const byNear = gaps.slice().sort((a, b) => Math.abs(px - a.level) - Math.abs(px - b.level))
       if (byCall.every((g, i) => g === byNear[i])) gapOrder = byCall
     }
+    const stopOrder = n > 1 && mode === 'open' && markets.length + cls.length === 0 ? sameStop(gaps) : null
     // ⭐⭐ [B-CLOSE-ENTER] (2026-12-12) a `strategy.close` and an opposite market `strategy.entry` on one opening tick are two fills at
     // that open, the close first: the entry opens its own size and reverses nothing (s1q-q-s1d-close-and-enter: 2 closed, 3
     // sold short, the position -3). There the close was also placed first, so only that order is served
     const closeEnter = mode === 'open' && cls.length === 1 && markets.length === 1 && gaps.length === 0 && open.length > 0
       && markets[0].kind === 'entry' && markets[0].type === 'market' && !markets[0].immediate && markets[0].dir !== open[0].dir
       && cls[0].placed < markets[0].placed
-    if (n > 1 && !oneCommand && !entryQueue && !gapOrder && !closeEnter) {
+    if (n > 1 && !oneCommand && !entryQueue && !gapOrder && !stopOrder && !closeEnter) {
       const where = atClose ? 'closing tick' : mode === 'vertex' ? 'tick' : 'opening tick'
       throw new BrokerRefusal(`${n} orders fill on the same ${where}, and the order TradingView fills them in is not stated`, 'Q-S1d')
     }
@@ -1418,7 +1450,7 @@ export function makeBroker(cfg, data) {
       fillRule = atClose ? 'B-POC-PRICE' : 'B-GAP'
       rule(fillRule)
       if (gapOrder) rule('B-EXIT-GAP-ORDER')
-      for (const g of gapOrder || gaps) fresh = fire(g, fpx, bar, true) || fresh
+      for (const g of gapOrder || stopOrder || gaps) fresh = fire(g, fpx, bar, true) || fresh
     }
     return { filled: true, fresh }
   }
@@ -1509,8 +1541,10 @@ export function makeBroker(cfg, data) {
           : lo.level < p && lo.level >= target))
         if (!lows.length) break
         const best = up ? Math.min(...lows.map((x) => x.level)) : Math.max(...lows.map((x) => x.level))
-        const hit = lows.filter((x) => x.level === best)
-        if (hit.length > 1 && !(hit.every((x) => x.kind === 'exit' && x.x === hit[0].x)
+        const at = lows.filter((x) => x.level === best)
+        const stops = sameStop(at)
+        const hit = stops || at
+        if (hit.length > 1 && !stops && !(hit.every((x) => x.kind === 'exit' && x.x === hit[0].x)
           && new Set(hit.map((x) => x.t)).size === hit.length)) {
           throw new BrokerRefusal(`${hit.length} orders sit at the same price ${best}, and the order TradingView `
             + 'fills them in is not stated', 'Q-S1d')
@@ -1622,11 +1656,13 @@ export function makeBroker(cfg, data) {
       // depends on the trades opened by orders with the `id` identifier" - a larger `qty` closes them all.
       const total = sum(targets, (t) => t.qty)
       let units = cl.spec.qty !== undefined ? Math.min(cl.spec.qty, total) : total * cl.spec.pct / 100
-      if (Math.abs(units - Math.round(units)) > 1e-9) {
+      const whole = Math.abs(units - Math.round(units)) > 1e-9
+        ? (targets.length === 1 && cl.spec.pct !== undefined ? wholePart(units, targets[0]) : null) : Math.round(units)
+      if (whole === null) {
         throw new BrokerRefusal(`\`strategy.close\` \`${cl.id}\` closes ${cl.spec.pct}% of ${total}, which is not a whole `
           + 'number of units, and how TradingView rounds it is not stated', 'W9-X2')
       }
-      units = Math.round(units)
+      units = whole
       if (units > 0) reduceFifo(units, price, bar, exact, targets)
     }
   }
@@ -1642,17 +1678,23 @@ export function makeBroker(cfg, data) {
    *  `process_orders_on_close` (an attempt at the close, W9-P1) or `calc_on_order_fills` (extra executions
    *  on fill ticks, W9-P2) no capture combines them with a trailing stop, a partial size, an OCA group,
    *  strategy.order, a stop-limit or an immediate close, so the run stops by name. */
-  const t7DefaultTimingOnly = (what) => {
+  /** `part`: the order is a percentage of a trade (`qty_percent`), the one T7 kind a capture fills under costs */
+  const t7DefaultTimingOnly = (what, part = false) => {
     if (poc || coof) {
       throw new BrokerRefusal(`${what} under ${poc ? 'process_orders_on_close' : 'calc_on_order_fills'} is not served `
         + '(no capture combines the two)', poc ? 'W9-P1' : 'W9-P2')
     }
     // ⭐ W9-T5 — nor with costs: the W9-K rows fill whole market entries and closes only, so a T7 kind under a
     // commission (a partial fill's fee split, a per-order fee) or a slippage stops by name
-    if (slipTicks) {
+    // ⭐⭐ [B-PART-COST] (2026-12-22) EXCEPT a percentage of a trade under a percent commission AND a slippage together (size-check-3,
+    // NYSE:RDDT 1D, 96 of 96 parts: 17 limit, 18 stop, 16 market fills): a limit part fills unslipped, a stop or market part
+    // slips, and the entry fee is split by units (`closePart`). Either cost alone, and an absolute `qty`, stay refused
+    const partCost = part && bothCosts
+    if (partCost) rule('B-PART-COST')
+    if (slipTicks && !partCost) {
       throw new BrokerRefusal(`${what} with a slippage of ${slipTicks} ticks is not served (no capture combines the two)`, 'W9-K4')
     }
-    if (costOn) {
+    if (costOn && !partCost) {
       throw new BrokerRefusal(`${what} with a commission (${comm.type}) is not served (no capture combines the two)`, COMM_ROW[comm.type])
     }
     // ⭐ W9-T8 — nor with a risk command: every W9-R1 / W9-R1i probe places whole market entries and closes only.
@@ -1819,7 +1861,7 @@ export function makeBroker(cfg, data) {
     if (!truthy(when)) return
     const id = idText(id0, '`strategy.close`')
     const spec = closeSpec(qtyV, pctV, '`strategy.close`')
-    if (spec) { rule('B-CLOSE-QTY'); t7DefaultTimingOnly('a partial `strategy.close`') }
+    if (spec) { rule('B-CLOSE-QTY'); t7DefaultTimingOnly('a partial `strategy.close`', spec.pct !== undefined) }
     // [B-CLOSE] no open trade with this id when the command is called: no effect
     if (!open.some((t) => t.entryId === id)) return
     if (now !== undefined && truthy(now)) { closeNow({ kind: 'id', id, spec, comment: cmt }, bar); return }
@@ -1914,7 +1956,7 @@ export function makeBroker(cfg, data) {
       if (!(pctV > 0 && pctV < 100)) throw new BrokerRefusal(`\`strategy.exit\` with qty_percent ${pctV}`, 'W9-X2')
       qtySpec = { pct: pctV }
     }
-    if (qtySpec) { rule('B-EXIT-QTY'); t7DefaultTimingOnly('a partial `strategy.exit`') }
+    if (qtySpec) { rule('B-EXIT-QTY'); t7DefaultTimingOnly('a partial `strategy.exit`', qtySpec.pct !== undefined) }
     let x = exits.find((e) => e.id === id)
     if (!tp && !sl && !trail) {
       rule('B-EXIT-NA')
@@ -2240,7 +2282,11 @@ export function makeBroker(cfg, data) {
     // ⭐⭐ [B-QTY-SLIP] (2026-12-12) a market entry's percent size is taken at the close plus the slippage it will pay
     // (s2-slippage-aapl-1d-2026-12-12, 2 ticks: 85 of 85 entries; the close alone gives 21)
     const pctSlip = slipTicks > 0 && !costOn && qtyType === 'percent_of_equity' && type === 'market' && dir > 0
-    if ((costOn || slipTicks) && !pctFee && !pctSlip) {
+    // ⭐⭐ [B-QTY-COST] (2026-12-22) with a percent commission AND a slippage a market entry's percent size is taken at the price it
+    // will pay, fee included: floor(money / ((close +/- slippage) x (1 + commission))), + for a long, - for a short (size-check-1,
+    // NYSE:RDDT 1D, 41 of 41 sizes, 21 long and 20 short; the next best reading fits 21). Witnessed with no trade open
+    const pctBoth = bothCosts && qtyType === 'percent_of_equity' && type === 'market' && !open.length
+    if ((costOn || slipTicks) && !pctFee && !pctSlip && !pctBoth) {
       throw new BrokerRefusal(`the entry \`${id}\` takes a ${unit} default size under ${costOn ? `a commission (${comm.type})`
         : `a slippage of ${slipTicks} ticks`}, and whether the size allows for it is not stated`, costOn ? COMM_ROW[comm.type] : 'W9-K4')
     }
@@ -2294,6 +2340,7 @@ export function makeBroker(cfg, data) {
       rule('B-ROUND-QTY')
       px = roundToTick(px)
     }
+    if (pctBoth) { rule('B-QTY-COST'); px = roundToTick(px + dir * slipTicks * mintick) }
     if (pctSlip) { rule('B-QTY-SLIP'); px = roundToTick(px + dir * slipTicks * mintick) }
     let money
     if (qtyType === 'cash') money = v
@@ -2350,7 +2397,7 @@ export function makeBroker(cfg, data) {
     // (s1q-q-s1a-pyr-pct-comm, 0.1%: 30,000 / (46.28 x 1.001) = 647.58 fills 647, where 30,000 / 46.28 = 648.2)
     if (pctFee) rule('B-QTY-COMM')
     const ledger = qtyType === 'percent_of_equity' && v < 100 && !costOn && pointvalue === 1
-    const units = Math.floor(money / (px * (pctFee ? 1 + comm.value / 100 : 1) * pointvalue) + (ledger ? 0 : 1e-9))
+    const units = Math.floor(money / (px * (pctFee || pctBoth ? 1 + comm.value / 100 : 1) * pointvalue) + (ledger ? 0 : 1e-9))
     if (!(units >= 1)) {
       throw new BrokerRefusal(`the entry \`${id}\` takes a ${unit} default size of less than one whole unit `
         + `(${money} at a close of ${px})`, 'Q-S1a')
