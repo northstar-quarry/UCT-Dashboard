@@ -6354,7 +6354,9 @@ def _massive_raw_to_iso(raw, ticker: str | None = None) -> list[dict]:
             "l": _px(bar["l"]), "c": _px(bar["c"]),
             "v": int(_bar_volume(bar)),
         })
-    return session_daily(out, ticker)
+    from api.services import bars_identity as _bid
+    # another company's days under this ticker are not this ticker's rows, whoever stores them
+    return _bid.first_source_own(ticker, session_daily(out, ticker))
 
 
 # Hard deadline for the REQUEST-path yfinance daily tail-fill. 3.5s bounds a cold
