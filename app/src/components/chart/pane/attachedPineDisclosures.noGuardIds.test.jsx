@@ -62,7 +62,7 @@ describe('the disclosure strip never prints a guard id', () => {
   it('the strategy-start case reads as the exact plain sentence', () => {
     setRuntimeErrorNotice('i2', startStop.sentence)
     const { getByTestId } = render(<AttachedPineDisclosures settings={settings} registry={registry} />)
-    const first = getByTestId('pine-attached-disclosures').querySelector('li').textContent
+    const first = getByTestId('pine-attached-disclosures').querySelector('li [data-note-full]').textContent
     expect(first).toBe(`My Strategy — not drawn on this chart: ${STRAT_WHY}`)
   })
 

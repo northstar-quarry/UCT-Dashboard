@@ -7,42 +7,130 @@
  * the drawing above it.
  *
  * ⛔ IT MUST NOT EAT THE CHART. This list sits BELOW `.chartFill`, which is the
- * flex child that grows; the list is `flex: 0 0 auto` with a hard `max-height` so
- * a script with many disclosures scrolls its own notes instead of squeezing the
- * candles. A pane is a chart with a note under it, never a note with a chart
- * above it.
+ * flex child that grows; the slot is `flex: 0 0 auto` with a FIXED height, so
+ * notes that come and go never move the candles. A pane is a chart with a note
+ * under it, never a note with a chart above it.
+ *
+ * ⭐ (2026-12-22) `.slot` takes the space; `.panel` sits on its bottom edge and
+ * grows UPWARD over the chart when a note or the whole list is opened.
  */
 
-.notes {
+.slot {
+  --note-row: 22px;
   flex: 0 0 auto;
-  max-height: 84px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 6px 10px 6px 24px;
-  list-style: disc;
+  position: relative;
+  height: calc(var(--note-row) * var(--note-lines, 1) + 1px);
+}
+
+.panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  align-items: flex-end;
+  min-height: 100%;
+  max-height: 100%;
+  box-sizing: border-box;
   border-top: 1px solid var(--border);
-  background: var(--bg-elev, var(--bg));
-  color: var(--color-text-muted, #9aa0a6);
+  background: var(--bg);
+  color: var(--text-muted);
   font-size: 11px;
-  line-height: 1.5;
+  line-height: 14px;
 }
 
-.notes li + li {
-  margin-top: 4px;
+.panelGrown { max-height: min(45vh, 280px); }
+
+.notes {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 0 10px;
+  list-style: none;
+  overflow: hidden;
 }
 
-/* (engine 86) Retry on a run the time budget stopped: a quiet text button in the strip's own colour */
+.panelGrown .notes { overflow-y: auto; overscroll-behavior: contain; }
+
+.row {
+  display: flex;
+  align-items: center;
+  min-height: var(--note-row);
+}
+
+.line {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lineOpen { white-space: normal; padding: 4px 0; }
+
+.who { font-weight: 600; color: var(--text); }
+
+.full {
+  padding: 0 10px 6px 0;
+  max-width: 90ch;
+  overflow-wrap: anywhere;
+}
+
+.full p { margin: 0 0 4px; }
+
+.why,
+.more,
 .retry {
-  margin-left: 4px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  flex: 0 0 auto;
+  min-height: var(--note-row);
+  padding: 0 8px;
+  border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
-.retry:hover {
-  color: var(--color-text, inherit);
+.why { text-decoration: underline; text-underline-offset: 2px; }
+
+.more { padding: 0 10px; white-space: nowrap; }
+
+/* (engine 86) Retry on a run the time budget stopped */
+.retry { color: var(--text); font-weight: 600; }
+
+.why:hover,
+.more:hover,
+.retry:hover { color: var(--text); }
+
+.why:focus-visible,
+.more:focus-visible,
+.retry:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
+}
+
+.touchText,
+.touchOnly { display: none; }
+
+/* Touch: every width up to 1024, and a larger screen worked by a finger (iPad at 1376). One 44 px row, whatever the
+   pane holds: its line may wrap to three. */
+@media (max-width: 1024px), (pointer: coarse) {
+  .slot { --note-row: var(--tap-min); --note-lines: 1 !important; }
+  .line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+  }
+  .lineOpen { display: block; }
+  .why,
+  .more,
+  .retry { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .notOnTouch,
+  .pointerText { display: none; }
+  .touchText { display: inline; }
+  .touchOnly { display: block; }
 }
