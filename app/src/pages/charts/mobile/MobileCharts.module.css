@@ -37,7 +37,7 @@
 }
 
 .sidePanel {
-  flex: 0 0 clamp(320px, 42vw, 460px);
+  flex: 0 0 var(--sheet-dock-w); /* one width for every docked pane (styles/mobileTokens.css) */
   min-height: 0;
   display: flex;
   flex-direction: column;

@@ -1954,6 +1954,7 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
     symbols, timeframes = ssl.script_reads(definition)
 
     later: dict = {}
+    walks: dict = {}                        # symbol -> its daily bars as each bar walks them (``_daily_raw_read``)
     live: list = []                         # (2026-12-22) the other symbols whose bars of today the run read
 
     def read(key: str) -> dict:
@@ -1967,7 +1968,7 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
                     alert_other_symbols.want(store_ticker(t), tf, bars[0].get("t") if bars else None)
                     return {"guard": why[0], "message": why[1]}
         if k_own and k_own.get("raw"):
-            return _daily_raw_read(k_own, read_fns, bars, tf, sym)
+            return _daily_raw_read(k_own, read_fns, bars, tf, sym, walks)
         if k_own and k_own.get("start"):
             # (2026-12-22) the start of the finished week or month whose values the same read gives, as the chart reads it
             return _period_start_read(k_own, read_fns, bars, tf, sym)
@@ -2017,9 +2018,10 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
 
 
 def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list, tf: Optional[str],
-                    sym: Optional[str]) -> dict:
+                    sym: Optional[str], walks: Optional[dict] = None) -> dict:
     """⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays (``script_server_lane.READ_RAW``), the twin of the chart's
-    (``scriptColumns.js``): each field one value per finished daily bar, ``index`` per alert bar the day it is inside."""
+    (``scriptColumns.js``): each field one value per daily bar, ``index`` per alert bar the day it is inside. ``walks``: one
+    run's daily bars, taken once for all of its fields."""
     from api.services import script_server_lane as ssl
     from api.services import ast_interpret as _lane
     from api.services import alert_daily_supply
@@ -2028,15 +2030,18 @@ def _daily_raw_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: lis
     if not _lane.is_below_a_day(tf) or not sym:
         return {"guard": _lane.DAILY_READ_NO_DAILY_BARS, "message": "this indicator walks the daily bars (the timeframe 'D') "
                 "on a chart below a day, and this run holds no daily bars beside its own"}
-    # ⛔ (2026-12-21) never the forming day: the walk is ONE array for every bar, so today's row in it would be the day as
-    # of the newest bar on every bar of today (look-ahead); a day-so-far per bar (``running_rows``) cannot be one array
-    # (2026-12-22) ``QQQ|D|<field>|raw``: another symbol's finished daily bars, by its own rows
+    # ⭐⭐⭐ (2026-12-22) each bar walks to its OWN day so far (``script_server_lane.daily_raw_walk``): cut at the last finished
+    # day, every bar of today had no day and an alert on a by-hand walk of the daily bars was silent all session, unsaid.
+    # ``QQQ|D|<field>|raw``: another symbol's daily bars, by its own rows; where its day so far is not in hand the program's
+    # own ``QQQ|D|close|now``, read first, refuses the run by name
     other = k.get("sym") or ""
-    frame, why = alert_daily_supply.frame_for(sym, [other] if other else [], [], list(bars or []))
+    walks = {} if walks is None else walks
+    if other not in walks:
+        walks[other] = alert_daily_supply.frame_for(sym, [other] if other else [], [], list(bars or []))
+    frame, why = walks[other]
     if why is not None:
         return {"guard": why[0], "message": why[1]}
-    return {"v": ssl.daily_raw_column(k["field"], frame["bars"], list(bars or []), tf, frame.get("newestFinal") is True,
-                                      frame["symbols"][other] if other else None)}
+    return ssl.daily_raw_walk(k["field"], frame["symbols"][other] if other else frame["bars"], list(bars or []))
 
 
 def _period_start_read(k: Mapping[str, Any], read_fns: Mapping[str, Any], bars: list, tf: Optional[str],
