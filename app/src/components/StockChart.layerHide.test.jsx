@@ -387,6 +387,27 @@ describe('StockChart on a layer keep-alive board', () => {
     delete window.__uctChartDebug['layer-hide']
   })
 
+  it('S10d (2026-12-22) refused rows are written again by the next pass, though nothing changed: the chart is never left blank', async () => {
+    lw.throwSetData = true
+    const vis = createBoardVisibility({ layer: true })
+    const view = await mounted(vis)
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    const h = window.__uctChartDebug?.['layer-hide']
+    expect(h.drawnSeries()).toBe(null)
+    lw.throwSetData = false
+    const refused = lw.setData
+    const pass = (n) => view.rerender(<Host vis={vis} extra={{ markers: [{ time: BAR_DATES[n], position: 'aboveBar', shape: 'circle', color: '#fff' }] }} />)
+    act(() => { pass(150) })
+    await waitFor(() => expect(h.drawnSeries()).toEqual({ sym: 'AAPL', tf: 'D' }))
+    expect(lw.setData, 'the refused rows were never written again').toBeGreaterThan(refused)
+    const held = lw.setData
+    act(() => { pass(160) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(lw.setData, 'CONTROL: rows the series holds are not written again').toBe(held)
+    act(() => { vis.dispose(); view.unmount() })
+    delete window.__uctChartDebug['layer-hide']
+  })
+
   it('S11 (owner, 2026-11-27) the mode a hidden chart is prepared in: its cutoff reported, its rows and replay lock read, a replay lock restored', async () => {
     const { LayerPaintContext } = await import('./chart/layerPaint')
     const seen = []

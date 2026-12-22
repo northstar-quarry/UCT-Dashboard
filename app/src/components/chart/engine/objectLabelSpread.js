@@ -4,7 +4,8 @@
 // A JavaScript indicator's labels are placed at their bars by a writer who never sees the chart, so labels a few bars apart
 // covered each other and the candles between them. The body moves on, away from its bar, past what is in the way; the pointer
 // stays on the bar, joined to it. The newest label is placed first and moves least. ⛔ Nothing is hidden, shortened or moved
-// sideways, and ⛔ never a Pine script's: its labels stand where TradingView stands them.
+// sideways, and ⛔ never a Pine script's: its labels stand where TradingView stands them. ⛔ Nor (2026-12-22) text with no body
+// to be seen (`fitSideways`).
 // Pure: boxes in, distances out.
 
 const GAP = 2
@@ -52,6 +53,37 @@ export function spreadLabels(boxes, { top = 0, height, blocks = () => [] }) {
     placed.push(took ? took.now : { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 })
   }
   return out
+}
+
+// ⭐⭐ (2026-12-22, scoring run N066: "2U", "1", "3" under each of the last 20 bars, scattered up to 100 px off them) TEXT WITH NO
+// BODY TO BE SEEN IS NEVER MOVED OFF ITS BAR. Where it is wider than the room its neighbours leave, it is written smaller.
+/** The smallest a text is written to fit beside its neighbours; past that they overlap. */
+export const FIT_FLOOR_PX = 7
+/**
+ * @param texts  `{bar, x, l, r, kl?, kr?, y0, y1, px}`: a text of `px` reaches `l + kl` left of its `x` and `r + kr` right of it;
+ *               `l` and `r` shrink with it, `kl` and `kr` do not. Two on one `bar` are the script's own to place.
+ * @returns {number[]} what each is written at: its own size, or the one whole size that parts them, for every text of a row where
+ *                    two meet (each beside the next, whatever their heights: a row in two sizes reads as two things)
+ */
+export function fitSideways(texts) {
+  const by = texts.map((t, i) => i).sort((a, b) => (texts[a].x - texts[a].l - (texts[a].kl || 0)) - (texts[b].x - texts[b].l - (texts[b].kl || 0)))
+  const crowd = texts.map((t, i) => i)
+  const fit = texts.map(() => 1)
+  const root = (i) => { while (crowd[i] !== i) i = crowd[i]; return i }
+  for (let n = 0; n < by.length; n += 1) {
+    const p = texts[by[n]]
+    for (let k = n + 1; k < by.length; k += 1) {
+      const q = texts[by[k]]
+      if (q.x - q.l - (q.kl || 0) >= p.x + p.r + (p.kr || 0) + 1) break           // (sorted by their left ends: none further on meets it)
+      if (q.bar === p.bar) continue
+      const [a, b] = p.x <= q.x ? [p, q] : [q, p]
+      const f = p.y0 >= q.y1 || q.y0 >= p.y1 ? 1 : Math.max(0, (b.x - a.x - 1 - (a.kr || 0) - (b.kl || 0)) / ((a.r + b.l) || 1))
+      const i = root(by[n]); const j = root(by[k])
+      crowd[j] = i
+      fit[i] = Math.min(fit[i], fit[j], f)
+    }
+  }
+  return texts.map((t, i) => { const f = fit[root(i)]; return f < 1 ? Math.min(t.px, Math.max(FIT_FLOOR_PX, Math.floor(t.px * f))) : t.px })
 }
 
 /** Are this indicator's labels kept apart: a JavaScript indicator's, unless the member turned it off ("Label spacing"). */

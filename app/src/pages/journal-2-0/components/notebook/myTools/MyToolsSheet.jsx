@@ -36,8 +36,9 @@ export default function MyToolsSheet({ onClose, tab = 'widgets', defId = null, e
     closed.current = true
     onClose?.()
   }, [onClose])
-  // The back button (or any history move) closes My tools rather than moving the page under it, as the chart sets
-  // dialog does: the Sheet keeps no history entry of its own.
+  // Any other history move (a note link's own pushState + synthetic popstate) closes My tools too. The back button
+  // itself pops the Sheet's own history entry (components/mobile/useSheetHistory.js), which closes it without
+  // reaching this listener; closeOnce covers the two arriving together.
   useEffect(() => {
     window.addEventListener('popstate', closeOnce)
     return () => window.removeEventListener('popstate', closeOnce)
