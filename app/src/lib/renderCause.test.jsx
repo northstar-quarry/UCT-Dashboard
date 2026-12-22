@@ -109,14 +109,17 @@ describe('the probe on real React', () => {
       bump = setN
       return React.createElement(Child, { label: 'n' + n, onPick: () => {}, fixed: 7 })
     }
-    function Bystander() { return React.createElement('i', null, 'still') }
+    // Bystander is cloned when its sibling updates (React clones a parent's children together) and its flags reset; its
+    // own child Inner is never touched again: a stale fiber that still carries its mount's flags
+    function Inner() { return React.createElement('i', null, 'still') }
+    function Bystander() { return React.createElement(Inner) }
     function App() { return React.createElement('div', null, React.createElement(Parent), React.createElement(Bystander)) }
     const { el, root, sync } = mk()
     sync(() => root.render(React.createElement(App)))
     const mount = RC.take()
     expect(RC.patched).toBeGreaterThan(0)   // React's hook dispatchers, wrapped as each was first used
     const names = new Map(mount.y.map((y, i) => [y.n, i + mount.yBase]))
-    expect([...names.keys()]).toEqual(expect.arrayContaining(['App', 'Parent', 'Child', 'Bystander']))
+    expect([...names.keys()]).toEqual(expect.arrayContaining(['App', 'Parent', 'Child', 'Bystander', 'Inner']))
     expect(mount.commits.at(-1).c.every(([, why]) => why === 'mount')).toBe(true)
     expect(mount.renders).toEqual([[expect.any(Number), 'Child', 'n0']])
 
@@ -126,7 +129,8 @@ describe('the probe on real React', () => {
     expect(el.textContent).toBe('n1still')
     expect(got.commits).toHaveLength(1)
     const rows = got.commits[0].c.map(([tid, why, n]) => [[...names].find(([, i]) => i === tid)?.[0], why, n])
-    // Parent: its state hook 1 (hook 0 is the ref); Child: the two props that moved, not `fixed`; Bystander and App: absent
+    // Parent: its state hook 1 (hook 0 is the ref); Child: the two props that moved, not `fixed`; App, Bystander and the
+    // subtree React never entered (Inner): absent
     expect(rows).toEqual(expect.arrayContaining([['Parent', 'st:1', 1], ['Child', 'props:label,onPick', 1]]))
     expect(rows).toHaveLength(2)
     // the setter call is tied to the component and hook it re-rendered, and its stack names the caller
