@@ -113,7 +113,8 @@ function _events() {
  * tab writes reaches this tab's table through the `storage` event (`events`: default window). ⛔ A write that throws
  * (QuotaExceededError, a locked-down host) keeps the table in memory and never throws into the reducer.
  */
-export function createSeriesStarts({ storage = _storage(), key = SERIES_START_KEY, max = SERIES_START_MAX, events = _events() } = {}) {
+export function createSeriesStarts({ storage = _storage(), max = SERIES_START_MAX, events = _events() } = {}) {
+  // (the key is the constant itself at every storage call: the persistence census resolves it there, lib/persistence)
   const map = new Map()
   const _read = (text) => {
     const out = new Map()
@@ -128,7 +129,7 @@ export function createSeriesStarts({ storage = _storage(), key = SERIES_START_KE
     } catch { /* an unreadable table is an empty one */ }
     return out
   }
-  const _stored = () => { try { return storage ? storage.getItem(key) : null } catch { return null } }
+  const _stored = () => { try { return storage ? storage.getItem(SERIES_START_KEY) : null } catch { return null } }
   for (const [s, ss] of _read(_stored())) map.set(s, ss)
   // write symbol `s` (statement `ss`, or null: forget it) into the document as stored now
   const save = (s, ss) => {
@@ -140,16 +141,16 @@ export function createSeriesStarts({ storage = _storage(), key = SERIES_START_KE
         doc.set(s, ss)
         while (doc.size > max) doc.delete(doc.keys().next().value)
       }
-      if (!doc.size) { storage.removeItem(key); return }
+      if (!doc.size) { storage.removeItem(SERIES_START_KEY); return }
       const m = {}
       for (const [sym, v] of doc) m[sym] = [v.own, v.from]
-      storage.setItem(key, JSON.stringify({ v: 1, m }))
+      storage.setItem(SERIES_START_KEY, JSON.stringify({ v: 1, m }))
     } catch { /* quota, a locked-down host: the table still serves this page */ }
   }
   // another tab wrote the table: take its document (a cleared store: an empty table)
   const onStorage = (e) => {
     try {
-      if (!e || (e.key !== key && e.key !== null)) return
+      if (!e || (e.key !== SERIES_START_KEY && e.key !== null)) return
       const doc = _read(e.key === null ? null : e.newValue)
       map.clear()
       for (const [s, ss] of doc) map.set(s, ss)

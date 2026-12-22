@@ -1424,3 +1424,13 @@ the main chunk's preload map naming the new lazy chunks: CI read 2,356,229 B on 
 (+4 B; master read 2,356,137 B, so about +92 B). Raised by the owner's standing approval of budget raises, given
 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,356,225 -> 2,360,321 B (+4,096 B as ONE
 raise, about 4 KB of headroom), listed in `owner_raises`.
+
+## 2026-12-22: +4,096 B for the device half of a reused ticker's series start (#5884), owner standing approval
+
+A reused ticker's intraday series starts at its current company on the device too (client half of #5858, plus the
+review's fixes: the explicit negative, the clean rollback, the lake index's plan, stitched copies, two tabs, bounds on
+the statement, the stitched landing). `data/barStore/seriesStart.js` and the rule in the reducer, the registry, the
+network and the lake door run for every chart, so they sit in the main chunk. CI read 2,360,481 B on the PR against the
+2,360,321 B line (+160 B). Raised by the owner's standing approval of budget raises, given 2026-11-27 ("just raise the
+budget and get it done", then "always"): max 2,360,321 -> 2,364,417 B (+4,096 B as ONE raise, about 3.9 KB of
+headroom), listed in `owner_raises`.
