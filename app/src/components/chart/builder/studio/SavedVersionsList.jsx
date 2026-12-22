@@ -8,6 +8,7 @@
 // here from the two documents the history already served); "Use this" brings it back as before.
 
 import { useId, useMemo, useRef, useState, useEffect } from 'react'
+import { GO_BACK } from './studioWords'
 import { restoreNote } from '../authoring/restoreVersion'
 import { versionDiff, lineHunks, NO_DIFFERENCES } from '../authoring/versionDiff'
 import { historyRows, whenWords } from '../authoring/versionSummary'
@@ -155,7 +156,7 @@ export default function SavedVersionsList({ rows, busy = false, onUse, onLabel =
                     onClick={() => setComparing((c) => (c === v.version ? null : v.version))}>Compare</button>
                 )}
                 {v.usable && <button type="button" className={studio.ghost} disabled={busy} data-testid="create-indicator-version-use"
-                  aria-label={`Use version ${v.version}`} onClick={() => onUse(v.version)}>Use this</button>}
+                  aria-label={`${GO_BACK}: version ${v.version}`} onClick={() => onUse(v.version)}>{GO_BACK}</button>}
               </span>
             </div>
             {naming === v.version && onLabel && (
