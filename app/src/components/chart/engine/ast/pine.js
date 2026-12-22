@@ -7299,6 +7299,20 @@ function historyReadBufferOf(source) {
 
 function foldWindow(node) {
   const v = constantValueOf(node)
+  // ⭐⭐ (2026-12-21, rig P5755 pine_edit-D005) A TIMEFRAME CHOICE BETWEEN COMPUTED WHOLE NUMBERS. `ta.highest(high,
+  // timeframe.isweekly ? wk : math.round(wk * 252 / 52))` (wk an input) cannot fold here: the selector is a clock
+  // name, known only once a chart is chosen. Each ARM can: an input is folded to its default, so an arm worked out from
+  // it is a fixed number. Folding the arms leaves `isweekly ? 52 : 252`, which the bind-time escape below accepts
+  // (`isBindFoldableLength`: a clock selector over two literals). Before this, only an arm that was ALREADY a bare
+  // literal or input passed, and an arm such as `math.round(...)` or `math.max(1, ...)` refused the whole length with
+  // "a Pine length has to reach the engine as a plain whole number", which TradingView compiles. An arm that does not
+  // fold to a whole number of at least 0 is left as it was, so it meets the same refusal as before.
+  if (v === null && node && node.type === 'op' && node.name === '?:' && (node.args || []).length === 3) {
+    const [selector, whenTrue, whenFalse] = node.args
+    const a = foldWindow(whenTrue)
+    const b = foldWindow(whenFalse)
+    return a === whenTrue && b === whenFalse ? node : cOp('?:', [selector, a, b])
+  }
   if (v === null || !Number.isInteger(v) || v < 0) return node
   const out = cNum(v)
   // ⭐⭐ TRACK F (DEC-006) — CARRY A PARAMETER TAG THROUGH THE FOLD, WHEN THE

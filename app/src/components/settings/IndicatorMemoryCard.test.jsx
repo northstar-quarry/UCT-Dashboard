@@ -3,7 +3,13 @@
 // The server is stubbed (`fetch`); the card, the house dropdown and every word a member reads are real.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
-import IndicatorMemoryCard, { ASK, ASK_LABEL, HOUSE, MEMORY_URL, cameFrom, optionsFor, shortDay, termOptions } from './IndicatorMemoryCard'
+import IndicatorMemoryCard, { ASK, ASK_LABEL, HOUSE, MEMORY_URL, cameFrom, memoryAvailable, optionsFor, shortDay, termOptions } from './IndicatorMemoryCard'
+import { AuthContext } from '../../context/AuthContext'
+
+/** A member Create Indicator is released to (the server's effective `cohorts` names it): the account this card is for. */
+const RELEASED = { user: { id: 'u1', role: 'member' }, cohorts: ['create-indicator'] }
+/** The card as Settings mounts it, under the auth payload it reads. */
+const mount = (auth = RELEASED) => render(<AuthContext.Provider value={auth}><IndicatorMemoryCard /></AuthContext.Provider>)
 
 const KIND = {
   id: 'average_kind', title: 'Kind of moving average', question: 'Which kind of moving average?',
@@ -55,7 +61,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 describe('What Create Indicator remembers', () => {
   it('lists every question it can remember, with the member\'s choice and WHERE it came from', async () => {
     const fetch = server([view(EMA, L21, null)])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     expect(fetch.calls[0]).toMatchObject({ url: MEMORY_URL, method: 'GET', credentials: 'include' })
     expect(screen.getByText('What Create Indicator remembers')).toBeTruthy()
@@ -79,7 +85,7 @@ describe('What Create Indicator remembers', () => {
     data.questions[1] = { ...data.questions[1], usual: '' }          // an empty one is no line
     data.questions[2] = { ...data.questions[2], usual: { text: 'x' } }   // nor is anything that is not text
     server([data])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     expect(screen.getByTestId('memory-usual-average_kind').textContent).toBe(usual)
     expect(row('average_kind').contains(screen.getByTestId('memory-usual-average_kind'))).toBe(true)
@@ -92,7 +98,7 @@ describe('What Create Indicator remembers', () => {
   it('changing a choice sends that question and one of its own values, and shows what the server kept', async () => {
     const SMA = { label: 'Simple (SMA)', value: 'sma', last: '2026-11-18', times: 1, from: 'settings' }
     const fetch = server([view(EMA), view(SMA)])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     await pick('average_kind', 'Simple (SMA)')
     expect(fetch.calls[1]).toMatchObject({ url: MEMORY_URL, method: 'PUT', body: { question: 'average_kind', value: 'sma' } })
@@ -103,7 +109,7 @@ describe('What Create Indicator remembers', () => {
 
   it('a length is sent as a number, never as text', async () => {
     const fetch = server([view(null, null), view(null, { label: '50', value: 50, last: '2026-11-18', times: 1, from: 'settings' })])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     await pick('average_length', '50')
     expect(fetch.calls[1].body).toEqual({ question: 'average_length', value: 50 })
@@ -111,7 +117,7 @@ describe('What Create Indicator remembers', () => {
 
   it('"Ask me each time" forgets that one choice', async () => {
     const fetch = server([view(EMA, L21), view(null, L21)])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     await pick('average_kind', ASK_LABEL)
     expect(fetch.calls[1]).toMatchObject({ url: `${MEMORY_URL}?question=average_kind`, method: 'DELETE', body: null })
@@ -122,7 +128,7 @@ describe('What Create Indicator remembers', () => {
 
   it('"Forget everything" forgets everything, and then there is nothing to forget', async () => {
     const fetch = server([view(EMA, L21), view()])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     fireEvent.click(screen.getByText('Forget everything'))
     await flush()
@@ -133,7 +139,7 @@ describe('What Create Indicator remembers', () => {
 
   it('with nothing remembered it says so, and the forget button is off', async () => {
     server([view()])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     expect(screen.getByRole('status').textContent).toBe('Nothing yet. It remembers the choices you make when it asks.')
     expect(screen.getByText('Forget everything').disabled).toBe(true)
@@ -141,7 +147,7 @@ describe('What Create Indicator remembers', () => {
 
   it('a save the server refuses says so and changes nothing on screen', async () => {
     const fetch = server([view(EMA), { __status: 400 }])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     await pick('average_kind', 'Simple (SMA)')
     expect(fetch.calls).toHaveLength(2)
@@ -151,9 +157,31 @@ describe('What Create Indicator remembers', () => {
 
   it('a member the server gives no answer to sees no card at all', async () => {
     server([{ __status: 403 }])
-    const { container } = render(<IndicatorMemoryCard />)
+    const { container } = mount()
     await flush()
     expect(container.textContent).toBe('')
+  })
+
+  // QA L11: the server answers these routes 403 for a member outside the Create Indicator cohort, so the card
+  // never asks for them (no console error, no wasted request), and asks once the server releases it.
+  it('a member Create Indicator is not released to: no request and no card; an admin or a released member is asked', async () => {
+    const fetch = server([view()])
+    const member = { user: { id: 'u2', role: 'member' }, cohorts: [] }
+    const { container, rerender } = mount(member)
+    await flush()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(container.textContent).toBe('')
+    // the cohort arrives on a later auth payload: the card asks then, once
+    rerender(<AuthContext.Provider value={{ ...member, cohorts: ['create-indicator'] }}><IndicatorMemoryCard /></AuthContext.Provider>)
+    await flush()
+    expect(fetch.calls).toHaveLength(1)
+    expect(fetch.calls[0]).toMatchObject({ url: MEMORY_URL, method: 'GET' })
+    expect(screen.getByTestId('indicator-memory-rows')).toBeTruthy()
+
+    expect(memoryAvailable({ user: { role: 'admin' }, cohorts: [] })).toBe(true)        // the server lets every admin in
+    expect(memoryAvailable({ user: { role: 'member' }, cohorts: ['terminal-next'] })).toBe(false)
+    expect(memoryAvailable({ user: null, cohorts: null })).toBe(false)
+    expect(memoryAvailable(null)).toBe(false)                                            // no auth payload yet: do not ask
   })
 
   it('the pieces', () => {
@@ -182,7 +210,7 @@ const termRow = (term) => screen.getByTestId('indicator-memory-terms').querySele
 describe('G6 — house definitions a member can make their own', () => {
   it('shows UCT\'s meaning, and theirs where they set one', async () => {
     server([withTerms(MINE20)])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     expect(screen.getByTestId('term-house-adr_percent').textContent).toContain('over the last 21 bars')
     expect(screen.getByTestId('term-mine-adr_percent').textContent).toContain('Yours: the average of (high - low) / close over the last 20 bars')
@@ -191,7 +219,7 @@ describe('G6 — house definitions a member can make their own', () => {
 
   it('setting a number PUTs it as a number; UCT\'s definition forgets it', async () => {
     const fetch = server([withTerms(), withTerms(MINE20), withTerms()])
-    render(<IndicatorMemoryCard />)
+    mount()
     await flush()
     fireEvent.click(within(termRow('adr_percent')).getByRole('button'))
     fireEvent.click(screen.getByRole('option', { name: 'Mine: 20 bars' }))

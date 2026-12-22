@@ -14,8 +14,8 @@ import { useContext, useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { AuthContext } from '../context/AuthContext'
 import {
-  PLACES_URL, RECORD_DEBOUNCE_MS, placeDeviceId, placeDeviceClass, placeFor, shouldSend, usePlaceDetail,
-  wireSectionOnScreen, placeRecordingStopped, stopPlaceRecording,
+  PLACES_URL, RECORD_DEBOUNCE_MS, placeDeviceId, placeDeviceClass, placeOnScreen, shouldSend, usePlaceDetail,
+  placeRecordingStopped, stopPlaceRecording,
 } from '../lib/places'
 import { WIRE_PATH } from '../lib/wireLink'
 
@@ -41,13 +41,7 @@ function send(place, { keepalive = false } = {}) {
 // The recorder's state lives in one object the effects own (`st`): what is on screen, the pending debounce, the last
 // place sent. Plain functions over it, so nothing reads a ref while rendering.
 function placeNow(st) {
-  const { loc, detail } = st
-  let d = detail
-  if (loc.pathname === WIRE_PATH) {
-    const s = wireSectionOnScreen()
-    if (s) d = { path: WIRE_PATH, anchor: s.anchor, anchorLabel: s.label }
-  }
-  return placeFor(loc, d, typeof document !== 'undefined' ? document.title : '')
+  return placeOnScreen(st.loc, st.detail)
 }
 
 function flush(st, opts) {

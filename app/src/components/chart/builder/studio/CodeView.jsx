@@ -14,6 +14,7 @@
 // ⛔ PURE PROPS: the conversation hook owns the change. Nothing here parses or applies on its own.
 
 import { shownPlotLabel } from '../../engine/labelText'
+import { EDIT_FORMULA, DISCARD_EDITS } from './studioWords'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { outputTreeOf } from '../../engine/outputType'
 import { printFormula } from '../../engine/ast/pine'
@@ -116,10 +117,10 @@ export default function CodeView({ def, revision, checkCode, applyCode, busy = f
             <button type="button" className={styles.gold} data-testid="create-indicator-code-apply"
               disabled={busy || !changedCount || !(check && check.ok)} onClick={apply}>Apply</button>
             <button type="button" className={styles.ghost} data-testid="create-indicator-code-revert"
-              disabled={!changedCount} onClick={() => setDrafts({})}>Revert</button>
+              disabled={!changedCount} onClick={() => setDrafts({})}>{DISCARD_EDITS}</button>
           </>
         )}
-        {onOpenEditor && <button type="button" className={styles.ghost} data-testid="create-indicator-code-editor" onClick={onOpenEditor}>Open in editor</button>}
+        {onOpenEditor && <button type="button" className={styles.ghost} data-testid="create-indicator-code-editor" onClick={onOpenEditor}>{EDIT_FORMULA}</button>}
       </div>
     </div>
   )

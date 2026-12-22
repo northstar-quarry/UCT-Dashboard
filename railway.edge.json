@@ -26,6 +26,8 @@
       "api/services/price_grain.py",
       "api/services/bars_hot_tier.py",
       "api/services/bars_liveness.py",
+      "api/data/bars_series_start.json",
+      "api/services/bars_series_start.py",
       "api/services/bars_sqlite.py",
       "api/services/bg_lane.py",
       "api/services/cache.py",

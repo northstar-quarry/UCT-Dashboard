@@ -122,7 +122,7 @@ describe('built: chips, flips and fire counts (C + A)', () => {
     const flip = chips.find((c) => c.dataset.kind === 'flip')
     expect(flip.textContent).toBe('the lowest low of the last 10 bars')
     expect(screen.getByTestId('create-indicator-fire-count').dataset.count).toBe('7')
-    expect(screen.getByTestId('create-indicator-fire-count').textContent).toBe('Fired 7 times in the last year')
+    expect(screen.getByTestId('create-indicator-fire-count').textContent).toBe('Happened 7 times in the last year')
     fireEvent.click(flip)
     const opts = screen.getAllByTestId('create-indicator-flip-option')
     expect(opts.map((o) => [o.dataset.current, o.querySelector('[data-testid="create-indicator-flip-count"]').textContent])).toEqual([

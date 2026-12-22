@@ -606,7 +606,9 @@ async function waitForPacks() {
     const was = left.length
     left = miss(JSON.parse(await ask('__sweep.packBuilds()', 30000)))
     if (left.length !== was) { moved = Date.now(); say(`   required packs: ${left.length ? `still ${left.join(' ')}` : 'all held'} after ${Math.round((Date.now() - t0) / 1000)} s`) }
-    else if (left.length && Date.now() - moved > 12 * 60000) { say('   required packs: nothing new in 12 minutes, the page is opened again'); await app.charts(); moved = Date.now() }
+    // (a first seed that stalls: 1 browser of 56 never got D in 15 minutes, 2026-12-22. A page opened again resumes the
+    // download from the bytes on disk and names the timeframes on screen again.)
+    else if (left.length && Date.now() - moved > 3 * 60000) { say(`   required packs: nothing new in 3 minutes (still ${left.join(' ')}), the page is opened again`); await app.charts(); moved = Date.now() }
     if (!left.length || existsSync(STOPFILE) || Date.now() - t0 > num('main-wait', 25) * 60000) break
     await sleep(5000)
   }

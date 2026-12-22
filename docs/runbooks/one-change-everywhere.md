@@ -154,6 +154,7 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | widgets (Home Screen) | n/a: no Home Screen | yes | yes | Today page / PWA icon |
 | share-target | n/a: paste or the browser extension | yes | yes | PWA share_target |
 | notification-actions (View chart / Dismiss / Snooze 1 hour on an alert notification) | **GAP**: toasts carry no buttons yet (8c, item 6) | yes (bridge v6) | conditional: with FCM, like native-push | click opens the alert; bell has Mark read |
+| live-activity (the lock-screen watch: one ticker with price, change and distance to the alert level) | n/a: no Lock Screen surface on a PC | yes (bridge v7): a Live Activity, Lock Screen + Dynamic Island, iOS 16.2+ | yes (bridge v7): one silent ongoing notification, no foreground service | no control is drawn; the chart, the watchlist and the price alert itself |
 
 ### 8b. Shell-only features with no site involvement (not in any contract)
 
