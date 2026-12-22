@@ -558,11 +558,12 @@ def table_reads(drawings: Any, tables: int = 2, rows: int = 12) -> List[List[Lis
     return out
 
 
-def _table_blanks(drawings: Any) -> Any:
-    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read."""
+def _table_blanks(drawings: Any, bars: Any = None) -> Any:
+    """(2026-12-21) how much of the run's table reads n/a (`door_table_blanks.blanks`); None when it cannot be read.
+    ``bars`` (2026-12-22): the bars run, so a row dated before the first of them is told apart."""
     try:
         from api.services import door_table_blanks
-        return door_table_blanks.blanks(drawings)
+        return door_table_blanks.blanks(drawings, bars)
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
 
@@ -882,7 +883,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "texts": drawn_texts(drawings),
                          "tables": table_reads(drawings),
-                         "blank": _table_blanks(drawings),
+                         "blank": _table_blanks(drawings, rows),
                          "newest": newest_placed(drawings),
                          **_placed(drawings, len(rows), parsed.get("dropped")),
                          "note": DRAWINGS_NOTE if drawings else None},

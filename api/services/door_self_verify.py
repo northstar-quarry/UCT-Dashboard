@@ -880,10 +880,16 @@ def member_level_every_bar(source: Any, meta: Mapping[str, Any], bars: Sequence[
     source = door_repair_choice.settings_spelled_out(source)
     found = [(f, op, k) for f, op, k in _FIELD_VS_SETTING_RX.findall(source)]
     found += [(f, _FLIPPED[op], k) for k, op, f in _SETTING_VS_FIELD_RX.findall(source)]
+    # ⭐⭐ (2026-12-22, rig FV2 set n, ask N041 a third time) a setting in millions is the same level: the draft wrote
+    # `bar.volume > bar.input.volM * 1e6` with a default of 9, the 9 was not the member's 9,000,000, and the build was
+    # sent back and came back narrower than the ask. ``scale``: one unit of the setting in the field's units
+    from api.services import door_false_findings
     out: List[Tuple[str, str, str, float, float]] = []
-    for field_, op, key in found:
+    for field_, op, key, scale in door_false_findings.with_scaled(source, found):
         spec = inputs.get(key)
         level = spec.get("default") if isinstance(spec, Mapping) else None
+        if isinstance(level, (int, float)) and not isinstance(level, bool):
+            level = level * scale
         if (not isinstance(level, (int, float)) or isinstance(level, bool) or not math.isfinite(level)
                 or not any(math.isclose(level, n, rel_tol=1e-6) for n in numbers)):
             continue
@@ -891,7 +897,7 @@ def member_level_every_bar(source: Any, meta: Mapping[str, Any], bars: Sequence[
         if len(vals) < EVERY_BAR_MIN or sum(1 for x in vals if _past(x, op, level)) < EVERY_BAR_SHARE * len(vals):
             continue
         moved = max(vals) * 2 + 1 if op.startswith(">") else min(vals) - abs(min(vals)) - 1
-        out.append((field_, op, key, float(level), moved))
+        out.append((field_, op, key, float(level), moved / scale))
     return out
 
 
@@ -2384,7 +2390,9 @@ HELD_HISTORY_HINT = ("Only {n} sessions were checked and the member's chart can 
 
 def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
     said = "; ".join(f.sentence for f in findings[:3])
-    hint = f" {DRAWINGS_REPAIR_HINT}" if any(f.code in DRAWING_CODES for f in findings) else ""
+    from api.services import door_false_findings   # (2026-12-22) each lane is told to draw in its own calls
+    hint = (f" {door_false_findings.drawings_hint(lane, DRAWINGS_REPAIR_HINT)}"
+            if any(f.code in DRAWING_CODES for f in findings) else "")
     if any(f.code == "plots-flat" and re.search(r"\((?:0|100)\)", f.sentence) for f in findings):
         # ⭐ (2026-12-11, flip study stats_table-023: a hold rate of 100 on every bar, the touch bar's own close) a rate
         # stuck at 0 or 100 is an outcome read on its own event bar
