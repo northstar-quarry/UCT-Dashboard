@@ -1425,13 +1425,32 @@ the main chunk's preload map naming the new lazy chunks: CI read 2,356,229 B on 
 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,356,225 -> 2,360,321 B (+4,096 B as ONE
 raise, about 4 KB of headroom), listed in `owner_raises`.
 
+## 2026-12-22: +4,096 B for the member door's sheet cycle (B1), owner standing approval
+
+The member door (`memberPane/memberPaneDefinition.js`) imported `buildDefinition` back through the `BuilderSheet`
+barrel, and the sheet imports the door through the member pane: a cycle. So did the authoring model (`authoring/model.js`,
+`applyPatch.js`, `conversationSave.js`, `builtinCopy.js`). A cycle let module order decide whether `buildDefinition` was
+a function yet when the door ran, and pine heavy's stockChartWiring B1 went red on some CI runs and green on others.
+Each module now imports the module that defines the name (`buildDefinition.js`, the new `documentParts.js`), and no
+module the sheet reaches imports the sheet (`memberPane/memberDoorNoSheetCycle.test.js`).
+
+No first-open code changed. Cutting the door loose from the sheet re-cut Rollup's shared chunks, as it did on #2254:
+`fontFamilies` left the list, `coarsePointer` and `captureSafety` split out, the main chunk grew 1,632 B, `tiptap`
+874 B and `TickerPopup` 745 B. In total that is +3,462 B, measured with `tools/notebook_perf_budgets.py --dist` on
+clean local builds (master at 4174b9070b): master 2,360,223 B (98 B of headroom), the change 2,363,685 B. The same cut drops the whole sheet
+(4 to 6 MB) from 146 lazy chunks: the door, the formulas page's Pine names, and the Pine export check. Raised by the
+owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"):
+max 2,360,321 -> 2,364,417 B (+4,096 B as ONE raise, 732 B of headroom), listed in `owner_raises`.
+
 ## 2026-12-22: +4,096 B for the full-localStorage fix (#5915), owner standing approval
 
 A member's localStorage filled with the per-ticker caches (`tmeta:*`, `tipo:*`), and then every write threw: a flag
 toggle never reached the outbox, the member vault move dropped the member's keys, and rollouts at 100% turned OFF. The
-fix writes through `lib/persistence/safeStorage.js` (write; on a full store evict caches only, retry once) from the
-flagged store, which is in the main chunk with every star, and the chart gates read `lib/persistence/rolloutBucket.js`.
-The boot prune that keeps the caches bounded is a lazy chunk loaded after the load event. CI read 2,362,516 B on the PR
-against the 2,360,321 B line (+2,195 B; master read 2,360,223 B). Raised by the owner's standing approval of budget
-raises, given 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,360,321 -> 2,364,417 B
-(+4,096 B as ONE raise, about 1.9 KB of headroom), listed in `owner_raises`.
+fix writes through `lib/persistence/safeStorage.js` (write; on a full store evict caches only, retry once; a per-ticker
+cache write on a full store asks for one idle eviction a minute at most) from the flagged store, which is in the main
+chunk with every star, together with the flagged store's legacy-adoption guard; the chart gates read
+`lib/persistence/rolloutBucket.js`. The boot prune that keeps the caches bounded is a lazy chunk loaded after the load
+event. CI read 2,362,516 B on the PR before its review fixes, against the 2,360,321 B line then (+2,195 B; master read
+2,360,223 B). Master has since raised the line to 2,364,417 B for the member door re-cut (732 B left), so this is ONE
+raise on top of it, by the owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get
+it done", then "always"): max 2,364,417 -> 2,368,513 B (+4,096 B), listed in `owner_raises`.

@@ -293,6 +293,9 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // negative whole number is carried — a rightward one is already `x[N]` in the
       // tree, and carrying it here too would shift it twice.
       ...(Number.isInteger(r.displace) && r.displace < 0 ? { displace: r.displace } : {}),
+      // ⭐ (pine/show-last-drawn) Pine `show_last = N`: the last N bars are drawn (`binder.js::lastBarsColumn`), the
+      // column is every bar's
+      ...(Number.isInteger(r.showLast) && r.showLast >= 0 ? { showLast: r.showLast } : {}),
       // …and its relation to a parameter, kept even at 0 bars so a later edit can
       // move it off 0 again.
       ...(r.displaceFrom ? { displaceFrom: { ...r.displaceFrom } } : {}),

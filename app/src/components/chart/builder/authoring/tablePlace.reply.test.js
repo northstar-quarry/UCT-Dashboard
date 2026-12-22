@@ -11,7 +11,7 @@ import { modelTurn } from './authoringSession'
 import { newAuthoringState } from './index'
 import { parseFormula } from '../../engine/ast/parse'
 import { tableSpecOfDefinition } from './tables'
-import { saidWithoutCorner, saidOfTables, cornerMetaOf, MOVED_CORNER_LINE, KEPT_CORNER_LINE } from './tablePlace'
+import { saidWithoutCorner, saidOfTables, cornerMetaOf, cornerLine, MOVED_CORNER_LINE, KEPT_CORNER_LINE, FREE_CORNER_LINE } from './tablePlace'
 import { definitionFromScript } from './jsScriptAnswer'
 import { tablePositionOf } from '../../engine/objectTableLook.js'
 import { loadSandbox, runScript } from '../../engine/jsLane/jsSandbox.js'
@@ -133,5 +133,20 @@ describe('the rule this rests on is still written down', () => {
   it('a position anybody named is never moved by the chart', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../engine/objectTableCorner.js'), 'utf8')
     expect(src).toMatch(/A position a script, a conversation or the member named is never moved/)
+  })
+})
+
+// (2026-12-22, 13 rig grades: "the corner that hides the fewest bars" read as jargon)
+describe('the corner is said in a member\'s words', () => {
+  it('THE CASE: neither line speaks of bars, and each says the corner may not be the one named', () => {
+    expect(MOVED_CORNER_LINE).toBe('The table sits in whichever corner covers the least of your chart, so it may not be the corner named here.')
+    expect(FREE_CORNER_LINE).toBe('The table sits in whichever corner covers the least of your chart. "Table position" in its settings puts it where you want it.')
+    for (const line of [MOVED_CORNER_LINE, FREE_CORNER_LINE, KEPT_CORNER_LINE]) expect(line).not.toMatch(/fewest|\bbars?\b|hides|\bauto\b|undefined|null|NaN/i)
+    expect(cornerLine({ tableCorner: 'free' }, 'The table is in the top right corner.')).toEqual([FREE_CORNER_LINE])
+    expect(saidWithoutCorner('The top right is where the table goes.', 'top_right', 'auto')).toBe(`The top right is where the table goes. ${MOVED_CORNER_LINE}`)
+  })
+  it('CONTROL: a table that kept its place is not told about corners', () => {
+    expect(saidWithoutCorner('The top right is where the table goes.', 'top_right', 'bottom_left')).toBe(`The top right is where the table goes. ${KEPT_CORNER_LINE}`)
+    expect(saidWithoutCorner('The table is at the top right.', 'top_right', 'top_right')).toBe('The table is at the top right.')
   })
 })

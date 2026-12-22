@@ -410,6 +410,11 @@ export default defineConfig({
     // grades of real scripts, roughly 1x headroom against a 2x runner variance: the margin above, again.
     // Files that need more still say so with `vi.setConfig({ testTimeout })` (c26OtherSymbol: 60 s).
     testTimeout: 30000,
+    // ⭐ hookTimeout 10000 (default) -> 30000 on 2026-12-22, the same margin one layer over: suites that run under BOTH
+    // bar sources re-import the whole StockChart graph in a `beforeAll` per mode (testing/barStoreModes.js), and on
+    // GitHub's runners that import crossed 10 s: dailyFirstPaintAcceptance `BARSTORE=false` "Hook timed out in
+    // 10000ms" on #5454, #5915 and #5917 the same morning (a rerun passed). A hung hook still fails, in 30 s.
+    hookTimeout: 30000,
     server: {
       deps: {
         // Alias the broken @picovoice/porcupine-web package to our test stub

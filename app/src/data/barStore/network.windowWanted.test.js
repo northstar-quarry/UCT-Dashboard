@@ -3,9 +3,14 @@
 // (historyLake/lane.js) beside the primes of the rows around it, each a first read at the edge. ECC 1m at 2016-06-11 sent 8
 // pieces 75-180 ms before Enter and the rest one by one as a place came free: 1.8 s, and Go waited on all of it.
 //   N1 a warm's window pieces are NOT wanted (CONTROL: the rows beside the front keep their turn), raced or not
-//   N2 a warm asked `wanted` has them wanted from its first piece; nothing else about the read changes (still a warm)
+//   N2 a warm asked `wanted` has them wanted from its first piece; its rank and race stay a warm's
 //   N3 the store facade carries `wanted` from ensure to the read (chart/dateWarm asks through it)
 //   N4 lakeEdgeWarmWindows hands the feed only the windows whose read asks the lake
+// ...AND ITS ORIGIN ASK LEAVES AS A CHART'S, NOT AS A `&warm=1` (2026-12-22, the date sweeps 12-21/12-22: the server serves a
+// warm on its warm lane, never the bars tier; the first ask of a dated window took TTFB p50 267 / p90 991 ms as a warm and
+// p50 157 / p90 208 as a chart's ask, and Go waited on it ~150-220 ms after the read-ahead left).
+//   N2 the wanted warm's origin ask has no `&warm=1` (CONTROL N1: a warm beside the front keeps it, raced or not)
+//   N5 ...on both paths to the origin: no lake path (the plain request), a lake that refuses (the race) (CONTROL: a plain warm)
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork } from './network'
@@ -54,9 +59,11 @@ describe('whose the lake pieces of a window warm are', () => {
       expect(lake.asks.length, `race ${race}`).toBe(1)
       expect(lake.asks[0].o.wanted(), `race ${race}: no chart waits on a warm`).toBe(false)
       expect(lake.asks[0].o.rank()).toBe(2)
+      expect(h.urls.length, `race ${race}`).toBe(1)
+      expect(h.urls[0], `race ${race}: a row beside the front stays a shed-able warm`).toMatch(/[?&]warm=1(?:&|$)/)
     }
   })
-  it('N2 a warm the member is about to go to (`wanted`): its pieces are a waiting chart\'s, and it is still a shed-able warm', async () => {
+  it('N2 a warm the member is about to go to (`wanted`): its pieces are a waiting chart\'s, and the origin is asked as a chart asks', async () => {
     const lake = lakeStub()
     const h = net(lake)
     const res = h.network.fetchOnce(K, { priority: 'background', warm: true, race: true, wanted: true })
@@ -66,8 +73,25 @@ describe('whose the lake pieces of a window warm are', () => {
     expect(lake.asks[0].key).toBe(K)
     expect(lake.asks[0].o.wanted(), 'asked at once, never among the background places').toBe(true)
     expect(h.urls.length, 'the lake refused: the origin answers, once').toBe(1)
-    expect(h.urls[0], 'the origin ask is still the warm it was').toMatch(/[?&]warm=1(?:&|$)/)
+    expect(h.urls[0], 'Go waits on this read: never the server\'s shed-able warm lane').not.toMatch(/[?&]warm=1(?:&|$)/)
+    expect(h.urls[0]).toMatch(/[?&]bars=\d+/)
     expect(h.urls[0]).toMatch(/[?&]to=2006-02-15/)
+  })
+  it('N5 every path to the origin: no lake (the plain request), a lake that refuses (the race) (CONTROL: a plain warm keeps `&warm=1`)', async () => {
+    const paths = {
+      'no lake': () => null,
+      'lake refuses': () => lakeStub(),
+    }
+    for (const [name, mk] of Object.entries(paths)) {
+      for (const wanted of [true, false]) {
+        const h = net(mk())
+        const res = h.network.fetchOnce(K, { priority: 'background', warm: true, race: true, ...(wanted ? { wanted: true } : {}) })
+        await h.flush(); await h.fire(0); await res
+        expect(h.urls.length, `${name}, wanted ${wanted}`).toBe(1)
+        if (wanted) expect(h.urls[0], `${name}: the front's read-ahead`).not.toMatch(/[?&]warm=1(?:&|$)/)
+        else expect(h.urls[0], `${name}: CONTROL, a warm beside the front`).toMatch(/[?&]warm=1(?:&|$)/)
+      }
+    }
   })
   it('N4 lakeEdgeWarmWindows: only the windows whose read asks the lake reach the feed; none, or no feed, resolves 0', async () => {
     const lake = lakeStub()
