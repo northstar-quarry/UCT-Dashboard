@@ -1449,7 +1449,7 @@ export default function IndicatorStudio({
 
       {conv.allowanceLeft !== null && conv.allowanceLeft < 0.5 && !(transcript.length && transcript[transcript.length - 1].gate === 'cost:user') && (
         <p className={styles.allowance} data-testid="create-indicator-allowance" role="status">
-          {conv.allowanceLeft <= 0 ? "Today's assistant allowance is used up. It renews each day." : `About ${Math.max(5, Math.round(conv.allowanceLeft * 100))}% of today's assistant allowance is left.`}
+          {conv.allowanceLeft <= 0 ? "Today's UCT Agent allowance is used up. It renews each day." : `About ${Math.max(5, Math.round(conv.allowanceLeft * 100))}% of today's UCT Agent allowance is left.`}
         </p>
       )}
       {laneClosedNote && <p className={styles.replyNote} role="note" data-testid="create-indicator-script-lane-closed">{SCRIPT_LANE_CLOSED_NOTE}</p>}
@@ -1469,7 +1469,7 @@ export default function IndicatorStudio({
         <MicButton value={message} onChange={setMessage} disabled={busy || saving || blocked} />
         <input ref={pictureInputRef} type="file" accept={PICTURE_ACCEPT} hidden data-testid="create-indicator-picture-input" onChange={pickPicture} />
         <button type="button" className={styles.linkBtn} data-testid="create-indicator-attach-picture" disabled={busy || saving || blocked}
-          title="Attach a picture of a chart: the assistant builds what it shows" onClick={() => pictureInputRef.current?.click()}>
+          title="Attach a picture of a chart: the UCT Agent builds what it shows" onClick={() => pictureInputRef.current?.click()}>
           {picture ? 'Change picture' : 'Picture'}</button>
         <button type="button" className={styles.send} data-testid="create-indicator-send"
           disabled={busy || saving || blocked || !(message.trim() || picture)} onClick={() => submit()}>Send</button>

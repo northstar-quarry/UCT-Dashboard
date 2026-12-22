@@ -1294,7 +1294,7 @@ export default function BuilderSheet({
       setStoreError(compute.kind === 'runtime'
         ? 'This indicator is a script drawn bar by bar, not a formula, so it cannot be edited here. Its script is unchanged.'
         : compute.kind === 'script'
-          ? 'This indicator is a JavaScript script, not a formula: change it by asking, with Modify with UCT Intelligence. It is unchanged.'
+          ? 'This indicator is a JavaScript script, not a formula: change it by asking, with Modify with the UCT Agent. It is unchanged.'
           : 'This indicator is not a formula, so it cannot be edited here. It is unchanged.')
       return
     }
