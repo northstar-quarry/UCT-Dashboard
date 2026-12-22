@@ -270,6 +270,18 @@ def offsite_tombstones(store) -> dict[str, str]:
     return out
 
 
+def existing(conn: sqlite3.Connection, user_id: str) -> dict[str, Any] | None:
+    """The tombstone already recorded for `user_id`, in `record_tombstone`'s shape, or None. Read only: the
+    row is left exactly as it is (its `deleted_at` is when the account was deleted)."""
+    try:
+        row = conn.execute(f"SELECT deleted_at, offsite_at FROM {TABLE} WHERE user_id = ?", (user_id,)).fetchone()
+    except sqlite3.Error:
+        return None
+    if row is None:
+        return None
+    return {"recorded": True, "offsite": bool(row[1]), "why": "already recorded", "deleted_at": row[0]}
+
+
 def tombstones_in(conn: sqlite3.Connection) -> dict[str, str]:
     """{user_id: deleted_at} recorded in a database (a restored snapshot carries its own)."""
     try:

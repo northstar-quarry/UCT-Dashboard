@@ -110,6 +110,9 @@ def run_rich_day(*, snapshot: bool = True, snap_spawn=None, r2=None) -> tuple:
         return mfp.Publisher(put=r2.put, get=r2.get, live=is_live, grace_s=5, roll_every=5, epoch=epoch,
                              now_ms=lambda: clock["ms"], prefix="live1m/", with_av=True, early_s=0,
                              daily=lambda d: rich_daily(d, clock["ms"] // 1000),
+                             # every frame at the grace (THE BURST's rules judge a regular-session minute against a busy
+                             # minute's rows: a fixture day of a handful of symbols would be all holes; tests/test_minute_frames.py)
+                             grace_max_s=0,
                              snapshot=snapshot, snap_spawn=snap_spawn)
 
     pubs = [make(1)]

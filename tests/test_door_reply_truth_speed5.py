@@ -103,7 +103,9 @@ def test_an_invented_hidden_plot_purpose_is_replaced(reply):
     out = conv.with_built_truth_said({"ok": True, "turn": "script", "reply": reply,
                                       "script": {"name": "x", "pine": K10_PINE}}, "label every golden cross")
     assert "alert" not in out["reply"].lower()
-    assert rc.HIDDEN_PLOT_REASON.strip() in out["reply"]
+    # (2026-12-21) no reason is put in its place: "a script here must plot at least one value" is no longer true
+    assert "must plot" not in out["reply"] and not hasattr(rc, "HIDDEN_PLOT_REASON")
+    assert "transparent" in out["reply"].lower()                 # the rest of the sentence stands
 
 
 def test_a_program_that_sets_an_alert_keeps_its_words():
@@ -113,12 +115,11 @@ def test_a_program_that_sets_an_alert_keeps_its_words():
     assert out["reply"] == K10_REPLY
 
 
-def test_the_pine_prompt_gives_the_true_reason():
+def test_the_pine_prompt_gives_no_false_reason_for_a_hidden_plot():
     from api.services import pine_authoring
-    assert "a hidden plot is there because a script here must plot at least one value" in pine_authoring.SYSTEM_RULES \
-        if hasattr(pine_authoring, "SYSTEM_RULES") else True
-    src = inspect.getsource(pine_authoring)
-    assert "a hidden plot is there for alerts" not in src
+    doc = pine_authoring.document()
+    assert "must plot at least one value" not in doc             # (2026-12-21) a drawing-only script runs here
+    assert "a hidden plot is there for alerts" not in inspect.getsource(pine_authoring)
 
 
 # ── 3. no internal catalogue code reaches a member ───────────────────────────────────────────────────────────────────

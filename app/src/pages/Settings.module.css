@@ -542,7 +542,9 @@
 .voiceCard[data-disabled='true'] { opacity: .45; cursor: default; }
 .voiceCardOn, .voiceCardOn:hover { background: var(--set-selected); border-color: var(--set-outline); }
 .voiceCardTop { display: flex; align-items: center; gap: 8px; min-height: 26px; }
-.voiceName { flex: 1; min-width: 0; font-weight: 650; font-size: 13px; color: var(--set-bright); }
+/* QA L8 (375px): with the 44px Play button in the row the name's box can be narrower than the name, and one
+   unbreakable word painted on under the button. It wraps inside its own box instead. */
+.voiceName { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.2; font-weight: 650; font-size: 13px; color: var(--set-bright); }
 .voiceCheck { color: var(--ut-gold); font-size: 12px; line-height: 1; } /* gold mix: the chosen ✓ */
 .voicePlay {
   flex: none; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; display: grid; place-items: center;
@@ -621,6 +623,13 @@
   :where(.page) :where(input[type='text'], input[type='url'], input[type='email'], input[type='password'], input[type='number'],
     input[type='search'], input[type='time'], input:not([type]), textarea, select) { font-size: 16px; }
   .sectionHeadIcon { display: none; }
+  /* QA pass 4 (2026-12-21): the profile row (photo, name and email, "Add photo") did not fit a phone: the button ran
+     off the card and the whole page panned sideways (45 px at 375, 30 px at 390, measured live). The row may shrink
+     now, and the button takes its own line under the name, clear of the photo. */
+  .avatarSection { flex: 1; min-width: 0; flex-wrap: wrap; row-gap: 10px; }
+  .profileWho { flex: 1 1 0; }
+  .profileEmail { overflow-wrap: anywhere; }
+  .avatarActions { flex: 1 0 100%; flex-direction: row; align-items: center; gap: 14px; padding-left: 80px; box-sizing: border-box; }
 }
 
 /* Touch tier (≤1024): finger-sized targets (rail: app/src/styles/tapFloor.test.js) */

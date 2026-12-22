@@ -52,6 +52,11 @@ MAX_PAYLOAD_BYTES = 3500
 TOKEN_TTL_SECONDS = 50 * 60
 MIN_REMINT_SECONDS = 20 * 60
 HTTP_TIMEOUT_SECONDS = 10.0
+#: The longest path a notification carries (`safe_path` cuts there). 600 = the longest view URL the site keeps
+#: (`member_places.URL_MAX`; a screener link alone can pass 300, the limit until 2026-12-21, and a cut link opens
+#: the wrong page). Title 120 + body 400 + this stay far under MAX_PAYLOAD_BYTES. A sender that must open EXACTLY
+#: the page it names (send_to_phone) refuses a longer path instead of sending a cut one.
+MAX_PATH_CHARS = 600
 _ID_RE = re.compile(r"^[A-Z0-9]{10}$")
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{2,154}$")
 #: An APNs device token is hex. Apple says not to assume its size; today it is 32 bytes (64 hex).
@@ -183,14 +188,17 @@ def _reset_token_cache_for_tests() -> None:
 def safe_path(url) -> str:
     """A same-origin path, or "/": the shell refuses anything else, and so does this."""
     if isinstance(url, str) and url.startswith("/") and not url.startswith("//") and "\\" not in url:
-        return url[:300]
+        return url[:MAX_PATH_CHARS]
     return "/"
 
 
 def build_payload(title: str, body: str, *, url=None, category: str = "general",
                   interruption_level: str = "active", badge: Optional[int] = None,
-                  actions: Optional[dict] = None) -> bytes:
+                  actions: Optional[dict] = None, sound: bool = True) -> bytes:
     """The notification JSON. Truncated, never refused (web_push.build_payload's rule).
+
+    `sound=False` leaves `aps.sound` out: the notification shows and makes no sound (Send to my phone: the member
+    sent it to themselves and is holding the phone; every alert keeps the default sound).
 
     `actions` (lane N, `app_alert_actions.describe`): the notification's buttons. `aps.category` names the button
     set the app registered (View chart / Dismiss, plus Snooze 1 hour on an indicator alert) and `uct` gains the ids
@@ -199,6 +207,8 @@ def build_payload(title: str, body: str, *, url=None, category: str = "general",
     alert = {"title": str(title or "UCT alert")[:120], "body": str(body or "")[:400]}
     aps: dict = {"alert": alert, "sound": "default", "thread-id": str(category)[:64],
                  "interruption-level": interruption_level}
+    if not sound:
+        del aps["sound"]
     if badge is not None:
         aps["badge"] = max(0, int(badge))
     uct: dict = {"v": 1, "kind": str(category)[:64], "url": safe_path(url)}

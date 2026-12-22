@@ -199,13 +199,17 @@ def world(tmp_path, monkeypatch):
             """auth.db tables their own modules create on first use."""
             from api.services import (inbound_alerts, alert_durability, web_push, app_push, device_login,
                                       member_sync, member_drafts, member_places, app_extensions, ai_consent,
-                                      indicator_support)
+                                      indicator_support, app_live_activity)
             from api.services.auth_db import ensure_session_evictions, get_connection
             from api.services.journal_two.broker import pending_revokes
+            # ai_consent remembers, per PROCESS, that it built its table: in a fresh auth.db it must build it
+            # again. (Found 2026-12-22: with any test that touched AI consent earlier in the same process,
+            # this fixture silently left the table out and the must-seed check below went red.)
+            ai_consent._reset_for_tests()
             conn = get_connection()
             try:
                 for m in (inbound_alerts, alert_durability, web_push, app_push, device_login, totp_service,
-                          app_extensions):
+                          app_extensions, app_live_activity):
                     conn.executescript(m._SCHEMA)
                 for ensure in (member_sync.ensure_schema, ensure_session_evictions, member_drafts.ensure_schema,
                                pending_revokes.ensure_table, at.ensure_table, ai_consent._ensure,
@@ -498,7 +502,8 @@ MUST_SEED = {
                 "j2_broker_users", "j2_broker_accounts", "voice_sessions", "voice_transcripts",
                 "support_tickets", "ticket_messages", "ticket_attachments", "activity_log", "page_views",
                 "feedback", "waitlist", "ltr_call_requests", "ai_consent", "app_extension_tokens",
-                "app_share_receipts", "app_push_devices", "web_push_subscriptions", "member_drafts",
+                "app_share_receipts", "app_push_devices", "app_live_activities", "web_push_subscriptions",
+                "member_drafts",
                 "member_places", "session_evictions", "user_alerts", "deletion_requests",
                 "indicator_gap_hits", "subscriptions"},
     "workspace_docs.db": {"workspace_doc_versions", "artifact_versions", "workspace_key_guard"},

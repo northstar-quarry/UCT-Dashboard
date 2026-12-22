@@ -87,27 +87,27 @@ plot(sma(close, len))`)))
 
   it('⛔ a segment that is NOT an assignment blocks the split entirely', () => {
     // ⛔⛔ ALL OR NOTHING, AND THIS IS THE ASSERTION THAT MATTERS. Splitting here
-    // would bind `a` and silently drop a `plot` the member wrote — a script that
-    // translates while missing an output it declared. It refuses instead.
-    const out = translatePine(src('a = 1, plot(close)'))
+    // would bind `a` and silently drop whatever the member wrote after the comma — a
+    // script that translates while missing a statement it declared. It refuses instead.
+    // (A bare expression is the segment that is not a statement; a whole CALL is one
+    // since CALL-RUN, pinned in `pine.callRun.test.js`.)
+    // `b` is read below: were the line split around the bare expression, it would be 2.
+    const out = translatePine(src('a = 1, b = 2, close > open\nplot(close > b ? 1 : 0)'))
     expect(out.ok).toBe(false)
-    expect(out.refusal).toBeTruthy()
+    expect(out.refusal.guard).toBe('pine:undefined')
   })
 
-  it('⚰️ …though the SENTENCE it refuses with is still the wrong one', () => {
-    // Pinned as a known defect rather than left to be rediscovered. The line binds
-    // whole, the `plot` is never collected, and the member is told the script
-    // "offers no plot" while a plot sits on the line they are reading.
+  it('⭐ `a = 1, plot(close)`: the plot beside a binding is collected (it was lost as "offers no plot")', () => {
+    // ⚰️ Pinned here as a known defect until CALL-RUN: the line bound whole, the `plot`
+    // was never collected, and the member was told the script "offers no plot" while a
+    // plot sat on the line they were reading.
     //
-    // ⛔ THE OBVIOUS FIX WAS WRITTEN AND REVERTED: refusing every top-level comma
-    // that cannot be split also refuses `screener(a), screener(b), …`, which the
-    // OWNER corpus uses and which translated fine — it cost that script its ten
-    // working outputs. Caught only because that snapshot pins OUTPUT COUNT beside
-    // the guard; a gate on the guard alone would have called the regression green.
-    // Fixing the sentence needs a reader that knows which segments are outputs,
-    // which is a different job from splitting bindings.
+    // ⛔ REFUSING every top-level comma that cannot be split was written and reverted:
+    // it also refused `screener(a), screener(b), …`, which the OWNER corpus uses. The
+    // fix is the reader that knows a whole call is a statement (`isCallSegment`).
     const out = translatePine(src('a = 1, plot(close)'))
-    expect(out.refusal.guard).toBe('pine:no-output')
+    expect(out.refusal).toBe(null)
+    expect(out.outputs.map((o) => o.formula)).toEqual(['close'])
   })
 
   it('⛔ and a line with an indented block beneath it never splits', () => {

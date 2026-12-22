@@ -190,6 +190,9 @@
   text-align: center;
   gap: 8px;
   padding: 2px 24px 4px;
+  /* The room of a two-line quote, its author and Save: held while the quote loads (.quoteHold) and kept as a floor once
+     it is in (.quoteBody), from this one number, so the block never gives room back. */
+  --quote-room: 110px;
 }
 .quoteLabel {
   font-family: var(--font-mono);
@@ -212,6 +215,19 @@
   color: var(--text-muted);
   font-size: var(--text-sm);
   letter-spacing: 0.3px;
+}
+/* The quote's room while it loads (MorningWire.jsx QuoteOfTheDay): a two-line quote, its author and Save. */
+.quoteHold { min-height: var(--quote-room); }
+/* ...and the loaded quote in the same room at least (a short quote sits centred in it; a long one still grows). The
+   banner's own column layout, restated, because the quote's three parts are this box's children now. */
+.quoteBody {
+  min-height: var(--quote-room);
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 .quoteAuthor {
   font-family: var(--font-mono);
@@ -1500,6 +1516,8 @@
 /* ✎ note button: gold-tinted, brighter once a note exists */
 :global(.rd-fb button.rd-fb-note) { color: var(--ut-gold); font-size: var(--text-md); }
 :global(.rd-fb button.rd-fb-note-has) { opacity: 1; }
+/* Send to my phone (Lane P, components/wire/WireSectionSend.jsx): a segment's phone button, gold like the note pencil. */
+:global(.rd-fb button[data-send-phone]) { color: var(--ut-gold); }
 
 /* Overall-brief feedback bar (appended after the monologue) */
 :global(.rd-overall-fb) {

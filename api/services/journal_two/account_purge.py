@@ -338,6 +338,11 @@ _DIRECT_USER_TABLES = (
     # module, so on a pod where no phone ever minted one each is a "no such table" no-op.
     "app_extension_tokens",
     "app_share_receipts",
+    # The phone apps' running lock-screen watches (app_live_activity.py, uct-ios lane L, auth.db, no foreign
+    # key to users): the member's id, the watched symbol, their alert level and the push token that reaches
+    # the watch. A row lives 8 hours at most; an account deletion does not wait for that. Created lazily by
+    # that module, so on a pod where no phone ever registered one it is a "no such table" no-op.
+    "app_live_activities",
     # The journal's change counter (journal_two/data_version.py). LAST ON PURPOSE: the deletes
     # above fire the triggers that write this row, so purging it any earlier lets a later
     # delete put it back. Rail: tests/test_journal_data_version.py.
