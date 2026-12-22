@@ -59,8 +59,8 @@ def plan(inp: dict) -> dict:
     pairs = number(inp, "pairs", 8, 1, 16)
     minutes = number(inp, "minutes", 12, 3, 30)
     device = str(inp.get("device") or "slow").strip()
-    if device not in ("slow", "normal"):
-        raise Refused("device: slow or normal")
+    if device not in ("slow", "normal", "slow-soft"):
+        raise Refused("device: slow, normal or slow-soft")
     return {"tag": tag, "base_sha": base, "cand_sha": base if aa else cand, "aa": aa, "branch": "" if aa else branches["branch"],
             "base_branch": branches["base_branch"], "pairs": list(range(1, pairs + 1)), "parallel": min(pairs, number(inp, "parallel", 4, 1, 8)),
             "minutes": minutes, "seed": number(inp, "seed", 1797480000, 0, 4294967295), "device": device, "timeout": minutes + OVERHEAD_MIN}

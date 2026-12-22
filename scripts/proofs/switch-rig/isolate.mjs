@@ -11,8 +11,9 @@
 //      neither overwrite each other's board nor meet each other's 409. Bars, quotes, lists, search: the real path.
 //   3. the load this browser puts on production: requests a minute by family, and every 429 / 503 it was answered.
 //
-// ⛔ The repo is PUBLIC and so are its logs and artifacts: nothing here reads a cookie, a request header or a response
-// header other than X-Workspace-Doc; a preference VALUE never leaves this process (only key names and sizes are kept).
+// ⛔ The repo is PUBLIC and so are its logs and artifacts: nothing here reads a cookie or a request header, and of the
+// response headers only X-Workspace-Doc (the board revision) and cf-cache-status (did the edge answer from its cache);
+// a preference VALUE never leaves this process (only key names and sizes are kept).
 import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { extname, join, sep } from 'node:path'
@@ -214,7 +215,9 @@ export async function installNet({ c, run, base, dist = null, isolate = 'browser
 
   // ── the load: requests a minute by family (the busiest minute and the mean), 429 / 503 answers, and (isolated) every
   // other WRITE the page sends to the shared account, as `METHOD /path` with ids blanked: never a query, a body or a header
-  const t0 = Date.now(), perMin = {}, refused = {}, fam = new Map()
+  const t0 = Date.now(), perMin = {}, refused = {}, fam = new Map(), byPath = {}, edge = {}
+  // `/api/bars/NVDA?tf=5` counts as /api/bars: the route, never a symbol, an id or a query
+  const routeOf = (p) => p.split('/').slice(0, p.startsWith('/api/seed/') ? 4 : 3).join('/').slice(0, 40)
   c.on((m) => {
     if (m.method === 'Network.requestWillBeSent') {
       const rq = m.params.request || {}
@@ -225,17 +228,22 @@ export async function installNet({ c, run, base, dist = null, isolate = 'browser
       if (fam.size > 5000) for (const k of fam.keys()) { fam.delete(k); if (fam.size <= 2500) break }
       const minute = Math.floor((Date.now() - t0) / 60000);
       ((perMin[f] ||= {})[minute] = (perMin[f][minute] || 0) + 1)
+      const route = routeOf(p); if (byPath[route] || Object.keys(byPath).length < 80) byPath[route] = (byPath[route] || 0) + 1
       if (iso && rq.method && !['GET', 'HEAD', 'OPTIONS'].includes(rq.method) && !(p === '/api/auth/preferences' || p.startsWith('/api/workspace/doc'))) {
         const w = `${rq.method} ${p.replace(/\/(?:[0-9a-f-]{16,}|\d+)(?=\/|$)/gi, '/<id>').replace(/\/[A-Z][A-Z0-9.-]{0,9}(?=\/|$)/g, '/<sym>')}`
         if (Object.keys(iso.passedWrites).length < 60 || iso.passedWrites[w]) iso.passedWrites[w] = (iso.passedWrites[w] || 0) + 1
       }
     } else if (m.method === 'Network.responseReceived') {
       const st = m.params.response && m.params.response.status
-      if (st === 429 || st === 503) { const f = fam.get(m.params.requestId) || 'unknown'; ((refused[f] ||= {})[st] = (refused[f][st] || 0) + 1) }
+      const f = fam.get(m.params.requestId)
+      if (st === 429 || st === 503) ((refused[f || 'unknown'] ||= {})[st] = (refused[f || 'unknown'][st] || 0) + 1)
+      // who answered: the edge's cache (HIT and its kin), or the origin behind it (MISS, DYNAMIC, BYPASS, EXPIRED, none)
+      if (f) { const h = m.params.response.headers || {}, cs = String(h['cf-cache-status'] || h['CF-Cache-Status'] || 'none').toLowerCase().slice(0, 12); ((edge[f] ||= {})[cs] = (edge[f][cs] || 0) + 1) }
     }
   })
   const load = () => {
-    const minutes = Math.max(1, Math.ceil((Date.now() - t0) / 60000)), out = { minutes, families: {}, refused }
+    const minutes = Math.max(1, Math.ceil((Date.now() - t0) / 60000))
+    const out = { minutes, families: {}, refused, edgeCache: edge, routes: Object.fromEntries(Object.entries(byPath).sort((a, b) => b[1] - a[1]).slice(0, 25)) }
     for (const [f, by] of Object.entries(perMin)) { const v = Object.values(by), total = v.reduce((a, b) => a + b, 0); out.families[f] = { total, peakPerMin: Math.max(...v), meanPerMin: Math.round(total / minutes) } }
     return out
   }

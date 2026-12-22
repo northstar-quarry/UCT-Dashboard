@@ -27,6 +27,7 @@
 //     --pace P        stress (35 ms after each key, 120 ms more before Enter) | person (a key every 180 ms, Enter 200 ms after)
 //     --settle-grace-min N  (default 5) a closed bar that closed at most N minutes before the switch is SETTLING: counted apart
 //     --cpu-throttle N --device-memory N --cores N   the device tier (CDP emulation; the throttle is proven by a timed loop)
+//     --cpu-target-ms N   the throttle chosen so the timed loop takes ~N ms HERE (a tier that is a speed, whatever the CPU)
 //     --require-packs L   before timing, wait (--main-wait min, default 25) until the device HOLDS every slot of L
 //     --no-wait-main  --packs-from F  --pack-timeline  --typed-only  --ls K=V  --ls-unset K  --info-every   (as the PC rig)
 //     --slot N        1-8: the DevTools port 9340+N (two sweeps on one machine)   --tag T  names this run's list
@@ -59,7 +60,7 @@ for (let i = 2, v = process.argv; i < v.length; i++) {
   opt[m[1]] = m[2] !== undefined ? m[2] : v[i + 1] !== undefined && !v[i + 1].startsWith('--') ? v[++i] : true
 }
 const KNOWN = new Set(['smoke', 'full', 'minutes', 'dist', 'ledger', 'fresh', 'list', 'observe', 'hang', 'strict', 'seed', 'out', 'settle', 'type-gap', 'enter-gap', 'pace', 'wide', 'surfaces', 'popular', 'settle-grace-min',
-  'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor'])
+  'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor', 'cpu-target-ms', 'chrome-flag'])
 for (const k of Object.keys(opt)) if (!KNOWN.has(k)) { console.log(`unknown option --${k}`); process.exit(2) }
 const num = (k, d) => {
   if (opt[k] === undefined || opt[k] === true) return d
@@ -92,7 +93,13 @@ const STATE = join(OUT, 'state'); mkdirSync(STATE, { recursive: true })
 const LEDGER = path('ledger', join(STATE, 'ledger.jsonl'))
 if (opt.popular && opt.wide) { console.log('--popular or --wide, not both'); process.exit(2) }
 const PROFILE = path('profile', null)
-const CPU = num('cpu-throttle', 1), DEVMEM = num('device-memory', null), CORES = num('cores', null)
+let CPU = num('cpu-throttle', 1)
+const DEVMEM = num('device-memory', null), CORES = num('cores', null)
+// --cpu-target-ms N: the throttle is CHOSEN so the calibration loop takes about N ms on this machine (the PC rig's slow tier,
+// 3x on its CPU, is ~470 ms). GitHub's runners are not one CPU: the same loop took 157 ms on one and 326 ms on another
+// (2026-12-22), so a fixed 3x made the second a 6x-slow device with nothing at 60 ms left to measure.
+const CPU_TARGET = num('cpu-target-ms', null)
+if (CPU_TARGET != null && (CPU !== 1 || CPU_TARGET < 50 || CPU_TARGET > 5000)) { console.log('--cpu-target-ms 50-5000, and not with --cpu-throttle'); process.exit(2) }
 const kv = (s) => (s && s !== true ? String(s).split(',').filter(Boolean) : [])
 const LS_SET = Object.fromEntries(kv(opt.ls).map((x) => { const i = x.indexOf('='); if (i < 1) { console.log(`--ls K=V, not ${x}`); process.exit(2) } return [x.slice(0, i), x.slice(i + 1)] }))
 const LS_UNSET = kv(opt['ls-unset'])
@@ -120,6 +127,10 @@ const HEADLESS = opt.headless === undefined || opt.headless === true ? process.p
 const CHROME_VERSION = HEADLESS ? (opt['chrome-version'] && opt['chrome-version'] !== true ? String(opt['chrome-version']) : chromeVersionOf(chromeBinary())) : ''
 let LAUNCH_ARGS = ['--disable-features=CalculateNativeWinOcclusion']
 if (HEADLESS) { try { LAUNCH_ARGS = headlessArgs(CHROME_VERSION) } catch (e) { console.log(e.message); process.exit(2) } }
+// --chrome-flag=F[,F]: a browser switch for a measurement of the rig itself, from this list only
+const CHROME_FLAGS = (opt['chrome-flag'] && opt['chrome-flag'] !== true ? String(opt['chrome-flag']).split(',').filter(Boolean) : [])
+for (const f of CHROME_FLAGS) if (!['--disable-gpu', '--disable-gpu-compositing', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'].includes(f)) { console.log(`--chrome-flag: ${f} is not one this rig passes on`); process.exit(2) }
+LAUNCH_ARGS.push(...CHROME_FLAGS)
 const meta = { packsWaitSec: null, mainWaitSec: null }
 let net = null                                   // isolate.mjs: the build served, the board held here, the request counts
 
@@ -607,7 +618,7 @@ async function waitForPacks() {
 
 async function main() {
   say(`SWEEP ${stamp}\n   out ${OUT}\n   dist ${DIST}, seed ${SEED}, limit ${MINUTES} min, surfaces ${SURFACES.join(' ')}`)
-  say(`   slot ${SLOT}: port ${PORT}, tag ${TAG}, isolation ${ISOLATE}, ${HEADLESS ? `headless Chrome ${CHROME_VERSION}` : 'a window'}, ${process.env.GITHUB_ACTIONS ? 'a GitHub runner' : 'a local machine'} (${os.cpus().length} cores, ${Math.round(os.totalmem() / 1e9)} GB, load ${os.loadavg()[0].toFixed(1)})`)
+  say(`   slot ${SLOT}: port ${PORT}, tag ${TAG}, isolation ${ISOLATE}, ${HEADLESS ? `headless Chrome ${CHROME_VERSION}` : 'a window'}${CHROME_FLAGS.length ? ` (${CHROME_FLAGS.join(' ')})` : ''}, ${process.env.GITHUB_ACTIONS ? 'a GitHub runner' : 'a local machine'} (${os.cpus().length} cores, ${Math.round(os.totalmem() / 1e9)} GB, load ${os.loadavg()[0].toFixed(1)})`)
   say(`   profile: ${PROFILE ? 'the one given (kept: its owner removes it)' : 'a throwaway (removed at the end)'}${CPU !== 1 ? `, CPU throttled ${CPU}x` : ''}${DEVMEM != null ? `, deviceMemory ${DEVMEM}` : ''}${CORES != null ? `, cores ${CORES}` : ''}`)
   // (a deploy restarts production several times a day: a sign-in answered 502 / 503 in that minute is asked again)
   for (let attempt = 1; ; attempt++) {
@@ -647,8 +658,13 @@ async function main() {
   }
   if (DEVMEM != null) await app.c.send('Page.addScriptToEvaluateOnNewDocument', { source: `try{Object.defineProperty(Navigator.prototype,'deviceMemory',{get(){return ${Number(DEVMEM)}},configurable:true})}catch{}` })
   if (CORES != null) await app.c.send('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: CORES }).then(() => say(`   cores: ${CORES} (emulated)`), (e) => say(`   CORES NOT EMULATED: ${e.message}`))
+  if (CPU_TARGET != null) {
+    calib.before = await calibrate(); calib.target = CPU_TARGET
+    CPU = Math.max(1, Math.min(6, Math.round(100 * CPU_TARGET / calib.before) / 100))
+    say(`   CPU: the fixed loop takes ${calib.before} ms on this machine; throttled ${CPU}x to reach ~${CPU_TARGET} ms`)
+  }
   if (CPU !== 1) {
-    calib.before = await calibrate()
+    calib.before = calib.before ?? await calibrate(); calib.rate = CPU
     await app.c.send('Emulation.setCPUThrottlingRate', { rate: CPU })
     calib.after = await calibrate()
     say(`   CPU throttle ${CPU}x: a fixed loop took ${calib.before} ms, ${calib.after} ms throttled (x${(calib.after / calib.before).toFixed(2)})`)

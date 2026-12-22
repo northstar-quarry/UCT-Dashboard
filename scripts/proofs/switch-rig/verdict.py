@@ -244,7 +244,7 @@ def tol_of(sd_d, k):
 
 def load_facts(pairs):
     """What the browsers asked of production: per family the busiest minute of any browser, the mean, and 429/503 answers."""
-    fam, refused, waits, n = {}, {}, [], 0
+    fam, refused, waits, n, routes, edge = {}, {}, [], 0, {}, {}
     for p in pairs:
         for side in ("base", "cand"):
             m = ((p["meta"].get("sides") or {}).get(side) or {}).get("meta") or {}
@@ -258,10 +258,15 @@ def load_facts(pairs):
             for f, by in (ld.get("refused") or {}).items():
                 for st, c in by.items():
                     refused[f"{f} {st}"] = refused.get(f"{f} {st}", 0) + c
+            for r, c in (ld.get("routes") or {}).items():
+                routes[r] = routes.get(r, 0) + c
+            for f, by in (ld.get("edgeCache") or {}).items():
+                for st, c in by.items():
+                    edge.setdefault(f, {})[st] = edge.setdefault(f, {}).get(st, 0) + c
             if m.get("packsWaitSec") is not None:
                 waits.append(m["packsWaitSec"])
     return {"browsers": n, "families": {f: {"peakPerMin": v["peak"], "meanPerMin": round(sum(v["mean"]) / len(v["mean"])) if v["mean"] else 0} for f, v in fam.items()},
-            "refused": refused, "packsWaitSec": {"min": min(waits), "median": pct(waits, 50), "max": max(waits)} if waits else None}
+            "refused": refused, "routes": dict(sorted(routes.items(), key=lambda kv: -kv[1])[:12]), "edgeCache": edge, "packsWaitSec": {"min": min(waits), "median": pct(waits, 50), "max": max(waits)} if waits else None}
 
 
 def f0(x):
@@ -409,6 +414,13 @@ def load_lines(facts):
     fam = facts["families"]
     out = ["", f"load on production: {facts['browsers']} signed-in browsers; requests a minute per browser, busiest minute (mean): " + ", ".join(
         f"{f} {v['peakPerMin']} ({v['meanPerMin']})" for f, v in sorted(fam.items())) + f"; HTTP 429/503 answers: {facts['refused'] or 'none'}"]
+    if facts.get("routes"):
+        out.append("busiest routes, requests in all browsers together: " + ", ".join(f"{r} {c}" for r, c in facts["routes"].items()))
+    for f, by in sorted((facts.get("edgeCache") or {}).items()):
+        tot = sum(by.values())
+        if tot and f in ("market-data", "seed"):
+            hit = sum(c for st, c in by.items() if st in ("hit", "revalidated", "updating", "stale"))
+            out.append(f"{f}: {100 * hit / tot:.0f}% answered by the edge's cache ({', '.join(f'{st} {c}' for st, c in sorted(by.items(), key=lambda kv: -kv[1]))})")
     if facts.get("packsWaitSec"):
         w = facts["packsWaitSec"]
         out.append(f"device packs on a new profile: held after {w['min']:.0f}-{w['max']:.0f} s (median {w['median']:.0f} s), before anything was timed")

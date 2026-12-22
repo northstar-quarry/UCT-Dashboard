@@ -86,10 +86,10 @@ on:
         required: false
         default: '1797480000'
       device:
-        description: "slow = 3x CPU throttle, 4 GB device memory, 4 cores (the PC rig's low-end tier); normal = the runner as it is"
+        description: "slow = the PC rig's low-end tier (CPU throttled to the PC's 3x speed, 4 GB device memory, 4 cores); normal = the runner as it is; slow-soft = slow without Chrome's software GL (a measurement of the rig itself)"
         required: false
         type: choice
-        options: [slow, normal]
+        options: [slow, normal, slow-soft]
         default: slow
   pull_request:
     paths:

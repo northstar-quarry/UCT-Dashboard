@@ -43,7 +43,11 @@ import export_rows  # noqa: E402
 # sweep never opens) always waits the app's random 0-10 minute start
 PACKS = "1,5,15,30,60,D,W,M,x1,x5,x15,x30,x60"
 MAIN_WAIT_MIN = 15
-TIERS = {"slow": ["--cpu-throttle", "3", "--device-memory", "4", "--cores", "4"], "normal": []}
+# slow = the PC rig's low-end tier (3x CPU throttle, deviceMemory 4, 4 cores), with the throttle CHOSEN per runner so its
+# timed loop takes ~470 ms as on the PC (sweep.mjs --cpu-target-ms: the runners are not one CPU). slow-soft = the same
+# without Chrome's software GL (a measurement of the rig's own CPU cost). normal = the runner as it is.
+SLOW = ["--cpu-target-ms", "470", "--device-memory", "4", "--cores", "4"]
+TIERS = {"slow": SLOW, "slow-soft": [*SLOW, "--chrome-flag=--disable-gpu"], "normal": []}
 SIDES = ("base", "cand")
 
 
