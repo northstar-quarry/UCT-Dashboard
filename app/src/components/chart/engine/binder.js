@@ -75,7 +75,7 @@ import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, applyAxisTenancy } from './place
 import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
-import { markersFor, createMarkerLayer } from './markerPrimitive'
+import { markersFor, createMarkerLayer, marks as marksBar } from './markerPrimitive'
 import { markerTextFormatOf } from './markerValueText'
 import { MILLIONS_FORMAT, readsInMillions } from './memberReadings.js'
 import { createGlowPrimitive } from './glowPrimitive'
@@ -879,6 +879,27 @@ function isConditionOutput(def, key) {
  *  draws, so a glyph above / below / on it sits inside the pane's own range. */
 const GLYPH_HOST_POOLS = new Set(['line', 'area', 'baseline', 'histogram', 'columns'])
 
+/** Placed in the price pane, and not on a "No scale" of its own there. */
+const onCandlesScale = (pl, priceIndex) => pl.paneIndex === priceIndex
+  && !(typeof pl.scaleId === 'string' && pl.scaleId.startsWith(PIN_SCALE_PREFIX))
+
+/** ⭐ (2026-12-22) A MARK AT A PRICE OF ITS OWN (`plots[].marker.at`) OFF THE CANDLES' SCALE: its y is that price, so its own
+ *  series holds the prices it marks (`markPricePoints`) and frames the pane with them. ⚰️ The series held the output's 1,
+ *  so a pane was scaled 0..1, or to the line beside it alone, and a mark at 70 stood off it. */
+const standsAtOwnPrice = (plot, pl, priceIndex) => !!plot && plot.style === 'markers' && !!plot.marker
+  && typeof plot.marker.at === 'string' && !onCandlesScale(pl, priceIndex)
+
+/** The rows of that series: a marked bar's price, in the colour its own row has, and nothing on any other bar. Kept while
+ *  what it is made of is unchanged, as every other row array here is. */
+const markPriceMemo = new WeakMap()
+function markPricePoints(rows, column, at) {
+  const m = markPriceMemo.get(rows)
+  if (m && m.column === column && m.at === at) return m.points
+  const points = rows.map((r, i) => (marksBar(column[i]) && Number.isFinite(at[i]) ? { ...r, value: at[i] } : { time: r.time }))
+  markPriceMemo.set(rows, { column, at, points })
+  return points
+}
+
 /**
  * ⭐⭐ 2026-11-17 (backlog row 41) — WHAT AN EVENT GLYPH RIDES, per binding.
  *
@@ -886,31 +907,34 @@ const GLYPH_HOST_POOLS = new Set(['line', 'area', 'baseline', 'histogram', 'colu
  * glyph, or a glyph on a yes/no output). Such a glyph needs a HOST whose values
  * are on the scale, and its own 0/1 series then leaves the autoscale walk
  * (`pool.seriesOptionsForPlot`, `markerOnHost`):
- *   - `'price'` on pane 0: the chart's own price series, as an above / below
+ *   - `'price'` on the price pane (`priceIndex`: not pane 0 once the member moves a
+ *     pane above it): the chart's own price series, as an above / below
  *     glyph already did (BATCH 2), so "on the bar" is on the candle;
  *   - an INDEX into `bind` in any other pane: the first visible line-family plot
  *     of the SAME instance on the same pane and scale (the line the event is
  *     about, e.g. a new high of the relative strength line);
- *   - `null`: no host — a glyph with a y (`inBar` on a number), or a pane of
- *     markers only, whose column is all that frames the pane. Unchanged.
+ *   - `null`: no host — a glyph with a y (`inBar` on a number, or a mark at a price
+ *     of its own, `standsAtOwnPrice`), or a pane of markers only, whose column is all
+ *     that frames the pane. A value the legend alone shows (`readingOnly`) is no line.
  *
  * Pure over `bind` and the resolved placements, so it is decided BEFORE pass one
  * builds any series option.
  */
-export function eventGlyphHosts(bind, settled, { isCondition = isConditionOutput } = {}) {
+export function eventGlyphHosts(bind, settled, { isCondition = isConditionOutput, priceIndex = 0 } = {}) {
   return bind.map((b, i) => {
     const pl = settled[i]
     if (!b || !pl || !b.plot || plotHiddenAt(b.plot, b.def, b.inst && b.inst.inputs)) return null
     if (!markerIsEvent(b.plot, isCondition(b.def, b.plot.key))) return null
     // ⛔ PINNED TO "No scale" (`placement.pinScaleOf`) the candles' map is the wrong one: such a glyph
     // rides a sibling on the instance's own scale, found below, or keeps its own column.
-    if (pl.paneIndex === 0 && !(typeof pl.scaleId === 'string' && pl.scaleId.startsWith(PIN_SCALE_PREFIX))) return 'price'
+    if (onCandlesScale(pl, priceIndex)) return 'price'
+    if (standsAtOwnPrice(b.plot, pl, priceIndex)) return null
     for (let j = 0; j < bind.length; j++) {
       const o = bind[j]
       const op = settled[j]
       if (j === i || !o || !op || o.instanceId !== b.instanceId) continue
       if (!o.plot || plotHiddenAt(o.plot, o.def, o.inst && o.inst.inputs) || o.plot.style === 'markers') continue
-      if (!GLYPH_HOST_POOLS.has(o.poolKey)) continue
+      if (!GLYPH_HOST_POOLS.has(o.poolKey) || o.plot.readingOnly === true) continue
       if (op.paneIndex !== pl.paneIndex || op.scaleId !== pl.scaleId) continue
       return j
     }
@@ -926,10 +950,10 @@ export function eventGlyphHosts(bind, settled, { isCondition = isConditionOutput
  * hold there; with none, a histogram host's own base (0 unless the plot names one). `null` where nothing stands: no glyph,
  * as before. Only for a sibling host; the price host is every bar's candle.
  */
-export function glyphStandColumn(bind, settled, i, columns, n, position) {
+export function glyphStandColumn(bind, settled, i, columns, n, position, priceIndex = 0) {
   const b = bind[i]
   const pl = settled[i]
-  const host = b && pl ? eventGlyphHosts(bind, settled)[i] : null
+  const host = b && pl ? eventGlyphHosts(bind, settled, { priceIndex })[i] : null
   if (!Number.isInteger(host)) return null
   const cols = []
   for (let j = 0; j < bind.length; j++) {
@@ -937,7 +961,7 @@ export function glyphStandColumn(bind, settled, i, columns, n, position) {
     const op = settled[j]
     if (j === i || !o || !op || o.instanceId !== b.instanceId) continue
     if (!o.plot || plotHiddenAt(o.plot, o.def, o.inst && o.inst.inputs) || o.plot.style === 'markers') continue
-    if (!GLYPH_HOST_POOLS.has(o.poolKey)) continue
+    if (!GLYPH_HOST_POOLS.has(o.poolKey) || o.plot.readingOnly === true) continue
     if (op.paneIndex !== pl.paneIndex || op.scaleId !== pl.scaleId) continue
     const c = columns.get(o.key)
     if (c) cols.push(c)
@@ -3386,7 +3410,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       ? tenancy.value
       : resolved.map((r) => (r && r.ok ? r.value : null))
     // ⭐ ROW 41 — every event glyph's host, decided before any series option is.
-    const glyphHosts = eventGlyphHosts(bind, settled)
+    // Same priceIndex default as placement's priceIndexOf.
+    const _priceIdx = ctx.paneLayout && Number.isInteger(ctx.paneLayout.priceIndex) && ctx.paneLayout.priceIndex >= 0
+      ? ctx.paneLayout.priceIndex : 0
+    const glyphHosts = eventGlyphHosts(bind, settled, { priceIndex: _priceIdx })
     const hasPriceHost = typeof ctx.priceSeries === 'function'
     for (let bi = 0; bi < bind.length; bi++) {
       const b = bind[bi]
@@ -3401,9 +3428,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // axis format (`ctx.mainPriceFormat`, StockChart's `priceFormat` prop). The library
       // formats an axis with the series on it added FIRST, and an MA is usually added
       // before the price series, so an MA left at 2 decimals printed "825000.00" on the
-      // axis of a whole-number count. Same priceIndex default as placement's priceIndexOf.
-      const _priceIdx = ctx.paneLayout && Number.isInteger(ctx.paneLayout.priceIndex) && ctx.paneLayout.priceIndex >= 0
-        ? ctx.paneLayout.priceIndex : 0
+      // axis of a whole-number count.
       const _onCandleAxis = scaleId === 'right' && paneIndex === _priceIdx
 
       let options = seriesOptionsForPlot(b.plot, {
@@ -3449,7 +3474,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           : null,
       })
       if (!options) { orphan(b); continue }
-      if (options.lastValueVisible === true && newestBarEmpty(b, columns.get(b.key), bars.length)) {
+      // (2026-12-22) a mark at a price of its own is no value the indicator has now, so it writes no axis tag
+      const ownPrice = standsAtOwnPrice(b.plot, placementValue, _priceIdx) && !!columns.get(bindingKey(b.instanceId, b.plot.marker.at))
+      if (options.lastValueVisible === true && (ownPrice || newestBarEmpty(b, columns.get(b.key), bars.length))) {
         options = { ...options, lastValueVisible: false }
       }
 
@@ -3543,7 +3570,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
       }
 
-      prepared.push({ b, bi, paneIndex, scaleId, scaleOptions, series, guideHandles, options })
+      prepared.push({ b, bi, paneIndex, scaleId, scaleOptions, series, guideHandles, options, ownPrice })
     }
     // ⭐ ROW 41 — the series each binding landed on, by its index in `bind`, so an
     // event glyph can find the sibling line it rides (`eventGlyphHosts`).
@@ -3866,7 +3893,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
               ? displacedColumn(columns.get(bindingKey(b.instanceId, markerSpec.at)), markShift) : null,
             // (2026-12-20, N041) where a sibling host has no value on a marked bar, what the glyph stands on there
             standColumn: siblingHost ? displacedColumn(glyphStandColumn(bind, settled, p.bi, columns, bars.length,
-              markerSpec.position || 'aboveBar'), markShift) : null,
+              markerSpec.position || 'aboveBar', _priceIdx), markShift) : null,
           }), { spaceEdges: labelSpacingOn(b.def, b.inst) }))
         }
       }
@@ -3881,12 +3908,13 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // SuperTrend's two halves): lightweight-charts bridges whitespace on a
       // connected line, so each valued run is drawn as its own series instead.
       // ⭐ 2026-12-12 — …or a JavaScript indicator's, where its values stand in stretches (`breaksAtGaps`).
-      const gapBreak = breaksAtGaps(b, instances, columns.get(b.key))
+      const breaks = breaksAtGaps(b, instances, columns.get(b.key))
+      const gapBreak = breaks && !p.ownPrice
       // a split line's runs are split from EVERY bar (its run series stay whole); every other line's points are
       // built from the first bar it is handed (`drawStartOf`)
       // (a carried line's points are every bar's, so a plot window cannot cut its last drawn value off: `carryAtFor`)
       const legendCarried = carriesInLegend(b) && !isOhlcPayload(columns.get(b.key))
-      const points = pointsFor(b, columns.get(b.key), gapBreak || legendCarried)
+      const points = pointsFor(b, columns.get(b.key), gapBreak || legendCarried || p.ownPrice)
       const carry = legendCarried ? carryAtOf(points) : null
       const split = gapBreak ? splitFor(points) : null
       // ⭐ 2026-11-13 — ONLY THE ROWS FROM THE WINDOW START ARE HANDED TO THE RENDERER
@@ -3896,7 +3924,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // only; a gap-run series is one valid run and stays whole.
       // ⛔ THE SAME ARRAY when there is no window (`windowedPoints` returns its argument),
       // so every chart without one makes exactly the calls it always made.
-      const drawn = windowedPoints(split ? split.primary : points, ctx.plotWindowFrom)
+      const shift = p.ownPrice ? drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs) : 0
+      const drawn = windowedPoints(split ? split.primary : p.ownPrice
+        ? markPricePoints(points, lastBarsColumn(displacedColumn(columns.get(b.key), shift), showLastOf(b.plot)),
+          displacedColumn(columns.get(bindingKey(b.instanceId, b.plot.marker.at)), shift))
+        : points, ctx.plotWindowFrom)
       // ⭐⭐ HOST WORKER — STALE-WHILE-REVALIDATE ON THE RENDERER TOO: a series this pane already
       // holds keeps the picture it holds while its values are in the worker (its points are placed by
       // bar time, so they stay where they were; a new bar has no point yet, as the pending answer
@@ -3917,7 +3949,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // the previous stock's on the new candles. Empty until the worker lands.
         const heldSym = pendingData.has(series) ? pendingData.get(series).sym : drawnSym.get(series)
         if (heldSym !== undefined && heldSym !== passSym) applySeriesData(series, [], bars)
-      } else if (firstBindNeedsSetData(b, planMode) || landedNow.has(b.instanceId)) {
+      } else if (firstBindNeedsSetData(b, planMode) || landedNow.has(b.instanceId) || (b.from.ownPrice === true) !== p.ownPrice) {
         if (spread) queueSeriesData(series, drawn, bars)
         else applySeriesData(series, drawn, bars)
       } else if (typeof ctx.applyData === 'function') {
@@ -4032,7 +4064,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // The legend's reading of a gap-breaking line at a bar (`readout.chipsFrom`).
         // ⭐ 2026-10-01 — a `sparse` plot is a gap-breaking line too (above), so a
         // blank bar answers NaN and its chip is dropped there.
-        ...(gapBreak ? { valueAt: valueAtOf(points) } : {}),
+        // (2026-12-22) a mark at its own price: its series holds prices, and the legend reads the output itself, as before
+        // (`undefined` on a bar with no mark: the reader's own fallback, unless the output stands in stretches)
+        ...(breaks ? { valueAt: valueAtOf(points) } : p.ownPrice ? { valueAt: (t) => { const v = valueAtOf(points)(t); return Number.isFinite(v) ? v : undefined } } : {}),
+        ownPrice: p.ownPrice,
         // ⭐⭐ (2026-12-21) a Deepvue port's line: the legend's value at a bar it is not drawn on (`carryAtFor`)
         ...(carry ? { carryAt: carry, carryColorAt: carry.colorAt } : {}),
         ...(isOhlcPayload(columns.get(b.key)) ? { valueAt: ohlcValueAtOf(columns.get(b.key), adjustTime) } : {}),
