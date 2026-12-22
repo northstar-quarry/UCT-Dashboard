@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from typing import Optional
 
@@ -219,11 +220,26 @@ def poll_all_via_search(accounts: list[dict]) -> list[dict]:
     return summaries
 
 
+_search_lock = threading.Lock()
+
+
+def poll_each_minute() -> list[dict]:
+    """The one-minute tape job. Only on SocialData, where a search is billed per new tweet (the old vendor's
+    timelines would re-buy 20 tweets per account every minute)."""
+    return poll_all_accounts() if twitterapi_io.piece_live("tape") else []
+
+
 def poll_all_accounts() -> list[dict]:
     accounts = tweet_store.list_accounts(enabled_only=True)
     mode = poll_mode()
     if mode == "search":
-        return poll_all_via_search(accounts) if accounts else []
+        # Two jobs (or an admin's poll) at once would buy the same tweets twice: the second one skips.
+        if not accounts or not _search_lock.acquire(blocking=False):
+            return []
+        try:
+            return poll_all_via_search(accounts)
+        finally:
+            _search_lock.release()
     if mode == "shadow" and accounts:
         # Search FIRST, so a tweet both sides find in the same tick reads as a
         # tie rather than a built-in timeline lead.

@@ -87,6 +87,27 @@ def test_on_socialdata_the_tape_never_rebuys_whole_timelines(monkeypatch, asked)
     assert tweet_poller.poll_mode() == "search"
 
 
+def test_the_one_minute_poll_runs_only_on_socialdata_and_never_twice_at_once(monkeypatch):
+    from api.services import tweet_poller
+    runs = []
+
+    def search(accounts):
+        runs.append(1)
+        assert tweet_poller.poll_all_accounts() == []          # a second job arriving mid-search buys nothing
+        return ["done"]
+    monkeypatch.setattr(tweet_poller.tweet_store, "list_accounts", lambda enabled_only: [{"handle": "a"}])
+    monkeypatch.setattr(tweet_poller, "poll_all_via_search", search)
+    monkeypatch.setenv("SOCIALDATA_PIECES", "none")
+    assert tweet_poller.poll_each_minute() == [] and not runs
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    assert tweet_poller.poll_each_minute() == ["done"] and len(runs) == 1
+    monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda a: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        tweet_poller.poll_each_minute()
+    monkeypatch.setattr(tweet_poller, "poll_all_via_search", lambda a: ["again"])
+    assert tweet_poller.poll_each_minute() == ["again"]        # a crash does not leave the tape locked
+
+
 # ---- deletion: a member-visible post goes only on proof
 
 def _lookup(returned):

@@ -9725,29 +9725,17 @@ async def lifespan(app: FastAPI):
             print(f"[scheduler] market_tide_history_capture job registration error: {e}")
 
         # -- Twitter News Ingestion (spec 2026-05-25) ----------------------
-        # Burst windows (every 2 min) cover the high-value pre-market and
-        # post-close trading hours; regular cadence handles mid-day; slow
-        # hourly job is a safety net (since_id makes overlap free).
         _tw_poll_on = False
         if os.environ.get("TWITTERAPI_IO_ENABLED", "").lower() in ("1", "true", "yes"):
             _tw_poll_on = True
-            from api.services.tweet_poller import poll_all_accounts as _tw_poll
+            from api.services.tweet_poller import poll_all_accounts as _tw_poll, poll_each_minute as _tw_poll_minute
 
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="4-9", minute="*/2", timezone=_ET),
-                               id="tweet_poll_burst_premarket", max_instances=1, replace_existing=True)
-            # tweet_poll_burst_open (09:30-09:58 every 2 min) was REMOVED 2026-11-07:
-            # the premarket job above already fires every 2 min through 09:58, so it
-            # polled the open twice per tick -- billed twice under the timeline mode.
-            # ⛔ replace_existing does not delete a job id that is no longer added;
-            # the scheduler's job store is in-memory, so a restart is what retires it.
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="15", minute="30-58/2", timezone=_ET),
-                               id="tweet_poll_burst_close", max_instances=1, replace_existing=True)
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="16-19", minute="*/2", timezone=_ET),
-                               id="tweet_poll_burst_amc", max_instances=1, replace_existing=True)
-            _scheduler.add_job(_tw_poll, trigger=CronTrigger(day_of_week="mon-fri", hour="10-15", minute="*/15", timezone=_ET),
-                               id="tweet_poll_regular_midday", max_instances=1, replace_existing=True)
-            # Slow safety-net -- overlap with burst is intentional; since_id
-            # makes duplicate fetches free.
+            # Weekdays 04:00-19:59 ET: one roster search a minute while the tape reads SocialData, nothing
+            # otherwise (2026-12-22; it replaced the every-2 and every-15-minute jobs of the old vendor).
+            # On the half minute, clear of the hourly job below.
+            _scheduler.add_job(_tw_poll_minute, trigger=CronTrigger(day_of_week="mon-fri", hour="4-19", second="30", timezone=_ET),
+                               id="tweet_poll_minute", max_instances=1, coalesce=True, replace_existing=True)
+            # Nights, weekends, and the safety net: since_id makes the overlap free.
             _scheduler.add_job(_tw_poll, trigger=CronTrigger(minute="0", timezone=_ET),
                                id="tweet_poll_slow", max_instances=1, replace_existing=True)
         # THE EXPIRY JOBS ARE NOT PART OF THE POLLER. They used to be registered inside the `if`
