@@ -38,6 +38,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 _ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_PATH = _ROOT / "app" / "src" / "components" / "chart" / "builder" / "authoring" / "dataRegistry.json"
 CROSS_CONTEXT_PATH = REGISTRY_PATH.with_name("crossContext.json")
+DEEPVUE_READS_PATH = _ROOT / "app" / "src" / "components" / "chart" / "engine" / "jsLane" / "deepvueReads.json"
 VOCABULARY_PATHS = (_ROOT / "app" / "src" / "components" / "chart" / "engine" / "ast" / "formulaDataReads.json",
                     _ROOT / "app" / "src" / "components" / "chart" / "engine" / "ast" / "formulaDataReadsUct.json")
 
@@ -173,13 +174,27 @@ def index_sentence(ticker: str) -> str:
     return _fmt(source("index")["refusal"], symbol=t, name=row["name"], dataRead=data_read, standIn=stand_in)
 
 
+@lru_cache(maxsize=1)
+def deepvue_reads() -> Dict[str, Any]:
+    """(2026-12-22) ``deepvueReads.json``: market breadth named as a symbol (``ADV-NYSE``) -> the UCT read that serves it."""
+    return json.loads(DEEPVUE_READS_PATH.read_text(encoding="utf-8"))
+
+
+def breadth_read_sentence(ticker: Any) -> str:
+    """The UCT data read that serves a market-breadth name, or '' (``dataRegistry.js::breadthReadSentence``)."""
+    t = str(ticker or "").strip()
+    rid = deepvue_reads()["reads"].get(t.upper())
+    return "UCT serves %s as its own daily count with bar.data('%s') (daily charts)." % (t, rid) if rid else ""
+
+
 def check_symbol(ticker: str, chart_tf: Any = None, no_intraday: Optional[Iterable[str]] = None) -> Verdict:
     """``bar.symbol(ticker)`` on a chart of ``chart_tf`` (None: not known yet). ``no_intraday``: the symbols PROVEN to have
     no intraday bars (the ffseed ABSENT ledger), or None when the caller does not know (then nothing is refused for it)."""
     t = str(ticker or "")                  # ⛔ never trimmed or upper-cased here: a lower-case spelling is no listing (the old guard's rule)
     cc = cross_context()
     if not re.match(cc["tickerPattern"], t):
-        return Verdict("bar.symbol", t, "bars.other_symbol", UNSERVABLE, _fmt(source("bars.other_symbol")["refusal"], symbol=t))
+        return Verdict("bar.symbol", t, "bars.other_symbol", UNSERVABLE,
+                       " ".join(x for x in (_fmt(source("bars.other_symbol")["refusal"], symbol=t), breadth_read_sentence(t)) if x))
     if t in set(cc["ambiguousBare"]):
         sentence = index_sentence(t) or ("%s also names a market index, commodity or breadth series outside the bar store, so "
                                          "which instrument it means cannot be settled; it is not computed." % t)
