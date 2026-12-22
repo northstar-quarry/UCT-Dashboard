@@ -500,6 +500,15 @@ const LEDGER = [
   { file: 'api/services/own_data_units.py',
     region: 'PRICE_CALLS — the formula calls whose value is a price level, so a member series held against one is refused',
     anchor: 'PRICE_CALLS = frozenset({', fate: 'keep' },
+  // ⭐ FINDING WORDS (2026-12-21, #5834): `door_finding_words.py::HELPER_SAID`, the script lane's `bar.ta` helpers as a
+  // trader says them (sma -> "average", bb -> "Bollinger Bands"), so a self-check finding is said to a member in words and
+  // never as the call. ⛔ NOTHING CAN DERIVE IT: a registry title names a whole indicator ("Simple Moving Average"), not the
+  // word a sentence about one length needs. A helper it does not list is said as "lookback", so a missing row costs a
+  // vaguer word and never a wrong one. Keyed by helper name, which is why the scan counts it: the helpers share their
+  // names with the registry's ids. `keep`.
+  { file: 'api/services/door_finding_words.py',
+    region: 'HELPER_SAID — each bar.ta helper as a trader says it, for the self-check finding a member reads',
+    anchor: 'HELPER_SAID: Dict[str, str] = {', fate: 'keep' },
   { file: 'api/services/signature/rs_provider.py',
     region: 'rs_*_envelope — one provider per RS split row, each naming its own id (an over-match: no list)',
     anchor: 'def rs_rating_envelope(', fate: 'keep' },
@@ -1376,7 +1385,9 @@ const RETIRED_BY_B4_ALERTS = [
 // value is a price level; ledgered `keep`, see its row.
 // ⭐ 30 -> 31 AT THE HOUSE LINES (2026-12-12): `builder/authoring/houseLines.js::OSCILLATOR_LINES`, the guide levels of each
 // bounded oscillator; ledgered `keep`, see its row.
-const SITE_COUNT = 31  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
+// ⭐ 31 -> 32 AT THE FINDING WORDS (2026-12-21, #5834): `door_finding_words.py::HELPER_SAID`, each `bar.ta` helper as a
+// trader says it; ledgered `keep`, see its row.
+const SITE_COUNT = 32  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1561,7 +1572,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 31 })  // 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 32 })  // 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1654,6 +1665,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["api/services/alert_rev_migration.py::ADDRESS_REVS / ADDRESS_BASE_DEFINITION — alert rev per definition and the alert base -> definition map","keep"],
       ["api/services/alert_series.py::SERIES_FUNCS — address → the full aligned column, and since Task 10 the ONE value table","keep"],
       ["api/services/ast_interpret.py::FN — the manifest`s functions bound to indicator_compute`s own maths","keep"],
+      ["api/services/door_finding_words.py::HELPER_SAID — each bar.ta helper as a trader says it, for the self-check finding a member reads","keep"],
       ["api/services/indicator_alert_evaluator.py::ALERT_CONDITIONS — which conditions each address offers, a product decision nothing derives","keep"],
       ["api/services/indicator_compute.py::_CASE_COLUMNS — the golden-fixture kind→columns dispatch","keep"],
       ["api/services/own_data_units.py::PRICE_CALLS — the formula calls whose value is a price level, so a member series held against one is refused","keep"],
@@ -2640,6 +2652,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/services/alert_rev_migration.py',
       'api/services/alert_series.py',
       'api/services/ast_interpret.py',
+      'api/services/door_finding_words.py',  // #5834 (2026-12-21): HELPER_SAID, see its row
       'api/services/indicator_alert_evaluator.py',
       'api/services/indicator_compute.py',
       'api/services/own_data_units.py',  // H14 (2026-12-02): PRICE_CALLS, see its row
@@ -2685,6 +2698,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'api/services/alert_rev_migration.py',
       'api/services/alert_series.py',
       'api/services/ast_interpret.py',
+      'api/services/door_finding_words.py',  // #5834 (2026-12-21): HELPER_SAID, see its row
       'api/services/indicator_alert_evaluator.py',
       'api/services/indicator_compute.py',
       'api/services/own_data_units.py',  // H14 (2026-12-02): PRICE_CALLS, see its row
