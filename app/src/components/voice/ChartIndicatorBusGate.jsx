@@ -33,7 +33,7 @@ export default function ChartIndicatorBusGate({ load = loadListener }) {
   const loadingRef = useRef(false)
   const handedOverRef = useRef(false)
   const loadRef = useRef(load)
-  loadRef.current = load
+  useEffect(() => { loadRef.current = load })
 
   useEffect(() => {
     let alive = true

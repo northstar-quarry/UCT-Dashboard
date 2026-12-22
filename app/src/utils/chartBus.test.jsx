@@ -246,7 +246,7 @@ describe('⭐ and a chart LISTENS — the half that had never existed', () => {
 
 function mountGate(seed, gateProps) {
   const posts = []
-  global.fetch = vi.fn(async (url, opts) => {
+  globalThis.fetch = vi.fn(async (url, opts) => {
     if (opts && opts.method === 'POST') {
       posts.push(JSON.parse(opts.body))
       return { ok: true, json: async () => ({ ok: true }) }
