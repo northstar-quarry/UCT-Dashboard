@@ -34,6 +34,7 @@ import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
 } from './todayLayout'
 import styles from './Today.module.css'
+import { wireLead } from './wireLead'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
 /** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
@@ -60,18 +61,8 @@ export function quoteLabel(sym, px, chg, stale = false) {
   return parts.join(', ')
 }
 
-/** The Wire's lead, as text: the first paragraph of the rundown with real words in it. */
-export function wireLead(html) {
-  if (!html || typeof DOMParser === 'undefined') return ''
-  try {
-    const doc = new DOMParser().parseFromString(html, 'text/html')
-    for (const p of doc.querySelectorAll('p')) {
-      const t = (p.textContent || '').replace(/\s+/g, ' ').trim()
-      if (t.length > 40 && !/loading/i.test(t)) return t.length > 260 ? `${t.slice(0, 257).trimEnd()}…` : t
-    }
-  } catch { /* fall through */ }
-  return ''
-}
+// The Wire's lead (its own module, so the app's offline snapshot reads the same words without loading this page).
+export { wireLead }
 
 function Card({ w, children, onCustomize }) {
   return (

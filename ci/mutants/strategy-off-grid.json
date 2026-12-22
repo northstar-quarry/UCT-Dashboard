@@ -41,8 +41,8 @@
     {
       "id": "OG-5",
       "mutant": "a slipped entry is sized from the close alone",
-      "from": "px = roundToTick(px + dir * slipTicks * mintick)",
-      "to": "px = roundToTick(px)",
+      "from": "rule('B-QTY-SLIP'); px = roundToTick(px + dir * slipTicks * mintick)",
+      "to": "rule('B-QTY-SLIP'); px = roundToTick(px)",
       "expectRed": "slippage with a percent size",
       "file": "app/src/components/chart/engine/runtime/broker.js",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
@@ -50,8 +50,8 @@
     {
       "id": "OG-6",
       "mutant": "a percent commission is left out of the size",
-      "from": "px * (pctFee ? 1 + comm.value / 100 : 1)",
-      "to": "px * (pctFee ? 1 : 1)",
+      "from": "px * (pctFee || pctBoth ? 1 + comm.value / 100 : 1)",
+      "to": "px * (pctBoth ? 1 + comm.value / 100 : 1)",
       "expectRed": "leaves room for a percent commission",
       "file": "app/src/components/chart/engine/runtime/broker.js",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"

@@ -127,7 +127,7 @@ describe('placed point in time on this chart\'s bars, from that symbol\'s entry'
     const dark = CTX([[financialKeyOf('NVDA'), { status: 'dark', symbol: 'NVDA', httpStatus: 404 }]])
     expect(financialDecision('EV-FRA-D0@NVDA', dark).code).toBe(R.FINANCIAL_NOT_AVAILABLE)
     expect(financialDecision('EV-FRA-D0@NVDA', { ...BOTH, tf: '5' }).code).toBe(R.FINANCIAL_TIMEFRAME)
-    expect(financialDecision('EV-FRD-D0@NVDA', { ...BOTH, tf: 'W' }).code).toBe(R.FINANCIAL_TIMEFRAME)
+    expect(financialDecision('EV-FRD-D0@NVDA', { ...BOTH, tf: '2W' }).code).toBe(R.FINANCIAL_TIMEFRAME)
   })
 })
 

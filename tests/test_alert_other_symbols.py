@@ -702,7 +702,14 @@ def test_the_route_never_asks_the_vendor_whatever_symbol_is_named(tier, monkeypa
         for n in names:
             if hasattr(owner, n):
                 monkeypatch.setattr(owner, n, never)
-    monkeypatch.setattr(socket.socket, "connect", never)
+    connect = socket.socket.connect
+
+    def outside_only(sock, address):
+        # Windows has no socketpair: asyncio opens its own over a loopback connection when a loop starts
+        if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1"):
+            return connect(sock, address)
+        return never(address)
+    monkeypatch.setattr(socket.socket, "connect", outside_only)
     old = [dict(b, t=b["t"] - 5 * 86400) for b in _recent()]                           # stale: a member's read of it would fetch
     store.put_bars("QQQ", "5", old, date_tf=False)
     bls._covered5.add("AMD")
