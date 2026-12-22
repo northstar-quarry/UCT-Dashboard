@@ -916,6 +916,10 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             from api.services import reseal_backfill
             return self._reply(200, {"plan": reseal_backfill.plan(), "status": reseal_backfill.status(),
                                      "reconcile_plan": reseal_backfill.last_reconcile_plan()})
+        if path == "/internal/regraft":
+            # bars_api_main's route in a FOLLOWER forwards here: the job and its status are the leader's
+            from api.services import bars_regraft
+            return self._reply(200, bars_regraft.status())
         if path == "/internal/split-repair":
             from api.services import split_repair_sweep
             return self._reply(200, split_repair_sweep.status())
@@ -963,6 +967,9 @@ class _LeaderHandler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001 - best effort
                 _log.info("[bars-api] kick %s failed: %s", payload.get("kind"), e)
             return self._reply(200, {"ok": True})
+        if path == "/internal/regraft":
+            from api.services import bars_regraft
+            return self._reply(*bars_regraft.start(payload, poll="/internal/regraft"))
         if path == "/internal/reseal-backfill/trim-changes":
             from urllib.parse import parse_qs, urlsplit
             from api.services import reseal_backfill

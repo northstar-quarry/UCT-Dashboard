@@ -6,7 +6,7 @@ Synthetic stores and providers only; every price is invented.
   R3  an unproven join is add-only: held rows are kept, missing dates are filled;
   R4  the first provider fault STOPS the job: nothing is written for that ticker or after it;
   R5  throttled: one ticker every max(MIN_INTERVAL_S, interval_s), never after the last;
-  R7-R9 a dry run also says what the chart would show (first day, largest step), from pure steps that write nothing;
+  R7-R10 a dry run also says what the chart would show (first day, largest step), from pure steps that write nothing;
   R6  the route: PUSH_SECRET only, dry_run by default, <= MAX_TICKERS, tfs a subset of D/W/M, one job at a time."""
 from __future__ import annotations
 
@@ -159,6 +159,17 @@ def test_R9_the_report_schedules_no_repair_and_a_rebuilt_ticker_says_it_is_rebui
     assert R.chart("SPL", "D", [])["before"]["step"] < 1.02 and asked == []
     monkeypatch.setattr(bars_rebuild, "active", lambda t: True)
     assert R.chart("SPL", "D", _bars(PRE, [1.0] * 60)) == {"rebuilt": True}
+
+
+def test_R10_the_report_overlays_the_rows_as_stored_and_corrects_both_sides(store, monkeypatch):
+    """The ledger drops a bad print the vendor sends again with every fetch: the chart never draws it, before or after."""
+    from api.services import bars_corrections as K
+    bad = {"t": POST[5], "o": 500.0, "h": 500.0, "l": 500.0, "c": 500.0, "v": 1000}
+    monkeypatch.setattr(K, "entries_for", lambda t, tf, src: {POST[5]: [("drop", [500.0, 500.0, 500.0, 500.0, 1000])]})
+    vendor = [bad if b["t"] == POST[5] else b for b in _bars(POST, POST_PX)]
+    S.put_bars("LED", "D", vendor, date_tf=True)
+    got = R.chart("LED", "D", vendor)
+    assert got["before"] == got["after"] and got["after"]["step"] < 1.02 and got["worse"] is False
 
 
 def _client(monkeypatch, secret="s3cret"):
