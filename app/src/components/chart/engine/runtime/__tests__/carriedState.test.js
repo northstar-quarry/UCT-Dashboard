@@ -396,16 +396,16 @@ describe('⭐ length, resources and what is NOT admitted', () => {
     // `ta.rsi` (`CARRIED.rsiPine`) over runtime state, so the specimens moved to
     // the nearest still-refused calls of the same two kinds: `ta.bbw` (a window
     // COMPOSITE) and `ta.cci` (a SHIPPED-IMPL builtin).
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.bbw(x, 5, 2))\n`).guard)
-      .toBe('runtime:call-windowed-state')
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.cci(x, 5))\n`).guard)
+    // ⭐ (engine 133) every one of those is executed now, held to TradingView (`historyPerRun.test.js`). `ta.dmiplusleg` is
+    // the windowed call with no reading over a script's own value.
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.dmiplusleg(x, 5))\n`).guard)
       .toBe('runtime:call-windowed-state')
     // ⚰️ THE UNDECLARED SPECIMEN WAS `ta.cum` AND STOPPED BEING UNDECLARED.
     // `cum` is a table entry now, so this line was asserting the opposite of the
     // truth while still reading as a general claim about the family. `ta.cog` is
     // genuinely absent from the table — checked by driving it, not by assuming
     // (⚰️ RT3: it was `ta.vwma` until RT3 served `vwma` through the host lane's closed form).
-    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.cog(x, 3))\n`).guard)
+    expect(refusalOf(`${head}var x = 0.0\nx := close\nplot(ta.nosuch(x, 3))\n`).guard)
       .toBe('runtime:call-undeclared-builtin-state')
   })
 
@@ -753,7 +753,8 @@ describe('⭐ `ta.change` — lowered into semantics that already ship (§42–�
   it('⛔ the forms it does NOT serve refuse BY NAME, each for its own reason', () => {
     // an expression source INSIDE A BRANCH still has nowhere to put the series
     const branch = `${head}var x = 0.0\nx := close\nvar y = 0.0\nif close > 0\n    y := ta.change(x + 1)\nplot(y)\n`
-    expect(refusalOf(branch).guard).toBe('runtime:history-expression')
+    // ⭐ (engine 133) ⚰️ `runtime:history-expression`: the change of an expression in a branch is served per run
+    sameSeries(runPine(branch).out, pureLane('ta.change(close)'), 'the change of an expression in a branch taken on every bar')
     // ⚰️ THIS ASSERTED `ta.change(x, 3)` REFUSED as "a closed-table gap". It stopped being one on
     // 2026-10-29 (the host's `mom` expansion, `source - source[length]`), and since engine 82
     // (U-STMT PR 1, `taChangeLength.test.js`) this lane serves it too, as the same number the

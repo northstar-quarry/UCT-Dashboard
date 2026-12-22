@@ -1708,7 +1708,7 @@ export function execute(program, ctx, limits, opts) {
           const v2cond = stack[--sp]
           if (++cCarried > capCarried) { bc.CARRIED_STEPS = cCarried - 1; budget.charge('CARRIED_STEPS', 1) }
           stack[sp++] = car2Spec[c2].step(
-            car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third)
+            car2State, car2Offset[c2], v2cond, v2src, car2Plan[c2].n, v2third, car2Plan[c2].m)
           break
         }
                 case 71 /* OP.RET */: {

@@ -72,10 +72,14 @@ describe('a helper that picks its average keeps the drawings', () => {
   })
 
   for (const [form, body] of Object.entries(FORMS)) {
-    it(`${form}: a type that changes from bar to bar still stops by name`, () => {
-      const v = probeRuntimeProgram(pine(...body(ARMS.hma), "x = f(close > open ? 'A' : 'B', close)",
-        "label.new(bar_index, x, 'v')"), { objectsInRun: true })
-      expect(v.ok).toBeFalsy()
+    // ⭐ ENGINE 133: each average is stepped on the bars its own branch runs, as TradingView steps a call in a block
+    // (`historyPerRun.test.js`), so it is what the two averages give written in the two halves of an `if`.
+    it(`${form}: a type that changes from bar to bar steps each average on its own bars`, () => {
+      const text = pine(...body(ARMS.hma), "x = f(close > open ? 'A' : 'B', close)", 'if not na(x)', "    label.new(bar_index, x, 'v')")
+      // (a `switch` as the function's own value is still chosen before the first bar)
+      if (form === 'switch') { expect(() => drawn(text)).toThrow('cannot be chosen'); return }
+      same(drawn(text), drawn(pine('float x = na', 'if close > open', '    x := ta.sma(close, 5)', 'else', '    x := ta.hma(close, 9)',
+        'if not na(x)', "    label.new(bar_index, x, 'v')")))
     })
     it(`${form}: a call made on some bars only is not drawn as if it ran on all`, () => {
       const v = probeRuntimeProgram(pine(...body(ARMS.hma), 'var float x = na', 'if close > open', "    x := f('B', close)",
