@@ -9,6 +9,11 @@
 //   O6 pressed at a past date: the present's first bar, not a 6 s wait
 //   O7 Go while it waits: the dated chart is not moved
 //   O4 the member's newer range press still wins over a waiting Origin
+// (2026-12-19, the sweep's Origin rows 12-10..12-18, n=120: 13% <= 60 ms, 12 hangs, 16 "no change")
+//   O8 history proved whole: framed IN THE CLICK, not on the next animation frame
+//   O9 the server stated where the series starts and the rows reach it: framed at once, the lake never waited on
+//   O10 the pointer went down on Origin: the older rows the press needs are read then, and the click frames them at once
+//   O11 a young daily chart whose device copy IS the whole series: framed at once, never at the 6 s stall timer
 import { useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -198,10 +203,11 @@ function serve({ historyLatency = 300, history = 'ok' } = {}) {
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
     // an older window (a scroll-back's, `to=` the oldest bar's day), or the window of a date gone to
     if (m[2] === '1' && to === DATED) return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: T.dated || [] }))
+    if (m[2] === '1' && to && T.olderAsks != null) T.olderAsks++
     if (m[2] === '1' && to && T.older) return T.older.then((bars) => ok({ ticker: 'SYN', tf: '1', bars }))
-    if (m[2] === '1') return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars: minutes() }))
+    if (m[2] === '1') { const bars = minutes(); return Promise.resolve(ok({ ticker: 'SYN', tf: '1', bars, ...(T.seriesFrom ? { series_from: bars[0].t } : {}) })) }
     if (m[2] === 'D') {
-      const n = Math.min(Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 600), 600)
+      const n = Math.min(Number(/[?&]bars=(\d+)/.exec(u)?.[1] || 600), T.dRows || 600)
       T.tailAsks = (T.tailAsks || []).concat(u)
       return Promise.resolve(ok({ ticker: m[1], tf: 'D', bars: weekdays(n, '2026-11-11').map(dayBar) }))
     }
@@ -228,7 +234,7 @@ function frame() {
 beforeEach(async () => {
   clock.retarget(NOW_ISO)
   cleanup()
-  T.lake = null; T.older = null; T.dated = null; T.setAnchor = null
+  T.lake = null; T.older = null; T.dated = null; T.setAnchor = null; T.seriesFrom = false; T.dRows = null; T.olderAsks = null
   T.series.length = 0; T.empties.length = 0; T.push = null; T.onBar = null; T.historyAsks = 0; T.tailAsks = []
   _real = await vi.importActual('lightweight-charts')
   try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
@@ -376,4 +382,63 @@ describe('Origin on an intraday chart (real StockChart)', () => {
     expect(frame()).toEqual(was)
     expect(pill()).toBe(false)
   }, 30_000)
+  it('O8 history proved whole: framed in the click itself, not on the next animation frame', async () => {
+    T.seriesFrom = true   // (the server stated where the series starts: the history is proved whole)
+    await mount()
+    act(() => { fireEvent.click(screen.getByText('Origin')) })   // (synchronous: no frame, no timer runs before the read)
+    expect(atOrigin(), 'the press waited for a frame').toBe(true)
+    expect(pill()).toBe(false)
+  }, 30_000)
+  it('O9 the server stated where the series starts and the rows reach it: framed at once, the lake never waited on', async () => {
+    T.seriesFrom = true
+    await mount()
+    owing()   // (the lake still owes its depth: without the statement the press would wait for it, O3)
+    act(() => { fireEvent.click(screen.getByText('Origin')) })
+    expect(atOrigin(), 'a whole series waited for the lake').toBe(true)
+    expect(T.lake.asks, 'the press asked the lake for rows the server said do not exist').toBe(0)
+    expect(pill()).toBe(false)
+  }, 30_000)
+  it('O10 the pointer went down on Origin: its older rows are read then, and the click frames them at once', async () => {
+    let land
+    T.older = new Promise((r) => { land = () => r([4, 5, 6, 9, 10].flatMap(session)) })
+    T.olderAsks = 0
+    await mount()
+    const first = realCandles()[0].time
+    await act(async () => { fireEvent.pointerDown(screen.getByText('Origin'), { button: 0 }) })
+    expect(await until(() => T.olderAsks > 0, 2000), 'the pointer going down asked nothing').not.toBeNull()
+    await act(async () => { land() })
+    expect(await until(() => realCandles()[0].time < first, 3000), 'NON-VACUITY: the older rows are drawn').not.toBeNull()
+    expect(atOrigin(), 'NON-VACUITY: not framed before the click').toBe(false)
+    const asked = T.olderAsks
+    act(() => { fireEvent.click(screen.getByText('Origin')) })
+    const f = frame()
+    expect(candle().__data[Math.round((f.from + f.to) / 2)]?.time, 'the click did not frame the prepared bar').toBe(first)
+    expect(f.from, 'a blank left half').toBeGreaterThanOrEqual(0)
+    expect(pill()).toBe(false)
+    await wait(300)
+    expect(T.olderAsks, 'the press asked again for rows its preparation read').toBe(asked)
+  }, 30_000)
+  it('O11 a young daily chart whose device copy IS the whole series: framed at once, never at the 6 s stall timer', async () => {
+    T.dRows = 300
+    serve({ history: 'fail' })
+    render(<StockChart sym="YNG" tf="D" backgroundWarm={false} showRangeSelector forceExtendedHours={false} />)
+    expect(await until(() => realCandles().length > 0 && !!screen.queryByText('Origin'), 8000), 'the daily chart painted').not.toBeNull()
+    expect(realCandles().length, 'NON-VACUITY: a young listing, under the first-paint depth').toBe(300)
+    const { getBarStore } = await import('../data/barStore')
+    const persist = getBarStore().persist
+    const was = persist.deviceWhole
+    // CONTROL: nothing proves it whole: the press holds with the pill (the load path)
+    act(() => { fireEvent.click(screen.getByText('Origin')) })
+    expect(atOrigin(), 'NON-VACUITY: framed with no proof').toBe(false)
+    expect(pill(), 'NON-VACUITY: the load path').toBe(true)
+    await act(async () => { fireEvent.click(screen.getByText('1Y')) })   // (a newer press drops the waiting one, O4)
+    // the device copy says it is the symbol's whole served series (persist.deviceWhole, the proof the network skips the deep join on)
+    persist.deviceWhole = (k) => (String(k).startsWith('YNG') ? true : was.call(persist, k))
+    try {
+      act(() => { fireEvent.click(screen.getByText('Origin')) })
+      expect(atOrigin(), 'a whole young daily waited for history that does not exist').toBe(true)
+      expect(pill()).toBe(false)
+    } finally { persist.deviceWhole = was }
+  }, 30_000)
+
 })

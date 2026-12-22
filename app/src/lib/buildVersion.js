@@ -105,8 +105,9 @@ export function createBuildWatcher({ fetchHealth, clientId, onNewBuild, onBuildC
  * with no /build.json route answers that path with the app shell and a 200, so "ok" alone proves
  * nothing. Same shape as fetchHealthSafe (the watcher reads `build_id`), and it never throws.
  *
- * When the two disagree, /build.json wins: /api/health names the bundle the API process was built
- * with, which is the members' frontend only while that process also serves the frontend.
+ * When the two disagree, /build.json wins. Reached through the front door, /api/health names the bundle
+ * that door serves (it stamps its build on the request, api/services/build_manifest.served_build); asked
+ * directly, `web` names its own build, which is the members' frontend only while it also serves it.
  */
 export async function fetchBuildSafe({ fetchImpl = (...a) => fetch(...a), timeoutMs = 10000 } = {}) {
   const ctl = new AbortController()

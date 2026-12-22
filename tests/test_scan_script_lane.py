@@ -94,7 +94,7 @@ def test_a_script_document_is_scannable_under_its_own_handle():
 @pytest.mark.parametrize("doc, gate", [
     (_doc(plots=[{"key": "a", "style": "line"}, {"key": "b", "style": "line"}]), "tree"),
     (_doc(data=["ECON:USCORECPINSA"]), "cadence"),            # a UCT read no scan has
-    (_doc(data=["BREADTH:NH"]), "cadence"),                   # not a UCT read at all
+    (_doc(data=["BREADTH:NH"]), "symbol"),                    # not a UCT read at all: no chart draws it either
     (_doc(symbols=["SPY"]), "symbol"),
     (_doc(timeframes=["D"]), "cadence"),                      # a formula scan refuses `tf(…, 'D')` and '60' the same way
     (_doc(timeframes=["W", "60"]), "cadence"),
@@ -104,6 +104,19 @@ def test_the_door_refuses_by_gate(doc, gate):
     with pytest.raises(scan_definition.ScanRefused) as exc:
         scan_definition.assert_scannable(doc)
     assert exc.value.gate == gate
+
+
+def test_a_read_uct_serves_nowhere_is_refused_as_that_never_as_a_scan_s_limit():
+    """(2026-12-12, D1 `data_registry`) `BREADTH:NH` breaks two rules: no source serves it, and no scan reads it. The
+    first is the one a member is told: the second ends "works on a chart", and the chart refuses this read by the same
+    name (`dataRegistry.js::UNKNOWN_READ`)."""
+    def said(did):
+        with pytest.raises(scan_definition.ScanRefused) as exc:
+            scan_definition.assert_scannable(_doc(data=[did]))
+        return exc.value.detail
+    unknown = said("BREADTH:NH")
+    assert unknown.startswith("script:data-unknown: BREADTH:NH") and "works on a chart" not in unknown
+    assert "works on a chart" in said("ECON:USCORECPINSA")      # CONTROL: a read the chart does draw says so
 
 
 def test_an_hlines_guide_is_not_a_second_plot():

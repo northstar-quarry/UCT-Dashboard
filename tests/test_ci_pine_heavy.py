@@ -120,13 +120,19 @@ def test_only_a_scheduled_run_notifies_and_only_the_notifier_can_write():
 
 
 class _FakeGh:
-    """`gh` as the notifier calls it: an open-issue list, the run's jobs, each job's log; every call recorded."""
+    """`gh` as the notifier calls it: the repository's has_issues, an open-issue list, the run's jobs, each job's log;
+    every call recorded. `fail`: the calls (by a prefix of their arguments) that exit non-zero, as `gh` does."""
 
-    def __init__(self, issues=(), jobs=(), logs=None):
+    def __init__(self, issues=(), jobs=(), logs=None, has_issues="true", fail=()):
         self.issues, self.jobs, self.logs, self.calls = list(issues), list(jobs), dict(logs or {}), []
+        self.has_issues, self.fail = has_issues, [list(f) for f in fail]
 
     def __call__(self, args):
         self.calls.append(args)
+        if any(args[:len(f)] == f for f in self.fail):
+            raise subprocess.CalledProcessError(1, ["gh", *args])
+        if args[0] == "api" and args[1] == "repos/o/r":
+            return self.has_issues + "\n"
         if args[:2] == ["issue", "list"]:
             return json.dumps(self.issues)
         if args[0] == "api" and args[1].endswith("/jobs?per_page=100"):
@@ -137,6 +143,9 @@ class _FakeGh:
 
     def writes(self):
         return [c[:2] for c in self.calls if c[0] == "issue" and c[1] != "list"]
+
+    def issue_calls(self):
+        return [c[:2] for c in self.calls if c[0] == "issue"]
 
 
 JOBS = [{"id": 1, "name": "vitest engine-tests-1", "conclusion": "failure"},
@@ -176,7 +185,8 @@ def test_a_green_night_closes_the_open_issue_with_a_comment():
     gh = _FakeGh(issues=OPEN)
     assert N.run("success", "100", "https://x/runs/100", gh, "o/r") == "closed #41"
     assert gh.writes() == [["issue", "comment"], ["issue", "close"]]
-    assert "https://x/runs/100" in gh.calls[1][gh.calls[1].index("--body") + 1]
+    comment = next(c for c in gh.calls if c[:2] == ["issue", "comment"])
+    assert "https://x/runs/100" in comment[comment.index("--body") + 1]
 
 
 @pytest.mark.parametrize("verdict,issues", [("success", []), ("cancelled", OPEN), ("cancelled", []), ("skipped", OPEN)])
@@ -184,6 +194,145 @@ def test_a_green_night_with_nothing_open_and_a_run_that_proved_nothing_write_not
     gh = _FakeGh(issues=issues, jobs=JOBS, logs=LOGS)
     N.run(verdict, "1", "u", gh, "o/r")
     assert gh.writes() == []
+
+
+# ⭐ (2026-12-22) THIS REPOSITORY HAS ISSUES OFF: the night is said on the run's own page, and never by a traceback
+
+def test_issues_off_a_red_night_names_the_legs_and_tests_on_the_run_page_and_exits_1():
+    gh = _FakeGh(has_issues="false", jobs=JOBS, logs=LOGS)
+    n = N.run("failure", "99", "https://x/runs/99", gh, "o/r")
+    assert n.code == 1 and n.action.startswith("red on the run's page") and "Issues are off" in n.action
+    assert gh.issue_calls() == []                                  # no issue is listed, opened or commented on
+    assert "https://x/runs/99" in n.summary and "`src/a.test.jsx > B1 > it`" in n.summary
+    assert "`tests/test_pine_x.py::test_y`" in n.summary and "not in an issue" in n.summary
+    assert "builder-1" not in n.summary and "mutants" not in n.summary
+    errs = [ln for ln in n.lines if ln.startswith("::error")]
+    assert len(errs) == 2 and all("\n" not in ln for ln in n.lines)
+    assert "vitest engine-tests-1" in errs[0] and "src/a.test.jsx > B1 > it" in errs[0]
+    assert "pytest pine-twins" in errs[1] and "tests/test_pine_z.py" in errs[1]
+    assert not any(ln.startswith("::warning") for ln in n.lines)
+
+
+# ⭐ (2026-12-22) A LEG THAT FAILS A CHECK, NOT A TEST, SAYS WHY. The equivalence rail's red (run 51038343393) printed
+# three `##[error]MISSING ...` lines and named no test, and the night read "its log names no failing test". Its runner
+# errors are carried, at most MAX_ERRORS_PER_LEG a leg, each cut to MAX_ERROR_CHARS; the runner's own exit line is not one.
+EQUIV_LOG = "".join(
+    f"2026-12-22T11:09:26.65{i}Z ##[error]MISSING from tools/whole_app_engine_rails.txt: src/components/chart/engine/{f}"
+    f" reads outside pine heavy's trigger paths ({d})\n"
+    for i, (f, d) in enumerate([("jsLaneBases.test.js", "api/data/js_capability_examples.json"),
+                                ("jsLaneMarketCycle.test.js", "api/data/js_capability_examples.json"),
+                                ("jsLaneWeeksOnDays.test.js", "tests/fixtures/deepvue/periods_inside.json")])
+) + "2026-12-22T11:09:26.66Z ##[error]Process completed with exit code 1.\n"
+EQUIV = [{"id": 8, "name": "legs cover every engine + builder test file once (equivalence rail)", "conclusion": "failure"}]
+
+
+def test_a_leg_that_names_no_test_carries_its_runner_errors_to_the_annotation_and_the_summary():
+    gh = _FakeGh(has_issues="false", jobs=EQUIV, logs={8: EQUIV_LOG})
+    n = N.run("failure", "99", "https://x/runs/99", gh, "o/r")
+    [err] = [ln for ln in n.lines if ln.startswith("::error")]
+    assert "\n" not in err and "names no failing test; its errors:" in err
+    for f in ("jsLaneBases", "jsLaneMarketCycle", "jsLaneWeeksOnDays"):
+        assert f"MISSING from tools/whole_app_engine_rails.txt: src/components/chart/engine/{f}.test.js" in err
+        assert f"  - `MISSING from tools/whole_app_engine_rails.txt: src/components/chart/engine/{f}.test.js" in n.summary
+    assert "Process completed" not in err and "Process completed" not in n.summary
+    assert "(its log names no failing test; its errors:)" in n.summary and "read the job)" not in n.summary
+
+
+def test_runner_errors_are_capped_trimmed_and_once_each_and_a_leg_naming_tests_carries_none():
+    log = "".join(f"2026-12-22T01:00:00.{i}Z ##[error]check {i} " + "x" * 400 + "\n" for i in range(14)) * 2
+    got = N.error_lines(log)
+    assert len(got) == 14 and all(len(e) == N.MAX_ERROR_CHARS and e.endswith("\u2026") for e in got)
+    gh = _FakeGh(has_issues="false", jobs=EQUIV, logs={8: log})
+    n = N.run("failure", "99", "u", gh, "o/r")
+    [err] = [ln for ln in n.lines if ln.startswith("::error")]
+    assert err.count("check ") == N.MAX_ERRORS_PER_LEG and "... and 4 more" in err
+    assert n.summary.count("  - `check ") == N.MAX_ERRORS_PER_LEG and "... and 4 more" in n.summary
+    # a leg whose log names a test says the test, never its runner errors
+    both = "2026-12-22T01:00:00.0Z  FAIL  src/a.test.jsx > B1 > it\n2026-12-22T01:00:00.1Z ##[error]Process failed: check 9\n"
+    n = N.run("failure", "99", "u", _FakeGh(has_issues="false", jobs=EQUIV, logs={8: both}), "o/r")
+    assert "src/a.test.jsx > B1 > it" in n.summary and "check 9" not in n.summary and "check 9" not in " ".join(n.lines)
+    # and a leg with neither still says so
+    n = N.run("failure", "99", "u", _FakeGh(has_issues="false", jobs=EQUIV, logs={8: "nothing\n"}), "o/r")
+    assert "its log names no failing test: read the job" in n.summary
+    assert N.error_lines("") == [] and N.error_lines("##[error]Process completed with exit code 1.") == []
+
+
+@pytest.mark.parametrize("verdict", ["success", "cancelled", "skipped"])
+def test_issues_off_a_night_that_is_not_red_passes_quietly(verdict):
+    gh = _FakeGh(has_issues="false", jobs=JOBS, logs=LOGS)
+    n = N.run(verdict, "1", "u", gh, "o/r")
+    assert (n.code, n.summary, n.lines) == (0, "", []) and gh.issue_calls() == []
+
+
+@pytest.mark.parametrize("verdict,code", [("failure", 1), ("success", 0)])
+def test_the_issues_lookup_failing_warns_once_then_uses_the_run_page_never_a_traceback(verdict, code):
+    gh = _FakeGh(fail=[["api", "repos/o/r"]], jobs=JOBS, logs=LOGS)
+    n = N.run(verdict, "99", "https://x/runs/99", gh, "o/r")
+    warns = [ln for ln in n.lines if ln.startswith("::warning")]
+    assert len(warns) == 1 and n.lines[0] == warns[0] and "\n" not in warns[0]
+    assert n.code == code and gh.issue_calls() == []
+    assert ("`src/a.test.jsx > B1 > it`" in n.summary) == (verdict == "failure")
+
+
+def test_issues_on_an_issue_call_failing_falls_back_to_the_run_page():
+    gh = _FakeGh(fail=[["issue", "create"]], jobs=JOBS, logs=LOGS)
+    n = N.run("failure", "99", "https://x/runs/99", gh, "o/r")
+    assert n.code == 1 and len([ln for ln in n.lines if ln.startswith("::warning")]) == 1
+    assert "`tests/test_pine_x.py::test_y`" in n.summary
+
+
+def test_a_log_is_read_with_its_colours_allowed_and_an_older_gh_is_asked_again():
+    # ⚰️ `gh api` refuses a body with escape sequences unless asked with --allow-escape-sequences: every log read as ""
+    gh = _FakeGh(has_issues="false", jobs=JOBS, logs=LOGS)
+    n = N.run("failure", "99", "u", gh, "o/r")
+    reads = [c for c in gh.calls if c[0] == "api" and c[1].endswith("/logs")]
+    assert reads and all(c[2:] == ["--allow-escape-sequences"] for c in reads)
+    assert "`src/a.test.jsx > B1 > it`" in n.summary
+    old = _FakeGh(has_issues="false", jobs=JOBS, logs=LOGS, fail=[["api", "repos/o/r/actions/jobs/1/logs", "--allow-escape-sequences"],
+                                                                  ["api", "repos/o/r/actions/jobs/2/logs", "--allow-escape-sequences"]])
+    assert "`tests/test_pine_x.py::test_y`" in N.run("failure", "99", "u", old, "o/r").summary
+
+
+def test_the_run_jobs_unreadable_is_still_red_with_a_plain_line():
+    gh = _FakeGh(has_issues="false", fail=[["api", "repos/o/r/actions/runs/99/jobs?per_page=100"]])
+    n = N.run("failure", "99", "https://x/runs/99", gh, "o/r")
+    assert n.code == 1 and "could not be read" in n.summary and any("::error::" in ln for ln in n.lines)
+
+
+def test_issues_on_the_nights_are_unchanged():
+    assert N.run("failure", "99", "u", _FakeGh(jobs=JOBS, logs=LOGS), "o/r").code == 0
+    assert N.run("success", "100", "u", _FakeGh(issues=OPEN), "o/r") == "closed #41"
+
+
+def test_main_writes_the_summary_exits_1_on_red_and_never_raises(monkeypatch, tmp_path, capsys):
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(N, "_gh", _FakeGh(has_issues="false", jobs=JOBS, logs=LOGS))
+    args = ["--run-id", "99", "--run-url", "https://x/runs/99", "--repo", "o/r"]
+    assert N.main(["--verdict", "failure", *args]) == 1
+    assert "`src/a.test.jsx > B1 > it`" in summary.read_text(encoding="utf-8")
+    assert "::error title=pine heavy red on master: vitest engine-tests-1::" in capsys.readouterr().out
+    assert N.main(["--verdict", "success", *args]) == 0
+
+    def boom(*a, **k):
+        raise RuntimeError("a bug in the notifier")
+    monkeypatch.setattr(N, "run", boom)
+    assert N.main(["--verdict", "failure", *args]) == 1 and N.main(["--verdict", "success", *args]) == 0
+    out = capsys.readouterr().out
+    assert out.count("::warning::the nightly's notifier failed (RuntimeError") == 2 and "Traceback" not in out
+
+
+def test_dry_run_reads_for_real_and_only_prints_writes(capsys):
+    gh = _FakeGh(issues=OPEN)
+    assert N.run("success", "100", "u", N.dry(gh), "o/r") == "closed #41"
+    assert gh.writes() == [] and capsys.readouterr().out.count("dry-run, would run: gh issue") == 2
+    assert not N.writes(["api", "repos/o/r", "--jq", ".has_issues"]) and not N.writes(["issue", "list"])
+    assert N.writes(["api", "repos/o/r/issues", "-f", "title=x"]) and N.writes(["issue", "close", "4"])
+
+
+def test_the_workflow_runs_the_notifier_so_its_exit_and_summary_count():
+    runs = "\n".join(_runs(_wf()["jobs"]["nightly"]))
+    assert "tee" not in runs, "the tool writes the summary itself; a pipe would also carry the ::error:: lines into it"
 
 
 def test_the_log_reader_finds_both_runners_failures_and_nothing_else():

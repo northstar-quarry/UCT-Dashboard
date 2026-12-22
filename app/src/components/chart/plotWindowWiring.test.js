@@ -108,8 +108,9 @@ describe('StockChart wires the indicator window', () => {
 describe('the binder hands the renderer the window, and only the primary series', () => {
   it('the points written are the windowed ones', () => {
     const b = squash(binder)
-    expect(b).toContain('const drawn = windowedPoints(split ? split.primary : points, ctx.plotWindowFrom)')
     const at = b.indexOf('const drawn = windowedPoints(')
+    // (#5930) a mark standing at its own price in the script's own pane writes that price's points: windowed too, by the one call
+    expect(b.slice(at)).toMatch(/^const drawn = windowedPoints\(split \? split\.primary : p\.ownPrice \? markPricePoints\(points, [^:]*\) : points, ctx\.plotWindowFrom\)/)
     // ⭐ (switch smoothness, 2026-11-20) the primary series' writes: at once, queued for a later task, or through the
     // chart's own plan (at once, or through its queued stand-in): every one of them hands `drawn`
     const write = b.slice(at, b.indexOf('// Reconcile the run series', at))

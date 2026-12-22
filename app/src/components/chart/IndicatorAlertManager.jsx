@@ -38,6 +38,7 @@ import AlertStateLine, { alertNeedsAttention } from './alertState'
 import { formatET } from '../../utils/timeAgo'
 import UIcon from '../ui/UIcon'
 import styles from './IndicatorAlertManager.module.css'
+import { stillWatchingWords } from './alertStillWatching'
 
 /** Alerts grouped by symbol.
  *
@@ -143,9 +144,10 @@ export default function IndicatorAlertManager() {
                           One chart only
                         </span>
                       )}
+                      {/* (2026-12-22) a working alert: plain text, never the red of one that cannot fire */}
                       {a.instance_missing && (
-                        <span className={styles.cannotFire}>
-                          The chart indicator this alert was armed from was removed
+                        <span className={styles.stillWatching} data-testid="alert-still-watching">
+                          {stillWatchingWords()}
                         </span>
                       )}
                       {/* ⭐ THE SWEEP'S OWN DIAGNOSIS — the SAME component the

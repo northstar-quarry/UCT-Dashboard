@@ -51,9 +51,10 @@
 # ⭐ THE NIGHTLY (2026-12-22, owner approved). A PR runs this only when it touches the paths below, and the merge queue
 # does not require it, so a red that only showed on master went unseen until the next Pine PR tripped over it. A
 # weekday schedule (`on.schedule`, about 08:00 UTC, after the evening jobs) runs every leg over master, and the
-# `nightly` job, on a SCHEDULED run only, opens or comments on the issue "pine-heavy nightly red on master" (the
-# failing legs, the tests their logs name, the run's URL) and closes it on the next green scheduled run
-# (tools/ci_pine_heavy_nightly.py). It never acts on a PR or a dispatched run. Cost: about 200 runner-minutes a run
+# `nightly` job, on a SCHEDULED run only, says a red night by name (the failing legs, the tests their logs name, the
+# run's URL): this repository has Issues off, so on the run's own page (its step summary and one `::error::` per
+# failing leg) with the job red; with Issues on, in the issue "pine-heavy nightly red on master", closed on the next
+# green scheduled run (tools/ci_pine_heavy_nightly.py). It never acts on a PR or a dispatched run. Cost: about 200 runner-minutes a run
 # (22 jobs; 193 to 208 minutes, each job rounded up, over five runs of 2026-12-22), five runs a week.
 #
 # No secrets, no pull_request_target, read-only token: the `nightly` job alone adds `issues: write` (and
@@ -125,6 +126,8 @@ on:
       - 'api/services/named_indicators.py'
       # (2026-12-12) tests/test_house_gallery_builds.py, a census file, imports the door's self-check (#4909)
       - 'api/services/door_self_verify.py'
+      # (2026-12-22) tests/test_door_selfcheck_data.py, a census file, imports the self-check's data reads (#5772)
+      - 'api/services/door_selfcheck_data.py'
       # (2026-12-12) tests/test_door_chart_reads.py, a census file, imports the door's chart-read placer (#5081)
       - 'api/services/door_chart_reads.py'
       - 'api/routers/bars.py'
@@ -707,9 +710,11 @@ jobs:
           fi
 
   # ── the nightly's notice: ONLY a scheduled run, never a PR or a dispatch ───────────────────────
-  # Red: open the issue "pine-heavy nightly red on master", or comment on the open one (the failing legs, the tests
-  # their logs name, the run's URL). Green: comment and close it. Cancelled or skipped: nothing (it proved nothing).
-  # The only job with write access to anything, and only to issues; tests/test_ci_pine_heavy.py rails the guard.
+  # Red: the failing legs, the tests their logs name and the run's URL, on this run's page (step summary, `::error::`
+  # annotations, the job exits 1) while the repository has Issues off; with Issues on, in the issue "pine-heavy nightly
+  # red on master". Green: quiet (an open issue is closed). Cancelled or skipped: nothing (it proved nothing). A `gh`
+  # failure is one `::warning::` line and the run's page, never a traceback. The only job with write access to
+  # anything, and only to issues; tests/test_ci_pine_heavy.py rails the guard.
   nightly:
     name: nightly
     needs: [verdict]
@@ -725,7 +730,7 @@ jobs:
         with:
           sparse-checkout: |
             tools
-      - name: Open, update or close the nightly's issue
+      - name: Say the night's result by name (the run's page, or the issue)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -734,5 +739,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          # no pipe: the tool writes the step summary itself, and its exit (1 on a red night) is the step's
           python3 tools/ci_pine_heavy_nightly.py --verdict "$VERDICT" --run-id "$RUN_ID" --run-url "$RUN_URL" \
-            --repo "$GH_REPO" | tee -a "$GITHUB_STEP_SUMMARY"
+            --repo "$GH_REPO"

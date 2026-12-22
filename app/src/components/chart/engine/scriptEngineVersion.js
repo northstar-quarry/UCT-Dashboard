@@ -637,7 +637,32 @@
  *  strategy that sets `process_orders_on_close` or `calc_on_order_fills` or passes `immediately` (a fill can land after the
  *  script ran on the bar; `strategyBroker.js::brokerFillsAfterRun`).
  *  Rails: runtime/__tests__/brokerValueHistory.test.js. */
-export const SCRIPT_ENGINE_VERSION = 121
+/** 122 = (pine/constant-only-asks-runtime) A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF THE PER-BAR LANE
+ *  (`paneGate.js::runtimeConstantOf`): the host lane translates it and offers no row (`pine:constant-only`), and the door
+ *  answered "declares nothing a chart can draw" without asking the lane that draws a constant and its per-bar colour. And on
+ *  that lane a plot's `show_last` withholds the row by name and its `trackprice` is named on the drawn row
+ *  (`builder/memberPane/outputDrawArgs.js`): neither was read there before, so a constant written with `show_last = 1`
+ *  was a line across the whole chart. Rails: builder/memberPane/constantOnlyRuntime.test.js,
+ *  builder/memberPane/runtimeOutputArguments.test.js. */
+/** 123 = (pine/window-held-colour-function) RUNTIME LANE: A COLOUR RETURNED BY A FUNCTION WHOSE PARAMETER SIZES A WINDOW IS A
+ *  COLOUR (`pineRuntimeFrontend.js::colourSpecialisedColour`): `tone(len) => hh = ta.highest(high, len)` ... is held until a call
+ *  fixes `len`, and `color = tone(20)` was withheld "not an expression this lane reads as a colour" because only a hold for an
+ *  untyped colour parameter was asked. The copy the call compiles answers now; asking is not a call (`simpleSpecialisation`'s
+ *  `asked`). Rails: builder/memberPane/windowHeldColourFunction.test.js. */
+/** 124 = (pine/text-run-fold) A TEXT A FUNCTION BODY BUILDS IN ONE UNBROKEN RUN IS ONE TEXT AT EACH CALL SITE
+ *  (`objectFnInline.js::foldTextRuns`): a text literal, ascending literal-bounded loops over one literal append, plain appends.
+ *  The info-panel helper that pads a label with line breaks lost every label (`pine:state`). And a function's local changed
+ *  only by `+=` (`-=`, `*=`, `/=`, `%=`) is a reassigned local (`bodyNames`): it was read as its FIRST value (`t = "a"`,
+ *  `t += "b"` drew "a"; cells addressed by a `row += 1` counter all sat on the first row). Moves one committed script:
+ *  ict-killzones-pivots-tfo, 12 cells refused by name. Rails: engine/ast/textRunFold.test.js. */
+/** 125 = (pine/show-last-drawn) A PLOT'S `show_last` IS DRAWN: `plot` / `plotshape` / `plotchar(…, show_last = N)` draw on the
+ *  last N bars of the loaded series, on both lanes (`pine.js::outputShowLast` -> `plots[].showLast` ->
+ *  `binder.js::lastBarsColumn`, after the displacement; the column is every bar's). ⚰️ Listed as not carried and drawn on
+ *  every bar by the host lane, and withheld by name on the per-bar lane (122). By name or by position (eleventh argument
+ *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
+ *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
+ *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
+export const SCRIPT_ENGINE_VERSION = 125
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -476,6 +476,7 @@ function __dvAccessor(bar, q) {
   return __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill);
 }
 var __dvTaOnce = {};
+var __dvDays = {};
 function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   var close = at("close");
@@ -486,17 +487,22 @@ function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   // ⭐⭐ (2026-12-20, SEC-06) ON AN INTRADAY CHART THE DAILY ACCESSOR WALKS THE DAILY BARS' OWN ARRAYS, as Deepvue's does:
   // daily.series is one value per DAILY bar and daily.index the day this bar is inside (the same day its values are,
   // SEC-15), read off the daily frame the host holds (scriptReads.js READ_RAW). A check run (no reads) holds no days.
-  if (inside && code === "D") {
-    var dcols = null;
-    var draw = function (f) { return __readsSupplied === null ? [] : __readCol("", "D", f, "raw"); };
-    var di = __readsSupplied === null ? null : __num(draw("index")[__i]);
+  // (2026-12-22, community 825) ANOTHER SYMBOL'S DAILY ACCESSOR WALKS THAT SYMBOL'S DAILY BARS the same way, by its own
+  // rows: series was not given, so ref.series.close stopped the program. A day it did not trade has index -1.
+  if (code === "D" && (inside || sym && __dvResolution().isintraday === true)) {
+    // the arrays are taken once a run (a run is one context), never once a bar
+    var draw = function (f) { return __readsSupplied === null ? [] : __readCol(sym || "", "D", f, "raw"); };
+    var days = __dvDays[sym || ""] || (__dvDays[sym || ""] = { index: draw("index"), time: draw("time"), series: null });
+    var di = __num(days.index[__i]);
     acc.index = di === null || di < 0 || close === null ? -1 : di;
-    if (acc.index >= 0 && typeof draw("time")[acc.index] === "number") acc.time = draw("time")[acc.index];
+    if (acc.index >= 0 && typeof days.time[acc.index] === "number") acc.time = days.time[acc.index];
     Object.defineProperty(acc, "series", { enumerable: true, get: function () {
-      if (dcols) return dcols;
-      dcols = {};
-      __READ_FIELDS.concat(["time"]).forEach(function (f) { dcols[f] = draw(f); });
-      return dcols;
+      if (!days.series) {
+        var dcols = { time: days.time };
+        __READ_FIELDS.forEach(function (f) { dcols[f] = draw(f); });
+        days.series = dcols;
+      }
+      return days.series;
     } });
   }
   var own = ownTf;
@@ -565,13 +571,19 @@ function __dvSessionOf(j) {
 // (2026-12-21, rig P5712) bar j is its regular session's LAST bar: a regular bar of an intraday chart whose span [minute,
 // minute + the bar's length) reaches the 16:00 close (the 15:55 bar of a 5-minute chart, 15:45 of a 15-minute one, 15:00 of an
 // hourly one stamped on the clock hour, 15:30 of one stamped from the open). Read off the clock, never off the bar after it,
-// which a live chart does not have yet. A half day's 13:00 close is not known here (there is no exchange calendar): such a
-// session's last bar is found on the bar after it (bar.trade's flat: 'session')
+// which a live chart does not have yet. (2026-12-22) The close is the exchange's: 13:00 on a half day (the day after
+// Thanksgiving, 24 December, 3 July), by the calendar __parts.closeMinute keeps, so a half day's 12:55 bar is its last
 function __sessionEnds(j) {
   var s = __sessionAt ? __sessionAt(j) : null;
-  if (!s || !s.regular || s.minute === null || s.minute === undefined) return false;
+  if (!__tradeRegular(s) || s.minute === null || s.minute === undefined) return false;
   var res = __dvResolution();
-  return !!res.isintraday && s.minute + res.minutes >= 960;
+  return !!res.isintraday && s.minute + res.minutes >= __parts.closeMinute(s.day);
+}
+// (2026-12-22) a bar bar.trade's flat: 'session' trades on: a regular bar before its day's close, 13:00 on a half day. The
+// 13:00 to 16:00 bars of a half day stay bar.session.regular (the clock's read, which scripts already use); a session
+// trade is closed before them and takes no entry on them
+function __tradeRegular(s) {
+  return !!s && !!s.regular && (s.minute === null || s.minute === undefined || s.minute < __parts.closeMinute(s.day));
 }
 // a time as its exchange's (New York) wall clock, in a Date read with getUTC*: a bar a day or longer is stamped at UTC
 // midnight of its trading date, so its date IS that date
@@ -607,7 +619,8 @@ function __dvTimeFor(period, t) {
   var start = Math.floor(local / mins) * mins;
   return t - (local - start) * 60000 - d.getUTCSeconds() * 1000;
 }
-// one Deepvue table drawn with the lane's bar.table: cells [row, column, text, style] into rows of cells
+// one Deepvue table drawn with the lane's bar.table: cells [row, column, text, style] into rows of cells. ⭐ (2026-12-22, read
+// off Deepvue's 22, 134 and 524) a cell that names no alignment is centred, as Deepvue centres it
 var __DV_POS = { top_left: 1, top_center: 1, top_right: 1, middle_left: 1, middle_center: 1, middle_right: 1, bottom_left: 1, bottom_center: 1, bottom_right: 1 };
 function __dvTable(bar, id, position, cells, o) {
   o = o || {};
@@ -618,13 +631,15 @@ function __dvTable(bar, id, position, cells, o) {
     while (grid.length <= rw) grid.push([]);
     while (grid[rw].length <= c) grid[rw].push(null);
     grid[rw][c] = { text: q[2] === null || q[2] === undefined ? "" : String(q[2]), color: st.textColor || o.textColor, bg: st.bgColor, size: size,
-      align: st.textAlign === "left" || st.textAlign === "right" || st.textAlign === "center" ? st.textAlign : undefined,
+      align: st.textAlign === "left" || st.textAlign === "right" || st.textAlign === "center" ? st.textAlign : "center",
       bold: st.bold === true ? true : undefined };
   });
   return bar.table(id, __DV_POS[position] ? position : null, grid, { bg: o.bgColor, border: o.borderColor,
     borderWidth: typeof o.borderWidth === "number" ? Math.max(0, Math.min(10, o.borderWidth)) : undefined,
     frame: o.frameColor, frameWidth: typeof o.frameWidth === "number" ? Math.max(0, Math.min(10, o.frameWidth)) : undefined });
 }
+// (2026-12-22) the definition the deepvue facade made, so a marker size in pixels is read from it and no other
+var __dvMade = null;
 function deepvue(dvOf, h) {
   if (!h || typeof h !== "object") throw new Error("deepvue() takes the program and its declarations");
   var dv = null;
@@ -648,7 +663,7 @@ function deepvue(dvOf, h) {
   // ⭐⭐ Deepvue's drawings have no id: each call draws, on the bar it is made on, and they accumulate. Each gets its own
   // id (its bar and its place among that bar's calls); at the chart's cap the OLDEST of them gives way, as TradingView's
   // do, where the lane would refuse the whole run
-  var drawn = [], drawAt = -1, drawN = 0;
+  var drawAt = -1, drawN = 0;
   // a UTC day's calendar parts, kept for the last two days asked (this bar's and the bar before's)
   var calA = null, calB = null;
   var paramsFor = null, paramsOf = null;
@@ -677,8 +692,12 @@ function deepvue(dvOf, h) {
       return b;
     },
     sessionAt: function (j) { return __dvSessionOf(j === undefined ? __i : Math.floor(j)); },
-    symbolInfo: { symbol: null, name: null, exchange: null, type: "stock", currency: "USD", timezone: "America/New_York",
-      mintick: 0.01, session: "0930-1600", sessionHours: { regular: "0930-1600", preMarket: "0400-0930", postMarket: "1600-2000" } },
+    // (2026-12-22) made for each run ('midOf'), never kept between two: it names the symbol the run is for, bar.ticker's own
+    // spelling, and null (never '') where the host names none. No host hands a run the company's name or its exchange.
+    symbolInfoOf: function (ticker) {
+      return { symbol: ticker || null, ticker: ticker || null, name: null, exchange: null, type: "stock", currency: "USD", timezone: "America/New_York",
+        mintick: 0.01, session: "0930-1600", sessionHours: { regular: "0930-1600", preMarket: "0400-0930", postMarket: "1600-2000" } };
+    },
     createNewSessionCheck: function () {
       return function (ms) {
         if (typeof ms !== "number" || !isFinite(ms)) return false;
@@ -760,7 +779,7 @@ function deepvue(dvOf, h) {
     put("sessionAt", once.sessionAt); put("timepart", __dvTimepart);
     var count = __S.close ? __S.close.length : 0;
     put("barCount", count); put("lastBarIndex", count - 1);
-    put("symbolInfo", once.symbolInfo);
+    put("symbolInfo", once.symbolInfoOf(bar.ticker));
     // createNewSessionCheck(): a test of a time for the exact start of a regular session (09:30 New York; every bar of a
     // daily or longer chart starts one)
     put("createNewSessionCheck", once.createNewSessionCheck);
@@ -798,21 +817,22 @@ function deepvue(dvOf, h) {
   };
   var dvId = function (kind) {
     if (drawAt !== __i) { drawAt = __i; drawN = 0; }
-    var id = "dv:" + kind + ":" + __i + ":" + (drawN++);
-    while (drawn.length && __caps && __objs.size >= __caps.maxDrawings) __lib0.remove(drawn.shift());
-    drawn.push(id);
-    return id;
-  };
-  // (2026-12-21) a drawing a program names itself (a table: Deepvue's "summary") makes room the same way: the oldest of the
-  // unnamed ones gives way. Volume Pro's HVE labels filled the cap and its table was refused with the whole run
-  var roomFor = function (id) {
-    if (typeof id === "string" && __objs.has(id)) return;
-    while (drawn.length && __caps && __objs.size >= __caps.maxDrawings) __lib0.remove(drawn.shift());
+    // (2026-12-22) the oldest of its kind gives way in the lane itself ('__oadd'); a table never competes with the labels
+    return "dv:" + kind + ":" + __i + ":" + (drawN++);
   };
   var __lib0 = null;
-  var styleOf = function (st) {
+  // (2026-12-22, Deepvue 73, whose labels name no size: 7 px capitals in an 18 px body) a label with no size is 10 px
+  // ⭐ (2026-12-22, read off Deepvue's own charts: 768 down, 73 right, 76 upper_right, 754 up and left) DEEPVUE'S WORD NAMES
+  // THE SIDE THE BODY IS ON ("down": below the point, its pointer up). Pine's, and so this chart's, names the way the
+  // pointer faces ("down": above the point). Passed through, every label stood on the wrong side of its point. The other
+  // three corners follow the same rule. A DECLARED label output (outputs: { x: { type: "label", style } }) keeps its
+  // word: no Deepvue picture shows which convention that one has.
+  var BODY_SIDE = { up: "down", down: "up", left: "right", right: "left", upper_right: "lower_left", lower_left: "upper_right",
+    upper_left: "lower_right", lower_right: "upper_left" };
+  var styleOf = function (st, declared) {
     var k = typeof st === "string" ? st.replace(/^label_/, "") : null;
-    return k && Object.prototype.hasOwnProperty.call(__LABEL_STYLES, k) ? k : (st === undefined ? undefined : "none");
+    if (!k || !Object.prototype.hasOwnProperty.call(__LABEL_STYLES, k)) return st === undefined ? undefined : "none";
+    return declared === true ? k : (BODY_SIDE[k] || k);
   };
   var dashOf = function (d, st) {
     if (typeof st === "string" && __LINE_STYLES.indexOf(st) >= 0) return st;
@@ -826,8 +846,8 @@ function deepvue(dvOf, h) {
     return (dwOnce = {
       label: function (x, y, text, o) {
         o = o || {};
-        return __lib0.label(dvId("label"), x, y, text, { style: styleOf(o.labelStyle !== undefined ? o.labelStyle : o.style),
-          color: o.color, textColor: o.textColor, size: __dvPoints(o.size), bold: o.bold === true ? true : undefined,
+        return __lib0.label(dvId("label"), x, y, text, { style: styleOf(o.labelStyle !== undefined ? o.labelStyle : o.style, o.__declared),
+          color: o.color, textColor: o.textColor, size: __dvPoints(o.size) || 10, bold: o.bold === true ? true : undefined,
           align: o.textAlign === "left" || o.textAlign === "right" || o.textAlign === "center" ? o.textAlign : undefined,
           tooltip: typeof o.tooltip === "string" ? o.tooltip : undefined,
           offsetX: typeof o.offsetX === "number" ? Math.max(-200, Math.min(200, o.offsetX)) : undefined,
@@ -952,7 +972,7 @@ function deepvue(dvOf, h) {
         else vb[ok] = own[ok];
       }
       var r = program().compute(vb);
-      pendingTables.forEach(function (t) { roomFor(t.id); __dvTable(bar, t.id, t.position, t.cells, t.opts); });
+      pendingTables.forEach(function (t) { __dvTable(bar, t.id, t.position, t.cells, t.opts); });
       if (!r || typeof r !== "object") return r;
       // a declared table output: Deepvue's declarative form returns its cells ({ column, row, text, ...style })
       for (var tk in tables) {
@@ -982,7 +1002,7 @@ function deepvue(dvOf, h) {
           if (dv2 === null || dv2 === undefined || dv2 === false || typeof ly !== "number" || !isFinite(ly)) continue;
           var lx = typeof r[dk2 + "_barIndex"] === "number" ? r[dk2 + "_barIndex"] : bar.index;
           vb.label(lx, ly, String(dv2), { color: r[dk2 + "_color"] || dd.color, textColor: r[dk2 + "_textColor"] || dd.textColor,
-            size: dd.size, labelStyle: dd.style, textAlign: dd.textAlign });
+            size: dd.size, labelStyle: dd.style, __declared: true, textAlign: dd.textAlign });
         } else {
           var bt = r[dk2 + "_top"], bb = r[dk2 + "_bottom"];
           if (typeof bt !== "number" || typeof bb !== "number" || !isFinite(bt) || !isFinite(bb)) continue;
@@ -1026,16 +1046,18 @@ function deepvue(dvOf, h) {
       for (var ck in chars) {
         var t = r[ck];
         if (t === null || t === undefined || t === false || t === "") continue;
-        var c = chars[ck];
+        // (2026-12-22) its size in pixels, off the program: a declaration already saved holds the word it was rounded to
+        var c = chars[ck], cpx = ((dv.outputs || {})[ck] || {}).size;
         var y = c.absolute ? r[ck + "_y"] : (c.above ? bar.high : bar.low);
         if (typeof y !== "number" || !isFinite(y)) continue;
         bar.label("dv:" + ck + ":" + bar.index, bar.index, y, String(t),
-          { style: "none", textColor: r[ck + "_color"] || c.color || "#D1D4DC", size: c.size });
+          { style: "none", textColor: r[ck + "_color"] || c.color || "#D1D4DC", size: __dvPoints(cpx) || c.size });
       }
       return r;
     } };
   if (h.timeframes && h.timeframes.length) def.timeframes = h.timeframes;
   if (h.symbols && h.symbols.length) def.symbols = h.symbols;
+  __dvMade = def;  // (2026-12-22) the one def the projection reads a pixel size from (__dvPx)
   return def;
 }
 // The port's header from the Deepvue definition: what each of its params, outputs and resolve() requirements is here,
@@ -1148,6 +1170,10 @@ function __dvHeaderOf(dv) {
       m.type = "marker"; m.position = loc;
       if (o.shape !== undefined) m.shape = __DV_SHAPES[String(o.shape)] || "circle";
       if (o.size !== undefined) m.size = __dvSize(o.size);
+      // ⭐ (2026-12-22) a size in pixels is also kept as one: Deepvue draws the mark at that scale
+      // (markerPrimitive.dvSide), never at the named size the number falls in
+      // (handed to the lane under a key of its own: a Pine or JavaScript marker names a multiplier and never sets it)
+      if (typeof o.size === "number" && isFinite(o.size) && o.size > 0) m.__dvPx = Math.min(64, o.size);
       h.markers[k] = { absolute: loc === "value" };
     }
     else if (t === "barcolor") m.type = "barcolor";
@@ -1399,6 +1425,42 @@ function __rankSliding(a, src, len, j, cur) {
   }
   return 100 * __upperBound(s, cur) / len;
 }
+// ⭐ (2026-12-22) does every bar of a series from lo to j have a value? The finished bars are looked at once per series and
+// the last one with none remembered, so a window's sums need no check per bar. This bar is read when asked (a program may
+// bar.set it after). Asked out of order, or further back than was looked at, it looks again from lo. (A series the library
+// fills only when asked, __series, is filled from bar 0 without a skip: where this bar has a value, every bar before it is filled too.)
+var __gapMemo = Object.create(null);
+function __noGap(a, src, lo, j) {
+  var v = a[j];
+  if (typeof v !== "number" || !isFinite(v)) return false;
+  var m = __gapMemo[src];
+  if (!m || m.a !== a || m.i > j - 1 || m.from > lo || m.i < lo - 1) m = __gapMemo[src] = { a: a, from: lo, i: lo - 1, bad: -1 };
+  while (m.i < j - 1) { v = a[++m.i]; if (typeof v !== "number" || !isFinite(v)) m.bad = m.i; }
+  return m.bad < lo;
+}
+// ⭐ (2026-12-22) the window's values in order (percentile, median) without sorting it on every bar: { s, at, cur }, read by
+// __nth. s is the finished bars' values, sorted, each bar adding the newest and dropping the oldest; this bar's own value
+// is never put in it (it may be set again), only the place it would take. Equal values stand oldest first, as the stable
+// sort left them (0 and -0 are equal and not the same). Behind by more than an eighth of the window, it sorts afresh.
+// At most 64 windows are held: a length that changes on every bar would otherwise keep one for each length it ever had.
+var __sortedMemo = Object.create(null), __sortedN = 0, __SORTED_MAX = 64;
+function __byValue(a, b) { return a - b; }
+function __sortedWindow(src, len, j) {
+  var lo = j - len + 1, hi = j - 1, w;
+  if (len <= 8 || lo < 0 || typeof src === "number") { w = __window(src, len, j); return w ? { s: w.sort(__byValue), at: len, cur: 0 } : null; }
+  var a = __src(src);
+  if (!__noGap(a, src, lo, j)) return null;
+  var key = src + "|" + (lo === 0 ? "all" : len), m = __sortedMemo[key], s, v;
+  if (!m || m.a !== a || m.hi > hi || m.lo > lo || hi - m.hi > (len >> 3) + 1) {
+    if (!m && ++__sortedN > __SORTED_MAX) { __sortedMemo = Object.create(null); __sortedN = 1; }
+    m = __sortedMemo[key] = { a: a, lo: lo, hi: hi, s: a.slice(lo, j).sort(__byValue) };
+  }
+  s = m.s;
+  while (m.hi < hi) { v = a[++m.hi]; s.splice(__upperBound(s, v), 0, v); }
+  while (m.lo < lo) s.splice(__lowerBound(s, a[m.lo++]), 1);
+  return { s: s, at: __upperBound(s, a[j]), cur: a[j] };
+}
+function __nth(w, k) { return k < w.at ? w.s[k] : k === w.at ? w.cur : w.s[k - 1]; }
 // ⭐ (2026-12-21) highest / lowest over a long window, without walking it on every bar: the finished bars' extremes in a
 // queue kept per series and length (a later bar that beats an earlier one retires it; a value equal to the front stays
 // behind it, so the front is the FIRST extreme, as the walk returns). This bar's value is read when asked (a program may
@@ -1705,9 +1767,53 @@ function __tfOf(tf, who) {
 // ⭐⭐ (2026-11-30, gap #2) DRAWINGS: labels, boxes, lines and tables, each keyed by an id THE SCRIPT gives. A call with an
 // id already drawn UPDATES that drawing (one drawing, however many bars and runs touch it); 'bar.remove(id)' deletes it.
 // ⛔ NO LOOK-AHEAD: every x is a bar index on or before the bar being computed; a later one is refused by name. ⛔ Caps
-// per run ('drawingBounds.json', handed in as IN.caps): drawings alive at once, table cells, text length.
+// per run ('drawingBounds.json', handed in as IN.caps): drawings kept of each kind, table cells, text length.
 var __caps = null;
-var __objs = new Map();             // id -> {kind, born, at, props, cells?, nCells?}
+var __objs = new Map();             // id -> {kind, born, at, props, cells?, nCells?, fills?}
+// ⭐⭐ (2026-12-22, N496: a line per swing, never removed, stopped the whole run at its 501st and the chart drew nothing) THE
+// NEWEST 'maxDrawings' OF EACH KIND ARE KEPT, as Pine keeps its newest lines: one more takes the oldest of its own kind,
+// by creation, with it. ⛔ Never another kind's: a table is not lost to a pile of labels. Each step is a constant cost
+// however many are alive: '__kinds' holds each kind in creation order, and a line knows its own fills ('fills').
+var __kinds = Object.create(null);  // kind -> Map(id -> its record), oldest first
+// the ids dropped and not drawn since, so a drawing that comes back is not said to be missing, and a fill naming a dropped
+// line is known from one naming a line that never was. Remembered to a bound: past it an absent line reads as dropped
+var __GONE_MAX = 100000;
+var __gone = new Map(), __goneMore = false, __GONE_AS = Object.create(null);
+var __dropped = Object.create(null);   // kind -> how many are missing from the chart because newer ones took their place
+function __kept(kind) { return __kinds[kind] || (__kinds[kind] = new Map()); }
+/** Take a drawing off, by whatever name it goes (removed, redrawn as another kind, dropped): its cells, its fills. */
+function __otake(id, o) {
+  __objs.delete(id); __kinds[o.kind].delete(id);
+  if (o.nCells) __nCells -= o.nCells;
+  if (o.kind === "linefill") __ofillOff(id, o);
+  // (2026-12-15) a fill between lines goes with either of its lines, as Pine's does
+  if (o.fills) o.fills.forEach(function (fid) { var f = __objs.get(fid); if (f) __otake(fid, f); });
+}
+function __ofillOff(id, f) {
+  [f.props.line1, f.props.line2].forEach(function (l) { var o = __objs.get(l); if (o && o.fills) o.fills.delete(id); });
+}
+/** Its place among the missing is given up: drawn again, or removed by the script. */
+function __ofound(id) {
+  var was = __gone.get(id);
+  if (was === undefined) return;
+  __dropped[was.kind]--; __gone.delete(id);
+}
+function __olost(id, o) {
+  __dropped[o.kind] = (__dropped[o.kind] || 0) + 1;
+  // its kind, and the fills that went with a line (never the record itself: its text and points are let go)
+  if (__gone.size < __GONE_MAX) __gone.set(id, o.fills ? { kind: o.kind, fills: o.fills } : __GONE_AS[o.kind] || (__GONE_AS[o.kind] = { kind: o.kind })); else __goneMore = true;
+}
+function __odrop(id, o) {
+  if (o.fills) o.fills.forEach(function (fid) { var f = __objs.get(fid); if (f) __olost(fid, f); });
+  __otake(id, o); __olost(id, o);
+}
+/** A new drawing, the newest of its kind; the oldest of that kind make room for it. */
+function __oadd(id, o) {
+  var kept = __kept(o.kind);
+  while (kept.size >= __caps.maxDrawings) { var old = kept.keys().next().value; __odrop(old, kept.get(old)); }
+  if (__gone.size) __ofound(id);
+  __objs.set(id, o); kept.set(id, o);
+}
 var __nCells = 0;
 var __LABEL_STYLES = { down: "label_down", up: "label_up", left: "label_left", right: "label_right", none: "none",
   // ⭐ (2026-12-19, DRW-05) a body centred on the point, or a corner of it on the point (the chart draws Pine's)
@@ -1801,15 +1907,18 @@ function __oput(id, kind, props, who, cells) {
     if (was.at === __i) __refuse("script:object", who + ": the id '" + id + "' already names a " + was.kind + " on this chart; one id is one drawing");
     __draw.remove(id); was = undefined;
   }
-  if (!was && __objs.size >= __caps.maxDrawings) __refuse("script:object-cap", who + ": more than " + __caps.maxDrawings + " drawings at once; delete old ones with bar.remove(id), or reuse an id");
+  // (a host that hands no caps draws none)
+  if (!was && !(__caps.maxDrawings > 0)) __refuse("script:object-cap", who + ": no drawing is kept here");
   var o = was || { kind: kind, born: __i };
   if (cells !== undefined) {
     var total = __nCells - (was && was.nCells ? was.nCells : 0) + cells.length;
     if (total > __caps.maxTableCells) __refuse("script:table-cells-cap", who + ": more than " + __caps.maxTableCells + " table cells in one indicator");
     __nCells = total; o.cells = cells; o.nCells = cells.length;
   }
+  if (was && kind === "linefill") __ofillOff(id, was);
   o.props = props; o.at = __i;
-  if (!was) __objs.set(id, o);
+  if (!was) __oadd(id, o);
+  if (kind === "linefill") [props.line1, props.line2].forEach(function (l) { var ln = __objs.get(l); (ln.fills || (ln.fills = new Set())).add(id); });
   return id;
 }
 // (2026-12-12, plan V1) a drawing's pane: 'price' stands it on the price chart whatever pane the indicator is in, 'own' (the
@@ -1876,6 +1985,11 @@ var __draw = {
     var a = line1 === undefined || line1 === null ? null : __oid(line1, who + "'s line1");
     var b = line2 === undefined || line2 === null ? null : __oid(line2, who + "'s line2");
     var la = a === null ? null : __objs.get(a), lb = b === null ? null : __objs.get(b);
+    // (2026-12-22) a fill on a line newer ones took the place of has nothing left to shade: no fill, and no refusal. A line
+    // never drawn, one the script removed, and an id of another kind are still the script's mistake
+    var lostLine = function (id1, o1) { return id1 !== null && !o1 && (__gone.has(id1) ? __gone.get(id1).kind === "line" : __goneMore); };
+    var lostA = lostLine(a, la), lostB = lostLine(b, lb);
+    if (a !== b && (lostA || lostB) && (lostA || (la && la.kind === "line")) && (lostB || (lb && lb.kind === "line"))) return id;
     if (!la || la.kind !== "line" || !lb || lb.kind !== "line" || a === b) __refuse("script:object", who + ": line1 and line2 are the ids of two different lines drawn with bar.line before it");
     // (2026-12-16, capability K021: "fill between them like a wedge" shaded on past the point where the two extended lines
     // cross, a crossed shape) 'wedge: true' shades from the lines' starts to where they meet, and no further
@@ -1904,9 +2018,10 @@ var __draw = {
     id = __oid(id, "bar.remove");
     var was = __objs.get(id);
     if (__parts.forget(id)) was = was || true;   // a 'bar.rows' table not drawn yet
-    if (was) { if (was.nCells) __nCells -= was.nCells; __objs.delete(id); }
-    // (2026-12-15) a fill between lines goes with either of its lines, as Pine's does
-    if (was && was.kind === "line") __objs.forEach(function (f, fid) { if (f.kind === "linefill" && (f.props.line1 === id || f.props.line2 === id)) __objs.delete(fid); });
+    if (was && was !== true) __otake(id, was);
+    // dropped, and now removed by the script itself: not missing, nor are the fills that went with it
+    var lost = __gone.get(id);
+    if (lost) { if (lost.fills) lost.fills.forEach(__ofound); __ofound(id); was = was || true; }
     return !!was;
   }
 };
@@ -2428,36 +2543,44 @@ var __lib = (function () {
     if (len > 16) { var r = __rankSliding(a, src, len, __i, cur); if (r !== null) return r; }
     return __rankScan(a, len, __i, cur);
   }
-  function sorted(src, len) { var w = __window(src, len, __i); return w ? w.sort(function (a, b) { return a - b; }) : null; }
   // ── TradingView's ta.percentile_linear_interpolation (p from 0 to 100) and ta.median
   function percentile(src, len, p) {
     len = whole(len, "percentile", 1);
     if (typeof p !== "number" || !(p >= 0 && p <= 100)) throw new Error("bar.ta.percentile(src, len, p): p is a percent from 0 to 100");
-    var w = sorted(src, len); if (!w) return null;
-    var pos = (w.length - 1) * p / 100, lo = Math.floor(pos), hi = Math.ceil(pos);
-    return lo === hi ? w[lo] : w[lo] + (pos - lo) * (w[hi] - w[lo]);
+    var w = __sortedWindow(src, len, __i); if (!w) return null;
+    var pos = (len - 1) * p / 100, lo = Math.floor(pos), hi = Math.ceil(pos), v = __nth(w, lo);
+    return lo === hi ? v : v + (pos - lo) * (__nth(w, hi) - v);
   }
   function median(src, len) {
     len = whole(len, "median", 1);
-    var w = sorted(src, len); if (!w) return null;
-    var m = Math.floor(w.length / 2);
-    return w.length % 2 ? w[m] : (w[m - 1] + w[m]) / 2;
+    var w = __sortedWindow(src, len, __i); if (!w) return null;
+    var m = Math.floor(len / 2);
+    return len % 2 ? __nth(w, m) : (__nth(w, m - 1) + __nth(w, m)) / 2;
   }
   // ── TradingView's ta.linreg(source, length, offset): the least-squares line through the window, read 'offset' bars back
   function linreg(src, len, offset) {
     len = whole(len, "linreg", 1); offset = offset === undefined ? 0 : offset;
-    var w = __window(src, len, __i); if (!w) return null;
-    var sx = 0, sy = 0, sxy = 0, sxx = 0;
-    for (var k = 0; k < len; k++) { sx += k; sy += w[k]; sxy += k * w[k]; sxx += k * k; }
+    // (2026-12-22) the bars read straight from the series, the same additions in the same order. The two sums of k alone
+    // are whole numbers under 2^53 at any length a run can hold (32,768 bars), so their formulas give the loop's values
+    var at = __i - len + 1, w; if (at < 0) return null;
+    if (typeof src === "number") { w = __window(src, len, __i); if (!w) return null; at = 0; }
+    else { w = __src(src); if (!__noGap(w, src, at, __i)) return null; }
+    var sx = len * (len - 1) / 2, sy = 0, sxy = 0, sxx = (len - 1) * len * (2 * len - 1) / 6;
+    for (var k = 0, v; k < len; k++) { v = w[at + k]; sy += v; sxy += k * v; }
     var den = len * sxx - sx * sx, slope = den === 0 ? 0 : (len * sxy - sx * sy) / den, icpt = (sy - slope * sx) / len;
     return icpt + slope * (len - 1 - offset);
   }
   function correlation(a, b, len) {
     len = whole(len, "correlation", 1);
-    var x = __window(a, len, __i), y = __window(b, len, __i); if (!x || !y) return null;
-    var mx = 0, my = 0, mxy = 0; for (var k = 0; k < len; k++) { mx += x[k]; my += y[k]; mxy += x[k] * y[k]; }
+    // (2026-12-22) the bars read straight from both series, the same additions in the same order (a level is made a list)
+    var lo = __i - len + 1; if (lo < 0) return null;
+    var x, y, ax = lo, ay = lo, u, v;
+    if (typeof a === "number") { x = __window(a, len, __i); ax = 0; } else { x = __src(a); if (!__noGap(x, a, lo, __i)) x = null; }
+    if (typeof b === "number") { y = __window(b, len, __i); ay = 0; } else { y = __src(b); if (!__noGap(y, b, lo, __i)) y = null; }
+    if (!x || !y) return null;
+    var mx = 0, my = 0, mxy = 0; for (var k = 0; k < len; k++) { u = x[ax + k]; v = y[ay + k]; mx += u; my += v; mxy += u * v; }
     mx /= len; my /= len; mxy /= len;
-    var vx = 0, vy = 0; for (var q = 0; q < len; q++) { vx += (x[q] - mx) * (x[q] - mx); vy += (y[q] - my) * (y[q] - my); }
+    var vx = 0, vy = 0; for (var q = 0; q < len; q++) { u = x[ax + q] - mx; v = y[ay + q] - my; vx += u * u; vy += v * v; }
     var d = Math.sqrt(vx / len) * Math.sqrt(vy / len);
     return d === 0 ? null : (mxy - mx * my) / d;
   }
@@ -3788,13 +3911,13 @@ var __trades = (function () {
     }
     // ⭐ (2026-12-20, set N N535 x3: "intraday trades are held overnight and stops fill on after-hours bars") flat: 'session'
     // closes the trade at the close of its regular session's last bar on an intraday chart, never at a gap or an after-hours
-    // print. That bar is known by the clock and the trade is closed ON it (below, after the stop and the target). (2026-12-21,
-    // rig P5712) THIS IS THE FALLBACK, for a last bar the clock could not name (a half day's 12:55, a session whose last bars
-    // are missing): told on the first bar after it, recorded on that last bar (exitBar), so it is bar.trade.last HERE while
-    // its exitBar is the bar before
+    // print. That bar is known by the clock and the trade is closed ON it (below, after the stop and the target), a half
+    // day's 12:55 included (2026-12-22: its 13:00 close is the calendar's). (2026-12-21, rig P5712) THIS IS THE FALLBACK, for
+    // a last bar the clock could not name (a session whose last bars are missing): told on the first bar after it, recorded
+    // on that last bar (exitBar), so it is bar.trade.last HERE while its exitBar is the bar before
     if (t.flat && __sessionAt && __i > 0 && __dvResolution().isintraday) {
       var sp = __sessionAt(__i - 1), sn = __sessionAt(__i);
-      if (sp && sp.regular && (!sn || !sn.regular || sn.day !== sp.day) && t.bar <= __i - 1) {
+      if (__tradeRegular(sp) && (!__tradeRegular(sn) || sn.day !== sp.day) && t.bar <= __i - 1) {
         var cp = __at("close", __i - 1);
         if (cp !== null) { close(cp, "session"); st.last.exitBar = __i - 1; st.last.bars = __i - 1 - st.last.bar; return; }
       }
@@ -3863,7 +3986,7 @@ var __trades = (function () {
       if (o.flat !== undefined && o.flat !== null && o.flat !== "session") __refuse("script:object", who + "'s flat is 'session' (close at the regular session's last bar), got " + JSON.stringify(o.flat));
       var flat = o.flat === "session" && __dvResolution().isintraday;
       // (2026-12-21, rig P5712) nor one filled at the close of the session's last bar, where it would be closed at once
-      if (flat) { var sc = __sessionAt ? __sessionAt(__i) : null; if (!sc || !sc.regular || (px === c && __sessionEnds(__i))) { st.skipped += 1; return false; } }
+      if (flat) { var sc = __sessionAt ? __sessionAt(__i) : null; if (!__tradeRegular(sc) || (px === c && __sessionEnds(__i))) { st.skipped += 1; return false; } }
       var trail = amount(o.trail, who + "'s trail"), trailPct = amount(o.trailPct, who + "'s trailPct"), maxBars = amount(o.bars, who + "'s bars");
       if (maxBars !== null && Math.floor(maxBars) !== maxBars) __refuse("script:object", who + "'s bars is a whole number of bars");
       // (2026-12-16, scaling in) size: the share of a full position this entry takes (a third now, the rest with add)
@@ -4111,6 +4234,11 @@ function __run(IN) {
   };
   __parts.add(bar, __session, __daily, t);
   __lib.add(bar);
+  // ⭐⭐ (2026-12-21, set n N044: a planner for trades the member types in asked "is this trade on this chart" by comparing
+  // another symbol's close to this bar's close, 6 of 8 builds, because a program could not read where it runs) bar.ticker:
+  // the symbol of the chart, scan row or alert this run is for, upper case, as the host handed it ('IN.ticker'). '' where
+  // the host names none (never null: a program may call a string's methods on it), so no typed ticker ever equals it.
+  Object.defineProperty(bar, "ticker", { value: typeof IN.ticker === "string" ? IN.ticker.trim().toUpperCase() : "", enumerable: false });
   __running = true;
   __trades.reset();
   __xs = {};
@@ -4170,8 +4298,8 @@ function __run(IN) {
             var cL = ccL ? ccL[srcL[sL]] : null;
             if (sL + 1 < ptsL.length && (!ccL || ccL[srcL[sL + 1]] === cL)) continue;
             var idL = "ahead:" + keyA + (runL ? ":c" + runL : "");
-            if (__objs.size < __caps.maxDrawings && !__objs.has(idL)) {
-              __objs.set(idL, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL.slice(fromL, sL + 1),
+            if (__caps.maxDrawings > 0 && !__objs.has(idL)) {
+              __oadd(idL, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsL.slice(fromL, sL + 1),
                 line_color: typeof cL === "number" ? __hex8(cL) : baseL,
                 line_width: typeof odL.width === "number" ? odL.width : 2, line_style: __LINE_STYLES.indexOf(lsL) > 0 ? lsL : undefined,
                 force_overlay: paneL === 2 ? true : undefined }) });
@@ -4193,11 +4321,11 @@ function __run(IN) {
           if (!endsF) continue;
           // the run sF..jF, reaching the next bar's edges where that bar has them (so runs of two colours meet)
           var toF = okF && jF < n - 1 && __fin(eA[jF + 1]) && __fin(eB[jF + 1]) ? jF + 1 : okF ? jF : jF - 1;
-          if (toF > sF && __objs.size < __caps.maxDrawings && !__objs.has("ahead:" + keyA + ":" + runs)) {
+          if (toF > sF && __caps.maxDrawings > 0 && !__objs.has("ahead:" + keyA + ":" + runs)) {
             var ptsF = [];
             for (var uF = sF; uF <= toF; uF++) ptsF.push({ x: uF + dF, y: eA[uF] });
             for (var vF = toF; vF >= sF; vF--) ptsF.push({ x: vF + dF, y: eB[vF] });
-            __objs.set("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
+            __oadd("ahead:" + keyA + ":" + runs, { kind: "polyline", born: n - 1, at: -1, props: __drop({ points: ptsF,
               closed: true, fill_color: __hex8(eC[sF]), line_color: "#00000000", line_width: 1,
               force_overlay: __aheadPane(__def.outputs[btw[0]] || {}) === 2 ? true : undefined }) });
             runs++;
@@ -4323,6 +4451,8 @@ function __run(IN) {
     if (t3 === "marker" && typeof od.char === "string" && od.char) m3.char = od.char.slice(0, 24);
     // (2026-12-13, M3) a marker's size, and an output drawn shifted (a negative or setting offset; a positive one moved the column)
     if (t3 === "marker" && od.size !== undefined) m3.size = __markerSize(od.size);
+    // ⭐ (2026-12-22) a ported Deepvue program's size in pixels, set only by the deepvue facade above
+    if (t3 === "marker" && __def === __dvMade && typeof od.__dvPx === "number" && isFinite(od.__dvPx) && od.__dvPx > 0) m3.px = od.__dvPx;
     var off3 = od.offset === undefined || od.offset === 0 ? null : __offsetOf(od.offset, decl);
     if (off3 !== null && (typeof off3 === "string" || off3 < 0)) m3.offset = off3;
     // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
@@ -4387,6 +4517,9 @@ function __run(IN) {
     if (o.cells) d.cells = o.cells;
     drawings.push(d);
   });
-  return JSON.stringify({ meta: meta, columns: out, drawings: drawings, alerts: __alerts });
+  // (2026-12-22) how many of each kind the chart does not hold because newer ones took their place: {} when none
+  var dropped = {};
+  for (var kd in __dropped) if (__dropped[kd] > 0) dropped[kd] = __dropped[kd];
+  return JSON.stringify({ meta: meta, columns: out, drawings: drawings, dropped: dropped, alerts: __alerts });
 }
 `

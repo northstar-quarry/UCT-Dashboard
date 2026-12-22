@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { buildExtensions } from './tiptap'
-import { findTickerRanges, TICKER_CARD_EVENT, tickerChipKey } from './tickerChip'
+import { TICKER_CARD_EVENT, tickerChipKey } from './tickerChip'
+import { findTickerRanges } from './tickerRanges'
 import { latchNotebookFlags, __resetNotebookFlags } from './offline/notebookFlags'
 
 const para = (...content) => ({ type: 'paragraph', content })

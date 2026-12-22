@@ -62,11 +62,18 @@ describe('ChartRender ?userdefsfile=', () => {
     expect(installed).toBeLessThan(hoisted.log.indexOf('bars'))
   })
 
-  it('installs nothing from a name that is not a file', async () => {
+  it('installs nothing from a name that is not a file, and SAYS the file could not be read', async () => {
     mount('&fixedbars=ramp200&userdefsfile=no_such_defs')
     await waitFor(() => expect(sawBars()).toBe(true))
     expect(window.__userDefinitions.installed).toEqual([])
+    expect(window.__userDefinitions.errors).toEqual([expect.stringMatching(/^userdefsfile no_such_defs: ./)])
     expect(hoisted.log.filter((e) => e.startsWith('install:'))).toEqual([])
+  })
+
+  it('CONTROL: a render that names no file reports no error', async () => {
+    mount('&fixedbars=ramp200')
+    await waitFor(() => expect(sawBars()).toBe(true))
+    expect(window.__userDefinitions).toEqual({ installed: [], errors: [] })
   })
 
   it('reads only a FILE NAME: a path is sanitised to a name that resolves to nothing', async () => {

@@ -23,11 +23,12 @@ import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolRepor
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/interpret'
-import { barTimeMs } from './jsLane/packBars.js'
+import { barTimeMs, scriptTicker } from './jsLane/packBars.js'
 import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scriptDataReadsOf, storeTickerOf, OTHER_SYMBOL_REFUSAL } from './otherSymbols.js'
 import { formulaDataReadOf } from './ast/parse.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
+import DRAWING_BOUNDS from './jsLane/drawingBounds.json'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
 import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
@@ -186,7 +187,13 @@ function frameSerial(frame) {
   if (!bars || typeof bars !== 'object') return '0'
   let s = _frameSerials.get(bars)
   if (!s) { s = _frameSerial++; _frameSerials.set(bars, s) }
-  return `${s}${frame.newestFinal ? 'f' : '?'}`
+  // (2026-12-22) and the other symbols' daily bars in it: QQQ's landing after the chart's own, or its forming day moving, kept
+  // the picture of the run that had none of them (blank until the chart's own daily bars next changed)
+  const others = Object.entries(frame.symbols || {}).map(([sym, rows]) => {
+    const last = rows && rows.length ? rows[rows.length - 1] : null
+    return `,${sym}:${rows ? rows.length : 0}:${last ? `${last.t}/${last.c}/${last.h}/${last.l}/${last.v}` : ''}`
+  }).join('')
+  return `${s}${frame.newestFinal ? 'f' : '?'}${others}`
 }
 
 /**
@@ -307,16 +314,20 @@ export function readSupply(def, bars, ctx, computeFor) {
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
     }
     const { sym, tf, field, back, inside } = k
-    if (missing.includes(sym)) return { v: new Array(bars.length).fill(null) }
+    if (missing.includes(sym)) return { v: k.raw && field !== 'index' ? [] : new Array(bars.length).fill(null) }
     if (k.raw) {
       // ⭐⭐ (2026-12-20, SEC-06) the daily bars' own arrays, and the day each chart bar is inside (`READ_RAW`)
       if (!frame || typeof frame.place !== 'function') {
         return { guard: DAILY_READ_NO_DAILY_BARS, message: "This indicator walks the daily bars (the timeframe 'D') on a "
           + 'chart below a day, and this view holds no daily bars beside the chart\'s, so it is not computed' }
       }
-      const rows = frame.bars
+      // (2026-12-22) another symbol's are ITS daily rows, by their own index: the day each chart bar is inside is the chart
+      // symbol's (one placement, as the scalar read's), and that day's row of the other symbol, none where it has none
+      const rows = sym ? ((frame.symbols && frame.symbols[sym]) || []) : frame.bars
       if (field === 'index') {
-        const placed = frame.place(Float64Array.from(rows, (_, j) => j), bars, String(ctx.tf), { inside: true })
+        const rowOn = sym ? new Map(rows.map((row, j) => [isoDay(row && row.t), j])) : null
+        const at = (row, j) => (!rowOn ? j : rowOn.has(isoDay(row && row.t)) ? rowOn.get(isoDay(row.t)) : NaN)
+        const placed = frame.place(Float64Array.from(frame.bars, at), bars, String(ctx.tf), { inside: true })
         return { v: Array.from(placed, (j) => (Number.isInteger(j) && j >= 0 ? j : -1)) }
       }
       return { v: rows.map((row) => {
@@ -539,7 +550,10 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   const noData = [...(dataSupply.missing || []), ...(reads.missing || [])]
   // (whether the newest bar is forming joins the key: a drawing written on it is marked by it, gap #2)
   const forming = ctx && typeof ctx.newestBarIsForming === 'boolean' ? ctx.newestBarIsForming : null
-  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}`
+  // ⭐⭐ (2026-12-21) the chart's own symbol, the run's `bar.ticker`. It is part of what a run answers, so it is part of the
+  // key: two symbols whose bars agree at both ends never share a run.
+  const ticker = scriptTicker(ctx && ctx.sym)
+  const key = `${def.id}|${hashText(source)}|${barsKey(list)}|${JSON.stringify(inputs || {})}|${columnKey(data)}|${reads.sig}|f:${forming}|s:${ticker}`
   const hit = memo.get(key)
   if (hit && hit.state === 'done') return hit.error ? errorColumns(def, hit.error.code, hit.error.message) : hit.columns
   if (hit) return pendingPicture(paneOf(def, inputs, ctx), list)
@@ -558,7 +572,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     // same instance on another symbol or timeframe: the binder prepares neighbours under the instance's own pane
     // (`binder.js`, `prepare`), and one of those must not take the visible chart's place in the queue
     const slot = JSON.stringify([ctx && ctx.hostPane, def.id, ctx && ctx.sym, ctx && ctx.tf])
-    client.run({ pane: slot, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data,
+    client.run({ pane: slot, n: list.length, source, bars: _install.pack(list), inputs: inputs || {}, data, ticker,
       reads: reads.supply ? { symbols: reads.supply.symbols, timeframes: reads.supply.timeframes } : null,
       read: reads.supply ? reads.supply.read : null }).then((a) => {
       // a newer run of this pane took its place, or the worker is gone: the key is asked again (then on the page)
@@ -571,7 +585,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   }
   const finish = (S) => {
     try {
-      landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ...(reads.supply ? { reads: reads.supply } : {}) }))
+      landed(S.run(S.Q, source, { bars: list, inputs: inputs || {}, data, ticker, ...(reads.supply ? { reads: reads.supply } : {}) }))
     } catch (e) {
       entry.error = e instanceof S.ScriptLaneError ? { code: e.code, message: e.message, ...(Number.isInteger(e.reached) ? { reached: e.reached } : {}) }
         : { code: 'script:runtime', message: String((e && e.message) || e) }
@@ -595,7 +609,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
         code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
     }
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
-    const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming })
+    const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming, dropped: r.dropped, kept: DRAWING_BOUNDS.maxDrawings })
     if (drawn) withRuntimeObjects(entry.columns, drawn)
   }
   if (_sandbox) {

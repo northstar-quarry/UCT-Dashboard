@@ -112,7 +112,7 @@ function replyText(t, { current = false, words = '', tableRows = null } = {}) {
   const out = { meaning: '', text: [], more: '', notIncluded: [], notes: [], steps: [], choices: [], tone: null }
   if (!t) return out
   if (t.kind === 'refusal' || t.kind === 'unsupported' || t.kind === 'stopped') {
-    const r = friendlyRefusal({ gate: t.gate, reason: t.reason || '', lines: t.lines, words, kind: t.kind })
+    const r = friendlyRefusal({ gate: t.gate, reason: t.reason || '', lines: t.lines, words, kind: t.kind, stoppedLeftS: t.stoppedLeftS })
     return { ...out, tone: r.tone, text: [r.text], steps: r.steps,
       notes: t.kind === 'unsupported' ? consolidatedNotes(t.lines && t.lines[0], (t.lines || []).slice(1), { gate: t.gate }) : [] }
   }

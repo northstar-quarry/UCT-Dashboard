@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Member-experience audit of 2026-12-21, item 17: an alert whose indicator was taken off the chart still fires, and both alert lists say so as plain text with one sentence. It was shown in the red these lists keep for an alert that can never fire, and on the chart's form it was the guide's target for \"why can't this alert fire\".",
+ "mutants": [
+  {
+   "id": "SW-1",
+   "mutant": "the chart form shows a working alert in the cannot-fire red again",
+   "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+   "from": "<span className={styles.stillWatching} data-testid=\"alert-still-watching\">",
+   "to": "<span className={styles.cannotFire} data-testid=\"alert-still-watching\">",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/alertStillWatching.test.jsx",
+   "expectRed": "an alert whose indicator was removed says it is still watching, as plain text"
+  },
+  {
+   "id": "SW-2",
+   "mutant": "the working alert's line is the guide's \"why it can't fire\" target again",
+   "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+   "from": "<span className={styles.stillWatching} data-testid=\"alert-still-watching\">",
+   "to": "<span className={styles.stillWatching} data-guide=\"alert.cannotFire\" data-testid=\"alert-still-watching\">",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/alertStillWatching.test.jsx",
+   "expectRed": "an alert whose indicator was removed says it is still watching, as plain text"
+  },
+  {
+   "id": "SW-3",
+   "mutant": "the list of every alert shows a working alert in the cannot-fire red again",
+   "file": "app/src/components/chart/IndicatorAlertManager.jsx",
+   "from": "<span className={styles.stillWatching} data-testid=\"alert-still-watching\">",
+   "to": "<span className={styles.cannotFire} data-testid=\"alert-still-watching\">",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/alertStillWatching.manager.test.jsx",
+   "expectRed": "says the same sentence, in the same plain style"
+  },
+  {
+   "id": "SW-4",
+   "mutant": "the chart form's plain line is given the loss colour in the style sheet",
+   "file": "app/src/components/chart/IndicatorAlertPopover.module.css",
+   "from": ".stillWatching {\n  white-space: normal;",
+   "to": ".stillWatching {\n  color: var(--loss, #f55);\n  white-space: normal;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/alertStillWatching.test.jsx",
+   "expectRed": "IndicatorAlertPopover.module.css: the line has no colour of its own"
+  },
+  {
+   "id": "SW-5",
+   "mutant": "the list's plain line is given the loss colour in the style sheet",
+   "file": "app/src/components/chart/IndicatorAlertManager.module.css",
+   "from": ".stillWatching {\n  flex-basis: 100%;",
+   "to": ".stillWatching {\n  color: var(--loss, #f55);\n  flex-basis: 100%;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/alertStillWatching.test.jsx",
+   "expectRed": "IndicatorAlertManager.module.css: the line has no colour of its own"
+  },
+  {
+   "id": "SW-6",
+   "mutant": "the sentence leads with the removal, not with the alert still watching",
+   "file": "app/src/components/chart/alertStillWatching.js",
+   "from": "return `Still watching${what ? ` ${what}` : ''}. The indicator",
+   "to": "return `The indicator this alert was armed from was removed${what ? ` (${what})` : ''}. The indicator",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/alertStillWatching.test.jsx",
+   "expectRed": "leads with what is true of the alert"
+  }
+ ]
+}

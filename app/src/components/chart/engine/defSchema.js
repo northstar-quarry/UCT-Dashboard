@@ -317,6 +317,10 @@ function validateMarker(plot, path, errors) {
       `${MARKER_SIZE_RANGE.max}, got ${fmt(m.size)}`,
     )
   }
+  // ⭐ (2026-12-22) a ported Deepvue program's own size in pixels (`markerPrimitive.dvSide`)
+  if (m.px !== undefined && !(typeof m.px === 'number' && Number.isFinite(m.px) && m.px > 0 && m.px <= 64)) {
+    errors.push(`${path}.marker.px: a Deepvue size in pixels, above 0 and at most 64, got ${fmt(m.px)}`)
+  }
   if (m.text !== undefined && typeof m.text !== 'string') {
     errors.push(`${path}.marker.text: expected a string, got ${fmt(m.text)}`)
   }
@@ -3101,6 +3105,12 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
       `${fmt(plot.displace)}. A rightward displacement belongs in the tree as a bar offset ` +
       `(\`x[N]\`), never here — carrying it on the plot too would draw it twice as far.`,
     )
+  }
+  // ⭐ (pine/show-last-drawn) `plots[].showLast`: HOW MANY of the newest bars are drawn (Pine `show_last = N`), never
+  // what a bar's value is. The binder blanks the drawing before the last N bars of the loaded series; the column keeps
+  // every bar. A paint's field of the same name is the precedent. Mirrored by `presentation_schema.py`.
+  if (plot.showLast !== undefined && !(Number.isInteger(plot.showLast) && plot.showLast >= 0)) {
+    errors.push(`${path}.showLast: expected a non-negative whole number of bars, got ${fmt(plot.showLast)}`)
   }
   // ⭐⭐ e98 E3 — `plots[].displaceInput: {key, scale, add}`: a displacement the member's SETTING decides (Pine
   // `offset = <input>`), drawn at `scale * inputs[key] + add` bars either side by the one reader

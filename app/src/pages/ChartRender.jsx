@@ -264,6 +264,10 @@ function installHermeticFetch() {
   }
 }
 
+// `?userdefsfile=`: what the file gave the chart, and why it gave nothing.
+const NO_FILE_DEFS = { docs: [], errors: [] }
+const fileDefsFailed = (name, why) => ({ docs: [], errors: [`userdefsfile ${name}: ${why}`] })
+
 export default function ChartRender() {
   const [sp] = useSearchParams()
   const sym = (sp.get('sym') || '').toUpperCase()
@@ -381,9 +385,11 @@ export default function ChartRender() {
   // Fields Too Large) and the capture drew a blank page. Loaded WITH the bars (below), so they are
   // installed in the very render that first hands the chart its bars. Its own folder, never
   // `parityBars/`: every file there is read as a bar series.
-  const [fileDefs, setFileDefs] = useState(null)
+  // `{ docs, errors }`: a file that could not be read says so on `window.__userDefinitions.errors` (below), never
+  // the empty list a render that asked for no definitions publishes.
+  const [fileDefs, setFileDefs] = useState(NO_FILE_DEFS)
   const userDefsParam = useMemo(() => {
-    const all = [...(decodeUserDefsParam(sp.get('userdefs')) || []), ...(Array.isArray(fileDefs) ? fileDefs : [])]
+    const all = [...(decodeUserDefsParam(sp.get('userdefs')) || []), ...fileDefs.docs]
     return all.length ? all : null
   }, [sp, fileDefs])
   const userDefsInstall = useMemo(
@@ -609,9 +615,9 @@ export default function ChartRender() {
     const defsFile = userDefsFile
       ? import(`./parityDefs/${userDefsFile}.json`).then((m) => {
         const doc = m?.default ?? m
-        return Array.isArray(doc) ? doc : null
-      }).catch(() => null)
-      : Promise.resolve(null)
+        return Array.isArray(doc) ? { docs: doc, errors: [] } : fileDefsFailed(userDefsFile, 'it is not an array of documents')
+      }).catch((e) => fileDefsFailed(userDefsFile, e?.message || String(e)))
+      : Promise.resolve(NO_FILE_DEFS)
     Promise.all([import(`./parityBars/${fixedBars}.json`), defsFile])
       .then(([m, defs]) => {
         if (!alive) return
@@ -974,13 +980,13 @@ export default function ChartRender() {
       configurable: true,
       get: () => ({
         installed: userDefsInstall.installed.map((d) => d && d.id),
-        errors: userDefsInstall.errors,
+        errors: [...fileDefs.errors, ...userDefsInstall.errors],
       }),
     })
     return () => {
       try { delete window.__userDefinitions } catch { /* non-configurable */ }
     }
-  }, [fixedBars, userDefsInstall])
+  }, [fixedBars, fileDefs, userDefsInstall])
 
   if (refused) return <div style={{ color: '#e74c3c', padding: 20 }}>unauthorized</div>
   if (!sym) return <div style={{ color: '#888', padding: 20 }}>no symbol</div>

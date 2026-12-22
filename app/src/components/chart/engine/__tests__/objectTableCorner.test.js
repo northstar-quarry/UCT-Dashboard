@@ -43,6 +43,17 @@ describe('the corner nobody chose', () => {
     expect(cornerFor({ size, area, marks: few, current: 'bottom_left' })).toBe('bottom_left')      // hiding nothing: it stays
     expect(cornerFor({ size, area, marks: marks((i) => 380 - i * 4.6), current: 'top_right' })).toBe('bottom_right')
   })
+  it('a gain of a few old bars is not a clear gain: it stays', () => {
+    // every corner hides old bars, none is clear, and the newest stand in the middle at full height (the centres cost most):
+    // top right hides a dozen old bars, bottom right three, a gain of several bars but under the bar it takes to move
+    const at = (x, y, n) => Array.from({ length: n }, (_, i) => ({ x: x + i, top: y, bottom: y + 10 }))
+    const each = [...at(700, 20, 12), ...at(700, 350, 3), ...at(100, 350, 3), ...at(100, 20, 3),
+      ...Array.from({ length: 8 }, (_, i) => ({ x: 396 + i, top: 0, bottom: 400 }))]
+    expect(cornerFor({ size, area, marks: each })).toBe('bottom_right')
+    const gain = (place) => each.filter((m) => { const b = boxAt(place, size, area, 8); return m.x >= b.left && m.x <= b.right && m.bottom >= b.top && m.top <= b.bottom }).length
+    expect([gain('top_right'), gain('bottom_right')]).toEqual([12, 3])                    // the control: the gain is real
+    expect(cornerFor({ size, area, marks: each, current: 'top_right' })).toBe('top_right')
+  })
   it('in a thin pane of its own it sits beside the indicator\'s name, over the oldest bars', () => {
     const thin = { left: 0, top: 0, right: 800, bottom: 60 }
     const name = { left: 8, top: 4, right: 160, bottom: 24 }

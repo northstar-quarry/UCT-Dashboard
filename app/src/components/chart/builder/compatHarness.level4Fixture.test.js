@@ -20,7 +20,7 @@ import { buildDefinition } from './BuilderSheet.jsx'
 import { evaluateFormula } from './FormulaField.jsx'
 import { BUILDER_INPUT_SCOPE, BUILDER_INPUTS } from './builderInputs.js'
 import { validateUserDefinitions } from '../engine/nativeRegistry.js'
-import { holdJsonFile } from './compatHarnessFixtureFile.js'
+import { holdJsonFile } from './testing/compatHarnessFixtureFile.js'
 import { treesHash } from '../engine/ast/trees.js'
 
 const ROOT = path.resolve(process.cwd(), '..')

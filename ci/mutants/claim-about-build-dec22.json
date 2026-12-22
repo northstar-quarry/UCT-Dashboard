@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-22) a sentence about the build is no claim that UCT lacks a series; a repair that adds a series keeps a short one off every bar; a draft's lint rides the repair of a gate asked before the self-check.",
+ "mutants": [
+  {
+   "id": "CB-1",
+   "mutant": "a sentence that a series is not one of the rules is read as a claim that UCT lacks it",
+   "file": "api/services/data_catalogue.py",
+   "from": "            or claim_about_build.not_among_the_rules(after)):",
+   "to": "            or False):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_a_sentence_about_the_build_is_no_claim_about_ucts_data"
+  },
+  {
+   "id": "CB-2",
+   "mutant": "what the build does with a number, or where it draws nothing, is read as a claim that UCT lacks the series",
+   "file": "api/services/data_catalogue.py",
+   "from": "                and not _about_the_build(s, m)),",
+   "to": "                and True),",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_a_sentence_about_the_build_is_no_claim_about_ucts_data"
+  },
+  {
+   "id": "CB-3",
+   "mutant": "a word about what UCT holds after the name no longer makes it a claim about the data",
+   "file": "api/services/claim_about_build.py",
+   "from": "        if held(after):\n            return False\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_the_parts_alone"
+  },
+  {
+   "id": "CB-4",
+   "mutant": "a 'no' before the name is excused when a build verb follows it",
+   "file": "api/services/claim_about_build.py",
+   "from": "return bool(not held(before) and not _NEGATED.search(before[-50:]) and _NOT_DONE_TO_IT.search(after))",
+   "to": "return bool(not held(before) and _NOT_DONE_TO_IT.search(after))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_the_parts_alone"
+  },
+  {
+   "id": "CB-5",
+   "mutant": "a later 'not one of the rules' excuses an earlier 'is not available'",
+   "file": "api/services/claim_about_build.py",
+   "from": "    r\"^\" + _NO_NOT + r\"{0,40}?\" + _IS_NOT + r\"\\s+(?:one\\s+of|",
+   "to": "    r\"^[^.;:!?]{0,80}?\" + _IS_NOT + r\"\\s+(?:one\\s+of|",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_the_parts_alone"
+  },
+  {
+   "id": "CB-6",
+   "mutant": "a repair that adds a series is not told to keep a short one off every bar",
+   "file": "api/services/data_catalogue.py",
+   "from": "never say UCT does not have it.\" + claim_about_build.short_history_rule())",
+   "to": "never say UCT does not have it.\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_a_repair_that_adds_a_series_is_told_not_to_require_a_short_one_on_every_bar"
+  },
+  {
+   "id": "CB-7",
+   "mutant": "the false-claim repair does not carry the draft's lint",
+   "file": "api/services/script_js_conversation.py",
+   "from": "carried(answer, \"[js:data] \" + data_catalogue.repair_note(claims)))",
+   "to": "\"[js:data] \" + data_catalogue.repair_note(claims))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_THE_TURN_a_false_claim_repair_carries_the_drafts_lint_and_the_short_history_rule"
+  },
+  {
+   "id": "CB-8",
+   "mutant": "a carried lint names the finding without its repair",
+   "file": "api/services/door_repair_carry.py",
+   "from": " + \"\".join(f\" {r}\" for r in repairs)",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_a_draft_lint_rides_the_repair_note"
+  },
+  {
+   "id": "CB-9",
+   "mutant": "the kill switch of the carried lints does nothing",
+   "file": "api/services/door_repair_carry.py",
+   "from": "        if not enabled() or not isinstance(source, str) or not source.strip():",
+   "to": "        if not isinstance(source, str) or not source.strip():",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_claim_about_build.py",
+   "expectRed": "test_CONTROL_a_clean_draft_leaves_the_note_as_it_was"
+  }
+ ]
+}
