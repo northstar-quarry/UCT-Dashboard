@@ -221,12 +221,13 @@ const report = JSON.parse(fs.readFileSync(path.join(REPO,
 // harness run on that branch grades it runtime-on MATCH (all 5 items, 666 bars). And 1 `admittedUngraded` row, lane
 // `null` (`pine:statement`) -> `host`: committed:atr-trailing-stoploss-strategy__oayb1wVXkZ, whose `x = f(…), g(…)` line
 // is two statements. Populations re-derived (`capability_admission.populations_of`).
-// ⭐ OUTPUT DRAW ARGUMENTS (same branch) re-pinned 4 capture rows, lane `runtime` -> `host`: opening-range-initial-balance-
-// opening-price (RDDT and SPY, two dates each). Seven of its markers are written with `show_last = 1`, which the per-bar
-// lane now withholds by name (`builder/memberPane/outputDrawArgs.js`), so its document no longer draws what the host one
-// draws and the cost route keeps the host answer (`costRoute.js::sameDrawnSurface`). Graded runtime-on before and after:
-// MATCH both times (the values are the host document's). ⛔ The host document draws those markers on every bar, where
-// TradingView draws the last one only: that is the host lane's own stance (`pine:chart-only`), not changed here.
+// ⭐ OUTPUT DRAW ARGUMENTS (engine 122, then engine 125): opening-range-initial-balance-opening-price (RDDT and SPY, two
+// dates each) is on lane `runtime`. Seven of its markers are written with `show_last = 1`. At engine 122 the per-bar lane
+// withheld those rows by name, its document no longer drew what the host one drew, and the cost route kept the host
+// answer (`costRoute.js::sameDrawnSurface`): the 4 rows were re-pinned `runtime` -> `host`. At engine 125 both lanes
+// carry the window (`plots[].showLast`, `builder/memberPane/outputDrawArgs.js` withholds only a window it cannot read),
+// the two documents draw the same rows again, and the 4 rows are back on `runtime`. Each marker is drawn on the last
+// bar only, as TradingView draws it.
 // ⭐ CONSTANT-ONLY (engine 122, pine/constant-only-asks-runtime) re-pinned 12 capture rows, lane `null` ->
 // `runtime`: syminfo-mincontract (AAPL, RDDT, SPY), syminfo-roster (AAPL, BITSTAMP:BTCUSD, BRK.B, F, SPY), vw-cs1-palette
 // v1 and v2 (RDDT), vw-input-time-forms ms and str (SPY). Every plot of these probes is one number on every bar, so the

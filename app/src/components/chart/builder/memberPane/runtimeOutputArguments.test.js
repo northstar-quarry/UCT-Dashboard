@@ -85,7 +85,7 @@ const TABLE = {
     offset: ['-2', 'carried'],
     join: ['true', 'unread-both'],
     editable: ['false', 'harmless'],
-    show_last: ['3', 'withheld'],
+    show_last: ['3', 'carried'],
     display: ['display.data_window', 'carried'],
     // a plot's `format.percent` is carried on both lanes (the row's readout and scale print a percent); on a marker it prints nothing
     format: ['format.percent', 'carried'],
@@ -102,7 +102,7 @@ const TABLE = {
     textcolor: ['color.blue', 'unread-both'],
     editable: ['false', 'harmless'],
     size: ['size.large', 'carried'],
-    show_last: ['3', 'withheld'],
+    show_last: ['3', 'carried'],
     display: ['display.none', 'carried'],
     format: ['format.percent', 'harmless'],
     precision: ['1', 'harmless'],
@@ -117,7 +117,7 @@ const TABLE = {
     textcolor: ['color.blue', 'unread-both'],
     editable: ['false', 'harmless'],
     size: ['size.large', 'carried'],
-    show_last: ['3', 'withheld'],
+    show_last: ['3', 'carried'],
     display: ['display.none', 'carried'],
     format: ['format.percent', 'harmless'],
     precision: ['1', 'harmless'],
@@ -151,7 +151,9 @@ describe('every argument of every output call has a class, and the door keeps to
   it('the table is not vacuous, and every harmless argument has its reason written', () => {
     const all = Object.values(TABLE).flatMap(([, , args]) => Object.entries(args))
     expect(all.length).toBe(56)
-    for (const cls of ['carried', 'named', 'withheld', 'harmless', 'unread-both']) expect(all.filter(([, [, c]]) => c === cls).length).toBeGreaterThan(0)
+    // (engine 125) no argument of the table is withheld with a value this lane reads: a `show_last` window that folds is
+    // carried. The withheld class is pinned below, on a window that does not fold.
+    for (const cls of ['carried', 'named', 'harmless', 'unread-both']) expect(all.filter(([, [, c]]) => c === cls).length).toBeGreaterThan(0)
     for (const [arg, [, cls]] of all) if (cls === 'unread-both') expect(UNREAD_BOTH[arg], `${arg} has no reason`).toBeTruthy()
     for (const [, [, cls]] of all) expect(['carried', 'named', 'withheld', 'harmless', 'unread-both']).toContain(cls)
     for (const [arg, [, cls]] of all) if (cls === 'harmless') expect(HARMLESS[arg], `${arg} is called harmless with no reason`).toBeTruthy()
@@ -199,25 +201,49 @@ describe('every argument of every output call has a class, and the door keeps to
         expect(['carried', 'named', 'withheld'], `${call}(${arg} =) is named by the host translation`).toContain(cls)
       }
     }
-    // `show_last` and `trackprice` on plot, `show_last` on plotshape and plotchar: the control that the loop reads the notes
-    expect(named).toBeGreaterThanOrEqual(4)
+    // `trackprice` on plot (a `show_last` that folds is carried by the host translation since engine 125, and named no
+    // longer): the control that the loop reads the notes
+    expect(named).toBeGreaterThanOrEqual(1)
   })
 })
 
 describe('the rows beside a withheld one are still drawn, and the withheld one is named', () => {
-  it('two plots, one written with `show_last`: one row, one sentence', () => {
-    const d = runtimeDoor(`${H}plot(close, "Whole")\nplot(open, "Tail", show_last = 5)\n`)
+  // (engine 125) a window the host translation reads is CARRIED: the row is drawn on its last bars. A window it cannot
+  // read (one that changes bar by bar) is on no record, and the row is withheld by name as before.
+  const UNREAD = 'close > open ? 3 : 5'
+
+  it('two plots, one written with a `show_last` this pane cannot read: one row, one sentence', () => {
+    const d = runtimeDoor(`${H}plot(close, "Whole")\nplot(open, "Tail", show_last = ${UNREAD})\n`)
     expect(d.ok).toBe(true)
     expect((d.definition.plots || []).filter((p) => p.hidden !== true).map((p) => p.label)).toEqual(['Whole'])
     const note = (d.notes || []).find((n) => n.name === 'Tail')
-    expect(note.note).toBe('`Tail` is not drawn: its `show_last` draws it on the last bars only on TradingView, which this pane does not apply. '
+    expect(note.note).toBe('`Tail` is not drawn: its `show_last` draws it on the last bars only on TradingView, and the window is not a number this pane can read. '
       + 'Nothing is drawn for it rather than a guess.')
   })
 
-  it('a constant written with `show_last` is not a line across the chart (the case that found this)', () => {
+  for (const [call, head] of [['plot', 'plot(close, "Only"'], ['plotshape', 'plotshape(close > open, "Only"'], ['plotchar', 'plotchar(close > open, "Only"']]) {
+    it(`${call}: the only row, with a window this pane cannot read, is withheld and the lane declines by the argument's name`, () => {
+      const got = answer(`${H}${head}, show_last = ${UNREAD})\n`)
+      expect(got.ok).toBe(false)
+      expect(got.declined).toBe('runtime:withheld-all')
+      expect(String(got.why)).toContain('`show_last`')
+    })
+  }
+
+  it('two plots, one written with `show_last = 5`: both rows, and the window is on its row', () => {
+    const d = runtimeDoor(`${H}plot(close, "Whole")\nplot(open, "Tail", show_last = 5)\n`)
+    expect(d.ok).toBe(true)
+    const rows = (d.definition.plots || []).filter((p) => p.hidden !== true)
+    expect(rows.map((p) => p.label)).toEqual(['Whole', 'Tail'])
+    expect(rows.map((p) => p.showLast)).toEqual([undefined, 5])
+    expect((d.notes || []).some((n) => /`show_last`/.test(n.note))).toBe(false)
+  })
+
+  it('a constant written with `show_last` is not a line across the chart (the case that found this): one bar of it', () => {
     const d = runtimeDoor(`${H}plot(close, "Whole")\nplot(1, "Level", show_last = 1)\n`)
-    expect((d.definition.plots || []).filter((p) => p.hidden !== true).map((p) => p.label)).toEqual(['Whole'])
-    expect((d.notes || []).some((n) => n.name === 'Level' && /`show_last`/.test(n.note))).toBe(true)
+    const rows = (d.definition.plots || []).filter((p) => p.hidden !== true)
+    expect(rows.map((p) => p.label)).toEqual(['Whole', 'Level'])
+    expect(rows[1].showLast).toBe(1)
   })
 
   it('`trackprice = false` adds no line on TradingView either, and says nothing', () => {
@@ -286,6 +312,17 @@ describe('outputDrawArgPlan: which row an argument belongs to', () => {
     const plan = outputDrawArgPlan('plot(close, "A")\nplot(low), plot(high, "C", show_last = 2)\n', outs)
     expect([...plan.withheld.keys()].map((o) => o.title)).toEqual(['C'])
     expect(plan.unplaced).toEqual([])
+  })
+
+  it('(engine 125) a row whose record carries the window is not withheld; a window of the wrong kind still is', () => {
+    const src = 'plot(close, "A")\nplot(low), plot(high, "C", show_last = 2)\n'
+    const carried = outs.map((o) => (o.title === 'C' ? { ...o, showLast: 2 } : o))
+    expect(outputDrawArgPlan(src, carried).withheld.size).toBe(0)
+    expect(outputDrawArgPlan(src, carried).unplaced).toEqual([])
+    for (const bad of [-1, 2.5, '2', null, true]) {
+      const plan = outputDrawArgPlan(src, outs.map((o) => (o.title === 'C' ? { ...o, showLast: bad } : o)))
+      expect([...plan.withheld.keys()].map((o) => o.title), String(bad)).toEqual(['C'])
+    }
   })
 
   it('a call no output record stands for is not pinned on a neighbour: it is unplaced', () => {
