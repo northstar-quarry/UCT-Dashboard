@@ -328,6 +328,13 @@ REGISTER: dict[tuple, tuple] = {
                      "daily bars of the as-of session differ, then WRITES the vendor's adjusted daily bar of that session "
                      "through the daily-hole repair's read (get_agg_bars), the store's one basis; the rows carry it "
                      "unlabelled, the same label debt as bars_fetch. CP7's label."),
+    ("api/services/ffseed_onemin_depth.py", VENDOR_ADJUSTED): (
+        OUTSTANDING, "the worker's 1m depth top-up (2026-12-22, FFSEED_1M_DEPTH, dark unless armed) reads the vendor's "
+                     "ADJUSTED 1m (adjusted=true, newest page first) older than a symbol's first stored minute and WRITES "
+                     "it into the store through the 1m pass's own write, only behind a seam that agrees with the held "
+                     "row within 2% and with no listed split in the window (one basis, the same as "
+                     "_fetch_intraday_range); the rows then carry that basis unlabelled, the same label debt as "
+                     "bars_fetch. CP7's label."),
     ("api/services/reseal_cleanup.py", VENDOR_ADJUSTED): (
         OUTSIDE, "a one-off cleanup that reads the vendor's adjusted 5m and "
                  "writes only aligned adjusted vendor bars, the same basis as "
