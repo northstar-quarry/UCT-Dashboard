@@ -141,10 +141,10 @@ _OVERLAP_S = 180
 #: After an outage longer than this the tape reads what it missed in stretches, oldest first, and saves after each. One
 #: long search would keep only the newest _MAX_PAGES pages, and (measured 2026-12-22) deep pages fail now and then, in
 #: spells, so it would mostly end in an error and buy everything again. A failed stretch is asked for again after a
-#: pause, _STRETCH_RETRIES times in one run. Nothing older than the 7-day expiry is asked for.
+#: pause, _STRETCH_RETRIES times in a row. Nothing older than the 7-day expiry is asked for.
 _CATCH_UP_AFTER_S = 3600
 _STRETCH_S = 3 * 3600
-_STRETCHES = 80
+_STRETCHES = 120
 _STRETCH_RETRIES = 5
 _STRETCH_PAUSE_S = 30
 _STRETCH_PAGES = 40
@@ -318,8 +318,8 @@ def poll_all_accounts() -> list[dict]:
                 if not _stretch_end((tweet_store.get_search_state(_SEARCH_KEY) or {}).get("since_id")):
                     break
                 failed = {s["status"] for s in out} - {"ok"}
+                retries = retries + 1 if failed else 0
                 if failed:
-                    retries += 1
                     if failed != {"error"} or retries > _STRETCH_RETRIES:
                         break
                     time.sleep(_STRETCH_PAUSE_S)

@@ -192,6 +192,23 @@ def test_a_failed_stretch_is_asked_for_again_and_the_ones_before_it_are_kept(mon
         assert abs(((kept >> 22) + 1288834974657) / 1000 - calls[1]) < 2
 
 
+def test_a_long_outage_survives_more_failures_in_all_than_it_allows_in_a_row(monkeypatch, store):
+    from api.services import tweet_poller as tp
+    calls = []
+
+    def search(h, since_id, since_unix, max_pages, until_unix=None):
+        calls.append(until_unix)
+        if until_unix and len(calls) % 2:
+            raise tio.TwitterApiTransientError("HTTP 500")
+        return [], True
+    monkeypatch.setattr(tio, "search_roster_since", search)
+    monkeypatch.setattr(tp.time, "sleep", lambda s: None)
+    monkeypatch.setenv("SOCIALDATA_PIECES", "tape")
+    store.update_search_state(tp._SEARCH_KEY, status="ok", since_id=str(_snow(6.9 * 86400)))
+    assert tp.poll_all_accounts()[0]["status"] == "ok"
+    assert len(calls) > 2 * 50 and tp._stretch_end(store.get_search_state(tp._SEARCH_KEY)["since_id"]) is None
+
+
 def test_a_temporary_page_error_is_tried_again_but_a_refusal_is_not(monkeypatch):
     answers, waits = [], []
     monkeypatch.setattr(tio.time, "sleep", waits.append)
