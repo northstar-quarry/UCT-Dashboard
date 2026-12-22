@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "A formula the chart refuses after its one repair is the script lane's, never shipped (2026-12-22, set m capability-M009; `door_refused_formula`). The reader of the answer's own run, the two call sites (a change to a formula on the bench, a new indicator), the room check, the answer that ships nothing when no script comes, and the switch: each, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RF-1",
+   "mutant": "no formula answer is ever read as one the chart refuses",
+   "file": "api/services/door_refused_formula.py",
+   "from": "        return isinstance(run, Mapping) and run.get(\"ok\") is False and REFUSED_CODE in (run.get(\"findings\") or ())\n",
+   "to": "        return False\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_only_a_change_the_run_says\"",
+   "expectRed": "test_only_a_change_the_run_says_the_chart_refuses_is_read_as_one"
+  },
+  {
+   "id": "RF-2",
+   "mutant": "a change to a formula on the bench that the chart refuses is shipped as before (the bench call site)",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if (door_refused_formula.chart_refuses(on_bench_result) and js_open and not named_pine\n",
+   "to": "        if (False and door_refused_formula.chart_refuses(on_bench_result) and js_open and not named_pine\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
+   "expectRed": "test_THE_CASE_a_change_refused_twice_is_written_by_the_script_lane"
+  },
+  {
+   "id": "RF-3",
+   "mutant": "a new indicator the chart refuses is shipped as before (the new-indicator call site)",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if (door_refused_formula.chart_refuses(result) and js_open and not asks_for_pine(words)\n",
+   "to": "    if (False and door_refused_formula.chart_refuses(result) and js_open and not asks_for_pine(words)\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_a_NEW_indicator_refused_twice\"",
+   "expectRed": "test_a_NEW_indicator_refused_twice_is_written_by_the_script_lane"
+  },
+  {
+   "id": "RF-4",
+   "mutant": "with no script built, the refused formula ships after all",
+   "file": "api/services/door_refused_formula.py",
+   "from": "    trace[\"refused_formula\"] = state\n    return kept(result, state, bench=bench, revision=revision, contract=contract)\n",
+   "to": "    trace[\"refused_formula\"] = state\n    return dict(result)\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_a_script_the_door_turns_down\"",
+   "expectRed": "test_a_script_the_door_turns_down_leaves_the_indicator_and_says_so"
+  },
+  {
+   "id": "RF-5",
+   "mutant": "the script call is made whether or not it fits the turn",
+   "file": "api/services/door_refused_formula.py",
+   "from": "        if fits:\n",
+   "to": "        if True:\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_no_room_for_a_script\"",
+   "expectRed": "test_no_room_for_a_script_makes_no_call_and_says_so"
+  },
+  {
+   "id": "RF-6",
+   "mutant": "the switch no longer turns it off",
+   "file": "api/services/door_refused_formula.py",
+   "from": "        return os.environ.get(SWITCH, \"\").strip().lower() not in (\"off\", \"0\", \"false\", \"no\")\n",
+   "to": "        return True\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_THE_SWITCH\"",
+   "expectRed": "test_THE_SWITCH_off_ships_the_last_attempt_as_before"
+  },
+  {
+   "id": "RF-7",
+   "mutant": "a script the door's checks turned down is said as no script at all",
+   "file": "api/services/door_refused_formula.py",
+   "from": "                state = CHECKS\n",
+   "to": "                state = NOTHING\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_a_script_the_door_turns_down\"",
+   "expectRed": "test_a_script_the_door_turns_down_leaves_the_indicator_and_says_so"
+  },
+  {
+   "id": "RF-8",
+   "mutant": "the bench's rewrite is not marked as the bench written again (the browser would not carry it over the formula)",
+   "file": "api/services/definition_conversation.py",
+   "from": "                built=lambda w: (_bench_rewrite_answer(w) if isinstance(w.get(\"script\"), Mapping)\n",
+   "to": "                built=lambda w: (dict(w) if isinstance(w.get(\"script\"), Mapping)\n",
+   "rail": "python -m pytest tests/test_door_refused_formula_to_script.py -q -p no:cacheprovider -k \"test_THE_CASE\"",
+   "expectRed": "test_THE_CASE_a_change_refused_twice_is_written_by_the_script_lane"
+  }
+ ]
+}
