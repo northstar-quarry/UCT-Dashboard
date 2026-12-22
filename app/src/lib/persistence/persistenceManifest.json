@@ -4082,6 +4082,7 @@
         "app/src/components/chart/useTracingsSync.js",
         "app/src/lib/persistence/memberOwner.js",
         "app/src/lib/persistence/memberScope.js",
+        "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/charts/widgets/AiSearchWidget.jsx"
       ]
     },

@@ -179,7 +179,7 @@ export function sealMemberStorage(ls = safeStorage()) {
   clearSession()
   if (owner == null) return
   sealLive(ls, owner)
-  try { ls.setItem(OWNER_KEY, OUT + owner) } catch { /* */ }
+  safeSetItem(OWNER_KEY, OUT + owner, ls)
 }
 
 /** Make the live member keys `id`'s. Returns true when anything moved (the owner changed). */
@@ -202,7 +202,7 @@ export function reconcileMemberStorage(id, ls = safeStorage()) {
       restoreVault(ls, me, false)
     }
   }
-  try { ls.setItem(OWNER_KEY, me) } catch { /* */ }
+  safeSetItem(OWNER_KEY, me, ls)
   return true
 }
 

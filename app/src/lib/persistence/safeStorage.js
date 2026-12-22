@@ -11,7 +11,7 @@
 // persistenceManifest.json (safeStorage.test.js holds that as a rail). Never a setting, the member's work or state,
 // auth, the member vault (`uct.memberVault:*`) or the flagged outbox. A key is evictable only by being NAMED here.
 
-import { tickerCacheIndex, readTickerCacheEntry, removeTickerCacheEntry, stampOf } from './tickerCaches'
+import { tickerCacheIndex, readTickerCacheEntry, removeTickerCacheEntry, stampOf, storageKeys } from './tickerCaches'
 
 /** Re-fetchable whole-list caches, evicted (largest first) after the per-ticker caches. Each re-fetches on next use:
  *  Theme Tracker's last answer, the Breadth Monitor's instant-open rows and timeline per universe, the symbol-search
@@ -53,15 +53,11 @@ export function evictCaches(need, ls = localStore(), headroom = 0) {
   if (!ls) return 0
   let freed = 0
   const tick = []
-  try {
-    const n = ls.length
-    for (let i = 0; i < n; i += 1) {
-      const full = ls.key(i)
-      if (full == null || tickerCacheIndex(full) < 0) continue
-      const raw = readTickerCacheEntry(ls, full)
-      tick.push({ full, t: stampOf(raw), size: full.length + (raw ? raw.length : 0) })
-    }
-  } catch { /* a store that cannot be listed: only the named keys below */ }
+  for (const full of storageKeys(ls)) {
+    if (tickerCacheIndex(full) < 0) continue
+    const raw = readTickerCacheEntry(ls, full)
+    tick.push({ full, t: stampOf(raw), size: full.length + (raw ? raw.length : 0) })
+  }
   tick.sort((a, b) => a.t - b.t)
   for (const e of tick) {
     if (freed >= need + headroom) break
@@ -98,3 +94,29 @@ export function safeSetItem(key, value, ls = localStore()) {
     return false
   }
 }
+
+/** The fewest ms between two evictions a CACHE write asks for (noteCacheWriteFull). */
+export const CACHE_EVICT_MIN_INTERVAL_MS = 60 * 1000
+let lastCacheEvictAt = -Infinity
+
+function idleLater(fn) {
+  try { if (typeof requestIdleCallback === 'function') { requestIdleCallback(() => fn(), { timeout: 5000 }); return } } catch { /* */ }
+  setTimeout(fn, 0)
+}
+
+/**
+ * A per-ticker cache write (useTickerMeta / useTickerIpo) found the store full. Those writes never evict for
+ * themselves (one per prefetched ticker: an eviction storm); instead this frees EVICT_HEADROOM from the oldest
+ * per-ticker entries, at idle, at most once per CACHE_EVICT_MIN_INTERVAL_MS. Without it a tab left open for days
+ * refilled the store between boot prunes and every other writer failed again. Returns true when one was scheduled.
+ */
+export function noteCacheWriteFull(e, ls = localStore(), { now = Date.now(), later = idleLater } = {}) {
+  if (!ls || !isQuotaError(e)) return false
+  if (now - lastCacheEvictAt < CACHE_EVICT_MIN_INTERVAL_MS) return false
+  lastCacheEvictAt = now
+  later(() => evictCaches(0, ls, EVICT_HEADROOM))
+  return true
+}
+
+/** Tests only. */
+export function __resetCacheEvictThrottleForTests() { lastCacheEvictAt = -Infinity }

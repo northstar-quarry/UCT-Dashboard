@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import useSWR, { preload, mutate } from 'swr'
 import { tickerMetaKey } from './tickerMetaKey'
 import { TICKER_META_PREFIX, TICKER_META_TTL_MS } from '../lib/persistence/tickerCaches'
+import { noteCacheWriteFull } from '../lib/persistence/safeStorage'
 
 // Frozen so the shared fallback can never be mutated by a consumer.
 const NULLS = Object.freeze({
@@ -44,8 +45,9 @@ function lsPut(sym, data) {
     || !(data.name || data.sector || data.industry || data.theme || data.exchange)) return
   try {
     localStorage.setItem(LS_PREFIX + sym, JSON.stringify({ t: Date.now(), d: data }))
-  } catch {
-    /* quota exceeded / private mode — non-fatal, watermark just isn't pre-warmed */
+  } catch (e) {
+    // quota: free the oldest per-ticker entries at idle, at most once a minute (lib/persistence/safeStorage.js)
+    noteCacheWriteFull(e)
   }
 }
 

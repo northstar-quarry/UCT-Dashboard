@@ -4,8 +4,11 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { safeSetItem, evictCaches, isQuotaError, isEvictableKey, EVICTABLE_KEYS } from './safeStorage'
-import { TICKER_CACHE_PREFIXES } from './tickerCaches'
+import {
+  safeSetItem, evictCaches, isQuotaError, isEvictableKey, EVICTABLE_KEYS, noteCacheWriteFull, EVICT_HEADROOM,
+  CACHE_EVICT_MIN_INTERVAL_MS, __resetCacheEvictThrottleForTests,
+} from './safeStorage'
+import { TICKER_CACHE_PREFIXES, storageKeys } from './tickerCaches'
 import { quotaStorage, quotaError, fillWithTickerCaches } from './__tests__/quotaStorage'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -141,5 +144,49 @@ describe('what may be evicted is a declared CACHE, by the manifest', () => {
     for (const k of Object.keys(MEMBER)) expect(isEvictableKey(k), k).toBe(false)
     expect(isEvictableKey('tmeta:')).toBe(false)
     expect(isEvictableKey('uct.breadth.customize.v1')).toBe(false)
+  })
+})
+
+describe('a per-ticker cache write that finds the store full (a tab left open for days)', () => {
+  const now = Date.UTC(2026, 11, 22, 16)
+  const sync = (fn) => fn()
+
+  it('frees EVICT_HEADROOM from the oldest per-ticker entries, never a list cache', () => {
+    __resetCacheEvictThrottleForTests()
+    const ls = fullStore()
+    const used = ls.used
+    expect(noteCacheWriteFull(quotaError(), ls, { now, later: sync })).toBe(true)
+    expect(used - ls.used).toBeGreaterThanOrEqual(EVICT_HEADROOM)
+    expect(ls.getItem('uct.themePerf.v1')).not.toBeNull()
+    for (const [k, v] of Object.entries(MEMBER)) expect(ls.getItem(k), k).toBe(v)
+  })
+
+  it('at most once per interval: no eviction storm from a prefetch burst', () => {
+    __resetCacheEvictThrottleForTests()
+    const ls = fullStore()
+    let runs = 0
+    const count = (fn) => { runs += 1; fn() }
+    for (let i = 0; i < 200; i += 1) noteCacheWriteFull(quotaError(), ls, { now: now + i * 100, later: count })
+    expect(runs).toBe(1)
+    expect(noteCacheWriteFull(quotaError(), ls, { now: now + CACHE_EVICT_MIN_INTERVAL_MS, later: count })).toBe(true)
+    expect(runs).toBe(2)
+  })
+
+  it('control: a failure that is not a full store schedules nothing', () => {
+    __resetCacheEvictThrottleForTests()
+    const ls = fullStore()
+    expect(noteCacheWriteFull({ name: 'SecurityError' }, ls, { now, later: sync })).toBe(false)
+  })
+})
+
+describe('storageKeys lists every key once', () => {
+  it('a real Storage (Object.keys) and a fake (the index loop) both list everything', () => {
+    localStorage.clear()
+    localStorage.setItem('tmeta:A', '1'); localStorage.setItem('uct_flagged', '[]')
+    expect(storageKeys(localStorage).sort()).toEqual(['tmeta:A', 'uct_flagged'])
+    localStorage.clear()
+    const ls = quotaStorage(1e5)
+    ls.setItem('tipo:B', '1'); ls.setItem('x', '2')
+    expect(storageKeys(ls).sort()).toEqual(['tipo:B', 'x'])
   })
 })

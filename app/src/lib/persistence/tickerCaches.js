@@ -52,3 +52,12 @@ export function removeTickerCacheEntry(ls, full) {
   }
   return false
 }
+
+/** Every key of `ls`, listed ONCE: `Object.keys` on a real Storage (Firefox walks `key(i)` from the start each call,
+ *  so an index loop over a 22k-key store is quadratic there), the index loop for anything else. Never throws. */
+export function storageKeys(ls) {
+  try { if (typeof Storage !== 'undefined' && ls instanceof Storage) return Object.keys(ls) } catch { /* index loop */ }
+  const out = []
+  try { const n = ls.length; for (let i = 0; i < n; i += 1) { const k = ls.key(i); if (k != null) out.push(k) } } catch { /* */ }
+  return out
+}

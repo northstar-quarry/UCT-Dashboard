@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import useSWR, { preload } from 'swr'
 import { tickerIpoKey } from './tickerIpoKey'
 import { TICKER_IPO_PREFIX, TICKER_IPO_TTL_MS } from '../lib/persistence/tickerCaches'
+import { noteCacheWriteFull } from '../lib/persistence/safeStorage'
 
 // Per-symbol IPO / first-listing date for the chart's first-bar "IPO" badge.
 // The listing date is immutable, so we persist it to localStorage and seed SWR's
@@ -47,8 +48,9 @@ function lsPut(sym, data) {
   if (data.first_trade_final === false) return
   try {
     localStorage.setItem(LS_PREFIX + sym, JSON.stringify({ t: Date.now(), d: data }))
-  } catch {
-    /* quota / private mode — non-fatal, badge just isn't pre-warmed */
+  } catch (e) {
+    // quota: free the oldest per-ticker entries at idle, at most once a minute (lib/persistence/safeStorage.js)
+    noteCacheWriteFull(e)
   }
 }
 

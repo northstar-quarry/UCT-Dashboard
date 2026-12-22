@@ -58,6 +58,18 @@ describe('pruneTickerCaches', () => {
     expect(ls.length).toBe(1500)
   })
 
+  it('re-checks an entry before deleting it: one rewritten since the scan is kept', async () => {
+    const ls = quotaStorage(1e7)
+    put(ls, 'tmeta:OLD', NOW - TICKER_META_TTL_MS - 1)
+    put(ls, 'tmeta:GONE', NOW - TICKER_META_TTL_MS - 1)
+    let n = 0
+    const schedule = (fn) => { n += 1; if (n === 2) put(ls, 'tmeta:OLD', NOW) ; fn() }   // a fresh write lands between scan and delete
+    const r = await pruneTickerCaches({ ls, now: () => NOW, schedule })
+    expect(ls.getItem('tmeta:OLD')).not.toBeNull()
+    expect(ls.getItem('tmeta:GONE')).toBeNull()
+    expect(r.removed).toBe(1)
+  })
+
   it('does nothing to a store with nothing to prune', async () => {
     const ls = quotaStorage(1e7)
     put(ls, 'tmeta:A', NOW)
