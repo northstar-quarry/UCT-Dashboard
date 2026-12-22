@@ -1268,8 +1268,13 @@ def _kick_deepfill(ticker, tf, bars):
     bars_fetch._maybe_kick_deepfill(str(ticker), str(tf), int(bars))
 
 
+def _kick_holefill(ticker, tf, older, newer, n=0):
+    from api.services import bars_hole_fill
+    bars_hole_fill.enqueue(str(ticker), str(tf), int(older), int(newer), int(n or 0))
+
+
 #: The kicks a follower may ask the leader to run directly (`send_kick`). Allowlist: a name, never a callable.
-_KICKS = {"deepfill": _kick_deepfill}
+_KICKS = {"deepfill": _kick_deepfill, "holefill": _kick_holefill}
 
 
 def send_kick(kind: str, *args) -> None:

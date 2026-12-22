@@ -5422,11 +5422,13 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
     # ⚠ (review of #3277, LOW, left on purpose) a ms `from` inside a 30m/60m bucket reads the 15m base from that
     # point, so the FIRST derived bucket can be partial (missing its earlier 15m); callers read from a session start
     # or a seal they then re-derive past, never one they serve as complete.
+    # `facts` goes down to the 15m base read (2026-12-19): dropped here, a 30 / 60 caller could never tell a clean empty
+    # answer from a failed one (`bars_hole_fill` proves a gap only on a complete answer).
     if tf == "60":
-        src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors)   # 15m base, session-anchored
+        src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors, facts)   # 15m base, session-anchored
         return _resample_derived("60", src) if src else []
     if tf == "30":
-        src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors)   # 15m base (native 30m is sparse)
+        src = _fetch_intraday_range(ticker, "15", from_ymd, to_ymd, raise_errors, facts)   # 15m base (native 30m is sparse)
         return _resample_derived("30", src) if src else []
     multiplier = int(tf)
     # ⛔ AN N-MINUTE RANGE IS ANCHORED AT ITS `from` (2026-11-29, the reseal canary): a ms `from` that is not on the
@@ -7703,7 +7705,21 @@ def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
     if kept and len(kept) > n:
         kept = kept[-n:]
     rows = _contiguous_tail(t, tf, kept)
+    if rows is not kept and kept and len(rows) < len(kept):
+        _note_cut(t, tf, kept, rows, n)
     return (rows, len(kept or ())) if with_raw else rows
+
+
+def _note_cut(t: str, tf: str, kept, rows, n: int) -> None:
+    """The read was cut at an unproven gap: ask `bars_hole_fill` to fill or prove it (queued; never waits, never
+    raises). Never from a seed build (its reads are of a frozen state; the worker has no hole fill)."""
+    try:
+        if _frozen_state() is not None:
+            return
+        from api.services import bars_hole_fill as _hf
+        _hf.note_cut(t, tf, kept[len(kept) - len(rows) - 1][0], rows[0][0], n)
+    except Exception:                      # noqa: BLE001 - a missed ask is asked again on the next cut read
+        pass
 
 
 def _READ_NEWEST_CAP(n: int) -> int:

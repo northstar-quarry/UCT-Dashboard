@@ -97,6 +97,7 @@
       "api/services/bars_disk_cache.py",
       "api/services/bars_fetch.py",
       "api/services/bars_fillers.py",
+      "api/services/bars_hole_fill.py",
       "api/services/bars_hot_tier.py",
       "api/services/bars_identity.py",
       "api/services/bars_junk_remove.py",
