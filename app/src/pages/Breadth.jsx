@@ -8,6 +8,7 @@ import styles from './Breadth.module.css'
 import PositioningTab from './positioning/PositioningTab'
 import BreadthCharts from './BreadthCharts'
 import TickerPopup from '../components/TickerPopup'
+import PullToRefresh from '../components/PullToRefresh'
 import { SkeletonTileContent } from '../components/Skeleton'
 import { useAuth } from '../context/AuthContext'
 import { formatETFull } from '../utils/timeAgo'
@@ -1206,6 +1207,12 @@ export default function Breadth() {
     grid.refresh?.()
     setTimeout(() => setRefreshing(false), 700)
   }, [mutate, grid])
+  // Pull to refresh on the phone's landing tab (Daily; lane A1): the same revalidation, as a promise, so the spinner
+  // stays until the breadth reads are back. Data only, never a page reload.
+  const onPullRefresh = useCallback(() => Promise.all([
+    mutate((k) => typeof k === 'string' && k.startsWith('/api/breadth-monitor')),
+    Promise.resolve(grid.refresh?.()),
+  ]).catch(() => { /* the page keeps what it had */ }), [mutate, grid])
 
   const lastUpdated = storedRows[0]?._created_at
     ? formatETFull(storedRows[0]._created_at + 'Z')
@@ -1394,6 +1401,7 @@ export default function Breadth() {
                        right={<div ref={setTodaySlot} className={styles.todaySlot} data-testid="today-slot" />}>
           <BreadthTabs active={activeTab} onChange={setActiveTab} isAdmin={isAdmin} />
         </SurfaceHeader>
+        <PullToRefresh onRefresh={onPullRefresh}>
         <TodayTabBody className={styles.overviewBody}>
           {errorBanner}
           {noRows && isLoading && !error
@@ -1405,6 +1413,7 @@ export default function Breadth() {
                         hdr={{ btn: styles.hdrBtn, primary: styles.hdrBtnPrimary, open: styles.hdrBtnOpen, chevron: styles.hdrChevron }} />
             )}
         </TodayTabBody>
+        </PullToRefresh>
         {drillWindow}
       </div>
     )

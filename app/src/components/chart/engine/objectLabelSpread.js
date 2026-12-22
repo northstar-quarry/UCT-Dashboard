@@ -12,11 +12,8 @@ const GAP = 2
 /** Further than this from its bar a label no longer reads as that bar's: it keeps its own place instead. */
 export const MOST_PX = 96
 
+const RUN = 32
 const across = (a, b) => a.x0 < b.x1 && a.x1 > b.x0
-const meets = (a, b) => across(a, b) && a.y0 < b.y1 + GAP && a.y1 + GAP > b.y0
-
-/** Going to the other side of its bar costs this much: a label stays on the side it was given unless that is clearly worse. */
-const OTHER_SIDE_PX = 30
 
 /**
  * @param boxes   `{x0, x1, y0, y1, dir, other?}` in the order drawn (oldest first); `dir` -1 a label above its bar, 1 below;
@@ -30,26 +27,38 @@ export function spreadLabels(boxes, { top = 0, height, blocks = () => [] }) {
   const oneSided = boxes.every((b) => b.dir === boxes[0].dir)
   const out = boxes.map(() => ({ dy: 0, flip: false }))
   const placed = []
+  const runs = []
   for (let i = boxes.length - 1; i >= 0; i -= 1) {
     const b = boxes[i]
-    const walls = [...placed, ...blocks(b)]
+    // ⚡ (2026-12-22) only what shares its width can be in its way, and moving up or down changes no width: asked once, in the order placed
+    // (`runs`: how far left and right each `RUN` of them reaches: labels come in the order of their bars, so most runs are nowhere near)
+    const walls = []
+    for (let r = 0; r < runs.length; r += 1) {
+      if (!across(b, runs[r])) continue
+      for (let k = r * RUN; k < Math.min(placed.length, (r + 1) * RUN); k += 1) if (across(b, placed[k])) walls.push(placed[k])
+    }
+    for (const w of blocks(b)) if (across(b, w)) walls.push(w)
     /** The first free place from `at`, stepping `dir` past whatever is in the way; null when none is near or on the plot. */
     const free = (at, dir) => {
       let dy = 0
       for (let n = 0; n <= walls.length; n += 1) {
-        const now = { x0: b.x0, x1: b.x1, y0: at.y0 + dy, y1: at.y1 + dy }
-        if (Math.abs(dy) > MOST_PX || now.y0 < top || now.y1 > height) return null
-        const hit = walls.find((w) => meets(now, w))
-        if (!hit) return { now, dy }
+        const y0 = at.y0 + dy; const y1 = at.y1 + dy
+        if (Math.abs(dy) > MOST_PX || y0 < top || y1 > height) return null
+        const hit = walls.find((w) => y0 < w.y1 + GAP && y1 + GAP > w.y0)
+        if (!hit) return { now: { x0: b.x0, x1: b.x1, y0, y1 }, dy }
         dy = dir < 0 ? hit.y0 - GAP - at.y1 : hit.y1 + GAP - at.y0
       }
       return null
     }
+    // ⭐ (2026-12-22, M002: a 'down' label at the newest bar's high was drawn under it, with room above) THE SIDE ITS SCRIPT GAVE IT
+    // FIRST, as far out as `MOST_PX`; its bar's other side only where that one has no free place in reach, or none inside the pane
     const here = free(b, b.dir)
-    const there = oneSided && b.other && !(here && Math.abs(here.dy) <= OTHER_SIDE_PX) ? free(b.other, -b.dir) : null
-    const flip = !!there && (!here || Math.abs(there.dy) + OTHER_SIDE_PX < Math.abs(here.dy))
-    const took = flip ? there : here
+    const there = !here && oneSided && b.other ? free(b.other, -b.dir) : null
+    const flip = !!there
+    const took = here || there
     if (took) out[i] = { dy: took.dy, flip }
+    if (placed.length % RUN === 0) runs.push({ x0: b.x0, x1: b.x1 })
+    else { const run = runs[runs.length - 1]; run.x0 = Math.min(run.x0, b.x0); run.x1 = Math.max(run.x1, b.x1) }
     placed.push(took ? took.now : { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 })
   }
   return out

@@ -124,3 +124,21 @@
 @media (max-width: 640px) {
   .modal { padding: var(--space-md); }
 }
+
+/* ── Docked (lane R2, the iPad two-pane): a modeless panel on the right, between the top bar and the tab bar ──
+   The "backdrop" is only the panel's frame here: no scrim, no full-screen box, so the page beside it stays live.
+   Under the modal rung, so a sheet opened from inside it (the ⋯ menu, the alert form's pickers) draws above it. */
+.docked {
+  inset: var(--sheet-dock-top) 0 var(--m-tabbar-h, 0px) auto;
+  width: var(--sheet-dock-w);
+  z-index: var(--z-sticky);
+  background: transparent;
+  animation: none;
+}
+.panel_docked {
+  width: 100%;
+  height: 100%;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}

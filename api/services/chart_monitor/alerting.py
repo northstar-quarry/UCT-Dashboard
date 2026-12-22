@@ -42,8 +42,12 @@ class Event:
 
 
 def step(state: dict, observations: dict, now: float, *, n_fail: int = 2, n_clear: int = 2,
-         remind_s: float = 7200) -> tuple[dict, list[Event]]:
+         remind_s: float = 7200,
+         min_open_s: Optional[dict] = None) -> tuple[dict, list[Event]]:
     """Advance the per-key hysteresis. ``observations``: key -> (failing: bool, detail: str).
+
+    ``min_open_s``: key -> seconds it must have been failing before it may OPEN (default 0). The
+    runner uses it for a timing check that only one or two tickers fail.
 
     Returns (new_state, events). Pure: ``state`` is not mutated."""
     new = {k: dict(v) for k, v in (state or {}).items()}
@@ -57,7 +61,8 @@ def step(state: dict, observations: dict, now: float, *, n_fail: int = 2, n_clea
             if s["first_fail_at"] is None:
                 s["first_fail_at"] = now
             s["detail"] = detail
-            if not s["open"] and s["fails"] >= n_fail:
+            if not s["open"] and s["fails"] >= n_fail and \
+                    now - float(s["first_fail_at"]) >= (min_open_s or {}).get(key, 0):
                 s["open"] = True
                 s["opened_at"] = now
                 s["notified_at"] = now

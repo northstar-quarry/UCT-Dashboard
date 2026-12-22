@@ -1575,7 +1575,7 @@ def run_record(meta: Mapping[str, Any], columns: Mapping[str, Any], drawings: An
             outs[key] = row
         draw = dict(drawings) if isinstance(drawings, Mapping) else None
         if draw is not None:
-            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank")}
+            draw = {k: v for k, v in draw.items() if k in ("live", "ops", "lost", "count", "kinds", "notChecked", "blank", "placed")}
         return {"pane": meta.get("pane") if isinstance(meta, Mapping) else None, "outputs": outs, "drawings": draw}
     except Exception:                                  # noqa: BLE001
         return {"outputs": outs, "drawings": None}
@@ -3500,6 +3500,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         first_s = time.monotonic() - started
         work: Optional[Finding] = None
         kept_newest = None                             # (2026-12-22) `door_dropped_drawings.fact`, of the longer run
+        from api.services import door_verify_reuse     # (2026-12-22) the longer run is made once, not twice
+        long_made = None                               # that run, once made: the program, its bars, its reads, its result
         alive = int(((full.get("drawings") or {}).get("count")) or 0)
         may_pass_cap = bars is None and drawings_may_pass_cap(alive, len(rows), tf)
         # ⭐⭐ (2026-12-14, set d event_memory-D001 / picture-D003) A PROGRAM THAT THROWS ONLY FURTHER BACK THROWS ON THE CHART:
@@ -3526,6 +3528,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     long_started = time.perf_counter()
                     long_full = ssl.run(source, longer, **given_longer)
                     long_s = time.perf_counter() - long_started
+                    long_made = door_verify_reuse.made(source, longer, given_longer, long_full)
                     kept_newest = door_dropped_drawings.fact(long_full, len(longer))
                     work = work_finding(timed, len(rows), run_s, longer, long_s) if work_estimate_on() else None
                 except der.NotSupplied:
@@ -3570,8 +3573,11 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             if len(longer) > len(rows):
                 try:
                     given2 = supply(longer)
-                    full2, carried2 = door_run_probe.run_carrying(source, message,
-                                                                  lambda src: ssl.run(src, longer, **given2))
+                    # (2026-12-22) the same program on the same bars with the same reads is the run already made
+                    # (`door_verify_reuse.same`: a copy of its result, or None and it is run)
+                    full2, carried2 = door_run_probe.run_carrying(
+                        source, message, lambda src: (door_verify_reuse.same(long_made, src, longer, given2)
+                                                      or ssl.run(src, longer, **given2)))
                     meta2, cols2 = full2.get("meta") or {}, full2.get("columns") or {}
                     again = js_checks(source, meta2, cols2, longer, intent_of(message), None, full2.get("drawings"),
                                       full2.get("trades"))

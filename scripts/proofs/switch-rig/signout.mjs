@@ -7,7 +7,7 @@
 // is left for the caller (pair.py) to delete. The 2026-11-17 incident class: 301 live sessions left on a synthetic account.
 import { existsSync } from 'node:fs'
 import { chromeBinary, startApp } from '../speed-rig/launch.mjs'
-import { chromeVersionOf, headlessArgs } from './isolate.mjs'
+import { chromeVersionOf, headlessArgs, rigToken } from './isolate.mjs'
 
 const arg = (k, d = '') => { const i = process.argv.indexOf(`--${k}`); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d }
 const profile = arg('profile'), port = Number(arg('port', '9359'))
@@ -15,7 +15,7 @@ if (!profile || !existsSync(profile)) { console.log('leftover session: no-profil
 const headless = process.platform !== 'win32'
 let app = null, code = 0
 try {
-  app = await startApp('chrome', port, headless ? headlessArgs(arg('chrome-version') || chromeVersionOf(chromeBinary())) : [], { profile, signIn: false })
+  app = await startApp('chrome', port, headless ? headlessArgs(arg('chrome-version') || chromeVersionOf(chromeBinary()), rigToken('cloud', 'signout')) : [], { profile, signIn: false })
   const me = await app.run(`fetch('/api/auth/me',{credentials:'include',cache:'no-store'}).then(r=>r.status)`)
   if (me !== 200) console.log(`leftover session: me ${me}: already signed out`)
   else {

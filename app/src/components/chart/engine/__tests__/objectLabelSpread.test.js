@@ -21,7 +21,7 @@ describe('where each label goes', () => {
     const below = spreadLabels(pile.map((b) => ({ ...b, dir: 1 })), { height: 400 })
     expect(below[0].dy).toBeGreaterThan(0)
   })
-  it('one that cannot clear the candles nearby goes to the other side of its bar', () => {
+  it('one with no free place on its own side goes to the other side of its bar', () => {
     const b = box(0, 100, -1, { y0: 140, y1: 156 })
     const wall = [{ x0: 10, x1: 14, y0: 0, y1: 118 }]
     expect(spreadLabels([b], { height: 400, blocks: () => wall })).toEqual([{ dy: 0, flip: true }])
@@ -32,9 +32,16 @@ describe('where each label goes', () => {
     const wall = (x) => (x === b || x.dir < 0 ? [{ x0: 10, x1: 14, y0: 0, y1: 118 }] : [])
     expect(spreadLabels([b, box(200, 100, 1)], { height: 400, blocks: wall }).map((m) => m.flip)).toEqual([false, false])
   })
-  it('a small move on its own side beats changing side', () => {
+  it('one with a free place on its own side takes it, however far in reach, though the other side is free at once (M002)', () => {
     const b = box(0, 100, -1, { y0: 140, y1: 156 })
+    expect(spreadLabels([b], { height: 400, blocks: () => [{ x0: 10, x1: 14, y0: 30, y1: 118 }] })).toEqual([{ dy: -88, flip: false }])
+    expect(spreadLabels([b], { height: 400, blocks: () => [{ x0: 10, x1: 14, y0: 21, y1: 118 }] })).toEqual([{ dy: 0, flip: true }])   // 97 px
     expect(spreadLabels([b], { height: 400, blocks: () => [{ x0: 10, x1: 14, y0: 95, y1: 118 }] })[0]).toEqual({ dy: -23, flip: false })
+  })
+  it('one its pane would cut goes to the other side (M038)', () => {
+    const low = { ...box(0, 390, 1), other: { y0: 350, y1: 366 } }
+    expect(spreadLabels([low], { height: 400 })).toEqual([{ dy: 0, flip: true }])
+    expect(spreadLabels([{ ...low, y0: 380, y1: 396 }], { height: 400 })).toEqual([{ dy: 0, flip: false }])
   })
   it('never goes further than it can be read as its bar\'s, nor off the plot', () => {
     const tall = Array.from({ length: 12 }, () => box(0, 100))

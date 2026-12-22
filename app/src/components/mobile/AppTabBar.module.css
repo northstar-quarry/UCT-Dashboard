@@ -90,3 +90,8 @@
 @media (prefers-reduced-motion: reduce) {
   .icon { transition: none; }
 }
+
+/* A pointer that hovers (an iPad trackpad, a mouse on a narrow window): the tab under it brightens (lane R2). */
+@media (hover: hover) {
+  .tab:not([aria-current='page']):hover { color: var(--m-ink); }
+}

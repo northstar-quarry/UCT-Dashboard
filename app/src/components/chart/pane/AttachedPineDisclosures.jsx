@@ -57,6 +57,7 @@ import { runtimeBudgetStoppedFor, retryRuntimeBudgetStops, onRuntimeBudgetStopsC
 import { chartClockNotesFor, onChartClockChange } from '../engine/chartClockNotice'
 import { indexHistoryNotesFor, onIndexHistoryChange } from '../engine/indexHistoryNotice'
 import { objectRenderDropsFor, onObjectRenderDropsChange } from '../engine/objectRenderNotice'
+import { tradeMarkerNoteFor, onTradeMarkersChange } from '../engine/tradeMarkerNotice'
 import { DRAWING_NOTE_NAME, withRenderDrops } from '../engine/ast/objectLoss'
 import { TABLES_FIT } from '../engine/objectTableDom'
 import * as defaultRegistry from '../engine/nativeRegistry'
@@ -64,7 +65,8 @@ import { requirementNote } from '../engine/ast/parse'
 import { withoutGuardIds } from '../engine/ast/guardIdText'
 import { memberNote } from '../engine/ast/memberNoteText'
 import { isHouseCopyMeta } from '../house/houseNames'
-import styles from './AttachedPineDisclosures.module.css'
+import { chartNotesOf, lossCountOf } from './chartNoteList'
+import ChartNoteStrip from './ChartNoteStrip'
 
 /** The definitions this chart is actually DRAWING, resolved through the registry.
  *
@@ -102,6 +104,27 @@ export function withoutHouseInstances(settings, registry = defaultRegistry) {
   })
   return keep.length === instances.length ? settings : { ...settings, indicatorInstances: keep }
 }
+
+const nameOf = (def) => (def && def.meta && def.meta.name) || 'This script'
+/** The kinds of definition a member adds: the only ones that raise notes here (a shipped indicator raises none). */
+const MEMBER_KINDS = new Set(['ast', 'runtime', 'script'])
+const retryAll = (ids) => { for (const id of ids) retryRuntimeBudgetStops(id) }
+
+/** Each drawn instance alone, with its definition: `{one, def}`, `one` being `settings` holding only it. */
+function drawnOneByOne(settings, registry) {
+  const instances = (settings && Array.isArray(settings.indicatorInstances)) ? settings.indicatorInstances : []
+  const out = []
+  for (const inst of instances) {
+    if (!inst || typeof inst !== 'object' || inst.hidden) continue
+    const def = typeof registry.getDefinition === 'function' ? registry.getDefinition(inst.defId) : null
+    if (def && def.meta) out.push({ one: { ...settings, indicatorInstances: [inst] }, def, inst })
+  }
+  return out
+}
+/** The chart-clock notes of these instances, each with the instance that raised it. */
+const clockNotesOf = (ids, scope) => ids.flatMap((id) => chartClockNotesFor([id], scope).map((n) => ({ ...n, id })))
+/** What the strip may print of a note. ⛔ The one print site: no guard id, no evidence (`noGuardIds` / `memberNoteText` rails). */
+const printed = (n) => ({ ...n, full: memberNote(withoutGuardIds(n.note)) })
 
 /** The instance ids this chart is drawing (a hidden instance draws nothing). */
 export function attachedInstanceIds(settings) {
@@ -157,6 +180,22 @@ export function attachedBudgetStops(settings, registry = defaultRegistry, offere
     const def = typeof registry.getDefinition === 'function' ? registry.getDefinition(inst.defId) : null
     const name = (def && def.meta && def.meta.name) || 'This script'
     out.push({ name, note: `${name} — stopped by this chart's time budget, and not run again on its next bars`, retry: inst.defId })
+  }
+  return out
+}
+
+/** ⭐⭐ (2026-12-22) — the drawn strategies whose trade markers are not all on the chart, each with the reason
+ *  (`engine/runtime/tradeMarkers.js` owns the words). A bind-time fact, like the stops above: the binder publishes it. */
+export function attachedTradeMarkerNotes(settings, registry = defaultRegistry, scope = '') {
+  const instances = (settings && Array.isArray(settings.indicatorInstances)) ? settings.indicatorInstances : []
+  const out = []
+  for (const inst of instances) {
+    if (!inst || typeof inst !== 'object' || inst.hidden || typeof inst.instanceId !== 'string') continue
+    const sentence = tradeMarkerNoteFor(inst.instanceId, scope)
+    if (!sentence) continue
+    const def = typeof registry.getDefinition === 'function' ? registry.getDefinition(inst.defId) : null
+    const note = `${(def && def.meta && def.meta.name) || 'This script'} — ${sentence}`
+    if (!out.some((n) => n.note === note)) out.push({ name: 'Trade markers', note })
   }
   return out
 }
@@ -265,11 +304,17 @@ export default function AttachedPineDisclosures({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [settings, registry, generation],
   )
-  const rows = useMemo(
-    () => attachedDisclosures(noted, registry, barsLoaded,
-      (id) => objectRenderDropsFor(id, noticeScope)),
+  // one instance at a time, so that each note knows which indicator said it
+  const drawn = useMemo(
+    () => drawnOneByOne(noted, registry),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [noted, registry, barsLoaded, generation, dropTick, noticeScope],
+    [noted, registry, generation],
+  )
+  const rows = useMemo(
+    () => drawn.flatMap(({ one, def }) => attachedDisclosures(one, registry, barsLoaded,
+      (id) => objectRenderDropsFor(id, noticeScope)).map((n) => ({ ...n, by: nameOf(def) }))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [drawn, registry, barsLoaded, dropTick, noticeScope],
   )
   // ⭐⭐ R-R — THE ONE DISCLOSURE THAT IS NOT A PROPERTY OF THE DOCUMENT.
   // Whether a table had to be scaled depends on the VIEWPORT, so it cannot ride
@@ -299,6 +344,14 @@ export default function AttachedPineDisclosures({
     [settings, registry, generation, stopTick, noticeScope],
   )
 
+  const [markTick, setMarkTick] = useState(0)
+  useEffect(() => onTradeMarkersChange(() => setMarkTick((n) => n + 1)), [])
+  const markNotes = useMemo(
+    () => attachedTradeMarkerNotes(noted, registry, noticeScope),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [noted, registry, generation, markTick, noticeScope],
+  )
+
   // ⭐⭐ C36 — THE OTHER DISCLOSURE THAT IS NOT A PROPERTY OF THE DOCUMENT: an
   // attached indicator whose `time(<timeframe>)` is withheld on THIS chart (it is
   // not daily; its daily bars include a weekend; no capture measured its
@@ -306,11 +359,11 @@ export default function AttachedPineDisclosures({
   // decided; the sentence is `CHART_CLOCK_WITHHELD`'s, never written here.
   // ⛔ ONLY THIS PANE'S INSTANCES, and only the ones it draws (`hidden` is off).
   const drawnIds = useMemo(() => attachedInstanceIds(noted), [noted])
-  const [clockNotes, setClockNotes] = useState(() => chartClockNotesFor(drawnIds, noticeScope))
+  const [clockNotes, setClockNotes] = useState(() => clockNotesOf(drawnIds, noticeScope))
   useEffect(() => {
     const read = () => setClockNotes((prev) => {
-      const next = chartClockNotesFor(drawnIds, noticeScope)
-      return prev.length === next.length && prev.every((p, i) => p.code === next[i].code && p.reason === next[i].reason)
+      const next = clockNotesOf(drawnIds, noticeScope)
+      return prev.length === next.length && prev.every((p, i) => p.id === next[i].id && p.code === next[i].code && p.reason === next[i].reason)
         ? prev : next
     })
     read()
@@ -331,31 +384,29 @@ export default function AttachedPineDisclosures({
 
   // ⛔ ONCE, however many panes scaled. Two attached documents on one phone are
   // one fact about the screen, not two sentences.
-  // ⭐ C43 — a stopped script leads: it is why its pane is empty.
-  // ⛔ NO GUARD ID REACHES THE DOM: every note passes `withoutGuardIds` (engine/ast/sentence.js) at
-  // the one place this strip prints text; composers keep their ids for rails.
-  const all = [
-    ...stopped,
-    ...rows,
-    // C49 — a withheld `request.security` rides the same store; it is named as what it is
-    ...clockNotes.map((n) => ({ name: `${n.code.startsWith('request:') ? 'Request' : 'Time'} (${n.code})`, note: n.reason })),
-    ...indexNotes.map((n) => ({ name: 'Index history', note: n.reason })),
-    ...(scaled && TABLES_FIT.memberNote ? [{ name: 'Tables', note: TABLES_FIT.memberNote }] : []),
-  ]
-  if (!all.length) return null
-  return (
-    <ul data-testid="pine-attached-disclosures" className={styles.notes}>
-      {all.map((n) => (
-        <li key={`${n.name}::${n.note}`}>
-          {memberNote(withoutGuardIds(n.note))}
-          {n.retry ? (
-            <>
-              {' '}
-              <button type="button" className={styles.retry} onClick={() => retryRuntimeBudgetStops(n.retry)}>Retry</button>
-            </>
-          ) : null}
-        </li>
-      ))}
-    </ul>
-  )
+  // ⭐ C43 — a stopped script leads its tier: it is why its pane is empty.
+  // ⛔ NO GUARD ID REACHES THE DOM: every note passes `printed`; composers keep their ids for rails.
+  // ⛔ A new source of notes goes in this list AND in its dependencies: on a tick none of them changed, so nothing is read.
+  const notes = useMemo(() => {
+    const defName = (id) => { const at = drawn.find((d) => d.inst.instanceId === id); return at ? nameOf(at.def) : [] }
+    const all = [
+      ...stopped,
+      ...rows,
+      ...markNotes,
+      // C49 — a withheld `request.security` rides the same store; it is named as what it is
+      ...clockNotes.map((n) => ({ name: `${n.code.startsWith('request:') ? 'Request' : 'Time'} (${n.code})`, note: n.reason, code: n.code, by: defName(n.id) })),
+      ...indexNotes.map((n) => ({ name: 'Index history', note: n.reason, code: n.code })),
+      ...(scaled && TABLES_FIT.memberNote ? [{ name: 'Tables', note: TABLES_FIT.memberNote }] : []),
+    ]
+    return chartNotesOf(all.map(printed), [...new Set([...drawn.map((d) => nameOf(d.def)), ...stopped.map((n) => n.note.split(' — ')[0])])])
+  }, [stopped, rows, markNotes, clockNotes, indexNotes, scaled, drawn])
+  // ⛔ THE SPACE IS THE SAVED SCRIPTS', never the moment's: a note that comes or goes while the chart updates is ordered
+  // into it, and the chart above does not move (`ChartNoteStrip.jsx`). One line is kept for a member's quiet indicator.
+  const lines = useMemo(() => {
+    const saved = drawn.flatMap(({ one, def }) => attachedDisclosures(one, registry, null, null).map((n) => ({ ...n, by: nameOf(def) })))
+    return Math.max(lossCountOf(chartNotesOf(saved.map(printed))),
+      drawn.some(({ def }) => MEMBER_KINDS.has(def.compute && def.compute.kind)) ? 1 : 0)
+  }, [drawn, registry])
+  if (!notes.length && !lines) return null
+  return <ChartNoteStrip notes={notes} lines={lines} onRetry={retryAll} />
 }

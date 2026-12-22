@@ -1,14 +1,20 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { EDGE_GUARD_PX } from '../../../components/mobile/useLongPress'
 import CompanyLogo from '../../../components/CompanyLogo'
 import UIcon from '../../../components/ui/UIcon'
 import useTickerMeta from '../../../hooks/useTickerMeta'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
+import useMarketOpen from '../../../hooks/useMarketOpen'
+import { quoteSessionLine } from '../../../lib/quoteSession'
 import { useOpenMoreSheet } from '../../../components/mobile/MoreSheetContext'
 import { tfLabel } from '../../../components/chart/timeframes'
+import { scrubQuote } from './scrubReadout'
 import styles from './MobileCharts.module.css'
 
+const NO_SCRUB = { subscribe: () => () => {}, get: () => null }
+
+const fmtChange = (c, pct) => `${c >= 0 ? '+' : ''}${Math.abs(c) >= 1 ? c.toFixed(2) : c.toFixed(3)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`
 const fmtPrice = (p) => (p >= 1000 ? p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : p >= 1 ? p.toFixed(2) : p.toFixed(4))
 
 /* The tappable identity row above the phone chart: logo + ticker + company name
@@ -31,7 +37,13 @@ const fmtPrice = (p) => (p >= 1000 ? p.toLocaleString('en-US', { minimumFraction
 export const SWIPE_MIN_PX = 48
 export const SWIPE_MAX_MS = 700
 
-export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpenTf = null, onSwipe = null }) {
+// `scrubStore` (scrubReadout.createScrubStore): while a hold scrubs the chart, the strip shows the bar under the finger
+// (its close, the change from the first bar on screen, its date and time) in place of the live quote, Robinhood's
+// header behaviour; it returns to the live quote when the finger lifts.
+export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpenTf = null, onSwipe = null, scrubStore = null }) {
+  const scrubSrc = scrubStore || NO_SCRUB
+  const scrubBar = useSyncExternalStore(scrubSrc.subscribe, scrubSrc.get, scrubSrc.get)
+  const scrub = useMemo(() => scrubQuote(scrubBar), [scrubBar])
   const swipeRef = useRef(null)
   const swallowClickRef = useRef(false)
   const onSwipeDown = useCallback((e) => {
@@ -71,6 +83,10 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
   const meta = useTickerMeta(synthetic ? null : sym)
   const { prices } = useRealtimePrices(synthetic ? [] : [sym])
   const q = prices?.[sym]
+  // Outside the regular session: the session's name, and in pre-market / after hours / overnight its own price and
+  // change as a quieter line under the regular quote (lib/quoteSession.js). Never the chart's hidden LIVE/STALE pill.
+  const market = useMarketOpen()
+  const session = synthetic ? null : quoteSessionLine(q, market, sym)
 
   const displaySym = useMemo(() => {
     if (isThemeIdx) {
@@ -138,11 +154,21 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
               <UIcon name="chevronDown" size={13} gold={false} />
             </span>
           </span>
-          {name ? <span className={styles.symName}>{name}</span> : null}
+          {scrub ? <span className={`${styles.symName} ${styles.scrubTime}`} data-testid="scrub-time">{scrub.label}</span>
+            : name ? <span className={styles.symName}>{name}</span> : null}
         </span>
       </button>
-      {price != null && (
-        <div className={styles.quote} aria-live="off">
+      {scrub ? (
+        <div className={`${styles.quote} ${styles.quoteScrub}`} aria-live="off" data-testid="scrub-quote">
+          <span className={styles.price}>{fmtPrice(scrub.price)}</span>
+          {scrub.changePct != null && (
+            <span className={`${styles.chg} ${scrub.change >= 0 ? styles.chgUp : styles.chgDown}`}>
+              {`${scrub.change >= 0 ? '+' : ''}${Math.abs(scrub.change) >= 1 ? scrub.change.toFixed(2) : scrub.change.toFixed(3)} (${scrub.changePct >= 0 ? '+' : ''}${scrub.changePct.toFixed(2)}%)`}
+            </span>
+          )}
+        </div>
+      ) : price != null && (
+        <div className={`${styles.quote} ${session ? styles.quoteSession : ''}`} aria-live="off">
           <span
             key={tick.dir ? tick.seq : 'static'}
             className={`${styles.price} ${tick.dir === 'up' ? styles.priceFlashUp : tick.dir === 'down' ? styles.priceFlashDown : ''}`}
@@ -152,6 +178,15 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
               {chgAbs != null ? `${up ? '+' : ''}${Math.abs(chgAbs) >= 1 ? chgAbs.toFixed(2) : chgAbs.toFixed(3)} (` : ''}
               {up ? '+' : ''}{chg.toFixed(2)}%
               {chgAbs != null ? ')' : ''}
+            </span>
+          )}
+          {session && (
+            <span className={styles.sessLine} data-testid="quote-session" data-session={session.key}>
+              <span className={styles.sessLabel}>{session.label}</span>
+              {session.price != null && <span className={styles.sessPrice}>{fmtPrice(session.price)}</span>}
+              {session.changePct != null && (
+                <span className={session.change >= 0 ? styles.chgUp : styles.chgDown}>{fmtChange(session.change, session.changePct)}</span>
+              )}
             </span>
           )}
         </div>

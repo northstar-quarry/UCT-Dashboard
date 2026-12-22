@@ -269,25 +269,40 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
 
 
 def daily_raw_column(field: str, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]], chart_tf: Any,
-                     newest_final: bool, sym_bars: Optional[List[Mapping[str, Any]]] = None) -> List[Any]:
-    """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer, for every server lane that holds the daily bars (the alert
-    lane, the door's self-check): each field one value per DAILY bar (``time`` in ms, ``_ms``), ``index`` per chart bar
-    the day it is inside, -1 where that day is not held (``scriptColumns.js``, the twin). (2026-12-22) ``sym_bars``: another
-    symbol's daily bars, the arrays then ITS rows and ``index`` its row of that day, -1 on a day it did not trade."""
+                     newest_final: bool) -> List[Any]:
+    """⭐⭐ (2026-12-20, SEC-06) one ``|D|<field>|raw`` answer on one set of daily bars, as the chart holds them (the door's
+    self-check; an alert's bars each stand in their own day so far, ``daily_raw_walk``): each field one value per DAILY bar
+    (``time`` in ms, ``_ms``), ``index`` per chart bar the day it is inside, -1 where that day is not held
+    (``scriptColumns.js``, the twin)."""
     from api.services import ast_interpret
     if field == "index":
         at, _stale = ast_interpret.daily_read_placement(list(frame_bars), list(chart_bars), chart_tf, newest_final, inside=True)
-        if sym_bars is not None:
-            row_on = {ast_interpret._iso_day(r.get("t")): j for j, r in enumerate(sym_bars)}
-            return [row_on.get(ast_interpret._iso_day(frame_bars[j].get("t")), -1) if isinstance(j, int) and j >= 0 else -1
-                    for j in at]
         return [j if isinstance(j, int) and j >= 0 else -1 for j in at]
     short = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}.get(field)
     out: List[Any] = []
-    for r in (frame_bars if sym_bars is None else sym_bars):
+    for r in frame_bars:
         x = _ms(r.get("t")) if field == "time" else r.get(short)
         out.append(x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None)
     return out
+
+
+def daily_raw_walk(field: str, days: List[Mapping[str, Any]], bars: List[Mapping[str, Any]]) -> Dict[str, Any]:
+    """⭐⭐⭐ (2026-12-22) one ``|D|<field>|raw`` answer for the ALERT lane, where each bar walks the days as they stood when it
+    closed. ``days``: the finished ones, of the alert's symbol or of another it reads; the newest of ``bars`` is inside a day
+    after them, which has a place at the end with its date and no price. ``index`` is the place of each bar's own day (-1 where
+    it is not held) and carries ``ends``, how many days came before that day: the prelude (``__dvDaysAt``) ends the arrays
+    there and fills the bar's own place with the day so far THROUGH THAT BAR, the values its ``daily.close`` reads.
+    ⚰️ With the finished days alone every bar of today had index -1, and an alert on a by-hand ATR of the daily bars was
+    silent all session. ⛔ Never a price of today in the array itself: it would be the newest bar's, on every bar (look-ahead)."""
+    from bisect import bisect_left
+
+    from api.services.ast_interpret import _et_date_of
+    today = _et_date_of(bars[-1].get("t")) if bars else None
+    if field != "index":
+        return {"v": daily_raw_column(field, days, [], None, True) + [_ms(today) if field == "time" else None]}
+    held = [_et_date_of(r.get("t")) or "" for r in days] + [today or ""]
+    ends = [bisect_left(held, _et_date_of(b.get("t")) or "") for b in bars]
+    return {"v": [j if held[j] == _et_date_of(b.get("t")) else -1 for j, b in zip(ends, bars)], "ends": ends}
 
 
 def weeks_on_days(code: str, field: str, back: int, frame_bars: List[Mapping[str, Any]], chart_bars: List[Mapping[str, Any]],
@@ -567,6 +582,17 @@ def _table_blanks(drawings: Any) -> Any:
         return None
 
 
+def _placed(drawings: Any, bars: int, dropped: Any) -> Dict[str, Any]:
+    """(2026-12-22) ``{"placed": where the run's boxes and lines start}`` for a picture build's compare
+    (`door_picture_facts.placed`); {} when there is nothing to keep, or the switch is off."""
+    try:
+        from api.services import door_picture_facts
+        spots = door_picture_facts.placed(drawings, bars, dropped)
+        return {"placed": spots} if spots else {}
+    except Exception:                                  # noqa: BLE001 -- nothing is kept
+        return {}
+
+
 def drawn_texts(drawings: Any, limit: int = 40) -> List[Dict[str, Any]]:
     """⭐ (2026-12-12, lane V) every text a JavaScript run leaves on the chart whose colour the SCRIPT named:
     ``{kind, text, color, under}``, ``under`` the colours behind it, bottom first (the chart itself below them). A text
@@ -786,7 +812,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         if not isinstance(ans, Mapping) or not isinstance(ans.get("v"), list):
             raise ScriptRefused(str((ans or {}).get("guard") or GUARD_RUN),
                                 str((ans or {}).get("message") or f"the read {key} could not be computed")[:300])
-        data[key] = {"v": ans["v"]}
+        data[key] = {"v": ans["v"], **({"ends": ans["ends"]} if isinstance(ans.get("ends"), list) else {})}
 
     payload = {"bars": [[b.get("o"), b.get("h"), b.get("l"), b.get("c"), b.get("v"), _ms(b.get("t"))] for b in rows],
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
@@ -873,6 +899,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "tables": table_reads(drawings),
                          "blank": _table_blanks(drawings),
                          "newest": newest_placed(drawings),
+                         **_placed(drawings, len(rows), parsed.get("dropped")),
                          "note": DRAWINGS_NOTE if drawings else None},
             # ⭐ (2026-12-10, picture round 5) the drawings themselves, for `picture_render` (asked for, never kept)
             **({"drawings_raw": drawings} if raw_drawings else {})}

@@ -56,7 +56,7 @@ export default function TwtPanel({ sym }) {
   const q = useSWR(enabled && s ? tweetsUrl(s) : null, stamped, { revalidateOnFocus: false, refreshInterval: 5 * 60 * 1000 })
   const rows = useMemo(() => tweetRows(q.data?.body), [q.data])
   const asOf = q.data?.receivedAt || null
-  usePanelFreshness(asOf ? panelAsOf('Curated X accounts (TwitterAPI.io)', asOf) : null)
+  usePanelFreshness(asOf ? panelAsOf('Curated X accounts', asOf) : null)
 
   if (!enabled) {
     return (
