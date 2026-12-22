@@ -512,7 +512,25 @@ function __dvAccessor(bar, q) {
   return __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill);
 }
 var __dvTaOnce = {};
-var __dvDays = {};
+var __dvDays = {}, __DV_DAY_COLS = ["time", "open", "high", "low", "close", "volume"];
+// ⭐⭐⭐ (2026-12-22) THE DAYS AS THEY STOOD AT THIS BAR, where the host says so (the server's alert lane; the chart hands one
+// array, and its walk is untouched). ⚰️ The alert lane's arrays held the finished days alone, so every bar of today had index
+// -1: a rule on a by-hand ATR of daily.series drew on the chart and its alert was silent all session. days.ends is how many
+// days came before each bar's own: the arrays end with the bar's own day, whose values are the day so far through this bar
+// (the same ones daily.close reads), and a day is put back to its finished values once the walk is past it. No bar holds a
+// later day, or a later price of its own.
+function __dvDaysAt(days, acc) {
+  if (!days.ends || !days.series || days.at === __i) return;
+  days.at = __i;
+  var was = days.own, own = days.own = acc.index, want = days.ends[__i] + (own >= 0 ? 1 : 0);
+  __DV_DAY_COLS.forEach(function (f) {
+    var a = days.series[f], full = days.full[f];
+    if (was >= 0) a[was] = full[was];
+    if (a.length > want) a.length = want;
+    while (a.length < want) a.push(full[a.length]);
+    if (own >= 0 && f !== "time") a[own] = acc[f];
+  });
+}
 function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   var ownTf = !!code && { D: "1D", W: "1W", M: "1M" }[code] === __dvResolution().timeframe;
   var close = at("close");
@@ -528,7 +546,7 @@ function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
   if (code === "D" && (inside || sym && __dvResolution().isintraday === true)) {
     // the arrays are taken once a run (a run is one context), never once a bar
     var draw = function (f) { return __readsSupplied === null ? [] : __readCol(sym || "", "D", f, "raw"); };
-    var days = __dvDays[sym || ""] || (__dvDays[sym || ""] = { index: draw("index"), time: draw("time"), series: null });
+    var days = __dvDays[sym || ""] || (__dvDays[sym || ""] = { index: draw("index"), time: draw("time"), series: null, ends: __readEnds[sym || ""] || null, own: -1, at: -1 });
     var di = __num(days.index[__i]);
     acc.index = di === null || di < 0 || close === null ? -1 : di;
     if (acc.index >= 0 && typeof days.time[acc.index] === "number") acc.time = days.time[acc.index];
@@ -536,10 +554,17 @@ function __dvAccessorOn(bar, q, code, sym, inside, at, ta, fill) {
       if (!days.series) {
         var dcols = { time: days.time };
         __READ_FIELDS.forEach(function (f) { dcols[f] = draw(f); });
+        days.full = dcols;
         days.series = dcols;
+        if (days.ends) {
+          days.series = {};
+          for (var df in dcols) days.series[df] = [];
+        }
       }
+      __dvDaysAt(days, acc);
       return days.series;
     } });
+    __dvDaysAt(days, acc);
   }
   var own = ownTf;
   if ((sym && (!code || own) || code && !sym && own) && __readsSupplied !== null) {
@@ -1763,6 +1788,7 @@ function __inSession(ms, ny, daily, spec, tz) {
 // ⭐⭐ (2026-11-30, gap #1) one read's column, asked of the host once and kept: "<SYMBOL>|<TF>|<field>"
 var __readCols = Object.create(null);
 var __readsPending = false;
+var __readEnds = Object.create(null);   // (2026-12-22) symbol -> how many daily bars came before each bar's own day (__dvDaysAt)
 var __readsSupplied = null;   // {symbols, timeframes} the host supplies this run, or null (a check run: every read is null)
 function __readCol(sym, tf, field, back) {
   // (2026-12-20) back "now": the day the bar is inside (a Deepvue daily read on an intraday chart, scriptReads.js::READ_INSIDE)
@@ -1774,6 +1800,7 @@ function __readCol(sym, tf, field, back) {
   if (r && r.pending) __readsPending = true;
   if (!r || !Array.isArray(r.v)) throw new Error("UCT-READ-REFUSED: " + (sym || "the chart") + (tf ? " at " + tf : "") + " was not computed");
   __readCols[key] = r.v;
+  if (Array.isArray(r.ends)) __readEnds[sym] = r.ends;
   return r.v;
 }
 var __READ_FIELDS = ["open", "high", "low", "close", "volume"];
