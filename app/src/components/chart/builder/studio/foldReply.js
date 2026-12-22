@@ -126,6 +126,29 @@ const INLINE_ITEM = /^\s*[-*•]\s+\S/
 const INLINE_LIST = /:\s+[-*•]\s+\S/
 const leans = (s) => LEANS_BACK.test(s) || INLINE_ITEM.test(s) || (/^\s*It\b/.test(s) && !IT_IS_THE_INDICATOR.test(s))
 
+/** ⭐⭐ (2026-12-21, set m ask M024, both arms of one drive) WHAT "ALL THESE NUMBERS" POINTS AT MAY BE TWO SENTENCES BACK.
+ *  "All these numbers and both colours can be changed in the settings." was shown; the sentence before it ("The RS rule is
+ *  left out.") was shown too, so nothing looked amiss, and the numbers themselves ("The rules: close above the 150 and
+ *  200 averages, ... 30% above the 52-week low") stood under "More about this". A sentence that opens "All these/those
+ *  numbers | lengths | periods | values | percentages | thresholds | defaults | settings" points at the nearest earlier
+ *  sentence that lists them: two numerals or more, or (for settings and defaults) one that names them.
+ *  ⛔ Only that opening: "these settings" in the middle of a sentence is a nearer lean, read by `LEANS_BACK`. */
+const POINTS_AT = /^\s*All (?:of )?(?:these|those) (numbers|lengths|periods|values|percentages|thresholds|levels|defaults|settings)\b/i
+const LISTS_NUMBERS = /\d[\d.,]*%?(?!\d)[^\d]+\d/
+const NAMES_SETTINGS = /^\s*(?:Settings|Defaults?)\b|\b(?:settings|defaults) (?:are|is)\b|:\s/i
+/** How far back the list may stand. */
+const POINTS_BACK = 4
+/** The part a pointing sentence speaks of, -1 when it points at none (or at none this reply holds). */
+export function referentOf(parts, i) {
+  const m = POINTS_AT.exec(parts[i] || '')
+  if (!m) return -1
+  const named = /^(?:defaults|settings)$/i.test(m[1])
+  for (let j = i - 1; j >= 0 && j >= i - POINTS_BACK; j -= 1) {
+    if (LISTS_NUMBERS.test(parts[j]) || (named && NAMES_SETTINGS.test(parts[j]) && /\d/.test(parts[j]))) return j
+  }
+  return -1
+}
+
 /** A line of a bulleted or numbered list. */
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/
 /** ⭐⭐ (2026-12-19, dev ask M017: "leaving 'A choice for you: Est.' dangling in the visible text") the full stop of a short
@@ -243,12 +266,20 @@ export function foldReply(reply, above = 0, ask = '') {
   // "It moves only to ..." both folded. The whole run back to a sentence that stands by itself comes into view, or the
   // leaning one is folded with it. In reply order, so a sentence folded here is seen as folded by the one after it.
   for (let i = 1; i < parts.length; i += 1) {
-    if (!keep.has(i) || keep.has(i - 1) || !leans(parts[i])) continue
-    let from = i - 1
-    while (from > 0 && !keep.has(from - 1) && leans(parts[from])) from -= 1
-    let run = 0
-    for (let j = from; j < i; j += 1) run += parts[j].length
-    if (size + run <= (DECIDES.test(parts[i]) || isCaveat(parts[i]) ? DECIDES_ROOM : ASKED_ROOM)) for (let j = from; j < i; j += 1) take(j)
+    if (!keep.has(i)) continue
+    const room = DECIDES.test(parts[i]) || isCaveat(parts[i]) ? DECIDES_ROOM : ASKED_ROOM
+    if (!keep.has(i - 1) && leans(parts[i])) {
+      let from = i - 1
+      while (from > 0 && !keep.has(from - 1) && leans(parts[from])) from -= 1
+      let run = 0
+      for (let j = from; j < i; j += 1) run += parts[j].length
+      if (size + run <= room) for (let j = from; j < i; j += 1) take(j)
+      else if (!fixed.has(i)) { keep.delete(i); size -= parts[i].length }
+    }
+    // (2026-12-21) ... and the list a shown "All these numbers ..." speaks of, wherever it stands before it
+    const at = keep.has(i) ? referentOf(parts, i) : -1
+    if (at < 0 || keep.has(at)) continue
+    if (size + parts[at].length <= room) take(at)
     else if (!fixed.has(i)) { keep.delete(i); size -= parts[i].length }
   }
   const side = (on) => parts.filter((_, i) => keep.has(i) === on).join('').trim().replace(/[ \t]{2,}/g, ' ')

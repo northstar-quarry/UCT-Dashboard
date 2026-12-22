@@ -42,6 +42,7 @@
 .failed { color: var(--menu-text, #ededed); }
 
 /* ⭐ (2026-12-09) what to do next with the saved indicator */
+.where { margin: 8px 0 0; font-size: 11.5px; color: var(--menu-text-dim, #b4b4ba); }
 .next { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
 .nextBtn {
   background: none; border: none; padding: 2px 0; cursor: pointer;

@@ -33,6 +33,17 @@ so the first answer of another history replaces the copy (barStore reducer `hist
 copy of the SAME build (resample.composeServed), so a main build published again (ffseed_preopen) publishes these again in
 the same turn (`ffseed_preopen.wm_now`).
 
+⭐ (2026-12-21) EVERY MAIN TICKER IS COUNTED (`main`, the rail). The counts above are of main and ext tickers together and
+name twelve tickers a reason, and a ticker whose D copy is PARTIAL was never counted at all: on build 20261219T1041Z 125
+of the main D pack's 3,585 tickers had no weekly copy and 112 no monthly one (KO, PG, XOM, IBM, JNJ, XLF ...), every W /
+M switch on them was painted by the server (about 1 in 100 of all chart switches, median 604 ms), and no line said so.
+So each build now states, for the MAIN D pack (the one the manifest names under `tfs`), how many of its tickers have a
+copy and names EVERY one that has none under its reason: the refusals above, `d-partial` (its D copy is not its whole
+series, so nothing can be built from it), and for `not-served` the reason bars-api gave (`wm_served.LEFT_KEY`:
+`not-served:overlay-daily-hole`, `not-served:error-OffGrainError`, `not-served:ended:ended-unsettled` ...). One line a
+timeframe, beginning `[ffseed] W/M main coverage`, and an ERROR line beginning `[ffseed] W/M MAIN COVERAGE BELOW FLOOR`
+when the share is under FFSEED_WM_MAIN_FLOOR_PCT (`main_floor_pct`). It counts; it changes no pack.
+
 AFTER THE BUILD IS PUBLISHED AND MARKED DONE (ffseed `wm_step`): no pack, no manifest and no marker ever waits for these, and a
 restart meanwhile costs only these. The manifest is then published again with W and M added. Off: FFSEED_WM=0; the whole
 served W / M packs instead: FFSEED_WM=full.
@@ -42,6 +53,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import time
 from datetime import date, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
@@ -62,6 +74,18 @@ MAX_ROWS = 60_000
 NAMED = 12
 SPLIT_TOL = 0.02                  # a split ticker's two stores agree: every price within this of the other's
 DAY = 86400
+#: (2026-12-21) the share of the main D pack's tickers that must have a W (and an M) device copy, in percent: under it the
+#: build logs an ERROR line (see the header, EVERY MAIN TICKER IS COUNTED). 97: build 20261219T1041Z stood at 96.51 (W) and
+#: 96.88 (M) with every series from before 1970 left out; format version 2 packs those 27, which is 97.27 and 97.63. Raise
+#: it as the causes the line names are closed. FFSEED_WM_MAIN_FLOOR_PCT, read per build; 0 turns the ERROR line off.
+MAIN_FLOOR_PCT = 97.0
+
+
+def main_floor_pct() -> float:
+    try:
+        return float(os.environ.get("FFSEED_WM_MAIN_FLOOR_PCT") or MAIN_FLOOR_PCT)
+    except ValueError:
+        return MAIN_FLOOR_PCT
 
 
 def derive(cols: dict, tf: str) -> Dict[int, tuple]:
@@ -185,19 +209,43 @@ def _tails(get, asof: str) -> Optional[dict]:
     return out
 
 
+def _main_shas(m: dict) -> frozenset:
+    """The sha256 of the MAIN D pack as the manifest names it: the version 1 entry's and, where one is named, the version
+    2 entry's (ffseed.V2_DIR). Empty when the manifest states none."""
+    entries = ((m.get("tfs") or {}).get("D"), ((m.get(ffseed.V2_DIR) or {}).get("tfs") or {}).get("D"))
+    return frozenset(e["sha256"] for e in entries if isinstance(e, dict) and e.get("sha256"))
+
+
+def _without(st: dict, sym: str, why: str) -> None:
+    st["main"]["of"] += 1
+    st["main"]["without"].setdefault(why, []).append(sym)
+
+
 def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: frozenset, *, older=older_rows,
-          floor: Optional[str] = None) -> dict:
+          floor: Optional[str] = None, left: Optional[dict] = None) -> dict:
     """{tf: (pack bytes, stats)}. `dailies()`: the D packs of build `m`, main then ext, one at a time (each is large).
     `splits`: the vendor's names with a recent split (ffseed.wm_recent_splits). `floor`: the oldest row a pack may hold
-    (default the format's; ffseed.V1_FLOOR_ISO for the version 1 copy, from the version 1 D packs)."""
+    (default the format's; ffseed.V1_FLOOR_ISO for the version 1 copy, from the version 1 D packs).
+    `stats["main"]` (see the header, EVERY MAIN TICKER IS COUNTED): {"of": the main D pack's tickers, "have": those with
+    a copy in this pack, "without": {reason: [EVERY ticker]}}. The main D pack is the one whose bytes the manifest names
+    (`_main_shas`); where the manifest states no sha256, the first of `dailies()`. `left`: {tf: {ticker: why bars-api
+    published no rows of it}} (`_left_out`), told beside `not-served`."""
     from api.services.massive import to_polygon_symbol
     pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf)) for tf in ffseed.WM_TFS}
     bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
     span_from = fmt._day_seconds((date.fromisoformat(m["asof"]) - timedelta(days=ffseed.WM_SPLIT_SPAN_DAYS)).isoformat())
-    stats = {tf: {"tickers": 0, "bars": 0, "why": {}, "named": {}} for tf in pbs}
-    for data in dailies():
+    stats = {tf: {"tickers": 0, "bars": 0, "why": {}, "named": {}, "main": {"of": 0, "have": 0, "without": {}}}
+             for tf in pbs}
+    shas = _main_shas(m)
+    for at, data in enumerate(dailies()):
         tr = fmt.read_trailer(data)
-        for sym in sorted(fmt.whole_symbols(tr)):
+        main = hashlib.sha256(data).hexdigest() in shas if shas else at == 0
+        whole = fmt.whole_symbols(tr)
+        for sym in sorted(tr["symbols"] if main else whole):
+            if sym not in whole:                           # (main only) a D copy that is not the whole series: no W / M
+                for st in stats.values():
+                    _without(st, sym, "d-partial")
+                continue
             daily = None
             for tf, pb in pbs.items():
                 st = stats[tf]
@@ -221,7 +269,52 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
                 st["why"][why] = st["why"].get(why, 0) + 1
                 if why != "ok" and len(st["named"].setdefault(why, [])) < NAMED:
                     st["named"][why].append(sym)
+                if main and why == "ok":
+                    st["main"]["of"] += 1
+                    st["main"]["have"] += 1
+                elif main:
+                    said = ((left or {}).get(tf) or {}).get(sym) if why == "not-served" else None
+                    _without(st, sym, f"{why}:{said}" if said else why)
     return {tf: (pb.finish(), {**stats[tf], "symbols": len(pb)}) for tf, pb in pbs.items()}
+
+
+def _left_out(get, asof: str) -> dict:
+    """{tf: {ticker: reason}}: why bars-api published no rows of a ticker (`wm_served.LEFT_KEY`), of the session `asof`
+    only; {} when there is none, it is of another session or it cannot be read (the tickers are then plain `not-served`)."""
+    from api.services import wm_served
+    try:
+        raw = get(wm_served.LEFT_KEY)
+        j = json.loads(raw) if raw else None
+        if not isinstance(j, dict) or j.get("asof") != asof:
+            return {}
+        return {tf: {str(k): str(v) for k, v in j[tf].items()} for tf in ffseed.WM_TFS if isinstance(j.get(tf), dict)}
+    except Exception:  # noqa: BLE001 - the reasons never cost the packs
+        return {}
+
+
+def main_coverage(m: dict, tf: str, ver: str, st: dict, *, judged: bool = True) -> Optional[float]:
+    """The rail's line for one pack (see the header, EVERY MAIN TICKER IS COUNTED): logs it and returns the share (percent)
+    of the main D pack's tickers with a copy, or None when the main D pack was not among the packs read. `judged` False:
+    a copy no current reader takes (the version 1 one beside a version 2), counted and never held to the floor."""
+    c = st.get("main") or {}
+    of, have = int(c.get("of") or 0), int(c.get("have") or 0)
+    if not of:
+        log.error("[ffseed] W/M main coverage build=%s tf=%s %s: UNKNOWN (the main D pack was not among the packs read)",
+                  m.get("build"), tf, ver)
+        return None
+    pct = 100.0 * have / of
+    without = {k: sorted(v) for k, v in sorted((c.get("without") or {}).items())}
+    uni = (m.get("universe") or {}).get("count")
+    log.warning("[ffseed] W/M main coverage build=%s tf=%s %s: %d of %d main tickers have a device copy (%.2f%%), %d "
+                "without%s: %s", m.get("build"), tf, ver, have, of, pct, of - have,
+                f"; main universe {uni}, {max(0, int(uni) - of)} of it with no D copy" if isinstance(uni, int) else "",
+                json.dumps(without, sort_keys=True))
+    floor = main_floor_pct()
+    if judged and floor > 0 and pct < floor:
+        log.error("[ffseed] W/M MAIN COVERAGE BELOW FLOOR build=%s tf=%s %s: %.2f%% < %.2f%% (%d of %d main tickers have "
+                  "no device copy; every switch to it on them is painted by the server): %s", m.get("build"), tf, ver,
+                  pct, floor, of - have, of, json.dumps({k: len(v) for k, v in without.items()}, sort_keys=True))
+    return pct
 
 
 def after_publish(m: dict, dailies: Callable[[], List[bytes]],
@@ -243,16 +336,22 @@ def after_publish(m: dict, dailies: Callable[[], List[bytes]],
         if splits is None:
             return m                                       # (it has said why)
         dual = ffseed.dual_v1_enabled()
+        left = _left_out(data_sync.get_bytes, m["asof"])
         v1: Dict[str, Tuple[bytes, dict]] = {}
         if dual:
-            v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO)
-        v2 = build(m, dailies_v2 or dailies, tails, splits)
+            v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left)
+        v2 = build(m, dailies_v2 or dailies, tails, splits, left=left)
         entries, over = {}, {}
         for tf in v2:
             for ver, (data, st) in (("v1", v1[tf]), ("v2", v2[tf])) if dual else (("v2", v2[tf]),):
                 log.warning("[ffseed-wm] tf=%s %s %d of %d tickers, %d bars, %d bytes %s left out: %s", tf, ver,
                             st["symbols"], st["tickers"], st["bars"], len(data), json.dumps(st["why"], sort_keys=True),
                             json.dumps(st["named"], sort_keys=True))
+                try:   # (the copy a current reader takes is held to the floor: version 2, the only one with FFSEED_V1 off)
+                    main_coverage(m, tf, ver, st, judged=ver == "v2")
+                except Exception:  # noqa: BLE001 - the count never costs the packs
+                    log.exception("[ffseed] W/M main coverage build=%s tf=%s %s: the count failed (the packs are "
+                                  "published all the same)", m.get("build"), tf, ver)
                 if not st["symbols"]:
                     return m
             if dual and v2[tf][0] != v1[tf][0]:

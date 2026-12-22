@@ -19,7 +19,7 @@ describe('picturePick', () => {
     expect(pictureBody(null)).toBeNull()
   })
 
-  it('no client copy of the file rules: any type the picker hands over goes to the server, which decides', () => {
+  it('the wire sends what it is handed: the server decides (a file is explained before it is attached, `pictureProblem`)', () => {
     expect(pictureBody({ media_type: 'image/tiff', data: 'AAAA' })).toEqual({ media_type: 'image/tiff', data: 'AAAA' })
     expect(PICTURE_ACCEPT).toBe('image/png,image/jpeg,image/gif,image/webp')
   })

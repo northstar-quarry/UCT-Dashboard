@@ -8,16 +8,22 @@ import { useEffect, useRef } from 'react'
  * so the head start fired at once and downloaded and compiled beside the page's first content (speed rule 4:
  * background work never competes with the first paint). `ready` is the page saying its own content is in.
  *
+ * `afterMs` (optional): wait that long after `ready` before asking for the idle moment. For a phone, where compiling
+ * the head start right as the content appears is itself the delay a member feels (Breadth, 2026-12-22: the scan
+ * window's code compiled for 1.7 s straight after the rows drew, on a 4x-slower processor).
+ *
  * Cancelled if the page goes away first. Where there is no idle callback (Safari before 2024), a 2.5 s timer.
  */
-export default function useIdleWhen(ready, fn) {
+export default function useIdleWhen(ready, fn, { afterMs = 0 } = {}) {
   const fnRef = useRef(fn)
   useEffect(() => { fnRef.current = fn })
   useEffect(() => {
     if (!ready) return undefined
     const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 2500))
     const cancel = window.cancelIdleCallback || clearTimeout
-    const id = idle(() => fnRef.current())
-    return () => cancel(id)
-  }, [ready])
+    let id = null
+    const ask = () => { id = idle(() => fnRef.current()) }
+    const wait = afterMs > 0 ? setTimeout(ask, afterMs) : (ask(), null)
+    return () => { if (wait != null) clearTimeout(wait); if (id != null) cancel(id) }
+  }, [ready, afterMs])
 }

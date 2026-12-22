@@ -46,7 +46,10 @@
 /* ── Period rank tabs ───────────────────────────────────────────────────── */
 /* --tt-* vars come from Theme Tracker Settings (themeTrackerSettings.js). They are
    emitted ONLY when the user deviates from the default, so every fallback below IS
-   the default look. */
+   the default look.
+   --tt-ink-bright (2026-12-22) is the bright ink of a CUSTOM canvas: the labels that sit on the canvas itself (period
+   tabs, basis switch, column heads, "Customize") read it before the app's --text-bright, which is the app theme's ink
+   and is near-black on Light whatever colour this tracker paints. No custom canvas, no token: the app's ink, as before. */
 .periodBar {
   display: flex;
   flex-wrap: nowrap;   /* keep ONE row — tabs shrink via the container queries above */
@@ -71,7 +74,7 @@
   border-radius: 3px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--text-bright, #e4e6ea);   /* cool near-white, matching the picker tabs (not the warm --tt-text-strong cream) */
+  color: var(--tt-ink-bright, var(--text-bright, #e4e6ea));   /* cool near-white, matching the picker tabs (not the warm --tt-text-strong cream) */
   cursor: pointer;
   transition: color 0.1s, background 0.1s;
 }
@@ -110,7 +113,7 @@
   border: none;
   background: transparent;
   /* Same cool near-white as the 1W/1M/… period tabs (not the dim muted grey). */
-  color: var(--text-bright, #e4e6ea);
+  color: var(--tt-ink-bright, var(--text-bright, #e4e6ea));
   cursor: pointer;
   transition: color 0.1s, background 0.1s;
 }
@@ -205,7 +208,7 @@
 
 /* ── Active column highlight ────────────────────────────────────────────── */
 .colLabelActive {
-  color: var(--text-bright, #e4e6ea);   /* cool near-white "1D" (matches the picker tabs) */
+  color: var(--tt-ink-bright, var(--text-bright, #e4e6ea));   /* cool near-white "1D" (matches the picker tabs) */
 }
 
 .retActive {
@@ -258,7 +261,7 @@
   font-size: calc(11px * var(--tt-font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.8px;
-  color: var(--text-bright, #e4e6ea);   /* cool near-white "THEME" header (matches the picker tabs) */
+  color: var(--tt-ink-bright, var(--text-bright, #e4e6ea));   /* cool near-white "THEME" header (matches the picker tabs) */
   text-transform: uppercase;
   text-align: right;
 }
@@ -870,7 +873,7 @@
   border: 1px solid var(--tt-divider, var(--border));
   border-radius: 4px;
   background: transparent;
-  color: var(--text-bright, #e4e6ea);
+  color: var(--tt-ink-bright, var(--text-bright, #e4e6ea));
   cursor: pointer;
   white-space: nowrap;
 }

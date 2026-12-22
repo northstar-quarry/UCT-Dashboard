@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "CALL-RUN (engine 120): a comma line whose every segment is a binding, a reassignment or one whole call is the statements Pine runs left to right (pine.js::blockStatements, isCallSegment), so the plot after a comma is drawn and a line ending in a comma no longer takes the next line's plot with it. Global scope only: inside a block or a function body the line is left as it was (the drawing door's dark gate, p3WsaDarkGate fnComma). All or nothing: a method chain, a bare expression, an arrow or an empty segment keeps the line whole. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "CR-1",
+   "mutant": "a whole call is not a statement segment (the plot after the comma is lost again)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "(callRun && isCallSegment(p)) || isBindingSegment(p) || isReassignSegment(p)",
+   "to": "isBindingSegment(p) || isReassignSegment(p)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.callRun.test.js",
+   "expectRed": "draws twice the close on every bar"
+  },
+  {
+   "id": "CR-2",
+   "mutant": "a call with something after its closing bracket counts as a whole call",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "      if (depth === 0) return i === toks.length - 1",
+   "to": "      if (depth === 0) return true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.callRun.test.js",
+   "expectRed": "a call with something after its closing bracket is not a whole call"
+  },
+  {
+   "id": "CR-3",
+   "mutant": "one statement segment is enough to split the line (all or nothing is dropped)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "if (parts.length > 1 && parts.every((p) => (callRun && isCallSegment(p))",
+   "to": "if (parts.length > 1 && parts.some((p) => (callRun && isCallSegment(p))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.callRun.test.js",
+   "expectRed": "keeps the line whole (all or nothing)"
+  },
+  {
+   "id": "CR-4",
+   "mutant": "a call line inside a block or a function body splits too (the global-scope rule is dropped)",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    const callRun = indent === 0",
+   "to": "    const callRun = true",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.callRun.test.js",
+   "expectRed": "inside a block or a function body the line is left as it was"
+  }
+ ]
+}
