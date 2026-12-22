@@ -200,10 +200,16 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
   }, [s, key, base, layer])
   // ⚡ (2026-12-20) a key this hook has not rendered yet is read as its subscribe will leave it (index.js `primeRender`):
   // one render per switch, never a second one the subscribe's hydrate forced before the paint
+  // ⛔ (2026-12-22) ONLY ON A LAYER THAT IS SHOWN. A press on the shown chart commits in the sync lane, so its passive
+  // phase (the subscribe's hydrate) runs in the press's own task, before the paint: reading the copy first saves a whole
+  // pass there. A HIDDEN layer's re-target renders in a scheduler task and its passive phase is a LATER task: primed, the
+  // copy's decode and ingest moved in FRONT of the pass a flip waits for. The first A/B of the prime (2026-12-21, four
+  // pairs at 3x CPU) read click <= 60 ms 54% against 68%: a React task was running across the click in 39 of 328
+  // clicks (median 128 ms) against 19 of 339 (89 ms). A hidden layer keeps its subscribe's hydrate, as before the prime.
   const primedRef = useRef(null)
   if (key && primedRef.current !== key) {
     primedRef.current = key
-    try { s.primeRender?.(key) } catch { /* the subscribe hydrates */ }
+    if (!(layer && boardHiddenNow(layer))) { try { s.primeRender?.(key) } catch { /* the subscribe hydrates */ } }
   }
   const snap = useSyncExternalStore(sub, get, get)
   useLayoutEffect(() => { shownRef.current = { key, snap } })
