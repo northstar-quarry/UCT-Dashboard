@@ -457,7 +457,32 @@ def served_by(prod_row, rt_row, u, src, admission, host_listed=False):
         return None
     if bool((rt_row or {}).get("cleanByRunHalf")) and not host_listed:
         return "runtime-run-half"
+    if host_run_paints_served(prod_row, rt_row) and not host_listed:
+        return "host-run-colour"
     return None
+
+
+def host_run_paints_served(prod_row, rt_row):
+    """⭐⭐ 2026-12-21 — THE HOST DOCUMENT WHOSE PAINT COLOURS ITS RUN READS. With the runtime pane on, the member door
+    reads a `barcolor` / `bgcolor` colour the host lane could not say as a formula from the per-bar run
+    (`memberPaneDefinition.js::runtimeReadPaints`, DIV-4) and the HOST document draws it. The production lane measures
+    the pane off, so that row reads "paint withheld"; production runs the pane on, so the runtime-on row is the
+    document a member gets. It had no branch here: `runtime_own_clean` asks for a RUNTIME document and
+    `cleanByRunHalf` for lost drawings, so a host document clean in every other respect, its paints drawn by the run,
+    was counted unserved (census15: 26 scripts read this way, 23 of them bound).
+
+    Credited only where the reading is the member's: the runtime-on row's step 0 is the HOST document, clean by the
+    census's own predicate with no paint left withheld, the translation did withhold a paint (so the run is what
+    draws it), and the bound check passed (`cleanBound`: the colour column was SERVED on the reference bars, since a
+    run colour is all or nothing per column, `nativeRegistry.js::withRuntimeColours`); and the production row is the
+    same host document attached with a paint withheld. The caller holds it to the run half's gates (admitted, no
+    history-only capability: a run colour is refused whole on a forming chart, as a run half is)."""
+    p0 = ((prod_row or {}).get("steps") or [{}])[0]
+    r = rt_row or {}
+    r0 = (r.get("steps") or [{}])[0]
+    return (r.get("clean") is True and r.get("cleanBound") is True and r0.get("lane") == "host"
+            and (r0.get("withheldPaints") or 0) == 0 and (r0.get("withheldPaintsTranslated") or 0) > 0
+            and bool((prod_row or {}).get("attached")) and (p0.get("withheldPaints") or 0) > 0)
 
 
 RUNTIME_KILLLIST = os.path.join(ROOT, "api", "data", "pine_runtime_killlist.json")

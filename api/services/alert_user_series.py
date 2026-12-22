@@ -1877,6 +1877,11 @@ def _script_reads_supply(definition: Mapping[str, Any], read_fns: Mapping[str, A
         k_own = ssl.parse_read_key(key)
         if k_own and k_own.get("raw"):
             return _daily_raw_read(k_own, read_fns, bars, tf, sym)
+        if k_own and k_own["tf"] in ("W", "M") and not k_own["sym"] and k_own.get("inside") and k_own["base"] in read_fns:
+            # (2026-12-21) a Deepvue weekly / monthly read: the period the bar is inside, as the chart reads it
+            got = _periods_inside_read(k_own, bars, tf, sym)
+            if got is not None:
+                return got
         if (k_own and k_own["tf"] in ("W", "M") and not k_own["sym"] and not k_own.get("inside")
                 and k_own["base"] in read_fns):
             got = _weeks_on_days_read(k_own, bars, tf, sym)
@@ -1953,6 +1958,31 @@ def _weeks_on_days_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sym
         return {"guard": getattr(exc, "guard", None) or ssl.GUARD_RUN, "message": str(exc)[:300]}
 
 
+def _periods_inside_read(k: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> Optional[dict]:
+    """⭐⭐⭐ (2026-12-21) a Deepvue weekly or monthly read of the chart's symbol on a daily or intraday alert: the period each
+    bar is inside (``script_server_lane.periods_on_rows`` / ``periods_inside``), as the chart reads it. On a daily alert its
+    own bars are the days; below a day the symbol's daily bars, refused by name when none are held. None elsewhere (a
+    weekly or monthly alert reads its own bars, as before)."""
+    from api.services import script_server_lane as ssl
+    from api.services import ast_interpret as _lane
+    from api.services import alert_daily_supply
+    try:
+        if str(tf or "").strip().upper() in ("D", "1D"):
+            return {"v": ssl.periods_on_rows(k["tf"], k["field"], list(bars or []))}
+        if not _lane.is_below_a_day(tf):
+            return None
+        if not sym:
+            return {"guard": ssl.GUARD_RUN, "message": f"the read {k['tf']} of the period a bar is inside needs the alert's symbol"}
+        frame, why = alert_daily_supply.frame_for(sym, [], [], list(bars or []))
+        if why is not None or not frame.get("bars"):
+            return {"guard": ssl.GUARD_RUN, "message": "this indicator reads the period each bar is in, built from the daily "
+                                                       "bars, and none are held for this alert"}
+        return {"v": ssl.periods_inside(k["tf"], k["field"], frame["bars"], list(bars or []), tf,
+                                        frame.get("newestFinal") is True)}
+    except _lane.TableRefusal as exc:
+        return {"guard": getattr(exc, "guard", None) or ssl.GUARD_RUN, "message": str(exc)[:300]}
+
+
 def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Mapping[str, Any], bars: Any,
                              params: Any, tf: Optional[str] = None, sym: Optional[str] = None) -> tuple:
     """⭐⭐ (2026-11-29) A script document's plots, each a value function over the SAME prelude the chart runs. The
@@ -1977,7 +2007,8 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
                         _script_reads_supply(definition, read_fns, rows, tf, sym),
                         _script_data_supply(data_fns, rows, tf, None))
     except ssl.ScriptRefused as exc:
-        raise AdmissionRefused("lane", f"{def_id!r}: {exc.sentence}") from exc
+        said = ssl.ALERT_TOO_MUCH_WORK if exc.guard == ssl.GUARD_DEADLINE else exc.sentence
+        raise AdmissionRefused("lane", f"{def_id!r}: {said}") from exc
     out = []
     for plot in definition.get("plots") or []:
         key = str((plot or {}).get("key") or "")
@@ -2047,8 +2078,13 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
         if why is not None:
             return [None] * len(rows)
         reads = read_fns if at is definition else _reads_at(at)
-        r = ssl.run(source, rows, script_inputs_for(definition, params), _script_reads_supply(at, reads, rows, tf, sym),
-                    _script_data_supply(data_fns, rows, tf, sym) if data is None else data)
+        try:
+            r = ssl.run(source, rows, script_inputs_for(definition, params), _script_reads_supply(at, reads, rows, tf, sym),
+                        _script_data_supply(data_fns, rows, tf, sym) if data is None else data)
+        except ssl.ScriptRefused as exc:
+            if exc.guard != ssl.GUARD_DEADLINE:
+                raise
+            raise ssl.ScriptRefused(ssl.GUARD_DEADLINE, ssl.ALERT_TOO_MUCH_WORK) from exc
         if plot_key == ALERT_CALLS_KEY:
             # (coverage item 2) 1.0 on a bar the script called bar.alert() on, else 0.0, with each bar's message
             ran = min(len(rows), ssl.MAX_BARS)

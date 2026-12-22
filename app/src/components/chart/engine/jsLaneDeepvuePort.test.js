@@ -12,6 +12,7 @@ import { resetScriptColumns, warmScriptLane } from './scriptColumns'
 import { checkJs, definitionFromScript, storedInputOf } from '../builder/authoring/jsScriptAnswer.js'
 import { fieldFromInput } from '../indicatorRegistry'
 import { runtimeObjectsOf } from './runtime/runtimeObjects.js'
+import { SOURCE_STATUS } from './secondaryBars.js'
 import './jsLane/install.js'
 
 const BARS = []
@@ -123,5 +124,53 @@ describe('a Deepvue program\'s settings on each bar', () => {
     const c = computeFor(d, BARS, {}, CTX())
     expect(columnErrors(c)).toEqual({})
     expect(Array.from(c.mid).slice(0, 10)).toEqual(Array(10).fill(10))
+  })
+
+  // ⭐⭐ (2026-12-21, deepvue-SKILL.md "Secondary symbols and timeframes") ANOTHER SYMBOL AT THE CHART'S OWN TIMEFRAME, AS
+  // DEEPVUE ALIGNS IT: 'fill_forward' (the default) and 'raw' give a bar the other symbol has no bar for its last value;
+  // 'none' leaves it missing. Read as 'none', a MarketSurge-style RS line (a 252-bar high of stock / SPY) went blank for
+  // 252 bars after one missing SPY bar (scorecard, #130 on NVDA 5m).
+  describe('another symbol\'s missing bar', () => {
+    const prog = (gaps) => `// Deepvue indicator, run as written by UCT's Deepvue layer.
+var __dvH = { name: "Ratio", pane: "new", timeframes: [], symbols: ["SPY"], reqs: { bench: { tf: "", sym: "SPY"${gaps ? `, gaps: "${gaps}"` : ''} } } };
+
+globalThis.__dvDef = {
+  name: 'Ratio', panel: 'new', params: {},
+  outputs: { ratio: { type: 'line', color: 'teal' }, avg: { type: 'line', color: 'gray' } },
+  resolve: () => ({ bench: { symbol: 'SPY'${gaps ? `, gaps: '${gaps}'` : ''} } }),
+  compute: (bar) => {
+    const b = bar.symbol('bench');
+    return { ratio: bar.close / b.close, avg: b.ta.sma('close', 3) };
+  },
+};
+
+indicator(deepvue(function () { return globalThis.__dvDef; }, __dvH));
+`
+    const GAP = 40
+    const spy = BARS.filter((_, i) => i !== GAP).map((b) => ({ ...b, c: 50 + (b.t % 7) }))
+    const run = async (gaps) => {
+      const src = prog(gaps)
+      const ok = await checkJs(src, { bars: BARS })
+      expect(ok.ok, JSON.stringify(ok)).toBe(true)
+      const def = definitionFromScript({ source: src }, ok.meta, { id: `u_gap_${gaps || 'default'}` })
+      const secondary = new Map([['SPY', { status: SOURCE_STATUS.AVAILABLE, bars: spy }]])
+      return computeFor(def, BARS, {}, { ...CTX(), secondary })
+    }
+
+    it('fill_forward (the default) and raw carry its last value over the missing bar, and its .ta reads that series', async () => {
+      for (const gaps of [null, 'raw']) {
+        const c = await run(gaps)
+        const carried = spy[GAP - 1].c
+        expect(vals(c.ratio)[GAP]).toBeCloseTo(BARS[GAP].c / carried, 9)
+        expect(vals(c.ratio)[GAP + 1]).toBeCloseTo(BARS[GAP + 1].c / spy[GAP].c, 9)   // the next bar is its own
+        expect(vals(c.avg)[GAP + 1]).toBeCloseTo((carried + carried + spy[GAP].c) / 3, 9)
+      }
+    })
+
+    it('none leaves the missing bar missing', async () => {
+      const c = await run('none')
+      expect(vals(c.ratio)[GAP]).toBe(null)
+      expect(vals(c.ratio)[GAP + 1]).toBeCloseTo(BARS[GAP + 1].c / spy[GAP].c, 9)
+    })
   })
 })

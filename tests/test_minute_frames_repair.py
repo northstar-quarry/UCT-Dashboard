@@ -102,6 +102,7 @@ def _sync_repair(vendor, calls=None):
 
 def _pub(r2, clock, epoch, **kw):
     kw.setdefault("with_av", False)
+    kw.setdefault("grace_max_s", 0)          # every frame at the grace (THE BURST's rules need a busy minute's rows: N1..)
     return mfp.Publisher(put=r2.put, get=r2.get, live=lambda: True, grace_s=5, roll_every=5, epoch=epoch,
                          now_ms=lambda: clock["ms"], prefix="live1m/", **kw)
 
@@ -521,6 +522,10 @@ def test_the_child_reads_the_vendor_on_its_own_budget_and_answers_once(monkeypat
     monkeypatch.setattr(massive, "_bucket_tokens", 300.0)
     assert jobs[0]["per_min"] == mfp.REPAIR_PER_MIN_RTH == 600.0            # 10:01 ET: the regular session's pace
     mfp._repair_child(q, jobs[0], 2)
+    # (2026-12-21) its proven batch first (the patch: the never-published 09:56 and 09:57 only), then the one answer
+    batch = q.get_nowait()
+    assert batch["batch"] == 0 and batch["id"] == jobs[0]["id"] and sorted(batch["symbols"]) == ["AAPL", "BRK-B", "QUIET"]
+    assert sorted(batch["rows"]) == [M0 + 6, M0 + 7]
     res = q.get_nowait()
     assert res["ok"] and sorted(res["frames"]) == [S0 + 6, S0 + 7, S0 + 8] and q.empty()
     assert massive._MASSIVE_RATE_LIMIT_PER_MIN == pytest.approx(660.0) and seen["data_class"] == "bars"
@@ -703,3 +708,264 @@ def test_p4_every_symbol_is_read_whatever_its_snapshot_says():
     res = mfp.build_repair(_job([S0 + 6]), get=vendor.get, get_next=vendor.get_next, to_vendor=lambda s: s,
                            workers=1, per_min=6e6, sleep=_no_sleep)
     assert res["ok"] and sorted(p.split("/")[4] for p in vendor.asked if p != mfp.SNAPSHOT_PATH) == ["NEW", "OLD"]
+
+
+# ── THE PATCHES (2026-12-21): the repair publishes each proven batch, member interest first ─────────────────────────
+
+def _sync_repair_patching(vendor, calls=None):
+    """A repair that hands every proven batch to `done` before its answer, as spawn_repair's waiter does."""
+    def repair(job, done):
+        if calls is not None:
+            calls.append(job)
+        done(mfp.build_repair(job, get=vendor.get, get_next=vendor.get_next, to_vendor=lambda s: s.replace("-", "."),
+                              workers=2, per_min=6e6, sleep=_no_sleep, on_batch=done))
+    return repair
+
+
+def _patch(r2, job_id, k):
+    import gzip
+    return json.loads(gzip.decompress(r2.objects[f"live1m/{DAY}/patch-{job_id}-{k}.json"]))
+
+
+def _patched_day(monkeypatch, vendor_answer=None, first=("QUIET",)):
+    monkeypatch.setattr(mfp, "REPAIR_BATCHES", (1, 1))
+    monkeypatch.setattr(mfp, "REPAIR_BATCH_MAX", 5)
+    calls = []
+    r2, clock, b, vendor = _restart_day(repair=False)
+    b.repair = _sync_repair_patching(vendor, calls)
+    b.interest = lambda: list(first)
+    vendor.answer.update(vendor_answer or {})
+    for k in (10, 11, 12):
+        b.on_am("AAPL", _am(M0 + k - 1, 30.0 + k))
+        _run_to(b, clock, (M0 + k) * 60 + 5)
+    return r2, clock, b, vendor, calls
+
+
+def test_r7_each_proven_batch_is_a_patch_member_interest_first_and_the_head_lists_them(monkeypatch):
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch)
+    assert len(calls) == 1 and b.stats.get("repaired") == 1          # the full repair is unchanged
+    job_id = calls[0]["id"]
+    # the hole's NEVER-PUBLISHED minutes only (09:58 was published incomplete: only the whole frame replaces it)
+    want_minutes = [[M0 + 6, M0 + 7]]
+    assert b.patches == [{"id": job_id, "n": 3, "minutes": want_minutes}]
+    p = [_patch(r2, job_id, k) for k in range(3)]
+    # member interest first (QUIET: a member's chart holds it), then the rest (no snapshot volume here: by name)
+    assert [x["symbols"] for x in p] == [["QUIET"], ["AAPL"], ["BRK-B"]]
+    assert [x["k"] for x in p] == [0, 1, 2] and all(x["day"] == DAYI and x["minutes"] == want_minutes for x in p)
+    # a proven symbol that did not trade in the hole: in the patch, with no row (proven empty, never "silence")
+    assert p[0]["rows"] == {}
+    assert p[1]["rows"] == {str(M0 + k): {"AAPL": list(mfp.server_minute_row(_vendor_minute(M0 + k, "AAPL", 10.0 + k)))}
+                            for k in (6, 7)}
+    assert p[2]["rows"] == {str(M0 + 6): {"BRK-B": list(mfp.server_minute_row(_vendor_minute(M0 + 6, "BRK.B", 400.0)))}}
+    # the patch values are the repaired frame's, exactly
+    t = {f["seq"]: f for f in _today(r2)["frames"]}
+    for k in (6, 7):
+        for sym, row in t[S0 + k]["blocks"][0]["rows"].items():
+            got = next(x for x in p if sym in x["symbols"])["rows"][str(M0 + k)][sym]
+            assert tuple(got) == tuple(row)
+    # each patch is written before any head that names it, and never rewritten
+    log = r2.log
+    first_head_naming = min(i for i, k in enumerate(log) if k.endswith("head.json")
+                            and i > log.index(f"live1m/{DAY}/patch-{job_id}-2.json"))
+    assert all(log.index(f"live1m/{DAY}/patch-{job_id}-{k}.json") < first_head_naming for k in range(3))
+    assert sum(1 for k in log if "/patch-" in k) == 3
+    head = _head(r2)
+    assert head["patches"] == [{"id": job_id, "n": 3, "minutes": want_minutes}] and head["patching"] is False
+
+
+def test_r8_an_unproven_symbol_keeps_the_proven_batches_and_is_in_no_patch(monkeypatch):
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch, {"BRK.B": {"status": "DELAYED", "resultsCount": 0}})
+    assert b.stats.get("repair_failed") == 1 and not b.stats.get("repaired")
+    assert sorted(b.unproven) == [S0 + 6, S0 + 7, S0 + 8]               # the hole stays declared
+    job_id = calls[0]["id"]
+    assert b.patches[0]["n"] == 2
+    syms = [_patch(r2, job_id, k)["symbols"] for k in range(2)]
+    assert syms == [["QUIET"], ["AAPL"]] and f"live1m/{DAY}/patch-{job_id}-2.json" not in r2.objects
+
+
+def test_r9_no_patch_for_a_hole_of_incomplete_frames_only(monkeypatch):
+    monkeypatch.setattr(mfp, "REPAIR_BATCHES", (1,))
+    r2, clock, b, vendor = _restart_day(repair=False)
+    b.unproven = {S0 + 8}                                              # only the incomplete 09:58
+    calls = []
+    b.repair = _sync_repair_patching(vendor, calls)
+    for k in (10, 11, 12):
+        b.on_am("AAPL", _am(M0 + k - 1, 30.0 + k))
+        _run_to(b, clock, (M0 + k) * 60 + 5)
+    assert len(calls) == 1 and calls[0]["patch_minutes"] == [] and b.stats.get("repaired") == 1
+    assert b.patches == [] and not any("/patch-" in k for k in r2.objects) and _head(r2)["patches"] == []
+
+
+def test_r10_the_patches_stay_listed_across_a_restart(monkeypatch):
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch)
+    listed = _head(r2)["patches"]
+    clock["ms"] = (M0 + 14) * 60000 + 1000
+    c = _pub(r2, clock, 44)
+    c.on_am("AAPL", _am(M0 + 13, 40.0))
+    _run_to(c, clock, (M0 + 14) * 60 + 5)
+    assert _head(r2)["patches"] == listed
+    for bad in ([{"id": "x", "n": 1, "minutes": [[1, 2]]}], [{"id": 1, "n": -1, "minutes": [[1, 2]]}],
+                [{"id": 1, "n": 1, "minutes": [[2, 1]]}], "all", [{"id": 1, "n": 1, "minutes": []}]):
+        assert mfp._valid_patches(bad) == []
+
+
+def test_r11_the_order_is_member_interest_then_dollar_volume():
+    snap = {"tickers": [{"ticker": "AAA", "day": {"v": 10, "c": 1.0}}, {"ticker": "BBB", "day": {"v": 5, "c": 100.0}},
+                        {"ticker": "CCC", "day": {"v": 0, "c": 0}, "prevDay": {"v": 100, "c": 2.0}},
+                        {"ticker": "BRK.B", "day": {"v": 1, "c": 1.0}}]}
+    universe = {"AAA": "AAA", "BBB": "BBB", "CCC": "CCC", "BRK-B": "BRK.B", "ZZZ": "ZZZ"}
+    got = [s for s, _ in mfp.repair_order(universe, snap, ["ZZZ", "BRK.B", "NOPE", "ZZZ"])]
+    assert got == ["ZZZ", "BRK-B", "BBB", "CCC", "AAA"]
+    assert [len(x) for x in mfp.repair_batches(list(range(2600)))] == [100, 200, 400, 800, 1000, 100]
+
+
+def test_r12_a_batch_that_is_not_its_repairs_is_never_written(monkeypatch):
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch)
+    job_id, minute = calls[0]["id"], M0 + 6
+    n0 = b.patches[0]["n"]
+    good = {"batch": 9, "id": job_id, "day": DAYI, "symbols": ["X"], "rows": {minute: {"X": (1.0, 1.0, 1.0, 1.0, 1.0)}}}
+    for bad in ({**good, "id": job_id + 1}, {**good, "day": DAYI + 1},
+                {**good, "rows": {M0 + 8: {"X": (1.0, 1.0, 1.0, 1.0, 1.0)}}},      # an INCOMPLETE minute: never patched
+                {**good, "rows": {minute: {"Y": (1.0, 1.0, 1.0, 1.0, 1.0)}}},      # a row of a symbol not proven
+                {**good, "rows": {minute: {"X": (1.0, 1.0, 1.0, 1.0)}}}):
+        b._repair_done(bad)
+    assert b._publish_patches() == 0 and b.stats["patches_dropped"] == 5 and b.patches[0]["n"] == n0
+    b._repair_done(good)
+    assert b._publish_patches() == 1 and b.patches[0]["n"] == n0 + 1
+
+
+def test_r13_a_hole_longer_than_patch_minutes_max_is_not_patched_the_whole_repair_covers_it(monkeypatch):
+    """(review of #5720) A patch's size grows with the hole: a hole of more never-published minutes than
+    PATCH_MINUTES_MAX gets no patches at all (no patch written, none listed); the whole repair is unchanged."""
+    assert mfp.PATCH_MINUTES_MAX == 3
+    monkeypatch.setattr(mfp, "PATCH_MINUTES_MAX", 1)                    # this day's hole has 2 never-published minutes
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch)
+    assert len(calls) == 1 and calls[0]["patch_minutes"] == [] and b.stats.get("repaired") == 1
+    assert b.stats.get("patch_skipped_long_hole") == 1
+    assert b.patches == [] and not any("/patch-" in k for k in r2.objects) and _head(r2)["patches"] == []
+    # CONTROL: at the hole's own length it is patched
+    monkeypatch.setattr(mfp, "PATCH_MINUTES_MAX", 2)
+    r2, clock, b, vendor, calls = _patched_day(monkeypatch)
+    assert calls[0]["patch_minutes"] == [M0 + 6, M0 + 7] and b.patches[0]["n"] == 3
+
+
+# ── A BURST THAT NEVER CAME (minute_frame_publisher.py header, 2026-12-21) goes down the same road ────────────────
+
+def _never_came_day(monkeypatch, holes=(6,), vendor_answer=None, **kw):
+    """One publisher, the day from 04:00, 09:50 on published with AAPL; NOTHING comes for 09:50 + k, k in `holes`
+    (regular-session minutes: `busy_rows` 1). Runs through 09:50 + max(holes) at its bound. Returns
+    (r2, clock, pub, vendor, calls)."""
+    monkeypatch.setattr(mfp, "REPAIR_BATCHES", (1, 1))
+    monkeypatch.setattr(mfp, "REPAIR_BATCH_MAX", 5)
+    r2, clock, calls = R2(), {"ms": 0}, []
+    bars = {"AAPL": [_vendor_minute(M0 + k, "AAPL", 10.0 + k) for k in range(40)],
+            "BRK.B": [_vendor_minute(M0 + 6, "BRK.B", 400.0)],       # only the vendor knows it traded at 09:56
+            "QUIET": []}
+    vendor = Vendor(bars)
+    vendor.answer.update(vendor_answer or {})
+    a = _pub(r2, clock, 42, repair=_sync_repair_patching(vendor, calls), busy_rows=1, grace_max_s=15, early_s=0,
+             interest=lambda: ["QUIET"], **kw)
+    m4 = fx._unix(DAY, 4, 0) // 60
+    m930 = fx._unix(DAY, 9, 30) // 60
+    clock["ms"] = (m4 + 1) * 60000
+    a.on_am("AAPL", _am(m4, 9.0))
+    for t in range((m4 + 1) * 60 + 5, m930 * 60 + 5, 50 * 60):      # the pre-market: empty frames
+        _run_to(a, clock, t)
+    _run_to(a, clock, m930 * 60 + 5)
+    for m in range(m930, M0):                                      # the regular session: every minute has its bar
+        clock["ms"] = (m + 1) * 60000
+        a.on_am("AAPL", _am(m, 9.5))
+        _run_to(a, clock, (m + 1) * 60 + 5)
+    assert a.unproven == set() and a.stats["burst_missing"] == 0     # NON-VACUITY: the day is whole through 09:49
+    for k in range(max(holes) + 1):
+        if k not in holes:
+            clock["ms"] = (M0 + k + 1) * 60000
+            a.on_am("AAPL", _am(M0 + k, 10.0 + k))
+            _run_to(a, clock, (M0 + k + 1) * 60 + 5)
+        else:
+            _run_to(a, clock, (M0 + k + 1) * 60 + 5)
+            _run_to(a, clock, (M0 + k + 1) * 60 + 15)
+    return r2, clock, a, vendor, calls
+
+
+def _go_on(a, clock, ks):
+    for k in ks:
+        clock["ms"] = (M0 + k + 1) * 60000
+        a.on_am("AAPL", _am(M0 + k, 10.0 + k))
+        _run_to(a, clock, (M0 + k + 1) * 60 + 5)
+
+
+def test_n1_a_burst_that_never_came_is_a_hole_the_repair_patches_and_proves(monkeypatch):
+    """(12-18: the closing minute's bars never came, and its frame said COMPLETE with zero rows.) No frame is
+    published for the minute; it is unproven; the repair reads the vendor's 1m for it, PATCHES it (a never-published
+    minute: members' symbols first), and puts the vendor's rows into today.bin. The chain is whole again."""
+    r2, clock, a, vendor, calls = _never_came_day(monkeypatch)
+    assert f"live1m/{DAY}/0956.bin" not in r2.objects and a.unproven == {S0 + 6} and a.stats["burst_missing"] == 1
+    _go_on(a, clock, (7,))
+    f = mf.decode_frame(r2.objects[f"live1m/{DAY}/0957.bin"])
+    assert f["prev_seq"] == S0 + 5 and f["flags"] & mf.FLAG_INCOMPLETE == 0     # links past the hole
+    assert _head(r2)["unproven"] == [[S0 + 6, S0 + 6]] and calls == []          # not settled yet
+    _go_on(a, clock, (8, 9, 10))
+    assert len(calls) == 1 and calls[0]["seqs"] == [S0 + 6] and calls[0]["patch_minutes"] == [M0 + 6]
+    job_id = calls[0]["id"]
+    assert a.patches == [{"id": job_id, "n": 3, "minutes": [[M0 + 6, M0 + 6]]}]
+    p = [_patch(r2, job_id, k) for k in range(3)]
+    assert [x["symbols"] for x in p] == [["QUIET"], ["AAPL"], ["BRK-B"]]                # member interest first
+    assert p[1]["rows"] == {str(M0 + 6): {"AAPL": list(mfp.server_minute_row(_vendor_minute(M0 + 6, "AAPL", 16.0)))}}
+    assert a.stats.get("repaired") == 1 and a.unproven == set()
+    t = _today(r2)
+    seqs = [f["seq"] for f in t["frames"]]
+    assert seqs == list(range(0, S0 + 10)) and [f["prev_seq"] for f in t["frames"]] == [mf.NO_SEQ] + seqs[:-1]   # (rolled with 09:59)
+    hole = {f["seq"]: f for f in t["frames"]}[S0 + 6]
+    assert hole["flags"] & mf.FLAG_INCOMPLETE == 0
+    assert hole["blocks"][0] == {"minute": M0 + 6, "kind": mf.KIND_ONTIME, "rows": {
+        "AAPL": mfp.server_minute_row(_vendor_minute(M0 + 6, "AAPL", 16.0)),
+        "BRK-B": mfp.server_minute_row(_vendor_minute(M0 + 6, "BRK.B", 400.0))}}
+    head = _head(r2)
+    assert head["unproven"] == [] and head["repaired_at_ms"] == a.repaired_at_ms
+    assert f"live1m/{DAY}/0956.bin" not in r2.objects              # the minute file is still never written
+    assert (a.repair_attempts, a.repair_attempts_burst) == (0, 1)  # its own budget
+
+
+def test_n2_a_burst_that_never_came_has_its_own_repair_budget(monkeypatch):
+    """REPAIR_MAX_PER_DAY (6) counts every start: seven separated burst-missing minutes would have left the rest
+    unrepaired. A start for one no repair has tried yet is counted against MINUTE_FRAMES_REPAIR_MAX_BURST_PER_DAY."""
+    monkeypatch.setattr(mfp, "REPAIR_MAX_PER_DAY", 0)              # the general budget is spent
+    r2, clock, a, vendor, calls = _never_came_day(monkeypatch)
+    _go_on(a, clock, (7, 8, 9, 10))
+    assert len(calls) == 1 and a.stats.get("repaired") == 1 and a.unproven == set()
+    # a SECOND, separate one, after the retry spacing: its own start again
+    _go_on(a, clock, (11, 12, 13))
+    _run_to(a, clock, (M0 + 15) * 60 + 5)
+    _run_to(a, clock, (M0 + 15) * 60 + 15)
+    assert a.unproven == {S0 + 14} and a.stats["burst_missing"] == 2
+    _go_on(a, clock, (15, 16, 17, 18))
+    assert len(calls) == 2 and calls[1]["seqs"] == [S0 + 14] and a.unproven == set()
+    assert (a.repair_attempts, a.repair_attempts_burst) == (0, 2)
+    # ...bounded by its own number
+    r2, clock, a, vendor, calls = _never_came_day(monkeypatch, repair_max_burst=0)
+    _go_on(a, clock, (7, 8, 9, 10))
+    assert calls == [] and a.unproven == {S0 + 6}
+
+
+def test_n3_a_retry_of_a_failed_burst_repair_is_the_general_budgets(monkeypatch):
+    bad = {"BRK.B": {"status": "DELAYED", "resultsCount": 0}}
+    for general, starts in ((0, 1), (6, 2)):
+        monkeypatch.setattr(mfp, "REPAIR_MAX_PER_DAY", general)
+        r2, clock, a, vendor, calls = _never_came_day(monkeypatch, vendor_answer=bad)
+        _go_on(a, clock, range(7, 16))                             # 09:57 .. 10:05: past the retry spacing (300 s)
+        assert a.stats.get("repair_failed") == starts and len(calls) == starts, general
+        assert a.unproven == {S0 + 6}, general                     # the hole stays declared
+        assert (a.repair_attempts, a.repair_attempts_burst) == (starts - 1, 1), general
+
+
+def test_n4_a_stall_longer_than_patch_minutes_max_is_proved_by_the_whole_repair_alone(monkeypatch):
+    """(a market-wide halt reads the same: every minute of it a hole, then PROVEN by the repair.)"""
+    r2, clock, a, vendor, calls = _never_came_day(monkeypatch, holes=(6, 7, 8, 9))
+    assert a.unproven == {S0 + 6, S0 + 7, S0 + 8, S0 + 9} and a.stats["burst_missing"] == 4
+    assert a.stats["frames_held"] == 1                             # only the first was held to its bound
+    _go_on(a, clock, (10, 11, 12, 13))
+    assert len(calls) == 1 and calls[0]["seqs"] == [S0 + 6, S0 + 7, S0 + 8, S0 + 9] and calls[0]["patch_minutes"] == []
+    assert a.stats.get("repaired") == 1 and a.unproven == set() and a.repair_attempts_burst == 1
+    seqs = [f["seq"] for f in _today(r2)["frames"]]
+    assert seqs == list(range(0, seqs[-1] + 1)) and seqs[-1] >= S0 + 9

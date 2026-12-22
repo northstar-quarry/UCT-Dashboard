@@ -302,7 +302,7 @@ export function scriptEntry({ script, reply, verdict, rounds = 0, verified = nul
   }
   if (checking) lines.push(STILL_CHECKING_LINE)
   else if (!verdict.runs && rounds > 0) {
-    lines.push(`The assistant rewrote it ${rounds === 1 ? 'once' : `${rounds} times`} and the chart still does not run it fully.`)
+    lines.push(`The UCT Agent rewrote it ${rounds === 1 ? 'once' : `${rounds} times`} and the chart still does not run it fully.`)
   }
   return {
     role: 'uct', kind: 'script', lines, said: typeof reply === 'string' ? reply : '',

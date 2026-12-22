@@ -7,7 +7,7 @@
 // Same page at every width (the browser, the desktop app, the iPhone/iPad app, Android): a list, 44 px rows on touch.
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import useSWR from 'swr'
+import useMobileSWR from '../hooks/useMobileSWR'
 import { chartsLinkPath } from '../lib/chartDeepLink'
 import { deletePriceAlert } from '../hooks/priceAlertEdits'
 import styles from './AlertsCenter.module.css'
@@ -61,7 +61,10 @@ function Row({ r, onRemove, busy }) {
 }
 
 export default function AlertsCenter() {
-  const { data, error, mutate } = useSWR(ALERTS_LIST_KEY, fetcher, { refreshInterval: 60000 })
+  // useMobileSWR, decided (pollingSites.rail.test.js): this page is opened on phones (the iPhone and Android apps open
+  // /alerts from a notification), so the 60 s tick halves on touch and stops while the app is hidden; the wrapper
+  // keeps the app-global revalidateOnFocus off. A delete re-reads at once (`mutate`), so nothing waits on the tick.
+  const { data, error, mutate } = useMobileSWR(ALERTS_LIST_KEY, fetcher, { refreshInterval: 60000 })
   const { armed, fired } = useMemo(() => splitAlerts(data), [data])
   const [busy, setBusy] = useState(null)
   const [note, setNote] = useState(null)
