@@ -281,13 +281,29 @@ def ledgers() -> Dict[str, dict]:
     return {"bars_corrections": dict(bars_corrections._state), "bars_rebuild": dict(bars_rebuild._state)}
 
 
+def _merge_spans(spans: list) -> list:
+    """[(lo, hi), ...] sorted and joined where they overlap or touch (`bars_fetch.note_provider_span`'s own rule)."""
+    out: list = []
+    for a, b in sorted((int(a), int(b)) for a, b in spans):
+        if out and a <= out[-1][1] + 1:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
 def take_state(meta_items: list) -> dict:
     """The state a build reads with (`bars_sanitize.frozen`), as it is now: the metadata (`meta_items`, the cache's
     items_with_expiry), and what the provider has proved to this process: the spans with nothing missing, without which
     an intraday series is cut at a long gap (bars_fetch `_contiguous_tail`), and the listing proofs, without which a
     young symbol's W / M is left out (`_wm_listing_start`)."""
-    from api.services import bars_fetch
+    from api.services import bars_fetch, proven_span_store
     got = {k: v for k, v, _e in bars_fetch._proven_cache.items_with_expiry()}
+    # ⛔ (2026-12-22, review of #5984 M2) AND THE STORE'S SPANS (`proven_span_store.snapshot`: every span that still stands,
+    # checked once here). The memory cache keeps a proof 24 h and loses it on a restart, so a build after a weekend or a
+    # worker deploy cut every thin series at its long quiet gaps though the store held the provider's proof of them.
+    for k, spans in proven_span_store.snapshot().items():
+        got[k] = _merge_spans(list(got.get(k) or ()) + list(spans))
     got.update({k: v for k, v, _e in bars_fetch.cache.items_with_expiry() if k.startswith("wmlisting_")})
     return {"meta": {k: v for k, v, _e in meta_items}, "proofs": got, "at": time.time()}
 
