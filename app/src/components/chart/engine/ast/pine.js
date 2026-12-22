@@ -31697,6 +31697,9 @@ function translatePineResult(source, opts = {}) {
     if (!callTok || callTok.kind !== 'ident' || !OUTPUT_PRESENTATION_CALLS.has(callTok.value)
       || !isPunct(h[k + 1], '(')) continue
     for (const argName of OUTPUT_PRESENTATION_UNCARRIED) {
+      // ⭐ (pine/show-last-drawn) a plot's, a shape's and a char's `show_last` is CARRIED (`outputShowLast`): the row
+      // draws its last bars only. It is named here only where the row builder could not read it (below, by the row).
+      if (argName === 'show_last' && Object.hasOwn(SHOW_LAST_POSITION, callTok.value)) continue
       const a = callNamedArgToks(h.slice(k), argName)
       if (!a) continue
       notes.push(noteOf('pine:chart-only', chartOnlyNote(callTok.value, { arg: argName }), a.nameTok))
@@ -33237,6 +33240,13 @@ function translatePineResult(source, opts = {}) {
       // reads is a presentation input too (declared as the member's control by the same proof, `withColourInputs`,
       // which counts a row's `lineStyleWhen` as one of its rules)
       const lineStyle = out.kind === 'plot' ? resolver.outputLineStyleOf(args) : {}
+      // ⭐⭐ (pine/show-last-drawn) `show_last`, read in the same window: an input only it reads is a presentation
+      // input, never one of the value's. A whole number is carried on the row and drawn by the binder
+      // (`binder.js::lastBarsColumn`); one that does not fold is named as not carried, as every one was before.
+      const showLast = out.role ? null : outputShowLast(args, out.kind, resolver)
+      if (showLast && showLast.unread) {
+        notes.push(noteOf('pine:chart-only', chartOnlyNote(out.kind, { arg: 'show_last' }), showLast.tok || out.tok))
+      }
       // the inputs ONLY the display read: kept out of the value's list (`inputsFolded`), so they reach the door as
       // presentation inputs (`_colourInputs`), exactly as an input only a colour reads does
       const displayOnlyKeys = new Set([...resolver.usedInputs.keys()].filter((k) => !keysBeforeDisplay.has(k)))
@@ -33294,6 +33304,10 @@ function translatePineResult(source, opts = {}) {
         // recording it here too would be the same fact in two places and a
         // renderer would shift a column that has already been shifted.
         displace: shift < 0 && !displaceSetting ? shift : 0,
+        // ⭐⭐ (pine/show-last-drawn) `show_last = N`: the drawing is the last N bars of the loaded series, the values
+        // every bar's (a scan, an alert and the legend read the column, which is not touched). A DRAWING fact, like
+        // `displace`; the member door carries it as `plots[].showLast`.
+        ...(showLast && Number.isInteger(showLast.value) ? { showLast: showLast.value } : {}),
         // ⭐⭐ e98 E3 — a displacement a SETTING decides: `{name, scale, add, at}` (the drawing sits `scale * <name> + add`
         // bars right, `at` at the defaults; negative = left). The member door carries it as `plots[].displaceInput`.
         ...(displaceSetting ? { displaceSetting: { ...displaceSetting, at: shift } } : {}),
@@ -38011,6 +38025,37 @@ function declarationTimeframe(toks) {
  *  rather than left to discover it by comparing two charts. */
 const DECLARATION_PRESENTATION_ARGS = Object.freeze(['format', 'precision', 'scale'])
 const OUTPUT_PRESENTATION_UNCARRIED = Object.freeze(['show_last', 'trackprice'])
+
+/** ⭐⭐ (pine/show-last-drawn) WHERE `show_last` SITS BY POSITION in `plot`, `plotshape` and `plotchar`.
+ *  v5 / v6: plot(series, title, color, linewidth, style, trackprice, histbase, offset, join, editable, show_last, …),
+ *  plotshape(series, title, style, location, color, offset, text, textcolor, editable, size, show_last, …) and
+ *  plotchar(series, title, char, location, color, offset, text, textcolor, editable, size, show_last, …): the
+ *  eleventh argument of each. v1-v4 carry `transp` after the colour / style, one place later.
+ *  ⛔ A candle and a bar are not here: theirs is a fact of the candle (`candleFactsOf`), withheld by name. */
+const SHOW_LAST_POSITION = Object.freeze({
+  plot: Object.freeze({ modern: 10, legacy: 11 }),
+  plotshape: Object.freeze({ modern: 10, legacy: 11 }),
+  plotchar: Object.freeze({ modern: 10, legacy: 11 }),
+})
+
+/** ⭐⭐ (pine/show-last-drawn) An output's `show_last`: `null` (not written, or `na`), `{value}` (a whole number
+ *  ≥ 0, folded the way a paint's is: a literal, or constants and inputs at their values, `paintFoldedOffset`),
+ *  or `{unread, tok}` (written, and not a whole number this engine can fold: named, never guessed).
+ *  Pine types it `input int`, so it cannot read a bar; an input it reads is recorded displacement-bound, as a
+ *  paint's is, so it is never offered as a setting that would move nothing. */
+function outputShowLast(args, kind, resolver) {
+  const at = SHOW_LAST_POSITION[kind]
+  if (!at || !Array.isArray(args)) return null
+  let a = args.find((x) => x && x.name === 'show_last')
+  if (!a) {
+    const positional = args.filter((x) => x && !x.name)
+    a = positional[isLegacyPineVersion(resolver && resolver.pineVersion) ? at.legacy : at.modern]
+  }
+  if (!a || !a.value || isNaColourLeaf(a.value)) return null
+  const v = paintIntLiteral(a.value) ?? paintFoldedOffset(a.value, { resolver })
+  if (v === null || v < 0) return { unread: true, tok: a.tok || null }
+  return { value: v }
+}
 const OUTPUT_PRESENTATION_CALLS = Object.freeze(new Set(['plot', 'plotshape', 'plotchar', 'plotcandle', 'plotbar']))
 
 const _BAR_READERS_FOR_TABLE = new WeakMap()

@@ -714,6 +714,35 @@ export function bandColoursFor(plot, instanceId, columns, n, unknownNone = false
  * `.at(-1)?.value` means: a column that ends in whitespace has no fallback and
  * the chip is dropped, as it is for legacy.
  */
+const _lastBarsMemo = new WeakMap()
+
+/** ⭐⭐ (pine/show-last-drawn) How many of the newest bars a plot is drawn on (Pine `show_last = N`,
+ *  `plots[].showLast`), or null for every bar. The ONE reader. */
+export function showLastOf(plot) {
+  return plot && Number.isInteger(plot.showLast) && plot.showLast >= 0 ? plot.showLast : null
+}
+
+/** `column` as it is DRAWN under `show_last = last`: the last `last` bars of the loaded series keep what they
+ *  hold, every earlier bar is whitespace (NaN, or null in a colour list). Counted from the newest loaded bar, so the
+ *  window follows it as bars arrive (a new bar is a new column). ⛔ NOTHING IS COMPUTED HERE and the column itself
+ *  (the scan, the alert seam, the legend, every `source` reference) is never touched: the rule a paint already
+ *  draws by (`paintRenderColours`), applied AFTER the displacement as it is there, so `show_last` counts DRAWN bars.
+ *  Memoised on the column's identity, as `displacedColumn` is, so the point memo still hits. */
+export function lastBarsColumn(column, last) {
+  if (last === null || last === undefined || !column || typeof column.length !== 'number') return column
+  const n = column.length
+  if (last >= n) return column
+  let byLast = _lastBarsMemo.get(column)
+  if (!byLast) { byLast = new Map(); _lastBarsMemo.set(column, byLast) }
+  const hit = byLast.get(last)
+  if (hit) return hit
+  const numeric = column instanceof Float64Array || column instanceof Float32Array
+  const out = numeric ? new Float64Array(n).fill(NaN) : new Array(n).fill(null)
+  for (let j = n - last; j < n; j += 1) out[j] = column[j]
+  byLast.set(last, out)
+  return out
+}
+
 /**
  * ⭐ (2026-12-20, set M M026 x5, multi_part-D007) A SERIES WITH NO VALUE ON THE NEWEST BAR WRITES NO VALUE TAG. The library
  * tags a series' last VALUED point, so an up-volume histogram on a down day kept yesterday's "38.08M" on the axis beside
@@ -1296,8 +1325,10 @@ function fileShared(registry, def, inst, bars, sourceCols, keyCtx, cols) {
  */
 function pointsInputsOf(b, rawColumn, columnOf, cs) {
   const shift = isOhlcPayload(rawColumn) ? 0 : drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs)
-  const column = displacedColumn(rawColumn, shift)
-  if (isOhlcPayload(column)) return { ohlc: true, column }
+  const displaced = displacedColumn(rawColumn, shift)
+  if (isOhlcPayload(displaced)) return { ohlc: true, column: displaced }
+  // ⭐ (pine/show-last-drawn) and only its last N bars (`plots[].showLast`), after the displacement
+  const column = lastBarsColumn(displaced, showLastOf(b.plot))
   const sc = signColorsForPlot(b.plot)
   // ⭐ C1 — the deciding column for `colorMode: 'column:<key>'`, looked up
   // through the SAME `bindingKey` every column in this pass is stored under,
@@ -3671,7 +3702,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         glow = null
       }
       if (wantGlow) {
-        const own = displacedColumn(columns.get(b.key), drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs))
+        const own = lastBarsColumn(displacedColumn(columns.get(b.key), drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs)), showLastOf(b.plot))
         if (own) {
           if (!glow) {
             glow = createGlowPrimitive()
@@ -3794,12 +3825,14 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         // ⭐ 2026-09-26 — a displaced glyph sits where Pine draws it: a pivot
         // marked on the pivot bar, not on the bar that confirmed it.
         const markShift = drawShiftOf(b.plot, b.def, b.inst && b.inst.inputs)
-        const own = displacedColumn(columns.get(b.key), markShift)
+        const own = lastBarsColumn(displacedColumn(columns.get(b.key), markShift), showLastOf(b.plot))
         if (own) {
           if (!markerLayer) {
             // (2026-12-21) a sibling host can be blank on a marked bar: its natives there are drawn by the glyph primitive
             markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim),
-              { strandable: markerHost === siblingHost && siblingHost !== null })
+              { strandable: markerHost === siblingHost && siblingHost !== null,
+                // (2026-12-22, flag-top) a top row's flag under the legend's ink drops below it (`legendInk.js`)
+                legendInk: ctx.legendInk && typeof ctx.legendInk.linesIn === 'function' ? ctx.legendInk : null })
             // the host it rides, and whether it outlives the plot's own series
             // (`removeRunSeries` clears a price-hosted layer when the binding goes)
             markerLayer.host = markerHost
@@ -3838,7 +3871,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // (2026-12-20, N041) where a sibling host has no value on a marked bar, what the glyph stands on there
             standColumn: siblingHost ? displacedColumn(glyphStandColumn(bind, settled, p.bi, columns, bars.length,
               markerSpec.position || 'aboveBar'), markShift) : null,
-          })))
+          }), { spaceEdges: labelSpacingOn(b.def, b.inst) }))
         }
       }
 
