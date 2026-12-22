@@ -116,3 +116,11 @@ def test_THE_RULES_every_lane_reads_clutter_and_number_formats():
     for lane in ("formula", "js", "script"):
         text = rules.text(lane)
         assert rules.CLUTTER_RULE in text and rules.NUMBER_FORMAT_RULE in text
+
+
+def test_events_are_kept_and_a_position_size_is_exact():
+    """(2026-12-20, set N N296, N602, event_memory-D001) the 50 cap is for per-day drawings, never an event's mark; a
+    share count to buy is exact, never '2.0K'."""
+    assert "never capped at 50" in rules.CLUTTER_RULE and "EVENT" in rules.CLUTTER_RULE
+    assert "keep at most the newest 50 labels" not in rules.CLUTTER_RULE
+    assert "EXACT whole number" in rules.NUMBER_FORMAT_RULE and "1,250 shares" in rules.NUMBER_FORMAT_RULE
