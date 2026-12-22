@@ -26,6 +26,7 @@ const STORE = path.join(process.cwd(), 'src/components/chart/engine/__fixtures__
 const DIRS = ['corpus/committed', 'app/src/components/chart/engine/runtime/__fixtures__/hostParity/corpus', 'app/src/components/chart/engine/ast/__fixtures__/e96GetterArith']
 /** Constructs the corpus does not hold: add a line when a change would otherwise move nothing here. */
 const PROBES = {
+  'probe/call-run-comma-line': '//@version=4\nstudy("t")\na = 2, plot(close * a)\nhline(70), hline(30), \nplot(sma(close, 5)), plot(open)\n',
   'probe/pivot-in-own-function-in-block': '//@version=6\nindicator("t")\nown(x) => ta.pivothigh(x, 2, 2)\nfloat b = na\nif close > open\n    b := own(high)\nplot(b)\n',
   'probe/top-level-call-in-block': '//@version=6\nindicator("t")\nn = ta.barssince(close > close[5])\nfloat v = na\nif close > open\n    v := n\nplot(v)\n',
   'probe/cross': '//@version=6\nindicator("t")\nvar float s = 0.0\ns := s + close\nplot(ta.cross(math.round(close), math.round(ta.sma(close, 5))) ? 1 : 0)\nplot(ta.cross(s, close) ? 1 : 0)\n',
