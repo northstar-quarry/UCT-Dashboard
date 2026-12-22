@@ -142,6 +142,11 @@ export function resultKeys(rows) {
   })
 }
 
+/** Is the pointer a coarse one (a touch screen: an on-screen keyboard may cover what takes the focus)? */
+function coarsePointer() {
+  try { return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches === true } catch { return false }
+}
+
 const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null, onTypedExact = null, onTypedLegs = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -246,9 +251,16 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   }, [open, query])
 
   // Focus the input once the modal is mounted.
+  // ⚡ (2026-12-21, the slow-PC rig's typed switches on production, 20 CPU profiles: this effect was 20.7 ms of every typed
+  // open, all of it inside `focus()`) WITHOUT THE SCROLL INTO VIEW. A plain `focus()` scrolls the element into view, and
+  // to do that the browser lays the whole page out in the middle of the open keystroke's commit, which the results
+  // rendered right after dirty again for the frame. The dialog is a centered `position: fixed` layer (.backdrop): its
+  // input is in view wherever the page is scrolled, so nothing is lost. Where an on-screen keyboard may cover the dialog
+  // (a coarse pointer) the browser's own scroll is kept.
   useEffect(() => {
     if (open && inputRef.current && document.activeElement !== inputRef.current) {
-      inputRef.current.focus()
+      if (coarsePointer()) inputRef.current.focus()
+      else inputRef.current.focus({ preventScroll: true })
       const len = inputRef.current.value.length
       try { inputRef.current.setSelectionRange(len, len) } catch { /* */ }
     }
