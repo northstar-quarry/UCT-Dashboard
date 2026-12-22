@@ -867,12 +867,16 @@ def _enrich_with_twitter_search(candidates: list[dict]) -> None:
             # Already rich; skip the Twitter search call
             continue
         try:
-            extra = twitterapi_io.search_tweets(
-                query=f"${c['ticker']}",
-                since_unix=since_unix,
-                query_type="Latest",
-                max_results=max_results,
-            )
+            if twitterapi_io.piece_live("search"):
+                from api.services.catalyst import social_search
+                extra = social_search.posts_about(c["ticker"], c.get("gap_pct"))
+            else:
+                extra = twitterapi_io.search_tweets(
+                    query=f"${c['ticker']}",
+                    since_unix=since_unix,
+                    query_type="Latest",
+                    max_results=max_results,
+                )
         except twitterapi_io.TwitterApiError as e:
             logger.warning("[catalyst-engine] twitter_search %s failed: %s",
                            c.get("ticker"), e)

@@ -1122,6 +1122,80 @@ def _stamp_bars_wait(resp, ms: float):
     return resp
 
 
+# ⛔⛔ (2026-12-22, production incident 16:45-16:54Z) WEB SHEDS AN EDGE-FALLBACK READ IT CANNOT START AT ONCE.
+# A bars-api restart sent the edge's fallback / hedge / breaker reads (`x-bars-edge-fallback: 1`) to web, which served
+# each one locally on the interactive lane: cold provider fetches and write-lock waits. EDGE_FALLBACK_BUDGET_S starts
+# only when the serve thread starts, so the reads queued for a lane token without bound (answers at 11-48 s), loop lag
+# reached 6-8 s, uvicorn killed 3 of 4 workers and the container restarted. Now, when the lane this read would serve
+# on has no free token (or anything already waits for one), web answers at once, before any thread work is queued:
+# 503 + Retry-After + `X-Bars-Shed: web-busy` + no-store. The edge treats a web 5xx as web failing (breaker mode goes
+# straight to bars-api; otherwise the browser gets the 503), and the chart holds its rows and asks again
+# (barStore/network.js: a 503 that is not `warming` is a shed, retried after Retry-After). The body says NOT
+# `warming` on purpose: a `warming` 503 is an answer the chart shows and gives up on.
+# ⚠️ The signal is THIS route's own lane limiter (`_bars_limiter`, the one `_bars_thread` queues on), not the default
+# anyio pool: the default pool never runs a bars serve. Checked and acquired in the same event-loop tick (no await
+# between the check and `to_thread.run_sync`'s acquire), so a read that passes never waits for a token.
+# ⚠️ Only an edge fallback is shed: a direct web read, the desktop app, same-origin dev and in-process callers
+# (`request` None or unmarked) serve exactly as before. Kill switch: BARS_WEB_SHED_EDGE_FALLBACK=0.
+# Rail: tests/test_bars_web_shed_edge_fallback.py.
+WEB_BUSY_RETRY_AFTER_S = 2
+_SHED_LOG_EVERY_S = 60.0
+_shed_lock = _threading.Lock()
+_shed_tally = {"busy": 0, "gone": 0, "since": 0.0}
+
+
+def _web_shed_enabled() -> bool:
+    return (os.environ.get("BARS_WEB_SHED_EDGE_FALLBACK", "1") or "1").strip() != "0"
+
+
+def _lane_has_no_free_thread(lane) -> bool:
+    """True when a serve on `lane` would queue: no free token, or someone is already waiting for one. Abstains
+    (False: serve as before) on any error reading the limiter."""
+    try:
+        lim = _bars_limiter(lane)
+        return lim.available_tokens < 1 or lim.statistics().tasks_waiting > 0
+    except Exception:  # noqa: BLE001 - abstain
+        return False
+
+
+def _note_shed(kind: str, lane) -> None:
+    """Count a shed; at most one log line per _SHED_LOG_EVERY_S, carrying the counts since the previous line."""
+    now = _time.monotonic()
+    with _shed_lock:
+        _shed_tally[kind] += 1
+        if _shed_tally["since"] and now - _shed_tally["since"] < _SHED_LOG_EVERY_S:
+            return
+        busy, gone, since = _shed_tally["busy"], _shed_tally["gone"], _shed_tally["since"]
+        _shed_tally.update(busy=0, gone=0, since=now)
+    try:
+        st = _bars_limiter(lane).statistics()
+        lane_s = f"{st.borrowed_tokens}/{st.total_tokens} waiting={st.tasks_waiting}"
+    except Exception:  # noqa: BLE001
+        lane_s = "?"
+    window = f"{now - since:.0f}s" if since else "first"
+    _bars_log.warning("[bars-shed] web-busy=%d client-gone=%d edge-fallback reads shed (window %s; %s lane %s)",
+                      busy, gone, window, "warm" if lane else "interactive", lane_s)
+
+
+def _web_busy_response(ticker: str, tf: str):
+    """The cheap shed answer (no DB, no IO): never stored by the edge or a browser."""
+    resp = JSONResponse(status_code=503, content={"ticker": ticker.upper(), "tf": tf, "bars": [], "error": "web_busy"})
+    resp.headers["Retry-After"] = str(WEB_BUSY_RETRY_AFTER_S)
+    resp.headers["X-Bars-Shed"] = "web-busy"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+async def _edge_fallback_gone(request) -> bool:
+    """True when the edge already dropped this read (it took the tier's answer and aborted web: a 499 on web's log),
+    so the serve is skipped. Non-blocking (Starlette peeks at `receive`); abstains on anything it cannot read."""
+    try:
+        check = getattr(request, "is_disconnected", None)
+        return bool(check is not None and await check())
+    except Exception:  # noqa: BLE001 - abstain
+        return False
+
+
 def _member_series_response(user_id, ticker, tf, bars):
     """`/api/bars/MY:<NAME>` for the member `user_id` (H1): private, so never stored by a browser or the edge."""
     from api.services import member_series as _member_series
@@ -1233,6 +1307,16 @@ async def get_bars(
             _gate_ms += _ms
             if _shed is not None:
                 return _stamp_bars_wait(_shed, _gate_ms)
+    # ⛔⛔ (2026-12-22) an edge fallback web cannot start at once is shed, not queued (see _web_busy_response). The
+    # disconnect peek comes FIRST: nothing may await between the lane check and `_bars_thread`'s acquire.
+    if _edge_fallback and _web_shed_enabled():
+        if await _edge_fallback_gone(request):
+            _note_shed("gone", _warm)
+            from starlette.responses import Response as _PlainResponse
+            return _PlainResponse(status_code=499, headers={"Cache-Control": "no-store", "X-Bars-Shed": "client-gone"})
+        if _lane_has_no_free_thread(_warm):
+            _note_shed("busy", _warm)
+            return _stamp_bars_wait(_web_busy_response(ticker, tf), _gate_ms)
     # Local serve is SYNC (SQLite/provider I/O) → run it in the threadpool so it never
     # blocks the event loop (this route is async now for the proxy path). Behaviourally
     # identical to the pre-Phase-2 sync route, which FastAPI also ran in the threadpool.

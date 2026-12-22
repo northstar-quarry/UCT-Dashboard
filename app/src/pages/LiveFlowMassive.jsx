@@ -10,6 +10,7 @@ import Checkbox from '../components/ui/Checkbox'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import { ASC, DESC, nextSort } from '../lib/presentation/dataGrid'
+import { safeSetItem } from '../lib/persistence/safeStorage'
 
 /**
  * LiveFlowMassive — the PRODUCTION Live Flow page (nav "Live Flow").
@@ -3657,18 +3658,19 @@ export default function LiveFlowMassive() {
     });
   }
 
-  // Persist controls
+  // Persist controls. ⛔ safeSetItem: a throw in an effect takes the page to its error boundary, and a full store
+  // (the per-ticker caches) made every one of these throw (lib/persistence/safeStorage.js).
   useEffect(() => { saveFilters(filters); }, [filters]);
-  useEffect(() => { localStorage.setItem(LS_KEY_SORT, sortBy); }, [sortBy]);
-  useEffect(() => { localStorage.setItem(LS_KEY_MINGRADE, minGrade); }, [minGrade]);
+  useEffect(() => { safeSetItem(LS_KEY_SORT, sortBy); }, [sortBy]);
+  useEffect(() => { safeSetItem(LS_KEY_MINGRADE, minGrade); }, [minGrade]);
   useEffect(() => {
-    localStorage.setItem(LS_KEY_COLSORT, JSON.stringify({ c: sortCol, d: sortDir }));
+    safeSetItem(LS_KEY_COLSORT, JSON.stringify({ c: sortCol, d: sortDir }));
   }, [sortCol, sortDir]);
-  useEffect(() => { localStorage.setItem(LS_KEY_ROW_LIMIT, String(rowLimit)); }, [rowLimit]);
-  useEffect(() => { localStorage.setItem(LS_KEY_HIDE_ALGO, hideAlgo ? "1" : "0"); }, [hideAlgo]);
-  useEffect(() => { localStorage.setItem(LS_KEY_HIDE_NOSIDE, hideNoSide ? "1" : "0"); }, [hideNoSide]);
-  useEffect(() => { localStorage.setItem(LS_KEY_STOCK_ETF, stockEtfFilter); }, [stockEtfFilter]);
-  useEffect(() => { localStorage.setItem(LS_KEY_CURATED, curated ? "1" : "0"); }, [curated]);
+  useEffect(() => { safeSetItem(LS_KEY_ROW_LIMIT, String(rowLimit)); }, [rowLimit]);
+  useEffect(() => { safeSetItem(LS_KEY_HIDE_ALGO, hideAlgo ? "1" : "0"); }, [hideAlgo]);
+  useEffect(() => { safeSetItem(LS_KEY_HIDE_NOSIDE, hideNoSide ? "1" : "0"); }, [hideNoSide]);
+  useEffect(() => { safeSetItem(LS_KEY_STOCK_ETF, stockEtfFilter); }, [stockEtfFilter]);
+  useEffect(() => { safeSetItem(LS_KEY_CURATED, curated ? "1" : "0"); }, [curated]);
 
   // Load thresholds when entering tuning mode. Only fetches once per page
   // visit. Editing in the panel mutates local `thresholds` (preview),
@@ -4207,7 +4209,7 @@ export default function LiveFlowMassive() {
   }, [dateReady, targetDate, hideAlgo, stockEtfFilter]);
 
   // Persist view mode.
-  useEffect(() => { localStorage.setItem(LS_KEY_VIEWMODE, viewMode); }, [viewMode]);
+  useEffect(() => { safeSetItem(LS_KEY_VIEWMODE, viewMode); }, [viewMode]);
 
   // By-Contract rollup fetch — only polls while in contract mode. Respects the
   // date + Stocks/ETFs/All partition; backend caches 30s so we match cadence.

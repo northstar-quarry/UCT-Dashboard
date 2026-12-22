@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from typing import Optional
 
@@ -91,6 +92,12 @@ def _store_tweets(handle: str, tweets: list[dict], since_id: Optional[str]) -> t
                 primary = None
             tweet_store.upsert_tweet(tweet, tickers, primary)
             stored += 1
+            # A tweet can alert the members whose rules it matches (dark; evaluated off this thread).
+            try:
+                from api.services.alert_taxonomy import news_match
+                news_match.on_tweet(tweet, tickers, primary)
+            except Exception:
+                logger.exception("[tweet_poll] %s tweet %s alert hook failed", handle, tweet.get("id"))
             # FT-080: label (never copy the text of) the tweet for the polarity
             # split. A no-op while SOCIAL_POLARITY_ENABLED is off; never fatal.
             try:
@@ -120,6 +127,9 @@ def _store_tweets(handle: str, tweets: list[dict], since_id: Optional[str]) -> t
 #                        tick for the whole roster, billed per new tweet only.
 #
 # Unknown values fall back to timeline: a typo must never stop the news feed.
+#
+# On SocialData the mode is always `search`, whatever the variable says: timeline re-buys 20 tweets per account
+# on every tick (13 accounts, ~360 ticks: ~$18 a day against a $1 limit, so the tape would stop before the open).
 
 _MODES = ("timeline", "shadow", "search")
 _SEARCH_KEY = "roster_search"
@@ -129,26 +139,102 @@ _FIRST_RUN_LOOKBACK_S = int(os.environ.get("TWEET_SEARCH_FIRST_LOOKBACK_SECONDS"
 _MAX_PAGES = int(os.environ.get("TWEET_SEARCH_MAX_PAGES", "10"))
 
 
+#: SocialData can list a tweet a minute or more after it was posted, with a lower id than the newest one already
+#: read, so a search from the cursor alone would never see it. Each search re-reads this far back (the store upserts).
+_OVERLAP_S = 180
+#: Rarely it is far later (2026-12-22: one of 77 took over ten minutes), so the hourly job re-reads more than an hour.
+_HOURLY_OVERLAP_S = 75 * 60
+
+
+#: After an outage longer than this the tape reads what it missed in stretches, oldest first, and saves after each. One
+#: long search would keep only the newest _MAX_PAGES pages, and (measured 2026-12-22) deep pages fail now and then, in
+#: spells, so it would mostly end in an error and buy everything again. A failed stretch is asked for again after a
+#: pause, _STRETCH_RETRIES times in a row. Nothing older than the 7-day expiry is asked for.
+_CATCH_UP_AFTER_S = 3600
+_STRETCH_S = 3 * 3600
+_STRETCHES = 120
+_STRETCH_RETRIES = 5
+_STRETCH_PAUSE_S = 30
+_STRETCH_PAGES = 40
+_KEEP_S = 7 * 86400
+
+
+def _id_at(unix: float) -> int:
+    return (int(unix * 1000) - 1288834974657) << 22
+
+
+def _overlap_from(since_id: str, overlap_s: int = _OVERLAP_S) -> str:
+    now = time.time()
+    return str(max(min(int(since_id), _id_at(now - overlap_s)), _id_at(now - _KEEP_S)))
+
+
+def _stretch_end(since_id: Optional[str]) -> Optional[int]:
+    """When the tape is behind: the unix time the next stretch ends. None when it is up to date."""
+    if not since_id or not twitterapi_io.piece_live("tape"):
+        return None
+    now, start = time.time(), ((int(_overlap_from(since_id)) >> 22) + 1288834974657) / 1000
+    return None if now - start < _CATCH_UP_AFTER_S else int(min(start + _STRETCH_S, now - _OVERLAP_S))
+
+
+#: The dashboard's own tweet alerts (the relay has its own). A refusal lasts until somebody acts, so it alerts at
+#: once; any other failure only after _FAILING_S of nothing but failures. One message per outage, one when it ends.
+_FAILING_S = 600
+_down = {"since": None, "told": False}
+
+
+def _note_health(status: str, error: str = "", now: Optional[float] = None) -> None:
+    """After every tape search on SocialData. Never raises."""
+    try:
+        if not twitterapi_io.piece_live("tape"):
+            return
+        now = time.time() if now is None else now
+        if status == "ok":
+            was, _down["since"], _down["told"] = _down["told"], None, False
+            if was:
+                _alert("Dashboard tweets are back", "The tweet tape is reading SocialData again and is catching up.")
+            return
+        _down["since"] = _down["since"] or now
+        lasting = status in ("auth_error", "out_of_credits")
+        if _down["told"] or not (lasting or now - _down["since"] >= _FAILING_S):
+            return
+        _down["told"] = True
+        _alert("Dashboard tweets are down", f"{error[:300]}\nIt keeps trying and catches up by itself once SocialData answers.")
+    except Exception:
+        logger.exception("[tweet_poll] health note failed")
+
+
+def _alert(title: str, text: str) -> None:
+    from api.services import alert_destination, discord_notify
+    discord_notify._send_webhook({"title": title, "description": text, "color": 0xE0A800},
+                                 url=alert_destination.ops_webhook())
+
+
 def poll_mode() -> str:
+    if twitterapi_io.piece_live("tape"):
+        return "search"
     m = (os.environ.get("TWEET_POLL_MODE") or "timeline").strip().lower()
     return m if m in _MODES else "timeline"
 
 
-def _roster_search(key: str, handles: list[str]) -> tuple[list[dict], Optional[str], bool]:
+def _roster_search(key: str, handles: list[str], overlap_s: int = _OVERLAP_S) -> tuple[list[dict], Optional[str], bool]:
     """Search the roster from the stored cursor. Returns (tweets, new_cursor,
     complete). Raises TwitterApiError; the cursor only moves on success."""
     state = tweet_store.get_search_state(key) or {}
     since_id = state.get("since_id")
     since_unix = None if since_id else int(time.time()) - _FIRST_RUN_LOOKBACK_S
+    until, pages, bound = _stretch_end(since_id), _MAX_PAGES, {}
+    if until:
+        pages, bound = max(_MAX_PAGES, _STRETCH_PAGES), {"until_unix": until}
     tweets, complete = twitterapi_io.search_roster_since(
-        handles, since_id=since_id, since_unix=since_unix, max_pages=_MAX_PAGES)
-    cursor = since_id
+        handles, since_id=_overlap_from(since_id, _OVERLAP_S if until else overlap_s) if since_id and twitterapi_io.piece_live("tape") else since_id,
+        since_unix=since_unix, max_pages=pages, **bound)
+    cursor = str(_id_at(until)) if until else since_id        # a stretch nobody posted in still counts as read
     for t in tweets:
         if _is_newer(str(t["id"]), cursor):
             cursor = str(t["id"])
     if not complete:
         logger.warning("[tweet_poll] %s burst exceeded %d pages; oldest tweets of "
-                       "this window were not fetched", key, _MAX_PAGES)
+                       "this window were not fetched", key, pages)
     return tweets, cursor, complete
 
 
@@ -167,14 +253,14 @@ def _shadow_pass(handles: list[str]) -> None:
             pass
 
 
-def poll_all_via_search(accounts: list[dict]) -> list[dict]:
+def poll_all_via_search(accounts: list[dict], overlap_s: int = _OVERLAP_S) -> list[dict]:
     """Search mode: one roster search, results routed to each account's own
     poll_state so /api/admin/twitter-stats and the self-heal check keep
     working unchanged. Never raises."""
     handles = [a["handle"] for a in accounts]
     by_lower = {h.lower(): h for h in handles}
     try:
-        tweets, cursor, complete = _roster_search(_SEARCH_KEY, handles)
+        tweets, cursor, complete = _roster_search(_SEARCH_KEY, handles, overlap_s)
     except twitterapi_io.TwitterApiError as e:
         if isinstance(e, twitterapi_io.TwitterApiAuthError):
             status = "auth_error"
@@ -185,12 +271,14 @@ def poll_all_via_search(accounts: list[dict]) -> list[dict]:
         else:
             status = "error"
         logger.error("[tweet_poll] roster search %s: %s", status, e)
+        _note_health(status, str(e))
         tweet_store.update_search_state(_SEARCH_KEY, status=status, error=str(e)[:300])
         for h in handles:
             tweet_store.update_poll_state(h, status=status, error=str(e)[:300])
         return [{"handle": h, "stored": 0, "status": status} for h in handles]
     except Exception as e:
         logger.exception("[tweet_poll] roster search unexpected")
+        _note_health("error", f"unexpected: {e}")
         tweet_store.update_search_state(_SEARCH_KEY, status="error", error=f"unexpected: {e}"[:300])
         return [{"handle": h, "stored": 0, "status": "error"} for h in handles]
 
@@ -209,16 +297,46 @@ def poll_all_via_search(accounts: list[dict]) -> list[dict]:
     # Cursor moves only after every tweet was handed to storage.
     tweet_store.update_search_state(_SEARCH_KEY, since_id=cursor,
                                     status="ok" if complete else "truncated")
+    _note_health("ok")
     logger.info("[tweet_poll] roster search stored=%d accounts=%d complete=%s",
                 sum(s["stored"] for s in summaries), len(handles), complete)
     return summaries
 
 
-def poll_all_accounts() -> list[dict]:
+_search_lock = threading.Lock()
+
+
+def poll_each_minute() -> list[dict]:
+    """The one-minute tape job. Only on SocialData, where a search is billed per new tweet (the old vendor's
+    timelines would re-buy 20 tweets per account every minute)."""
+    return poll_all_accounts(_OVERLAP_S) if twitterapi_io.piece_live("tape") else []
+
+
+def poll_all_accounts(overlap_s: int = _HOURLY_OVERLAP_S) -> list[dict]:
     accounts = tweet_store.list_accounts(enabled_only=True)
     mode = poll_mode()
     if mode == "search":
-        return poll_all_via_search(accounts) if accounts else []
+        # Two jobs (or an admin's poll) at once would buy the same tweets twice: the second one skips.
+        if not accounts or not _search_lock.acquire(blocking=False):
+            return []
+        try:
+            out = poll_all_via_search(accounts, overlap_s)
+            retries = 0
+            for _ in range(_STRETCHES):
+                if not _stretch_end((tweet_store.get_search_state(_SEARCH_KEY) or {}).get("since_id")):
+                    break
+                failed = {s["status"] for s in out} - {"ok"}
+                retries = retries + 1 if failed else 0
+                if failed:
+                    if failed != {"error"} or retries > _STRETCH_RETRIES:
+                        break
+                    time.sleep(_STRETCH_PAUSE_S)
+                more = {s["handle"]: s for s in poll_all_via_search(accounts)}
+                out = [{**s, "stored": s["stored"] + more[s["handle"]]["stored"], "status": more[s["handle"]]["status"]}
+                       for s in out]
+            return out
+        finally:
+            _search_lock.release()
     if mode == "shadow" and accounts:
         # Search FIRST, so a tweet both sides find in the same tick reads as a
         # tie rather than a built-in timeline lead.

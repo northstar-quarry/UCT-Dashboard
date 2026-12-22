@@ -17,6 +17,9 @@ import { prefWriteFailed, readsBack } from '../prefFailure'
 
 // The base themes AppThemePicker offers (plain data-theme values) + the UCT catalog.
 const BASE_THEMES = [{ value: 'dark', label: 'Classic Dark' }, { value: 'oled', label: 'OLED Black' }, { value: 'light', label: 'Light' }]
+// System (stored 'auto', lib/theme/systemTheme.js) is NAMED here but not offered to the model yet: adding it to the
+// enum changes the agent's contract manifest and its recorded requests (a separate, reviewed agent change).
+const SYSTEM_LABEL = { auto: 'System' }
 // The UCT Agent offers the hand-tuned catalog only. The 36 themes built from the chart themes (fromChart, 12-14) are
 // left out on purpose: 57 ids cost the settings group its first-call routing place (qa/firstCallRatchet). Offering them
 // is a separate UCT Agent change.
@@ -26,6 +29,7 @@ const themeValue = (id) => (BASE_THEMES.some(t => t.value === id) ? id : uctThem
 export function themeLabel(v) {
   const base = BASE_THEMES.find(t => t.value === v)
   if (base) return base.label
+  if (SYSTEM_LABEL[v]) return SYSTEM_LABEL[v]
   const t = isUctTheme(v) ? APP_THEMES.find(x => x.id === uctThemeId(v)) : null
   return t ? `${t.name} (${t.family})` : String(v || 'default')
 }
@@ -37,7 +41,9 @@ const soundLabel = (k) => ALERT_SOUNDS.find(s => s.key === k)?.label || k
 const KEYS = ['theme', 'default_chart_tf', 'alert_sound', 'alert_sound_type']
 const DEFAULTS = { theme: 'dark', default_chart_tf: 'D', alert_sound: 'on', alert_sound_type: 'chime' }
 function snap(host) {
-  const p = host?.prefs?.read?.() || {}
+  const read = host?.prefs?.read?.() || {}
+  // System: the prefs hold the device's resolved theme in `theme` and the choice ('auto') in `theme_choice`.
+  const p = read.theme_choice ? { ...read, theme: read.theme_choice } : read
   const v = Object.fromEntries(KEYS.map(k => [k, p[k] == null || p[k] === '' ? DEFAULTS[k] : String(p[k])]))
   return { ref: 'settings', label: 'Your settings', values: v }
 }

@@ -662,7 +662,13 @@
  *  on v5 / v6, twelfth on v1-v4); a window that does not fold to a whole number is still listed, and still withheld on the
  *  per-bar lane. Moves four committed scripts' documents. Rails: engine/__tests__/showLastDrawn.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.showLast.test.js, tests/test_plot_show_last_schema.py. */
-/** 129 = (pine/biggest-causes-129; 126, 127 and 128 are held by other open work) WHAT THE BAR-BY-BAR RUN COMPUTES IS DRAWN, AND
+/** 128 = (pine/parts-under-costs; 126 and 127 are held for two other branches, so this number may land before them) SIZES AND PARTS OF A
+ *  TRADE UNDER A PERCENT COMMISSION, A SLIPPAGE OR BOTH, A PART THAT IS NOT A WHOLE NUMBER OF UNITS, TWO EXITS ON ONE LEVEL, AN ENTRY
+ *  PLACED BEFORE THE CLOSE IT MAKES NEEDLESS, AND A PERCENTAGE `strategy.close` OF ONE LONG TRADE: stops of the strategy run lifted, each
+ *  pinned by a full TradingView capture that grades MATCH (`runtime/broker.js` [B-QTY-COST], [B-QTY-SLIP], [B-QTY-PART], [B-PART-COST],
+ *  [B-SAME-STOP], [B-ENTER-CLOSE], [B-CLOSE-PCT]; docs/pine/evidence/2026-12-22-size-checks). The neighbours nobody measured stay refused
+ *  by name. The translator writes no document differently. Rails: engine/runtime/__tests__/partsUnderCosts.test.js. */
+/** 129 = (pine/biggest-causes-129; 126 and 127 are held by other open work) WHAT THE BAR-BY-BAR RUN COMPUTES IS DRAWN, AND
  *  NO BAND IS LOST FOR SHARING A PLOT. (1) A runtime document draws the script's solid `fill()`s (`builder/memberPane/runFills.js`):
  *  each a band between two of the run's own columns, in its one written colour (the host lane's static rule) or in the colour the
  *  run computed on that bar; a v1-v4 band with no `transp` is 90, per bar too (`supertrend-strategy-deep-*`). What no capture
