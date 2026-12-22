@@ -52,7 +52,13 @@ class _Store:
 
 
 def _rows(n):
-    return [(TAIL - STEP * i, 1.0, 1.0, 1.0, 1.0, 1) for i in range(n)][::-1]
+    """The newest `n` 15m rows ending at TAIL, inside the extended session only (the serve read drops the rest)."""
+    out, t = [], TAIL
+    while len(out) < n:
+        if bars_fetch.in_extended_session(t):
+            out.append((t, 1.0, 1.0, 1.0, 1.0, 1))
+        t -= STEP
+    return out[::-1]
 
 
 def _fmt(rows, tf, ticker=None):
