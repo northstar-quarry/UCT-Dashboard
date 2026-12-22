@@ -91,7 +91,9 @@ def _price_alert_url(alert: dict) -> str:
     (`/charts?sym=SYM&alert=<id>`). Falls back to the research page for a symbol the chart
     URL refuses (never None: every push door and the bell want a path)."""
     sym = str(alert.get("sym") or "").upper()
-    return view_urls.chart_url(sym, alert_id=alert.get("id")) or f"/research/{sym}"
+    # A % move alert draws no line on the chart (its target is a percent): it opens the chart on the symbol.
+    alert_id = None if alert.get("alert_type") == "pct_move" else alert.get("id")
+    return view_urls.chart_url(sym, alert_id=alert_id) or f"/research/{sym}"
 
 
 def _email_chart_button(path: str | None) -> str:
@@ -106,9 +108,39 @@ def _email_chart_button(path: str | None) -> str:
             'font-size:14px;font-weight:600;">Open on the chart</a></p>')
 
 
+#: The alert kinds a row can be. `pct_move` (audit #10, 2026-12-22): "tell me when NVDA is up (or down) N% on the
+#: day". ⛔ ITS `target_price` IS THE PERCENT, NOT A PRICE (5.0 = 5%), and its level is measured from the session
+#: before's close at check time (`_alert_level_now`). Every reader that takes `target_price` as a price (the chart's
+#: alert lines, the Terminal, voice, the S7 projection) is kept away from these rows: `list_user_alerts` leaves them out
+#: unless the caller asks (`include_moves=True`), and the S7 projection's SELECT names the price kinds.
+ALERT_TYPES = ("price", "line", "trendline", "pct_move")
+PCT_MOVE = "pct_move"
+#: The kinds whose `target_price` is a price (what every pre-existing reader assumes).
+PRICE_KINDS = ("price", "line", "trendline")
+
+#: An "every time" alert waits, after it goes off, until the price is back across its level by this fraction of the
+#: level before it can go off again, so a price wobbling on the line does not send a message per tick.
+RESET_BAND = 0.002
+
+
+def utc_iso(value) -> str | None:
+    """An expiry, as the one stored form (UTC ISO-8601, so a string compare in SQL orders it). None for none.
+    Raises ValueError for anything that is not a date-time (a bare date means the END of that day, UTC)."""
+    if value is None or value == "":
+        return None
+    raw = str(value).strip()
+    if len(raw) == 10:                                  # YYYY-MM-DD
+        raw += "T23:59:59+00:00"
+    d = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(timezone.utc).isoformat()
+
+
 def create_alert(user_id: str, sym: str, target_price: float, direction: str,
                  alert_type: str = "price", anchors: tuple | None = None,
-                 drawing_id: str | None = None) -> dict:
+                 drawing_id: str | None = None, *, expires_at: str | None = None,
+                 repeat: bool = False) -> dict:
     """Create a price/line/trendline alert.
 
     anchors (trendline only) = (t1, p1, t2, p2) — two chart-line anchor points as
@@ -122,6 +154,10 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
     semantics exist to get wrong. NULL = a fixed level, snapshotted at creation
     and thereafter independent: that is what every seeded price-context alert is,
     and it stays the honest expression of "alert me at this number".
+
+    `expires_at` (UTC ISO, see `utc_iso`): after it the alert is switched off unfired. `repeat`: "every time" -- when
+    it goes off, a NEW armed row takes its place (`_trigger_alert`), so the fired row stays a record and this lane's
+    one-shot rows (and the S7 fire key, `watchlist_price_alerts.fire_key_for`) keep meaning what they say.
     """
     at1 = ap1 = at2 = ap2 = None
     if alert_type == "trendline" and anchors and len(anchors) == 4:
@@ -132,24 +168,35 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
         now = datetime.now(timezone.utc).isoformat()
         conn.execute(
             "INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, "
-            "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
             (alert_id, user_id, sym.upper(), target_price, direction, 1, now,
-             alert_type, at1, ap1, at2, ap2, drawing_id or None),
+             alert_type, at1, ap1, at2, ap2, drawing_id or None, expires_at, 1 if repeat else 0),
         )
         conn.commit()
         return {"id": alert_id, "user_id": user_id, "sym": sym.upper(),
                 "target_price": target_price, "direction": direction,
                 "is_active": 1, "created_at": now, "alert_type": alert_type,
                 "anchor_t1": at1, "anchor_p1": ap1, "anchor_t2": at2, "anchor_p2": ap2,
-                "drawing_id": drawing_id or None}
+                "drawing_id": drawing_id or None, "expires_at": expires_at,
+                "repeat": 1 if repeat else 0, "wait_reset": 0}
     finally:
         conn.close()
 
 
-def _alert_level_now(alert: dict, now_sec: float) -> float:
+def _alert_level_now(alert: dict, now_sec: float, prev_close: float | None = None) -> float | None:
     """The alert's level at `now_sec`. For a trendline, linearly interpolate/extrapolate
-    from the two anchors; otherwise the fixed target_price."""
+    from the two anchors; for a % move, the session before's close moved by the percent (None
+    without that close: such an alert cannot be checked this time); otherwise the fixed target_price."""
+    if alert.get("alert_type") == PCT_MOVE:
+        try:
+            pc = float(prev_close)
+            pct = float(alert["target_price"])
+        except (TypeError, ValueError, KeyError):
+            return None
+        if not pc > 0:
+            return None
+        return pc * (1 + pct / 100.0) if alert.get("direction") == "above" else pc * (1 - pct / 100.0)
     if (alert.get("alert_type") == "trendline"):
         t1, p1 = alert.get("anchor_t1"), alert.get("anchor_p1")
         t2, p2 = alert.get("anchor_t2"), alert.get("anchor_p2")
@@ -158,13 +205,20 @@ def _alert_level_now(alert: dict, now_sec: float) -> float:
     return alert["target_price"]
 
 
-def list_user_alerts(user_id: str, active_only: bool = True) -> list[dict]:
+def list_user_alerts(user_id: str, active_only: bool = True, *, include_moves: bool = False) -> list[dict]:
+    """The member's alerts, newest first. `active_only`: armed ones (an alert past its expiry is not armed, even
+    before the next check switches it off). `include_moves`: also the % move alerts, whose `target_price` is a
+    percent (see `ALERT_TYPES`); off by default so a reader that takes it as a price never meets one."""
     conn = get_connection()
     try:
         q = "SELECT * FROM watchlist_alerts WHERE user_id = ?"
         params = [user_id]
+        if not include_moves:
+            q += " AND COALESCE(alert_type, 'price') != ?"
+            params.append(PCT_MOVE)
         if active_only:
-            q += " AND is_active = 1"
+            q += " AND is_active = 1 AND (expires_at IS NULL OR expires_at > ?)"
+            params.append(datetime.now(timezone.utc).isoformat())
         q += " ORDER BY created_at DESC"
         return [dict(r) for r in conn.execute(q, params).fetchall()]
     finally:
@@ -188,7 +242,11 @@ EDIT_REFUSED_OFF = "This alert already went off. Set it again at a new level ins
 EDIT_REFUSED_BOUND = "This alert follows a line on your chart. Move the line to change it."
 
 
-def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: str):
+_UNSET = object()
+
+
+def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: str,
+               expires_at=_UNSET, repeat: bool | None = None):
     """X1 (2026-12-20): change an ARMED alert's level and side in place -- the chart's alert card
     and the bell edit through here.
 
@@ -201,6 +259,9 @@ def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: s
     refused too, never rewritten after the member was told about it.
     ⛔ A BOUND OR SLOPED ALERT IS NEVER EDITED HERE. Its level belongs to its drawing (the chart
     re-pushes it whenever the line moves), so a typed number would be overwritten at the next move.
+
+    Audit #10 (2026-12-22): the phone's alert sheet edits here too. `expires_at` (UTC ISO or None to clear; left
+    out = unchanged) and `repeat` (None = unchanged). For a % move alert `target_price` is the percent.
     """
     conn = get_connection()
     try:
@@ -212,10 +273,19 @@ def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: s
         # (no separate "is it still armed?" check: the UPDATE below is the one guard for that, race included)
         if row.get("drawing_id") or row.get("alert_type") == "trendline":
             return EDIT_REFUSED_BOUND
+        sets, args = ["target_price = ?", "direction = ?"], [float(target_price), direction]
+        if expires_at is not _UNSET:
+            sets.append("expires_at = ?")
+            args.append(expires_at)
+        if repeat is not None:
+            sets.append("repeat = ?")
+            args.append(1 if repeat else 0)
+        if (float(target_price), direction) != (float(row["target_price"]), row["direction"]):
+            sets.append("wait_reset = 0")       # a new level is a new question: it may go off at once
         cur = conn.execute(
-            "UPDATE watchlist_alerts SET target_price = ?, direction = ? "
+            f"UPDATE watchlist_alerts SET {', '.join(sets)} "
             "WHERE id = ? AND user_id = ? AND is_active = 1 AND drawing_id IS NULL",
-            (float(target_price), direction, alert_id, user_id),
+            (*args, alert_id, user_id),
         )
         conn.commit()
         if cur.rowcount != 1:
@@ -286,11 +356,52 @@ def _trigger_alert(alert_id: str) -> dict | None:
             "WHERE id = ? AND is_active = 1",
             (now, alert_id),
         )
-        conn.commit()
         if cur.rowcount != 1:
+            conn.commit()
             return None
         row = conn.execute("SELECT * FROM watchlist_alerts WHERE id = ?", (alert_id,)).fetchone()
-        return dict(row) if row else None
+        row = dict(row) if row else None
+        if row and row.get("repeat"):
+            # "EVERY TIME": a NEW armed row for the next crossing, in the same transaction as the fire. ⛔ Never
+            # `SET is_active = 1` on the fired row: it is the record of this crossing, and the S7 fire key is per row
+            # (`test_nothing_re_arms_a_watchlist_alert_row`). The new row waits for the price to come back across
+            # the level (`wait_reset`), so it does not go off again on the next tick.
+            nxt = str(uuid.uuid4())[:12]
+            conn.execute(
+                "INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, "
+                "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset) "
+                "VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,1,1)",
+                (nxt, row["user_id"], row["sym"], row["target_price"], row["direction"], now,
+                 row.get("alert_type") or "price", row.get("anchor_t1"), row.get("anchor_p1"),
+                 row.get("anchor_t2"), row.get("anchor_p2"), row.get("drawing_id"), row.get("expires_at")),
+            )
+            row["next_id"] = nxt
+        conn.commit()
+        return row
+    finally:
+        conn.close()
+
+
+def expire_due(now_iso: str | None = None) -> int:
+    """Switch off every armed alert whose expiry has passed, unfired (`triggered_at` stays NULL: it never went off).
+    Returns how many. One UPDATE; run at the start of each check so an expired alert can never fire."""
+    now_iso = now_iso or datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE watchlist_alerts SET is_active = 0 "
+            "WHERE is_active = 1 AND expires_at IS NOT NULL AND expires_at <= ?", (now_iso,))
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
+def _clear_wait(alert_id: str) -> None:
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE watchlist_alerts SET wait_reset = 0 WHERE id = ? AND is_active = 1", (alert_id,))
+        conn.commit()
     finally:
         conn.close()
 
@@ -335,8 +446,8 @@ def _crossed_earlier(alert: dict, prev_close, now_sec: float) -> bool:
     that does look (the day `PRICE_ALERT_EVALUATOR_ENABLED` is switched on, or a member opening a page after a week) read every
     one as "crossed above" NOW, one message each. A crossing of today, seen late today, is still today's: told as one.
     An alert set today past its own level fires as it always has. Anything unreadable: not earlier."""
-    if prev_close is None:
-        return False
+    if prev_close is None or alert.get("alert_type") == PCT_MOVE:
+        return False                                # (a day's move is measured from that close: never "earlier")
     try:
         from zoneinfo import ZoneInfo
         et = ZoneInfo("America/New_York")
@@ -370,10 +481,15 @@ def check_alerts_against_prices(price_data: dict,
     ``prev_closes`` ({sym: the close of the session before}) lets a level that was passed in an EARLIER session say so: those
     are gathered into ONE notice per member (`_deliver_earlier`), never a burst of "just crossed". Absent: as before.
     """
+    try:
+        expire_due()
+    except Exception as e:  # noqa: BLE001 - an expiry sweep that fails must not stop the check
+        _logger.warning("alert expiry sweep failed (%s: %s)", type(e).__name__, e)
     conn = get_connection()
     try:
         active = conn.execute(
-            "SELECT * FROM watchlist_alerts WHERE is_active = 1"
+            "SELECT * FROM watchlist_alerts WHERE is_active = 1 "
+            "AND (expires_at IS NULL OR expires_at > ?)", (datetime.now(timezone.utc).isoformat(),)
         ).fetchall()
     finally:
         conn.close()
@@ -390,9 +506,22 @@ def check_alerts_against_prices(price_data: dict,
         if sym not in price_data:
             continue
         current_price = price_data[sym]
-        # For a trendline alert the level moves over time; interpolate it at "now".
-        target = _alert_level_now(alert, now_sec)
+        # For a trendline alert the level moves over time; interpolate it at "now". A % move alert's level is
+        # the session before's close moved by its percent; without that close it cannot be checked this time.
+        target = _alert_level_now(alert, now_sec, (prev_closes or {}).get(sym))
+        if target is None:
+            continue
         direction = alert["direction"]
+        if alert.get("wait_reset"):
+            # An "every time" alert that just went off: armed again only once the price is back across the level.
+            try:
+                back = (current_price <= target * (1 - RESET_BAND) if direction == "above"
+                        else current_price >= target * (1 + RESET_BAND))
+            except TypeError:
+                back = False
+            if back:
+                _clear_wait(alert["id"])
+            continue
 
         fire = False
         if direction == "above" and current_price >= target:
@@ -654,7 +783,17 @@ def _deliver_alert(alert: dict, current_price: float, *,
     sym = alert["sym"]
     direction = alert["direction"]
     target = alert["target_price"]
-    msg = f"{sym} {'crossed above' if direction == 'above' else 'dropped below'} {price_text(sym, target)} (now {price_text(sym, current_price)})"
+    is_move = alert.get("alert_type") == PCT_MOVE
+    if is_move:
+        what = f"{'up' if direction == 'above' else 'down'} {target:g}% on the day"
+        msg = f"{sym} is {what} (now {price_text(sym, current_price)})"
+        subject = f"UCT Alert: {sym} {what}"
+    else:
+        what = f"{'crossed above' if direction == 'above' else 'dropped below'} {price_text(sym, target)}"
+        msg = f"{sym} {what} (now {price_text(sym, current_price)})"
+        subject = f"UCT Alert: {sym} hit {price_text(sym, target)}"
+    after = ("This alert stays on: it will tell you the next time too." if alert.get("repeat")
+             else "This alert is now off. Open it on the chart to set it again.")
 
     channels: dict[str, str] = {}
     errors: dict[str, str] = {}
@@ -677,6 +816,7 @@ def _deliver_alert(alert: dict, current_price: float, *,
             data={
                 "symbol": sym, "target_price": target, "current_price": current_price,
                 "direction": direction,
+                **({"alert_type": PCT_MOVE, "move_pct": target} if is_move else {}),
                 # ⭐ D3 (owner, 2026-12-20): the click-through opens the CHART with this
                 # alert's line highlighted and the alert editable there
                 # (`/charts?sym=SYM&alert=<id>`, view_urls.py), never /research/SYM.
@@ -713,22 +853,21 @@ def _deliver_alert(alert: dict, current_price: float, *,
             html = _wrap_html(f"""
                 <h2 style="color:#c9a84c;font-size:16px;margin:0 0 16px;">Price Alert Triggered</h2>
                 <p style="color:#e8e0d0;font-size:14px;margin:0 0 8px;">
-                    <strong>{sym}</strong> {'crossed above' if direction == 'above' else 'dropped below'}
-                    <strong>{price_text(sym, target)}</strong>
+                    <strong>{sym}</strong> {what}
                 </p>
                 <p style="color:#e8e0d0;font-size:14px;margin:0 0 16px;">
                     Current price: <strong>{price_text(sym, current_price)}</strong>
                 </p>
                 {_email_chart_button(_price_alert_url(alert))}
                 <p style="color:#6b6a60;font-size:12px;margin:0;">
-                    This alert is now off. Open it on the chart to set it again.
+                    {after}
                 </p>
             """)
             # ⭐ `send_email` HAS RETURNED A BOOL SINCE IT WAS WRITTEN, and this
             # call site threw it away. Resend unconfigured, a 10s timeout and a
             # 429 all return False there and all read as a sent email here — the
             # production failure mode is a False RETURN, not a raise.
-            ok = send_email(email, f"UCT Alert: {sym} hit {price_text(sym, target)}", html)
+            ok = send_email(email, subject, html)
             channels[CHANNEL_EMAIL] = CHANNEL_OK if ok else CHANNEL_FAILED
             if not ok:
                 errors[CHANNEL_EMAIL] = "send_email reported failure (see email log)"
