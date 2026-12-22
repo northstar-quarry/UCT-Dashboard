@@ -32,6 +32,32 @@ describe('an indicator that only draws is listed by name', () => {
   })
 })
 
+// ⭐⭐ (2026-12-22, dev asks N189, stats_table-D005) the number a marker's text prints is a hidden column with the indicator's
+// own name; beside the values the script shows, the title read as switched off while the indicator was drawing.
+describe('the title over an indicator\'s named values', () => {
+  const helper = { key: 'g', label: 'Line', style: 'line', hidden: true, legend: { percent: true } }
+  const shown = (key, label) => ({ key, label, style: 'line', readingOnly: true, legend: { decimals: 2, label } })
+  const plots = [{ key: 'ftd', style: 'markers' }, shown('st', 'Market'), helper, { ...helper, key: 'g2' }, shown('n', 'Live days')]
+  const row = (c) => [c.label, c.plotKey, c.hidden]
+  it('is one plain row above them, never struck through', () => {
+    const c = chips(def({ plots }))
+    expect(c.map(row)).toEqual([['RSI line', NAME_ONLY_KEY, false], ['Market', 'st', false], ['Live days', 'n', false]])
+    expect(c[0]).toMatchObject({ value: null, computed: true })
+  })
+  it('⛔ switched off by the member, it is still the struck-through way back', () => {
+    expect(chips(def({ plots }), { hidden: true }).every((c) => c.hidden)).toBe(true)
+  })
+  it('⛔ a hidden column with a name of its own keeps its row, and a drawn plot with the indicator\'s name keeps its value', () => {
+    expect(chips(def({ plots: [shown('st', 'Market'), { ...helper, legend: { decimals: 2, label: 'Gap' } }] })).map(row))
+      .toEqual([['Market', 'st', false], ['Gap', 'g', true]])
+    expect(chips(def({ plots: [{ key: 'v', style: 'line', legend: { decimals: 2 } }, helper, shown('st', 'Market')] })).map(row))
+      .toEqual([['RSI line', 'v', false], ['RSI line', 'g', true], ['Market', 'st', false]])
+  })
+  it('⛔ UCT\'s own indicators are listed as before', () => {
+    expect(chips(def({ id: 'levels', plots })).filter((c) => c.plotKey === NAME_ONLY_KEY)).toEqual([])
+  })
+})
+
 describe('two with one name are told apart', () => {
   const list = (defs, insts) => legendChips([], null, (id) => defs.find((d) => d.id === id) || null, insts || defs.map((d, i) => ({ instanceId: `i${i}`, defId: d.id, inputs: {} }))).map((c) => c.text)
   const js = { ...def(), id: 'u_js', compute: { kind: 'script' } }

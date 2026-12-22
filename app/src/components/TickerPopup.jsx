@@ -3,6 +3,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useId, useSyncExternalSto
 import { lazyDeferrable as lazy } from '../utils/lazyWithRetry'
 import { useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
+import useSheetHistory from './mobile/useSheetHistory'
 import useRealtimePrices from '../hooks/useRealtimePrices'
 import UIcon from './ui/UIcon'
 import { useDarkPoolBars } from './chart/useDarkPoolBars'
@@ -11,6 +12,7 @@ import { useFlagged } from '../hooks/useFlagged'
 import useTickerTags from '../hooks/useTickerTags'
 import useFilingWatch from '../hooks/useFilingWatch'
 import { TAG_BY_KEY } from '../constants/tagColors'
+import TickerTagDot from './TickerTagDot'
 import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
 import MoreDoor from './mobile/MoreDoor'
@@ -149,6 +151,8 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
   const controlled = openProp !== undefined
   const modalOpen = controlled ? openProp : modalOpenState
   const closeModal = () => { if (controlled) onClose?.(); else setModalOpen(false) }
+  // Back (Android, the iOS edge-swipe, the browser's) closes the open chart modal before it leaves the page.
+  useSheetHistory(modalOpen, closeModal)
   // the header's "+ Compare" door loads as the popup opens (CompareSymbolSearchLazy.jsx): its placeholder is drawn
   // identically until then
   useEffect(() => { if (modalOpen) preloadCompareSymbolSearch().catch(() => {}) }, [modalOpen])
@@ -524,7 +528,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
         aria-label={`View chart for ${sym}`}
         data-testid={`ticker-${sym}`}
       >
-        {tagColor && <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: TAG_BY_KEY[tagColor]?.hex, marginRight: 3, verticalAlign: 'middle' }} />}
+        <TickerTagDot color={tagColor} />
         {children ?? sym}
       </Tag>
       )}

@@ -5,7 +5,10 @@ Measured: a pasted Deepvue indicator is often longer than the chat limit (2,000 
 that IS code, detected here, goes through a door of its own:
 
   * its cap is DERIVED, never restated: `pine_authoring.SCRIPT_MAX_CHARS`, the most the engine accepts back as a script
-    (`import_max_chars`, read per call, so moving that limit moves this one);
+    (`import_max_chars`, read per call, so moving that limit moves this one). ⭐⭐ (2026-12-22) That is also the most a
+    WRITER is ever handed; a JavaScript paste the door opens AS WRITTEN (no model call) may be as long as the JavaScript
+    engine runs (`js_max_chars`, `script_definitions.MAX_SOURCE_CHARS`), and one that long which cannot be opened as
+    written is refused in plain words (`too_long_to_rewrite`), never sent to a writer;
   * pasted Pine is the member's own script: opened as written, with no model call, when it passes the first look
     (`script_conversation.pasted_pine_turn`);
   * pasted Deepvue code is TRANSLATED by the script turn, the code carried as data, and the answer says, in UCT's own
@@ -15,6 +18,8 @@ that IS code, detected here, goes through a door of its own:
 comments are data, and it is stored no further than a chat turn stores a message (the turn record keeps shape only;
 `tests/test_code_paste_door.py` holds a secret in a paste out of the record and the logs).
 ⛔ DETECTION NEEDS BOTH a platform's own marker AND the shape of code, so a sentence that quotes `indicator(` is chat.
+⭐⭐ (2026-12-22) The shape of code is five lines, OR, for a WHOLE JavaScript indicator on fewer (a minified one is one
+line): its registration, a `compute` of its own and `MIN_CODE_STATEMENTS` statements (`_whole_program`).
 The browser mirrors this detector to show the right count (`authoring/codePaste.js`); both read the same cases
 (`tests/fixtures/authoring/code_paste_cases.json`).
 """
@@ -26,8 +31,12 @@ from typing import Any, Optional
 
 PINE, DEEPVUE, UCT_JS = "pine", "deepvue", "uct-js"
 
+#: ⛔ (2026-12-22) EVERY PATTERN HERE IS LINEAR IN THE MESSAGE: the detector reads every message, pasted code up to 60,000
+#: characters. A line's start is `^[^\S\n]*` (blanks of that line only), never `^\s*`, which reads on through every blank
+#: line below and was measured at 29 s on 60,000 newlines; and no two `\s*` stand side by side (`_UCT_JS_COMPUTE`: 7 s on
+#: 60,000 spaces). Both forms match exactly what the old ones did (`tests/test_code_paste_one_line.py`).
 #: A Pine script's own marks: its version line, or a declaration call at the start of a line.
-_PINE_MARK = re.compile(r"(?m)^\s*//\s*@version\s*=\s*\d|^\s*(?:indicator|study|strategy)\s*\(")
+_PINE_MARK = re.compile(r"(?m)^[^\S\n]*//\s*@version\s*=\s*\d|^[^\S\n]*(?:indicator|study|strategy)\s*\(")
 #: A Deepvue indicator's own marks (its custom-indicator API).
 _DEEPVUE_MARK = re.compile(r"globalThis\.indicator\s*=|\bcompute\s*\(\s*bar\s*\)|\bbar\.ta\.")
 #: ⭐⭐ (2026-12-19, owner's ATR% cloud) Deepvue's registration, the one mark no UCT program carries.
@@ -35,17 +44,53 @@ _DEEPVUE_OWN = re.compile(r"globalThis\s*\.\s*indicator\s*=")
 #: ⭐⭐ (2026-12-19) A UCT JavaScript program: `indicator({` opening a statement, with a `compute` of its own. It also
 #: carries Deepvue's other marks (`compute(bar)`, `bar.ta.`), so it is read BEFORE them: a member who pastes a UCT
 #: program (their own, or one copied from a build) gets that program, never a rewrite of it as if it were Deepvue's.
-_UCT_JS_MARK = re.compile(r"(?m)^\s*indicator\s*\(\s*\{")
-_UCT_JS_COMPUTE = re.compile(r"\bcompute\s*(?:\(\s*bar\s*\)\s*\{|:\s*(?:function\s*)?\(?\s*bar\s*\)?\s*(?:=>|\{))")
+_UCT_JS_MARK = re.compile(r"(?m)^[^\S\n]*indicator\s*\(\s*\{")
+_UCT_JS_COMPUTE = re.compile(r"\bcompute\s*(?:\(\s*bar\s*\)\s*\{|:\s*(?:function\s*)?(?:\(\s*)?bar\s*(?:\)\s*)?(?:=>|\{))")
+#: a `compute` member or function, whatever its argument is called (a minifier renames it; some name a function instead)
+_COMPUTE_PART = re.compile(r"\bcompute\s*[(:]")
 #: A line that reads as code: it ends in a bracket, brace, semicolon or comma, or holds an assignment.
 _CODE_LINE = re.compile(r"[{}\[\]();,]\s*$|[^=!<>]=[^=]|=>|:=")
 MIN_CODE_LINES = 5
+#: ⭐⭐ (2026-12-22) ONE-LINE CODE WAS READ AS CHAT: a minified indicator is one line (published ones run to 17,000
+#: characters), so the five-line rule called it chat, and it then met the 2,000-character chat limit. A WHOLE JavaScript
+#: indicator is code on any number of lines: the format's own registration (`globalThis.indicator =`, or `indicator({`
+#: opening a line with its `compute(bar)`), a `compute`, and this many STATEMENTS, counted as `;` and `}` (two plain
+#: counts of the text, linear). A sentence that quotes the registration has neither: "I start with
+#: globalThis.indicator = { compute(bar) { ... } }" is two. The weaker marks (`bar.ta.`, `compute(bar)` alone, Pine's)
+#: keep the five-line rule: Pine ends a statement with its line, so a one-line Pine script is not a script.
+MIN_CODE_STATEMENTS = 4
+JS_KINDS = (DEEPVUE, UCT_JS)
 
 
 def import_max_chars() -> int:
-    """The import door's cap: the engine's own script limit, read now (never a second number)."""
+    """The import door's cap: the engine's own script limit, read now (never a second number). The most a Pine paste may
+    be, and the most of ANY paste a writer is handed."""
     from api.services import pine_authoring
     return int(pine_authoring.SCRIPT_MAX_CHARS)
+
+
+def js_max_chars() -> int:
+    """The most a JavaScript paste OPENED AS WRITTEN may be: the JavaScript engine's own limit, read now (never a second
+    number). Never under the writer's cap."""
+    from api.services import script_definitions
+    return max(int(script_definitions.MAX_SOURCE_CHARS), import_max_chars())
+
+
+def paste_max_chars(kind: Any) -> int:
+    """The most a paste of this kind may be at the door: `js_max_chars` for JavaScript, `import_max_chars` for Pine."""
+    return js_max_chars() if kind in JS_KINDS else import_max_chars()
+
+
+def over_writer_cap(message: Any) -> bool:
+    """Is this message longer than any writer is handed (`import_max_chars`)? Such a turn makes NO model call."""
+    return isinstance(message, str) and len(message.strip()) > import_max_chars()
+
+
+def too_long_to_rewrite(chars: int) -> str:
+    """What the member reads for a JavaScript paste over the writer's cap that the door could not open as written."""
+    return (f"Your pasted code is {chars:,} characters. That is too long to rewrite or change: the limit for that is "
+            f"{import_max_chars():,}. Pasted on its own, with no other words, code that runs as it is opens exactly as "
+            f"written up to {js_max_chars():,} characters.")
 
 
 def _code_shaped(text: str) -> bool:
@@ -55,10 +100,28 @@ def _code_shaped(text: str) -> bool:
     return sum(1 for ln in lines if _CODE_LINE.search(ln)) * 2 >= len(lines)
 
 
-def kind_of(message: Any) -> Optional[str]:
-    """`DEEPVUE` or `PINE` when the message IS pasted code of that platform, else None (chat)."""
-    if not isinstance(message, str) or not _code_shaped(message):
+def _statements(text: str) -> int:
+    """How many statements the text closes: its `;` and `}` (two counts, linear in the text)."""
+    return text.count(";") + text.count("}")
+
+
+def _whole_program(text: str) -> Optional[str]:
+    """`DEEPVUE` / `UCT_JS` for a WHOLE JavaScript indicator on fewer than five lines (`MIN_CODE_STATEMENTS`), else None."""
+    if _statements(text) < MIN_CODE_STATEMENTS or not _COMPUTE_PART.search(text):
         return None
+    if _DEEPVUE_OWN.search(text):
+        return DEEPVUE
+    if _UCT_JS_MARK.search(text) and _UCT_JS_COMPUTE.search(text):
+        return UCT_JS
+    return None
+
+
+def kind_of(message: Any) -> Optional[str]:
+    """`DEEPVUE`, `UCT_JS` or `PINE` when the message IS pasted code of that platform, else None (chat)."""
+    if not isinstance(message, str):
+        return None
+    if not _code_shaped(message):
+        return _whole_program(message)
     if _DEEPVUE_OWN.search(message):
         return DEEPVUE
     if _UCT_JS_MARK.search(message) and _UCT_JS_COMPUTE.search(message):
@@ -73,7 +136,7 @@ def kind_of(message: Any) -> Optional[str]:
 def pine_of(message: str) -> str:
     """The Pine script inside a message: from its version line (or its first declaration) to the end."""
     # (the version line may follow the member's own words on the same line: "Convert this script: //@version=5")
-    m = re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^\s*(?:indicator|study|strategy)\s*\(", message)
+    m = re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^[^\S\n]*(?:indicator|study|strategy)\s*\(", message)
     return message[m.start():].strip() + "\n" if m else message
 
 
@@ -202,7 +265,7 @@ _TO_PINE_VERSION = re.compile(r"\bto\s+(?:pine\s*(?:script)?\s*)?v\d\b", re.I)
 
 
 def _code_start(message: str) -> int:
-    m = (re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^\s*(?:indicator|study|strategy)\s*\(", message)
+    m = (re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^[^\S\n]*(?:indicator|study|strategy)\s*\(", message)
          or re.search(r"globalThis\s*\.\s*indicator", message))
     return m.start() if m else 0
 
@@ -210,7 +273,11 @@ def _code_start(message: str) -> int:
 def js_of(message: str) -> str:
     """The UCT JavaScript program inside a message: from its `indicator({` to the end."""
     m = _UCT_JS_MARK.search(message) if isinstance(message, str) else None
-    return message[m.start():].strip() + "\n" if m else (message or "")
+    if not m:
+        return message or ""
+    source = message[m.start():].strip()
+    # (2026-12-22) the closing newline is never the one character that takes a program past the engine's limit
+    return source + ("\n" if len(source) < js_max_chars() else "")
 
 
 def instruction_of(message: Any) -> str:
@@ -230,7 +297,7 @@ def asks_to_convert(message: Any) -> bool:
     """Do the member's own words (before the pasted script) ask for a native conversion?"""
     if not isinstance(message, str) or kind_of(message) != PINE:
         return False
-    m = re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^\s*(?:indicator|study|strategy)\s*\(", message)
+    m = re.search(r"//\s*@version\s*=", message) or re.search(r"(?m)^[^\S\n]*(?:indicator|study|strategy)\s*\(", message)
     said = message[:m.start()] if m else ""
     return bool(_CONVERT_ASK.search(said)) and not _TO_PINE_VERSION.search(said)
 

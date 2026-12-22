@@ -251,7 +251,7 @@ def remove(sym: str, night: int, rows: Dict[int, tuple], plan: Dict[str, list]) 
                                         "l IS ? AND c IS ? AND v IS ?", (sym, tf, int(k), *r[1:6]))
                         post = (None,) * 5
                     else:
-                        post = (float(p["o"]), float(p["h"]), float(p["l"]), float(p["c"]), int(p["v"] or 0))
+                        post = tuple(bs.stored_image(p))     # (2026-12-22) at the store's grain, as the doors store it
                         cur = c.execute("UPDATE ohlcv SET o=?, h=?, l=?, c=?, v=? WHERE ticker=? AND tf=? AND ts=? AND "
                                         "o IS ? AND h IS ? AND l IS ? AND c IS ? AND v IS ?",
                                         (*post, sym, tf, int(k), *r[1:6]))

@@ -92,10 +92,11 @@ def test_the_script_draws_exactly_the_objects_the_case_gates_on():
     assert any(p.get("style") == "line" and not p.get("hidden") for p in d["plots"])
 
 
-def test_the_case_signs_no_pixel_count_and_says_why():
+def test_the_case_signs_its_exact_pixel_count():
+    # (2026-12-22) the baseline holds still now (StockChart's owed future axis), so the picture is gated to the pixel too
     case = _case()
-    assert case.get("expect") is None
-    assert "2,329" in case["unsignedPixelsReason"]
+    assert case["expect"] == 47070
+    assert "unsignedPixelsReason" not in case
 
 
 # ─── the gate ────────────────────────────────────────────────────────────────
@@ -166,7 +167,8 @@ def test_unsignedPixelsReason_can_never_switch_a_gate_off(cp, case):
 def test_the_draws_file_loads_through_the_same_construction_main_uses(cp):
     (case,) = cp.load_cases(ROOT / "tools" / "chart_parity_draws_cases.json", None, False)
     entry = cp.case_entry(case, tolerance=0, expect=None)
-    assert entry["expect_objects_b"] == {"ids": IDS} and entry["unsigned_pixels_reason"]
+    assert entry["expect_objects_b"] == {"ids": IDS} and entry["unsigned_pixels_reason"] is None
+    assert entry["expect"] == 47070   # (2026-12-22) signed: the baseline holds still since StockChart's owed future axis
     assert entry["expect_provenance"] == [[None, "inst:u_7a11d4a3c0de:0::x"]]
 
 

@@ -14,6 +14,10 @@ This module owns both halves of the server side:
   * `perform(...)`   the two background buttons. The app calls it natively, outside the WebView, so the member's
     cookie is not there: it authenticates with the scoped extension token the Home Screen widgets use
     (`app_extensions`, scope `app:alerts:act`). No new credential, no new table.
+  * `for_bell_row(...)` the same buttons for the DESKTOP app's own toasts, served on each `GET /api/alerts` row. The
+    desktop shell HAS the member's session (the app's own browser session), so it runs Dismiss / Snooze through the
+    cookie twin `POST /api/alerts/action` (api/routers/alerts.py), which calls `perform` too: one function, two
+    doors, the same answers.
 
 SNOOZE IS AN INDICATOR-ALERT CONCEPT, AND ONLY THAT (checked 2026-12-21): `indicator_alert_service.snooze` is the one
 snooze on the server. A price alert is one-shot (it is switched off the moment it fires, so there is nothing left to
@@ -115,6 +119,28 @@ def describe(*, source: Any = None, alert: Optional[dict] = None, sym: Any = Non
         return out
     except Exception as e:  # noqa: BLE001 -- the alert matters more than its buttons
         _logger.warning("alert actions: could not describe (%s)", type(e).__name__)
+        return None
+
+
+def for_bell_row(row: Any) -> Optional[dict]:
+    """The buttons of one bell row, for the DESKTOP app (uct-desktop capability `notification-actions`), or None.
+
+    The desktop app has no push: its alert bell asks the shell to draw a Windows toast for each new row
+    (`alert-notify`), and `GET /api/alerts` serves this beside each row so that toast carries the same buttons a phone
+    draws for the same alert. It is `describe` fed from the row, with exactly the inputs the fire sites pass it
+    (`watchlist_alert_service`): the row is the `alert`, its `type` the source, its `data.symbol` the ticker, its
+    `data` the data, and a price alert's `data.research_url` (its exact chart, `/charts?sym=..&alert=<id>`) the chart.
+    One rule, one authority: a change to `describe` reaches the phones and the desktop together.
+    Never raises: the feed must load with or without its buttons."""
+    try:
+        if not isinstance(row, dict):
+            return None
+        d = row.get("data") if isinstance(row.get("data"), dict) else {}
+        source = row.get("type")
+        chart = d.get("research_url") if source == "price_alert" else None
+        return describe(source=source, alert=row, sym=d.get("symbol"), data=d, chart=chart)
+    except Exception as e:  # noqa: BLE001 -- the feed matters more than its buttons
+        _logger.warning("alert actions: could not describe a bell row (%s)", type(e).__name__)
         return None
 
 

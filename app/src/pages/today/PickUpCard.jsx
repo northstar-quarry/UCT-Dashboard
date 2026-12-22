@@ -29,16 +29,24 @@ function readDismissed() {
 function readRows() {
   try { return Math.max(0, Math.min(3, Number(localStorage.getItem(PICKUP_ROWS_KEY)) || 0)) } catch { return 0 }
 }
+// A count is written for "no card" too ('0'): the key missing means only that this device has never had an answer.
 function writeRows(n) {
-  try {
-    if (n > 0) localStorage.setItem(PICKUP_ROWS_KEY, String(n))
-    else localStorage.removeItem(PICKUP_ROWS_KEY)
-  } catch { /* private mode: no room is held next time */ }
+  try { localStorage.setItem(PICKUP_ROWS_KEY, String(Math.max(0, Math.min(3, n)))) } catch { /* private mode: no room is held next time */ }
+}
+
+// ⭐ (Lane M3, 2026-12-22) THE FIRST LAUNCH ON A DEVICE. With nothing remembered here, no room can be held, and the card
+// of a member who uses another device landed above the whole page: measured cold on the live site (phone profile, 4x CPU
+// + Fast 4G), Today's layout shift was 0.24 to 0.65, all of it this card (238 px) arriving 0.3 s after the widgets. So
+// Today keeps its widgets laid out but unseen until this answer (or Today's cap), and nothing visible moves.
+/** True when this device has never had a Pick up answer (Today then waits for it before showing its widgets). */
+export function pickUpUnknownHere() {
+  try { return localStorage.getItem(PICKUP_ROWS_KEY) === null } catch { return false }
 }
 
 const ago = (at) => { const t = timeAgoShort(at); return t && t !== 'now' ? `${t} ago` : t }
 
-export default function PickUpCard() {
+/** `onSettled()`: called once the card knows what it is (answered, failed, or no read to make). */
+export default function PickUpCard({ onSettled } = {}) {
   const auth = useContext(AuthContext)
   const navigate = useNavigate()
   const deviceId = useMemo(() => placeDeviceId(), [])
@@ -52,6 +60,8 @@ export default function PickUpCard() {
   const answered = data !== undefined
   const shown = places.length
   useEffect(() => { if (answered) writeRows(shown) }, [answered, shown])
+  const settled = answered || !!error || !key
+  useEffect(() => { if (settled) onSettled?.() }, [settled, onSettled])
   // Still loading, and this device drew the card last time: its room, empty. A failed read holds nothing.
   if (!answered && !error && key && held > 0) {
     return <div className={styles.pickUpHold} style={{ '--pickup-rows': held }} aria-hidden="true" data-today-pickup-hold="" />

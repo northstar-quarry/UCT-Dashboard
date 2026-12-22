@@ -3,7 +3,7 @@
 import { render, screen, act } from '@testing-library/react'
 import { test, expect, vi, beforeEach } from 'vitest'
 import useSWR, { mutate } from 'swr'
-import { writeListIntoCaches, addItemInCaches, removeItemInCaches, isListsKey } from './watchlistCache'
+import { writeListIntoCaches, addItemInCaches, removeItemInCaches, reorderItemsInCaches, isListsKey } from './watchlistCache'
 
 const FULL = '/api/watchlists'
 const SLIM = '/api/watchlists?include_items=0&include_prebuilt=0'
@@ -111,4 +111,25 @@ test('the MON envelope under the shared key: a created list, an added item and a
   await act(async () => { await removeItemInCaches('b', 'y1') })
   expect(screen.getByTestId('env').textContent).toBe('a:AAPL,MSFT b:')
   expect(screen.getByTestId('at').textContent).toBe('7')
+})
+
+// Top-tier audit #2: the Edit order mode's write puts the list's items in the new order in every full read at once (so
+// closing the mode does not flash the old order back), keeps the list's place among the lists (a reorder does not bump
+// updated_at), leaves the slim read's count alone, and a second call with the old order is the rollback.
+test('a reorder lays the items out in the new order at once, nothing refetched, and the old order puts them back', async () => {
+  await mount()
+  await act(async () => { await writeListIntoCaches({ id: 'b', name: 'B', items: [{ id: 'y1', sym: 'KO' }] }) })
+  await act(async () => { await addItemInCaches('b', { id: 'y2', sym: 'PEP' }) })
+  await act(async () => { await addItemInCaches('b', { id: 'y3', sym: 'MNST' }) })
+  const before = fetches
+  expect(screen.getByTestId('full').textContent).toBe('b:KO,PEP,MNST a:AAPL')
+  await act(async () => { await reorderItemsInCaches('b', ['y3', 'y1', 'y2']) })
+  expect(screen.getByTestId('full').textContent).toBe('b:MNST,KO,PEP a:AAPL')
+  expect(screen.getByTestId('slim').textContent).toBe('b:3 a:1')
+  // an id the order does not name keeps its place after the named ones
+  await act(async () => { await reorderItemsInCaches('b', ['y2']) })
+  expect(screen.getByTestId('full').textContent).toBe('b:PEP,MNST,KO a:AAPL')
+  await act(async () => { await reorderItemsInCaches('b', ['y1', 'y2', 'y3']) })
+  expect(screen.getByTestId('full').textContent).toBe('b:KO,PEP,MNST a:AAPL')
+  expect(fetches).toBe(before)
 })

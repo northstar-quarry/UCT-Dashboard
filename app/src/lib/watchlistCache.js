@@ -84,6 +84,23 @@ export function removeItemInCaches(listId, itemId) {
   ]).then(() => (removed ? swrMutate((k) => isListsKey(k) && slimKey(k), (data) => mapList(data, listId, (w) => ({ ...w, item_count: Math.max(0, (Number(w.item_count) || 0) - 1) })), { revalidate: false }) : null)).catch(() => {})
 }
 
+/** List `listId`'s items put in `itemIds` order (the reorder write, top-tier audit #2), everywhere at once. A reorder
+ *  does not bump the list's updated_at on the server, so the list keeps its place among the lists. Item ids the order
+ *  does not name keep their relative place after the named ones. A failed write is rolled back by calling it again with the old order. */
+export function reorderItemsInCaches(listId, itemIds) {
+  if (listId == null || !Array.isArray(itemIds)) return Promise.resolve()
+  const rank = new Map(itemIds.map((id, i) => [String(id), i]))
+  return swrMutate((k) => isListsKey(k) && !slimKey(k), (data) => mapList(data, listId, (w) => {
+    const items = Array.isArray(w.items) ? w.items : []
+    const next = items.slice().sort((a, b) => {
+      const ra = rank.has(String(a?.id)) ? rank.get(String(a?.id)) : Infinity
+      const rb = rank.has(String(b?.id)) ? rank.get(String(b?.id)) : Infinity
+      return ra === rb ? 0 : (ra < rb ? -1 : 1)
+    })
+    return next.every((x, i) => x === items[i]) ? w : { ...w, items: next }
+  }), { revalidate: false })
+}
+
 function mapList(data, listId, fn, front = false) {
   return inBody(data, (rows) => mapRows(rows, listId, fn, front))
 }

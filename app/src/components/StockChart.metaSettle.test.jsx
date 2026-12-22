@@ -192,8 +192,14 @@ describe('a metadata answer settles only the board its bars are painted on', () 
 
   it('3. the final state after every step is master\'s: rows held, visible ranges, price-scale ranges', () => {
     expect(Object.keys(fixed.states)).toEqual(Object.keys(master.states))
-    // CONTROL: the state tells pictures apart (every step's differs from every other step's)
-    expect(new Set(Object.values(master.states)).size).toBe(Object.keys(master.states).length)
+    // CONTROL: the state tells pictures apart (every step's differs from every other step's)... except the return to the
+    // first load's name and timeframe, which must be the first load's picture EXACTLY. Until 2026-12-22 the two differed
+    // only by the future-axis line the first load never set (its effect ran before the chart existed)
+    // (2026-12-22, look-the-same (c): a future-axis write that found no chart is OWED and paid by the pass that makes it, `_futureWsOwedRef`)
+    const RETURN = STEPS[4][0]
+    expect(master.states[RETURN]).toBe(master.states['load AAA 30m'])
+    const others = Object.keys(master.states).filter((k) => k !== RETURN)
+    expect(new Set(others.map((k) => master.states[k])).size).toBe(others.length)
     for (const k of Object.keys(master.states)) {
       expect(fixed.states[k].length, k).toBeGreaterThan(1000)
       if (fixed.states[k] !== master.states[k]) throw new Error(`the state after "${k}" differs from master's`)
@@ -204,7 +210,9 @@ describe('a metadata answer settles only the board its bars are painted on', () 
     const got = Object.fromEntries(counts.fixed.filter((s) => s.label !== 'unmount')
       .map((f, i) => [f.label, `${counts.master[i].calls}/${counts.master[i].full} -> ${f.calls}/${f.full}`]))
     expect(got).toEqual({
-      'load AAA 30m': '6/1 -> 6/1',
+      // the load sets the future-axis line too (one setData, one FULL update; until 2026-12-22 '6/1 -> 6/1', the line's
+      // effect ran before the chart existed) (2026-12-22, look-the-same (c): a future-axis write that found no chart is OWED and paid by the pass that makes it, `_futureWsOwedRef`)
+      'load AAA 30m': '7/2 -> 7/2',
       [STEPS[0][0]]: '7/3 -> 7/3',
       // the two 1m windows hold the same 750 minutes (both index steps leave 750 rows): no FULL update at all
       [STEPS[1][0]]: '13/2 -> 6/0',

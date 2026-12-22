@@ -43,22 +43,66 @@ export const GLYPH_OF = Object.freeze({
 export const GLYPH_PX = 12
 export const GLYPH_GAP = 4
 const NATIVE_GLYPH = Object.freeze({ circle: 'circle', square: 'square', arrowUp: 'arrowup', arrowDown: 'arrowdown' })
-// a mark at the pane's edge is never LWC's: its markers have no such place
-const isNative = (m) => !m.edge && LWC_MARKER_SHAPES.includes(m.shape)
+
+/** ⭐⭐ (2026-12-22, the 8-marker scoring against Deepvue's own pictures: AMD 1D, 280 bars in view) A PORTED DEEPVUE
+ *  PROGRAM'S MARKER STANDS AT DEEPVUE'S OWN SIZE. Deepvue declares a marker's size in pixels (`size: 7`); the lane kept
+ *  only the named size it falls in ('tiny' at 8 or less), and a circle went to LWC's own markers, whose smallest is 7 px:
+ *  574's 5 px dots drew about twice Deepvue's size, 494's 7 px ones 8.1 px across against Deepvue's 5.8.
+ *  Measured as INK, the same way on both pictures (each pixel's share of the mark's colour over the background, summed
+ *  round the mark, as the diameter of a circle of that area; css px), Deepvue's beside ours at 0.72 x size:
+ *    494 circle 7: Deepvue 5.79, ours 5.08 (x 1.14) · 574 circle 5: 4.49, 3.68 (x 1.22) · 427 triangle 6: 7.60, 6.61 (x 1.15).
+ *    0.72 x the median ratio 1.15 = 0.83 x size. (A first fit by each mark's solid core alone, 0.717, read the
+ *    antialiased edge as background on one picture and not the other: a ratio on one instrument cancels that.)
+ *    stand:  centre to the bar's low / high: 5 -> 7.8, 6 -> 9.0, 7 -> 8.7, 8 -> 10.6.
+ *            Least squares: 3.6 + 0.83 x size (RMS 0.45 px; a fixed gap or a pure multiple misses by 0.8).
+ *  Only the shapes measured: circles and triangles. Every other shape, a Pine size ('tiny' ... 'huge', a multiplier) and a
+ *  JavaScript one keep the chart's own sizes (`GLYPH_PX`, LWC's markers): `marker.px` is set by the Deepvue facade alone
+ *  (`jsLane/prelude.js`). */
+export const DV_SIDE_PER_PX = 0.83
+export const DV_STAND_AT = 3.6
+export const DV_STAND_PER_PX = 0.83
+const DV_SIZED = new Set(['circle', 'triangleUp', 'triangleDown'])
+/** The side a Deepvue-sized mark is drawn at, or null for every other mark. */
+export const dvSide = (m) => (m && Number.isFinite(m.px) && m.px > 0 && DV_SIZED.has(m.shape) ? DV_SIDE_PER_PX * m.px : null)
+/** Its centre's distance from the bar's high (above) or low (below). */
+export const dvStand = (m) => DV_STAND_AT + DV_STAND_PER_PX * m.px
+
+// a mark at the pane's edge is never LWC's: its markers have no such place; nor is one at Deepvue's size (LWC's have a floor)
+const isNative = (m) => !m.edge && dvSide(m) === null && LWC_MARKER_SHAPES.includes(m.shape)
+
+/** ⭐ (2026-12-22, flag-top, measured on Deepvue's AMD 1D: #213's flags) A TOP ROW'S CENTRE: this far under the pane's top. */
+export const EDGE_ROW_PX = 10
+/** A top-row mark under the legend's ink stands this far below the ink's bottom (its top edge). */
+export const EDGE_DROP_GAP = 4
 
 /**
  * ⭐ (2026-12-12, lane V) WHERE A MARK AT THE PANE'S EDGE STANDS: its centre's y. Pine's `location.top` / `location.bottom` put
  * a `plotshape` in one row along the edge, whatever the bars do. ⚰️ The chart stood it on its bar, so a row of squeeze dots
  * ran up and down with the histogram under it.
- * The row stands in the empty margin the price scale keeps at that edge, next to the data: on the price chart the very top
- * belongs to the toolbar. With no margin it stands at the edge itself.
+ * The bottom row stands in the empty margin the price scale keeps at that edge, next to the data; with no margin, at the
+ * edge itself. ⭐ (2026-12-22, flag-top) The TOP row stands EDGE_ROW_PX under the pane's top, as Deepvue's and TradingView's
+ * do. ⚰️ It stood in the scale's top margin, far down a tall pane, because the very top was the legend's: a flag under the
+ * legend's ink now drops below it on its own (`underInkY`), and every other flag keeps the row.
  * @param side    'top' | 'bottom'   @param s the mark's height in px
  * @param height  the pane's height  @param margins the scale's `scaleMargins`, or null
  */
 export function edgeRowY(side, s, height, margins) {
+  if (side === 'top') return Math.max(EDGE_ROW_PX, s / 2 + 1)
   const share = margins && Number.isFinite(margins[side]) ? margins[side] : 0
   const off = Math.max(GLYPH_GAP + s / 2, share * height - GLYPH_GAP - s / 2)
   return side === 'top' ? off : height - off
+}
+
+/**
+ * A top-row mark's y where the legend's ink may cover it: it moves only when its own box (x +- half, y +- half) meets one
+ * of the ink's LINES (ragged: a short last line covers only its own width), and then stands just below that line, and
+ * below the next line it would meet there, until it meets none.
+ * @param lines the legend's ink lines over this pane, in its coordinates (`legendInk.linesIn`), or null
+ */
+export function underInkY(x, half, y, lines) {
+  const at = (lines || []).filter((l) => x + half > l.left && x - half < l.right).sort((p, q) => p.top - q.top)
+  for (const l of at) if (l.top < y + half && l.bottom > y - half - EDGE_DROP_GAP) y = Math.max(y, l.bottom + EDGE_DROP_GAP + half)
+  return y
 }
 
 /**
@@ -102,6 +146,32 @@ export function paintTextLabel(ctx, mk, x, cy, up, scale = 1) {
   ctx.fillText(String(mk.text), x, bTop + h / 2)
 }
 
+/** The side of a glyph as it is drawn: at Deepvue's own size where the mark has one, else GLYPH_PX times its size. */
+export const markSide = (mk) => dvSide(mk) ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+
+/**
+ * ⭐ (2026-12-22, N041) THE MARKS OF AN EDGE ROW STAND APART. Every mark of a row has the same y, so a signal true on every
+ * bar drew 12 px glyphs 4 px apart: one solid band. From the newest back, a row's mark is drawn only when it is at least
+ * its own side and `gap` px from the last one drawn in that row. The newest is always drawn, and a mark that stands on its
+ * bar is never touched. Only what is PAINTED is thinned: zooming in brings every mark back.
+ * @param marks ascending by time   @param timeToX `(t) => x | null`   @param sideOf `(mark) => px`
+ */
+export function spacedEdgeMarks(marks, timeToX, sideOf, gap = 2) {
+  const lastX = { top: Infinity, bottom: Infinity }
+  const out = []
+  for (let i = marks.length - 1; i >= 0; i -= 1) {
+    const mk = marks[i]
+    const x = mk.edge ? timeToX(mk.time) : null
+    if (Number.isFinite(x)) {
+      // 0.01: bar positions are floats, and a row spaced exactly side + gap must not lose marks to rounding
+      if (lastX[mk.edge] - x < sideOf(mk) + gap - 0.01) continue
+      lastX[mk.edge] = x
+    }
+    out.push(mk)
+  }
+  return out.reverse()
+}
+
 function glyphText(ctx, mk, x, cy, s, under, rows = null) {
   ctx.font = '11px sans-serif'
   ctx.textAlign = 'center'
@@ -124,13 +194,15 @@ export function paintGlyphMarkers(ctx, markers, m) {
   const rows = createTextRows()
   for (const mk of markers) {
     if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
-    const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded ? NATIVE_GLYPH[mk.shape] : null)
+    const dv = dvSide(mk)
+    const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded || dv !== null ? NATIVE_GLYPH[mk.shape] : null)
     if (!glyph) continue
     const x = m.timeToX(mk.time)
     if (mk.edge) {
       if (x == null || !Number.isFinite(m.height)) continue
-      const side = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
-      const y = edgeRowY(mk.edge, side, m.height, m.margins || null)
+      const side = markSide(mk)
+      const row = edgeRowY(mk.edge, side, m.height, m.margins || null)
+      const y = mk.edge === 'top' ? underInkY(x, side / 2, row, m.topInk) : row
       ctx.save()
       drawShape(ctx, glyph, x, y, side, mk.color || '#2962FF')
       // its words go inward, where there is room
@@ -146,7 +218,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const bar = valued ? held : own !== null ? { high: own, low: own, value: own }
       : (Number.isFinite(mk.stand) ? { high: mk.stand, low: mk.stand, value: mk.stand } : null)
     if (x == null || !bar) continue
-    const s = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+    const s = markSide(mk)
     const hi = Number.isFinite(bar.high) ? bar.high : bar.value
     const lo = Number.isFinite(bar.low) ? bar.low : bar.value
     const pos = mk.position || 'aboveBar'
@@ -162,7 +234,8 @@ export function paintGlyphMarkers(ctx, markers, m) {
       ctx.restore()
       continue
     }
-    const cy = pos === 'aboveBar' ? yRef - GLYPH_GAP - s / 2 : pos === 'belowBar' ? yRef + GLYPH_GAP + s / 2 : yRef
+    const off = dv !== null ? dvStand(mk) : GLYPH_GAP + s / 2
+    const cy = pos === 'aboveBar' ? yRef - off : pos === 'belowBar' ? yRef + off : yRef
     ctx.save()
     drawShape(ctx, glyph, x, cy, s, mk.color || '#2962FF')
     if (mk.text) glyphText(ctx, mk, x, cy, s, pos === 'belowBar', rows)
@@ -205,21 +278,39 @@ export function marksInView(markers, range) {
 }
 
 /** A series primitive drawing the extended-shape markers on the series it is attached to. */
-export function createGlyphPrimitive() {
+export function createGlyphPrimitive({ legendInk = null } = {}) {
   let markers = []
+  let unlisten = null
   let series = null
   let chart = null
   let requestUpdate = null
-  let cache = { len: -1, last: null, map: null }
+  // ⭐⭐ (2026-12-22, set d long_conversation-D005: an indicator's 'above' marks painted 380 px under its line) THE HOST'S
+  // VALUES CAN CHANGE WHILE ITS LENGTH AND ITS LAST TIME DO NOT: the deep history lands (a running total starts years
+  // earlier), a setting is changed, the forming bar moves. The values were kept until the length or the last time changed,
+  // so the marks kept the old heights. The series says when its data changed; until then nothing is read again (a pan costs
+  // no reading). A host that cannot say is read on every paint.
+  let values = null
+  let listens = false
+  const onData = () => { values = null }
+  let spaced = false
+  let kept = null
+  // The marks to paint. The row is thinned over the WHOLE list, and again only when the zoom, the marks or the bars change:
+  // thinned from the marks in view, or on every frame, a pan would make the row's marks jump from bar to bar.
+  const toPaint = (ts, map, timeToX) => {
+    if (!spaced) return markers
+    let zoom = null
+    try { zoom = ts.options().barSpacing } catch { zoom = null }
+    if (kept && zoom != null && kept.zoom === zoom && kept.of === markers && kept.map === map) return kept.list
+    kept = { zoom, of: markers, map, list: spacedEdgeMarks(markers, timeToX, markSide) }
+    return kept.list
+  }
   const barMap = () => {
+    if (listens && values) return values
     let data = []
     try { data = series.data() || [] } catch { data = [] }
-    const lastT = data.length ? data[data.length - 1].time : null
-    if (cache.map && cache.len === data.length && cache.last === lastT) return cache.map
-    const map = new Map()
-    for (const d of data) map.set(d.time, { high: d.high, low: d.low, value: Number.isFinite(d.value) ? d.value : d.close })
-    cache = { len: data.length, last: lastT, map }
-    return map
+    values = new Map()
+    for (const d of data) values.set(d.time, { high: d.high, low: d.low, value: Number.isFinite(d.value) ? d.value : d.close })
+    return values
   }
   const paneView = {
     zOrder: () => 'top',
@@ -232,9 +323,15 @@ export function createGlyphPrimitive() {
         try { margins = series.priceScale().options().scaleMargins || null } catch { margins = null }
         let range = null
         try { range = ts.getVisibleRange() } catch { range = null }
-        target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(markers, range), {
-          height: mediaSize ? mediaSize.height : null, margins,
-          timeToX: (t) => { try { return ts.timeToCoordinate(t) } catch { return null } },
+        // the legend's ink over this pane, asked only when a top row is drawn (`legendInk.js`: kept until the legend changes)
+        let topInk = null
+        if (legendInk && markers.some((mk) => mk.edge === 'top')) {
+          try { topInk = legendInk.linesIn(series.getPane().getHTMLElement()) } catch { topInk = null }
+        }
+        const timeToX = (t) => { try { return ts.timeToCoordinate(t) } catch { return null } }
+        target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(toPaint(ts, map, timeToX), range), {
+          height: mediaSize ? mediaSize.height : null, margins, topInk,
+          timeToX,
           priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
           barAt: (t) => map.get(t) || null,
         }))
@@ -245,11 +342,24 @@ export function createGlyphPrimitive() {
     primitive: {
       paneViews: () => [paneView],
       updateAllViews: () => {},
-      attached: (param) => { series = param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null },
-      detached: () => { series = null; chart = null; requestUpdate = null },
+      attached: (param) => {
+        series = param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null
+        values = null
+        try { if (series && typeof series.subscribeDataChanged === 'function') { series.subscribeDataChanged(onData); listens = true } } catch { listens = false }
+        // a legend that changes (a row added, the legend collapsed) repaints the top row
+        if (legendInk && typeof legendInk.listen === 'function') unlisten = legendInk.listen(() => { if (requestUpdate) requestUpdate() })
+      },
+      detached: () => {
+        if (unlisten) unlisten(); unlisten = null
+        if (listens) { try { series.unsubscribeDataChanged(onData) } catch { /* the series is gone */ } }
+        listens = false; series = null; chart = null; requestUpdate = null
+      },
     },
-    setMarkers(list) {
+    /** `spaceEdges`: a JavaScript indicator's edge rows are thinned to stand apart (`spacedEdgeMarks`); every mark is kept here. */
+    setMarkers(list, spaceEdges = false) {
       markers = Array.isArray(list) ? list : []
+      spaced = spaceEdges === true
+      kept = null
       if (requestUpdate) requestUpdate()
     },
     get markers() { return markers },
@@ -297,6 +407,16 @@ export function compactValue(v) {
   return Math.abs(v) >= 1000 ? formatCompact(v, { trim: true, absent: '' }) : formatNumberMax(Math.abs(v) < 0.005 ? 0 : v, { maxDecimals: 2, absent: '' })
 }
 
+/** ⭐⭐ (2026-12-21, capability N535: a trade's result on its exit marker read "0", "0.17", "-0.54") a PERCENT written on a
+ *  marker (`marker.textFormat`, from a percent output): two decimals and the % sign, so a small result is 0.17% and one
+ *  that rounds to nothing is 0.00% (never -0.00%); `signed` adds the + of a gain. */
+export function percentText(v, signed = false) {
+  if (!Number.isFinite(v)) return ''
+  const body = Math.abs(v).toFixed(2)
+  return `${Number(body) === 0 ? '' : v < 0 ? '-' : signed ? '+' : ''}${body}%`
+}
+const MARKER_TEXT = Object.freeze({ pct: (v) => percentText(v, false), signedPct: (v) => percentText(v, true) })
+
 export function markersFor({ column, times, marker, color,
   condColumn = null, colorUp = null, colorDown = null, unknownNone = false, colourAt = null, textColumn = null, textFormat = null,
   scaleColumn = null, atColumn = null, standColumn = null }) {
@@ -341,11 +461,17 @@ export function markersFor({ column, times, marker, color,
     if (marker.text) m.text = marker.text
     // ⭐⭐ (2026-11-29) the label's value on THIS bar (`marker.textFrom`); a bar with no value keeps the fixed text only
     if (textColumn && i < textColumn.length && Number.isFinite(textColumn[i])) {
-      // (2026-12-21) in its output's own unit: a percent output writes a percent (`markerValueText.js`)
-      const shown = textFormat ? markerPercentText(textColumn[i], textFormat) : compactValue(textColumn[i])
+      // (2026-12-21) in its output's own unit: a percent output writes a percent (`markerValueText.js`). A script that
+      // DECLARES its output a result (`format: 'signedPercent'` -> `marker.textFormat: 'signedPct'`) is signed whatever
+      // its name; a marker with no format handed in keeps the script's own (`MARKER_TEXT`)
+      const own = MARKER_TEXT[marker.textFormat]
+      const shown = marker.textFormat === 'signedPct' ? own(textColumn[i])
+        : textFormat ? markerPercentText(textColumn[i], textFormat)
+        : own ? own(textColumn[i]) : compactValue(textColumn[i])
       m.text = marker.text ? `${marker.text} ${shown}` : shown
     }
     if (Number.isFinite(marker.size)) m.size = marker.size
+    if (Number.isFinite(marker.px) && marker.px > 0) m.px = marker.px
     // (2026-12-20, N041) where the host has no point on this bar, the value the glyph stands on (`binder.glyphStandColumn`)
     if (standColumn && i < standColumn.length && Number.isFinite(standColumn[i])) m.stand = standColumn[i]
     if (arrow) {
@@ -383,16 +509,16 @@ export function valuedTimes(series) {
   return out
 }
 
-export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false } = {}) {
+export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false, legendInk = null } = {}) {
   let controller = null
   let last = null
   let glyphs = null
   return {
-    set(all) {
+    set(all, { spaceEdges = false } = {}) {
       // ⚠️ A NO-OP WRITE IS SKIPPED. Markers are re-derived on every bind, and
       // a chart that re-sets an identical list on every 250ms bar tick spends
       // its frame budget redrawing the same glyphs.
-      const sig = JSON.stringify(all)
+      const sig = (spaceEdges ? 'spaced:' : '') + JSON.stringify(all)
       if (sig === last) return
       last = sig
       // ⭐ 3c: LWC's four shapes stay LWC markers; every other shape goes to the glyph primitive on the same series
@@ -406,10 +532,10 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       const markers = all.filter((m) => native(m) && !stranded(m))
       const extended = all.filter((m) => !native(m)).concat(all.filter(stranded).map((m) => ({ ...m, stranded: true })))
       if (extended.length && !glyphs && typeof attachGlyphs === 'function') {
-        glyphs = createGlyphPrimitive()
+        glyphs = createGlyphPrimitive({ legendInk })
         try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }
       }
-      if (glyphs) glyphs.setMarkers(extended)
+      if (glyphs) glyphs.setMarkers(extended, spaceEdges)
       if (!controller) {
         if (!markers.length) return
         // window-aware: only the markers inside the chart's render window reach the plugin (chart/windowedChart.js)

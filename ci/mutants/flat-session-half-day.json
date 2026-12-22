@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "queue item 4 (2026-12-22): bar.trade's flat: 'session' trades to the exchange's close, 13:00 on a half day (__parts.closeMinute), not the clock's 16:00: the 12:55 bar is the session's last (__sessionEnds), and the 13:00-16:00 bars, still bar.session.regular, are no session for the trade (__tradeRegular: the fallback's two checks and the entry check).",
+ "mutants": [
+  {
+   "id": "HD-1",
+   "mutant": "the last bar is found by 16:00 again (a half day's 12:55 closes nothing)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "s.minute + res.minutes >= __parts.closeMinute(s.day)",
+   "to": "s.minute + res.minutes >= 960",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTradeFlatSameBar.test.js",
+   "expectRed": "THE HALF DAY (Fri 27 Nov, 13:00 close)"
+  },
+  {
+   "id": "HD-2",
+   "mutant": "the trade's session runs to 16:00 again (an after-13:00 entry is taken; the fallback misses the half day's end)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "s.minute < __parts.closeMinute(s.day));",
+   "to": "s.minute < 960);",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTradeFlatSameBar.test.js",
+   "expectRed": "nor an entry after 13:00 at a price other than the close"
+  },
+  {
+   "id": "HD-3",
+   "mutant": "the entry check reads the clock's regular again",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (!__tradeRegular(sc) || (px === c && __sessionEnds(__i)))",
+   "to": "if (!sc || !sc.regular || (px === c && __sessionEnds(__i)))",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTradeFlatSameBar.test.js",
+   "expectRed": "nor an entry after 13:00 at a price other than the close"
+  },
+  {
+   "id": "HD-4",
+   "mutant": "the fallback reads the clock's regular again",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (__tradeRegular(sp) && (!__tradeRegular(sn) || sn.day !== sp.day) && t.bar <= __i - 1) {",
+   "to": "if (sp && sp.regular && (!sn || !sn.regular || sn.day !== sp.day) && t.bar <= __i - 1) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneTradeFlatSameBar.test.js",
+   "expectRed": "its 12:55 bar missing"
+  }
+ ]
+}

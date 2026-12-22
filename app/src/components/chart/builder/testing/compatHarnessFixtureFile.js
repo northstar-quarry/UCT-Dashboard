@@ -1,4 +1,7 @@
-// app/src/components/chart/builder/compatHarnessFixtureFile.js
+// app/src/components/chart/builder/testing/compatHarnessFixtureFile.js
+//
+// (2026-12-22) Under testing/: it imports vitest's `expect` and only the compat harness tests import it, so it is a test
+// helper, and `screener/reachable.test.js` (which walks from App.jsx) counts testing/ as test infrastructure.
 //
 // ⛔ A TEST DOES NOT WRITE A TRACKED FILE. The compatibility harness fixtures (`compatHarness.level*Fixture.test.js`)
 // used to write their result records, and one case of `tools/chart_parity_cases.json`, on EVERY run: when the builder's

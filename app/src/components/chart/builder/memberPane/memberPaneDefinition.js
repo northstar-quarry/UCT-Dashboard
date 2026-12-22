@@ -28,7 +28,7 @@ import { printFormula, translatePine, lexPine, blockStatements, parseWholeExpres
 import { withAlphaByte } from '../../designTokens'
 import { DEFAULT_SERIES_COLOUR } from '../../engine/pinePalette'
 import { THEME_FG } from '../../engine/objectTheme'
-import { paneGate, paneObjectsGate, runtimeRouteOf, runtimeFallbackOf, everyOutputAuthorHidden } from '../../engine/ast/paneGate'
+import { paneGate, paneObjectsGate, runtimeRouteOf, runtimeFallbackOf, runtimeConstantOf, everyOutputAuthorHidden } from '../../engine/ast/paneGate'
 import { runtimePaneEnabled } from '../../engine/runtimePaneGate'
 import { strategyBrokerEnabled } from '../../engine/strategyBrokerGate'
 import { registerStrategyBrokerGate } from '../../engine/strategyBrokerGateRegistry'
@@ -55,6 +55,7 @@ import { runtimeOwnObjectsOf, valueBuildDefersToDrawing } from './runtimeObjects
 import { runtimeFamilyLedger, FAMILY_WORDS } from './runtimeFamilyLedger'
 // ⭐⭐ ENGINE 53 — ONE row pairing for both lanes (the runtime document and the run half).
 import { pairRunRows } from './runRowPairing'
+import { outputDrawArgPlan } from './outputDrawArgs'
 import { runtimeInputSpecsOf, plotColourInputAt } from '../../engine/runtime/runtimeInputs'
 import { runtimeKillOf, runtimeNotGradedOf, runtimeSourceHash, runtimeFormingRefusalOf } from '../../engine/runtimeKill'
 import { hostKnownDivergenceOf } from '../../engine/hostKnownDivergence'
@@ -76,15 +77,17 @@ import {
   alertNoteForOutput, foldNotesForOutput, REQUIREMENT_NOTES,
 } from '../../engine/ast/parse'
 import { applyParamEdit } from '../paramEdit'
-import { buildDefinition } from '../BuilderSheet'
+import { buildDefinition } from '../buildDefinition'
 import { DOOR_VERSION } from '../../engine/memberDocumentMigration'
 import { evaluateFormula } from '../FormulaField'
-// ⭐⭐ THE PASTE WORKER (2026-11-20) — THE TWO IMPORTS ABOVE ARE THE PAGE'S, AND THE WORKER RESOLVES THEM TO THE PURE
-// MODULES. `BuilderSheet.jsx` and `FormulaField.jsx` re-export `buildDefinition` and `evaluateFormula` from
-// `../buildDefinition.js` and `../evaluateFormula.js` (the SAME functions, railed: `memberDoorWorkerGraph.test.js`).
-// On the page this door imports them as it always did, so the page's chunk graph (what every route loads first) is
-// unchanged; inside a WORKER bundle `vite.config.js::memberDoorWorkerPure` resolves these two specifiers to the pure
-// modules, so the member door's worker holds no React and no sheet.
+// ⭐⭐ THE PASTE WORKER (2026-11-20) — `../FormulaField` ABOVE IS THE PAGE'S, AND THE WORKER RESOLVES IT TO THE PURE
+// MODULE. `FormulaField.jsx` re-exports `evaluateFormula` from `../evaluateFormula.js` (the SAME function, railed:
+// `memberDoorWorkerGraph.test.js`); inside a WORKER bundle `vite.config.js::memberDoorWorkerPure` resolves it to the
+// pure module, so the member door's worker holds no React and no sheet.
+// ⛔⛔ (2026-12-22) `buildDefinition` COMES FROM `../buildDefinition`, NEVER THE `../BuilderSheet` BARREL. The sheet
+// imports this door (through the member pane), so importing the sheet back was a CYCLE: whichever module loaded first
+// decided whether `buildDefinition` was a function yet when the door ran (stockChartWiring B1, red on some CI runs).
+// No module the sheet reaches imports the sheet: `memberDoorNoSheetCycle.test.js`.
 import { BUILDER_INPUT_SCOPE, seriesNamesOf, memberInputKey, inputsFromFolded } from '../builderInputs'
 // ⭐⭐ e96 — a Pine `hline` drawn as the level it is, one authority for both doors.
 import { hlineGuides, hlineNotReproducedNote, hlineWithheldNote, hlineOrdinalOf } from '../../engine/hlineLevels'
@@ -745,10 +748,13 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     // verbatim (see `runtimeLaneDefinition`).
     if (runtimePaneEnabled()) {
       const routed = runtimeRouteOf(t)
-      if (routed || runtimeFallbackOf(t)) {
-        return runtimeLaneDefinition({
+      // ⭐⭐ (2026-12-21) …AND A SCRIPT WHOSE EVERY PLOT IS A CONSTANT IS ASKED OF IT TOO (`runtimeConstantOf`): the
+      // host lane translated it and offers no row (a constant is not a column to screen on), while the per-bar lane
+      // draws a constant and computes its colour. Its decline leaves this refusal as it was.
+      if (routed || runtimeFallbackOf(t) || runtimeConstantOf(t)) {
+        return withDrawingForm(runtimeLaneDefinition({
           source, id, name, t, hostReason: gate.reason, hostGuard: gate.guard, routed, no,
-        })
+        }), { source, id, name, t, enumInputs })
       }
     }
     return no(gate.reason, gate.guard, t)
@@ -1377,6 +1383,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // the member is told why.
   const withheld = new Set()
   drawable.forEach((o, i) => {
+    // ⭐ (pine/show-last-drawn) the row draws its last N bars only (`pine.js::outputShowLast`)
+    if (o && Number.isInteger(o.showLast) && o.showLast >= 0 && rows[i]) rows[i].showLast = o.showLast
     const d = o && o.displace
     if (!Number.isInteger(d) || d >= 0) return
     rows[i].displace = d
@@ -2132,6 +2140,53 @@ function routeByCost({ host, source, id, name, t, no }) {
   // (`engine/ordinaryForm.js`), built once, here. It is never stored.
   if (run.ok) return { ...run, costRoute: { moved: true, cost, ordinary: host.definition } }
   return { ...run, costRoute: { moved: false, cost, code: run.guard, why: run.reason } }
+}
+
+// ─── ⭐⭐ (2026-12-21) A PLOT THAT READS A DRAWING BACK, ON A CHART THAT DOES NOT START AT THE LISTING ────────────────
+//
+// `plot(label.get_y(array.last(marks)))` beside a `var` array of labels: the host lane holds every drawing of the script
+// (its object program is clean) and refuses the one plot (`pine:drawing`: a drawing answers with no number there), so the
+// script is saved as a run from the listing. On a chart whose bars do not reach the listing that run is refused whole
+// (`runtime:history-start`), and the labels the host lane draws on that very chart went with it.
+// So the answer carries what such a chart draws (`drawingForm`): the host document of the script WITHOUT those plots, its
+// drawings as the host lane draws them anywhere, and each plot named as not drawn. It is never stored; the chart picks
+// per chart (`engine/ordinaryForm.js`), exactly as it does for a costly script's ordinary form.
+// ⛔ ONLY WHEN (fail closed, else the answer is unchanged): the run is a listing run; the host lane's every refusal is
+// that plot refusal and every output is such a plot (a script with another row, a paint or an alert keeps its answer);
+// its object program holds every drawing step it attempted, and at least one; and the host door then draws it.
+const DRAWING_READ_GUARD = 'pine:drawing'
+/** The sentence a chart off the listing says of one withheld plot (`doorVerifyDrawings.WITHHELD_PART` reads it). */
+export function drawingFormWithheldNote(o) {
+  const title = o && typeof o.title === 'string' && o.title ? ` "${o.title.replace(/[`.]/g, '')}"` : ''
+  const at = o && Number.isInteger(o.line) ? ` (line ${o.line})` : ''
+  return `\`plot\`${title}${at} is not drawn on this chart: its value is read back from the script's drawings bar by bar, `
+    + "which only a run from the symbol's first bar can do, and this chart's bars do not start there. The drawings themselves are drawn."
+}
+function withDrawingForm(run, { source, id, name, t, enumInputs }) {
+  try {
+    const doc = run && run.ok === true ? run.definition : null
+    if (!doc || !doc.compute || doc.compute.kind !== 'runtime' || !doc.meta || doc.meta.runtimeHistory !== 'listing') return run
+    const outs = Array.isArray(t && t.outputs) ? t.outputs : []
+    const readsDrawing = (r) => !!r && r.guard === DRAWING_READ_GUARD
+    if (!outs.length || !outs.every((o) => o && o.kind === 'plot' && readsDrawing(o.refusal))) return run
+    const refusals = [...(Array.isArray(t.refusals) ? t.refusals : []), ...(t.refusal ? [t.refusal] : [])]
+    if (!refusals.length || !refusals.every(readsDrawing)) return run
+    if (((t.presentation && t.presentation.paints) || []).length) return run
+    const ops = t.objects && Array.isArray(t.objects.ops) ? t.objects.ops.length : 0
+    const diag = t.objectDiagnostics || {}
+    if (!(ops > 0) || !(diag.attemptedOps > 0) || diag.droppedOps !== 0 || paneObjectsGate(t).loss.verdict !== 'clean') return run
+    // the translation as the host lane answers the same script without those plots (a clean objects-only program:
+    // `paneGate`): `drawingForm.test.js` holds it to the door's own answer for that script, key for key
+    const drawn = memberPaneDefinitionWithin({ source, id, name, enumInputs, routeHostPartial: false,
+      translation: { ...t, ok: true, refusal: null, refusals: [], outputs: [], selected: -1 } })
+    const form = drawn && drawn.ok === true ? drawn.definition : null
+    if (!form || !form.compute || form.compute.kind !== 'ast' || !(form.objects && Array.isArray(form.objects.ops) && form.objects.ops.length)) return run
+    const withheld = outs.map((o) => ({ title: typeof o.title === 'string' ? o.title : null, line: Number.isInteger(o.line) ? o.line : null }))
+    const notes = outs.map((o) => ({ name: 'Not drawn on this chart', note: drawingFormWithheldNote(o) }))
+    return { ...run, drawingForm: { ordinary: { ...form, meta: { ...form.meta, disclosures: [...((form.meta && form.meta.disclosures) || []), ...notes] } }, withheld } }
+  } catch {
+    return run
+  }
 }
 
 /** Does the cost route move the host document onto this runtime answer? `{ok}`, or `{ok: false, code, why}` for the
@@ -3055,6 +3110,20 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   // author (`display = display.none` at the inputs' defaults) or withheld by name (`runtimeCandlePresentation`).
   // `candlesNotDrawn` on the answer, for a reader that grades a candle (the vendor harness).
   const candlesNotDrawn = []
+  // ⭐⭐ (2026-12-21) THE ARGUMENTS OF A PLOT THE HOST TRANSLATION NAMES AND NO OUTPUT RECORD CARRIES (`outputDrawArgs.js`):
+  // `show_last` changes what is on the pane: a window the host translation reads is on the record and the row carries it
+  // (`showLast`, engine 125); one it cannot read withholds the row by name. `trackprice` adds a price line to a plot
+  // drawn as TradingView draws it, and the row says what it is drawn without.
+  // ⚰️ None was read on this lane: a constant written with `show_last = 1` was a line across the whole chart.
+  // ⛔ One this reader cannot pin to a row: a withholding one declines the document by name, a naming one is said
+  // for the document.
+  const drawArgs = outputDrawArgPlan(source, t && t.outputs)
+  const drawArgLabel = new Map()
+  const drawArgLost = drawArgs.unplaced.find((u) => u.withholds)
+  if (drawArgLost) {
+    return decline('runtime:output-argument', `\`${drawArgLost.arg} =\` on a \`${drawArgLost.call}\` (line ${drawArgLost.line}) `
+      + 'changes which bars the plot is drawn on, and this lane could not tell which of its rows that is')
+  }
   for (const { o, index } of ofKind) {
     const ord = seen.get(o.kind) || 0
     seen.set(o.kind, ord + 1)
@@ -3080,6 +3149,8 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     // ⭐ WS-E — a leftward `offset` is carried (`runtimeRowShift`), the rest withheld.
     const shift = runtimeRowShift(o, shiftCtx)
     if (!shift.ok) { withheld.push({ label, why: shift.why, o }); continue }
+    if (drawArgs.withheld.has(o)) { withheld.push({ label, why: drawArgs.withheld.get(o), o }); continue }
+    if (drawArgs.named.has(o)) drawArgLabel.set(o, label)
     const out = runOutputOf.get(index)
     const pres = runtimeRowPresentation(o, t && t.version, probe.outputs[out])
     if (!pres.ok) { withheld.push({ label, why: pres.why, o }); continue }
@@ -3278,6 +3349,9 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       ...lineStyleRowOf(o, typeof p.style === 'string' ? p.style : 'line', lineStyleNotes),
       // ⭐ WS-E — a leftward `offset`, drawn by the binder as a host row's is.
       ...(Number.isInteger(displace) && displace < 0 ? { displace } : {}),
+      // ⭐ (pine/show-last-drawn) `show_last = N`, from the host row as the host lane's rows carry it: a candle's is
+      // its own fact (`runtimeCandlePresentation`, withheld by name)
+      ...(!candle && o && Number.isInteger(o.showLast) && o.showLast >= 0 ? { showLast: o.showLast } : {}),
       // ⭐ e98 E3 — marked for `settleDisplaceInputs` (non-enumerable: never written as it stands)
       ...(displaceSetting ? { [DISPLACE_PENDING]: displaceSetting } : {}),
       // The host output this row draws — the vendor harness and the pane's
@@ -3538,6 +3612,15 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   for (const n of lineStyleNotes) notes.push(n)
   // ⭐ e98 E2 — a setting's `active =` this chart does not grey, by the setting's name
   for (const n of inputActiveNotes) notes.push(n)
+  // (2026-12-21) a drawn row's `trackprice`, by the row's name (`outputDrawArgs.js`)
+  for (const { o } of drawnRows) {
+    if (!o || !drawArgs.named.has(o)) continue
+    const rowName = drawArgLabel.get(o) || o.title || o.kind
+    notes.push({ name: rowName, note: `\`${rowName}\` is drawn, with one difference: ${drawArgs.named.get(o).join('; ')}.` })
+  }
+  for (const u of drawArgs.unplaced) {
+    notes.push({ name: `\`${u.call}\` (line ${u.line})`, note: `A \`${u.call}\` on line ${u.line}: ${u.sentence}.` })
+  }
   for (const w of withheld) {
     notes.push({
       name: w.label,

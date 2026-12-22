@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "TEXT RUN (2026-12-21): a text a function body builds in one unbroken run (a text literal, a counted ascending loop that appends a literal, plain appends) is one text at each call site (`objectFnInline.js::foldTextRuns`, called from `pineObjects.js::inlineCall`), so the panel helper that pads a label with line breaks is drawn where every label was dropped (`pine:state`). And a local changed only by `+=` is a reassigned local (`bodyNames`), never read as its first value. Each rule broken once must turn its rail red.",
+ "mutants": [
+  {
+   "id": "TR-1",
+   "mutant": "the inliner never folds a text run (every label of the panel is dropped again)",
+   "file": "app/src/components/chart/engine/ast/pineObjects.js",
+   "from": "if (run.folded) { rw.stmts = run.stmts; diagnostics.textRunsFolded = (diagnostics.textRunsFolded || 0) + run.folded }",
+   "to": "if (run.folded > 1e9) { rw.stmts = run.stmts; diagnostics.textRunsFolded = (diagnostics.textRunsFolded || 0) + run.folded }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/textRunFold.test.js",
+   "expectRed": "is three line breaks, `0 to 0` is one, then the caller's text"
+  },
+  {
+   "id": "TR-2",
+   "mutant": "a loop's passes are counted one short (`b - a`, the end left out)",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "      const passes = b - a + 1",
+   "to": "      const passes = b - a",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/textRunFold.test.js",
+   "expectRed": "is three line breaks, `0 to 0` is one, then the caller's text"
+  },
+  {
+   "id": "TR-3",
+   "mutant": "a loop written downward is counted as if it ran upward",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "      if (b < a) { ok = false; break }\n      const passes = b - a + 1",
+   "to": "      const passes = Math.abs(b - a) + 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/textRunFold.test.js",
+   "expectRed": "a loop written downward is not counted"
+  },
+  {
+   "id": "TR-4",
+   "mutant": "a write of the name outside the run no longer stops the fold (a conditional append is lost)",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "    if (countWrites(out, name) !== seen) continue",
+   "to": "    if (countWrites(out, name) < seen) continue",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/textRunFold.test.js",
+   "expectRed": "a write under a condition after the run is one this reader cannot fold"
+  },
+  {
+   "id": "TR-5",
+   "mutant": "a loop over the pass cap is written out",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "      if (passes > TEXT_LOOP_MAX_PASSES) { ok = false; break }",
+   "to": "      if (passes > TEXT_LOOP_MAX_PASSES * 100) { ok = false; break }",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/textRunFold.test.js",
+   "expectRed": "one pass over the cap is not written out"
+  },
+  {
+   "id": "TR-6",
+   "mutant": "a loop body that appends something other than one text literal is repeated as if it were one",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "      if (a === null || b === null || !body || body.length !== 1 || !isText(body[0])) break",
+   "to": "      if (a === null || b === null || !body || !isText(body[0])) break",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/textRunFold.test.js",
+   "expectRed": "a loop that appends a literal AND something more is not counted out as the literal alone"
+  },
+  {
+   "id": "TR-7",
+   "mutant": "only `:=` makes a function's local a reassigned one (a `+=` local is read as its first value again)",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "const REASSIGN_OPS = new Set([':=', '+=', '-=', '*=', '/=', '%='])",
+   "to": "const REASSIGN_OPS = new Set([':='])",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/textRunFold.test.js",
+   "expectRed": "a NUMBER changed only by `+=` is a reassigned local: refused, never read as its first value"
+  },
+  {
+   "id": "TR-8",
+   "mutant": "a folded name stays in the mutable set (its read is still refused)",
+   "file": "app/src/components/chart/engine/ast/objectFnInline.js",
+   "from": "    mutable.delete(name)\n    folded += 1",
+   "to": "    folded += 1",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/textRunFold.test.js",
+   "expectRed": "rewrites the run as one declaration and takes the name out of the mutable set"
+  }
+ ]
+}

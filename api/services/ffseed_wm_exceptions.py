@@ -44,9 +44,13 @@ series, so nothing can be built from it), and for `not-served` the reason bars-a
 timeframe, beginning `[ffseed] W/M main coverage`, and an ERROR line beginning `[ffseed] W/M MAIN COVERAGE BELOW FLOOR`
 when the share is under FFSEED_WM_MAIN_FLOOR_PCT (`main_floor_pct`). It counts; it changes no pack.
 
-AFTER THE BUILD IS PUBLISHED AND MARKED DONE (ffseed `wm_step`): no pack, no manifest and no marker ever waits for these, and a
-restart meanwhile costs only these. The manifest is then published again with W and M added. Off: FFSEED_WM=0; the whole
-served W / M packs instead: FFSEED_WM=full.
+⭐ (2026-12-22) BEFORE THE BUILD'S MANIFEST (`before_publish`, from ffseed.build_and_publish): the packs of the build are up,
+these are built from its D packs, and the ONE manifest names D, W and M together, so no device ever holds the new D
+beside the W / M of the build before (see `before_publish`). Where that cannot be done (bars-api's rows of the session not
+there yet, a failure, a caller with no time: ffseed_preopen near the open) the build is published without them and they
+follow AFTER it is published and marked done (ffseed `wm_step`, `after_publish`: tried again each tick; a restart
+meanwhile costs only these), the manifest published again with W and M added. Off: FFSEED_WM=0; the whole served W / M
+packs instead: FFSEED_WM=full.
 """
 from __future__ import annotations
 
@@ -221,8 +225,12 @@ def _without(st: dict, sym: str, why: str) -> None:
     st["main"]["without"].setdefault(why, []).append(sym)
 
 
+class OverBudget(Exception):
+    """The packs were not built by the caller's deadline (`before_publish`: the manifest goes out without them)."""
+
+
 def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: frozenset, *, older=older_rows,
-          floor: Optional[str] = None, left: Optional[dict] = None) -> dict:
+          floor: Optional[str] = None, left: Optional[dict] = None, deadline: Optional[float] = None) -> dict:
     """{tf: (pack bytes, stats)}. `dailies()`: the D packs of build `m`, main then ext, one at a time (each is large).
     `splits`: the vendor's names with a recent split (ffseed.wm_recent_splits). `floor`: the oldest row a pack may hold
     (default the format's; ffseed.V1_FLOOR_ISO for the version 1 copy, from the version 1 D packs).
@@ -242,6 +250,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
         main = hashlib.sha256(data).hexdigest() in shas if shas else at == 0
         whole = fmt.whole_symbols(tr)
         for sym in sorted(tr["symbols"] if main else whole):
+            if deadline is not None and time.monotonic() > deadline:
+                raise OverBudget(f"at {sym}, {sum(st['tickers'] for st in stats.values()) // len(stats)} tickers in")
             if sym not in whole:                           # (main only) a D copy that is not the whole series: no W / M
                 for st in stats.values():
                     _without(st, sym, "d-partial")
@@ -317,10 +327,12 @@ def main_coverage(m: dict, tf: str, ver: str, st: dict, *, judged: bool = True) 
     return pct
 
 
-def after_publish(m: dict, dailies: Callable[[], List[bytes]],
-                  dailies_v2: Optional[Callable[[], List[bytes]]] = None) -> dict:
-    """The step itself (ffseed.wm_step, its manifest `m` already published). Returns the manifest devices now read. NEVER
-    RAISES: on any failure the build stands as it was published.
+def _packs(m: dict, dailies: Callable[[], List[bytes]], dailies_v2: Optional[Callable[[], List[bytes]]] = None,
+           deadline: Optional[float] = None) -> Optional[Tuple[dict, dict]]:
+    """Build and UPLOAD the packs of build `m`: ({tf: its manifest entry}, {tf: its version 2 entry, where the bytes
+    differ}), or None (it has said why) when bars-api's rows of the session, or the split list, are not there, or a
+    pack would be empty. No manifest is read or written here. `deadline` (time.monotonic): the builds raise OverBudget
+    past it, before anything is uploaded. A step that ends well is timed for the next one's room (ffseed.note_wm_secs).
 
     DUAL-PUBLISH (ffseed.V2_DIR): with FFSEED_V1 on, the packs are built TWICE, exactly as before from `dailies()` (the
     version 1 D packs, every row from 1970 on: ffseed.V1_FLOOR_ISO) at the old keys, and from `dailies_v2()` (the version
@@ -328,52 +340,102 @@ def after_publish(m: dict, dailies: Callable[[], List[bytes]],
     differ. With it off, once, from `dailies_v2()`, at the old keys."""
     from api.services import data_sync, wm_served
     t0 = time.monotonic()
+    tails = _tails(lambda tf: data_sync.get_bytes(wm_served.KEY.format(tf=tf)), m["asof"])
+    if tails is None:
+        return None
+    splits = ffseed.wm_recent_splits(date.fromisoformat(m["asof"]))
+    if splits is None:
+        return None                                        # (it has said why)
+    dual = ffseed.dual_v1_enabled()
+    left = _left_out(data_sync.get_bytes, m["asof"])
+    v1: Dict[str, Tuple[bytes, dict]] = {}
+    if dual:
+        v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left, deadline=deadline)
+    v2 = build(m, dailies_v2 or dailies, tails, splits, left=left, deadline=deadline)
+    entries, over = {}, {}
+    for tf in v2:
+        for ver, (data, st) in (("v1", v1[tf]), ("v2", v2[tf])) if dual else (("v2", v2[tf]),):
+            log.warning("[ffseed-wm] tf=%s %s %d of %d tickers, %d bars, %d bytes %s left out: %s", tf, ver,
+                        st["symbols"], st["tickers"], st["bars"], len(data), json.dumps(st["why"], sort_keys=True),
+                        json.dumps(st["named"], sort_keys=True))
+            try:   # (the copy a current reader takes is held to the floor: version 2, the only one with FFSEED_V1 off)
+                main_coverage(m, tf, ver, st, judged=ver == "v2")
+            except Exception:  # noqa: BLE001 - the count never costs the packs
+                log.exception("[ffseed] W/M main coverage build=%s tf=%s %s: the count failed (the packs are "
+                              "published all the same)", m.get("build"), tf, ver)
+            if not st["symbols"]:
+                return None
+        if dual and v2[tf][0] != v1[tf][0]:
+            over[tf] = ffseed.v2_entry(_entry(m, tf, *v2[tf]))
+            ffseed._upload_pack(over[tf], v2[tf][0])
+        entries[tf] = _entry(m, tf, *(v1 if dual else v2)[tf])
+        ffseed._upload_pack(entries[tf], (v1 if dual else v2)[tf][0])
+    ffseed.note_wm_secs(time.monotonic() - t0, m.get("build"))
+    return entries, over
+
+
+def _name(now: dict, entries: dict, over: dict) -> dict:
+    """The manifest `now` naming the packs (`_packs`): W and M under `tfs`, their version 2 entries under `v2`."""
+    now["tfs"].update(entries)
+    side = (now.get(ffseed.V2_DIR) or {}).get("tfs") or {}
+    for tf in entries:                                     # the build's own W / M version 2 entry, if any, is gone
+        side.pop(tf, None)
+    side.update(over)
+    if side:
+        now.setdefault(ffseed.V2_DIR, {})["tfs"] = side
+    elif isinstance(now.get(ffseed.V2_DIR), dict):
+        now[ffseed.V2_DIR].pop("tfs", None)
+        if not now[ffseed.V2_DIR]:
+            now.pop(ffseed.V2_DIR)
+    return now
+
+
+def before_publish(m: dict, dailies: Callable[[], List[bytes]],
+                   dailies_v2: Optional[Callable[[], List[bytes]]] = None, deadline: Optional[float] = None) -> bool:
+    """⭐ (2026-12-22) THE MANIFEST'S FIRST WORD OF A BUILD NAMES ITS W / M (ffseed.build_and_publish, `m` its manifest, the D
+    packs uploaded, NOT yet published). Returns whether `m` now names them. NEVER RAISES: on any failure `m` is as it
+    was, the build is published without them, and `after_publish` (ffseed.wm_step) adds them later, as before.
+
+    WHY (build 20261222T0422Z): the manifest named the new D at 04:49:21Z and its W / M at 05:20:30Z (1,869 s to build
+    them). A device answers W / M only beside a D copy of the pack's OWN build (resample.composeExceptions,
+    `wm-other-build`), so one that read the manifest in between took the new D, held the W / M of the build before, and
+    sent every weekly / monthly chart to the server until it read the manifest again (workerCore
+    MANIFEST_RECHECK_MIN_MS, 25 min) and downloaded them: up to an hour, every night, and again after the pre-open
+    build. A manifest that names D and its W / M together leaves no such window: until then a device keeps the build
+    before, D and W / M of one build, which serve as they did all day. `deadline` (time.monotonic,
+    ffseed.wm_first_budget): past it the builds stop and the manifest goes out without them."""
+    t0 = time.monotonic()
     try:
-        tails = _tails(lambda tf: data_sync.get_bytes(wm_served.KEY.format(tf=tf)), m["asof"])
-        if tails is None:
+        got = _packs(m, dailies, dailies_v2, deadline)
+        if got is None:
+            return False
+        _name(m, *got)
+        log.warning("[ffseed-wm] named in %s's first manifest, in %.0f s", m["build"], time.monotonic() - t0)
+        return True
+    except OverBudget as e:
+        log.warning("[ffseed-wm] not built within the budget before %s's manifest (%s, %.0f s): the build is published "
+                    "without W / M; added later", m.get("build"), e, time.monotonic() - t0)
+        return False
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed-wm] failed before the publish (the build is published without W / M; added later)")
+        return False
+
+
+def after_publish(m: dict, dailies: Callable[[], List[bytes]],
+                  dailies_v2: Optional[Callable[[], List[bytes]]] = None) -> dict:
+    """The step itself (ffseed.wm_step, its manifest `m` already published). Returns the manifest devices now read. NEVER
+    RAISES: on any failure the build stands as it was published. (The packs: `_packs`.)"""
+    from api.services import data_sync
+    t0 = time.monotonic()
+    try:
+        got = _packs(m, dailies, dailies_v2)
+        if got is None:
             return m
-        splits = ffseed.wm_recent_splits(date.fromisoformat(m["asof"]))
-        if splits is None:
-            return m                                       # (it has said why)
-        dual = ffseed.dual_v1_enabled()
-        left = _left_out(data_sync.get_bytes, m["asof"])
-        v1: Dict[str, Tuple[bytes, dict]] = {}
-        if dual:
-            v1 = build(m, dailies, tails, splits, floor=ffseed.V1_FLOOR_ISO, left=left)
-        v2 = build(m, dailies_v2 or dailies, tails, splits, left=left)
-        entries, over = {}, {}
-        for tf in v2:
-            for ver, (data, st) in (("v1", v1[tf]), ("v2", v2[tf])) if dual else (("v2", v2[tf]),):
-                log.warning("[ffseed-wm] tf=%s %s %d of %d tickers, %d bars, %d bytes %s left out: %s", tf, ver,
-                            st["symbols"], st["tickers"], st["bars"], len(data), json.dumps(st["why"], sort_keys=True),
-                            json.dumps(st["named"], sort_keys=True))
-                try:   # (the copy a current reader takes is held to the floor: version 2, the only one with FFSEED_V1 off)
-                    main_coverage(m, tf, ver, st, judged=ver == "v2")
-                except Exception:  # noqa: BLE001 - the count never costs the packs
-                    log.exception("[ffseed] W/M main coverage build=%s tf=%s %s: the count failed (the packs are "
-                                  "published all the same)", m.get("build"), tf, ver)
-                if not st["symbols"]:
-                    return m
-            if dual and v2[tf][0] != v1[tf][0]:
-                over[tf] = ffseed.v2_entry(_entry(m, tf, *v2[tf]))
-                ffseed._upload_pack(over[tf], v2[tf][0])
-            entries[tf] = _entry(m, tf, *(v1 if dual else v2)[tf])
-            ffseed._upload_pack(entries[tf], (v1 if dual else v2)[tf][0])
         with ffseed._MANIFEST_LOCK:
             now = ffseed._read_published_manifest()
             if not now or now.get("build") != m["build"]:
                 return m                                   # another build is out
-            now["tfs"].update(entries)
-            side = (now.get(ffseed.V2_DIR) or {}).get("tfs") or {}
-            for tf in entries:                             # the build's own W / M version 2 entry, if any, is gone
-                side.pop(tf, None)
-            side.update(over)
-            if side:
-                now.setdefault(ffseed.V2_DIR, {})["tfs"] = side
-            elif isinstance(now.get(ffseed.V2_DIR), dict):
-                now[ffseed.V2_DIR].pop("tfs", None)
-                if not now[ffseed.V2_DIR]:
-                    now.pop(ffseed.V2_DIR)
+            _name(now, *got)
             body = json.dumps(now, sort_keys=True, separators=(",", ":")).encode("ascii")
             if not data_sync.put_bytes(f"{ffseed.PREFIX}/latest.json", body, "application/json"):
                 return m

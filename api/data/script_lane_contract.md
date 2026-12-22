@@ -39,7 +39,7 @@ Output types: `line`, `histogram` (a number per bar), `marker` (true/false per b
 `position` `'above'` or `'below'` (on its bar), or `'top'` / `'bottom'` (one row along the pane's top or bottom edge whatever the bars do: "dots along the top of the chart"); `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'`, `'triangleUp'`, `'triangleDown'`,
 `'diamond'`, `'cross'`, `'xcross'`, `'flag'`, `'labelUp'`, `'labelDown'` (the twelve the chart draws; with no shape, an
 arrow pointing at the bar);
-`text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
+`text: '<key>'` writes that output's value on each marker, compactly, as 1.2M; as 3.20% when that output is declared `format: 'percent'`, and with its sign, +0.17% or -0.54%, under `format: 'signedPercent'`), and
 `value` (a number per bar that is NOT drawn: the source of a marker's text; it is NOT in the legend either, unless it
 declares `legend: true`: then the legend reads it under its `label` beside the indicator's name and nothing is drawn.
 Give an indicator that only draws (levels, zones, boxes, a table) one or two such readings of what it found, e.g.
@@ -152,7 +152,7 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
 - `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
   (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
 - `bar.table(id, position, rows, { bg, border, borderWidth, frame, frameWidth })`: `position` is `null` unless the member names a place: UCT then puts
-  the table in the corner that hides the fewest bars and moves it as the chart pans (a corner you pick covers the
+  the table in whichever corner covers the least of the chart and moves it as the chart pans (a corner you pick covers the
   newest candles or the range buttons). A place the member names is `'top_left'`, `'top_center'`, `'top_right'`,
   `'middle_left'`, `'middle_center'`, `'middle_right'`, `'bottom_left'`, `'bottom_center'` or `'bottom_right'`;
   `rows` is an array of rows, each an array of cells, a cell a string, a number or `{ text, color, bg, size, align, valign,
@@ -162,9 +162,9 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
 - `bar.remove(id)`: deletes a drawing (a box that ended, a level that broke).
 - Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
 
-Limits per run: at most {{MAX_DRAWINGS}} drawings alive at once (reuse ids, or `bar.remove` old ones), at most
-{{MAX_TABLE_CELLS}} table cells in all, texts of at most {{MAX_TEXT_CHARS}} characters. Past a limit the indicator is
-refused by name, never cut short silently.
+Limits per run: the newest {{MAX_DRAWINGS}} drawings of each kind are kept; older ones are dropped and the chart says how
+many (reuse an id for a drawing that moves: it is faster and clearer). At most {{MAX_TABLE_CELLS}} table cells in all, texts
+of at most {{MAX_TEXT_CHARS}} characters: past either the indicator is refused by name.
 
 A drawing last changed on the chart's newest bar while that bar is still forming can move or disappear when it closes;
 the chart says so beside it. Alerts and scans read outputs (lines, values, and colours as numbers), never drawings.
@@ -335,8 +335,8 @@ indicator({
 })
 ```
 
-Each session adds three drawings; the limit above counts the ones alive, so a script drawing one box per session over
-many sessions may `bar.remove` the oldest.
+Each session adds three drawings and the chart keeps the newest of each kind (the limit above); a script that should
+show fewer sessions may `bar.remove` the oldest.
 
 ## Rules
 

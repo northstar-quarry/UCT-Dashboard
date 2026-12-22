@@ -9,7 +9,7 @@
 // mounts (MarketBreadth, MoversSidebar, CatalystTable), so Today adds no server work and no new polling site: the
 // alerts list shares AlertBell's key (AlertBell is in the top bar, so it is already polling it), and the Wire and UCT 20
 // reads are one-shot (no refreshInterval) and revalidate on focus and pull-to-refresh.
-import { useCallback, useContext, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import { AuthContext } from '../../context/AuthContext'
@@ -29,13 +29,16 @@ import CatalystTable from '../../components/tiles/CatalystTable'
 import Sheet from '../../components/mobile/Sheet'
 import UIcon from '../../components/ui/UIcon'
 import useSessionState from '../dashboard/useSessionState'
-import PickUpCard from './PickUpCard'
+import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import {
   TODAY_LAYOUT_KEY, TODAY_WIDGETS, normalizeTodayLayout, moveWidget, setWidgetShown, visibleWidgets, DEFAULT_TODAY_LAYOUT,
 } from './todayLayout'
 import styles from './Today.module.css'
 
 const PREF_KEYS = [TODAY_LAYOUT_KEY]
+/** The longest Today keeps its widgets unseen on a device's first launch, waiting for the Pick up answer (PickUpCard.jsx):
+ *  measured live it answers 0.3 s after it is asked (phone profile, 4x CPU + Fast 4G). Past this, the widgets show. */
+export const PICKUP_WAIT_MAX_MS = 1500
 const SESSION_LABEL = { PREMARKET: 'Pre-market', LIVE: 'Market open', CLOSED: 'Market closed', WEEKEND: 'Weekend' }
 
 function greeting(now = new Date()) {
@@ -48,6 +51,14 @@ function greeting(now = new Date()) {
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
 const fmtPct = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
 const fmtPx = (v) => (v == null ? '—' : v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(2))
+/** What VoiceOver / TalkBack reads for a quote row: "NVDA, 181.20, up 2.30 percent" (", delayed" when stale). */
+export function quoteLabel(sym, px, chg, stale = false) {
+  const parts = [sym]
+  if (px != null) parts.push(fmtPx(px))
+  if (chg != null) parts.push(chg === 0 ? 'unchanged' : `${chg > 0 ? 'up' : 'down'} ${Math.abs(chg).toFixed(2)} percent`)
+  if (stale) parts.push('delayed')
+  return parts.join(', ')
+}
 
 /** The Wire's lead, as text: the first paragraph of the rundown with real words in it. */
 export function wireLead(html) {
@@ -177,16 +188,20 @@ export function alertLevelText(x) {
 
 function QuoteRows({ syms, empty }) {
   const navigate = useNavigate()
-  const { prices } = useRealtimePrices(syms)
+  const { prices, staleSymbols } = useRealtimePrices(syms)
   if (!syms.length) return <p className={styles.muted}>{empty}</p>
   return (
     <ul className={styles.list}>
       {syms.map((s) => {
         const q = prices?.[s]
         const chg = num(q?.change_pct)
+        // Top-tier audit #5: a symbol the stream reports stale (every live source quiet during the session; never when the
+        // market is closed) is dimmed, so an old number never reads as live. #14: the row reads as one sentence.
+        const stale = !!staleSymbols?.has(s)
         return (
           <li key={s}>
-            <button type="button" className={styles.row} onClick={() => navigate(`/charts?sym=${encodeURIComponent(s)}`)}>
+            <button type="button" className={styles.row} onClick={() => navigate(`/charts?sym=${encodeURIComponent(s)}`)}
+              aria-label={quoteLabel(s, num(q?.price), chg, stale)} data-stale={stale ? '' : undefined}>
               <span className={styles.sym}>{s}</span>
               <span className={styles.px}>{fmtPx(num(q?.price))}</span>
               <span className={`${styles.chg} ${chg == null ? '' : chg >= 0 ? styles.up : styles.down}`}>{fmtPct(chg)}</span>
@@ -302,6 +317,16 @@ export default function Today() {
   const [editing, setEditing] = useState(false)
   const session = useSessionState()
   const { mutate } = useSWRConfig()
+  // The first launch on this device: the widgets are laid out but unseen until the Pick up card knows whether it is there
+  // (it sits above them), so its arrival moves nothing on screen. A device that has had an answer holds the card's room
+  // instead (PickUpCard), and never waits here.
+  const [settling, setSettling] = useState(() => !!auth?.user?.id && pickUpUnknownHere())
+  const settle = useCallback(() => setSettling(false), [])
+  useEffect(() => {
+    if (!settling) return undefined
+    const t = setTimeout(settle, PICKUP_WAIT_MAX_MS)
+    return () => clearTimeout(t)
+  }, [settling, settle])
 
   const change = useCallback((next) => {
     setLocal(next)
@@ -333,8 +358,8 @@ export default function Today() {
           </button>
         </header>
         {/* Lane Y4 (D5): the member's places on their other devices, above everything (renders nothing when none) */}
-        <PickUpCard />
-        <div className={styles.grid}>
+        <PickUpCard onSettled={settle} />
+        <div className={styles.grid} style={settling ? { visibility: 'hidden' } : undefined} data-today-settling={settling ? '' : undefined}>
           {widgets.map((w) => {
             const Body = BODIES[w.id]
             return <Card key={w.id} w={w}><Body /></Card>

@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-11) A picture the door cannot read (the vision reader off, or the picture failing its gates) never refuses the turn: the words alone are built and the reply says the picture was not read. Every rule, broken once, must turn its rail red. (U4, the inner turn's own fallback, is not a mutant: `converse` clears an unread picture before that turn runs, so no rail can reach it.)",
+ "about": "(2026-12-11) A picture the door cannot read (the vision reader off, or the picture failing its gates) never refuses the turn: the words alone are built and the reply says the picture was not read. Every rule, broken once, must turn its rail red. (U4, the inner turn's own fallback, is not a mutant: `converse` clears an unread picture before that turn runs, so no rail can reach it.) (2026-12-22) U5 to U8: the reply also says why the picture was not read and the step that helps, by the reader's own gate.",
  "mutants": [
   {
    "id": "U1",
@@ -14,7 +14,7 @@
    "id": "U2",
    "mutant": "the unread picture is built in silence",
    "file": "api/services/definition_conversation.py",
-   "from": "                result = _pp_unread.with_picture_unread(result)",
+   "from": "                result = _pp_unread.with_picture_unread(result, unread)",
    "to": "                result = result",
    "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_with_the_picture_reader_switched_off_the_words_are_built_and_said"
   },
@@ -22,9 +22,41 @@
    "id": "U3",
    "mutant": "the envelope's reply is not told the picture was unread",
    "file": "api/services/picture_parts.py",
-   "from": "        said = f\"{said} {PICTURE_UNREAD_LINE}\".strip()\n        env = result.get(\"envelope\")\n        return {**result, \"reply\": said, **({\"envelope\": {**env, \"reply\": said}} if isinstance(env, Mapping) else {})}",
-   "to": "        said = f\"{said} {PICTURE_UNREAD_LINE}\".strip()\n        return {**result, \"reply\": said}",
+   "from": "        said = \" \".join(part for part in (said, why, PICTURE_UNREAD_LINE, step) if part).strip()\n        env = result.get(\"envelope\")\n        return {**result, \"reply\": said, **({\"envelope\": {**env, \"reply\": said}} if isinstance(env, Mapping) else {})}",
+   "to": "        said = \" \".join(part for part in (said, why, PICTURE_UNREAD_LINE, step) if part).strip()\n        return {**result, \"reply\": said}",
    "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_with_the_picture_reader_switched_off_the_words_are_built_and_said"
+  },
+  {
+   "id": "U5",
+   "mutant": "the reader's gate is not passed on, so the reply says the picture was not read and never why",
+   "file": "api/services/definition_conversation.py",
+   "from": "                result = _pp_unread.with_picture_unread(result, unread)",
+   "to": "                result = _pp_unread.with_picture_unread(result)",
+   "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_a_picture_over_the_ceiling_says_the_ceiling_and_to_crop_it"
+  },
+  {
+   "id": "U6",
+   "mutant": "the reason is said after the line it explains",
+   "file": "api/services/picture_parts.py",
+   "from": "(said, why, PICTURE_UNREAD_LINE, step)",
+   "to": "(said, PICTURE_UNREAD_LINE, why, step)",
+   "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_a_file_that_is_not_a_picture_says_which_kinds_are_read"
+  },
+  {
+   "id": "U7",
+   "mutant": "the size said is a number written here, not the reader's ceiling",
+   "file": "api/services/picture_parts.py",
+   "from": "return f\"{vision.MAX_IMAGE_BYTES / (1024 * 1024):g} MB\"",
+   "to": "return \"5 MB\"",
+   "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_the_size_said_is_the_readers_own_ceiling"
+  },
+  {
+   "id": "U8",
+   "mutant": "a gate this door never reads a picture under is given the switched-off reason",
+   "file": "api/services/picture_parts.py",
+   "from": "if gate == \"vision:disabled\":",
+   "to": "if gate in (\"vision:disabled\", \"vision:spend-cap\"):",
+   "rail": "python -m pytest tests/test_g1_picture_turn.py -q -p no:cacheprovider -W ignore -k test_each_gate_has_its_own_sentences_and_an_unknown_one_has_none"
   }
  ]
 }

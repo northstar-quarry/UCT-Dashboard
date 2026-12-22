@@ -17,7 +17,7 @@ import CROSS from '../../builder/authoring/crossContext.json'
  *  RUN: a loop over days stops at its first missing value, so each round named ONE more day. With a read k back the
  *  same field's next `scriptReadAhead` days are computed in the same round (the server lane's twin, `read_ahead`). */
 export const SCRIPT_READ_AHEAD = CROSS.scriptReadAhead
-const PLAIN_READ = /^([^|]*)\|([^|]+)\|(open|high|low|close|volume)(?:\|([1-9][0-9]*))?$/
+const PLAIN_READ = /^([^|]*)\|([^|]+)\|(open|high|low|close|volume|time)(?:\|([1-9][0-9]*))?$/
 export function withReadsAhead(keys) {
   const out = []
   const seen = new Set()
@@ -102,7 +102,8 @@ export function createJsWorkerClient({ factory = defaultFactory, setTimer = setT
         worker.onmessage = (ev) => onAnswer(ev.data)
         worker.onerror = (ev) => { if (ev && ev.preventDefault) ev.preventDefault(); crashed(String((ev && ev.message) || 'the worker failed')) }
       }
-      worker.postMessage({ id: job.id, source: job.source, bars: job.bars, inputs: job.inputs, data: job.data, reads: job.reads, have: job.have })
+      worker.postMessage({ id: job.id, source: job.source, bars: job.bars, inputs: job.inputs, data: job.data, reads: job.reads, have: job.have,
+        ticker: job.ticker })   // (2026-12-21) the chart's symbol, the run's `bar.ticker`
     } catch (e) { return crashed(String((e && e.message) || e)) }
     timer = setTimer(() => { if (busy === job) { stop(); clockStopped(job) } }, limitsFor(job.n).deadlineMs + GRACE_MS)
     return undefined
@@ -115,7 +116,7 @@ export function createJsWorkerClient({ factory = defaultFactory, setTimer = setT
   return {
     /** False once this tab lost too many workers: the caller runs on the page. */
     usable: () => lost < MAX_LOST,
-    /** `{meta, columns, drawings}`, `{error}`, `{unavailable}`, or `{superseded: true}` (a newer run of this pane took its place). */
+    /** `{meta, columns, drawings, dropped}`, `{error}`, `{unavailable}`, or `{superseded: true}` (a newer run of this pane took its place). */
     run(job) {
       return new Promise((resolve) => {
         const at = queue.findIndex((q) => q.pane === job.pane && q.tries === 0)
