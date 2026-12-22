@@ -1,0 +1,41 @@
+/* The phone/tablet connection pill (ConnectionBanner.jsx). Fixed under the top bar, so its arrival moves nothing. */
+.banner {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + var(--mobile-topbar-h, 48px) + 8px);
+  transform: translateX(-50%);
+  z-index: var(--z-nav, 300);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--m-line, var(--border));
+  background: var(--m-glass, var(--bg));
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: var(--m-ink-2, var(--text-muted));
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: bannerIn 180ms ease-out 1 both;
+}
+/* The full-screen phone chart hides the top bar: sit under the status bar instead. */
+:global(html[data-mobile-chart-shell]) .banner { top: calc(env(safe-area-inset-top, 0px) + 8px); }
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--m-ink-3, var(--text-muted));
+}
+.banner[data-connection='offline'] .dot { background: var(--warn, var(--ut-gold)); }
+@keyframes bannerIn {
+  from { opacity: 0; transform: translate(-50%, -4px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .banner { animation: none; }
+}
