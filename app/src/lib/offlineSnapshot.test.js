@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SAVE_EVERY_MS, MAX_CHART_BARS, __resetOfflineSnapshotForTest, barRows, buildChartPage, buildTodayPage,
-  buildWatchlistPage, forgetOfflineMember, registerOfflineChart, saveOfflineSnapshots, setOfflineMember,
+  buildWatchlistPage, registerOfflineChart, saveOfflineSnapshots, setOfflineMember,
 } from './offlineSnapshot'
 import { USER_LISTS_URL } from '../hooks/useUserTickerSet'
 import { lockLandscape, unlockOrientation, saveOfflinePage, clearOfflinePages, hasNativeCapability } from './nativeBridge'
@@ -138,14 +138,13 @@ describe('saving', () => {
     expect(s.offline.save.mock.calls[0][0].page.chart.symbol).toBe('AMD')
   })
 
-  it('sign-out stops saving and wipes the app copy; a failed save is tried again', async () => {
+  it('signed out (the writer lets go of the member) stops saving; a failed save is tried again', async () => {
     const s = shell()
     setOfflineMember('u-1')
     s.offline.save.mockResolvedValueOnce({ saved: false })
     expect(await saveOfflineSnapshots({ cache, prices: PRICES, now: NOW })).toEqual(['watchlist'])
     expect(await saveOfflineSnapshots({ cache, prices: PRICES, now: NOW + 1 })).toEqual(['today'])
-    forgetOfflineMember()
-    expect(s.offline.clear).toHaveBeenCalledTimes(1)
+    setOfflineMember(null)
     s.offline.save.mockClear()
     expect(await saveOfflineSnapshots({ cache, prices: PRICES, now: NOW + SAVE_EVERY_MS * 3, force: true })).toEqual([])
     expect(s.offline.save).not.toHaveBeenCalled()

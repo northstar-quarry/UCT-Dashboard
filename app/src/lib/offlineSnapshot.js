@@ -13,10 +13,10 @@
 // (uct-ios shell/src/lib/offline-snapshot.js): the facade re-checks every field before anything reaches native.
 //
 // ⛔ Privacy: only for a signed-in member (OfflineSnapshotWriter mounts in the member Layout and sets the account);
-// display words and numbers only, never a token, email, note or journal text; forgetOfflineMember() at sign-out and
-// account deletion wipes the app's copy (native also wipes when the session cookie goes, and refuses a save without
+// display words and numbers only, never a token, email, note or journal text; sign-out (AuthContext logout) and
+// account deletion (AccountDelete) wipe the app's copy with clearOfflinePages() (native also wipes when the session cookie goes, and refuses a save without
 // one). A no-op in a browser, the desktop app and a phone app older than v11.
-import { hasNativeCapability, saveOfflinePage, clearOfflinePages } from './nativeBridge'
+import { hasNativeCapability, saveOfflinePage } from './nativeBridge'
 import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import { wireLead } from '../pages/today/wireLead'
 
@@ -39,15 +39,6 @@ export function setOfflineMember(id) {
   account = next
   lastSaved.clear()
   lastChart = null
-}
-
-/** Sign-out and account deletion: stop saving and wipe the app's copy. */
-export function forgetOfflineMember() {
-  account = null
-  lastSaved.clear()
-  chartSource = null
-  lastChart = null
-  clearOfflinePages()
 }
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
