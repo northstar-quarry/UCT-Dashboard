@@ -82,6 +82,60 @@
    "to": "or as one box;",
    "rail": "python -m pytest tests/test_js_bases_gate.py -q -p no:cacheprovider",
    "expectRed": "test_the_steer_keeps_the_asked_shape_the_asked_parts_and_never_points_at_an_older_base"
+  },
+  {
+   "id": "BASE-10",
+   "mutant": "an id drawn again as another kind on a later bar stops the whole script again (a base boxed while flat, traced as a cup later)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "    if (was.at === __i) __refuse(\"script:object\", who + \": the id '\"",
+   "to": "    if (true) __refuse(\"script:object\", who + \": the id '\"",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "on a LATER bar it is a redraw"
+  },
+  {
+   "id": "BASE-11",
+   "mutant": "two kinds of drawing under one id on the same bar are no longer refused: one of them silently never shows",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "    if (was.at === __i) __refuse(\"script:object\", who + \": the id '\"",
+   "to": "    if (false) __refuse(\"script:object\", who + \": the id '\"",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "two kinds under one id on the SAME bar are still refused by name"
+  },
+  {
+   "id": "BASE-12",
+   "mutant": "a redraw as another kind leaves the old drawing's fill and table cells behind",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "    __draw.remove(id); was = undefined;\n",
+   "to": "    __objs.delete(id); was = undefined;\n",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDrawings.test.js",
+   "expectRed": "a line redrawn as another kind takes its fill with it"
+  },
+  {
+   "id": "BASE-13",
+   "mutant": "the worked example keys a base's box and its line on one id again, and leaves the box when the base becomes a cup",
+   "file": "api/data/js_capability_examples.json",
+   "from": "{ bar.remove(id + 'box'); bar.polyline(id + 'line', r.points, { color: col, width: 2 }) }",
+   "to": "bar.polyline(id + 'line', r.points, { color: col, width: 2 })",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneBases.test.js",
+   "expectRed": "a base that turns from flat into a cup keeps its start"
+  },
+  {
+   "id": "BASE-14",
+   "mutant": "the refusal of a week's date no longer says how a new week is found",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "  if (f === \"W\") return \"; a new week starts where",
+   "to": "  if (f === \"never\") return \"; a new week starts where",
+   "rail": "python -m pytest tests/test_js_bases_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_a_weeks_date_is_refused_with_the_served_way_inside_what_the_writer_is_handed"
+  },
+  {
+   "id": "BASE-15",
+   "mutant": "the steer no longer says one id per kind of drawing",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "ONE ID PER KIND OF DRAWING (id = 'b' + r.start, then id + 'box', id + 'line', id + 'p' for the buy point, id + 't' for the label)",
+   "to": "its own id ('b' + r.start)",
+   "rail": "python -m pytest tests/test_js_bases_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_the_example_and_the_steer_never_put_two_kinds_of_drawing_under_one_id"
   }
  ]
 }

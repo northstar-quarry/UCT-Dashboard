@@ -1781,9 +1781,26 @@ function __otext(v, who) {
   if (s.length > __caps.maxTextChars) __refuse("script:object", who + " is longer than " + __caps.maxTextChars + " characters");
   return s;
 }
+// ⭐⭐ (2026-12-22, rig P5599 r2, N145: a daily build read bar.tf('W', 'time') to find the bar a new week starts on, and
+// stopped) the refusal of a week's or month's date says the served way to find where one starts. ⛔ It comes BEFORE the list
+// of sources and is short: the door's self-check hands the writer a refusal's first 200 characters, cut back to the last
+// '; ' (door_self_verify._threw), and the engine's stack follows the message
+function __periodStartHint(f) {
+  if (f === "W") return "; a new week starts where bar.session.weekday is below the bar before's";
+  if (f === "M") return "; a new month starts where bar.session.day.slice(0, 7) differs from the bar before's";
+  return "";
+}
 function __oput(id, kind, props, who, cells) {
   var was = __objs.get(id);
-  if (was && was.kind !== kind) __refuse("script:object", who + ": the id '" + id + "' already names a " + was.kind + " on this chart; one id is one drawing");
+  // ⭐⭐ (2026-12-22, rig P5599 r2, N414 x2 and N145: "bar.polyline("b325"): the id 'b325' already names a box" and the chart
+  // drew NOTHING) AN ID DRAWN AGAIN AS ANOTHER KIND ON A LATER BAR IS A REDRAW: a base boxed while it is flat and traced as
+  // a cup once it deepens is one thing to the script, as a moved label is. The old drawing goes (as bar.remove takes it,
+  // its fills and its cells with it) and the new one is born on this bar. ⛔ Two kinds under one id ON THE SAME BAR are
+  // two drawings sharing a name, one of which would silently never show: still refused, by name.
+  if (was && was.kind !== kind) {
+    if (was.at === __i) __refuse("script:object", who + ": the id '" + id + "' already names a " + was.kind + " on this chart; one id is one drawing");
+    __draw.remove(id); was = undefined;
+  }
   if (!was && __objs.size >= __caps.maxDrawings) __refuse("script:object-cap", who + ": more than " + __caps.maxDrawings + " drawings at once; delete old ones with bar.remove(id), or reuse an id");
   var o = was || { kind: kind, born: __i };
   if (cells !== undefined) {
@@ -3956,7 +3973,7 @@ function __run(IN) {
         __refuse("script:tf-back", "bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(k) + "): k counts closed periods back, a whole number from 0 (the last closed one) to " + __READ_BACK_MAX);
       }
       if (src === "day" || src === "time") {
-        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D' only (a finished day's date); on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
+        if (f !== "D") throw new Error("bar.tf(" + JSON.stringify(f) + ", " + JSON.stringify(src) + "): a period's date is read on 'D' only (a finished day's date)" + __periodStartHint(f) + "; on '" + f + "' read open, high, low, close, volume, hl2, hlc3 or ohlc4");
         return __dayAt(src, back, __daily && (n < 2 || __gap < 345600000) ? t : null);   // a daily chart: its own bars
       }
       return __readAt("", f, src, back);

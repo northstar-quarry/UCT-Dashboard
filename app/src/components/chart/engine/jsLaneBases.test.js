@@ -172,6 +172,33 @@ describe('what the writer is told about bases', () => {
     for (const k of Object.keys(KIND)) expect(src, k).toContain(`'${k}':`)
     expect(Array.from(cup.columns.brk).filter((v) => v === 1)).toHaveLength(1)
   })
+  // ⭐⭐ (2026-12-22, rig P5599 r2: N414 x2 and every first draft of N145 stopped with "the id 'b325' already names a box")
+  // THE SAME BASE CHANGES KIND AS IT GROWS: six quiet weeks under the peak are a flat base; the fall, the right side and the
+  // handle that follow make the same peak's base a cup. The worked example keyed the box and the line on one id.
+  const FLAT_THEN_CUP = [...UP, ...QUIET(30), ...ramp(92, 78, 10), ...ramp(78, 98, 12), ...ramp(98, 94, 6)]
+  it('a base that turns from flat into a cup keeps its start: the example draws it under one id per kind, and the box goes', () => {
+    const kinds = run(mk(FLAT_THEN_CUP))
+    const flatAt = kinds.k.indexOf(KIND.flat), cupAt = kinds.k.indexOf(KIND['cup-handle'])
+    expect(flatAt).toBeGreaterThan(0)
+    expect(cupAt).toBeGreaterThan(flatAt)
+    expect(kinds.s[flatAt]).toBe(40)
+    expect(kinds.s[cupAt]).toBe(40)                                     // the same base, by the id every build keys on
+    const r = draw(FLAT_THEN_CUP)                                      // ran to the last bar: nothing refused
+    const of40 = (x) => x.drawings.map((d) => `${d.kind}:${d.id}`).filter((s) => /:b40/.test(s)).sort()
+    expect(of40(r)).toEqual(['label:b40t', 'line:b40p', 'polyline:b40line'])
+    const early = draw(FLAT_THEN_CUP.slice(0, flatAt + 2))             // CONTROL: while it is flat, the box and no line
+    expect(of40(early)).toEqual(['box:b40box', 'label:b40t', 'line:b40p'])
+  })
+  it('the steer says one id per kind of drawing, to remove the other kind, and how a week is found without a weekly date', () => {
+    const said = TABLE.gated.bases.say
+    expect(said).toMatch(/ONE ID PER KIND OF DRAWING/)
+    expect(said).toMatch(/bar\.remove\(id \+ 'line'\) then bar\.box\(id \+ 'box'/)
+    expect(said).toMatch(/bar\.remove\(id \+ 'box'\) then bar\.polyline\(id \+ 'line', r\.points/)
+    expect(said).not.toMatch(/bar\.(box|polyline)\(id,/)               // the words that put two kinds under one id
+    expect(src).not.toMatch(/bar\.(box|polyline)\(id,/)
+    expect(said).toMatch(/bar\.session\.weekday is below the bar before's/)
+    expect(said).toMatch(/never bar\.tf\('W', 'time'\)/)
+  })
   it('the row and the steer name what the helper returns, and no longer say a base is one box or point at an older base', () => {
     const row = TABLE.ta.find((r) => r[0].startsWith('bases('))
     const b = runScript(Q, "indicator({ outputs: { a: { type: 'value' } }, compute(bar) { const r = bar.ta.bases(); if (bar.isLast) bar.label('k', bar.index, bar.close, Object.keys(r).join(', ')); return { a: 1 } } })", { bars: mk(UP) })
