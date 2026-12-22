@@ -2041,3 +2041,16 @@
 
 /* Lane Y7: the touch "⋯" door to the ticker menu (MoreDoor.jsx; hidden on a mouse desktop), at the label's end. */
 .stockLabel > .rowDoor { margin-left: auto; }
+
+/* QA pass 4 round 2 (2026-12-22): ON THE LIGHT THEME THE TRACKER'S OWN LABELS WERE DARK ON ITS DARK CANVAS. The tracker
+   draws on its own canvas (dark by default, or the member's chosen colour, with `--tt-text-strong` matched to it), but
+   these on-canvas labels took the APP's bright ink, which is near-black on the Light theme: the period tabs, the basis
+   buttons, the column labels and Customize / Edit measured 1.02:1 on the live phone app (nine labels unreadable). On
+   Light they take the canvas's own strong ink, else the near-white the dark canvas was drawn for. The current tab and
+   basis keep their gold. Menus are not touched: they are drawn on the app's surface and follow the app's ink. */
+:global([data-theme='light']) .periodTab:not(.periodTabActive),
+:global([data-theme='light']) .basisBtn:not(.basisBtnActive),
+:global([data-theme='light']) .colLabel,
+:global([data-theme='light']) .colLabelActive,
+:global([data-theme='light']) .setEditBtn:not(.setEditBtnActive),
+:global([data-theme='light']) .setAddBtn { color: var(--tt-text-strong, #e4e6ea); }
