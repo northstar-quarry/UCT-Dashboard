@@ -76,6 +76,7 @@ import { staggerLabels, STAGGER_CAP } from './objectLabelStagger.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
 import { parseHex, contrastRatio } from './oklab.js'
+import { isClearColour } from './paintPrimitive.js'
 
 /** ⭐⭐ visual step 12 — AUTO-CONTRAST LABEL TEXT. A label that names no text colour is written in white
  *  (TradingView's default), which vanishes on a light body (a yellow or white label). When the body is a
@@ -400,8 +401,10 @@ function levelBars(state) {
  *  its author chose, and moves only off another label, by as little as it takes (and in from the plot's left edge, as every
  *  label does): every one is the stagger's
  *  (`labelStaggers`), as a level's name is, and none is the spread's (`labelLifts`), which walks a body past the candles
- *  and may put it on its bar's other side. */
+ *  and may put it on its bar's other side. ⭐ (2026-12-22, Deepvue 23 and 754) One with no body to be seen (`bareText`) is
+ *  neither's: it is text its author placed, and Deepvue draws it exactly there, whatever it lies on. */
 const EVERY_BAR = Object.freeze({ has: () => true })
+const bareText = (lb) => lb.style === 'none' || isClearColour(lb.color)
 const isPointerName = (lb) => !!(lb.text && lb.color && LABEL_ANCHOR[lb.style] && LABEL_ANCHOR[lb.style].dy !== 0 && !SHAPE_STYLES.has(lb.style))
 
 /** The distance each label's body moves (`spreadLabels`), for the labels with a body above or below their bar. */
@@ -453,6 +456,7 @@ function labelStaggers(ctx, state, { xy, priceToY, top, height, width, levels })
   for (let i = all.length - 1; i >= 0 && near.length < STAGGER_CAP; i -= 1) {
     const lb = all[i]
     const anchor = LABEL_ANCHOR[lb.style] || LABEL_ANCHOR.label_center
+    if (state.ported && bareText(lb)) continue
     // (2026-12-22) a body above or below its point is `labelLifts`'s unless its bar's labels are levels' names (`levelBars`)
     if (SHAPE_STYLES.has(lb.style) || !lb.text || (anchor.dy !== 0 && !(levels.has(lb.bx) && isPointerName(lb)))) continue
     const p0 = xy(lb.x, lb.y, lb.bx)

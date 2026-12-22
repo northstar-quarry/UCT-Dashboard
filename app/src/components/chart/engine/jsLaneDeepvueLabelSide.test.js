@@ -93,7 +93,7 @@ describe("a ported Deepvue label does not avoid candles", () => {
   const IX = new Map(BARS.map((b, i) => [b.t, i]))
   const FALL = BARS.map((b, i) => ({ ...b, h: 300 - 4 * i, l: 240 - 4 * i, o: 290 - 4 * i, c: 250 - 4 * i }))   // 60 px candles, falling away
   /** The labels' boxes on the chart, as [text, x, top, bottom] in the order drawn, through the binder and the painter. */
-  const onChart = (src, { spacing = true } = {}) => {
+  const onChart = (src, { spacing = true, texts = false } = {}) => {
     const r = runScript(Q, src, { bars: FALL })
     expect(r.error || null).toBeNull()
     const def = registry.installUserDefinitions([definitionFromScript({ source: src }, r.meta, { id: 'u_dvside0002' })]).installed[0]
@@ -108,12 +108,13 @@ describe("a ported Deepvue label does not avoid candles", () => {
         plan: { fresh: true }, resolvePlacement: () => ({ paneIndex: 0, scaleId: 'right', scaleOptions: {} }),
         createObjectLayer: () => ({ set(s) { state = s }, clear() {}, invalidate() {} }) })
     } finally { binder.teardown(); registry.uninstallUserDefinition(def.id) }
-    const rects = []; const words = []
+    const rects = []; const words = []; const at = []
     const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? (t) => ({ width: t.length * 6 }) : (...a) => {
       if (k === 'fillRect' && a[2] > 2) rects.push(a)                 // (a 1 px rectangle is the line joining a moved body to its point)
-      if (k === 'fillText') words.push(a[0])
+      if (k === 'fillText') { words.push(a[0]); at.push(a) }
     }), set: () => true })
     paintObjects(ctx, state, { timeToX: (t) => IX.get(t) * 14, priceToY: (p) => 400 - p, width: 500, height: 400 })
+    if (texts) return at
     return rects.map((a, i) => [words[i], a[0], a[1], a[1] + a[3]])
   }
   const at = (calls) => deepvue(`if (bar.isLast) { ${calls} } return {}`)
@@ -151,5 +152,47 @@ describe("a ported Deepvue label does not avoid candles", () => {
   it('one that stands clear of the others does not move, wherever the candles are', () => {
     const boxes = onChart(at(`bar.label(3, 288, 'a', ${DOWN}); bar.label(12, 252, 'b', { labelStyle: 'label_up', color: '#333333' }); bar.label(22, 150, 'c', ${DOWN})`))
     expect(boxes.map((b) => b[2])).toEqual([400 - 288 + g.pointerV, 400 - 252 - g.pointerV - g.bodyH, 400 - 150 + g.pointerV])
+  })
+
+  // ⭐⭐ (2026-12-22, Deepvue 23: "$197.53" drawn above its bar and "-26.0%" on the candles; both belong under its low) A
+  // LABEL WITH NO VISIBLE BODY IS TEXT THE SCRIPT PLACED: it stays where it was put, and no other label moves for it.
+  describe('a ported label with no visible body stays where the script puts it', () => {
+    const clear = (dy, more = "labelStyle: 'label_center'", color = "'#00000000'") => `{ ${more}, color: ${color}, textColor: '#ffffff', offsetY: ${dy} }`
+    const put = (y, dy) => 400 - y + dy + g.bodyH / 2 + g.centredTop - g.bodyH / 2        // a centred body's text top
+    const ys = (src, o) => onChart(src, { texts: true, ...o }).map(([t, , y]) => [t, y])
+
+    it('two at one point, each nudged by its own offset (23): both exact', () => {
+      expect(ys(at(`bar.label(10, 200, '$197.53', ${clear(9)}); bar.label(10, 200, '-26.0%', ${clear(23)})`)))
+        .toEqual([['$197.53', put(200, 9)], ['-26.0%', put(200, 23)]])
+    })
+    it.each(['#00000000', 'transparent', 'rgba(0,0,0,0)', 'rgba(12, 34, 56, 0)'])('a clear colour written %s', (c) => {
+      expect(ys(at(`bar.label(10, 200, 'a', ${clear(0, undefined, `'${c}'`)}); bar.label(10, 200, 'b', ${clear(5, undefined, `'${c}'`)})`)))
+        .toEqual([['a', put(200, 0)], ['b', put(200, 5)]])
+    })
+    it('754: two above one bar with a pointer nobody sees, 14 px apart; and two of style none', () => {
+      const up = (dy) => clear(dy, "labelStyle: 'label_up'", "'rgba(0,0,0,0)'")
+      const [a, b] = ys(at(`bar.label(10, 200, '+123%', ${up(-2)}); bar.label(10, 200, '65.8K', ${up(-16)})`))
+      expect([a[1], b[1]]).toEqual([put(200, -2) - g.pointerV - g.bodyH / 2, put(200, -16) - g.pointerV - g.bodyH / 2])
+      expect(ys(at(`bar.label(10, 200, 'P', ${clear(0, "labelStyle: 'none'", "'#ff0000'")}); bar.label(10, 200, 'R1', ${clear(4, "labelStyle: 'none'", "'#ff0000'")})`)))
+        .toEqual([['P', 200 + g.noneTop], ['R1', 204 + g.noneTop]])
+    })
+    it('one over a boxed label moves neither; two boxed ones are still set apart, as if it were not there', () => {
+      const boxed = (y, t) => `bar.label(10, ${y}, '${t}', { labelStyle: 'label_center', color: '#333333' })`
+      expect(ys(at(`${boxed(200, 'box')}; bar.label(10, 200, 'text', ${clear(3)})`))).toEqual([['box', put(200, 0)], ['text', put(200, 3)]])
+      const both = ys(at(`${boxed(200, 'one')}; bar.label(10, 198, 'text', ${clear(0)}); ${boxed(196, 'two')}`))
+      expect(both).toEqual([['one', put(200, -11)], ['text', put(198, 0)], ['two', put(196, 11)]])
+      expect(both.filter(([t]) => t !== 'text')).toEqual(ys(at(`${boxed(200, 'one')}; ${boxed(196, 'two')}`)))
+    })
+    it('a faint body is a body: spaced', () => {
+      const [a, b] = ys(at(`bar.label(10, 200, 'a', ${clear(0, undefined, "'#33333301'")}); bar.label(10, 200, 'b', ${clear(4, undefined, "'#33333301'")})`))
+      expect(Math.abs(b[1] - a[1])).toBe(g.bodyH + 2)
+    })
+    it("CONTROL: the chart's own script, the same two labels, is spaced as it was", () => {
+      const [a, b] = ys(`indicator({ pane: 'price', outputs: { c: { type: 'value' } }, compute(bar) {
+        if (bar.index === bar.count - 1) { bar.label('a', 10, 200, 'a', { style: 'center', color: '#00000000', offsetY: 9 }); bar.label('b', 10, 200, 'b', { style: 'center', color: '#00000000', offsetY: 23 }) }
+        return { c: bar.close } } })`)
+      expect(b[1] - a[1]).toBe(g.bodyH + 2)
+      expect([a[1], b[1]]).toEqual([put(200, 9) - 6, put(200, 23) + 6])
+    })
   })
 })
