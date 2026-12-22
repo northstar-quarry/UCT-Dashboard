@@ -3,7 +3,7 @@ import { isDesktopApp } from './desktopBridge'
 import {
   getNativeInfo, hasNativeCapability, haptic, isMobileApp, isNativeApp, nativeBridgeInfo, nativePlatform,
   getPushToken, getSessionStatus, onPushToken, openExternal, reportAppEvent, sessionRecover, sessionSignOut, share,
-  shellBillingMode, onStatusBarTap,
+  shellBillingMode, onStatusBarTap, setNativeKeyCommands, onNativeKeyCommand,
 } from './nativeBridge'
 import { nativeDeviceWords } from './nativeDeviceWords'
 
@@ -255,5 +255,33 @@ describe('status-bar tap (bridge v9, iOS only)', () => {
     window.uctNative = { ...ios({ statusBar: { setStyle: vi.fn(), onTap } }), platform: 'android', bridgeVersion: 9 }
     onStatusBarTap(() => {})
     expect(onTap).not.toHaveBeenCalled()
+  })
+})
+
+describe('the iPad keyboard menu (bridge v10, key-commands)', () => {
+  afterEach(() => { delete window.uctNative })
+  const menu = [{ id: 'search', title: 'Search', input: 'k', modifiers: ['command'] }]
+  it('sends the menu and listens for presses in an app that has it', async () => {
+    const off = vi.fn()
+    const keyCommands = { set: vi.fn(async (l) => ({ count: l.length })), onCommand: vi.fn(() => off) }
+    window.uctNative = ios({ bridgeVersion: 10, capabilities: ['key-commands'], keyCommands })
+    await expect(setNativeKeyCommands(menu)).resolves.toEqual({ count: 1 })
+    expect(keyCommands.set).toHaveBeenCalledWith(menu)
+    const cb = vi.fn()
+    const unsubscribe = onNativeKeyCommand(cb)
+    expect(keyCommands.onCommand).toHaveBeenCalledWith(cb)
+    unsubscribe()
+    expect(off).toHaveBeenCalled()
+  })
+  it('answers null / a no-op in a browser, on Android and in an older app', async () => {
+    await expect(setNativeKeyCommands(menu)).resolves.toBeNull()
+    expect(onNativeKeyCommand(() => {})).toBeTypeOf('function')
+    const keyCommands = { set: vi.fn(), onCommand: vi.fn() }
+    window.uctNative = ios({ bridgeVersion: 9, keyCommands })
+    await expect(setNativeKeyCommands(menu)).resolves.toBeNull()
+    window.uctNative = { ...ios({ keyCommands }), platform: 'android', bridgeVersion: 10 }
+    onNativeKeyCommand(() => {})
+    expect(keyCommands.set).not.toHaveBeenCalled()
+    expect(keyCommands.onCommand).not.toHaveBeenCalled()
   })
 })
