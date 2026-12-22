@@ -13,7 +13,7 @@
 import { classifyIntradayTail } from './marketSession'
 import { serverNow, serverStampNow } from '../lib/serverClock'
 import { isOnSixtyMinGrid, logicTfOf, etDateLabel } from '../components/chart/barTime'
-import { mergeDelta, mergeMonotonic, _closeMismatch } from './barsMerge'
+import { mergeDelta, mergeMonotonic, _closeMismatch, seriesStartStamp } from './barsMerge'
 import {
   hashRows,
   RECORD_LAYOUT_COLUMNAR, isChunkedLayout, CHUNK_ROWS, chunkable, dailyChunkable, chunkIdOf, chunkKey, chunkRangeLo, chunkRangeHi,
@@ -558,7 +558,11 @@ export async function idbPut(sym, tf, bars) {
 // differently (another history / basis / row series) — or onto an unstamped one, when the
 // write names a basis or is the @hist segment — REPLACES it (never merges its rows under the
 // new stamp); if that record was written after this request began, nothing is written.
-const _stampKey = (m) => (m ? `${m.cacheKey ?? ''}|${m.historyRev ?? ''}|${m.adjBasis ?? ''}` : null)
+// (2026-12-22) ...and the series-start statement the rows were written under (barsMerge `seriesStartStamp`: '' without
+// one, so the stamp of every record that never met one is unchanged). A write that carries a statement is ALWAYS compared
+// (`_stampedWrite`), also onto a record with no meta at all: the rows stored before the statement never merge under it.
+const _stampKey = (m) => (m ? `${m.cacheKey ?? ''}|${m.historyRev ?? ''}|${m.adjBasis ?? ''}${seriesStartStamp(m)}` : null)
+const _stampedWrite = (meta, history, stored) => history || meta.adjBasis != null || !!stored || seriesStartStamp(meta) !== ''
 export async function idbPutMonotonic(sym, tf, bars, { delta = false, startedAt = null, segment = 'tail', meta: metaIn = null, returnRows = true } = {}) {
   if (!bars?.length) return null
   // `segment: 'history'` writes the deep-history record (`<key>@hist`, see below) by the
@@ -609,7 +613,7 @@ function _putWhole(db, sym, tf, bars, { delta, startedAt, meta, history, chunkOv
       // (a layout 2 manifest has no `bars` here: it reads as absent, and its chunks go with it)
       let cur = _entryReadable(e, tf, Date.now(), { history }) ? e.bars : null
       const curIsNewer = !!cur && Number.isFinite(startedAt) && Number.isFinite(e.savedAt) && e.savedAt > startedAt
-      if (cur && meta && (history || meta.adjBasis != null || e.meta) && _stampKey(e.meta) !== _stampKey(meta)) {
+      if (cur && meta && _stampedWrite(meta, history, e.meta) && _stampKey(e.meta) !== _stampKey(meta)) {
         if (curIsNewer || delta) { out = null; return }
         cur = null                                    // another stamp: replace, never merge
       }
@@ -795,7 +799,7 @@ export function _planChunkedWrite(e, loaded, bars, tf, { delta = false, startedA
   const stamp = m ? m.meta : legacyRows ? e.meta : undefined
   const savedAt = m ? m.savedAt : legacyRows ? e.savedAt : undefined
   const curIsNewer = (!!m || !!legacyRows) && Number.isFinite(startedAt) && Number.isFinite(savedAt) && savedAt > startedAt
-  if ((m || legacyRows) && meta && (history || meta.adjBasis != null || stamp) && _stampKey(stamp) !== _stampKey(meta)) {
+  if ((m || legacyRows) && meta && _stampedWrite(meta, history, stamp) && _stampKey(stamp) !== _stampKey(meta)) {
     if (curIsNewer || delta) return { write: false, out: null }
     m = null; legacyRows = null                                   // another stamp: replace, never merge
   }

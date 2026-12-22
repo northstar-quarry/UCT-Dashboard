@@ -2122,6 +2122,7 @@ import {
 } from './chart/useNeighborFrames'
 import { BARSTORE } from './chart/barStoreSwitch'
 import { serverNow } from '../lib/serverClock'
+import { rolloutBucket, rolloutOverride } from '../lib/persistence/rolloutBucket'
 import {
   LEGACY_LIVE, devOnScreenSource, liveAfterSetData, liveAfterVolumeSetData,
   useLegacyGapWatchdog, useLegacyLiveReset, useLegacyWriterA, useLegacyPushWriterB, useLegacyHeldPushFold,
@@ -2782,22 +2783,12 @@ export const BARS_PUSH_ROLLOUT_PCT = 100
 
 // Stable per-browser rollout bucket [0,100), assigned once + persisted so a browser's in/out
 // status doesn't flip between renders (or as the dial ramps) — a user won't flap push↔Finnhub.
-function _rolloutBucket() {
-  try {
-    let b = localStorage.getItem('uct.barsPush.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.barsPush.bucket', b) }
-    const n = parseInt(b, 10)
-    return Number.isFinite(n) ? n : 100
-  } catch { return 100 }  // no storage → out of rollout (safe default-off)
-}
-
+// ⛔ A bucket storage cannot hold (a FULL localStorage) is kept for the page: never OUT (lib/persistence/rolloutBucket.js).
 export function _barsPushEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.barsPush.enabled') : null
-    if (ls === '1') return true     // explicit opt-in (canary / power user)
-    if (ls === '0') return false    // explicit opt-out (per-browser revert)
-    return _rolloutBucket() < BARS_PUSH_ROLLOUT_PCT   // default: staged percentage rollout
-  } catch { return false }
+  const ls = rolloutOverride('uct.barsPush.enabled')
+  if (ls === '1') return true     // explicit opt-in (canary / power user)
+  if (ls === '0') return false    // explicit opt-out (per-browser revert)
+  return rolloutBucket('uct.barsPush.bucket') < BARS_PUSH_ROLLOUT_PCT   // default: staged percentage rollout
 }
 
 // Operator/canary helper: set OR clear the canary flag AND dispatch the same-tab event
@@ -2897,15 +2888,10 @@ export const INTRADAY_SMOOTH_SWITCH_PCT = 100
 // the smooth-switch gate; at PCT=0/opt-out barCount is byte-identical (Math.max(fetchDepth,600)).
 export const INTRADAY_DEFAULT_BARS = 3000
 export function _intradaySmoothSwitchEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.intradaySmooth.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.intradaySmooth.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.intradaySmooth.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < INTRADAY_SMOOTH_SWITCH_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.intradaySmooth.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.intradaySmooth.bucket') < INTRADAY_SMOOTH_SWITCH_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctIntradaySmooth = (on) => {
@@ -2959,15 +2945,10 @@ if (typeof window !== 'undefined') {
 // every anchor expression is byte-identical. Ramp = the constant; window.__uctIntradayLoadAnchor.
 export const INTRADAY_LOAD_ANCHOR_PCT = 100
 export function _intradayLoadAnchorEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.intradayLoadAnchor.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.intradayLoadAnchor.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.intradayLoadAnchor.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < INTRADAY_LOAD_ANCHOR_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.intradayLoadAnchor.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.intradayLoadAnchor.bucket') < INTRADAY_LOAD_ANCHOR_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctIntradayLoadAnchor = (on) => {
@@ -2994,15 +2975,10 @@ if (typeof window !== 'undefined') {
 // signal → byte-identical. Ramp = the constant; window.__uctSwitchAbort forces on.
 export const SWITCH_ABORT_PCT = 100
 export function _switchAbortEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.switchAbort.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.switchAbort.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.switchAbort.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < SWITCH_ABORT_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.switchAbort.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.switchAbort.bucket') < SWITCH_ABORT_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctSwitchAbort = (on) => {
@@ -3026,15 +3002,10 @@ if (typeof window !== 'undefined') {
 // Dark: at PCT=0/opt-out the seed is the whitespace point exactly as today → byte-identical.
 export const SEED_LIVE_PCT = 100
 export function _seedLiveEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.seedLive.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.seedLive.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.seedLive.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < SEED_LIVE_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.seedLive.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.seedLive.bucket') < SEED_LIVE_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctSeedLive = (on) => {
@@ -3058,15 +3029,10 @@ if (typeof window !== 'undefined') {
 // 0 → byte-identical. Ramp = the constant; window.__uctSwitchReserve(true) forces on.
 export const SWITCH_RESERVE_PCT = 100
 export function _switchReserveEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.switchReserve.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.switchReserve.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.switchReserve.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < SWITCH_RESERVE_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.switchReserve.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.switchReserve.bucket') < SWITCH_RESERVE_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctSwitchReserve = (on) => {
@@ -3179,15 +3145,10 @@ export function _developingBarISO(tf) {
 // window.__uctIntradayFirstPaint(true); ramp = the constant. Instant revert = 0 / opt-out.
 export const INTRADAY_FIRST_PAINT_PCT = 0
 export function _correctFirstPaintEnabled() {
-  try {
-    const ls = typeof localStorage !== 'undefined' ? localStorage.getItem('uct.intradayFirstPaint.enabled') : null
-    if (ls === '1') return true
-    if (ls === '0') return false
-    let b = localStorage.getItem('uct.intradayFirstPaint.bucket')
-    if (b == null) { b = String(Math.floor(Math.random() * 100)); localStorage.setItem('uct.intradayFirstPaint.bucket', b) }
-    const n = parseInt(b, 10)
-    return (Number.isFinite(n) ? n : 100) < INTRADAY_FIRST_PAINT_PCT
-  } catch { return false }
+  const ls = rolloutOverride('uct.intradayFirstPaint.enabled')
+  if (ls === '1') return true
+  if (ls === '0') return false
+  return rolloutBucket('uct.intradayFirstPaint.bucket') < INTRADAY_FIRST_PAINT_PCT   // unstorable bucket = this page's, never OUT
 }
 if (typeof window !== 'undefined') {
   window.__uctIntradayFirstPaint = (on) => {
@@ -24696,7 +24657,8 @@ function StockChartBody({
                  grouping, because `legendChips` walks the INSTANCE list. */
               secondary={ci > 0 && paneRows[ci - 1].chip.instanceId === c.instanceId}
               moreValues={more.length
-                ? more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color })) : undefined}
+                ? more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color, name: m.plotName })) : undefined}
+              valueName={c.plotName} valueNameAlone={c.plotNameAlone === true}
               /* ⭐⭐ THE ROW ID IS THE INSTANCE ID, and that is what wires the door
                  with no adapter: `LegendRow` calls `onOpen(rowId, anchor)` and the
                  pane readout hands it straight to `handlePaneRowMenu`, which looks

@@ -439,6 +439,19 @@ def covered(ticker: str, tf: str) -> bool:
     return False
 
 
+def covers(ticker: str) -> bool:
+    """Is `ticker` one whose 5m series this tier keeps: covered now, or in the universe every repair pass covers? Unlike
+    `covered` it never queues a repair, so asking about any symbol costs no provider call."""
+    if not enabled():
+        return False
+    sym = (ticker or "").upper()
+    cov = _view.view().get("covered5", ()) if _view is not None else _covered5
+    if sym in cov or sym in _gap_from:
+        return True
+    from api.services import cap_universe
+    return sym in cap_universe.symbols()
+
+
 def _covered_from_view(sym: str, tf: str) -> bool:
     """`covered` in a FOLLOWER: the leader's view answers, and an uncovered ticker is handed to the leader's
     repair queue (the same urgent queue a read in the leader feeds), off this thread and deduped."""

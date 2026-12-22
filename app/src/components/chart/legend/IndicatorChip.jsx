@@ -6,7 +6,7 @@ import styles from './IndicatorChip.module.css'
 import { chipValueText as formatChipValue, NAME_ONLY_KEY } from '../engine/readout'
 import { inkCssColour } from '../engine/objectColour'
 import { RowActs } from './LegendRow'
-import { LEGEND_ROW_VALUES_MAX } from './legendRows'
+import { LEGEND_ROW_VALUES_MAX, rowNamesItsValues, shortValueName } from './legendRows'
 import { rowMenuAnchor } from './legendMenuPlace'
 import rowStyles from './LegendRow.module.css'
 
@@ -137,10 +137,6 @@ function anchorOf(e) {
   return { x: e?.clientX ?? 0, y: e?.clientY ?? 0 }
 }
 
-/** The most characters of an output's own name printed before its value on a shared legend row. */
-// (2026-12-19, dev asks M029, L027: 'Previous day hi…' cut a 17-letter name that fits) 16 -> 24
-const VALUE_NAME_MAX = 24
-
 export default function IndicatorChip({
   chip, className, onMenu, onBodyTap, repaint,
   // ⭐⭐ `grid` — THE VERTICAL LEGEND'S TWO-COLUMN VARIANT (owner, 2026-09-10).
@@ -252,14 +248,9 @@ export default function IndicatorChip({
   const moreRoom = Math.max(0, LEGEND_ROW_VALUES_MAX - (valueText ? 1 : 0))
   const moreVals = moreAll.slice(0, moreRoom)
   const moreOver = moreAll.length - moreVals.length
-  // (2026-12-17) SEVERAL VALUES ON ONE ROW SAY WHICH IS WHICH, when every one of them has a name of its own and no two
-  // share it (a script's outputs, `readout.js` `plotName`). A row whose values are unnamed prints as it always did.
-  const rowNames = [typeof chip.plotName === 'string' ? chip.plotName : '', ...moreVals.map((m) => m.name)]
-  // (2026-12-21) ...and ONE value says which line it is when its indicator draws other named lines elsewhere
-  // (`chip.plotNameAlone`, `readout.js`): the trend average of a backtest, alone on the price chart's row.
-  const namedRow = (moreVals.length > 0 || chip.plotNameAlone === true) && rowNames.every(Boolean) && new Set(rowNames).size === rowNames.length
-  const shortName = (n) => (n.length > VALUE_NAME_MAX ? `${n.slice(0, VALUE_NAME_MAX - 1).trimEnd()}\u2026` : n)
-  const nameOf = (n) => (namedRow ? <><span className={styles.chipValName} data-value-name="" title={n}>{shortName(n)}</span>{' '}</> : null)
+  // Which of the row's values say their own names (`legendRows.js::rowNamesItsValues`, the pane row's rule too).
+  const namedRow = rowNamesItsValues([typeof chip.plotName === 'string' ? chip.plotName : '', ...moreVals.map((m) => m.name)], chip.plotNameAlone)
+  const nameOf = (n) => (namedRow ? <><span className={styles.chipValName} data-value-name="" title={n}>{shortValueName(n)}</span>{' '}</> : null)
 
   // One sentence, both layouts.
   const chipTitle = chip.computed === false

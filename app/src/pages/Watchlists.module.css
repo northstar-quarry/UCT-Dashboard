@@ -2280,3 +2280,8 @@
   min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); padding: 0 12px;
   background: transparent; border: none; color: var(--ut-gold, #c9a84c); font: inherit; font-weight: 700; cursor: pointer;
 }
+
+/* Audit #5: a symbol the price server says stopped updating -- its price and change dim, so an old number never
+   reads as live (the chart shows the same set as its STALE badge). Static: no animation. */
+.wlRow[data-stale] .priceCell,
+.wlRow[data-stale] .changeCell { opacity: 0.45; }
