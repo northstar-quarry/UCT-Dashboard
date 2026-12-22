@@ -3867,7 +3867,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // (2026-12-20, N041) where a sibling host has no value on a marked bar, what the glyph stands on there
             standColumn: siblingHost ? displacedColumn(glyphStandColumn(bind, settled, p.bi, columns, bars.length,
               markerSpec.position || 'aboveBar'), markShift) : null,
-          })))
+          }), { spaceEdges: labelSpacingOn(b.def, b.inst) }))
         }
       }
 

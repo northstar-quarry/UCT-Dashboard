@@ -146,6 +146,32 @@ export function paintTextLabel(ctx, mk, x, cy, up, scale = 1) {
   ctx.fillText(String(mk.text), x, bTop + h / 2)
 }
 
+/** The side of a glyph as it is drawn: at Deepvue's own size where the mark has one, else GLYPH_PX times its size. */
+export const markSide = (mk) => dvSide(mk) ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+
+/**
+ * ⭐ (2026-12-22, N041) THE MARKS OF AN EDGE ROW STAND APART. Every mark of a row has the same y, so a signal true on every
+ * bar drew 12 px glyphs 4 px apart: one solid band. From the newest back, a row's mark is drawn only when it is at least
+ * its own side and `gap` px from the last one drawn in that row. The newest is always drawn, and a mark that stands on its
+ * bar is never touched. Only what is PAINTED is thinned: zooming in brings every mark back.
+ * @param marks ascending by time   @param timeToX `(t) => x | null`   @param sideOf `(mark) => px`
+ */
+export function spacedEdgeMarks(marks, timeToX, sideOf, gap = 2) {
+  const lastX = { top: Infinity, bottom: Infinity }
+  const out = []
+  for (let i = marks.length - 1; i >= 0; i -= 1) {
+    const mk = marks[i]
+    const x = mk.edge ? timeToX(mk.time) : null
+    if (Number.isFinite(x)) {
+      // 0.01: bar positions are floats, and a row spaced exactly side + gap must not lose marks to rounding
+      if (lastX[mk.edge] - x < sideOf(mk) + gap - 0.01) continue
+      lastX[mk.edge] = x
+    }
+    out.push(mk)
+  }
+  return out.reverse()
+}
+
 function glyphText(ctx, mk, x, cy, s, under, rows = null) {
   ctx.font = '11px sans-serif'
   ctx.textAlign = 'center'
@@ -174,7 +200,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const x = m.timeToX(mk.time)
     if (mk.edge) {
       if (x == null || !Number.isFinite(m.height)) continue
-      const side = dv ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+      const side = markSide(mk)
       const row = edgeRowY(mk.edge, side, m.height, m.margins || null)
       const y = mk.edge === 'top' ? underInkY(x, side / 2, row, m.topInk) : row
       ctx.save()
@@ -192,7 +218,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const bar = valued ? held : own !== null ? { high: own, low: own, value: own }
       : (Number.isFinite(mk.stand) ? { high: mk.stand, low: mk.stand, value: mk.stand } : null)
     if (x == null || !bar) continue
-    const s = dv ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+    const s = markSide(mk)
     const hi = Number.isFinite(bar.high) ? bar.high : bar.value
     const lo = Number.isFinite(bar.low) ? bar.low : bar.value
     const pos = mk.position || 'aboveBar'
@@ -259,6 +285,18 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
   let chart = null
   let requestUpdate = null
   let cache = { len: -1, last: null, map: null }
+  let spaced = false
+  let kept = null
+  // The marks to paint. The row is thinned over the WHOLE list, and again only when the zoom, the marks or the bars change:
+  // thinned from the marks in view, or on every frame, a pan would make the row's marks jump from bar to bar.
+  const toPaint = (ts, map, timeToX) => {
+    if (!spaced) return markers
+    let zoom = null
+    try { zoom = ts.options().barSpacing } catch { zoom = null }
+    if (kept && zoom != null && kept.zoom === zoom && kept.of === markers && kept.map === map) return kept.list
+    kept = { zoom, of: markers, map, list: spacedEdgeMarks(markers, timeToX, markSide) }
+    return kept.list
+  }
   const barMap = () => {
     let data = []
     try { data = series.data() || [] } catch { data = [] }
@@ -285,9 +323,10 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
         if (legendInk && markers.some((mk) => mk.edge === 'top')) {
           try { topInk = legendInk.linesIn(series.getPane().getHTMLElement()) } catch { topInk = null }
         }
-        target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(markers, range), {
+        const timeToX = (t) => { try { return ts.timeToCoordinate(t) } catch { return null } }
+        target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(toPaint(ts, map, timeToX), range), {
           height: mediaSize ? mediaSize.height : null, margins, topInk,
-          timeToX: (t) => { try { return ts.timeToCoordinate(t) } catch { return null } },
+          timeToX,
           priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
           barAt: (t) => map.get(t) || null,
         }))
@@ -305,8 +344,11 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
       },
       detached: () => { if (unlisten) unlisten(); unlisten = null; series = null; chart = null; requestUpdate = null },
     },
-    setMarkers(list) {
+    /** `spaceEdges`: a JavaScript indicator's edge rows are thinned to stand apart (`spacedEdgeMarks`); every mark is kept here. */
+    setMarkers(list, spaceEdges = false) {
       markers = Array.isArray(list) ? list : []
+      spaced = spaceEdges === true
+      kept = null
       if (requestUpdate) requestUpdate()
     },
     get markers() { return markers },
@@ -461,11 +503,11 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
   let last = null
   let glyphs = null
   return {
-    set(all) {
+    set(all, { spaceEdges = false } = {}) {
       // ⚠️ A NO-OP WRITE IS SKIPPED. Markers are re-derived on every bind, and
       // a chart that re-sets an identical list on every 250ms bar tick spends
       // its frame budget redrawing the same glyphs.
-      const sig = JSON.stringify(all)
+      const sig = (spaceEdges ? 'spaced:' : '') + JSON.stringify(all)
       if (sig === last) return
       last = sig
       // ⭐ 3c: LWC's four shapes stay LWC markers; every other shape goes to the glyph primitive on the same series
@@ -482,7 +524,7 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
         glyphs = createGlyphPrimitive({ legendInk })
         try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }
       }
-      if (glyphs) glyphs.setMarkers(extended)
+      if (glyphs) glyphs.setMarkers(extended, spaceEdges)
       if (!controller) {
         if (!markers.length) return
         // window-aware: only the markers inside the chart's render window reach the plugin (chart/windowedChart.js)
