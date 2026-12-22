@@ -60,7 +60,8 @@ export default function Help() {
           In the app or on the website, go to <strong>Settings &gt; Account &amp; security &gt; Delete
           account</strong>. You can also email <a href={mail}>{CONTACT.email}</a> from the address on your
           account. Your account and its data are deleted within 30 days of your request, as described in
-          the <Link to="/privacy">Privacy Policy</Link>.
+          the <Link to="/privacy">Privacy Policy</Link>. The full steps, what is deleted and what is kept:{' '}
+          <Link to="/delete-account">Delete your account</Link>.
         </p>
 
         <h2>Report content or a member</h2>
@@ -73,6 +74,7 @@ export default function Help() {
         <ul>
           <li><Link to="/terms">Terms of Service</Link></li>
           <li><Link to="/privacy">Privacy Policy</Link></li>
+          <li><Link to="/delete-account">Delete your account and data</Link></li>
         </ul>
         <p>
           UCT Intelligence is operated by {CONTACT.operator} ({CONTACT.where}).

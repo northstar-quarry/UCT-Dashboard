@@ -299,7 +299,10 @@ def call_model(pine: str, facts: Mapping[str, Any], *, client: Any = None, model
                "messages": [{"role": "user", "content": user_text(pine, facts)}]}
     # the door's own client, streamed (a whole translation can run past the unstreamed call's bound); outside any member
     # turn, so the turn's bounds do not apply: a background job's own ceiling does
-    bounded = shared.with_options(timeout=MODEL_TIMEOUT_S, max_retries=1)
+    # ⛔ max_retries=0 (tests/test_llm_clients_no_sdk_retries.py): a hidden SDK retry of a 900 s call bills twice, and a
+    # transport error records no cost at all (translate's except path). A failed translation is never cached, so the
+    # member's next paste is the retry, in the open.
+    bounded = shared.with_options(timeout=MODEL_TIMEOUT_S, max_retries=0)
     with bounded.messages.stream(**request) as live:
         msg = live.get_final_message()
     usage = getattr(msg, "usage", None)
