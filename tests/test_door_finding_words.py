@@ -107,5 +107,8 @@ def test_CONTROL_other_findings_are_said_as_found():
                            ("never-fires", "`Follow-through day` never fired"),
                            ("inert-setting", "its setting Bandwidth changes nothing on the chart")):
         assert dsv.member_sentence(dsv.Finding(code, "", sentence)) == sentence
-    assert set(words.MEMBER_WORDS) == {"hardcoded-length", "from-high-lagged", "paint-withheld"}
+    # (2026-12-22) ...and the six whose sentence holds the check's own vocabulary (`tests/test_member_words_are_plain.py`)
+    assert set(words.MEMBER_WORDS) == {"hardcoded-length", "from-high-lagged", "paint-withheld", "day-from-one-bar",
+                                       "each-reads-latest", "fallback-early", "candle-handwritten", "hardcoded-asked",
+                                       "lookahead"}
     assert all(code in dsv.MEMBER_FACTS for code in words.MEMBER_WORDS)

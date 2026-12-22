@@ -25,7 +25,7 @@
       "mutant": "the scale's margin is not read",
       "from": "share * height - GLYPH_GAP - s / 2",
       "to": "0",
-      "expectRed": "the row stands in the margin the scale keeps",
+      "expectRed": "the bottom row stands in the margin the scale keeps",
       "file": "app/src/components/chart/engine/markerPrimitive.js",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerGlyphs.test.js"
     },

@@ -1425,6 +1425,23 @@ the main chunk's preload map naming the new lazy chunks: CI read 2,356,229 B on 
 2026-11-27 ("just raise the budget and get it done", then "always"): max 2,356,225 -> 2,360,321 B (+4,096 B as ONE
 raise, about 4 KB of headroom), listed in `owner_raises`.
 
+## 2026-12-22: +4,096 B for the member door's sheet cycle (B1), owner standing approval
+
+The member door (`memberPane/memberPaneDefinition.js`) imported `buildDefinition` back through the `BuilderSheet`
+barrel, and the sheet imports the door through the member pane: a cycle. So did the authoring model (`authoring/model.js`,
+`applyPatch.js`, `conversationSave.js`, `builtinCopy.js`). A cycle let module order decide whether `buildDefinition` was
+a function yet when the door ran, and pine heavy's stockChartWiring B1 went red on some CI runs and green on others.
+Each module now imports the module that defines the name (`buildDefinition.js`, the new `documentParts.js`), and no
+module the sheet reaches imports the sheet (`memberPane/memberDoorNoSheetCycle.test.js`).
+
+No first-open code changed. Cutting the door loose from the sheet re-cut Rollup's shared chunks, as it did on #2254:
+`fontFamilies` left the list, `coarsePointer` and `captureSafety` split out, the main chunk grew 1,632 B, `tiptap`
+874 B and `TickerPopup` 745 B. In total that is +3,462 B, measured with `tools/notebook_perf_budgets.py --dist` on
+clean local builds (master at 4174b9070b): master 2,360,223 B (98 B of headroom), the change 2,363,685 B. The same cut drops the whole sheet
+(4 to 6 MB) from 146 lazy chunks: the door, the formulas page's Pine names, and the Pine export check. Raised by the
+owner's standing approval of budget raises, given 2026-11-27 ("just raise the budget and get it done", then "always"):
+max 2,360,321 -> 2,364,417 B (+4,096 B as ONE raise, 732 B of headroom), listed in `owner_raises`.
+
 ## 2026-12-22: +4,096 B for the device half of a reused ticker's series start (#5884), owner standing approval
 
 A reused ticker's intraday series starts at its current company on the device too (client half of #5858, plus the
@@ -1432,5 +1449,5 @@ review's fixes: the explicit negative, the clean rollback, the lake index's plan
 the statement, the stitched landing). `data/barStore/seriesStart.js` and the rule in the reducer, the registry, the
 network and the lake door run for every chart, so they sit in the main chunk. CI read 2,360,481 B on the PR against the
 2,360,321 B line (+160 B). Raised by the owner's standing approval of budget raises, given 2026-11-27 ("just raise the
-budget and get it done", then "always"): max 2,360,321 -> 2,364,417 B (+4,096 B as ONE raise, about 3.9 KB of
-headroom), listed in `owner_raises`.
+budget and get it done", then "always"), on top of master's line once master had raised it for the member door's sheet
+cycle (above): max 2,364,417 -> 2,368,513 B (+4,096 B as ONE raise), listed in `owner_raises`.

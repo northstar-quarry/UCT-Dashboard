@@ -152,7 +152,7 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
 - `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
   (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
 - `bar.table(id, position, rows, { bg, border, borderWidth, frame, frameWidth })`: `position` is `null` unless the member names a place: UCT then puts
-  the table in the corner that hides the fewest bars and moves it as the chart pans (a corner you pick covers the
+  the table in whichever corner covers the least of the chart and moves it as the chart pans (a corner you pick covers the
   newest candles or the range buttons). A place the member names is `'top_left'`, `'top_center'`, `'top_right'`,
   `'middle_left'`, `'middle_center'`, `'middle_right'`, `'bottom_left'`, `'bottom_center'` or `'bottom_right'`;
   `rows` is an array of rows, each an array of cells, a cell a string, a number or `{ text, color, bg, size, align, valign,

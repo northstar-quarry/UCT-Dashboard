@@ -213,6 +213,50 @@ def test_issues_off_a_red_night_names_the_legs_and_tests_on_the_run_page_and_exi
     assert not any(ln.startswith("::warning") for ln in n.lines)
 
 
+# ⭐ (2026-12-22) A LEG THAT FAILS A CHECK, NOT A TEST, SAYS WHY. The equivalence rail's red (run 51038343393) printed
+# three `##[error]MISSING ...` lines and named no test, and the night read "its log names no failing test". Its runner
+# errors are carried, at most MAX_ERRORS_PER_LEG a leg, each cut to MAX_ERROR_CHARS; the runner's own exit line is not one.
+EQUIV_LOG = "".join(
+    f"2026-12-22T11:09:26.65{i}Z ##[error]MISSING from tools/whole_app_engine_rails.txt: src/components/chart/engine/{f}"
+    f" reads outside pine heavy's trigger paths ({d})\n"
+    for i, (f, d) in enumerate([("jsLaneBases.test.js", "api/data/js_capability_examples.json"),
+                                ("jsLaneMarketCycle.test.js", "api/data/js_capability_examples.json"),
+                                ("jsLaneWeeksOnDays.test.js", "tests/fixtures/deepvue/periods_inside.json")])
+) + "2026-12-22T11:09:26.66Z ##[error]Process completed with exit code 1.\n"
+EQUIV = [{"id": 8, "name": "legs cover every engine + builder test file once (equivalence rail)", "conclusion": "failure"}]
+
+
+def test_a_leg_that_names_no_test_carries_its_runner_errors_to_the_annotation_and_the_summary():
+    gh = _FakeGh(has_issues="false", jobs=EQUIV, logs={8: EQUIV_LOG})
+    n = N.run("failure", "99", "https://x/runs/99", gh, "o/r")
+    [err] = [ln for ln in n.lines if ln.startswith("::error")]
+    assert "\n" not in err and "names no failing test; its errors:" in err
+    for f in ("jsLaneBases", "jsLaneMarketCycle", "jsLaneWeeksOnDays"):
+        assert f"MISSING from tools/whole_app_engine_rails.txt: src/components/chart/engine/{f}.test.js" in err
+        assert f"  - `MISSING from tools/whole_app_engine_rails.txt: src/components/chart/engine/{f}.test.js" in n.summary
+    assert "Process completed" not in err and "Process completed" not in n.summary
+    assert "(its log names no failing test; its errors:)" in n.summary and "read the job)" not in n.summary
+
+
+def test_runner_errors_are_capped_trimmed_and_once_each_and_a_leg_naming_tests_carries_none():
+    log = "".join(f"2026-12-22T01:00:00.{i}Z ##[error]check {i} " + "x" * 400 + "\n" for i in range(14)) * 2
+    got = N.error_lines(log)
+    assert len(got) == 14 and all(len(e) == N.MAX_ERROR_CHARS and e.endswith("\u2026") for e in got)
+    gh = _FakeGh(has_issues="false", jobs=EQUIV, logs={8: log})
+    n = N.run("failure", "99", "u", gh, "o/r")
+    [err] = [ln for ln in n.lines if ln.startswith("::error")]
+    assert err.count("check ") == N.MAX_ERRORS_PER_LEG and "... and 4 more" in err
+    assert n.summary.count("  - `check ") == N.MAX_ERRORS_PER_LEG and "... and 4 more" in n.summary
+    # a leg whose log names a test says the test, never its runner errors
+    both = "2026-12-22T01:00:00.0Z  FAIL  src/a.test.jsx > B1 > it\n2026-12-22T01:00:00.1Z ##[error]Process failed: check 9\n"
+    n = N.run("failure", "99", "u", _FakeGh(has_issues="false", jobs=EQUIV, logs={8: both}), "o/r")
+    assert "src/a.test.jsx > B1 > it" in n.summary and "check 9" not in n.summary and "check 9" not in " ".join(n.lines)
+    # and a leg with neither still says so
+    n = N.run("failure", "99", "u", _FakeGh(has_issues="false", jobs=EQUIV, logs={8: "nothing\n"}), "o/r")
+    assert "its log names no failing test: read the job" in n.summary
+    assert N.error_lines("") == [] and N.error_lines("##[error]Process completed with exit code 1.") == []
+
+
 @pytest.mark.parametrize("verdict", ["success", "cancelled", "skipped"])
 def test_issues_off_a_night_that_is_not_red_passes_quietly(verdict):
     gh = _FakeGh(has_issues="false", jobs=JOBS, logs=LOGS)
