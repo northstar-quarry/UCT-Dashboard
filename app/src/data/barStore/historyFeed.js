@@ -70,6 +70,19 @@ export function windowEndOf(toUnix) {
 }
 
 /**
+ * (2026-12-22) Does window `key` hold rows keyed AFTER its own cutoff? No window read answers such a row: they are the
+ * series' first rows, landed because the window's date lies before the series starts (network `_beforeStartRows`). The
+ * date box frames them as "the earliest" (StockChart `anchorEarliest`); a REPLAY, which never shows a bar after its
+ * cutoff, reads the window as the empty one it is (useBarSnapshotBars). False for a plain key, or an unreadable window.
+ */
+export function windowHeldPastEnd(key, bars) {
+  const to = parseKey(key)?.window?.to
+  if (to == null || !Array.isArray(bars) || !bars.length) return false
+  const end = windowEndOf(to)
+  return end != null && bars[0].t > end
+}
+
+/**
  * @param {{ source?: ReturnType<typeof createHistorySource> }} o
  */
 export function createHistoryFeed({ source = createHistorySource(), now = () => Date.now() } = {}) {

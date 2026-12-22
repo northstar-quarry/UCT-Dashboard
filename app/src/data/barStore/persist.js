@@ -248,6 +248,10 @@ function _metaOf(s, sealedT, sealedH) {
     serverFrom: s.serverFrom ?? null,
     // ⭐ (2026-12-09) optional: the oldest row of the name's whole series (reducer `wholeFrom`; older copies: absent -> unknown)
     wholeFrom: s.wholeFrom ?? null,
+    // ⭐ (2026-12-22) only for an entry under a series-start statement (reducer `seriesStart`): part of the record's stamp
+    // (barsMerge `seriesStartStamp`), so this write REPLACES a record written before the statement, never merges into it.
+    // Absent for every other entry: its meta, and so its stamp, are what they always were.
+    ...(s.seriesStart ? { seriesStart: { own: s.seriesStart.own, from: s.seriesStart.from } } : null),
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     // (2026-12-08, review of #4348 F2) the tail judgement the proof came with: decodeEntry restores the proof only beside it
     tailStatus: s.tailStatus ?? null,
@@ -1004,6 +1008,11 @@ export function createPersist({
     await IO.idbPutMonotonic(p.sym, p.cacheTf, rows, { ...opts, returnRows: false })
     // The deep-history segment: only for a series deeper than the capped tail record, and only
     // when its history grew past the segment or the tail is about to outrun it.
+    // (2026-12-22, a reused ticker: reducer `seriesStart`) A segment stored before the entry dropped the earlier company's
+    // rows is NOT written again here (a series the tail holds whole writes no segment: barsIDB idbPutHistory). It cannot
+    // bring those rows back: a page that knows the statement takes no row before it from any copy (reducer `_admitted`),
+    // the server's per-symbol history term makes it another history than the tail's (refused whole, applyLocal), and it
+    // ages out (barsIDB HISTORY_SEGMENT_MAX_AGE_MS). Rail: persist.seriesStart.test.js P4.
     if (isIntradayTf(p.tf) && rows.length > TAIL_ENTRY_MAX_BARS) {
       const h = hist.get(key)
       // At most the newest HIST_PERSIST_MAX_BARS: deeper rows (the lake's) come back from the HTTP

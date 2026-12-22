@@ -59,6 +59,7 @@ import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefus
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { windowEndOf } from './historyFeed'
+import { seriesStartOf } from './seriesStart'
 import { _closeMismatch } from '../../utils/barsMerge'
 // (the date-window diagnostics' switch: the device diagnostics' key, the one the rig sets; diag.js imports nothing)
 import { DEVICE_DIAG_KEY } from '../deviceStore/diag'
@@ -691,6 +692,29 @@ export function createNetwork({
     if (shortAnswered.size > 2000) shortAnswered.delete(shortAnswered.keys().next().value)
   }
 
+  /**
+   * ⭐ (2026-12-22, the client half of #5858) A WINDOW AT A DATE BEFORE THE SYMBOL'S SERIES STARTS IS ANSWERED, FOR GOOD, WITH
+   * THE SERIES' FIRST ROWS. The server settles such a window empty (`no_data`, reason `no_intraday_history`) and sends the
+   * first rows it serves beside it (`earliest.bars`) and, while its series-start rule is on, where the series starts
+   * (`series_start`, seriesStart.js). The client read none of it: the generic "no bars at this date" note, and the same
+   * question again every NO_DATA_POLL_MS for as long as the chart stayed there. Read as what it is: those rows ARE the
+   * window's answer (a full answer carrying the statement), so the chart frames the first bar with its own note ("no bars
+   * at <date>: showing the earliest", StockChart `anchorEarliest`: the before-the-listing landing), and a window that
+   * holds rows is read once (`_nextDelay`: no repeat).
+   * ⛔ Only the server's settled word: that reason, rows beside it, a stated start, and the window's cutoff before the
+   * day the series BEGINS (`from`: a date between a stitched predecessor's first day and the symbol's own is the lake's to
+   * answer, and stays the empty answer it was). Anything else: null, and the answer is handled as before.
+   */
+  function _beforeStartRows(p, json) {
+    if (!p?.window || !isIntradayTf(p.tf) || json.reason !== 'no_intraday_history') return null
+    const ss = seriesStartOf(json)
+    const rows = json.earliest && Array.isArray(json.earliest.bars) ? json.earliest.bars : null
+    if (!ss || !rows || !rows.length) return null
+    const end = windowEndOf(p.window.to)
+    if (end == null || !(end < ss.from)) return null
+    return { ticker: p.sym, tf: p.tf, bars: rows, series_start: { own: ss.own, from: ss.from } }
+  }
+
   // `full`: never a `since=` delta (the switch's one re-ask of an own answer still behind: prefetch._askOwn)
   // `fullRead`: the full read a failed edge history queued (F1: its settle, and no other tail's, ends `fullDue`)
   function _tailJob(r, priority, { warm = false, front = false, full = false, side = false, fullRead: asked = false, newest = false, besideJob = false } = {}) {
@@ -766,6 +790,9 @@ export function createNetwork({
     const plainDgAt = steady()
     return _send(r, 'tail', url, priority, async (json) => {
       if (plainDg) { plainDg.ms = Math.round(steady() - plainDgAt); plainDg.rows = Array.isArray(json?.bars) ? json.bars.length : null }
+      // ⭐ (2026-12-22) A DATE BEFORE THE SERIES STARTS IS SETTLED, AND SHOWS THE FIRST BARS (`_beforeStartRows`)
+      const early = json?.no_data ? _beforeStartRows(p, json) : null
+      if (early) json = early
       if (json?.no_data) {
         _noteEnd(r.key, 'no-data')
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: 'no_data', terminal: true, reason: typeof json.reason === 'string' ? json.reason : null } })
@@ -1948,7 +1975,8 @@ export function createNetwork({
       if (joinT == null || !got.bars.some((b) => b.t === joinT)) return { fallback: true, gap: true }
       // the same seam rule as the server's window: another price basis at the join is refused whole
       if (prependOlder(before.bars, got.bars) === before.bars) return { fallback: true }
-      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, payload: { bars: got.bars } })
+      // (`lake`: the lake's rows, the only ones a reused ticker's entry takes between its `from` and `own`: reducer `_lakeRows`)
+      const after = registry.dispatch(r.key, { type: ACTION.SCROLL_BACK, key: r.key, gen, lake: true, payload: { bars: got.bars } })
       return { ok: true, added: after.depth - before.depth, source: 'lake' }
     }
   }

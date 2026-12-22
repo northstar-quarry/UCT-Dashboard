@@ -32,9 +32,12 @@ so the server never claims its first row is the series' start and the device's s
 The bar contract carries `series_start` ({"own": the door's key, "from": the stated key}) and a per-symbol term in
 `history_rev` (`history_epoch`: EPOCH_STEP x the table's version) for a table symbol while the rule is ON, so a
 device can tell a copy taken before the rule from one taken after.
-⛔ NOT YET ENOUGH TO ARM: the client does not read `series_start` yet. A device that already holds an earlier
-holder's rows keeps them through a `history_rev` rise (reducer: an end never deletes held rows older than its
-window). Arming waits for the client half.
+THE CLIENT HALF (app/src/data/barStore/seriesStart.js, reducer `reduce`): a device that meets `series_start` drops
+every row it holds keyed before `own`, takes no row before it again (before `from` from nobody; between the two from
+the history lake alone), saves the cut, and reads a dated window's settled `no_intraday_history` (which states
+`series_start` too, `bars_fetch._no_intraday_response`) as "before the series starts". ⛔ ARM ONLY ONCE THAT BUILD IS
+THE ONE MEMBERS RUN: an older build keeps an earlier holder's rows through the `history_rev` rise (its reducer: an end
+never deletes held rows older than its window).
 
 A SERIES THAT REACHES ITS START IS WHOLE (`bars_fetch._whole_from_listing`): fewer rows than asked is all there is
 once the provider has answered a stretch from the listing day on, so no deep fetch re-pulls the earlier holder's rows.

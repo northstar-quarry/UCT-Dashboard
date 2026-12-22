@@ -354,3 +354,21 @@ def test_the_shipped_table_names_the_measured_cases_and_leaves_the_same_company_
     stitched = {s: day for day, syms in doc["stitched"].items() for s in syms.split()}
     assert stitched and all(s in by_sym and day < by_sym[s] for s, day in stitched.items())
     assert stitched["META"] == "2012-05-18"
+
+
+def test_the_settled_window_says_where_the_series_starts_only_while_the_rule_is_on(reused, monkeypatch):
+    """The client half of #5858 reads this answer alone as "a date before the series starts" (barStore network
+    `_beforeStartRows`): the empty answer carries no bar contract, so it states `series_start` itself. Dry or off, or a
+    symbol outside the table: the answer has no such key (the device changes nothing)."""
+    _on(monkeypatch)
+    b = _body(bars_fetch._get_bars_to_response("REUSED", "15", ASK, "2010-03-02"))
+    assert b["no_data"] is True and b["series_start"] == {"own": START_KEY, "from": START_KEY}
+    assert min(x["t"] for x in b["earliest"]["bars"]) >= b["series_start"]["own"]
+    assert "series_start" not in _body(bars_fetch._no_intraday_response("PLAIN", "15", "PLAIN", ASK, "no_intraday_history"))
+    for value in (None, "0"):
+        if value is None:
+            monkeypatch.delenv(bars_series_start.ENV, raising=False)
+        else:
+            _on(monkeypatch, value)
+        b = _body(bars_fetch._no_intraday_response("REUSED", "15", "REUSED", ASK, "no_intraday_history"))
+        assert b["no_data"] is True and "series_start" not in b, value
