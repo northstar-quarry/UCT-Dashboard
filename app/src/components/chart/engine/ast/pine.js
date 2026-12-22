@@ -37229,6 +37229,16 @@ function resolveFillHandles(fills, outputs, resolved, ctx) {
       continue
     }
     if (bandDisplay.hidden === true && ctx && ctx.hiddenBands) ctx.hiddenBands.add(f)
+    // ⭐⭐ ENGINE 129 — THE 90 HOLDS FOR A BAND WHOSE COLOUR CHANGES PER BAR TOO. CAPTURED:
+    // `supertrend-strategy-deep-{aapl,spy}-1d-2026-11-19` (v4, `fill(mPlot, upPlot, color = longFillColor)`, no
+    // `transp`): `filledAreaState.transparency` 90 over a per-bar palette of opaque colours. ⚰️ Set F had measured static
+    // colours only, so these kept "the colours are the paint" and drew SOLID, over the candles (`pmax-explorer`,
+    // `optimized-trend-tracker`, `supertrend-explorer`). ⛔ Through the one folding rule a `transp = N` goes through: a
+    // colour that carries its own transparency keeps it (what the default does to one is in no capture).
+    if (isLegacyPineVersion(ctx && ctx.version) && !Number.isFinite(pres.opacity) && !pres.colorGradient
+      && (typeof pres.colorUp === 'string' || Array.isArray(pres.colorPalette))) {
+      foldStyleTransparency(pres, V4_FILL_DEFAULT_TRANSP, 'default')
+    }
     const pair = (typeof pres.colorUp === 'string' && typeof pres.colorDown === 'string')
       ? (pres.colorUp !== pres.colorDown ? pres : null)
       : null
@@ -37258,8 +37268,7 @@ function resolveFillHandles(fills, outputs, resolved, ctx) {
     //     `transp` default 90 (F2: `filledAreasStyle.transparency` 90, pixels
     //     alpha 0.102-0.104 → byte 26; `transp = 0` paints opaque).
     // A colour with its own alpha (`color.new(c, 50)`) or an explicit `transp`
-    // keeps exactly what it says. ⚠️ A CONDITIONAL fill keeps today's rule (its
-    // colours are the paint): set F measured static colours only.
+    // keeps exactly what it says. (A CONDITIONAL fill's 90 is folded above, engine 129.)
     const stated = !pair && pres.color && !Number.isFinite(pres.opacity)
     // ⭐ ENGINE 58 — the 90 holds at v1-v3 and unannotated too (S1 probes
     // `vw-cs1-transp-v{1,2,3}`: `filledAreasStyle` 90 between two plots and two hlines).

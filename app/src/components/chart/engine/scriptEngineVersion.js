@@ -677,6 +677,8 @@
  *  bands that share a plot are both drawn (the formula lane kept the first and said nothing), and a formula-lane band whose colour
  *  is not read says so (one that shared its plot is named, not added in the plot's colour; every column these mint comes last, so no
  *  saved key moves). (5) The cost route moves three committed scripts whose bands the run now draws (`costRoute.js`).
+ *  (6) A FORMULA-LANE BAND of a v1-v4 script whose colour changes per bar takes the same 90 (`pmax-explorer`,
+ *  `supertrend-explorer`, `cumulative-volume-delta` drew solid over the candles). Rail: perBarBandDefaultTransparency.test.js.
  *  Rails: builder/memberPane/runFills.test.js, builder/memberPane/costRoute.test.js,
  *  engine/__tests__/vendorHarness/vendorHarness.runFills.test.js. */
 export const SCRIPT_ENGINE_VERSION = 129
