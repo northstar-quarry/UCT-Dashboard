@@ -524,6 +524,11 @@ def budget_text(message: Any, prior: Optional[Mapping[str, Any]] = None, view_ou
         # ⭐⭐ (2026-12-19) a pasted program is PORTED WHOLE: compact, but every part of it (`PORT_NOTE`)
         return "\n\n" + PORT_NOTE.format(tokens=f"{budget_tokens():,}")
     if big_ask(message):
+        # ⭐⭐ (2026-12-21, set N N414 / N436) a big ask that fits one answer is built WHOLE (`whole_ask`); the seven-part
+        # rule is for the ask that does not fit
+        from api.services import whole_ask
+        if whole_ask.fits(message):
+            return "\n\n" + budget_note() + "\n\n" + whole_ask.note(message)
         return "\n\n" + budget_note() + "\n\n" + BIG_ASK_NOTE.format(parts=parts_asked(message), now=BIG_ASK_BUILT_NOW)
     return ("\n\n" + budget_note()) if (picture or is_heavy(message, prior, view_outputs, turns, handoff)) else ""
 
