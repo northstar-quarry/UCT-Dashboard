@@ -64,3 +64,34 @@ def test_the_fixture_tells_the_old_rule_from_bars_api_s_and_leaves_unadjusted_ba
 
 def test_the_generator_writes_the_same_file():
     assert MK.render() == FIX.read_text(encoding="ascii")
+
+
+def test_the_device_s_fractional_cut_is_the_lake_s():
+    """adjust.js reads 15m pieces for a whole-number factor only from FRACTIONAL_VOLUME_FROM on (review of #6030 F1); the
+    day is the lake's own (server_volume.FRACTIONAL_FROM), never a second copy that can drift."""
+    import re
+    from tools.history_lake import server_volume as SV
+    js = (FIX.parents[1] / "adjust.js").read_text(encoding="utf-8")
+    got = re.findall(r"export const FRACTIONAL_VOLUME_FROM = '(\d{4}-\d{2}-\d{2})'", js)
+    assert got == [SV.FRACTIONAL_FROM]
+
+
+def test_before_the_cut_a_whole_factor_gives_bars_api_s_number_by_the_old_rule():
+    """THE GATE'S PREMISE (review of #6030 F1): every fixture volume before the cut is whole shares, and with a whole-number
+    f, int(f * the lake bar's raw volume) IS bars-api's sum of int(f * v15), so the device reads no 15m piece there."""
+    from tools.history_lake import server_volume as SV
+    fx = _fixture()
+    before = lambda t: datetime.fromtimestamp(int(t), ET).date().isoformat() < SV.FRACTIONAL_FROM  # noqa: E731
+    raw15 = {t: v for t, v in fx["raw_v"]["15"].items() if before(t)}
+    assert raw15 and all(v == int(v) for v in raw15.values())
+    for f in (2.0, 3.0, 4.0, 2.0 * 1.5):
+        stored = [{"t": int(t), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": bars_fetch._safe_volume(v * f)}
+                  for t, v in sorted(raw15.items(), key=lambda kv: int(kv[0]))]
+        for series in ("30", "60", "60e"):
+            if series == "60e":
+                got = bars_fetch._session_resample_hourly(stored, grid="eth")
+            else:
+                got = bars_fetch._aggregate_buckets(stored, lambda t: bars_fetch._derived_bucket_start(series, t))
+            served = {str(b["t"]): b["v"] for b in got}
+            old = {t: int(v * f) for t, v in fx["raw_v"][series].items() if before(t)}
+            assert served == old, (f, series)

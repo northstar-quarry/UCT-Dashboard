@@ -14,7 +14,7 @@
 import { PieceError, T_UNIT, encodeSymbol } from './piece'
 import { sharedLakeDecoder } from './decoder'
 import { createLakeLane } from './lane'
-import { adjustColumns, cleanSplitTable, rolledVolumes, segmentFactors, ROLLED_SPAN, ROLL_BASE } from './adjust'
+import { adjustColumns, cleanSplitTable, rolledVolumes, rollSpans, ROLLED_SPAN, ROLL_BASE } from './adjust'
 
 // (the lake's paths, index URL and switch: ./lakeIndex.js, a leaf the page's boot imports too; re-exported here)
 export { HIST_BASE, lakeSymbol } from './lakeIndex'
@@ -316,7 +316,12 @@ export function createHistorySource(o = {}) {
         parts = await mapLimit(jobs, maxParallel, ([s, e]) => {
           const p = loadPiece(symbol, s, e, signal, wait, { wanted, rank, group })
           // a 15m piece that cannot be read leaves the bars their old volume, never fails the load
-          return s === series ? p : p.catch((err) => { if (signal?.aborted) throw err; return null })
+          return s === series ? p : p.catch((err) => {
+            if (signal?.aborted) throw err
+            // (review of #6030 F4) an out-of-date 15m entry: the next load reads a fresh index, this one keeps the old rule
+            if (err instanceof HistoryError && err.stale) refreshIndex(symbol)
+            return null
+          })
         })
       } catch (err) {
         if (err instanceof HistoryError && err.stale && attempt === 0) { refreshIndex(symbol); continue }
@@ -372,15 +377,25 @@ export function createHistorySource(o = {}) {
 }
 
 /** The 15m entries a split-adjusted read of `series` needs for its volume (adjust.js rolledVolumes): those under the
- *  wanted pieces' bars from before the symbol's newest split. None for a raw read, a series bars-api does not roll up
- *  from 15m, a symbol without splits, or bars all on the current basis. */
-function rollBaseEntries(index, series, want, splits) {
+ *  bars of `entries` (the series' own index entries, any order) that lie in a span where the two volume rules can differ
+ *  (adjust.js rollSpans: f not a whole number, or a fractional-volume day). None for a series bars-api does not roll up
+ *  from 15m, a symbol without splits, or bars where the old rule's number is already bars-api's. Oldest first. */
+function rollBaseEntries(index, series, entries, splits) {
   const span = ROLLED_SPAN[series]
-  if (!span || !splits.length || !want.length) return []
-  const segs = segmentFactors(splits)
-  const newest = segs[segs.length - 2].before        // bars from here on have f = 1
-  if (!(want[0].first < newest)) return []
-  return periodsFor(index, ROLL_BASE, { from: want[0].first, to: Math.min(want[want.length - 1].last + span, newest - 1) })
+  if (!span || !splits.length || !entries || !entries.length) return []
+  const spans = rollSpans(splits)
+  if (!spans.length) return []
+  const hit = (lo, hi) => spans.some(([a, b]) => lo < b && hi >= a)     // [lo, hi] inclusive meets [a, b)
+  const own = entries.filter((e) => e && Number.isFinite(e.first) && Number.isFinite(e.last) && hit(e.first, e.last))
+  if (!own.length) return []
+  return periodsFor(index, ROLL_BASE).filter((b) => hit(b.first, b.last) && own.some((e) => b.first <= e.last + span && b.last >= e.first))
+}
+
+/** ⚡ (review of #6030 F2) The 15m entries a load of `series` over `entries` will read beside them (rollBaseEntries, with
+ *  the index's own split table): what a warm of those entries must warm too, so a first paint never waits on a cold 15m
+ *  piece. [] for a series, symbol or span that reads none. */
+export function rollBaseFor(index, series, entries) {
+  return index ? rollBaseEntries(index, series, entries, cleanSplitTable(index.splits)) : []
 }
 
 function emptyResult(symbol, series) {

@@ -110,6 +110,35 @@ export function adjustColumns(cols, table) {
 /** The series whose volume bars-api rolls up from its stored 15m bars, and the widest bucket of each (seconds). */
 export const ROLLED_SPAN = Object.freeze({ '30': 1800, '60': 3600, '60e': 3600 })
 export const ROLL_BASE = '15'
+/** ⭐ THE FIRST ET DAY OF FRACTIONAL VENDOR VOLUMES (tools/history_lake/server_volume.py FRACTIONAL_FROM, pinned equal by
+ *  tests/test_history_lake_rollup_fixture.py). Before it every lake volume is whole shares. */
+export const FRACTIONAL_VOLUME_FROM = '2026-02-23'
+
+/**
+ * ⚡ WHERE THE TWO RULES CAN DIFFER AT ALL (review of #6030 F1). With a WHOLE-number f and whole-share 15m volumes (every
+ * day before FRACTIONAL_VOLUME_FROM), int(f * Σ v15) and Σ int(f * v15) are the same integer, exactly: the 15m read
+ * would change nothing (most of the deep history of the forward-split names: NVDA, AAPL, TSLA, ~20 yearly pieces each).
+ * So the 15m bars are read, and a bar is rolled up, only where f is not a whole number, or from that day on with any
+ * f other than 1. Returns those spans, `[[lo, hi)]` epoch seconds ascending (empty: nothing to roll up). */
+export function rollSpans(table) {
+  const segs = segmentFactors(table)
+  const cut = etMidnightEpoch(FRACTIONAL_VOLUME_FROM)
+  const out = []
+  let lo = -Infinity
+  for (const s of segs) {
+    if (s.factor !== 1) {
+      const from = Number.isInteger(s.factor) ? Math.max(lo, cut) : lo
+      if (from < s.before) out.push([from, s.before])
+    }
+    lo = s.before
+  }
+  return out
+}
+
+/** Does the bar at `t` with factor `f` (≠ 1) need its 15m bars: rollSpans' rule for one bar. */
+function rollable(t, f, cut) {
+  return !Number.isInteger(f) || t >= cut
+}
 
 /**
  * The split-adjusted whole-share volumes bars-api gives the RAW `series` (30 / 60 / 60e) bars `cols`, built from the RAW
@@ -128,6 +157,7 @@ export function rolledVolumes(cols, base, table, series) {
   const n = t.length
   const m = bt.length
   const out = new Float64Array(n).fill(NaN)
+  const cut = etMidnightEpoch(FRACTIONAL_VOLUME_FROM)
   let si = 0
   let j = 0
   let any = false
@@ -139,6 +169,7 @@ export function rolledVolumes(cols, base, table, series) {
       if (si === segs.length - 1) break
       continue
     }
+    if (!rollable(ti, f, cut)) continue              // the old rule's number is already bars-api's
     const end = Math.min(i + 1 < n ? t[i + 1] : Infinity, ti + span, segs[si].before)
     while (j < m && bt[j] < ti) j++
     let raw = 0

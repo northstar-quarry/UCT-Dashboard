@@ -123,3 +123,47 @@ describe('adjust.rolledVolumes', () => {
     expect(Number.isNaN(mixed[1])).toBe(true)
   })
 })
+
+describe('history-lake source: the 15m pieces are read only where the two rules can differ (review of #6030 F1)', () => {
+  const fifteen = (e) => e.calls.filter((u) => u.includes('/v1/15/'))
+  const at = (series, pred) => Object.keys(fixture.raw_v[series]).filter((t) => pred(new Date(Number(t) * 1000).getUTCFullYear()))
+
+  it('a whole-number factor on whole-share days only (every bar before 2026-02-23): NO 15m request, the old rule\'s number', async () => {
+    const splits = [['2026-01-05', 2]]                    // 2022 bars: f = 2; every 2026 bar is on the new basis
+    for (const [tf, extended, s] of CASES) {
+      const e = edge({ index: { ...fixture.index, splits } })
+      const got = drawn(await load(e, tf, extended))
+      expect(fifteen(e), s).toEqual([])
+      const old = at(s, (y) => y === 2022)
+      expect(old.length, 'NON-VACUITY: bars the factor moves').toBeGreaterThan(0)
+      for (const t of old) expect(got[t]).toBe(Math.trunc(fixture.raw_v[s][t] * 2))
+    }
+  })
+
+  it('a whole-number factor reaching fractional days: only the 15m piece of those days (2026), never 2022\'s', async () => {
+    const e = edge({ index: { ...fixture.index, splits: [['2026-06-01', 2]] } })
+    await load(e, '60')
+    expect(fifteen(e).map((u) => u.split('?')[0])).toEqual([`/api/hist/v1/15/s-${fixture.symbol}/2026.ubh`])
+  })
+
+  it('a factor that is not a whole number: the 15m pieces under every bar it moves (2022 and 2026)', async () => {
+    const e = edge()
+    await load(e, '60')
+    expect(fifteen(e).map((u) => u.split('?')[0]).sort()).toEqual(['2022', '2026'].map((p) => `/api/hist/v1/15/s-${fixture.symbol}/${p}.ubh`))
+  })
+
+  it('(F4) an out-of-date 15m entry keeps the old rule for this load and makes the next one read a fresh index', async () => {
+    let indexReads = 0
+    const base = edge()
+    const fetch = async (url) => {
+      if (url.includes('/v1/index/')) indexReads++
+      if (url.includes('/v1/15/')) return new Response('{}', { status: 409 })
+      return base.fetch(url)
+    }
+    const src = createHistorySource({ fetch, yieldTask: () => null })
+    expect(drawn(await src.loadBars(fixture.symbol, '60'))).toEqual(fixture.old['60'])
+    expect(indexReads).toBe(1)
+    await src.loadBars(fixture.symbol, '60')
+    expect(indexReads).toBe(2)
+  })
+})
