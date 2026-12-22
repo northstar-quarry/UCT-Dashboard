@@ -83,6 +83,7 @@ CAPABILITY_WORDS: Dict[str, str] = {
     "tuple-destructure": "tuple returns (`[a, b] = f()`)",
     "typed-array": "typed array declarations (`float[] xs`, `array<float>`)",
     "collections:array": "arrays (`array.*`)",
+    "collections:matrix": "matrices (`matrix.*`), walked row by row with `for row in m`",
     "method-call": "method-call syntax on built-in types (`xs.push(v)`)",
     "method-def": "your own methods (`method add(Stack self, float x) => ...`, called as `s.add(x)`)",
     "udt": "your own types (`type Point` with fields, `Point.new(...)`)",
