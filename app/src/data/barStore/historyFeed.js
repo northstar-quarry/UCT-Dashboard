@@ -311,7 +311,47 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       return err?.status === 401 || err?.status === 403 ? -1 : 0
     })
   }
-  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, raise: () => source.raise?.() }
+  // ⭐ THE EDGE HOLDS A TYPED DATE'S PIECES BEFORE ITS YEAR IS WHOLE (2026-12-22). The date sweeps of 12-20/12-21 (387 scored
+  // jumps on builds holding #5461 and #5524): 68 of the 113 late ones waited on a window's rows that were not on the page at
+  // Enter. The read-ahead starts when the year is whole, ~205 ms before Enter; a piece the edge's data center had never read
+  // took 100-640 ms to its first byte, one it holds ~20 ms (the same pieces asked twice: CPER 5m at 2016-06-14). The month and
+  // the day are typed BEFORE the year, and every window the draft can still become (one a year) already names its pieces:
+  // they are HEADed while the year is typed (no body comes back; edge history.js keeps a piece it validated), so the
+  // read-ahead reads a warm edge. `windowKeys`: windows of ONE symbol and series, the likeliest first. Each piece once a
+  // page, at most EDGE_WARM_WINDOWS_MAX an ask, EDGE_WARM_WINDOWS_PARALLEL at a time. Resolves the pieces asked; never
+  // rejects. A warm given up (`signal`) forgets what it had not finished, so the same draft asks again.
+  // `whole`: ALL OR NOTHING. A draft whose day (or month) is not typed yet names many windows; where their pieces not
+  // asked yet are more than EDGE_WARM_WINDOWS_OPEN_MAX the draft is still too open, and NOTHING is asked (the next key
+  // narrows it). A 15-60m series is a piece a year: all of it fits at the first key; a 1m series waits for the month.
+  const edgeWarmedPieces = new Set()
+  function edgeWarmWindows(windowKeys, { bars = WINDOW_PRIME_BARS, signal, whole = false } = {}) {
+    const list = (windowKeys || []).map(lakeSeriesOfKey).filter((ls) => ls && ls.series && ls.to != null)
+    if (!list.length || !source.warmEdge || signal?.aborted) return Promise.resolve(0)
+    const { sym, series } = list[0]
+    const want = bars > 0 ? bars : WINDOW_PRIME_BARS
+    const cap = whole ? EDGE_WARM_WINDOWS_OPEN_MAX : EDGE_WARM_WINDOWS_MAX
+    const mine = []
+    return Promise.resolve().then(() => source.loadIndex(sym)).then((index) => {
+      if (!index || signal?.aborted) return 0
+      const pick = []
+      const seen = new Set()
+      for (const ls of list) {
+        if (ls.sym !== sym || ls.series !== series || !windowInLake(index, ls)) continue
+        // (the newest piece of a window first: its read's first pass, and the one the date itself falls in)
+        for (const e of windowPieces(index, ls, want).reverse()) {
+          const id = `${sym}|${series}|${e.sym ?? ''}|${e.period}|${e.crc}`
+          if (edgeWarmedPieces.has(id) || seen.has(id)) continue
+          if (pick.length >= cap) { if (whole) return 0; break }
+          seen.add(id); pick.push(e)
+        }
+      }
+      for (const id of seen) { edgeWarmedPieces.add(id); mine.push(id) }
+      while (edgeWarmedPieces.size > EDGE_WARM_MAX_KEYS) edgeWarmedPieces.delete(edgeWarmedPieces.values().next().value)
+      return pick.length ? source.warmEdge(sym, series, pick, { limit: EDGE_WARM_WINDOWS_PARALLEL, signal }) : 0
+    }).then((n) => { if (signal?.aborted) for (const id of mine) edgeWarmedPieces.delete(id); return n })
+      .catch(() => { for (const id of mine) edgeWarmedPieces.delete(id); return 0 })
+  }
+  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, edgeWarmWindows, raise: () => source.raise?.() }
 }
 
 /** The newest bar time the lake holds for `series` (null: none). */
@@ -355,8 +395,16 @@ function depthPieces(index, series, pieces, bars) {
 /** Bars a window's prime and edge warm reach back (its read asks the chart's first-paint count, or a warm's 4,000). */
 export const WINDOW_PRIME_BARS = 4000
 
-/** Keys `edgeWarm` remembers per page. */
+/** Keys `edgeWarm` remembers per page (and the pieces `edgeWarmWindows` does). */
 export const EDGE_WARM_MAX_KEYS = 2000
+/** Pieces one `edgeWarmWindows` ask HEADs at most: two a year of the lake's 24 years (a 1m window's month and the one
+ *  before it, a 5m window's quarter and the one before), every yearly piece of a 15-60m series. */
+export const EDGE_WARM_WINDOWS_MAX = 96
+/** ...and of an ALL OR NOTHING ask (`whole`: a draft whose day is not typed yet): two rounds of them. Every yearly piece
+ *  of a 15-60m series fits (24 years); a 5m or 1m series fits once the month is typed (a piece or two a year). */
+export const EDGE_WARM_WINDOWS_OPEN_MAX = 48
+/** ...and how many of them at a time: one round for a 15-60m series, as a load's own pieces go (source MAX_PARALLEL). */
+export const EDGE_WARM_WINDOWS_PARALLEL = 24
 
 /** Pieces `prime` warms per key: the newest two hold the first lake window of every series (a month
  *  of 1m, a quarter of 5m, a year of 15-60m each, against a ~6,000-bar window). */

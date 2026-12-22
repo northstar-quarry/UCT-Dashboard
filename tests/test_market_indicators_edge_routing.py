@@ -114,11 +114,18 @@ def test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker():
     """
     import inspect
     from api.routers import bars as barsmod
+    # The worker call sits behind two helpers since the breaker and the timing split (2026-12-01):
+    # get_bars_history -> _proxied_history_answer -> _history_via_proxy -> _proxy_bars_history_to_worker.
+    # Each link is asserted, so the handler's gate still gates the only road to the worker.
+    assert "_history_via_proxy(" in inspect.getsource(barsmod._proxied_history_answer)
+    assert "_proxy_bars_history_to_worker(" in inspect.getsource(barsmod._history_via_proxy)
     src = inspect.getsource(barsmod.get_bars_history)
     assert "_is_market_indicator(ticker)" in src, (
         "the history proxy must exclude market indicators")
+    assert "_proxy_bars_history_to_worker(" not in src and "_history_via_proxy(" not in src, (
+        "the handler reaches the worker another way than through its gated entry")
     i = src.index("BARS_HISTORY_PROXY_ENABLED")
-    j = src.index("_proxy_bars_history_to_worker")
+    j = src.index("_proxied_history_answer(")
     k = src.index("_is_market_indicator(ticker)")
     assert i < k < j, "the exclusion must gate the proxy call, not follow it"
 

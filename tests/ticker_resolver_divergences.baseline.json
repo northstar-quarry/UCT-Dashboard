@@ -38,6 +38,21 @@
       "path": "tools/theme_curation/discover.py",
       "name": "extract_tickers",
       "reason": "Offline theme-curation tool: parses 'TICKER - reason' lines of a list-mode model answer by line position; a line-format parser whose output an operator reviews."
+    },
+    {
+      "path": "api/services/member_own_data.py",
+      "name": "parse_ticker",
+      "reason": "Decodes a member's-own-data series ADDRESS (MY:OWN_X or MY:OWN_X@SYM) into its catalogue name and chart symbol, refused by name; an address decoder, not free-text ticker resolution. Registered 2026-12-21 (Lane R)."
+    },
+    {
+      "path": "api/services/screener_series.py",
+      "name": "parse_ticker",
+      "reason": "Decodes a screener-column series ADDRESS (the column and its @SYM) into (column, symbol), refused by name; an address decoder, not free-text ticker resolution. Registered 2026-12-21 (Lane R)."
+    },
+    {
+      "path": "api/services/universe_pit.py",
+      "name": "parse_ticker",
+      "reason": "Decodes a point-in-time universe read ADDRESS (the read name and its chart-scoped @SYM) against READS, refused by name; an address decoder, not free-text ticker resolution. Registered 2026-12-21 (Lane R)."
     }
   ],
   "vocabularies": [
@@ -55,6 +70,16 @@
       "path": "api/services/journal_two/ask_retrieval.py",
       "context": "headline",
       "reason": "Notebook Ask retrieval token filter over a member's question; Notebook workstream scope, not migrated by this ticket."
+    },
+    {
+      "path": "api/services/uct_agent/knowledge/frame.py",
+      "context": "query",
+      "reason": "Agent knowledge router's about_a_symbol (24d96a3697): words that never make a message about a stock, including indicator names (RSI, MA, EMA, SMA) a playbook question uses; a routing guard, not ticker resolution. Registered 2026-12-21 (Lane R)."
+    },
+    {
+      "path": "api/services/uct_agent/knowledge/frame.py",
+      "context": "headline",
+      "reason": "Agent knowledge router's about_a_symbol (24d96a3697): words that never make a message about a stock, including indicator names (RSI, MA, EMA, SMA) a playbook question uses; a routing guard, not ticker resolution. Registered 2026-12-21 (Lane R)."
     }
   ]
 }

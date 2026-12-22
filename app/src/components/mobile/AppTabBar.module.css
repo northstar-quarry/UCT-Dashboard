@@ -38,7 +38,8 @@
   justify-content: center;
   gap: 3px;
   margin: 0;
-  padding: 6px 2px 4px;
+  /* no side padding: the label gets the whole tab (see .label) */
+  padding: 6px 0 4px;
   border: 0;
   background: transparent;
   color: var(--m-ink-2);
@@ -64,10 +65,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* QA pass 4 (2026-12-21): on a 375 px phone (iPhone SE, mini) "Options Flow" was cut to "Options Flo…" in the
+     app's main navigation: 70 px of text in a 69 px tab. The tab gives the label its full width now (no side padding)
+     and the letters sit at their natural spacing, so all five names are whole at 11 px. (A smaller type on narrow
+     phones was tried first and the WebKit quality gate refused it: text under 11 px on every page.) */
   font-size: 11px;
   font-weight: 600;
   line-height: 13px;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
 }
 .tab[aria-current='page'] .label { font-weight: 700; }
 

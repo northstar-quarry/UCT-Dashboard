@@ -10,7 +10,7 @@
 // The body is one Brotli stream. Decompression is a parameter (`inflate`) so the decoder itself has
 // no dependency and runs anywhere; `nativeBrotliInflate` is the platform one where it exists.
 
-import { symbolPath } from './lakeIndex'
+import { symbolPath } from './lakeIndex.js'
 
 export class PieceError extends Error {
   constructor(message) {

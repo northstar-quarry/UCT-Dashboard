@@ -68,14 +68,20 @@ def _captures(run: str) -> list[tuple[str, str]]:
 def read_production(base: str, syms: list[str], wait_s: int = 180) -> dict:
     """Each symbol's answer from production, signed in as the synthetic admin (never printed)."""
     import httpx
-    email, password = os.environ.get("SMOKE_EMAIL"), os.environ.get("SMOKE_PASSWORD")
-    if not email or not password:
+    # tools/synthetic_session.py signs this admin session OUT when the block ends, however it ends (2026-12-21: this
+    # read signed in by itself and never signed out, leaving a live 30-day login to the production admin per run).
+    try:
+        from tools import synthetic_session as S  # noqa: PLC0415 -- package import
+    except ImportError:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+        import synthetic_session as S  # noqa: PLC0415 -- script import (tools/ on sys.path)
+    if not S.has_credentials("smoke"):
         raise SystemExit("SMOKE_EMAIL / SMOKE_PASSWORD are not set in this environment")
     out = {}
-    with httpx.Client(base_url=base, timeout=30, follow_redirects=True) as cl:
-        r = cl.post("/api/auth/login", json={"email": email, "password": password})
-        if r.status_code != 200:
-            raise SystemExit(f"sign-in refused: HTTP {r.status_code}")
+    with httpx.Client(base_url=base, timeout=30, follow_redirects=True) as cl, \
+            S.sign_in_client(cl, base, "smoke") as signed:
+        if signed.status != 200:
+            raise SystemExit(f"sign-in refused: HTTP {signed.status}")
         for sym in syms:
             deadline = time.time() + wait_s
             while True:

@@ -9,7 +9,12 @@ import { applyRowPatch } from '../components/chart/indicatorRegistry'
 import * as engineRegistry from '../components/chart/engine/nativeRegistry'
 
 /**
- * ⭐ THE VOICE BUS'S LISTENER. Mounted ONCE, in `voice/GlobalVoiceLayer.jsx`.
+ * ⭐ THE VOICE BUS'S LISTENER. Mounted ONCE, in `voice/ChartIndicatorBusListener.jsx`.
+ *
+ * (2026-12-21) That listener is its OWN lazy chunk, loaded by `voice/ChartIndicatorBusGate` on the first
+ * add-indicator event (the gate replays what arrived meanwhile). Until then this module is not on the page:
+ * imported by `GlobalVoiceLayer` directly, as it was, its three chart imports below put 759 KB compressed on
+ * every page of every paid member (measured on production; the gate's header).
  *
  * ─── WHAT WAS BROKEN ────────────────────────────────────────────────────────
  *
@@ -20,9 +25,9 @@ import * as engineRegistry from '../components/chart/engine/nativeRegistry'
  * so Compass told the user it had added the indicator and the chart did not move.
  *
  * ⛔ THIS MODULE IS THE ONLY BRIDGE INTO THE CHART MODULE GRAPH. It is imported
- * only by `voice/GlobalVoiceLayer`, which is `lazy()` and paid-gated, so
- * `indicatorCatalog` / `nativeRegistry` / `indicatorRegistry` ride the voice
- * chunk. Importing `chartBusIndicators` (or anything under `components/chart`)
+ * only by `voice/ChartIndicatorBusListener`, which is `lazy()` behind the
+ * paid-gated voice layer, so `indicatorCatalog` / `nativeRegistry` /
+ * `indicatorRegistry` ride that listener's chunk. Importing `chartBusIndicators` (or anything under `components/chart`)
  * from `utils/chartBus.js` instead puts the definition registry in the EAGER
  * entry chunk for every free user — measured at +12.98 kB gzip. See that
  * module's header.
@@ -42,7 +47,7 @@ import * as engineRegistry from '../components/chart/engine/nativeRegistry'
  * It is mounted in the voice layer because that layer is exactly co-extensive
  * with the emitter: voice is paid-only, `GlobalVoiceLayer` is the paid-only
  * mount at the App root, and it renders once. Wherever a voice tool can fire
- * this event, this listener exists.
+ * this event, the gate hears it and this listener is loaded for it.
  *
  * ─── THE WRITE ──────────────────────────────────────────────────────────────
  *
