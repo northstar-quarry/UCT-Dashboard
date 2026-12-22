@@ -40,9 +40,11 @@ const open = (props = {}) => {
   render(<MobileSymbolSheet open onClose={() => {}} onPick={onPick} {...props} />)
   return { onPick }
 }
+// ⭐ (audit #9) Apple is also a LOCAL match now (Popular), drawn in the keystroke's own frame; the server's answer is
+// what these tests read, so they wait for a row only the server has (the delisted Yahoo).
 const type = async (v) => {
   fireEvent.change(screen.getByLabelText('Search symbol'), { target: { value: v } })
-  await waitFor(() => expect(screen.queryByText('Apple Inc.')).toBeTruthy())
+  await waitFor(() => expect(screen.queryByText('Yahoo! Inc.')).toBeTruthy())
 }
 
 describe('a row now says WHAT the symbol is', () => {

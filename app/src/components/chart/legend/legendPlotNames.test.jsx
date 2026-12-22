@@ -7,8 +7,9 @@
 import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import IndicatorChip from './IndicatorChip'
+import LegendRow from './LegendRow'
 import { legendRows } from './legendRows'
-import { engineChips } from '../engine/readout'
+import { engineChips, chipValueText } from '../engine/readout'
 import { loadSandbox, runScript } from '../engine/jsLane/jsSandbox.js'
 import { definitionFromScript } from '../builder/authoring/jsScriptAnswer.js'
 import { withScriptReadings } from '../engine/jsLane/scriptReadings.js'
@@ -53,6 +54,41 @@ const BACKTEST = `indicator({ name: 'Pullback backtest', pane: 'price', outputs:
     eq: { type: 'line', label: 'Equity', color: '#00bcd4', pane: 'own' },
     base: { type: 'hline', price: 100, color: '#787b86', pane: 'own' } },
   compute(bar) { return { ema: bar.ta.ema('close', 5), buy: bar.index % 9 === 0, eq: 100 + bar.index } } })`
+
+/** The same chips on the row an indicator prints in a PANE OF ITS OWN, given what `StockChart`'s pane legend gives it. */
+const paneRow = (chips, more = {}) => {
+  const [row] = legendRows(chips)
+  const { container } = render(<LegendRow vertical rowId="i1" label={row.chip.label} value={chipValueText(row.chip)} color={row.chip.color}
+    valueName={row.chip.plotName} valueNameAlone={row.chip.plotNameAlone === true}
+    moreValues={row.more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color, name: m.plotName }))} {...more} />)
+  const out = { names: [...container.querySelectorAll('[data-value-name]')].map((n) => n.textContent),
+    values: [...container.querySelectorAll('[data-more-value]')].map((n) => n.textContent), text: container.textContent }
+  cleanup()
+  return out
+}
+
+describe('⭐ an indicator in a pane of its own names its values too (dev asks N452, X062)', () => {
+  const MACD = `indicator({ name: 'SMA MACD', pane: 'own', outputs: {
+    h: { type: 'histogram', label: 'Histogram', color: '#ef5350' }, m: { type: 'line', label: 'MACD', color: '#2962ff' }, s: { type: 'line', label: 'Signal', color: '#ff9800' } },
+  compute(bar) { return { h: -1.85, m: -0.23, s: 1.62 } } })`
+  it('three values, each after its own name, and the value elements still hold numbers only', () => {
+    const r = paneRow(paneChips(MACD, 'u_names00101', { h: -1.85, m: -0.23, s: 1.62 }))
+    expect(r.names).toEqual(['Histogram', 'MACD', 'Signal'])
+    expect(r.values).toEqual(['-0.23', '1.62'])
+    expect(r.text).toBe('SMA MACDHistogram-1.85MACD-0.23Signal1.62')
+  })
+  it('the same names as the price chart\'s row, from the one rule', () => {
+    const chips = paneChips(MACD, 'u_names00102', { h: -1.85, m: -0.23, s: 1.62 })
+    expect(paneRow(chips).names).toEqual(rowText(chips).names)
+  })
+  it('⛔ CONTROL: one line under its indicator\'s name, two outputs of one name, and a horizontal strip stay unnamed', () => {
+    const one = `indicator({ name: 'Position', pane: 'own', outputs: { p: { type: 'line', label: '%R', color: '#7e57c2' } }, compute(bar) { return { p: 40 } } })`
+    expect(paneRow(paneChips(one, 'u_names00103', { p: 40 })).names).toEqual([])
+    const chips = paneChips(MACD, 'u_names00104', { h: -1.85, m: -0.23, s: 1.62 })
+    expect(paneRow(chips.map((c) => ({ ...c, plotName: 'Line' }))).names).toEqual([])
+    expect(paneRow(chips, { vertical: false }).names).toEqual([])
+  })
+})
 
 describe('the JavaScript lane: one value alone on a legend row', () => {
   it('⭐ THE CASE: the trend average on the price chart is named, beside the indicator\'s name', () => {

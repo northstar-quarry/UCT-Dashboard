@@ -372,3 +372,19 @@ def test_one_low_reading_inside_a_healthy_run_is_not_an_alert_but_a_far_one_is(t
     assert alerts == []
     _cycle_with_name_rate(monkeypatch, pcm, 18)          # 72%: a real partial outage, said on its first cycle
     assert alerts == [["ticker_name"]]
+
+
+def test_one_regression_is_one_discord_post(monkeypatch):
+    """It went out twice until 2026-12-22: the chart-health page and this embed."""
+    from api.services import chart_health_alerts, discord_notify, provider_coverage_monitor as m
+    pages, embeds = [], []
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://example.invalid/hook")
+    monkeypatch.setattr(chart_health_alerts, "_page_discord", lambda key, msg: pages.append(key))
+    monkeypatch.setattr(discord_notify, "_send_webhook", lambda e, *a, **k: embeds.append(e["title"]))
+    chart_health_alerts.clear()
+    m._alert([{"field": "ticker_name", "observed": 0.5, "floor": 0.95, "kind": "floor_breach"}])
+    assert (pages, len(embeds)) == ([], 1)
+    assert [a["alert_key"] for a in chart_health_alerts.list_recent()] == ["provider_coverage_regression"]
+    chart_health_alerts.emit("another_key", "critical", "x")
+    assert pages == ["another_key"], "control: a normal critical still pages here"
+    chart_health_alerts.clear()

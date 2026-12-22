@@ -151,7 +151,9 @@ describe('B3 · every floating button reads the one attribute', () => {
   })
 })
 
-describe('B3 · the phone chart stops above the hub (bottom inset)', () => {
+describe('B3 · the phone chart and its range row stop above the hub (bottom inset)', () => {
+  // (2026-12-22) The range row (1D…All) is the first row above the toolbar, so the inset sits under IT: the row and
+  // the chart above it both clear the hub. On the chart (paneWrap) it left the row under the hub's pad.
   // ⭐ DERIVED FROM THE HUB'S AND THE TOOLBAR'S OWN DECLARATIONS, never re-typed here,
   // so moving either one without moving the inset fails by name.
   const hub = SRC('hub/HubRoot.jsx')
@@ -176,10 +178,16 @@ describe('B3 · the phone chart stops above the hub (bottom inset)', () => {
   const tbH = (safe) => border + Number(pad[1]) + 44 /* --tap-min */ + Math.max(Number(pad[2]), safe)
   expect(btn).toMatch(/min-height:\s*var\(--tap-min\)/)
 
-  const at = shellCss.indexOf(':global(html[data-hub-engaged]) .shell:not(.tabletShell) .paneWrap')
-  const insetDecl = /padding-bottom:\s*calc\((\d+)px \+ env\(safe-area-inset-bottom, 0px\) - max\((\d+)px, env\(safe-area-inset-bottom, 0px\)\)\)/
+  const at = shellCss.indexOf(':global(html[data-hub-engaged]) .shell:not(.tabletShell) .rangeRow')
+  const insetDecl = /margin-bottom:\s*calc\((\d+)px \+ env\(safe-area-inset-bottom, 0px\) - max\((\d+)px, env\(safe-area-inset-bottom, 0px\)\)\)/
     .exec(shellCss.slice(at))
   const inset = (safe) => Number(insetDecl[1]) + safe - Math.max(Number(insetDecl[2]), safe)
+
+  test('the range row sits directly above the toolbar in the shell (the inset is under the lowest row)', () => {
+    const app = SRC('pages/charts/mobile/MobileChartsApp.jsx')
+    expect(app).toMatch(/<MobileRangeTabs[^>]*\/>\s*<MobileChartToolbar/)
+    expect(shellCss).not.toMatch(/data-hub-engaged\]\) \.shell:not\(\.tabletShell\) \.paneWrap/)
+  })
 
   test('scoped to the phone and to a hub that is on screen', () => {
     expect(at).toBeGreaterThan(-1)

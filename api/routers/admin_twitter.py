@@ -12,7 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Path
 
 from api.middleware.auth_middleware import require_admin
-from api.services import tweet_store, twitterapi_io, tweet_poller
+from api.services import socialdata, tweet_store, twitterapi_io, tweet_poller
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin", tags=["admin-twitter"])
@@ -162,8 +162,8 @@ def twitter_stats(user=Depends(require_admin)):
         })
         total_billed += state.get("total_tweets_seen", 0)
 
-    # $0.15 per 1,000 tweets per TwitterAPI.io pricing (2026-05-25)
-    mtd_cost = round(total_billed * 0.00015, 2)
+    # SocialData bills $0.0002 a tweet (TwitterAPI.io, shut down 2026-12-19, was $0.00015).
+    mtd_cost = round(total_billed * socialdata.USD_PER_ITEM, 2)
 
     return {
         "total_tweets": total,
