@@ -87,7 +87,7 @@ def _shares(account, risk_pct, entry, stop, short):
     if per <= 0:
         return None
     floor = lambda v: int(v.to_integral_value(rounding=ROUND_FLOOR))  # noqa: E731
-    return min(floor(a * r / 100 / per), floor(a / e))
+    return floor(a * r / 100 / per)                    # (2026-12-21) the risk count; the buying-power cap is `cap: true`
 
 
 def expected(bars, kind, step):

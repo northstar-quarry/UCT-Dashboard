@@ -87,10 +87,19 @@
       "id": "J10",
       "mutant": "the size may cost more than the account",
       "file": "app/src/components/chart/engine/jsLane/prelude.js",
-      "from": "return o.cap === false ? byRisk : Math.min(byRisk, whole(acct / entry));",
+      "from": "return o.cap === true ? Math.min(byRisk, whole(acct / entry)) : byRisk;",
       "to": "return byRisk;",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
-      "expectRed": "never more than the account buys"
+      "expectRed": "cap: true is never more than the account buys"
+    },
+    {
+      "id": "J10b",
+      "mutant": "the size is cut to what the account buys though nobody asked",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "return o.cap === true ? Math.min(byRisk, whole(acct / entry)) : byRisk;",
+      "to": "return o.cap === false ? byRisk : Math.min(byRisk, whole(acct / entry));",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneParts.test.js",
+      "expectRed": "THE CASE: a tight stop sizes above the account"
     },
     {
       "id": "J11",
