@@ -31,7 +31,7 @@ import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawing
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
 import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
-import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS } from './jsLane/scriptLimits.js'
+import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS, limitsFor, TICK_STEPS } from './jsLane/scriptLimits.js'
 import { HOST_PENDING_KEY, realignOnTime } from './hostLaneAsync.js'
 
 export const SCRIPT_COMPUTING_SENTENCE = 'UCT is running this script on this chart; it is drawn when that finishes'
@@ -421,14 +421,14 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
   const most = workerClient() ? SCRIPT_MAX_BARS : pageBars()
   // (a page run is synchronous: a stop that fits a shorter history is run again at once, at most FIT_TRIES times)
   for (let pass = 0; ; pass += 1) {
-    const fit = fitted.get(fitKeyOf(def, inputs, ctx))
+    const fit = fitOf(fitKeyOf(def, inputs, ctx))
     const cap = fit ? Math.min(most, fit.bars) : most
     const win = scriptWindowOf(all, cap)
     const cols = win === all ? windowColumns(def, all, inputs, ctx, computeFor)
       // ⭐⭐ (2026-12-12) a chart longer than one run reads: the newest bars, put back on their candles, and said so. Its reads
       // are computed on those bars too, which no longer start at the symbol's first bar.
       : onChartBars(windowColumns(def, win, inputs, { ...(ctx || {}), historyFromListing: false }, computeFor), win, all, !!fit && cap < most)
-    const again = fitted.get(fitKeyOf(def, inputs, ctx))
+    const again = fitOf(fitKeyOf(def, inputs, ctx))
     if (pass >= FIT_TRIES || !again || again === fit) return cols
   }
 }
@@ -442,9 +442,45 @@ export function scriptColumnsFor(def, bars, inputs, ctx, computeFor) {
 // the clock instead (a page run's 4 s), the bars it reached are the bars that fit in that time. A loop that never ends
 // reaches about as far on any history, so its refit is smaller each time and ends under FIT_MIN: refused, as before.
 const FIT_SHARE = 0.85
-const FIT_MIN = 500
+// ⭐ (2026-12-21) 400: Deepvue draws these programs on its ~420 bars of 5 minute history; a fit it would draw is never refused
+const FIT_MIN = 400
 const FIT_TRIES = 2
 const fitted = new Map()             // fitKeyOf -> { bars, tries }
+// ⭐ (2026-12-21) A FIT OUTLIVES A RELOAD OF THE TAB (sessionStorage, keyed by fitKeyOf, which holds the source's hash): a
+// reload no longer pays the stopped run on the whole history (~5 s) before the fitted one. A store that cannot be read or
+// written is no store (the fit is then this page's only, as before).
+const FIT_STORE = 'uct.jsLane.fit|'
+function fitStore() { try { return globalThis.sessionStorage || null } catch { return null } }
+function fitOf(k) {
+  const held = fitted.get(k)
+  if (held) return held
+  try {
+    const raw = fitStore() && fitStore().getItem(FIT_STORE + k)
+    const v = raw ? JSON.parse(raw) : null
+    if (v && Number.isInteger(v.bars) && v.bars >= FIT_MIN && Number.isInteger(v.tries)) { fitted.set(k, v); return v }
+  } catch { /* no store */ }
+  return undefined
+}
+function keepFit(k, v) {
+  fitted.set(k, v)
+  try { if (fitStore()) fitStore().setItem(FIT_STORE + k, JSON.stringify(v)) } catch { /* no store */ }
+}
+/** ⭐⭐ (2026-12-21) The most bars a program whose work is c*i on bar i fits, stopped by its work at bar `reached` of `n`.
+ *  Its work through bar W is c*W^2/2, the budget of a run on W bars `limitsFor(W).ticks * TICK_STEPS`: so c is
+ *  2*budget(n)/reached^2, and W the most bars whose work is within their own budget. ⚰️ reached^2/n took the budget as
+ *  linear in the bars, and below 5,000 bars it is not (a 25,000-tick floor): a 1,200-bar chart stopped at bar 531 fitted
+ *  199 bars (refused), where 531 fit. */
+function fitForWork(n, reached) {
+  const budget = (w) => limitsFor(w).ticks * TICK_STEPS
+  const c = 2 * budget(n) / (reached * reached)
+  let lo = 0, hi = n
+  while (lo < hi) {                     // the work less the budget only grows past where it first exceeds it
+    const mid = Math.ceil((lo + hi) / 2)
+    if (c * mid * mid / 2 <= budget(mid)) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
 function fitKeyOf(def, inputs, ctx) {
   const source = def && def.compute && typeof def.compute.source === 'string' ? def.compute.source : ''
   return `${def && def.id}|${hashText(source)}|${ctx && ctx.tf}|${JSON.stringify(inputs || {})}`
@@ -454,11 +490,11 @@ function fitAfterStop(def, inputs, ctx, n, error) {
   const work = error && error.code === 'script:work-limit'
   if (!error || (!work && error.code !== 'script:deadline') || !Number.isInteger(error.reached) || error.reached <= 0) return false
   const k = fitKeyOf(def, inputs, ctx)
-  const prev = fitted.get(k)
+  const prev = fitOf(k)
   const tries = (prev ? prev.tries : 0) + 1
-  const bars = Math.floor(FIT_SHARE * (work ? error.reached * error.reached / n : error.reached))
+  const bars = Math.floor(FIT_SHARE * (work ? fitForWork(n, error.reached) : error.reached))
   if (tries > FIT_TRIES || bars < FIT_MIN || bars >= n) return false
-  fitted.set(k, { bars, tries })
+  keepFit(k, { bars, tries })
   return true
 }
 

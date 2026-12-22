@@ -49,6 +49,10 @@ GUARD_DATA = "script:server-data"
 GUARD_OWN_DATA = "own-data:private"
 GUARD_RUN = "script:runtime"
 GUARD_DEADLINE = "script:deadline"
+#: ⭐ (2026-12-21) what an alert says of a script stopped by the clock: the chart fits such a program to its newest bars
+#: (``scriptColumns.js::fitAfterStop``); an alert does not yet, and says so instead of "ran past 2 s"
+ALERT_TOO_MUCH_WORK = (f"this indicator is too much work for an alert over {MAX_BARS:,} bars; the chart draws it over its "
+                       "newest bars")
 #: the ids of the paths the sandbox draws for a line shifted ahead (`prelude.js::__run`)
 AHEAD_ID = "ahead:"
 #: ⭐⭐ (2026-12-14, set d multi_timeframe-D004) the read rounds ran out: a limit of THIS run's supply, not the program's
