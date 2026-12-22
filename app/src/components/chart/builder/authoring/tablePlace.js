@@ -31,7 +31,10 @@ const saidAs = (position) => {
   return `(?:${SAID[v]}[\\s-]*${SAID[h]}(?:[\\s-]*hand)?|${SAID[h]}[\\s-]*${SAID[v]})(?:[\\s-]+corner)?`
 }
 /** Said when the reply still names the corner after the plain forms are gone. */
-export const MOVED_CORNER_LINE = 'The table sits in the corner where it covers the fewest bars, which may not be the one named here.'
+// ⭐ (2026-12-22, 13 rig grades: "the corner that hides the fewest bars" read as jargon) said as what the member sees: the chart
+// tries each corner and keeps the one where the table lies over the least of the candles in view (`engine/objectTableCorner.js`).
+export const LEAST_COVERED = 'whichever corner covers the least of your chart'
+export const MOVED_CORNER_LINE = `The table sits in ${LEAST_COVERED}, so it may not be the corner named here.`
 export const KEPT_CORNER_LINE = 'The table stays where it already was.'
 
 /** `reply` without the corner `asked` when the table was `drawn` somewhere else; unchanged when they agree. */
@@ -77,5 +80,5 @@ export function cornerMetaOf(source, { words, prior = null } = {}) {
   return { tableCorner: FREE_CORNER }
 }
 /** Said beside a reply that names a corner the chart may not use. */
-export const FREE_CORNER_LINE = 'The table takes the corner that hides the fewest bars. "Table position" in its settings puts it where you want it.'
+export const FREE_CORNER_LINE = `The table sits in ${LEAST_COVERED}. "Table position" in its settings puts it where you want it.`
 export const cornerLine = (meta, reply) => (meta && meta.tableCorner === FREE_CORNER && namesAPlace(reply) ? [FREE_CORNER_LINE] : [])

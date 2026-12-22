@@ -4,8 +4,8 @@ A FINDING IS SAID TO A MEMBER IN THE MEMBER'S TERMS, NEVER AS CODE.
 A finding's ``sentence`` is written once and read twice: by the repair call, where the code is the point ("its lengths
 `bar.ta.sma('close', 50)`, ... are fixed in the code"), and by the member, in the reply's "UCT's check on ..." line. The
 dock sets no code, so the call's text was shown as words. This module holds the member's wording for the findings whose
-sentence carries code or the chart door's own text; `door_self_verify.MEMBER_FACTS` reads `MEMBER_WORDS`, and the
-sentence the repair call reads is not touched.
+sentence carries code, the chart door's own text or the check's own vocabulary; `door_self_verify.MEMBER_FACTS` reads
+`MEMBER_WORDS`, and the sentence the repair call reads is not touched.
 
 ⛔ No function here raises, and none returns code: where a sentence cannot be read, the plain general form is said.
 """
@@ -88,12 +88,64 @@ def paint_withheld(f: Any) -> str:
         return WITHHELD_GENERAL
 
 
+#: ⭐⭐ (2026-12-22, rig graders: "jargon") THE LINTS WHOSE OWN SENTENCE IS WRITTEN FOR THE REPAIR CALL. Each is the same fact in
+#: words a trader reads with no programming: no "bar" where a candle is meant, no "read", "fallback" or "catalogue".
+#: the low or high of the day taken from one candle (`door_lints.day_from_one_bar`): asked as the day's, built as one candle's
+DAY_FROM_ONE_CANDLE_SAID = ("it takes the day's low or high from a single candle, so on an intraday chart it shows that one "
+                            "candle's low or high and not the whole day's")
+#: every earnings report was asked, and the build marks the latest one only
+EACH_REPORT_SAID = "it marks only the latest earnings report, though every report was asked"
+#: a line from the latest report that starts before that report is known
+STARTS_EARLY_SAID = ("it starts its line before the latest earnings report is known, so the line runs for years and then "
+                     "starts over")
+#: a candlestick pattern tested by a rule of the script's own
+OWN_CANDLE_RULE_SAID = ("it uses its own rule for the candlestick pattern and not UCT's definition of it, so it can count "
+                        "candles that are not the pattern")
+PAST_CHANGES_GENERAL = "a line changes its past values when newer candles arrive"
+ASKED_NUMBER_GENERAL = "a number you named is fixed in the script, not a setting"
+
+
+def asked_number(f: Any) -> str:
+    """"the number 20 you named is fixed in the script, not a setting": the lint's sentence, "the code" said as the script."""
+    said = getattr(f, "sentence", None)
+    if not isinstance(said, str) or "you named" not in said or "fixed in the code" not in said or reads_as_code(said):
+        return ASKED_NUMBER_GENERAL
+    return said.replace("fixed in the code", "fixed in the script")
+
+
+def past_changes(f: Any) -> str:
+    """"`Trend` changes its past values when newer candles arrive": the look-ahead finding without the check's own
+    evidence ("(look-ahead: bar 212 reads None with the newer bars and 101.5 without them)")."""
+    said = getattr(f, "sentence", None)
+    head = said.split(" (look-ahead", 1)[0] if isinstance(said, str) else ""
+    if not head.endswith(" changes its past values when newer bars arrive") or reads_as_code(head):
+        return PAST_CHANGES_GENERAL
+    return head[:-len("bars arrive")] + "candles arrive"
+
+
 #: code -> the member's words (`door_self_verify.MEMBER_FACTS`)
 MEMBER_WORDS: Dict[str, Callable[[Any], str]] = {
     "hardcoded-length": hardcoded_length,
     "from-high-lagged": lambda f: FROM_HIGH_SAID,
     "paint-withheld": paint_withheld,
+    "day-from-one-bar": lambda f: DAY_FROM_ONE_CANDLE_SAID,
+    "each-reads-latest": lambda f: EACH_REPORT_SAID,
+    "fallback-early": lambda f: STARTS_EARLY_SAID,
+    "candle-handwritten": lambda f: OWN_CANDLE_RULE_SAID,
+    "hardcoded-asked": asked_number,
+    "lookahead": past_changes,
 }
+#: ⛔ what no sentence above may hold (`tests/test_member_words_are_plain.py`): the check's own vocabulary. The rail adds
+#: every finding's code to these, from `door_self_verify.MEMBER_FACTS`
+MACHINE_WORDS = re.compile(r"(?i:\bself-check\b|\blint(?:s|ed|er)?\b|\bbar index\b|\bNaN\b|\bundefined\b|\bnull\b|"
+                           r"\bfewest bars\b|\bfallback\b|\bcatalogue\b|\bthe code\b|\blook-?ahead\b)|\bNone\b|\bLATEST\b")
+
+
+def machine_words(text: Any) -> List[str]:
+    """The machine vocabulary in this text (`MACHINE_WORDS`), as found. [] for none, and for no text."""
+    return [m.group(0) for m in MACHINE_WORDS.finditer(text)] if isinstance(text, str) else []
+
+
 #: what these sentences never hold: a call, a member access, an index into a series
 CODE_TEXT = re.compile(r"\b[A-Za-z_]\w*\.[A-Za-z_]\w*\(|\b[A-Za-z_]\w*\([^)]*['\"][^)]*\)|\[\d+\]|\bbar\.(?:ta|state|input|data)\b")
 
