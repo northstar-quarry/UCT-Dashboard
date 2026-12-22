@@ -26,7 +26,9 @@ import time
 from typing import Optional
 
 BASE = os.environ.get("BREADTH_PATH_BASE", "/data/_audit/path_v1")
-DEFAULT_LEDGER = "/data/_audit/exch_v1/venue_ledger_72eef1c2.json"
+#: The env read's DEFAULT is the literal (2026-12-21), so the test sandbox's shared-root census pins it and a local run
+#: never reaches the live ledger. The call sites still read BREADTH_PATH_GRIND_LEDGER first, at call time.
+DEFAULT_LEDGER = os.environ.get("BREADTH_PATH_GRIND_LEDGER", "/data/_audit/exch_v1/venue_ledger_72eef1c2.json")
 UCT_PIT_ROOT = "/data/_audit/uct_pit"
 UCT_CANONICAL_START = "2026-03-23"
 NYSE_START, NASDAQ_START = "2009-06-11", "2008-01-02"
