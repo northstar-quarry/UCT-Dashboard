@@ -157,6 +157,7 @@ A deploy during App Review is fine: the shell shows "Updating UCT, back in under
 | live-activity (the lock-screen watch: one ticker with price, change and distance to the alert level) | n/a: no Lock Screen surface on a PC | yes (bridge v7): a Live Activity, Lock Screen + Dynamic Island, iOS 16.2+ | yes (bridge v7): one silent ongoing notification, no foreground service | no control is drawn; the chart, the watchlist and the price alert itself |
 | store-review (the store's rating sheet after a success; the site picks the moment, `lib/reviewPrompt.js`) | n/a: distributed outside a store | yes (bridge v8): `AppStore.requestReview`, our cap 120 days / 3 a year | yes (bridge v8): Play In-App Review | nothing asked |
 | text-size (the phone's text size, clamped, on the type tokens; `lib/systemTextSize.js`) | n/a: page zoom scales text and layout together | yes (bridge v8): Dynamic Type | yes (bridge v8): font scale, WebView textZoom pinned to 100 | the browser's zoom |
+| status-bar-tap (tap the iOS status bar: the page scrolls its top-most scroller to the top; `onStatusBarTap` in `lib/nativeBridge.js`, handled by `lib/statusBarTap.js` from Layout) | n/a: no status bar (Home / Ctrl+Home, the scrollbar) | yes (bridge v9): Capacitor SystemBars `statusTap`; `statusBar.setStyle` also sets the keyboard's appearance | n/a: no such gesture (a tap there opens the notification shade) | the tab bar's tap-the-active-tab |
 
 ### 8b. Shell-only features with no site involvement (not in any contract)
 
